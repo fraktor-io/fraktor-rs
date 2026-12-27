@@ -2776,7 +2776,8 @@
       "tools/lean/product/ArteryHandshakeStages/Proofs.lean#quarantined_origin_never_forwarded",
       "tools/lean/product/ArteryHandshakeStages/Proofs.lean#non_handshake_dropped_before_completion",
       "tools/lean/product/ArteryHandshakeStages/Proofs.lean#gate_obligations",
-      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#notice_suppression"
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#notice_suppression",
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#live_peer_survives_late_handshake"
     ],
     "mbt": [
       "remote-artery-handshake-stages"

@@ -43,3 +43,17 @@ pub const fn decide_inbound_gate(
 pub const fn notify_quarantine(harmless: bool, propagate: bool, heartbeat: bool, notice: bool) -> bool {
   (!harmless || propagate) && !heartbeat && !notice
 }
+
+/// Which incarnation to publish to outbound listeners after address validation.
+///
+/// A previous incarnation can still have a valid return address. Neither a
+/// superseded nor a quarantined origin may take ownership of the live lane.
+/// Incarnation identifiers are opaque, so a smaller fresh value is valid.
+#[must_use]
+pub const fn registration_candidate(uid: u64, superseded: bool, quarantined: bool) -> Option<u64> {
+  if superseded || quarantined {
+    None
+  } else {
+    Some(uid)
+  }
+}

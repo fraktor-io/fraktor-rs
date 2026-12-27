@@ -5,3 +5,4 @@ import ArteryHandshakeStages
 #print axioms ArteryHandshakeStages.Proofs.non_handshake_dropped_before_completion
 #print axioms ArteryHandshakeStages.Proofs.gate_obligations
 #print axioms ArteryHandshakeStages.Proofs.notice_suppression
+#print axioms ArteryHandshakeStages.Proofs.live_peer_survives_late_handshake

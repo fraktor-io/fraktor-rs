@@ -25,7 +25,7 @@ mod termination_hint_decision;
 #[path = "artery_handshake_stage_test.rs"]
 mod tests;
 
-pub use inbound_admission_decision::{decide_inbound_gate, notify_quarantine};
+pub use inbound_admission_decision::{decide_inbound_gate, notify_quarantine, registration_candidate};
 pub use inbound_gate_action::InboundGateAction;
 pub use termination_hint_action::TerminationHintAction;
 pub use termination_hint_decision::on_termination_hint;

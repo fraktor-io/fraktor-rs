@@ -1269,6 +1269,7 @@ pub const fn fraktor_remote_kernel_domain::allow_list::ParseVerdict::of(class: M
 pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::decide_inbound_gate(handshake_complete: bool, is_handshake_msg: bool, is_quarantined: bool, _in_control_stream: bool) -> InboundGateAction	remote-artery-handshake-stages
 pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::notify_quarantine(harmless: bool, propagate: bool, heartbeat: bool, notice: bool) -> bool	remote-artery-handshake-stages
 pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::on_termination_hint(in_control_stream: bool, has_sender: bool) -> TerminationHintAction	remote-artery-handshake-stages
+pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::registration_candidate(uid: u64, superseded: bool, quarantined: bool) -> Option<u64>	remote-artery-handshake-stages
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state

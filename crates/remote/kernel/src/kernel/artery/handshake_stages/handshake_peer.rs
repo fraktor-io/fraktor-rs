@@ -23,7 +23,10 @@ use alloc::{
 use fraktor_actor_kernel::kernel::{message::Message, sync::SpinLockFactory};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::handshake::{HandshakeAcceptance, HandshakeKind};
+use fraktor_remote_kernel_domain::{
+  artery_handshake_stage::registration_candidate,
+  handshake::{HandshakeAcceptance, HandshakeKind},
+};
 use fraktor_stream_kernel::kernel::stage::callback::AsyncCallback;
 
 use super::HandshakeEvents;
@@ -36,6 +39,9 @@ use crate::kernel::{
 #[derive(Default)]
 struct PeerState {
   association: AssociationState,
+  // Keep replaced identities for this association's lifetime. Replacement
+  // alone does not warrant sending a Quarantined notice.
+  superseded: BTreeSet<u64>,
   harmless: BTreeSet<u64>,
   next: u64,
   listeners: BTreeMap<u64, AsyncCallback<HandshakeMessage>>,
@@ -81,6 +87,16 @@ impl HandshakePeer {
     self.state.with(|s| s.association.peer_uid() == Some(uid) || s.association.retired().contains(&uid))
   }
 
+  /// Recheck notifications that were already queued when a different lane
+  /// completed a newer handshake.
+  pub(super) fn is_current(&self, message: &HandshakeMessage) -> bool {
+    let uid = match message {
+      | HandshakeMessage::Request(request) => request.from().uid(),
+      | HandshakeMessage::Response(response) => response.from().uid(),
+    };
+    self.state.with(|s| s.association.is_known_origin(uid))
+  }
+
   pub(super) fn complete(&self, message: HandshakeMessage, control: bool) {
     let (kind, from, target) = match &message {
       | HandshakeMessage::Request(req) => (HandshakeKind::Request, req.from(), req.to() == self.local.address()),
@@ -91,12 +107,23 @@ impl HandshakePeer {
       return;
     }
     let listeners = self.state.with(|s| {
-      s.association.register(from.uid());
+      let uid = from.uid();
+      let Some(candidate) =
+        registration_candidate(uid, s.superseded.contains(&uid), s.association.retired().contains(&uid))
+      else {
+        return Vec::new();
+      };
+      if let Some(previous) = s.association.peer_uid().filter(|previous| *previous != candidate) {
+        s.superseded.insert(previous);
+      }
+      s.association.register(candidate);
       s.listeners.values().cloned().collect::<Vec<_>>()
     });
     for listener in listeners {
       listener.invoke(message.clone());
     }
+    // A correctly addressed request still needs its control reply, even
+    // when its origin no longer owns the lane (Handshake.scala:282-287).
     if matches!(kind, HandshakeKind::Request) {
       self.events.send_control(Message::new(HandshakeRsp::new(self.local.clone())));
     }

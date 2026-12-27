@@ -2,13 +2,13 @@
 // spec-kind: interface
 // spec-version: 0.2.0
 //
-// One peer and one payload per observation. The stream has demand throughout.
+// One remote address and up to two incarnations per exchange. The stream has demand throughout.
 // Time advances to the indicated timer. Counts are per transition except for
 // requests, which include the initial request and retries at one-second intervals.
 // The timeout is five seconds. No retry is sent at the deadline.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-221, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-335, remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1184-1205, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:150-219, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-221, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-335, remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
 // spec: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:65-165, remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:66-114
 // Differences: none.
 module artery_handshake_stages_contract {
@@ -16,7 +16,7 @@ module artery_handshake_stages_contract {
   type Phase = Start | Waiting | Active | TimedOut
 
   // fraktor-added: observations on an inbound lane and its reply channel.
-  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed
+  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed | Restarted | RetiredRestarted | LateFrame | LiveDelivery
 
   // fraktor-added: delivery, replies and scheduled work observed for one peer.
   type State = {
@@ -137,9 +137,33 @@ module artery_handshake_stages_contract {
     state' = { ...state, event: Probed, requests: state.requests + 1 },
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+  action restartPeer: bool = {
+    nondet retireFirst = Set(true, false).oneOf()
+    all {
+      state.event == Replied,
+      state' = { ...state, event: if (retireFirst) RetiredRestarted else Restarted, replies: 0 },
+    }
+  }
+
+  // fraktor-added: deliver an earlier incarnation's delayed request or control response.
+  action lateHandshake: bool = {
+    nondet isRequest = Set(true, false).oneOf()
+    all {
+      state.event == Restarted or state.event == RetiredRestarted,
+      state' = { ...state, event: LateFrame, replies: if (isRequest) 1 else 0 },
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
+  action livePayload: bool = all {
+    state.event == LateFrame,
+    state' = { ...state, event: LiveDelivery, replies: 0, forwarded: true },
+  }
+
   // fraktor-added: observe the same state without advancing a timer.
   action idle: bool = all {
-    state.phase == TimedOut or Set(Accepted, Refused, Flush, ControlFlush, OrdinaryHint, Expired, Missing, Silent, Injected, Probed).contains(state.event),
+    state.phase == TimedOut or Set(Accepted, Refused, Flush, ControlFlush, OrdinaryHint, Expired, Missing, Silent, Injected, Probed, LiveDelivery).contains(state.event),
     state' = state,
   }
 
@@ -152,6 +176,9 @@ module artery_handshake_stages_contract {
     unknown,
     request,
     deliver,
+    restartPeer,
+    lateHandshake,
+    livePayload,
     quarantined,
     heartbeat,
     flush,
@@ -164,6 +191,15 @@ module artery_handshake_stages_contract {
     probe,
     idle,
   }
+
+  // fraktor-added: a stale completion displaces the live origin and its next payload is lost.
+  action mutantDropLive: bool = all {
+    state.event == LateFrame,
+    state' = { ...state, event: LiveDelivery, replies: 0, forwarded: false },
+  }
+
+  // fraktor-added: follow the same two incarnations up to the delivery under test.
+  action mutantStepStale: bool = any { unknown, request, restartPeer, lateHandshake, mutantDropLive }
 
   // fraktor-added: negative control for Unknown.
   action mutantUnknown: bool = all {
@@ -197,12 +233,21 @@ module artery_handshake_stages_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
   val invariant: bool = and {
-    state.forwarded implies (state.event == Accepted or state.event == Injected),
+    state.forwarded implies (state.event == Accepted or state.event == Injected or state.event == LiveDelivery),
+    state.event == LiveDelivery implies state.forwarded,
     state.scheduled == (state.event == ControlHint or state.event == Draining),
     state.harmless == (state.event == Expired),
     (state.event == Refused or state.event == Flush or state.event == ControlFlush) implies state.replies == 1,
     state.phase == Waiting implies (state.requests >= 1 and state.requests <= 2),
   }
+
+  // fraktor-added: check payload delivery across a delayed handshake.
+  run liveAfterRestartTest = init.then(unknown).then(request).then(restartPeer).then(lateHandshake).then(livePayload)
+    .expect(state.forwarded and invariant)
+
+  // fraktor-added: losing the live peer breaks delivery.
+  run displacedPeerTest = init.then(unknown).then(request).then(restartPeer).then(lateHandshake).then(mutantDropLive)
+    .expect(not(invariant))
 
   // fraktor-added: exercise retry.
   run retryTest = init.then(pull).then(retry).then(timeout)

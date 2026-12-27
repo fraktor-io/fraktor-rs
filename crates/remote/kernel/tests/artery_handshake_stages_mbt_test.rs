@@ -37,7 +37,7 @@ mod artery_handshake_stages {
 use artery_handshake_stages::{local, outbound, remote, Probe, Streams};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_remote_kernel::kernel::{
-  control::{HandshakeReq, HandshakeRsp},
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::AssociationState,
   serialization::artery::{ActorSystemTerminating, ArteryHeartbeat, Flush},
 };
@@ -67,6 +67,20 @@ impl Walk {
     let seen = self.streams.probe.seen();
     seen.responses + seen.notices + seen.flush.len() + seen.hints
   }
+  fn restart(&mut self, picks: &Picks<'_>) -> &'static str {
+    let retire = picks.get::<bool>("retireFirst");
+    if retire {
+      self.streams.peer.quarantine(&remote(), false);
+    }
+    let live = UniqueAddress::new(remote().address().clone(), 3);
+    self.streams.send_from(live.uid(), Message::new(HandshakeRsp::new(live)), true, false);
+    if retire {
+      "RetiredRestarted"
+    } else {
+      "Restarted"
+    }
+  }
+
   fn inbound(&mut self, action: &str, picks: &Picks<'_>) -> &'static str {
     let s = &mut self.streams;
     match action {
@@ -77,6 +91,19 @@ impl Walk {
       | "request" => {
         s.send(Message::new(HandshakeReq::new(remote(), local().address().clone())), false, false);
         "Replied"
+      },
+      | "restartPeer" => self.restart(picks),
+      | "lateHandshake" => {
+        if picks.get::<bool>("isRequest") {
+          s.send(Message::new(HandshakeReq::new(remote(), local().address().clone())), false, false);
+        } else {
+          s.send(Message::new(HandshakeRsp::new(remote())), true, false);
+        }
+        "LateFrame"
+      },
+      | "livePayload" | "mutantDropLive" => {
+        s.send_from(3, Message::new(20), false, false);
+        "LiveDelivery"
       },
       | "deliver" => {
         s.send(Message::new(18), true, false);
@@ -208,6 +235,9 @@ fn artery_handshake_stages_match_quint_spec() {
     "unknown",
     "request",
     "deliver",
+    "restartPeer",
+    "lateHandshake",
+    "livePayload",
     "quarantined",
     "heartbeat",
     "flush",
@@ -226,11 +256,12 @@ fn artery_handshake_stages_match_quint_spec() {
 #[test]
 #[ignore = "requires the Quint command or cached traces"]
 fn artery_handshake_stages_reject_each_mutant() {
-  for (step, action, field, steps) in [
-    ("mutantStepDeadline", "mutantLoseDeadline", "scheduled", 4),
-    ("mutantUnknown", "mutantUnknown", "forwarded", 1),
-    ("mutantOrdinary", "mutantOrdinary", "scheduled", 1),
-    ("mutantStepQuarantined", "mutantQuarantined", "forwarded", 3),
+  for (step, action, field, steps, expected_value, actual_value) in [
+    ("mutantStepStale", "mutantDropLive", "forwarded", 5, false, true),
+    ("mutantStepDeadline", "mutantLoseDeadline", "scheduled", 4, false, true),
+    ("mutantUnknown", "mutantUnknown", "forwarded", 1, true, false),
+    ("mutantOrdinary", "mutantOrdinary", "scheduled", 1, true, false),
+    ("mutantStepQuarantined", "mutantQuarantined", "forwarded", 3, true, false),
   ] {
     let (driver, log) = drive(step, Walk::new());
     let id = format!("artery_handshake_stages_contract/{step}");
@@ -241,7 +272,7 @@ fn artery_handshake_stages_reject_each_mutant() {
     let (expected, actual) = log.mismatch.take().expect("the first divergent state");
     assert_eq!(
       (&expected["state"][field], &actual["state"][field]),
-      (&json!(action != "mutantLoseDeadline"), &json!(action == "mutantLoseDeadline")),
+      (&json!(expected_value), &json!(actual_value)),
       "{action}: {field} model and implementation"
     );
   }
