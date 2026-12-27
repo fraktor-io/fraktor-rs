@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt",
+  "source": "crates/stream/testkit/tests/test_publisher_probe_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-testkit",
+  "target": "test_publisher_probe_mbt_test",
+  "job": "quint",
+  "step": "Stream testkit MBT",
+  "role": "negative",
+  "test": "test_publisher_probe_rejects_each_mutant"
+}

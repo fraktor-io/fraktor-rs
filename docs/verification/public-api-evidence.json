@@ -6775,6 +6775,17 @@
     "exclude": "pending-issue:#79",
     "reason": "The TCP replays do not queue Aborted or ErrorClosed on the connection port."
   },
+  "stream-test-publisher-probe": {
+    "mbt": [
+      "stream-test-publisher-probe"
+    ],
+    "quint": [
+      "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt#expectRequestUpdatesPending",
+      "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt#timesOutOnlyWithoutEvent",
+      "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt#unmatchedEventAlwaysRejects"
+    ],
+    "scope": "A convenience TestPublisher probe on its real subscription: expect_event_pf passes only an event that the partial function is defined for, consumes and rejects any other event without a change of the demand, expect_request takes the subscription first and adds exactly the demand that it returns, and each call without an event times out."
+  },
   "stream-test-sink-probe": {
     "mbt": [
       "stream-test-sink-probe"

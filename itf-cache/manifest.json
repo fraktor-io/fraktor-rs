@@ -38450,6 +38450,42 @@
       "qnt_closure_hash": "bab13d233cc6b4b842cba8e8951de82ff6fa23a5d6fb347a99cc6b22596a1182",
       "itf_json_hash": "35cd753f0f862652a2908865a81af4add4fdb95dea0765bdd141cf03942fba88"
     },
+    "test_publisher_probe_contract/init": {
+      "spec": "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt",
+      "trace": "itf-cache/traces/test_publisher_probe_contract/init.itf.json",
+      "kind": "run",
+      "step": "step",
+      "seed": "0x677",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "b4300d6c91430a9dd28b2478dc4d72168e862f8bdee0d6fbf9a0dacb21907997",
+      "itf_json_hash": "61adf282bc07a34abd32e297434baf15a1717940f3101e1cc0cf17d13575a05a"
+    },
+    "test_publisher_probe_contract/mutantAcceptUnmatchedStep": {
+      "spec": "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt",
+      "trace": "itf-cache/traces/test_publisher_probe_contract/mutantAcceptUnmatchedStep.itf.json",
+      "kind": "run",
+      "step": "mutantAcceptUnmatchedStep",
+      "seed": "0x677",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "b4300d6c91430a9dd28b2478dc4d72168e862f8bdee0d6fbf9a0dacb21907997",
+      "itf_json_hash": "81e50a233bc35ea43958ae44afd07dbae56841a950bca43338b06cb8a51cb389"
+    },
+    "test_publisher_probe_contract/mutantForgetDemandStep": {
+      "spec": "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt",
+      "trace": "itf-cache/traces/test_publisher_probe_contract/mutantForgetDemandStep.itf.json",
+      "kind": "run",
+      "step": "mutantForgetDemandStep",
+      "seed": "0x677",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "b4300d6c91430a9dd28b2478dc4d72168e862f8bdee0d6fbf9a0dacb21907997",
+      "itf_json_hash": "53daa0bde0c8a789c9916fe512c202b5170683423f5f639f4e0444079a2e192e"
+    },
     "thread_names_contract/any_stepWithoutPools_answerBugSaysStarted": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
       "trace": "itf-cache/traces/thread_names_contract/any_stepWithoutPools_answerBugSaysStarted.itf.json",

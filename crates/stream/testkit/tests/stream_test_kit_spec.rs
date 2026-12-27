@@ -252,7 +252,7 @@ fn expect_next_pf_should_fail_with_wrong_element() {
 #[test]
 fn expect_next_with_timeout_pf_should_fail_after_timeout_when_element_delayed() {
   let mat = materializer();
-  let timeout = dilated(Duration::from_millis(100));
+  let timeout = Duration::from_millis(100);
   let upstream = TestPublisher::<i32>::probe();
   let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   let message = assertion_message(|| {
@@ -306,7 +306,7 @@ fn expect_next_chaining_pf_should_fail_with_wrong_element() {
 #[test]
 fn expect_next_chaining_pf_should_fail_after_timeout_when_element_delayed() {
   let mat = materializer();
-  let timeout = dilated(Duration::from_millis(100));
+  let timeout = Duration::from_millis(100);
   let upstream = TestPublisher::<i32>::probe();
   let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   let message = assertion_message(|| {

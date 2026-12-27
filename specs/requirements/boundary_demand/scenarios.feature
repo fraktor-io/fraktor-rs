@@ -50,3 +50,9 @@
     前提 上流は要素 1 と 2 の後に失敗を送る
     もし Probe が toStrict で上流を最後まで集める
     ならば Probe は要素 1 と 2 を添えた AssertionError で試験を失敗させる
+
+  @SCN-SBD-009 @EARS-SBD-011 @EARS-SBD-012 @status:reverse-draft
+  シナリオ: TestPublisher の Probe は合わないイベントを退け、expectRequest の要求だけを数える
+    前提 Probe に購読と要求が届いている
+    もし 購読だけに定義された部分関数で要求を期待する、または expectRequest で要求を期待する
+    ならば 前者は AssertionError で失敗して要求数を変えず、後者は届いた要素数を返して要求数に加える

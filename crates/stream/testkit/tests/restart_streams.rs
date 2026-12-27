@@ -309,10 +309,14 @@ pub(crate) fn expect_cancellation(probe: &TestPublisher<&'static str>) {
   while !matches!(probe.expect_event(), PublisherEvent::CancelSubscription) {}
 }
 
-/// `requestNext(max)`
+/// `requestNext(max)`. Upstream does not dilate this `max` (`StreamTestKit.scala:478-485`), but the
+/// probe dilates the wait, so the element must also have come within `max` itself.
 pub(crate) fn request_next_within(probe: &TestSubscriber<&'static str>, max: Duration, word: &str) {
   probe.request(1);
+  let asked = Instant::now();
   probe.expect_next_with_timeout_pf(max, |element| (*element == word).then_some(()));
+  let waited = asked.elapsed();
+  assert!(waited <= max, "expected {word} within {max:?}, but it took {waited:?}");
 }
 
 pub(crate) fn request_next(probe: &TestSubscriber<&'static str>, word: &str) {

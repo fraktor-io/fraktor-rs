@@ -14,7 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `TestSubscriber` manual and convenience probes (`StreamTestKit.scala:404-760`).
+//! `TestSubscriber` manual and convenience probes (`StreamTestKit.scala:382-1091`).
+//!
+//! Each wait is scaled by `FRAKTOR_TEST_TIME_FACTOR` inside the probe, whether it has the default
+//! timeout or an explicit one (`TestKit.scala:275-280`). Callers pass durations that are not dilated.
 
 use std::{
   collections::VecDeque,
@@ -30,7 +33,7 @@ use fraktor_stream_kernel::kernel::{
   sync::Arc,
 };
 
-use super::SubscriberEvent;
+use super::{time_factor::dilated, SubscriberEvent};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -61,18 +64,19 @@ impl<T: Send + 'static> TestSubscriber<T> {
     Self::manual_probe()
   }
 
-  /// Pops and returns the next raw [`SubscriberEvent`], waiting up to `timeout`.
+  /// Pops and returns the next raw [`SubscriberEvent`], waiting up to the dilated `timeout`.
   ///
   /// # Panics
   ///
-  /// Panics if no [`SubscriberEvent`] arrives within `timeout`.
+  /// Panics if no [`SubscriberEvent`] arrives within the dilated `timeout`.
   pub fn expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T> {
+    let timeout = dilated(timeout);
     self
       .poll_event(timeout)
       .unwrap_or_else(|| panic!("timeout ({timeout:?}) during expectMsg while waiting for SubscriberEvent"))
   }
 
-  /// Pops and returns the next raw [`SubscriberEvent`], waiting up to `DEFAULT_TIMEOUT`.
+  /// Pops and returns the next raw [`SubscriberEvent`], waiting up to the dilated default timeout.
   pub fn expect_event(&self) -> SubscriberEvent<T> {
     self.expect_event_within(DEFAULT_TIMEOUT)
   }
@@ -167,16 +171,17 @@ impl<T: Send + 'static> TestSubscriber<T> {
     self.expect_next_with_timeout_pf(DEFAULT_TIMEOUT, pf)
   }
 
-  /// Asserts that `OnNext` matching `pf` arrives within `max`, returning its mapped value
+  /// Asserts that `OnNext` matching `pf` arrives within the dilated `max`, returning its mapped value
   /// (`TestSubscriber.ManualProbe#expectNextWithTimeoutPF`).
   ///
   /// # Panics
   ///
-  /// Panics if no event arrives within `max`, the next event is not `SubscriberEvent::OnNext`, or
+  /// Panics if no event arrives within the dilated `max`, the next event is not `SubscriberEvent::OnNext`, or
   /// `pf` returns `None`.
   pub fn expect_next_with_timeout_pf<R>(&self, max: Duration, pf: impl FnOnce(&T) -> Option<R>) -> R {
     const HINT: &str = "message matching partial function";
     self.consume_head_subscription();
+    let max = dilated(max);
     let event = self.poll_event(max).unwrap_or_else(|| panic!("timeout ({max:?}) during expectMsg: {HINT}"));
     let unexpected = match &event {
       | SubscriberEvent::OnNext(elem) => match pf(elem) {
@@ -200,7 +205,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
     self.expect_next_chaining_with_timeout_pf(DEFAULT_TIMEOUT, pf)
   }
 
-  /// Asserts that `OnNext` matching `pf` arrives within `max` and returns the probe for chaining
+  /// Asserts that `OnNext` matching `pf` arrives within the dilated `max` and returns the probe for chaining
   /// (`TestSubscriber.ManualProbe#expectNextChainingPF(max, f)`).
   ///
   /// # Panics
@@ -221,12 +226,13 @@ impl<T: Send + 'static> TestSubscriber<T> {
     assert!(guard.events.is_empty(), "expected no message, but {} event(s) were queued", guard.events.len());
   }
 
-  /// Requests all elements and collects them until completion, waiting at most `at_most` in total
-  /// (`TestSubscriber.ManualProbe#toStrict`).
+  /// Requests all elements and collects them until completion
+  /// (`TestSubscriber.ManualProbe#toStrict`). The deadline is `at_most` from now, and each wait takes
+  /// up to the dilated time that is left until then (`StreamTestKit.scala:919-942`).
   ///
   /// # Panics
   ///
-  /// Panics if waiting for a subscription or event exceeds `at_most`, or if
+  /// Panics if waiting for a subscription or event exceeds the dilated time that is left, or if
   /// `SubscriberEvent::OnError` is received before completion. The latter carries
   /// a `(String, StreamError)` panic payload with the diagnostic and the original cause.
   pub fn to_strict(&self, at_most: Duration) -> Vec<T>

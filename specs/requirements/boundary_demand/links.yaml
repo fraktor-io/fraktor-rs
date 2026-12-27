@@ -8,6 +8,8 @@ quint:
       model_internal: [init, step, idle]
     - spec: crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt
       model_internal: [init, step, idle]
+    - spec: crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt
+      model_internal: [init, step, openNextProbe]
 pekko:
   ref: v2.0.0
   case_wrappers: [assertAllStagesStopped]
@@ -166,6 +168,34 @@ scenarios:
     pekko_sources:
       - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:919-944
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:36-65
+  SCN-SBD-009:
+    quint_runs:
+      - test_publisher_probe_contract::unmatchedEventRejectedTest
+      - test_publisher_probe_contract::expectRequestAddsDemandTest
+      - test_publisher_probe_contract::requestWithoutSubscriptionRejectedTest
+      - test_publisher_probe_contract::cancellationIsNoRequestTest
+      - test_publisher_probe_contract::emptyQueueTimesOutTest
+    quint_invariants:
+      - test_publisher_probe_contract::unmatchedEventAlwaysRejects
+      - test_publisher_probe_contract::expectRequestUpdatesPending
+      - test_publisher_probe_contract::timesOutOnlyWithoutEvent
+      - test_publisher_probe_contract::demandNeedsSubscription
+    quint_actions:
+      - test_publisher_probe_contract::request
+      - test_publisher_probe_contract::cancel
+      - test_publisher_probe_contract::expectEventPF
+      - test_publisher_probe_contract::expectRequest
+    mbt_replays: [mbt-replays/stream-test-publisher-probe.json]
+    rust_tests:
+      - crates/stream/testkit/tests/test_publisher_probe_mbt_test.rs::test_publisher_probe_matches_quint_spec
+      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::handle_gracefully_partial_function_that_is_not_suitable
+      - crates/stream/testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+    pekko_sources:
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:226-229
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:310-350
+      - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:1110-1119
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:57-70
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-83
 
 negative_control_runs:
   boundary_demand_contract::bugInputBufferOverrunTest:
@@ -208,6 +238,14 @@ negative_control_runs:
     ears_ids: [EARS-SBD-010]
     breaks: [test_sink_probe_contract::toStrictReportsCollectedPrefix]
     mbt_replays: [mbt-replays/stream-test-sink-probe-mutants.json]
+  test_publisher_probe_contract::mutantAcceptUnmatchedTest:
+    ears_ids: [EARS-SBD-011]
+    breaks: [test_publisher_probe_contract::unmatchedEventAlwaysRejects]
+    mbt_replays: [mbt-replays/stream-test-publisher-probe-mutants.json]
+  test_publisher_probe_contract::mutantForgetDemandTest:
+    ears_ids: [EARS-SBD-012]
+    breaks: [test_publisher_probe_contract::expectRequestUpdatesPending]
+    mbt_replays: [mbt-replays/stream-test-publisher-probe-mutants.json]
 
 source_cases:
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
@@ -218,11 +256,10 @@ source_cases:
     scenarios: [SCN-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
     case: handle gracefully partial function that is not suitable
-    scenarios: [SCN-SBD-006]
-    gaps: [GAP-SBD-002]
+    scenarios: [SCN-SBD-006, SCN-SBD-009]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
     case: properly update pendingRequest in expectRequest
-    scenarios: [SCN-SBD-001]
+    scenarios: [SCN-SBD-001, SCN-SBD-009]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
     case: "#toStrict"
     scenarios: [SCN-SBD-001]
@@ -292,11 +329,4 @@ source_cases:
     case: "#expectNextN given specific elements for java list"
     scenarios: [SCN-SBD-005]
 
-gaps:
-  - id: GAP-SBD-002
-    kind: missing-in-quint
-    issue: "#677"
-    note: >-
-      TestPublisherSubscriberSpec.scala:66 checks rejection of an unmatched publisher
-      event by expectEventPF. The Rust test checks both probes, but SCN-SBD-006
-      models only the subscriber rejection at line 67.
+gaps: []
