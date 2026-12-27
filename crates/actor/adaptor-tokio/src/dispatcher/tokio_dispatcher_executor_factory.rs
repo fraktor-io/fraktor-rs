@@ -49,7 +49,10 @@ const DEFAULT_RUNS_PER_YIELD: NonZeroU32 = NonZeroU32::new(32).expect("32 is not
 ///   not take a worker thread away from it.
 ///
 /// An actor that blocks takes a worker thread of the runtime with it. The other
-/// workers go on while the runtime has a free thread for them.
+/// workers go on while the runtime has a free thread for them. Tokio may leave
+/// such a thread asleep, so an executor on a runtime with several threads has one
+/// more thread of its own. It sleeps while no task waits, and wakes the runtime
+/// for a task that has waited for some milliseconds.
 ///
 /// When the runtime ends, the executors on its threads drop the tasks that wait
 /// and refuse new ones. The executor of a pinned dispatcher goes on, on its own

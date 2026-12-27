@@ -1,0 +1,19 @@
+{
+  "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_impl.qnt",
+  "source": "crates/actor/adaptor-tokio/src/dispatcher/run_queue_free_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-tokio",
+  "target_files": [
+    "crates/actor/adaptor-tokio/src/dispatcher/lookout.rs",
+    "crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs",
+    "crates/actor/adaptor-tokio/src/dispatcher/tokio_dispatcher_executor.rs",
+    "crates/actor/adaptor-tokio/src/dispatcher/worker.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-tokio",
+  "target": "fraktor_actor_adaptor_tokio",
+  "job": "quint",
+  "step": "Tokio adaptor MBT",
+  "test": "dispatcher::run_queue::tests::run_queue_free_mbt_test::free_tokio_workers_without_a_lookout_leave_the_model"
+}

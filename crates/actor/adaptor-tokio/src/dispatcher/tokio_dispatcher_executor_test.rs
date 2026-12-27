@@ -29,7 +29,7 @@ use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, Runnable};
 use tokio::runtime::{Builder, Handle, Runtime};
 
 use super::TokioDispatcherExecutor;
-use crate::tests::dilated;
+use crate::tests::{dilated, wait_until, Bedtime};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -124,17 +124,6 @@ fn a_dropped_executor_runs_the_tasks_it_took_and_leaves_no_worker() {
     receive(&received, "the task runs");
     wait_until("the workers leave", || queue.upgrade().is_none());
   }
-}
-
-fn wait_until(what: &str, reached: impl Fn() -> bool) {
-  let steps = 1_000;
-  for _ in 0..steps {
-    if reached() {
-      return;
-    }
-    thread::sleep(dilated(WAIT) / steps);
-  }
-  panic!("{what}");
 }
 
 #[test]
@@ -277,6 +266,27 @@ fn one_blocked_worker_leaves_the_others_to_the_rest() {
   for _ in 0..200 {
     receive(&received, "the other tasks go on");
   }
+  drop(release);
+}
+
+/// One thread takes both workers from the queue of the runtime and blocks in the first. The other
+/// thread falls asleep just then, and Tokio wakes nobody for the second worker (#3321).
+#[test]
+fn a_worker_behind_a_blocked_thread_goes_on_when_the_last_thread_falls_asleep() {
+  let (runtime, [go_first, go_second]) = Bedtime::runtime();
+  let executor = pool(&runtime, 2);
+  let (started, starts) = channel();
+  let (release, released) = channel::<()>();
+  submit(&executor, move || {
+    started.send(()).expect("the test listens");
+    released.recv().ok();
+  });
+  let (sender, received) = channel();
+  submit(&executor, move || sender.send(()).expect("the test listens"));
+  drop(go_first);
+  receive(&starts, "the blocking task starts");
+  drop(go_second);
+  receive(&received, "the other worker runs the next task");
   drop(release);
 }
 

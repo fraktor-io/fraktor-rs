@@ -14,8 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use core::time::Duration;
-use std::env;
+use core::{
+  sync::atomic::{AtomicUsize, Ordering},
+  time::Duration,
+};
+use std::{
+  env,
+  sync::{
+    mpsc::{channel, Receiver, Sender},
+    Arc, Mutex,
+  },
+  thread::{self, ThreadId},
+};
+
+use tokio::runtime::{Builder, Runtime};
 
 pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
@@ -27,4 +39,67 @@ pub(crate) fn dilated(duration: Duration) -> Duration {
     return Duration::ZERO;
   }
   Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
+
+/// Waits until `reached`, for at most five seconds.
+pub(crate) fn wait_until(what: &str, reached: impl Fn() -> bool) {
+  let steps = 1_000;
+  for _ in 0..steps {
+    if reached() {
+      return;
+    }
+    thread::sleep(dilated(Duration::from_secs(5)) / steps);
+  }
+  panic!("{what}");
+}
+
+/// Holds the two threads of a runtime on their way to sleep, until the test lets each one go.
+///
+/// Tokio calls the hook after a thread has looked for work in vain, and before it notes that the
+/// thread sleeps. The second thread looks while the first one is still searching, so Tokio lets it
+/// go to sleep without another look at the queues.
+pub(crate) struct Bedtime {
+  threads: Mutex<Vec<ThreadId>>,
+  gone: [Mutex<Receiver<()>>; 2],
+}
+
+impl Bedtime {
+  /// The runtime with both threads held, and what lets the first and the second one go.
+  pub(crate) fn runtime() -> (Runtime, [Sender<()>; 2]) {
+    let ((go_first, first), (go_second, second)) = (channel(), channel());
+    let gone = [Mutex::new(first), Mutex::new(second)];
+    let bedtime = Arc::new(Self { threads: Mutex::new(Vec::new()), gone });
+    let (starting, parking) = (AtomicUsize::new(0), Arc::clone(&bedtime));
+    let first_is_held = Arc::clone(&bedtime);
+    let runtime = Builder::new_multi_thread()
+      .worker_threads(2)
+      .on_thread_start(move || {
+        if starting.fetch_add(1, Ordering::SeqCst) == 1 {
+          wait_until("the first thread is held", || first_is_held.held() == 1);
+        }
+      })
+      .on_thread_park(move || parking.hold())
+      .build()
+      .expect("a runtime");
+    wait_until("both threads are held", || bedtime.held() == 2);
+    (runtime, [go_first, go_second])
+  }
+
+  fn held(&self) -> usize {
+    self.threads.lock().expect("no test panics").len()
+  }
+
+  fn hold(&self) {
+    let place = {
+      let mut threads = self.threads.lock().expect("no test panics");
+      if threads.contains(&thread::current().id()) {
+        return;
+      }
+      threads.push(thread::current().id());
+      threads.len() - 1
+    };
+    if let Some(gone) = self.gone.get(place) {
+      gone.lock().expect("no test panics").recv().ok();
+    }
+  }
 }

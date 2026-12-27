@@ -4,6 +4,7 @@
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",
   "target_files": [
+    "crates/actor/adaptor-tokio/src/dispatcher/lookout.rs",
     "crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs",
     "crates/actor/adaptor-tokio/src/dispatcher/tokio_dispatcher_executor.rs",
     "crates/actor/adaptor-tokio/src/dispatcher/worker.rs",
@@ -11,7 +12,9 @@
   ],
   "role": "positive",
   "negative_controls": [
-    "tokio-dispatcher-free-workers-broken"
+    "tokio-dispatcher-free-workers-broken",
+    "tokio-dispatcher-lookout-mutant",
+    "tokio-dispatcher-no-lookout"
   ],
   "mode": "quint-connect",
   "package": "fraktor-actor-adaptor-tokio",
