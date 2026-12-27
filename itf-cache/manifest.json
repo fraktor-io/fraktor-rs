@@ -15550,6 +15550,58 @@
       "qnt_closure_hash": "499261db420020ee8100e62a40c6deb276177c9a0baba4373e79f1c65e1d5e52",
       "itf_json_hash": "d0bb431cdb50bb94dfcaebb050ce9876c7e43831cd5f17c86ac4b066d1472093"
     },
+    "logging_remote_instrument_contract/mutantLogsAtMaximumStep": {
+      "spec": "crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt",
+      "trace": "itf-cache/traces/logging_remote_instrument_contract/mutantLogsAtMaximumStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLogsAtMaximumStep",
+      "seed": "0x3248",
+      "max_samples": 10,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "a08ef464d78077e15b139e4d533ab21fe4876286c6aed04944c4c148141e4f83",
+      "itf_json_hash": "906825c5f9e76dfd3b34a952a8f1767e2653d0e2b6ad1ff030a3e0a9fbe17391"
+    },
+    "logging_remote_instrument_contract/mutantLogsBelowThresholdStep": {
+      "spec": "crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt",
+      "trace": "itf-cache/traces/logging_remote_instrument_contract/mutantLogsBelowThresholdStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLogsBelowThresholdStep",
+      "seed": "0x3248",
+      "max_samples": 10,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "a08ef464d78077e15b139e4d533ab21fe4876286c6aed04944c4c148141e4f83",
+      "itf_json_hash": "d4d9f54fd28e150a5ebd6d63fd8fe176c5fabb3ce788253fdf35140a76575e13"
+    },
+    "logging_remote_instrument_contract/mutantMixesClassesStep": {
+      "spec": "crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt",
+      "trace": "itf-cache/traces/logging_remote_instrument_contract/mutantMixesClassesStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantMixesClassesStep",
+      "seed": "0x3248",
+      "max_samples": 10,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "a08ef464d78077e15b139e4d533ab21fe4876286c6aed04944c4c148141e4f83",
+      "itf_json_hash": "155cf3e53c4d926739e77b9718ac9b6647e44b20dd24b9bc8eab898893cbf431"
+    },
+    "logging_remote_instrument_contract/step": {
+      "spec": "crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt",
+      "trace": "itf-cache/traces/logging_remote_instrument_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3248",
+      "max_samples": 10,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "a08ef464d78077e15b139e4d533ab21fe4876286c6aed04944c4c148141e4f83",
+      "itf_json_hash": "24a2669baa1d2ccb2671e14f18d148b0aca3162a04c5a213ff19f16f9e5a5fb6"
+    },
     "mailbox_close_drain_impl/currentOrderTest": {
       "spec": "crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt",
       "trace": "itf-cache/traces/mailbox_close_drain_impl/currentOrderTest.itf.json",

@@ -8064,5 +8064,32 @@
       "crates/actor/kernel/specs/interface/after_timeout_contract.qnt#timeoutExpiresTest"
     ],
     "scope": "pattern::timeout: the value starts at once, the wait starts only while the value is pending, the first of the two to complete decides, and a value that is ready in the same poll as the wait wins. The loser and a dropped race leave nothing running. The replay polls the real future after every step."
+  },
+  "remote-payload-size-report": {
+    "lean": [
+      "tools/lean/product/LoggingRemoteInstrument/Proofs.lean#report_refines",
+      "tools/lean/product/LoggingRemoteInstrument/Proofs.lean#silent_below_the_threshold",
+      "tools/lean/product/LoggingRemoteInstrument/Proofs.lean#first_iff_no_maximum_and_threshold_reached",
+      "tools/lean/product/LoggingRemoteInstrument/Proofs.lean#new_maximum_iff_above_the_known_one",
+      "tools/lean/product/LoggingRemoteInstrument/Proofs.lean#silent_within_ten_percent"
+    ],
+    "pbt": [
+      "crates/remote/kernel-domain/src/logging_remote_instrument_test.rs#the_maximum_is_what_pekko_computes_with_doubles"
+    ],
+    "scope": "Whether the size of a sent message is logged, and the maximum of its class from then on. Lean proves for all i32 thresholds, maxima and sizes that a size below the threshold is silent, that the first one to reach it is logged, that a later one is logged exactly when it is above the maximum, and that the maximum is 11/10 of the size, cut off and saturated. A test compares it with the double arithmetic of Pekko."
+  },
+  "remote-logging-instrument": {
+    "mbt": [
+      "remote-logging-instrument"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt#smallMessagesAreSilent",
+      "crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt#firstLargeMessageIsLogged",
+      "crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt#onlyAGrowthIsLoggedAgain"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/logging_remote_instrument/installation.rs#a_wrapped_message_is_named_by_the_message_inside"
+    ],
+    "scope": "The instrument that logs the sizes of large messages. The replay sends messages of two classes through the encoder of a connection and compares what arrives on the event stream. Tests cover the text, the level and the source of the entries, the logging filter of the system, the installation by log-frame-size-exceeding next to configured instruments, and the class that is named for each message of Artery and for wrapped messages."
   }
 }

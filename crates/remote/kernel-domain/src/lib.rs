@@ -32,6 +32,7 @@ pub mod flush;
 pub mod framing;
 pub mod handshake;
 pub mod instrument_metadata;
+pub mod logging_remote_instrument;
 pub mod outbound_stream;
 mod path_hash;
 pub mod quarantine;

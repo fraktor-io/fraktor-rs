@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::time::Duration;
 
+use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel};
 use fraktor_remote_kernel_domain::{
   envelope_header::LeWord,
   framing::FrameLimits,
@@ -26,7 +27,11 @@ use fraktor_remote_kernel_domain::{
 };
 use fraktor_remote_port::RemoteClockPort;
 
-use super::{InstrumentDiagnostic, InstrumentError, InstrumentedMessage, MetadataEntries, RemoteInstrument};
+use super::{
+  InstrumentDiagnostic, InstrumentError, InstrumentedMessage, LoggingRemoteInstrument, MetadataEntries,
+  RemoteInstrument,
+};
+use crate::kernel::artery::artery_settings::ArterySettings;
 
 /// Receives what the instruments missed.
 type DiagnosticLog = Box<dyn FnMut(InstrumentDiagnostic<'_>) + Send>;
@@ -54,6 +59,28 @@ impl<M> RemoteInstruments<M> {
     instruments.sort_by_key(|instrument| instrument.identifier());
     let times_serialization = instruments.iter().any(|instrument| instrument.serialization_timing_enabled());
     Self { instruments, log: Box::new(log), clock: Box::new(move || clock.now_nanos()), times_serialization }
+  }
+
+  /// The `configured` instruments and, when `log-frame-size-exceeding` is on in `settings`, a
+  /// [`LoggingRemoteInstrument`] that names user messages with `user_class`
+  /// (`RemoteInstrument.scala:452-481`). What they miss is logged on the event stream of `system` at
+  /// debug level. Each encoder and decoder is to have instruments of its own.
+  #[must_use]
+  pub fn create(
+    system: &ActorSystem,
+    settings: &ArterySettings,
+    mut configured: Vec<Box<dyn RemoteInstrument<M>>>,
+    user_class: fn(&M) -> &'static str,
+    clock: impl RemoteClockPort + Send + 'static,
+  ) -> Self
+  where
+    M: 'static,
+  {
+    if let Some(threshold) = settings.values().log_frame_size_exceeding {
+      configured.push(Box::new(LoggingRemoteInstrument::new(system, threshold, user_class)));
+    }
+    let log = LoggingRemoteInstrument::<M>::system_log(system, "RemoteInstruments");
+    Self::new(configured, clock, move |diagnostic| log.log(LogLevel::Debug, "{}", &[diagnostic]))
   }
 
   /// No instruments, which a connection has until it is given some.
