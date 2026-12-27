@@ -14,3 +14,11 @@ import Wasm32Check
 #print axioms wasm32_check_domain.cause_getrandom_first
 #print axioms wasm32_check_domain.cause_mio_before_zstd_sys
 #print axioms wasm32_check_domain.cause_zstd_sys
+#print axioms wasm32_check_domain.classify_total
+#print axioms wasm32_check_domain.classify_layer_iff
+#print axioms wasm32_check_domain.classify_host_adaptor_iff
+#print axioms wasm32_check_domain.classify_adaptor_iff
+#print axioms wasm32_check_domain.classify_testkit_iff
+#print axioms wasm32_check_domain.classify_bundle_iff
+#print axioms wasm32_check_domain.classify_none_iff
+#print axioms wasm32_check_domain.query_checks

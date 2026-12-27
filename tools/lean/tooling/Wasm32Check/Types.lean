@@ -76,4 +76,30 @@ inductive Cause where
 | Mio : Cause
 | ZstdSys : Cause
 
+/-- [wasm32_check_domain::Word]
+    Source: 'wasm32-check-domain/src/lib.rs', lines 135:0-146:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Word where
+| Kernel : Word
+| Port : Word
+| Domain : Word
+| Typed : Word
+| Query : Word
+| Adaptor : Word
+| HostRuntime : Word
+| Other : Word
+
+/-- [wasm32_check_domain::NameShape]
+    Source: 'wasm32-check-domain/src/lib.rs', lines 151:0-164:1
+    Visibility: public -/
+@[discriminant isize]
+inductive NameShape where
+| Unprefixed : NameShape
+| Testkit : NameShape
+| Family : NameShape
+| Two : Word → NameShape
+| Three : Word → Word → NameShape
+| Longer : NameShape
+
 end wasm32_check_domain
