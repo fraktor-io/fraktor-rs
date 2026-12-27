@@ -20,7 +20,7 @@
 use core::time::Duration;
 
 use fraktor_actor as _;
-use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::{dispatch::DEFAULT_DISPATCHER_ID, pattern::circuit_breaker::CircuitBreakerSettings};
 use fraktor_config_kernel::Config;
 use fraktor_persistence_kernel::{
   classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},
@@ -184,6 +184,27 @@ fn journal_and_snapshot_plugin_fallback_and_runtime_override_resolve() {
   assert!(snap.snapshot_is_optional());
   assert!(!snap.only_one_snapshot());
   assert_eq!(snap.circuit_breaker().max_failures(), 5);
+}
+
+// `reference.conf:129-133,190-194`, read as in `AsyncWriteJournal.scala:46-52` and `SnapshotStore.scala:34-41`.
+#[test]
+fn circuit_breaker_settings_have_the_pekko_defaults_and_each_key_can_be_replaced() {
+  let seconds = Duration::from_secs;
+  let breaker = |failures, call, reset| CircuitBreakerSettings::new(failures, seconds(call), seconds(reset));
+  for (keys, journal, store) in [
+    ("", breaker(10, 10, 30), breaker(5, 20, 60)),
+    ("circuit-breaker.max-failures = 2", breaker(2, 10, 30), breaker(2, 20, 60)),
+    ("circuit-breaker.call-timeout = 3s", breaker(10, 3, 30), breaker(5, 3, 60)),
+    ("circuit-breaker.reset-timeout = 7s", breaker(10, 10, 7), breaker(5, 20, 7)),
+  ] {
+    let system = Config::parse_str(&format!("my.plugin {{ class = \"p\"\n {keys} }}")).expect("parse system");
+    let section = PluginConfigResolver::resolve_journal_section(&system, "my.plugin", None).expect("journal");
+    let (_, settings) = PluginConfigResolver::journal_settings_from_section(&section).expect("journal settings");
+    assert_eq!(settings.circuit_breaker(), journal, "journal with `{keys}`");
+    let section = PluginConfigResolver::resolve_snapshot_store_section(&system, "my.plugin", None).expect("store");
+    let (_, settings) = PluginConfigResolver::snapshot_store_settings_from_section(&section).expect("store settings");
+    assert_eq!(settings.circuit_breaker(), store, "snapshot store with `{keys}`");
+  }
 }
 
 #[test]
