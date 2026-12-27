@@ -18,7 +18,7 @@
 
 use std::{num::NonZeroUsize, time::Duration};
 
-use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize, TaskQueueType};
+use fraktor_actor_port::executor::{ExecutorSettings, FixedPoolSize, TaskQueueType};
 
 use super::config::scaled_pool_size;
 
@@ -116,9 +116,8 @@ impl ThreadPoolConfig {
   }
 
   /// The pool that the `settings` of a dispatcher ask for. What they leave out is
-  /// as in this configuration. So is everything when they name another executor,
-  /// because Pekko then reads the section of that one
-  /// (`AbstractDispatcher.scala:410-448`).
+  /// as in this configuration. They name the `thread-pool-executor` or none: the
+  /// factories make the executor that they name.
   ///
   /// Mirrors `ThreadPoolExecutorConfigurator` (`AbstractDispatcher.scala:558-594`),
   /// which reads `keep-alive-time` in whole milliseconds.
@@ -128,9 +127,6 @@ impl ThreadPoolConfig {
   /// Panics when `fixed-pool-size` is 0, which the pool behind Pekko's dispatchers
   /// refuses too when it is made.
   pub(super) fn with_settings(mut self, settings: &ExecutorSettings) -> Self {
-    if matches!(settings.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin | ExecutorKind::AffinityPool)) {
-      return self;
-    }
     if let Some(core) = settings.resolve_core_pool_size(scaled_pool_size) {
       let fixed = settings.fixed_pool_size;
       assert!(fixed != Some(FixedPoolSize::Threads(0)), "a thread pool cannot have a fixed-pool-size of 0");

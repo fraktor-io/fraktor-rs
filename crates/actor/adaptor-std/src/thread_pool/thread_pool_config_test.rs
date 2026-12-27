@@ -18,7 +18,7 @@
 
 use std::time::Duration;
 
-use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
+use fraktor_actor_port::executor::{ExecutorSettings, FixedPoolSize};
 
 use super::ThreadPoolConfig;
 use crate::thread_pool::scaled_pool_size;
@@ -50,19 +50,6 @@ fn settings_change_only_what_they_have() {
   assert_eq!(config.with_settings(&size), config.with_core(7));
   assert_eq!(config.with_settings(&time), config.with_keep_alive_time(Duration::from_secs(9)));
   assert_eq!(config.with_settings(&timeout), config.with_allow_core_timeout(true));
-}
-
-#[test]
-fn settings_that_name_another_executor_change_nothing() {
-  let config = ThreadPoolConfig::new(3).with_keep_alive_time(Duration::from_secs(5));
-  let keys = ExecutorSettings::empty()
-    .with_fixed_pool_size(FixedPoolSize::Threads(0))
-    .with_keep_alive_time(Duration::ZERO)
-    .with_allow_core_timeout(false);
-
-  for executor in [ExecutorKind::Default, ExecutorKind::ForkJoin] {
-    assert_eq!(config.with_settings(&keys.with_executor(executor)), config, "{executor:?}");
-  }
 }
 
 #[test]
