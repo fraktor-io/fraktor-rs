@@ -30,10 +30,16 @@
   clippy::needless_doctest_main
 )]
 
+mod entered;
+mod plugin;
+mod plugin_workers;
+mod port_task;
 mod tokio_journal;
+mod tokio_plugin_executor;
 mod tokio_port_future;
 mod tokio_snapshot_store;
 
 pub use tokio_journal::TokioJournal;
+pub use tokio_plugin_executor::TokioPluginExecutor;
 pub use tokio_port_future::TokioPortFuture;
 pub use tokio_snapshot_store::TokioSnapshotStore;

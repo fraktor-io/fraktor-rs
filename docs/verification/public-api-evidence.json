@@ -2106,6 +2106,20 @@
     ],
     "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the dispatchers, the default ones or those that the settings name, that run the file work and end with the system. persistence_file_store_refused_impl.qnt covers a FileJournal whose replay dispatcher refuses its work, while writes and deletes end inside their call."
   },
+  "persistence-adaptor-tokio-executor": {
+    "mbt": [
+      "persistence-tokio-executor"
+    ],
+    "pbt": [
+      "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#closed_owner_refuses_late_plugin_factories",
+      "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#owned_ports_reject_calls_after_shutdown",
+      "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#owned_write_survives_application_and_owner_shutdown"
+    ],
+    "quint": [
+      "crates/persistence/adaptor-tokio/specs/impl/tokio_plugin_executor_impl.qnt#invariant"
+    ],
+    "scope": "The executor drains open plugin calls on owner drop, rejects late work and leaves application runtimes alive. A journal actor replies after application shutdown."
+  },
   "persistence-adaptor-tokio-plugin": {
     "pbt": [
       "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#tokio_journal_and_snapshot_store_run_as_persistence_extension_actors"

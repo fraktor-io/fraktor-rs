@@ -83,8 +83,23 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
 | `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`, `classic`, `delivery`, `durable_state`, `extension` (`Persistence`, `PersistenceSetup`, `PluginSettings`), `journal`, `lifecycle`, `permitter`, `replay`, `snapshot` |
 | `fraktor-persistence-adaptor-std` | `std` | `driver` (`BlockingPortFuture`), `storage` (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`) |
-| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioJournal`, `TokioSnapshotStore`, `TokioPortFuture` |
+| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioPluginExecutor`, `TokioJournal`, `TokioSnapshotStore`, `TokioPortFuture` |
 | `fraktor-persistence` | `std` / Tokio | `PersistenceBundle` (`file_persistence_setup`, `file_journal_plugin`, `local_snapshot_store_plugin`; with `tokio`, also `tokio_journal_plugin` and `tokio_snapshot_store_plugin`) |
+
+#### Tokio persistence plugins
+
+Create a `TokioPluginExecutor` with a nonzero worker count. Pass a reference to
+`TokioJournal::owned_plugin_settings` and `TokioSnapshotStore::owned_plugin_settings`.
+Keep the executor alive while the actors accept work. The plugin factory enters its
+Tokio context. Inside a call, `tokio::spawn`, `tokio::task::spawn_blocking` and
+`Handle::current()` use the runtime that fraktor owns. Open connections there.
+A connection tied to the application runtime can fail when the application stops it.
+
+Dropping the owner rejects new calls and lets accepted calls finish in the background.
+For a synchronous shutdown, drive or drop outstanding port futures and call
+`shutdown_and_wait()` from an independent thread. A call that never finishes can
+keep shutdown waiting. The `new` and `plugin_settings` constructors that take a
+`Handle` leave shutdown to the application. Keep that runtime alive through the last call.
 
 ### Configuration
 

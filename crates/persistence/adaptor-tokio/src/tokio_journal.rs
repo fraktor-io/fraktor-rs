@@ -19,23 +19,22 @@
 use std::sync::Arc;
 
 use fraktor_persistence_kernel::{extension::PluginSettings, journal::AsyncWriteJournal};
-use fraktor_persistence_port::journal::{JournalPort, JournalWriteBatch, RecoveryCallback};
+use fraktor_persistence_port::journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback};
 use tokio::runtime::Handle;
 
-use crate::TokioPortFuture;
+use crate::{plugin::Plugin, TokioPluginExecutor, TokioPortFuture};
 
 /// Wraps a [`JournalPort`] whose futures require an active Tokio runtime context so it can run
 /// inside [`AsyncWriteJournal`] on any actor system dispatcher (#2587, #2799).
 pub struct TokioJournal<J> {
-  inner: Option<J>,
-  handle: Handle,
+  plugin: Plugin<J>,
 }
 
 impl<J: JournalPort> TokioJournal<J> {
   /// Wraps `inner` so every journal call and plugin drop enters `handle`.
   #[must_use]
   pub const fn new(inner: J, handle: Handle) -> Self {
-    Self { inner: Some(inner), handle }
+    Self { plugin: Plugin::external(inner, handle) }
   }
 
   /// Builds [`PluginSettings`] that start an [`AsyncWriteJournal`] actor backed by `create`,
@@ -53,15 +52,30 @@ impl<J: JournalPort> TokioJournal<J> {
     })
   }
 
-  fn inner(&self) -> &J {
-    self.inner.as_ref().expect("TokioJournal used after drop")
+  /// Runs calls on the workers of `owner`. Keep the owner alive to accept new calls.
+  #[must_use]
+  pub fn owned(inner: J, owner: &TokioPluginExecutor) -> Self {
+    Self { plugin: Plugin::owned(inner, owner.executor.clone()) }
   }
-}
 
-impl<J> Drop for TokioJournal<J> {
-  fn drop(&mut self) {
-    let _entered = self.handle.enter();
-    drop(self.inner.take());
+  /// Builds plugin settings for the owned workers. New calls fail after owner shutdown.
+  #[must_use]
+  pub fn owned_plugin_settings(
+    owner: &TokioPluginExecutor,
+    create: impl Fn() -> J + Send + Sync + 'static,
+  ) -> PluginSettings {
+    let executor = owner.executor.clone();
+    let create = Arc::new(create);
+    PluginSettings::new(move |_, _| {
+      let _lookup = executor.begin_start()?;
+      let executor = executor.clone();
+      let create = Arc::clone(&create);
+      Ok(AsyncWriteJournal::props_with_context(move |_| {
+        let _creation = executor.begin_start()?;
+        let _entered = executor.handle.enter();
+        Ok(Self { plugin: Plugin::owned(create(), executor.clone()) })
+      }))
+    })
   }
 }
 
@@ -84,8 +98,12 @@ impl<J: JournalPort> JournalPort for TokioJournal<J> {
     Self: 'a;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
-    let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner().write_messages(batches))
+    self.plugin.call(
+      batches,
+      |plugin, batches| plugin.write_messages(batches),
+      |plugin, batches| async move { plugin.write_messages(batches).await },
+      JournalError::Unavailable,
+    )
   }
 
   fn replay_messages<'a>(
@@ -96,16 +114,31 @@ impl<J: JournalPort> JournalPort for TokioJournal<J> {
     max: u64,
     recovery_callback: RecoveryCallback,
   ) -> Self::ReplayFuture<'a> {
-    let _entered = self.handle.enter();
-    TokioPortFuture::new(
-      self.handle.clone(),
-      self.inner().replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback),
+    self.plugin.call(
+      (persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback),
+      |plugin, (persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback)| {
+        plugin.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback)
+      },
+      |plugin, (persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback)| {
+        let persistence_id = persistence_id.to_owned();
+        async move {
+          plugin.replay_messages(&persistence_id, from_sequence_nr, to_sequence_nr, max, recovery_callback).await
+        }
+      },
+      JournalError::Unavailable,
     )
   }
 
   fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
-    let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner().delete_messages_to(persistence_id, to_sequence_nr))
+    self.plugin.call(
+      (persistence_id, to_sequence_nr),
+      |plugin, (persistence_id, to_sequence_nr)| plugin.delete_messages_to(persistence_id, to_sequence_nr),
+      |plugin, (persistence_id, to_sequence_nr)| {
+        let persistence_id = persistence_id.to_owned();
+        async move { plugin.delete_messages_to(&persistence_id, to_sequence_nr).await }
+      },
+      JournalError::Unavailable,
+    )
   }
 
   fn read_highest_sequence_nr<'a>(
@@ -113,7 +146,14 @@ impl<J: JournalPort> JournalPort for TokioJournal<J> {
     persistence_id: &'a str,
     from_sequence_nr: u64,
   ) -> Self::HighestSeqNrFuture<'a> {
-    let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner().read_highest_sequence_nr(persistence_id, from_sequence_nr))
+    self.plugin.call(
+      (persistence_id, from_sequence_nr),
+      |plugin, (persistence_id, from_sequence_nr)| plugin.read_highest_sequence_nr(persistence_id, from_sequence_nr),
+      |plugin, (persistence_id, from_sequence_nr)| {
+        let persistence_id = persistence_id.to_owned();
+        async move { plugin.read_highest_sequence_nr(&persistence_id, from_sequence_nr).await }
+      },
+      JournalError::Unavailable,
+    )
   }
 }

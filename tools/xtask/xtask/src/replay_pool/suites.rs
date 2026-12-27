@@ -78,6 +78,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    step:   "Persistence Tokio executor MBT",
+    args:   &["-p", "fraktor-persistence-adaptor-tokio", "--test", "quint_replays"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(4),
     step:   "Stream kernel MBT",
     args:   &["-p", "fraktor-stream-kernel", "--test", "quint_replays"],
