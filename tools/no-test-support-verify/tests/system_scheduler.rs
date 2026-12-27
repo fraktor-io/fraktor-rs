@@ -46,7 +46,7 @@ impl Actor for Ticker {
     message: Message,
   ) -> Result<(), ActorError> {
     match message.downcast_ref::<&str>().copied() {
-      | Some("start") => context.timers().start_single_timer("T", Message::new("tick"), TIMER),
+      | Some("start") => context.timers().start_single_timer("T", Message::new("tick"), TIMER)?,
       | Some("tick") => self.0.store(true, Ordering::SeqCst),
       | _ => {},
     };

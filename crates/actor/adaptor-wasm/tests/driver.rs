@@ -121,7 +121,7 @@ struct Ticker {
 impl Ticker {
   fn arm(&self, context: &mut ActorContext<'_>, number: u32) {
     let tick = Tick { number, armed_at: self.host.now() };
-    context.timers().start_single_timer("tick", Message::new(tick), DELAY);
+    context.timers().start_single_timer("tick", Message::new(tick), DELAY).expect("the scheduler takes the timer");
   }
 }
 

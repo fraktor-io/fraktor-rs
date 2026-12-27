@@ -52,7 +52,7 @@ impl TailChopping {
 impl Actor for TailChopping {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
     ctx.tell(&self.primary, Lookup);
-    ctx.timers().start_single_timer(TIMER, Message::new(Deadline::TryBackup), self.next_request_after);
+    ctx.timers().start_single_timer(TIMER, Message::new(Deadline::TryBackup), self.next_request_after)?;
     Ok(())
   }
 
@@ -60,7 +60,7 @@ impl Actor for TailChopping {
     let outcome = match message.downcast_ref::<Deadline>() {
       | Some(Deadline::TryBackup) => {
         ctx.tell(&self.backup, Lookup);
-        ctx.timers().start_single_timer(TIMER, Message::new(Deadline::Final), self.final_timeout);
+        ctx.timers().start_single_timer(TIMER, Message::new(Deadline::Final), self.final_timeout)?;
         return Ok(());
       },
       | Some(Deadline::Final) => Outcome::TimedOut,

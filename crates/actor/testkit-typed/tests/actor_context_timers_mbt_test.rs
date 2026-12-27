@@ -102,12 +102,13 @@ struct Harness {
 fn start_timer(timers: &TimerScheduler<Command>, key: &str, mode: u8) {
   let timer_key = TimerKey::new(key.to_owned());
   let delay = Duration::from_millis(10);
-  match mode {
+  let started = match mode {
     | 1 => timers.start_single_timer(timer_key, Command::Fired, delay),
     | 2 => timers.start_timer_with_fixed_delay(timer_key, Command::Fired, delay),
     | 3 => timers.start_timer_at_fixed_rate(timer_key, Command::Fired, delay),
     | other => panic!("unknown timer mode: {other}"),
-  }
+  };
+  started.expect("the scheduler takes the timer");
 }
 
 impl Harness {

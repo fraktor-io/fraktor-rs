@@ -108,14 +108,14 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
     assert!(max >= min, "resend_interval_max must be at least resend_interval_min");
     Behaviors::with_timers(move |timers| {
       let service_key = service_key.clone();
-      Behaviors::setup(move |ctx| {
+      Behaviors::try_setup(move |ctx| {
         if let Some(key) = &service_key {
           ctx.system().receptionist().tell(Receptionist::register(key, ctx.self_ref()));
         }
         let confirm_to = ctx.message_adapter(|_: Confirmed| Self(ConsumerCommand::Confirm));
         let mut consumer = Consumer::new(settings, confirm_to, timers.clone());
-        consumer.start_retry_timer();
-        consumer.behavior()
+        consumer.start_retry_timer()?;
+        Ok(consumer.behavior())
       })
     })
   }

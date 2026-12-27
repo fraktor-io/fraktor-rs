@@ -459,7 +459,9 @@ impl Scene {
 
   /// The subject starts a timer that brings it `message`.
   pub(crate) fn start_timer(&mut self, message: Message) {
-    self.command(move |context, _| context.timers().start_single_timer("tick", message.clone(), TICK));
+    self.command(move |context, _| {
+      context.timers().start_single_timer("tick", message.clone(), TICK).expect("the scheduler takes the timer")
+    });
     let scheduler = Arc::clone(&self.scheduler);
     self.drive.run_until(&mut self.system, |_| scheduler.tick.lock().unwrap().is_some());
   }

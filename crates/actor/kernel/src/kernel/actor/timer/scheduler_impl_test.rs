@@ -35,7 +35,6 @@ use crate::kernel::tests::ChannelBoundary;
 
 use crate::kernel::actor::scheduler::FnSchedulerTask;
 use core::mem;
-use std::panic;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum RecordedKind {
   Once { delay: Duration },
@@ -192,7 +191,9 @@ fn single_timer_delivers_at_most_once_and_deactivates() {
   let mock = Arc::new(MockScheduler::new());
   let mut timers = build_fixture(&system, Arc::clone(&mock), Arc::new(|_| false));
 
-  timers.start_single_timer("T", Message::new("tick-1"), Duration::from_millis(10));
+  timers
+    .start_single_timer("T", Message::new("tick-1"), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
   assert!(timers.is_timer_active("T"));
 
   let records = mock.take_records();
@@ -222,20 +223,28 @@ fn fixed_delay_and_fixed_rate_timers_repeat_and_forward_delays() {
   let mock = Arc::new(MockScheduler::new());
   let mut timers = build_fixture(&system, Arc::clone(&mock), Arc::new(|_| false));
 
-  timers.start_timer_with_fixed_delay("D2", Message::new("d2"), Duration::from_millis(15));
-  timers.start_timer_with_fixed_delay_with_initial(
-    "D3",
-    Message::new("d3"),
-    Duration::from_millis(5),
-    Duration::from_millis(25),
-  );
-  timers.start_timer_at_fixed_rate("R2", Message::new("r2"), Duration::from_millis(20));
-  timers.start_timer_at_fixed_rate_with_initial(
-    "R3",
-    Message::new("r3"),
-    Duration::from_millis(7),
-    Duration::from_millis(30),
-  );
+  timers
+    .start_timer_with_fixed_delay("D2", Message::new("d2"), Duration::from_millis(15))
+    .expect("the scheduler takes the timer");
+  timers
+    .start_timer_with_fixed_delay_with_initial(
+      "D3",
+      Message::new("d3"),
+      Duration::from_millis(5),
+      Duration::from_millis(25),
+    )
+    .expect("the scheduler takes the timer");
+  timers
+    .start_timer_at_fixed_rate("R2", Message::new("r2"), Duration::from_millis(20))
+    .expect("the scheduler takes the timer");
+  timers
+    .start_timer_at_fixed_rate_with_initial(
+      "R3",
+      Message::new("r3"),
+      Duration::from_millis(7),
+      Duration::from_millis(30),
+    )
+    .expect("the scheduler takes the timer");
 
   let records = mock.take_records();
   assert_eq!(records.len(), 4);
@@ -276,8 +285,12 @@ fn replacing_timer_cancels_old_handle_and_discards_old_generation() {
   let mock = Arc::new(MockScheduler::new());
   let mut timers = build_fixture(&system, Arc::clone(&mock), Arc::new(|_| false));
 
-  timers.start_single_timer("T", Message::new("gen-1"), Duration::from_millis(10));
-  timers.start_single_timer("T", Message::new("gen-2"), Duration::from_millis(20));
+  timers
+    .start_single_timer("T", Message::new("gen-1"), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
+  timers
+    .start_single_timer("T", Message::new("gen-2"), Duration::from_millis(20))
+    .expect("the scheduler takes the timer");
 
   let records = mock.take_records();
   assert_eq!(records.len(), 2);
@@ -305,7 +318,9 @@ fn cancel_deactivates_cancels_handle_discards_enqueued_and_is_idempotent() {
   let mock = Arc::new(MockScheduler::new());
   let mut timers = build_fixture(&system, Arc::clone(&mock), Arc::new(|_| false));
 
-  timers.start_single_timer("T", Message::new("tick"), Duration::from_millis(10));
+  timers
+    .start_single_timer("T", Message::new("tick"), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
   let records = mock.take_records();
   assert_eq!(records.len(), 1);
 
@@ -330,8 +345,12 @@ fn stale_timer_from_old_owner_is_discarded_even_with_same_key_and_generation() {
 
   assert_ne!(old_timers.owner, new_timers.owner);
 
-  old_timers.start_single_timer("T", Message::new("old"), Duration::from_millis(10));
-  new_timers.start_single_timer("T", Message::new("new"), Duration::from_millis(10));
+  old_timers
+    .start_single_timer("T", Message::new("old"), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
+  new_timers
+    .start_single_timer("T", Message::new("new"), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
 
   let records = mock.take_records();
   assert_eq!(records.len(), 2);
@@ -360,8 +379,12 @@ fn cancel_all_and_drop_cancel_every_active_timer() {
 
   {
     let mut timers = build_fixture(&system, Arc::clone(&mock), Arc::new(|_| false));
-    timers.start_single_timer("A", Message::new("a"), Duration::from_millis(10));
-    timers.start_timer_with_fixed_delay("B", Message::new("b"), Duration::from_millis(10));
+    timers
+      .start_single_timer("A", Message::new("a"), Duration::from_millis(10))
+      .expect("the scheduler takes the timer");
+    timers
+      .start_timer_with_fixed_delay("B", Message::new("b"), Duration::from_millis(10))
+      .expect("the scheduler takes the timer");
     let first_batch = mock.take_records();
     assert_eq!(first_batch.len(), 2);
 
@@ -371,8 +394,12 @@ fn cancel_all_and_drop_cancel_every_active_timer() {
     assert!(first_batch[0].handle.is_cancelled());
     assert!(first_batch[1].handle.is_cancelled());
 
-    timers.start_single_timer("C", Message::new("c"), Duration::from_millis(10));
-    timers.start_timer_at_fixed_rate("D", Message::new("d"), Duration::from_millis(10));
+    timers
+      .start_single_timer("C", Message::new("c"), Duration::from_millis(10))
+      .expect("the scheduler takes the timer");
+    timers
+      .start_timer_at_fixed_rate("D", Message::new("d"), Duration::from_millis(10))
+      .expect("the scheduler takes the timer");
   }
 
   let dropped_batch = mock.take_records();
@@ -389,8 +416,12 @@ fn classifies_not_influence_receive_timeout_messages_at_start_boundary() {
     Arc::new(|message| message.downcast_ref::<SilentTick>().is_some());
   let mut timers = build_fixture(&system, Arc::clone(&mock), predicate);
 
-  timers.start_single_timer("silent", Message::new(SilentTick), Duration::from_millis(10));
-  timers.start_single_timer("loud", Message::new("loud"), Duration::from_millis(10));
+  timers
+    .start_single_timer("silent", Message::new(SilentTick), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
+  timers
+    .start_single_timer("loud", Message::new("loud"), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
 
   let records = mock.take_records();
   assert_eq!(records.len(), 2);
@@ -419,21 +450,51 @@ fn schedule_failure_cancels_existing_timer_and_leaves_no_invalid_entry() {
   let mock = Arc::new(MockScheduler::new());
   let mut timers = build_fixture(&system, Arc::clone(&mock), Arc::new(|_| false));
 
-  timers.start_single_timer("T", Message::new("initial"), Duration::from_millis(10));
+  timers
+    .start_single_timer("T", Message::new("initial"), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
   let initial_records = mock.take_records();
   assert_eq!(initial_records.len(), 1);
 
   mock.fail_next(ScheduleError::DelayTooLong(String::from("delay exceeds max")));
-  let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
-    timers.start_single_timer("T", Message::new("failing"), Duration::from_secs(999_999));
-  }));
-  assert!(outcome.is_err());
+  let outcome = timers.start_single_timer("T", Message::new("failing"), Duration::from_secs(999_999));
+  assert_eq!(outcome, Err(ScheduleError::DelayTooLong(String::from("delay exceeds max"))));
 
   assert!(initial_records[0].handle.is_cancelled());
   assert!(!timers.is_timer_active("T"));
 
   let old_header = TimerSchedulerImpl::extract_timer_msg(&initial_records[0].message).expect("old header");
   assert!(matches!(timers.intercept_timer_msg(old_header), TimerInterceptOutcome::Removed));
+}
+
+/// Pekko throws out of `startTimer` before it adds the new timer (`TimerSchedulerImpl.scala:98-108`).
+#[test]
+fn every_start_returns_the_refusal_and_keeps_the_other_timers() {
+  const PERIOD: Duration = Duration::from_millis(10);
+  let starts: [fn(&mut dyn TimerScheduler) -> Result<(), ScheduleError>; 5] = [
+    |timers| timers.start_single_timer("T", Message::new("refused"), PERIOD),
+    |timers| timers.start_timer_with_fixed_delay("T", Message::new("refused"), PERIOD),
+    |timers| timers.start_timer_with_fixed_delay_with_initial("T", Message::new("refused"), PERIOD, PERIOD),
+    |timers| timers.start_timer_at_fixed_rate("T", Message::new("refused"), PERIOD),
+    |timers| timers.start_timer_at_fixed_rate_with_initial("T", Message::new("refused"), PERIOD, PERIOD),
+  ];
+  let system = ActorSystem::new("TimerRefusalUnit", Arc::new(ChannelBoundary::new()));
+  let mock = Arc::new(MockScheduler::new());
+  let mut timers = build_fixture(&system, Arc::clone(&mock), Arc::new(|_| false));
+  timers.start_single_timer("other", Message::new("kept"), PERIOD).expect("the scheduler takes the timer");
+  let kept = mock.take_records();
+
+  for start in starts {
+    let refusal = ScheduleError::SchedulerShutDown(String::from("cannot enqueue after timer shutdown"));
+    mock.fail_next(refusal.clone());
+    assert_eq!(start(&mut timers), Err(refusal));
+    assert_eq!(timers.timers.keys().collect::<Vec<_>>(), ["other"]);
+    assert!(!kept[0].handle.is_cancelled());
+    assert!(mock.take_records().is_empty());
+  }
+
+  assert_eq!(timers.start_single_timer("T", Message::new("later"), PERIOD), Ok(()));
+  assert!(timers.is_timer_active("T"));
 }
 
 #[test]
@@ -443,7 +504,9 @@ fn timer_scheduler_trait_is_object_safe() {
   let mut timers = build_fixture(&system, Arc::clone(&mock), Arc::new(|_| false));
 
   let dyn_scheduler: &mut dyn TimerScheduler = &mut timers;
-  dyn_scheduler.start_single_timer("T", Message::new("via-dyn"), Duration::from_millis(10));
+  dyn_scheduler
+    .start_single_timer("T", Message::new("via-dyn"), Duration::from_millis(10))
+    .expect("the scheduler takes the timer");
   assert!(dyn_scheduler.is_timer_active("T"));
   dyn_scheduler.cancel("T");
   assert!(!dyn_scheduler.is_timer_active("T"));

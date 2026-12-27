@@ -184,7 +184,7 @@ impl Actor for WithTimersAndLogging {
       | Some(&s) => {
         self.log.log(LogLevel::Info, "Received: {}", &[s]);
         self.reply_to = Some(context.sender());
-        context.timers().start_single_timer("key", Message::new("tick"), Duration::from_millis(200));
+        context.timers().start_single_timer("key", Message::new("tick"), Duration::from_millis(200))?;
       },
       | None => context.unhandled(message),
     }

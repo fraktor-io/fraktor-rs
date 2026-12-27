@@ -223,20 +223,26 @@ impl TimerActor {
 
   fn command(&mut self, context: &mut ActorContext<'_>, command: &Command) {
     match command {
-      | Command::StartSingle(key, Some(payload)) => context.timers().start_single_timer(key, payload.message(), DELAY),
-      | Command::StartSingle(key, None) => context.timers().start_single_timer(key, Message::new(PoisonPill), DELAY),
-      | Command::StartRepeating(key, payload) => {
-        context.timers().start_timer_with_fixed_delay(key, payload.message(), DELAY)
+      | Command::StartSingle(key, payload) => {
+        let message = payload.as_ref().map_or_else(|| Message::new(PoisonPill), Payload::message);
+        context.timers().start_single_timer(key, message, DELAY).expect("the scheduler takes the timer");
       },
-      | Command::StartFixedRate(key, payload) => {
-        context.timers().start_timer_at_fixed_rate(key, payload.message(), DELAY)
-      },
-      | Command::StartFixedDelayWithInitial(key, payload, initial) => {
-        context.timers().start_timer_with_fixed_delay_with_initial(key, payload.message(), *initial, DELAY)
-      },
-      | Command::StartFixedRateWithInitial(key, payload, initial) => {
-        context.timers().start_timer_at_fixed_rate_with_initial(key, payload.message(), *initial, DELAY)
-      },
+      | Command::StartRepeating(key, payload) => context
+        .timers()
+        .start_timer_with_fixed_delay(key, payload.message(), DELAY)
+        .expect("the scheduler takes the timer"),
+      | Command::StartFixedRate(key, payload) => context
+        .timers()
+        .start_timer_at_fixed_rate(key, payload.message(), DELAY)
+        .expect("the scheduler takes the timer"),
+      | Command::StartFixedDelayWithInitial(key, payload, initial) => context
+        .timers()
+        .start_timer_with_fixed_delay_with_initial(key, payload.message(), *initial, DELAY)
+        .expect("the scheduler takes the timer"),
+      | Command::StartFixedRateWithInitial(key, payload, initial) => context
+        .timers()
+        .start_timer_at_fixed_rate_with_initial(key, payload.message(), *initial, DELAY)
+        .expect("the scheduler takes the timer"),
       | Command::Cancel(key) => context.timers().cancel(key),
       | Command::CancelAll => context.timers().cancel_all(),
       | Command::Throw => panic!("the spec's triggerRestart"),

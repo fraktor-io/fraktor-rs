@@ -207,7 +207,7 @@ struct TwoDeadlines {
 impl Actor for TwoDeadlines {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     context.set_receive_timeout(ReceiveTimeoutSetting::Finite(self.receive_timeout));
-    context.timers().start_single_timer("timer", Message::new(TimerDue), self.timer);
+    context.timers().start_single_timer("timer", Message::new(TimerDue), self.timer)?;
     Ok(())
   }
 

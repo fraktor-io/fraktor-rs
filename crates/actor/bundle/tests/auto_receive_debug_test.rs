@@ -130,7 +130,7 @@ impl Actor for Resender {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<Terminated>() && !self.resent {
       self.resent = true;
-      context.timers().start_single_timer("again", message, Duration::from_millis(10));
+      context.timers().start_single_timer("again", message, Duration::from_millis(10))?;
     };
     Ok(())
   }

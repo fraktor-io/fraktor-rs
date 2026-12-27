@@ -18,6 +18,7 @@
 
 use core::time::Duration;
 
+use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::message::Message;
 
 /// Schedules messages to be sent to an actor with lifecycle-aware cancellation.
@@ -29,35 +30,67 @@ use crate::kernel::message::Message;
 pub trait TimerScheduler {
   /// Starts a single-shot timer that sends `message` to the owning actor after
   /// `timeout`.
-  fn start_single_timer(&mut self, key: &str, message: Message, timeout: Duration);
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
+  fn start_single_timer(&mut self, key: &str, message: Message, timeout: Duration) -> Result<(), ScheduleError>;
 
   /// Starts a repeating timer that sends `message` after `delay` and then
   /// repeatedly with `delay` between consecutive deliveries.
-  fn start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration);
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
+  fn start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration)
+    -> Result<(), ScheduleError>;
 
   /// Starts a repeating timer that sends `message` after `initial_delay` and
   /// then repeatedly with `delay` between consecutive deliveries.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
   fn start_timer_with_fixed_delay_with_initial(
     &mut self,
     key: &str,
     message: Message,
     initial_delay: Duration,
     delay: Duration,
-  );
+  ) -> Result<(), ScheduleError>;
 
   /// Starts a repeating timer that sends `message` after `interval` and then
   /// repeatedly at a fixed `interval`, compensating for drift.
-  fn start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration);
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
+  fn start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration)
+    -> Result<(), ScheduleError>;
 
   /// Starts a repeating timer that sends `message` after `initial_delay` and
   /// then repeatedly at a fixed `interval`, compensating for drift.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
   fn start_timer_at_fixed_rate_with_initial(
     &mut self,
     key: &str,
     message: Message,
     initial_delay: Duration,
     interval: Duration,
-  );
+  ) -> Result<(), ScheduleError>;
 
   /// Returns `true` if a timer with `key` is currently active.
   fn is_timer_active(&self, key: &str) -> bool;

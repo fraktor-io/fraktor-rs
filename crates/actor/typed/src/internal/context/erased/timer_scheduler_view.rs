@@ -19,6 +19,8 @@
 use alloc::{boxed::Box, sync::Arc};
 use core::{any::Any, marker::PhantomData, time::Duration};
 
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
+
 use crate::{internal::timer::TimerSchedulerImpl, timer::TimerKey};
 
 /// Shows the timer scheduler an [`ErasedActorContext`](crate::internal::context::erased::ErasedActorContext)
@@ -49,24 +51,36 @@ impl<U: Clone + Send + Sync + 'static> ErasedTimerSchedulerView<U> {
 }
 
 impl<U: Clone + Send + Sync + 'static> TimerSchedulerImpl<U> for ErasedTimerSchedulerView<U> {
-  fn start_single_timer(&self, key: TimerKey, msg: U, delay: Duration) {
-    self.erased.start_single_timer(key, Arc::new(msg), delay);
+  fn start_single_timer(&self, key: TimerKey, msg: U, delay: Duration) -> Result<(), ScheduleError> {
+    self.erased.start_single_timer(key, Arc::new(msg), delay)
   }
 
-  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: U, delay: Duration) {
-    self.erased.start_timer_with_fixed_delay(key, Arc::new(msg), delay);
+  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: U, delay: Duration) -> Result<(), ScheduleError> {
+    self.erased.start_timer_with_fixed_delay(key, Arc::new(msg), delay)
   }
 
-  fn start_timer_with_fixed_delay_with_initial(&self, key: TimerKey, msg: U, initial_delay: Duration, delay: Duration) {
-    self.erased.start_timer_with_fixed_delay_with_initial(key, Arc::new(msg), initial_delay, delay);
+  fn start_timer_with_fixed_delay_with_initial(
+    &self,
+    key: TimerKey,
+    msg: U,
+    initial_delay: Duration,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.erased.start_timer_with_fixed_delay_with_initial(key, Arc::new(msg), initial_delay, delay)
   }
 
-  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: U, interval: Duration) {
-    self.erased.start_timer_at_fixed_rate(key, Arc::new(msg), interval);
+  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: U, interval: Duration) -> Result<(), ScheduleError> {
+    self.erased.start_timer_at_fixed_rate(key, Arc::new(msg), interval)
   }
 
-  fn start_timer_at_fixed_rate_with_initial(&self, key: TimerKey, msg: U, initial_delay: Duration, interval: Duration) {
-    self.erased.start_timer_at_fixed_rate_with_initial(key, Arc::new(msg), initial_delay, interval);
+  fn start_timer_at_fixed_rate_with_initial(
+    &self,
+    key: TimerKey,
+    msg: U,
+    initial_delay: Duration,
+    interval: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.erased.start_timer_at_fixed_rate_with_initial(key, Arc::new(msg), initial_delay, interval)
   }
 
   fn is_timer_active(&self, key: &TimerKey) -> bool {

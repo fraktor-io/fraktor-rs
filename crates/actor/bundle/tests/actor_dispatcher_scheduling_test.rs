@@ -86,7 +86,7 @@ struct TimerFired;
 impl Actor for TimerActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<StartTimer>() {
-      context.timers().start_single_timer("k", Message::new(TimerFired), Duration::from_millis(20));
+      context.timers().start_single_timer("k", Message::new(TimerFired), Duration::from_millis(20))?;
     } else if message.is::<TimerFired>() {
       self.fired.send(()).ok();
     }

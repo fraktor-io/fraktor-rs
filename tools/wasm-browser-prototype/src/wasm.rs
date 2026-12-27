@@ -91,7 +91,7 @@ struct Ticker {
 impl Actor for Ticker {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<ArmTick>().is_some() {
-      context.timers().start_single_timer("tick", Message::new(Tick { armed_at: now() }), self.delay);
+      context.timers().start_single_timer("tick", Message::new(Tick { armed_at: now() }), self.delay)?;
     } else if let Some(tick) = message.downcast_ref::<Tick>() {
       lock(&self.elapsed).push(now() - tick.armed_at);
     }

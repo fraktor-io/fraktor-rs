@@ -631,7 +631,9 @@ fn test_producer_with_ask(
     controller.tell(ProducerController::start(request_next));
     let (replies, violations) = (replies.clone(), violations.clone());
     Behaviors::with_timers(move |timers| {
-      timers.start_timer_with_fixed_delay("tick", TestProducerWithAskCommand::Tick, delay);
+      timers
+        .start_timer_with_fixed_delay("tick", TestProducerWithAskCommand::Tick, delay)
+        .expect("the scheduler takes the timer");
       asking_producer(0, None, ask_timeout, replies.clone(), violations.clone())
     })
   })
@@ -701,7 +703,9 @@ fn test_producer(
     } else {
       let violations = violations.clone();
       Behaviors::with_timers(move |timers| {
-        timers.start_timer_with_fixed_delay("tick", TestProducerCommand::Tick, delay);
+        timers
+          .start_timer_with_fixed_delay("tick", TestProducerCommand::Tick, delay)
+          .expect("the scheduler takes the timer");
         producer_idle(0, violations.clone())
       })
     }

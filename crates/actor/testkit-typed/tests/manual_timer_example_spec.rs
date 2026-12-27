@@ -52,7 +52,7 @@ fn a_timer_must_schedule_non_repeated_ticks() {
   let reply_to = probe.actor_ref().clone();
 
   let behavior = Behaviors::with_timers(move |timer| {
-    timer.start_single_timer("tick", Tick, Duration::from_millis(10));
+    timer.start_single_timer("tick", Tick, Duration::from_millis(10)).expect("the scheduler takes the timer");
     let reply_to = reply_to.clone();
     Behaviors::receive_message(move |_: Tick| {
       reply_to.tell(Tock);
@@ -81,7 +81,7 @@ fn a_timer_must_schedule_repeated_ticks() {
   let reply_to = probe.actor_ref().clone();
 
   let behavior = Behaviors::with_timers(move |timer| {
-    timer.start_timer_with_fixed_delay("tick", Tick, Duration::from_millis(10));
+    timer.start_timer_with_fixed_delay("tick", Tick, Duration::from_millis(10)).expect("the scheduler takes the timer");
     let reply_to = reply_to.clone();
     Behaviors::receive_message(move |_: Tick| {
       reply_to.tell(Tock);
@@ -112,7 +112,7 @@ fn a_timer_must_replace_timer() {
   let manual_time_in_actor = manual_time.clone();
 
   let behavior = Behaviors::with_timers(move |timer| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(1), interval);
+    timer.start_timer_with_fixed_delay("T", Command::Tick(1), interval).expect("the scheduler takes the timer");
 
     reply_to.tell(Event::Started);
     let reply_to = reply_to.clone();
@@ -124,7 +124,9 @@ fn a_timer_must_replace_timer() {
       },
       | Command::SlowThenBump(next_count) => {
         manual_time_in_actor.time_passes(interval);
-        timer.start_timer_with_fixed_delay("T", Command::Tick(next_count), interval);
+        timer
+          .start_timer_with_fixed_delay("T", Command::Tick(next_count), interval)
+          .expect("the scheduler takes the timer");
         reply_to.tell(Event::SlowThenBumpAck);
         Behaviors::same()
       },

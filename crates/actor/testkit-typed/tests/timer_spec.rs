@@ -122,7 +122,7 @@ fn bump(
   interval: Duration,
 ) -> Behavior<Command> {
   let next_count = bump_count + 1;
-  timer.start_timer_with_fixed_delay("T", Command::Tick(next_count), interval);
+  timer.start_timer_with_fixed_delay("T", Command::Tick(next_count), interval).expect("the scheduler takes the timer");
   target(monitor.clone(), timer.clone(), next_count, interval)
 }
 
@@ -133,7 +133,7 @@ fn a_timer_must_schedule_non_repeated_ticks() {
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_single_timer("Tick(1)", Command::Tick(1), INTERVAL);
+    timer.start_single_timer("Tick(1)", Command::Tick(1), INTERVAL).expect("the scheduler takes the timer");
     target(monitor.clone(), timer, 1, INTERVAL)
   }));
   SchedulerClock::run_until_idle(&kit);
@@ -153,7 +153,7 @@ fn a_timer_must_schedule_repeated_ticks() {
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(1), INTERVAL);
+    timer.start_timer_with_fixed_delay("T", Command::Tick(1), INTERVAL).expect("the scheduler takes the timer");
     target(monitor.clone(), timer, 1, INTERVAL)
   }));
   SchedulerClock::run_until_idle(&kit);
@@ -175,7 +175,7 @@ fn a_timer_must_replace_timer() {
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(1), INTERVAL);
+    timer.start_timer_with_fixed_delay("T", Command::Tick(1), INTERVAL).expect("the scheduler takes the timer");
     target(monitor.clone(), timer, 1, INTERVAL)
   }));
   SchedulerClock::run_until_idle(&kit);
@@ -199,7 +199,7 @@ fn a_timer_must_cancel_timer() {
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(1), INTERVAL);
+    timer.start_timer_with_fixed_delay("T", Command::Tick(1), INTERVAL).expect("the scheduler takes the timer");
     target(monitor.clone(), timer, 1, INTERVAL)
   }));
   SchedulerClock::run_until_idle(&kit);
@@ -224,7 +224,9 @@ fn check_restart_discards_old_ticks(name: &str, start_tick: impl Fn() -> i32 + S
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let behavior = Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(start_tick()), INTERVAL);
+    timer
+      .start_timer_with_fixed_delay("T", Command::Tick(start_tick()), INTERVAL)
+      .expect("the scheduler takes the timer");
     target(monitor.clone(), timer, 1, INTERVAL)
   });
   let actor = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestError>(SupervisorStrategy::restart()));
@@ -270,7 +272,7 @@ fn a_timer_must_cancel_timers_when_stopped_from_exception() {
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(1), interval);
+    timer.start_timer_with_fixed_delay("T", Command::Tick(1), interval).expect("the scheduler takes the timer");
     target(monitor.clone(), timer, 1, interval)
   }));
 
@@ -288,7 +290,7 @@ fn a_timer_must_cancel_timers_when_stopped_voluntarily() {
   let probe = kit.create_test_probe::<Event>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-    timer.start_timer_with_fixed_delay("T", Command::Tick(1), interval);
+    timer.start_timer_with_fixed_delay("T", Command::Tick(1), interval).expect("the scheduler takes the timer");
     target(monitor.clone(), timer, 1, interval)
   }));
 
@@ -303,10 +305,14 @@ fn a_timer_must_allow_for_nested_timers() {
   let probe = kit.create_test_probe::<String>();
   let monitor = probe.actor_ref().clone();
   let actor = kit.spawn(Behaviors::with_timers(move |outer_timer: TimerScheduler<String>| {
-    outer_timer.start_timer_with_fixed_delay("outer-message", String::from("outer-message"), INTERVAL);
+    outer_timer
+      .start_timer_with_fixed_delay("outer-message", String::from("outer-message"), INTERVAL)
+      .expect("the scheduler takes the timer");
     let monitor = monitor.clone();
     Behaviors::with_timers(move |inner_timer: TimerScheduler<String>| {
-      inner_timer.start_timer_with_fixed_delay("inner-message", String::from("inner-message"), INTERVAL);
+      inner_timer
+        .start_timer_with_fixed_delay("inner-message", String::from("inner-message"), INTERVAL)
+        .expect("the scheduler takes the timer");
       let monitor = monitor.clone();
       Behaviors::receive_message(move |message: String| {
         if message == "stop" {
@@ -335,7 +341,9 @@ fn receive_set(probe: &TestProbe<String>, count: usize) -> BTreeSet<String> {
 
 fn new_behavior(probe: ActorRef<String>, n: u32, delay: Duration) -> Behavior<String> {
   Behaviors::with_timers(move |timers: TimerScheduler<String>| {
-    timers.start_timer_with_fixed_delay(format!("message{n}"), format!("message{n}"), delay);
+    timers
+      .start_timer_with_fixed_delay(format!("message{n}"), format!("message{n}"), delay)
+      .expect("the scheduler takes the timer");
     let probe = probe.clone();
     Behaviors::receive_message(move |message: String| {
       if message == "stop" {
@@ -373,7 +381,7 @@ fn a_timer_must_not_leak_timers_when_post_stop_is_used() {
   let (kit, clock) = SchedulerClock::kit("TimerSpecNoLeak");
   let dead_letter_probe = kit.create_dead_letter_probe();
   let actor = kit.spawn(Behaviors::with_timers(move |timers: TimerScheduler<String>| {
-    timers.start_timer_with_fixed_delay("test", String::from("test"), INTERVAL);
+    timers.start_timer_with_fixed_delay("test", String::from("test"), INTERVAL).expect("the scheduler takes the timer");
     Behaviors::receive_with_signal(
       |_context, _message: String| Behaviors::stopped(),
       |context, signal| {
@@ -437,13 +445,15 @@ fn discards_timer_msg_on_restart() {
     "TimerSpecDiscardTimerMsgOnRestart",
     |monitor| {
       Behaviors::with_timers(move |timer: TimerScheduler<Command>| {
-        timer.start_single_timer("Tick(0)", Command::Tick(0), INTERVAL);
+        timer.start_single_timer("Tick(0)", Command::Tick(0), INTERVAL).expect("the scheduler takes the timer");
         let monitor = monitor.clone();
         Behaviors::receive_message(move |command| match command {
           | Command::Tick(0) => {
             monitor.tell(Event::Tock(0));
             // An inline timer reaches the mailbox before the handler unwinds.
-            timer.start_single_timer("Tick(1)", Command::Tick(1), Duration::ZERO);
+            timer
+              .start_single_timer("Tick(1)", Command::Tick(1), Duration::ZERO)
+              .expect("the scheduler takes the timer");
             panic_any(TestError::new("boom"));
           },
           | _ => Behaviors::unhandled(),
@@ -461,7 +471,7 @@ fn discards_timer_msg_when_with_timers_block_throws() {
     "TimerSpecDiscardTimerMsgOnSetupFailure",
     |_| {
       Behaviors::with_timers(|timer: TimerScheduler<Command>| {
-        timer.start_single_timer("Tick(0)", Command::Tick(0), Duration::ZERO);
+        timer.start_single_timer("Tick(0)", Command::Tick(0), Duration::ZERO).expect("the scheduler takes the timer");
         panic_any(TestError::new("boom"));
       })
     },
@@ -483,13 +493,13 @@ fn logs_debug_when_discarding_removed_and_old_generation_timers() {
       match command {
         | Command::Cancel => {
           // Schedule a zero-delay timer so its TimerMsg is enqueued before cancel runs.
-          timers.start_single_timer("k", Command::Tick(1), Duration::ZERO);
+          timers.start_single_timer("k", Command::Tick(1), Duration::ZERO).expect("the scheduler takes the timer");
           timers.cancel("k");
         },
         | Command::Bump => {
           // Schedule a zero-delay timer, then replace it with a new generation.
-          timers.start_single_timer("k", Command::Tick(2), Duration::ZERO);
-          timers.start_single_timer("k", Command::Tick(3), INTERVAL);
+          timers.start_single_timer("k", Command::Tick(2), Duration::ZERO).expect("the scheduler takes the timer");
+          timers.start_single_timer("k", Command::Tick(3), INTERVAL).expect("the scheduler takes the timer");
         },
         | Command::Tick(n) => monitor.tell(Event::Tock(n)),
         | Command::End => return Behaviors::stopped(),

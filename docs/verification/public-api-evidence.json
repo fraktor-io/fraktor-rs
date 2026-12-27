@@ -7826,6 +7826,17 @@
     ],
     "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
   },
+  "typed-actor-timers": {
+    "mbt": [
+      "actor-context-timers",
+      "actor-timers-real-system"
+    ],
+    "quint": [
+      "crates/actor/typed/specs/interface/actor_context_timers_contract.qnt#invariant",
+      "crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt#invariant"
+    ],
+    "scope": "The typed TimerScheduler and its backing TimerSchedulerImpl start keyed single, fixed-delay, and fixed-rate timers and replace a timer started again under the same key. The actor-timers-real-system replay starts single and fixed-delay timers, also with an initial delay, on a real actor system, and actor-context-timers starts single, fixed-delay, and fixed-rate timers through BehaviorTestKit. No replay takes a fixed-rate timer with an initial delay or a start that the scheduler refuses: timer_refusal_test in crates/actor/testkit-typed drives all five starts on a real system and checks the returned ScheduleError and the timers that stay active."
+  },
   "typed-adapter-terminate": {
     "mbt": [
       "classic-actor-system-to-typed"

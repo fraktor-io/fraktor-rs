@@ -45,10 +45,10 @@ pub fn tail_chopping(
     let primary = primary.clone();
     let backup = backup.clone();
     let reply_to = reply_to.clone();
-    Behaviors::with_timers(move |timers| {
+    Behaviors::try_with_timers(move |timers| {
       primary.tell(request.clone());
-      timers.start_single_timer("try-backup", Command::TryBackup, next_request_after);
-      waiting(timers, backup.clone(), request.clone(), reply_to.clone(), final_timeout)
+      timers.start_single_timer("try-backup", Command::TryBackup, next_request_after)?;
+      Ok(waiting(timers, backup.clone(), request.clone(), reply_to.clone(), final_timeout))
     })
   })
 }
@@ -60,19 +60,19 @@ fn waiting(
   reply_to: ActorRef<Outcome>,
   final_timeout: Duration,
 ) -> Behavior<Command> {
-  Behaviors::receive_message(move |command| match command {
+  Behaviors::try_receive_message(move |command| match command {
     | Command::TryBackup => {
       backup.tell(request.clone());
-      timers.start_single_timer("final-timeout", Command::FinalTimeout, final_timeout);
-      Behaviors::same()
+      timers.start_single_timer("final-timeout", Command::FinalTimeout, final_timeout)?;
+      Ok(Behaviors::same())
     },
     | Command::Reply(value) => {
       reply_to.tell(Outcome::Found(value));
-      Behaviors::stopped()
+      Ok(Behaviors::stopped())
     },
     | Command::FinalTimeout => {
       reply_to.tell(Outcome::TimedOut);
-      Behaviors::stopped()
+      Ok(Behaviors::stopped())
     },
   })
 }

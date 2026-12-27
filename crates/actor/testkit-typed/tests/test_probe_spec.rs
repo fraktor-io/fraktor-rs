@@ -51,7 +51,7 @@ fn allows_probing_for_actor_stop_when_actor_has_not_stopped_yet() {
   let probe = kit.create_test_probe::<()>();
   let actor = kit.spawn(Behaviors::receive_message(move |()| {
     Behaviors::with_timers(move |timers: TimerScheduler<()>| {
-      timers.start_single_timer("stop", (), delay);
+      timers.start_single_timer("stop", (), delay).expect("the scheduler takes the timer");
       Behaviors::receive_message(|()| Behaviors::stopped())
     })
   }));

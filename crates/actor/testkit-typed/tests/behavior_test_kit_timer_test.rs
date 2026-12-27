@@ -47,8 +47,14 @@ fn rescheduling_same_key_sets_overriding_and_cancelling_inactive_is_noop() {
   let behavior = Behaviors::with_timers(|timers| {
     Behaviors::receive(move |_, msg: Msg| {
       match msg {
-        | Msg::StartSingle(k) => timers.start_single_timer(k, Msg::Tick(k), Duration::from_secs(1)),
-        | Msg::StartFixedDelay(k) => timers.start_timer_with_fixed_delay(k, Msg::Tick(k), Duration::from_secs(2)),
+        | Msg::StartSingle(k) => {
+          timers.start_single_timer(k, Msg::Tick(k), Duration::from_secs(1)).expect("the scheduler takes the timer");
+        },
+        | Msg::StartFixedDelay(k) => {
+          timers
+            .start_timer_with_fixed_delay(k, Msg::Tick(k), Duration::from_secs(2))
+            .expect("the scheduler takes the timer");
+        },
         | Msg::Cancel(k) => timers.cancel(k),
         | Msg::CancelAll => timers.cancel_all(),
         | Msg::Tick(_) => {},
@@ -104,7 +110,9 @@ fn cancel_all_cancels_in_the_order_the_timers_started() {
   let behavior = Behaviors::with_timers(|timers| {
     Behaviors::receive(move |_, msg: Msg| {
       match msg {
-        | Msg::StartSingle(k) => timers.start_single_timer(k, Msg::Tick(k), Duration::from_secs(1)),
+        | Msg::StartSingle(k) => {
+          timers.start_single_timer(k, Msg::Tick(k), Duration::from_secs(1)).expect("the scheduler takes the timer");
+        },
         | Msg::CancelAll => timers.cancel_all(),
         | _ => {},
       }
@@ -131,8 +139,8 @@ fn the_timer_schedulers_of_one_actor_share_the_active_timers() {
   let behavior = Behaviors::setup(|context| {
     let first = context.timer_scheduler();
     let second = context.timer_scheduler();
-    first.start_single_timer("k", Msg::Tick("first"), Duration::from_secs(1));
-    second.start_single_timer("k", Msg::Tick("second"), Duration::from_secs(1));
+    first.start_single_timer("k", Msg::Tick("first"), Duration::from_secs(1)).expect("the scheduler takes the timer");
+    second.start_single_timer("k", Msg::Tick("second"), Duration::from_secs(1)).expect("the scheduler takes the timer");
     second.cancel("k");
     assert!(!first.is_timer_active("k"));
     Behaviors::ignore()
@@ -162,7 +170,9 @@ fn a_child_keeps_recording_with_the_timer_scheduler_it_took_while_it_started() {
   let child = Behaviors::with_timers(|timers| {
     Behaviors::receive(move |_, msg: Msg| {
       match msg {
-        | Msg::StartSingle(k) => timers.start_single_timer(k, Msg::Tick(k), Duration::from_secs(1)),
+        | Msg::StartSingle(k) => {
+          timers.start_single_timer(k, Msg::Tick(k), Duration::from_secs(1)).expect("the scheduler takes the timer");
+        },
         | Msg::Cancel(k) => timers.cancel(k),
         | _ => {},
       }
@@ -204,12 +214,17 @@ fn a_child_keeps_recording_with_the_timer_scheduler_it_took_while_it_started() {
 #[test]
 fn a_child_shares_its_active_timers_between_its_start_and_its_test_kit() {
   let child = Behaviors::setup(|context| {
-    context.timer_scheduler().start_timer_with_fixed_delay("k", Msg::Tick("k"), Duration::from_secs(1));
+    context
+      .timer_scheduler()
+      .start_timer_with_fixed_delay("k", Msg::Tick("k"), Duration::from_secs(1))
+      .expect("the scheduler takes the timer");
     Behaviors::receive(|context, msg: Msg| {
       if msg == Msg::CancelAll {
         let timers = context.timer_scheduler();
         assert!(timers.is_timer_active("k"));
-        timers.start_timer_with_fixed_delay("k", Msg::Tick("again"), Duration::from_secs(1));
+        timers
+          .start_timer_with_fixed_delay("k", Msg::Tick("again"), Duration::from_secs(1))
+          .expect("the scheduler takes the timer");
         timers.cancel_all();
       }
       Behaviors::same()
@@ -248,7 +263,7 @@ fn a_child_shares_its_active_timers_between_its_start_and_its_test_kit() {
 #[test]
 fn a_grandchild_spawned_while_its_parent_starts_records_its_timers() {
   let grandchild = Behaviors::with_timers(|timers| {
-    timers.start_single_timer("g", Msg::Tick("g"), Duration::from_secs(3));
+    timers.start_single_timer("g", Msg::Tick("g"), Duration::from_secs(3)).expect("the scheduler takes the timer");
     Behaviors::ignore::<Msg>()
   });
   let grandchild_slot: Arc<Mutex<Option<ActorRef<Msg>>>> = Arc::new(Mutex::new(None));
@@ -283,7 +298,7 @@ fn a_grandchild_spawned_while_its_parent_starts_records_its_timers() {
 fn a_child_keeps_the_order_of_its_records_across_its_start_scheduler_and_its_context() {
   let child = Behaviors::setup(|context| {
     let timers = context.timer_scheduler();
-    timers.start_single_timer("k", Msg::Tick("k"), Duration::from_secs(1));
+    timers.start_single_timer("k", Msg::Tick("k"), Duration::from_secs(1)).expect("the scheduler takes the timer");
     let watched = context.self_ref();
     context.watch(&watched);
     Behaviors::receive(move |context, msg: Msg| {
@@ -291,7 +306,9 @@ fn a_child_keeps_the_order_of_its_records_across_its_start_scheduler_and_its_con
         timers.cancel("k");
         let watched = context.self_ref();
         context.unwatch(&watched);
-        timers.start_single_timer("k", Msg::Tick("again"), Duration::from_secs(1));
+        timers
+          .start_single_timer("k", Msg::Tick("again"), Duration::from_secs(1))
+          .expect("the scheduler takes the timer");
       }
       Behaviors::same()
     })
@@ -338,7 +355,9 @@ fn concurrent_timer_scheduling_and_child_take_over_preserves_all_effects_in_orde
     let child = Behaviors::setup(move |context| {
       let timers = context.timer_scheduler();
       for index in 0..PRE_COUNT {
-        timers.start_single_timer(format!("pre-{index}"), Msg::Tick("pre"), Duration::from_secs(1));
+        timers
+          .start_single_timer(format!("pre-{index}"), Msg::Tick("pre"), Duration::from_secs(1))
+          .expect("the scheduler takes the timer");
       }
       *timers_in.lock().unwrap() = Some(timers);
       Behaviors::ignore::<Msg>()
@@ -358,7 +377,9 @@ fn concurrent_timer_scheduling_and_child_take_over_preserves_all_effects_in_orde
     let handle = thread::spawn(move || {
       bg_barrier.wait();
       for index in 0..CALLS_PER_ROUND {
-        timers.start_single_timer(format!("bg-{index}"), Msg::Tick("bg"), Duration::from_secs(1));
+        timers
+          .start_single_timer(format!("bg-{index}"), Msg::Tick("bg"), Duration::from_secs(1))
+          .expect("the scheduler takes the timer");
       }
     });
 
@@ -418,11 +439,13 @@ fn completed_cancel_on_start_scheduler_is_not_overtaken_by_following_context_eff
   let unwatch_done_in = Arc::clone(&unwatch_done);
   let child = Behaviors::setup(move |context| {
     let timers = context.timer_scheduler();
-    timers.start_single_timer(
-      "k",
-      BlockingCloneMsg { label: "initial", entered: None, release: None },
-      Duration::from_secs(1),
-    );
+    timers
+      .start_single_timer(
+        "k",
+        BlockingCloneMsg { label: "initial", entered: None, release: None },
+        Duration::from_secs(1),
+      )
+      .expect("the scheduler takes the timer");
     *timers_in.lock().unwrap() = Some(timers.clone());
     let cancel_entered_cb = Arc::clone(&cancel_entered_in);
     let unwatch_done_cb = Arc::clone(&unwatch_done_in);
@@ -454,7 +477,7 @@ fn completed_cancel_on_start_scheduler_is_not_overtaken_by_following_context_eff
   let bg_msg =
     BlockingCloneMsg { label: "tick", entered: Some(Arc::clone(&entered)), release: Some(Arc::clone(&release)) };
   let bg_handle = thread::spawn(move || {
-    timers.start_single_timer("bg", bg_msg, Duration::from_secs(1));
+    timers.start_single_timer("bg", bg_msg, Duration::from_secs(1)).expect("the scheduler takes the timer");
   });
 
   let entered_ok = {
@@ -545,12 +568,16 @@ fn reentrant_cancel_during_message_clone_does_not_deadlock() {
   let typed_timers_in = Arc::clone(&typed_timers_slot);
   let child = Behaviors::setup(move |context| {
     let start_timers = context.timer_scheduler();
-    start_timers.start_single_timer("a", ReentrantCloneMsg { cancel_on_clone: None }, Duration::from_secs(1));
+    start_timers
+      .start_single_timer("a", ReentrantCloneMsg { cancel_on_clone: None }, Duration::from_secs(1))
+      .expect("the scheduler takes the timer");
     *start_timers_in.lock().unwrap() = Some(start_timers);
     let typed_timers_cb = Arc::clone(&typed_timers_in);
     Behaviors::receive(move |context, _msg: ReentrantCloneMsg| {
       let typed_timers = context.timer_scheduler();
-      typed_timers.start_single_timer("b", ReentrantCloneMsg { cancel_on_clone: None }, Duration::from_secs(1));
+      typed_timers
+        .start_single_timer("b", ReentrantCloneMsg { cancel_on_clone: None }, Duration::from_secs(1))
+        .expect("the scheduler takes the timer");
       *typed_timers_cb.lock().unwrap() = Some(typed_timers);
       Behaviors::same()
     })
@@ -569,11 +596,9 @@ fn reentrant_cancel_during_message_clone_does_not_deadlock() {
   let typed_timers = typed_timers_slot.lock().unwrap().take().expect("the child took a typed timer scheduler");
 
   let cancel_slot = Arc::new(Mutex::new(Some((start_timers.clone(), typed_timers))));
-  start_timers.start_single_timer(
-    "trigger",
-    ReentrantCloneMsg { cancel_on_clone: Some(cancel_slot) },
-    Duration::from_secs(1),
-  );
+  start_timers
+    .start_single_timer("trigger", ReentrantCloneMsg { cancel_on_clone: Some(cancel_slot) }, Duration::from_secs(1))
+    .expect("the scheduler takes the timer");
 
   let order: Vec<(&str, TimerKey)> = child_kit
     .retrieve_all_effects()

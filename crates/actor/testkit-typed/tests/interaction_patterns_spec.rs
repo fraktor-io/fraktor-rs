@@ -233,7 +233,10 @@ impl Clone for BuncherConfig {
 
 fn buncher_idle(config: BuncherConfig) -> Behavior<BuncherCommand> {
   Behaviors::receive_message(move |message| {
-    config.timers.start_single_timer(BUNCHER_TIMER_KEY, BuncherCommand::Timeout, config.after);
+    config
+      .timers
+      .start_single_timer(BUNCHER_TIMER_KEY, BuncherCommand::Timeout, config.after)
+      .expect("the scheduler takes the timer");
     buncher_active(config.clone(), vec![message])
   })
 }

@@ -18,7 +18,7 @@
 
 use alloc::collections::VecDeque;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{scheduler::ScheduleError, supervision::ActorError};
 use fraktor_actor_typed_domain::{DeliveryDemand, DeliveryWindow};
 
 use super::{
@@ -91,7 +91,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   ) -> Result<Behavior<ProducerController<T>>, ActorError> {
     match command.0 {
       | ProducerCommand::Start(producer) => self.start(producer)?,
-      | ProducerCommand::Register(consumer) => self.register(consumer),
+      | ProducerCommand::Register(consumer) => self.register(consumer)?,
       | ProducerCommand::Send(message) => self.send(ctx, message, None)?,
       | ProducerCommand::SendWithConfirmation(MessageWithConfirmation { message, reply_to }) => {
         self.send(ctx, message, Some(reply_to))?;
@@ -106,7 +106,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         }
       },
       | ProducerCommand::ResendFirst => self.resend_first(),
-      | ProducerCommand::SendChunk => self.send_next_chunk(),
+      | ProducerCommand::SendChunk => self.send_next_chunk()?,
     }
     Ok(Behaviors::same())
   }
@@ -120,7 +120,10 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     Ok(())
   }
 
-  fn register(&mut self, consumer: ActorRef<ConsumerController<T>>) {
+  fn register(&mut self, consumer: ActorRef<ConsumerController<T>>) -> Result<(), ScheduleError> {
+    if !self.unconfirmed.is_empty() {
+      self.start_resend_first_timer()?;
+    }
     if self.consumer != consumer {
       self.registration_id = self.registration_id.saturating_add(1);
       self.consumer = consumer;
@@ -128,11 +131,11 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     self.first_seq_nr = self.unconfirmed.front().map_or(self.demand.sent + 1, |(seq_nr, ..)| *seq_nr);
     self.holding_for_replacement = !self.unconfirmed.is_empty();
     if self.holding_for_replacement {
-      self.start_resend_first_timer();
       self.resend_first();
     } else {
       self.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
     }
+    Ok(())
   }
 
   fn on_request(&mut self, registration_id: u64, window: DeliveryWindow, support_resend: bool, via_timeout: bool) {
@@ -207,13 +210,17 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     let sent = self.demand.sent;
     let size = self.connection.settings.chunk_large_messages_bytes;
     let count = if size == 0 {
+      self.start_timer_of_next_message()?;
       self.send_part(MessageOrChunk::Message(message), ack);
       1
     } else {
       let chunks = ChunkedMessage::create(message, size, &*serialization(ctx)?)?;
       let count = chunks.len() as u64;
       self.remaining = RemainingChunks::new(chunks, ack);
-      self.send_next_chunk();
+      if let Err(refused) = self.send_next_chunk() {
+        self.remaining = RemainingChunks::none();
+        return Err(refused.into());
+      }
       count
     };
     if let Some(reply_to) = reply_to {
@@ -225,13 +232,17 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
 
   /// Sends one chunk, unless the limit does not allow it yet. The request that raises the limit
   /// asks again (`ProducerControllerImpl.scala:714-733`).
-  fn send_next_chunk(&mut self) {
+  fn send_next_chunk(&mut self) -> Result<(), ScheduleError> {
     if self.demand.sent >= self.demand.through {
-      return;
+      return Ok(());
+    }
+    if !self.remaining.is_empty() {
+      self.start_timer_of_next_message()?;
     }
     if let Some((chunk, ack)) = self.remaining.pop_next() {
       self.send_part(MessageOrChunk::Chunk(chunk), ack);
     }
+    Ok(())
   }
 
   /// One chunk for each message of the mailbox, so that others come in between.
@@ -253,9 +264,6 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     if self.support_resend {
       self.unconfirmed.push_back((seq_nr, message.clone(), ack));
     }
-    if seq_nr == self.first_seq_nr {
-      self.start_resend_first_timer();
-    }
     // A message that is not kept can only be sent now.
     if !self.support_resend || !held {
       self.consumer.tell(self.sequenced(seq_nr, message, first, ack));
@@ -270,12 +278,22 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }
   }
 
-  fn start_resend_first_timer(&self) {
+  /// Starts the timer that sends the first message again, when the next one is the first
+  /// (`ProducerControllerImpl.scala:421-422`). It comes before the message is taken, because the
+  /// scheduler can refuse it.
+  fn start_timer_of_next_message(&self) -> Result<(), ScheduleError> {
+    if self.demand.sent + 1 == self.first_seq_nr {
+      self.start_resend_first_timer()?;
+    }
+    Ok(())
+  }
+
+  fn start_resend_first_timer(&self) -> Result<(), ScheduleError> {
     self.connection.timers.start_timer_with_fixed_delay(
       RESEND_FIRST_TIMER_KEY,
       ProducerController(ProducerCommand::ResendFirst),
       self.connection.settings.resend_first_interval,
-    );
+    )
   }
 
   fn without_demand(&self) -> DeliveryStateError {

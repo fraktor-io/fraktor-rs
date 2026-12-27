@@ -149,7 +149,7 @@ fn timer_ticks<T: Text>(name: &str) -> Vec<&'static str> {
   let log = Log::default();
   let inner = Arc::clone(&log);
   kit.spawn(Behaviors::with_timers(move |timers| {
-    timers.start_timer_with_fixed_delay("tick", T::of("tick"), TICK);
+    timers.start_timer_with_fixed_delay("tick", T::of("tick"), TICK).expect("the scheduler takes the timer");
     logging::<T>(&inner)
   }));
   for step in [TICK, TICK, Duration::from_millis(300)] {
@@ -179,7 +179,7 @@ fn a_marked_erased_message_of_a_typed_timer_does_not_influence_the_receive_timeo
     let log = Log::default();
     let inner = Arc::clone(&log);
     kit.spawn(Behaviors::with_timers(move |timers: TimerScheduler<Arc<dyn Any + Send + Sync>>| {
-      timers.start_timer_with_fixed_delay("tick", Arc::clone(&tick), TICK);
+      timers.start_timer_with_fixed_delay("tick", Arc::clone(&tick), TICK).expect("the scheduler takes the timer");
       let log = Arc::clone(&inner);
       Behaviors::setup(move |ctx: &mut dyn ActorContext<Arc<dyn Any + Send + Sync>>| {
         ctx.set_receive_timeout(TIMEOUT, Arc::new(Plain("timeout")) as Arc<dyn Any + Send + Sync>);
