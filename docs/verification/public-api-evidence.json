@@ -7393,5 +7393,12 @@
       "tools/lean/product/WorkerCount/Proofs.lean#never_above_the_limit_and_never_without_a_worker"
     ],
     "scope": "How many workers an executor on Tokio starts for the settings of a dispatcher. Lean proves for all usize values, set or not, that a parallelism goes before the sizes of a pool, that a core of 0 gets one worker, that only a pool with a maximum of 0 is refused, and that the count never exceeds the limit and is 0 only when the limit is."
+  },
+  "default-dispatcher-choice": {
+    "lean": [
+      "tools/lean/product/DefaultDispatcherChoice/Proofs.lean#runs_on_workers_exactly_when_a_blocked_worker_leaves_another",
+      "tools/lean/product/DefaultDispatcherChoice/Proofs.lean#drives_on_blocking_threads_exactly_when_a_blocked_worker_leaves_none"
+    ],
+    "scope": "Where a system on a Tokio runtime runs its default dispatcher. Lean proves for all usize values that its actors run on the workers of the runtime exactly when a worker that an actor blocks leaves another one, and on the blocking threads otherwise. TokioDispatcherExecutorFactory::for_default_dispatcher applies the decision to the workers of a runtime, and its unit test looks at runtimes with one, two and three workers."
   }
 }

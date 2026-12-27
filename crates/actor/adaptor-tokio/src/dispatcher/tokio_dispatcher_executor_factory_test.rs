@@ -67,6 +67,16 @@ fn an_executor_has_a_worker_for_each_thread_of_the_runtime() {
 }
 
 #[test]
+fn the_default_dispatcher_gets_the_workers_of_a_runtime_that_has_several() {
+  let current_thread = Builder::new_current_thread().build().expect("a runtime");
+  for (runtime, expected) in [(current_thread, None), (runtime(1), None), (runtime(2), Some(2)), (runtime(3), Some(3))]
+  {
+    let factory = TokioDispatcherExecutorFactory::for_default_dispatcher(runtime.handle());
+    assert_eq!(factory.map(|factory| factory.workers), expected.map(number));
+  }
+}
+
+#[test]
 fn the_number_of_workers_can_be_set() {
   let runtime = runtime(3);
   let factory = TokioDispatcherExecutorFactory::new(runtime.handle()).with_workers(number(2));

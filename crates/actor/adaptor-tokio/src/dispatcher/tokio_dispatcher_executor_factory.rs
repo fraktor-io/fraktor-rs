@@ -19,7 +19,7 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 use std::thread;
 
-use fraktor_actor_kernel_domain::executor::{WorkerCountDecision, WorkerCountInput};
+use fraktor_actor_kernel_domain::executor::{DefaultDispatcherDecision, WorkerCountDecision, WorkerCountInput};
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 use tokio::runtime::Handle;
 
@@ -69,6 +69,20 @@ impl TokioDispatcherExecutorFactory {
       handle: handle.clone(),
       workers: NonZeroUsize::new(handle.metrics().num_workers()).unwrap_or(NonZeroUsize::MIN),
       runs_per_yield: DEFAULT_RUNS_PER_YIELD,
+    }
+  }
+
+  /// A factory for the default dispatcher of a system that the runtime named by
+  /// `handle` hosts.
+  ///
+  /// It is `None` when the runtime has no more than one worker thread. An actor
+  /// that blocks would then take that thread away from the application, so the
+  /// host drives the actors on other threads.
+  #[must_use]
+  pub fn for_default_dispatcher(handle: &Handle) -> Option<Self> {
+    match DefaultDispatcherDecision::decide(handle.metrics().num_workers()) {
+      | DefaultDispatcherDecision::RunOnWorkers => Some(Self::new(handle)),
+      | DefaultDispatcherDecision::DriveOnBlockingThreads => None,
     }
   }
 

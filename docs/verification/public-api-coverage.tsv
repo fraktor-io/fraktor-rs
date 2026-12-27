@@ -396,6 +396,7 @@ pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::ma
 pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::may_sweep(self, is_live: Option<bool>) -> bool	calling-thread-queue-visits
 pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::number_after(latest: u64) -> u64	calling-thread-queue-visits
 pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::starts_sweep(registered: usize, new_queues: usize) -> bool	calling-thread-queue-visits
+pub const fn fraktor_actor_kernel_domain::executor::DefaultDispatcherDecision::decide(workers: usize) -> Self	default-dispatcher-choice
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::begin_handling(self) -> (Self, bool)	fatal-begin-handling
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::begin_shutdown(self) -> (Self, bool)	fatal-begin-shutdown
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::finish(self) -> (Self, bool)	fatal-finish
@@ -2423,6 +2424,7 @@ pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::NotificationSequence	actor-event-bus-notifications
 pub enum fraktor_actor_kernel_domain::executor::CallingThreadLockDecision	gap-actor-domain
+pub enum fraktor_actor_kernel_domain::executor::DefaultDispatcherDecision	default-dispatcher-choice
 pub enum fraktor_actor_kernel_domain::executor::FatalDeliveryState	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::PermitAcquireDecision	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::PoolDrainDecision	gap-actor-domain
@@ -2889,6 +2891,7 @@ pub fn fraktor_actor_adaptor_tokio::TokioSignal::new() -> Self	tokio-signal
 pub fn fraktor_actor_adaptor_tokio::TokioSpawner::new(handle: &Handle) -> Self	tokio-spawner
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::close(&self)	tokio-tick-driver
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::start<S: SchedulerTick + 'static>(handle: &Handle, scheduler: Arc<S>) -> Self	tokio-tick-driver
+pub fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::for_default_dispatcher(handle: &Handle) -> Option<Self>	default-dispatcher-choice
 pub fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::new(handle: &Handle) -> Self	tokio-dispatcher
 pub fn fraktor_actor_adaptor_wasm::Driver::pump(&mut self) -> Poll<Terminated>	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::Driver::start(system: ActorSystem, control: Arc<DriveControl<HostWakeSignal>>, host: Arc<dyn Host>) -> Self	wasm-browser-host-adapter
@@ -8690,6 +8693,8 @@ pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::AcquireAnd
 pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::Done	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::EnqueueOnly	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::WaitAndRetry	gap-actor-domain
+pub fraktor_actor_kernel_domain::executor::DefaultDispatcherDecision::DriveOnBlockingThreads	default-dispatcher-choice
+pub fraktor_actor_kernel_domain::executor::DefaultDispatcherDecision::RunOnWorkers	default-dispatcher-choice
 pub fraktor_actor_kernel_domain::executor::FatalDeliveryState::Escaped	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::FatalDeliveryState::Handling	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::FatalDeliveryState::Idle	gap-actor-domain
