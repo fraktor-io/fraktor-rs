@@ -316,15 +316,18 @@
       "tools/lean/product/CallingThreadQueueVisits/Proofs.lean#leave_on_a_count_of_zero_changes_nothing",
       "tools/lean/product/CallingThreadQueueVisits/Proofs.lean#may_sweep_iff",
       "tools/lean/product/CallingThreadQueueVisits/Proofs.lean#may_forget_iff",
-      "tools/lean/product/CallingThreadQueueVisits/Proofs.lean#starts_sweep_iff"
+      "tools/lean/product/CallingThreadQueueVisits/Proofs.lean#starts_sweep_iff",
+      "tools/lean/product/CallingThreadQueueVisits/Proofs.lean#each_registration_pays_for_two_looks"
     ],
     "mbt": [
-      "calling-thread-queue-reclaim"
+      "calling-thread-queue-reclaim",
+      "calling-thread-queue-sweep"
     ],
     "quint": [
-      "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt#invariant"
+      "crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt#invariant",
+      "crates/actor/kernel/specs/impl/calling_thread_queue_sweep_impl.qnt#invariant"
     ],
-    "scope": "When a calling-thread mailbox forgets the queue of a sending context (#2882). Lean proves for every value of both counters that only the drained queue of a departed context without an open visit goes, and when a sweep starts. The replay checks the same rules against the real queue, with a sender and a sweep at once."
+    "scope": "When a calling-thread mailbox forgets the queue of a sending context (#2882). Lean proves for every value of both counters that only the drained queue of a departed context without an open visit goes, and when a sweep starts. The replay checks the same rules against the real queue, with a sender and a sweep at once, and a second one checks that a sweep starts only once the new queues have paid for it."
   },
   "execution-context-life": {
     "mbt": [

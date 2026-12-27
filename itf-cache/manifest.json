@@ -4535,6 +4535,47 @@
       "qnt_closure_hash": "17add67dbe45d9d01cfdc02f139c5a9b1b762e9e92418f6eaaf82cdb7b046f74",
       "itf_json_hash": "5a6c300730d7908ae01d6063601c72875e6e68900a2294bf8554c5894b4f993f"
     },
+    "calling_thread_queue_sweep_impl/start": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_sweep_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_sweep_impl/start.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_sweep_impl",
+      "init": "start",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 60,
+      "mbt": true,
+      "qnt_closure_hash": "0ff090d8876b3a8474d83d3c1dd99cc4a124a506205523643a6b8343dca12dd5",
+      "itf_json_hash": "71f15fecbb8405d7ac801b67c3775abf1edc7a7feb8f2e9fd82c53437fdc2ead"
+    },
+    "calling_thread_queue_sweep_impl/start__mutantStepAtPowersOfTwo": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_sweep_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_sweep_impl/start__mutantStepAtPowersOfTwo.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_sweep_impl",
+      "init": "start",
+      "step": "mutantStepAtPowersOfTwo",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 60,
+      "mbt": true,
+      "qnt_closure_hash": "0ff090d8876b3a8474d83d3c1dd99cc4a124a506205523643a6b8343dca12dd5",
+      "itf_json_hash": "e5ea1bf991bfd3fe27730bd2531fd3d0ba88aa17935b0dd7007f0e3666d32d1f"
+    },
+    "calling_thread_queue_sweep_impl/start__mutantStepKeepsTheCount": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_sweep_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_queue_sweep_impl/start__mutantStepKeepsTheCount.itf.json",
+      "kind": "run",
+      "main": "calling_thread_queue_sweep_impl",
+      "init": "start",
+      "step": "mutantStepKeepsTheCount",
+      "seed": "0x2",
+      "max_samples": 40,
+      "max_steps": 60,
+      "mbt": true,
+      "qnt_closure_hash": "0ff090d8876b3a8474d83d3c1dd99cc4a124a506205523643a6b8343dca12dd5",
+      "itf_json_hash": "15af6ac5a63955518605baa63c4bc4cbd7a9fa568ad96be0a042626340dd824f"
+    },
     "calling_thread_sender_panic_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/calling_thread_sender_panic_contract.qnt",
       "trace": "itf-cache/traces/calling_thread_sender_panic_contract/init.itf.json",

@@ -21,6 +21,7 @@ mod calling_thread_start_order_mbt_test;
 mod per_thread_queue_mbt_test;
 mod per_thread_queue_overflow_mbt_test;
 mod per_thread_queue_reclaim_mbt_test;
+mod per_thread_queue_sweep_mbt_test;
 mod start_mbt_test;
 
 use alloc::{boxed::Box, collections::BTreeSet, string::String, sync::Arc as AllocArc, vec::Vec};
@@ -724,11 +725,13 @@ fn gather_overflow_spill_classifies_each_gathered_envelope_only_once() {
   assert!(!queue.has_messages());
 }
 
-/// The contexts of a queue under test: the calling one, and those that have ended.
+/// The contexts of a queue under test: the calling one, those that have ended, and
+/// how often the queue asked whether one is live.
 #[derive(Default)]
 struct Contexts {
   current: AtomicUsize,
   departed: StdMutex<BTreeSet<usize>>,
+  asked: AtomicUsize,
 }
 
 impl Contexts {
@@ -751,7 +754,10 @@ fn queue_of_contexts(
     make(),
     Box::new(make),
     Arc::from(Box::new(move || calling.current.load(Ordering::SeqCst)) as Box<dyn Fn() -> usize + Send + Sync>),
-    Box::new(move |context| Some(!asked.departed.lock().unwrap().contains(&context))),
+    Box::new(move |context| {
+      asked.asked.fetch_add(1, Ordering::SeqCst);
+      Some(!asked.departed.lock().unwrap().contains(&context))
+    }),
     &SpinLockFactory,
   );
   (queue, contexts)
@@ -796,6 +802,35 @@ fn drained_queues_of_departed_contexts_do_not_pile_up() {
   assert!(!queue.has_messages());
   assert!(queue.drain().is_empty());
   assert_eq!(registered_contexts(&queue), [0], "only the queue of the live context stays");
+}
+
+/// Two queues short of a power of two, a sweep brings the number of queues back below
+/// it for the next short-lived sender. The new queues still pay for every sweep: the
+/// questions to the host stay within two for each registration (#2882).
+#[test]
+fn short_lived_senders_beside_many_live_contexts_do_not_sweep_each_time() {
+  const SHORT_LIVED: usize = 400;
+  let sender = calling_system("CallingPerThreadReclaimBudget").dead_letters();
+  for live in [14, 30, 62, 126] {
+    let (queue, contexts) = queue_of_contexts(unbounded_queue);
+    let send_from = |context| {
+      contexts.switch_to(context);
+      send_number(&queue, &sender, context);
+      assert_eq!(take_numbers(&queue), alloc::vec![context]);
+    };
+    (1..live).for_each(send_from);
+    let mut most = 0;
+    for context in live..live + SHORT_LIVED {
+      send_from(context);
+      contexts.end(context);
+      most = most.max(registered_contexts(&queue).len());
+    }
+
+    let asked = contexts.asked.load(Ordering::SeqCst);
+    let registrations = live + SHORT_LIVED - 1;
+    assert!(asked <= 2 * registrations, "{asked} questions for {registrations} registrations beside {live}");
+    assert!(asked > 0 && most <= 2 * (live + 1), "{most} queues beside {live} live contexts");
+  }
 }
 
 /// A live context keeps its queue through a gather, a drain and the sweeps of new

@@ -57,11 +57,11 @@ fn the_last_number_proves_nothing_and_a_count_of_zero_stays() {
 }
 
 #[test]
-fn a_sweep_starts_at_each_power_of_two_from_sixteen() {
-  let starts: [usize; 5] = [16, 32, 64, 128, 256];
-  for registered in 0..=256 {
-    assert_eq!(Visits::starts_sweep(registered), starts.contains(&registered), "{registered}");
+fn a_sweep_starts_once_half_of_sixteen_or_more_queues_are_new() {
+  assert!(!Visits::starts_sweep(15, 15));
+  for (registered, half) in [(16, 8), (17, 9), (31, 16), (32, 16), (usize::MAX, usize::MAX / 2 + 1)] {
+    for (new_queues, starts) in [(0, false), (1, false), (half - 1, false), (half, true), (registered, true)] {
+      assert_eq!(Visits::starts_sweep(registered, new_queues), starts, "{new_queues} new of {registered}");
+    }
   }
-  assert!(Visits::starts_sweep(1 << (usize::BITS - 1)));
-  assert!(!Visits::starts_sweep(usize::MAX));
 }

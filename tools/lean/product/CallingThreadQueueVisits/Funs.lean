@@ -107,16 +107,16 @@ def executor.calling_thread_queue_visits.CallingThreadQueueVisits.may_forget
   else ok false
 
 /-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::starts_sweep]:
-    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 90:2-92:3
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 91:2-93:3
     Visibility: public -/
 def executor.calling_thread_queue_visits.CallingThreadQueueVisits.starts_sweep
-  (registered : Std.Usize) : Result Bool := do
+  (registered : Std.Usize) (new_queues : Std.Usize) : Result Bool := do
   if registered >=
     executor.calling_thread_queue_visits.CallingThreadQueueVisits.SWEEP_FROM
   then
-    let i ← registered - 1#usize
-    let i1 ← lift (registered &&& i)
-    ok (i1 = 0#usize)
+    let i ← registered / 2#usize
+    let i1 ← registered - i
+    ok (i1 <= new_queues)
   else ok false
 
 end fraktor_actor_kernel_domain
