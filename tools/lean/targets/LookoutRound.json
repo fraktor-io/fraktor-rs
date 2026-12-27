@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/executor/lookout_round.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/LookoutRound.lean",
+    "tools/lean/product/LookoutRound/*"
+  ],
+  "axioms_file": "product/LookoutRound/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::executor::lookout_round::LookoutRound::new,crate::executor::lookout_round::LookoutRound::millis",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "LookoutRound.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/LookoutRound/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/LookoutRound/Funs.lean"
+      }
+    ]
+  }
+}

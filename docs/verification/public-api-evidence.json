@@ -1871,6 +1871,19 @@
     ],
     "scope": "LoggingReceive::apply_with_level and LoggingReceive::with_label on a real actor, and EventLogLevel::event_class as the channel of each line: one line comes out, on the channel of the level of the receive, exactly when debug.receive is on and the level of the stream is at least that level. A stream at Off publishes none."
   },
+  "lookout-round": {
+    "lean": [
+      "tools/lean/product/LookoutRound/Proofs.lean#the_count_is_kept",
+      "tools/lean/product/LookoutRound/Proofs.lean#new_keeps_the_base",
+      "tools/lean/product/LookoutRound/Proofs.lean#millis_spec",
+      "tools/lean/product/LookoutRound/Proofs.lean#no_holder_takes_no_time",
+      "tools/lean/product/LookoutRound/Proofs.lean#one_holder_takes_the_base",
+      "tools/lean/product/LookoutRound/Proofs.lean#a_held_round_lasts_the_base_at_least",
+      "tools/lean/product/LookoutRound/Proofs.lean#more_holders_never_shorten_a_round",
+      "tools/lean/product/LookoutRound/Proofs.lean#a_round_beyond_the_limit_lasts_the_longest_time"
+    ],
+    "scope": "How long a round of the lookout of the Tokio executor lasts. Lean proves for every u64 base time and every usize count, on targets of 32 and 64 bits, that each holder adds the base time up to u64::MAX, that the count loses nothing in its conversion, and that a round with a holder never lasts less than the base time."
+  },
   "mailbox-routing": {
     "lean": [
       "tools/lean/product/MailboxRouting/Proofs.lean#closed_routing_invariant",

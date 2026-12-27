@@ -1,0 +1,9 @@
+import LookoutRound
+#print axioms LookoutRound.Proofs.the_count_is_kept
+#print axioms LookoutRound.Proofs.new_keeps_the_base
+#print axioms LookoutRound.Proofs.millis_spec
+#print axioms LookoutRound.Proofs.no_holder_takes_no_time
+#print axioms LookoutRound.Proofs.one_holder_takes_the_base
+#print axioms LookoutRound.Proofs.a_held_round_lasts_the_base_at_least
+#print axioms LookoutRound.Proofs.more_holders_never_shorten_a_round
+#print axioms LookoutRound.Proofs.a_round_beyond_the_limit_lasts_the_longest_time

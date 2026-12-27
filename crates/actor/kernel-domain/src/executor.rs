@@ -16,11 +16,13 @@
 
 //! Pure judgments for executor permit acquisition, termination settling,
 //! fatal delivery state transitions, per-actor CallingThread locking, the queues of
-//! departed CallingThread senders, and the yields of a long-lived worker.
+//! departed CallingThread senders, the yields of a long-lived worker, and the rounds of its
+//! lookout.
 
 mod calling_thread_lock_decision;
 mod calling_thread_queue_visits;
 mod fatal_delivery_state;
+mod lookout_round;
 mod permit_acquire_decision;
 mod pool_drain_decision;
 mod pool_drain_input;
@@ -37,6 +39,8 @@ mod calling_thread_queue_visits_test;
 #[cfg(test)]
 mod fatal_delivery_state_test;
 #[cfg(test)]
+mod lookout_round_test;
+#[cfg(test)]
 mod permit_acquire_decision_test;
 #[cfg(test)]
 mod pool_drain_decision_test;
@@ -50,6 +54,7 @@ mod worker_count_decision_test;
 pub use calling_thread_lock_decision::CallingThreadLockDecision;
 pub use calling_thread_queue_visits::CallingThreadQueueVisits;
 pub use fatal_delivery_state::FatalDeliveryState;
+pub use lookout_round::LookoutRound;
 pub use permit_acquire_decision::PermitAcquireDecision;
 pub use pool_drain_decision::PoolDrainDecision;
 pub use pool_drain_input::PoolDrainInput;
