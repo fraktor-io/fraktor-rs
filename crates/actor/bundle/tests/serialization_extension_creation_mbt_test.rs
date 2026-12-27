@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays the creation traces of the serialization extension.
+
 mod serialization_support {
   mod startup_replay;
 

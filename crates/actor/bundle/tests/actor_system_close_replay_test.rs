@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `actor_system_close_contract.qnt` on a real `ActorSystem`.
+
 // #849: replays `../kernel/specs/interface/actor_system_close_contract.qnt` traces (written by
 // scripts/actor_system_close_traces.py). A termination hook in the system
 // branch does not answer before `terminate()` returns. `close()` is called

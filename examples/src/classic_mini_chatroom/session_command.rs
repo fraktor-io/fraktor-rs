@@ -6,5 +6,8 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionCommand {
   /// Posts a message to all active sessions in the chat room.
-  PostMessage { message: String },
+  PostMessage {
+    /// Text to post.
+    message: String,
+  },
 }

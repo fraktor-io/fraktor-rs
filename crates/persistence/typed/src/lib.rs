@@ -19,13 +19,7 @@
 //! on shared `/system` plugin actors through an [`EventSourcedEffector`] (#886, #947, #2797).
 
 #![no_std]
-#![deny(
-  missing_docs,
-  clippy::missing_safety_doc,
-  clippy::missing_errors_doc,
-  clippy::missing_panics_doc,
-  clippy::doc_markdown
-)]
+#![deny(clippy::doc_markdown)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
 extern crate alloc;

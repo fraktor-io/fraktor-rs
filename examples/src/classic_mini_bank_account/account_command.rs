@@ -6,9 +6,15 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccountCommand {
   /// Adds `amount` to the balance unless it would overflow `u64::MAX`.
-  Deposit { amount: u64 },
+  Deposit {
+    /// Amount to add.
+    amount: u64,
+  },
   /// Subtracts `amount` from the balance when funds are sufficient.
-  Withdraw { amount: u64 },
+  Withdraw {
+    /// Amount to subtract.
+    amount: u64,
+  },
   /// Queries the current balance.
   GetBalance,
   /// Replies with the final balance and stops the account actor.

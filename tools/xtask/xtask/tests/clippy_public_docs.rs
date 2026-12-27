@@ -15,7 +15,7 @@ const SAFETY: &str = "clippy::missing_safety_doc";
 
 // A library whose missing documentation stays at warning level.
 const ADVISORY_CRATE: &str = "fraktor-examples";
-// Libraries without a public documentation warning, whose `#![deny(...)]` the wrapper must not downgrade.
+// Libraries without a public documentation warning, for which the wrapper must not downgrade the workspace's `deny`.
 const PROMOTED_CRATES: &[&str] = &[
   "fraktor-actor",
   "fraktor-actor-adaptor-std",
@@ -54,11 +54,11 @@ pub unsafe fn read_unchecked() -> u8 { 1 }
 // The public documentation lints of the workspace's `[workspace.lints]`.
 const WORKSPACE_LINTS: &str = "
 [lints.rust]
-missing_docs = \"warn\"
+missing_docs = \"deny\"
 [lints.clippy]
-missing_errors_doc = \"warn\"
-missing_panics_doc = \"warn\"
-missing_safety_doc = \"warn\"
+missing_errors_doc = \"deny\"
+missing_panics_doc = \"deny\"
+missing_safety_doc = \"deny\"
 ";
 // A test crate has no public documentation, so only its missing Safety section is reported.
 const INTEGRATION_TEST: &str = "
@@ -191,11 +191,8 @@ fn promoted_libraries_error_on_every_missing_section() {
   let root = tempfile::tempdir().unwrap();
   let manifest = format!("[workspace]\nresolver = \"2\"\nmembers = {PROMOTED_CRATES:?}\n");
   fs::write(root.path().join("Cargo.toml"), manifest).unwrap();
-  let source = format!(
-    "#![deny(missing_docs, clippy::missing_errors_doc, clippy::missing_panics_doc, clippy::missing_safety_doc)]\n{PUBLIC_FUNCTIONS}"
-  );
   for name in PROMOTED_CRATES {
-    write_library(&root.path().join(name), name, &source);
+    write_library(&root.path().join(name), name, PUBLIC_FUNCTIONS);
   }
   let result = run_clippy(root.path(), &["--workspace", "--lib", "--keep-going"]);
   assert_eq!(result.status.code(), Some(101), "{result:?}");

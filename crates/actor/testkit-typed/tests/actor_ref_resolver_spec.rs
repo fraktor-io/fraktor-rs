@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Port of Pekko's `ActorRefResolverSpec`.
+
 // Ported from Pekko v2.0.0,
 // actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorRefResolverSpec.scala.
 

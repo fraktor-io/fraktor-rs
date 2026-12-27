@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `test_actor_auto_receive_contract.qnt` on a real test actor.
+
 // Replays the named runs of `crates/actor/testkit/specs/interface/test_actor_auto_receive_contract.qnt`
 // from `test_actor_auto_receive_traces.json` (written by
 // `python3 scripts/quint_run_fixtures.py test_actor_auto_receive`) on three real

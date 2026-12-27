@@ -28,6 +28,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Checks that a frequency sketch of depth zero allocates no row.
+
 // What building a frequency sketch allocates (PR #205).
 //
 // Not a port of a Pekko case and not counted in the ledger. This binary has a

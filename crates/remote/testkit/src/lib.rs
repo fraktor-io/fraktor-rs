@@ -20,10 +20,6 @@
 //! replays run deterministically without real wall-clock sleeps or OS sockets.
 
 #![deny(
-  missing_docs,
-  clippy::missing_safety_doc,
-  clippy::missing_errors_doc,
-  clippy::missing_panics_doc,
   clippy::doc_markdown,
   clippy::empty_docs,
   clippy::doc_lazy_continuation,

@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Tests of the supervisor strategy the user guardian applies to top-level actors.
+
 // The strategy the user guardian applies to the top-level actors (#335).
 //
 // These cases are not ported from a Pekko test file and are not counted in

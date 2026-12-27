@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays the boundary and null traces of the primitive serializers.
+
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;

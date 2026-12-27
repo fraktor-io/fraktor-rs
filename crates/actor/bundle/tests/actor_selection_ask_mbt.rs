@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `actor_selection_ask_contract.qnt` on real actor selections.
+
 // Replays the named runs of `../kernel/specs/interface/actor_selection_ask_contract.qnt` on a real
 // selection ask and `resolve_one` (the quint job). The negative control
 // (#1160) replays the run of each of four mutants of the spec, without the

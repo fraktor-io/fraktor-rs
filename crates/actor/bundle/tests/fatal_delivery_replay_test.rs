@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `fatal_delivery_contract.qnt` on a real `ActorSystem`.
+
 // #393: replays `../kernel/specs/interface/fatal_delivery_contract.qnt` traces (written by
 // scripts/fatal_delivery_traces.py) against a system whose failure catcher
 // lets an actor's panic through. With `jvm-exit-on-fatal-error` on, the

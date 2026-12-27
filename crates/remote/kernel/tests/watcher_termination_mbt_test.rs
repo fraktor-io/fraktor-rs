@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays the watcher termination traces on the real remote watcher.
+
 extern crate fraktor_remote_testkit;
 
 use std::collections::BTreeMap;

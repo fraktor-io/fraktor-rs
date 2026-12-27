@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Checks that reporting sparse histograms makes no large allocations.
+
 // Regression tests for #366: reporting sparse high-precision histograms must
 // not clone the full `counts` array (~11 MiB per histogram for
 // highest_trackable_value = 100_000_000, sigfig = 5).

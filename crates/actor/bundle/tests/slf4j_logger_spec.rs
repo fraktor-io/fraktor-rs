@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Port of Pekko's `Slf4jLoggerSpec` to `TracingLogger`.
+
 // Ported from Pekko v2.0.0 (SHA 9fbd2283b1cf701c90a1223bf621942c191db61f):
 //   slf4j/src/test/scala/org/apache/pekko/event/slf4j/Slf4jLoggerSpec.scala
 //

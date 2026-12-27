@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `event_sink_replacement_contract.qnt` on a real `ActorSystem`.
+
 // #868: replays `../kernel/specs/interface/event_sink_replacement_contract.qnt` traces (written by
 // scripts/quint_run_fixtures.py). The test installs sink 1, then sink 2, on
 // one system. The drop of sink 1, which the second install replaces, reads

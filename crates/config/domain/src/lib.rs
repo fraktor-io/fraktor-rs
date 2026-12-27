@@ -6,7 +6,6 @@
 //! file can be extracted to Lean 4 with Charon and Aeneas.
 
 #![no_std]
-#![deny(missing_docs, clippy::missing_safety_doc, clippy::missing_errors_doc, clippy::missing_panics_doc)]
 
 pub mod concat;
 pub mod include;

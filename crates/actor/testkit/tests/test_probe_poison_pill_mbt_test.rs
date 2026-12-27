@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `test_probe_poison_pill_contract.qnt` on a real `TestProbe`.
+
 // Replays the named runs of `crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt`
 // from `test_probe_poison_pill_traces.json` (written by
 // `python3 scripts/quint_run_fixtures.py test_probe_poison_pill`) on two real

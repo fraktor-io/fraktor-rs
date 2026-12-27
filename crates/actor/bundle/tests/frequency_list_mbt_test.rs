@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays the frequency list traces on the real frequency list.
+
 use core::{
   sync::atomic::{AtomicU64, Ordering},
   time::Duration,

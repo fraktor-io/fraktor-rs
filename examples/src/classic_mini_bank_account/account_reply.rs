@@ -6,15 +6,43 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccountReply {
   /// Confirms a deposit and reports the updated balance.
-  Deposited { amount: u64, balance: u64 },
+  Deposited {
+    /// Amount added.
+    amount: u64,
+    /// Balance after the deposit.
+    balance: u64,
+  },
   /// Rejects a deposit that would overflow `u64::MAX`.
-  DepositExceedsLimit { requested: u64, balance: u64 },
+  DepositExceedsLimit {
+    /// Amount the rejected deposit asked for.
+    requested: u64,
+    /// Unchanged balance.
+    balance: u64,
+  },
   /// Confirms a withdrawal and reports the updated balance.
-  Withdrawn { amount: u64, balance: u64 },
+  Withdrawn {
+    /// Amount subtracted.
+    amount: u64,
+    /// Balance after the withdrawal.
+    balance: u64,
+  },
   /// Rejects a withdrawal exceeding the available balance.
-  InsufficientFunds { requested: u64, available: u64 },
+  InsufficientFunds {
+    /// Amount the rejected withdrawal asked for.
+    requested: u64,
+    /// Balance available for a withdrawal.
+    available: u64,
+  },
   /// Reports the current account balance.
-  Balance { balance: u64 },
+  Balance {
+    /// Current balance.
+    balance: u64,
+  },
   /// Confirms account closure with its final balance before stopping.
-  Closed { ledger_id: String, final_balance: u64 },
+  Closed {
+    /// Identifier of the closed account.
+    ledger_id: String,
+    /// Balance at closure.
+    final_balance: u64,
+  },
 }

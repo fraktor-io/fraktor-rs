@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Checks the events `TracingLogger` sends past its callsite limit.
+
 // `TracingLogger` leaks the `tracing` metadata of at most 1024 shapes of
 // event, and sends an event of a new shape after that with the logger name and
 // the other fields as text (#1219). This binary has a process of its own,

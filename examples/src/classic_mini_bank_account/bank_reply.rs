@@ -8,9 +8,22 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BankReply {
   /// Confirms that a new ledger child actor was created.
-  AccountOpened { ledger_id: String, ledger: ActorRef, balance: u64 },
+  AccountOpened {
+    /// Identifier of the opened account.
+    ledger_id: String,
+    /// Reference to the account actor.
+    ledger: ActorRef,
+    /// Initial balance of the account.
+    balance: u64,
+  },
   /// Rejects a ledger identifier that is not a valid actor path element.
-  InvalidAccountId { ledger_id: String },
+  InvalidAccountId {
+    /// Rejected account identifier.
+    ledger_id: String,
+  },
   /// Rejects a ledger identifier that already exists under the bank.
-  DuplicateAccountId { ledger_id: String },
+  DuplicateAccountId {
+    /// Rejected account identifier.
+    ledger_id: String,
+  },
 }
