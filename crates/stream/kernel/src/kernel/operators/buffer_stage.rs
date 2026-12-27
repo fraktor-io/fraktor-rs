@@ -71,12 +71,13 @@ struct BufferCore<T> {
 
 impl<T: Send + 'static> BufferCore<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let elem = cx.grab::<T>(IN)?;
+    let elem = cx.grab_boxed::<T>(IN)?;
     // A pulled outlet means the buffer is empty, so the element bypasses it.
     if cx.is_available_out(OUT) {
-      cx.push(OUT, elem).map_err(StreamError::from_protocol)?;
+      cx.push_any(OUT, elem).map_err(StreamError::from_protocol)?;
       return cx.pull(IN).map_err(StreamError::from_protocol);
     }
+    let elem = *elem;
     let used = u32::try_from(self.buffer.used()).unwrap_or(u32::MAX);
     let capacity = u32::try_from(self.buffer.capacity()).unwrap_or(u32::MAX);
     match BufferOverflowPolicy::decide(self.strategy, used, capacity) {

@@ -73,8 +73,8 @@ struct OnErrorCompleteInHandler<T> {
 
 impl<T: Send + 'static> InHandler for OnErrorCompleteInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let elem = cx.grab::<T>(InletId::new(0))?;
-    cx.push(OutletId::new(0), elem).map_err(StreamError::from_protocol)
+    let elem = cx.grab_boxed::<T>(InletId::new(0))?;
+    cx.push_any(OutletId::new(0), elem).map_err(StreamError::from_protocol)
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {

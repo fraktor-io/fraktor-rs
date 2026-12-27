@@ -82,8 +82,8 @@ impl<T: Send + 'static> InHandler for KeepAlive<T> {
     self.restart_deadline();
     self.timers.cancel(TimerKey::STAGE);
     if cx.is_available_out(OUT) {
-      let element: T = cx.grab(IN)?;
-      cx.push(OUT, element).map_err(protocol_failure)?;
+      let element = cx.grab_boxed::<T>(IN)?;
+      cx.push_any(OUT, element).map_err(protocol_failure)?;
       cx.pull(IN).map_err(protocol_failure)?;
     }
     Ok(())
@@ -100,8 +100,8 @@ impl<T: Send + 'static> InHandler for KeepAlive<T> {
 impl<T: Send + 'static> OutHandler for KeepAlive<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if cx.is_available_in(IN) {
-      let element: T = cx.grab(IN)?;
-      cx.push(OUT, element).map_err(protocol_failure)?;
+      let element = cx.grab_boxed::<T>(IN)?;
+      cx.push_any(OUT, element).map_err(protocol_failure)?;
       if cx.is_closed_in(IN) {
         cx.complete_stage();
       } else {
