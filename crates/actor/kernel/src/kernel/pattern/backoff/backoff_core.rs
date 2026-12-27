@@ -68,14 +68,19 @@ impl BackoffCore {
     }
   }
 
-  pub(crate) fn start_child(&mut self, context: &mut ActorContext<'_>) {
+  /// Starts and watches the child, unless it runs already
+  /// (`HandleBackoff.scala:41-43`).
+  ///
+  /// # Errors
+  ///
+  /// Returns why the child cannot be created, which fails the supervisor as the
+  /// exception of Pekko's `actorOf` does.
+  pub(crate) fn start_child(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     if self.child.is_none() {
-      let child = context
-        .actor_of(self.child_props.clone(), &self.child_name)
-        .expect("backoff supervisor child creation must succeed");
-      context.watch(&child);
-      self.child = Some(child);
+      let child = context.actor_of(self.child_props.clone(), &self.child_name)?;
+      self.child = Some(context.watch(&child)?);
     }
+    Ok(())
   }
 
   pub(crate) fn child(&self) -> Option<&ActorRef> {
@@ -138,15 +143,16 @@ impl BackoffCore {
   ///
   /// # Errors
   ///
-  /// Returns the scheduler's refusal of the automatic reset, which fails the
-  /// supervisor as the exception of Pekko's `scheduleOnce` does.
+  /// Returns why the child cannot be created, or the scheduler's refusal of the
+  /// automatic reset. Both fail the supervisor as the exceptions of Pekko's
+  /// `actorOf` and `scheduleOnce` do.
   pub(crate) fn handle_backoff(
     &mut self,
     context: &mut ActorContext<'_>,
     message: Message,
   ) -> Result<Option<Message>, ActorError> {
     if message.is::<StartChild>() {
-      self.start_child(context);
+      self.start_child(context)?;
       if let BackoffResetPolicy::Auto(reset_backoff) = self.reset {
         if self.restart_count > 0 {
           schedule_once_to_self(

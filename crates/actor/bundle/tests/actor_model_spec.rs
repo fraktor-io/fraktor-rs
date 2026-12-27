@@ -478,7 +478,7 @@ impl Actor for Boss {
     if message.downcast_ref::<&str>() == Some(&"run") {
       for _ in 0..self.num {
         let child = context.actor_of_anonymous(self.props.clone());
-        context.watch(&child).tell(CountDownNStop(Arc::clone(&self.cached)), context.self_ref());
+        context.watch(&child)?.tell(CountDownNStop(Arc::clone(&self.cached)), context.self_ref());
       }
     } else if message.downcast_ref::<Terminated>().is_some() {
       self.stop_latch.count_down();

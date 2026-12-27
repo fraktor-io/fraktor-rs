@@ -178,14 +178,17 @@ fn user_guardian_watch_with_an_equal_message_is_idempotent() {
 
 // Another value of the same type is another message (#1468).
 #[test]
-#[should_panic(expected = "termination message was not overwritten from [Some(first)] to [Some(second)]")]
-fn user_guardian_watch_with_another_value_of_the_same_type_panics() {
+fn user_guardian_watch_with_another_value_of_the_same_type_is_refused() {
   let executor = death_watch_executor();
   let user = executor.user_guardian().clone();
   let target = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
   executor.run_until_idle();
   executor.watch_with(&user, &target, String::from("first"));
-  executor.watch_with(&user, &target, String::from("second"));
+  executor.in_context_of(&user, |context| {
+    let refused = context.watch_with(&target, String::from("second")).expect_err("another value is another message");
+    let text = "termination message was not overwritten from [Some(first)] to [Some(second)]";
+    assert!(refused.to_string().contains(text), "{refused}");
+  });
 }
 
 // What `checkWatchingSame` throws fails the actor that handles the `Watch`

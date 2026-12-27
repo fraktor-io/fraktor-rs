@@ -103,11 +103,11 @@ impl Actor for WatchTargetActor {
     if let Some(cmd) = message.downcast_ref::<&'static str>() {
       match *cmd {
         | "watch" => {
-          context.watch(&self.target);
+          context.watch(&self.target)?;
         },
         | "stop_and_watch" => {
           context.stop(&self.target);
-          context.watch(&self.target);
+          context.watch(&self.target)?;
         },
         | _ => {},
       }
@@ -142,12 +142,12 @@ impl Actor for UnwatchDriver {
     if let Some(cmd) = message.downcast_ref::<UnwatchCmd>() {
       match cmd {
         | UnwatchCmd::WatchThenUnwatch(target) => {
-          context.watch(target);
+          context.watch(target)?;
           context.unwatch(target);
           context.tell(&self.probe, "done_closed");
         },
         | UnwatchCmd::WatchStopUnwatch(target) => {
-          context.watch(target);
+          context.watch(target)?;
           context.stop(target);
           context.unwatch(target);
           context.tell(&self.probe, "done_stopping");
@@ -172,12 +172,12 @@ impl Actor for SelfWatcher {
       let me = context.self_ref();
       match *cmd {
         | "watch_self" => {
-          let returned = context.watch(&me);
+          let returned = context.watch(&me)?;
           let is_watching = context.is_watching(&me);
           context.tell(&self.probe, SelfWatchReport { returned_self: returned == me, is_watching });
         },
         | "watch_self_with" => {
-          let returned = context.watch_with(&me, CustomNotice("self"));
+          let returned = context.watch_with(&me, CustomNotice("self"))?;
           let is_watching = context.is_watching(&me);
           context.tell(&self.probe, SelfWatchReport { returned_self: returned == me, is_watching });
         },
@@ -196,7 +196,7 @@ impl Actor for DeadLettersWatcher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some("watch_dead_letters") = message.downcast_ref::<&'static str>().copied() {
       let dl = context.dead_letters();
-      context.watch(&dl);
+      context.watch(&dl)?;
       context.tell(&self.probe, "watched");
       return Ok(());
     }
@@ -218,7 +218,7 @@ impl Actor for CustomStashWatcher {
     if let Some(cmd) = message.downcast_ref::<&'static str>().copied() {
       match cmd {
         | "watch_with" => {
-          context.watch_with(&self.target, CustomNotice("gone"));
+          context.watch_with(&self.target, CustomNotice("gone"))?;
           context.tell(&self.probe, "watching");
         },
         | "unstash" => {
@@ -257,7 +257,7 @@ impl Actor for CellParentWatcher {
       match cmd {
         | "spawn_and_watch" => {
           let child = context.actor_of(Props::new(|| Passive), "reusable").expect("initial named child");
-          context.watch(&child);
+          context.watch(&child)?;
           self.child = Some(child.clone());
           context.tell(&self.probe, child);
         },

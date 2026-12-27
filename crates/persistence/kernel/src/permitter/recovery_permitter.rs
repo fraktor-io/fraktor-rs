@@ -54,8 +54,12 @@ impl RecoveryPermitter {
     })
   }
 
-  fn on_request_recovery_permit(&mut self, context: &mut ActorContext<'_>, requester: ActorRef) {
-    drop(context.watch(&requester));
+  fn on_request_recovery_permit(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    requester: ActorRef,
+  ) -> Result<(), ActorError> {
+    context.watch(&requester)?;
     if self.used_permits >= self.max_permits {
       if self.pending_buffer.is_empty() {
         let max = format!("{}", self.max_permits);
@@ -69,6 +73,7 @@ impl RecoveryPermitter {
     } else {
       self.recovery_permit_granted(context, requester);
     }
+    Ok(())
   }
 
   fn on_return_recovery_permit(&mut self, context: &mut ActorContext<'_>, actor: &ActorRef) -> Result<(), ActorError> {
@@ -103,7 +108,7 @@ impl Actor for RecoveryPermitter {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<RequestRecoveryPermit>() {
       let sender = context.sender();
-      self.on_request_recovery_permit(context, sender);
+      self.on_request_recovery_permit(context, sender)?;
     } else if message.is::<ReturnRecoveryPermit>() {
       let sender = context.sender();
       self.on_return_recovery_permit(context, &sender)?;

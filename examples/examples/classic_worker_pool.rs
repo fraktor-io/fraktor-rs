@@ -80,7 +80,7 @@ impl Master {
     let worker = ctx
       .actor_of(Props::new(move || Worker { events: Arc::clone(&events) }), &name)
       .unwrap_or_else(|err| panic!("failed to spawn {name}: {err}"));
-    ctx.watch(&worker);
+    ctx.watch(&worker).expect("a new worker is watched once");
     Routee::ActorRef(worker)
   }
 

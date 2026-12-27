@@ -77,7 +77,7 @@ impl Replays {
     if let Some(request) = message.downcast_ref::<ReplayMessages>() {
       self.replay(context, request)?;
     } else if let Some(control) = message.downcast_ref::<ReplayControl>() {
-      self.control(context, *control);
+      self.control(context, *control)?;
     } else if let Some(progress) = message.downcast_ref::<Progress>() {
       self.advance(context, progress);
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
@@ -89,13 +89,13 @@ impl Replays {
     Ok(true)
   }
 
-  fn control(&mut self, context: &mut ActorContext<'_>, control: ReplayControl) {
+  fn control(&mut self, context: &mut ActorContext<'_>, control: ReplayControl) -> Result<(), ActorError> {
     let sender = context.sender();
     match control {
       | ReplayControl::WithBatching { actor_instance_id } => {
         self.cancel_all_of(context, &sender);
         self.take_requester(&sender);
-        context.watch(&sender);
+        context.watch(&sender)?;
         self.batching_requesters.push((sender, actor_instance_id));
       },
       | ReplayControl::Cancel => {
@@ -110,6 +110,7 @@ impl Replays {
         }
       },
     }
+    Ok(())
   }
 
   fn replay(&mut self, context: &mut ActorContext<'_>, request: &ReplayMessages) -> Result<(), ActorError> {
@@ -171,7 +172,7 @@ impl Replays {
     let relay = context.actor_of_anonymous(ReplayForwarder::props(persistent_actor.clone(), actor_instance_id));
     let reply_to = self.filtered(context, relay.clone())?;
     self.sessions.insert(replay_id, Session::new(request.clone(), reply_to, relay));
-    context.watch(&persistent_actor);
+    context.watch(&persistent_actor)?;
     let dispatcher = context.dispatcher();
     let highest = protected(&self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
     let journal = context.self_ref();

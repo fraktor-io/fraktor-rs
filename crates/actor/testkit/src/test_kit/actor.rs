@@ -95,7 +95,7 @@ impl Actor for TestActor {
       return Ok(());
     }
     if let Some(watch) = message.downcast_ref::<Watch>() {
-      context.watch(watch.target());
+      context.watch(watch.target())?;
       return Ok(());
     }
     if let Some(unwatch) = message.downcast_ref::<UnWatch>() {

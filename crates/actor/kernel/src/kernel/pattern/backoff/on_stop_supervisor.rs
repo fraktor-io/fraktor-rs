@@ -88,8 +88,7 @@ impl BackoffOnStopSupervisor {
 
 impl Actor for BackoffOnStopSupervisor {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.core.start_child(context);
-    Ok(())
+    self.core.start_child(context)
   }
 
   fn supervisor_strategy(&self) -> SupervisorStrategy {

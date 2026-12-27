@@ -372,7 +372,7 @@ struct WatchAndForward {
 
 impl Actor for WatchAndForward {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target.clone());
+    context.watch(&self.target.clone())?;
     Ok(())
   }
 

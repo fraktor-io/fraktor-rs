@@ -59,7 +59,7 @@ struct Watcher {
 
 impl Actor for Watcher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch_with(&self.target, "gone");
+    context.watch_with(&self.target, "gone")?;
     Ok(())
   }
 
@@ -123,7 +123,7 @@ struct Resender {
 
 impl Actor for Resender {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target);
+    context.watch(&self.target)?;
     Ok(())
   }
 

@@ -110,7 +110,7 @@ impl Actor for Failing {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(Watch(target)) = message.downcast_ref::<Watch>() {
-      context.watch(target);
+      context.watch(target)?;
       return Ok(());
     }
     if message.downcast_ref::<&'static str>().is_none() {

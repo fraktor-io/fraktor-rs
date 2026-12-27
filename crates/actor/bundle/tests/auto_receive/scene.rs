@@ -473,7 +473,7 @@ impl Scene {
   /// `Terminated` that it received.
   pub(crate) fn terminated(&mut self) -> Message {
     self.command(|context, target| {
-      context.watch(target);
+      context.watch(target).expect("a first watch is accepted");
     });
     self.stop_target();
     self.expect(&[CANCEL, "log Terminated(target),target", "receive Terminated from target", SCHEDULE]);

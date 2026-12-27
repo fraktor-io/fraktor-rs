@@ -342,12 +342,12 @@ impl Actor for WatchingRoutee {
       self.notices.lock().unwrap().push(notice.clone());
     } else if let Some(command) = message.downcast_ref::<ReplyWatch>() {
       match command {
-        | ReplyWatch::Watch(target) => context.watch(target),
+        | ReplyWatch::Watch(target) => context.watch(target)?,
         | ReplyWatch::Unwatch(target) => context.unwatch(target),
       };
     } else {
       let replier = context.sender();
-      context.watch(&replier);
+      context.watch(&replier)?;
       self.requests.lock().unwrap().push((context.self_ref(), replier, message));
     };
     Ok(())

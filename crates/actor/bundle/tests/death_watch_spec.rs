@@ -117,7 +117,7 @@ struct Watcher {
 
 impl Actor for Watcher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target);
+    context.watch(&self.target)?;
     Ok(())
   }
 
@@ -142,7 +142,7 @@ struct EmptyWatcher {
 
 impl Actor for EmptyWatcher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target);
+    context.watch(&self.target)?;
     Ok(())
   }
 
@@ -176,7 +176,7 @@ impl Actor for NkotbWatcher {
       return Ok(());
     }
     let kid = context.actor_of(Props::new(|| Kid), "kid").expect("the name kid is free");
-    let current_kid = context.watch(&kid);
+    let current_kid = context.watch(&kid)?;
     current_kid.forward(Message::new("NKOTB"), context);
     let test_actor = self.test_actor.clone();
     context.change_behavior(move |context, message| {
@@ -206,7 +206,7 @@ struct WatchingAtUnwatch(bool);
 impl Actor for WuWatcher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(W(target)) = message.downcast_ref::<W>() {
-      context.watch(target);
+      context.watch(target)?;
       return Ok(());
     }
     if let Some(U(target)) = message.downcast_ref::<U>() {
@@ -261,7 +261,7 @@ impl Actor for WatchWithVerifier {
       return Ok(());
     }
     if let Some(WatchThis(target)) = message.downcast_ref::<WatchThis>() {
-      context.watch_with(target, CustomWatchMsg(target.clone()));
+      context.watch_with(target, CustomWatchMsg(target.clone()))?;
       let sender = context.sender();
       context.tell(&sender, Watching);
       return Ok(());
@@ -385,7 +385,7 @@ struct WatchUnwatchMonitor {
 
 impl Actor for WatchUnwatchMonitor {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.terminal);
+    context.watch(&self.terminal)?;
     context.unwatch(&self.terminal);
     Ok(())
   }

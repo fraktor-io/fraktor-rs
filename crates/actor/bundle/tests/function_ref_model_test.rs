@@ -100,7 +100,7 @@ impl Actor for Parent {
     match parts.as_slice() {
       | ["remove", index] => {
         let index: usize = index.parse().expect("index");
-        context.remove_function_ref(&self.refs[index]);
+        context.remove_function_ref(&self.refs[index])?;
       },
       | ["watch", watcher, target] => {
         let watcher: usize = watcher.parse().expect("watcher");

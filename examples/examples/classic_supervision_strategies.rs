@@ -185,7 +185,7 @@ struct TerminatedRecorder {
 
 impl Actor for TerminatedRecorder {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    ctx.watch(&self.target);
+    ctx.watch(&self.target)?;
     Ok(())
   }
 

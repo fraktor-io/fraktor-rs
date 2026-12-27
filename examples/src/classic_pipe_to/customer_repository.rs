@@ -79,7 +79,7 @@ impl Actor for CustomerRepository {
     } else if let Some(done) = message.downcast_ref::<Completed>() {
       let entry = &mut self.pending[done.slot];
       if let Some((_, adapter)) = entry.take_if(|(owner, _)| Arc::ptr_eq(owner, &done.operation)) {
-        ctx.remove_function_ref(&adapter);
+        ctx.remove_function_ref(&adapter)?;
         ctx.tell(&done.requester, done.result.clone());
       }
     }
@@ -89,7 +89,7 @@ impl Actor for CustomerRepository {
   fn post_stop_with_context(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
     // The default pre_restart hook calls this before the new instance starts.
     for (_, adapter) in self.pending.iter_mut().filter_map(Option::take) {
-      ctx.remove_function_ref(&adapter);
+      ctx.remove_function_ref(&adapter)?;
     }
     Ok(())
   }

@@ -498,7 +498,7 @@ fn stopped_function_refs_subscribed_after_stop_or_before_drain_leave_the_system_
     fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
       let fref = context.add_function_ref(|_: Option<&ActorRef>, _: Message| {});
       let handle = fref.as_actor_ref();
-      context.remove_function_ref(&fref);
+      context.remove_function_ref(&fref)?;
       *self.0.lock().unwrap() = Some(handle);
       Ok(())
     }

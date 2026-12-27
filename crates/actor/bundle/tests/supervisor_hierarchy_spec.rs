@@ -148,7 +148,7 @@ impl Actor for PermanentFailureBoss {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let props = spawning_supervisor_props(SupervisorStrategy::default_strategy(), Some(self.restarted.clone()));
     let crasher = context.actor_of(props, "crasher").expect("spawn crasher");
-    self.crasher = Some(context.watch(&crasher));
+    self.crasher = Some(context.watch(&crasher)?);
     Ok(())
   }
 

@@ -68,7 +68,7 @@ where
     current.timeout = self.entry.timeout;
     current.stop_reason = self.stop_reason.clone();
     let sender = context.sender();
-    self.enter(context, current, sender);
+    self.enter(context, current, sender).unwrap_or_else(|refusal| panic!("{refusal}"));
   }
 
   /// Starts a timer that delivers `message` to the machine once, after

@@ -1154,7 +1154,7 @@ impl Actor for UnregisteredStateParent {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let props = self.child_props.take().expect("parent spawns its child once");
     let child = context.actor_of(props, "fsm").expect("parent spawns its child");
-    context.watch(&child);
+    context.watch(&child)?;
     *self.child_slot.lock().unwrap() = Some(child);
     Ok(())
   }

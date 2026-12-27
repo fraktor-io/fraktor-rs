@@ -242,10 +242,10 @@ impl AutoReceiveDriver {
   fn watch(&self, notice: Kind) {
     self.scene.command(move |context, target| {
       match notice {
-        | Kind::Ordinary => context.watch_with(target, "hello"),
-        | Kind::Kill => context.watch_with(target, Kill),
-        | Kind::PoisonPill => context.watch_with(target, PoisonPill),
-        | _ => context.watch(target),
+        | Kind::Ordinary => context.watch_with(target, "hello").expect("a first watch is accepted"),
+        | Kind::Kill => context.watch_with(target, Kill).expect("a first watch is accepted"),
+        | Kind::PoisonPill => context.watch_with(target, PoisonPill).expect("a first watch is accepted"),
+        | _ => context.watch(target).expect("a first watch is accepted"),
       };
     });
   }

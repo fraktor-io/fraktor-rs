@@ -271,7 +271,7 @@ impl Actor for Idle {
 impl Actor for TerminatedStasher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let watched = context.actor_of(Props::new(|| Idle), "watched").expect("the child name is free");
-    context.watch(&watched);
+    context.watch(&watched)?;
     context.stop(&watched);
     self.watched = Some(watched);
     Ok(())
@@ -332,7 +332,7 @@ impl Actor for RepeatWatcher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     let Some(notice) = message.downcast_ref::<Terminated>() else {
       for target in self.targets.clone() {
-        context.watch(&target);
+        context.watch(&target)?;
       }
       context.tell(&self.probe, "watching");
       return Ok(());
@@ -343,7 +343,7 @@ impl Actor for RepeatWatcher {
       | 1 => {
         context.stash();
         let target = self.targets[index].clone();
-        context.watch(&target);
+        context.watch(&target)?;
       },
       | 2 => {
         context.stash();

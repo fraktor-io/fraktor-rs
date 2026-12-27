@@ -112,7 +112,7 @@ impl Actor for StreamSupervisorActor {
         let props = Props::new(move || SnapshotCollector::new(streams.clone(), timeout, sender.clone()))
           .with_dispatcher(&self.dispatcher);
         let collector = context.actor_of_anonymous(props);
-        context.watch_with(&collector, CollectorCompleted(collector.clone()));
+        context.watch_with(&collector, CollectorCompleted(collector.clone()))?;
         self.snapshot_collectors.push(collector);
       },
       | StreamSupervisorCommand::StopChildren => {

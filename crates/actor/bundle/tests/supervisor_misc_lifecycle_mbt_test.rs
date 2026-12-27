@@ -363,7 +363,7 @@ fn spawn_stress_worker(context: &mut ActorContext<'_>, shared: &Arc<StressShared
     StressChild { shared: Arc::clone(&s), instance_id }
   });
   let child = context.actor_of(props, "worker").expect("worker");
-  context.watch(&child);
+  context.watch(&child).expect("a first watch is accepted");
   *shared.child_slot.lock().expect("slot") = Some(child.clone());
   child
 }

@@ -462,7 +462,7 @@ impl FunctionRefDriver {
   fn remove_ref_now(&mut self, r: usize) -> Result {
     let (parent_id, fref) = self.frefs[r].clone();
     let parent_ref = self.actor_ref(parent_id)?.clone();
-    self.executor().remove_function_ref(&parent_ref, &fref);
+    self.executor().remove_function_ref(&parent_ref, &fref).expect("the parent made the reference");
     self.executor().run_until_idle();
     let r_id = r as i64;
     self.delivery_watchers.retain(|&(w, t)| w != r_id && t != r_id);
@@ -560,7 +560,7 @@ fn install_stop_script(
     };
     Executor::lend(&gate, |executor| {
       for (parent, reference) in &targets {
-        executor.remove_function_ref(parent, reference);
+        executor.remove_function_ref(parent, reference).expect("the parent made the reference");
       }
     });
   });
@@ -760,10 +760,8 @@ impl ReplayDriver for FunctionRefDriver {
         let parent = self.previous_actor2.as_ref().expect("the previous parent at the same path");
         let reference = &self.frefs[pick_i64(step, "r")? as usize].1;
         assert!(!self.executor().try_remove_function_ref(parent, &reference.as_actor_ref()));
-        let removal = panic::catch_unwind(AssertUnwindSafe(|| {
-          self.executor().remove_function_ref(parent, reference);
-        }));
-        assert!(removal.is_err(), "removal from a different parent's cell must panic");
+        let removal = self.executor().remove_function_ref(parent, reference);
+        assert!(removal.is_err(), "removal from a different parent's cell must be refused");
       },
       | "BeginStop" => {
         let a = pick_i64(step, "a")?;

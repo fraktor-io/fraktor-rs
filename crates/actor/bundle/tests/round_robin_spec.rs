@@ -306,7 +306,7 @@ impl Actor for RouterInActor {
     if let Some(props) = message.downcast_ref::<Props>() {
       self.n += 1;
       let child = context.actor_of(props.clone(), &format!("child-{}", self.n)).expect("the child starts");
-      context.watch(&child);
+      context.watch(&child)?;
       self.router = self.router.add_routee(Routee::ActorRef(child));
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
       self.router = self.router.remove_routee(&Routee::ActorRef(terminated.target().clone()));
@@ -348,7 +348,7 @@ struct Watcher {
 
 impl Actor for Watcher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target);
+    context.watch(&self.target)?;
     Ok(())
   }
 

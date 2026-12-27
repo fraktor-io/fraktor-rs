@@ -75,10 +75,10 @@ impl Actor for WatcherActor {
     if let Some(cmd) = message.downcast_ref::<WatchCmd>() {
       match cmd {
         | WatchCmd::Watch(target) => {
-          context.watch(target);
+          context.watch(target)?;
         },
         | WatchCmd::WatchWith(target, custom) => {
-          context.watch_with(target, custom.clone());
+          context.watch_with(target, custom.clone())?;
         },
         | WatchCmd::Unwatch(target) => {
           context.unwatch(target);
@@ -430,7 +430,7 @@ fn r7_cross_system_watch_function_ref_and_guardian() {
     fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
       if message.downcast_ref::<&'static str>() == Some(&"remove") {
         if let Some(fref) = self.held.take() {
-          context.remove_function_ref(&fref);
+          context.remove_function_ref(&fref)?;
         }
       };
       Ok(())

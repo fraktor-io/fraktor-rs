@@ -78,7 +78,7 @@ struct RecorderActor {
 impl Actor for RecorderActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(watch) = message.downcast_ref::<Watch>() {
-      context.watch(&watch.0);
+      context.watch(&watch.0)?;
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
       self.events.lock().unwrap().push(format!("terminated:{}", terminated.target().path().name()));
     } else if let Some(text) = message.downcast_ref::<String>() {

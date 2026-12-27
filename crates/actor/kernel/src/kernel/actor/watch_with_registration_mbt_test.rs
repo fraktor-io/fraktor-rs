@@ -97,10 +97,10 @@ impl Actor for Watcher {
     if let Some(command) = message.downcast_ref::<Command>() {
       match command {
         | Command::Watch => {
-          context.watch(&self.target);
+          context.watch(&self.target)?;
         },
         | Command::WatchWith(notice) => {
-          context.watch_with(&self.target, notice.clone());
+          context.watch_with(&self.target, notice.clone())?;
         },
         | Command::Unwatch => {
           context.unwatch(&self.target);

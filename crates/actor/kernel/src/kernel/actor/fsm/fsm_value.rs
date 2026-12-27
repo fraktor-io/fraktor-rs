@@ -23,6 +23,8 @@ use core::time::Duration;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
+use crate::kernel::actor::error::UnregisteredStateError;
+use crate::kernel::actor::error::WatchMessageMismatchError;
 use crate::kernel::actor::fsm::make_transition::{StateEntry, TerminationHandler};
 use crate::kernel::actor::fsm::named_timers::NamedTimers;
 use crate::kernel::actor::fsm::state::UnhandledChange;
@@ -35,6 +37,7 @@ use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::StateTimeout;
 use crate::kernel::actor::fsm::SubscribeTransitionCallBack;
 use crate::kernel::actor::fsm::UnsubscribeTransitionCallBack;
+use crate::kernel::actor::scheduler::ScheduleError;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::{
   FsmControl, FsmDataSlot, FsmHandle, FsmSyncProbe, FsmTimerKind, SyncSetState, SyncSetStateReply,
@@ -255,10 +258,10 @@ where
   /// Registering a timeout does not check it: a timeout over the
   /// scheduler's limit
   /// ([`FSM_TIMER_MAX_DELAY`](crate::kernel::actor::fsm::FSM_TIMER_MAX_DELAY)
-  /// under the default tick) panics when a transition enters the state
+  /// under the default tick) fails the actor when a transition enters the state
   /// and arms it, as Pekko's scheduler rejects it at that point. A
   /// registered timeout of exactly `i64::MAX` nanoseconds also tries to
-  /// arm and panics when the state is entered, unlike a `for_max`
+  /// arm and fails the actor when the state is entered, unlike a `for_max`
   /// timeout of that length, which arms nothing.
   pub fn when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F)
   where
@@ -401,16 +404,20 @@ where
   /// `terminate` records the reason and ends the timers. `makeTransition`
   /// does not run, so no transition handler, listener, state timer, or
   /// over-limit check is reached, and the actor is then asked to stop.
+  ///
+  /// # Errors
+  ///
+  /// Returns the scheduler's refusal of the state timer.
   fn apply_next(
     &mut self,
     context: &mut ActorContext<'_>,
     mut next: FsmState<S, D>,
     sender: ActorRef,
-  ) -> Option<UnhandledChange<S, D>> {
+  ) -> Result<Option<UnhandledChange<S, D>>, ScheduleError> {
     let unhandled = next.unhandled.take();
     let Some(reason) = next.stop_reason.take() else {
-      self.enter(context, next, sender);
-      return unhandled;
+      self.enter(context, next, sender)?;
+      return Ok(unhandled);
     };
     let self_ref = context.self_ref();
     for reply in mem::take(&mut next.replies) {
@@ -418,7 +425,7 @@ where
     }
     self.terminate(context, next, reason);
     context.stop(&self_ref);
-    unhandled
+    Ok(unhandled)
   }
 
   /// Applies a `whenUnhandled` change an answered state carried.
@@ -458,17 +465,27 @@ where
   /// data, replies, and timeout are not applied; only its
   /// `whenUnhandled` change is, because the first answer already decided
   /// the move. The timers the second handler starts and cancels stand.
-  pub(super) fn offer_event(&mut self, context: &mut ActorContext<'_>, event: &Message, reoffer: bool) -> bool {
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnregisteredStateError`] when the current state has no state
+  /// function (`FSM.scala:864`), and the scheduler's refusal of the state timer.
+  pub(super) fn offer_event(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    event: &Message,
+    reoffer: bool,
+  ) -> Result<bool, ActorError> {
     let Some(handling_state) = self.current.as_ref().map(|(state, _)| state.clone()) else {
-      return false;
+      return Ok(false);
     };
     let sender = context.sender();
-    let Some(next) = self.apply_event(context, event) else {
-      self.apply_unhandled(context, event);
-      return false;
+    let Some(next) = self.apply_event(context, event)? else {
+      self.apply_unhandled(context, event)?;
+      return Ok(false);
     };
     let target = next.target.clone();
-    let mut final_change = self.apply_next(context, next, sender);
+    let mut final_change = self.apply_next(context, next, sender)?;
     if reoffer {
       if let Some(entered) = target {
         let now_in_entered = entered != handling_state
@@ -481,7 +498,7 @@ where
           // stood when the event arrived. A change the second answer
           // carries replaces the first answer's as the one that takes
           // effect.
-          if let Some(second) = self.apply_event(context, event) {
+          if let Some(second) = self.apply_event(context, event)? {
             if second.unhandled.is_some() {
               final_change = second.unhandled;
             }
@@ -490,28 +507,37 @@ where
       }
     }
     self.apply_unhandled_change(final_change);
-    true
+    Ok(true)
   }
 
   /// Runs the default for an event no function handled: the warning,
   /// then a `stay` through the transition path, which re-arms the
   /// current state's own timeout.
-  fn apply_unhandled(&mut self, context: &mut ActorContext<'_>, event: &Message) {
+  fn apply_unhandled(&mut self, context: &mut ActorContext<'_>, event: &Message) -> Result<(), ScheduleError> {
     let Some((state, _)) = self.current.as_ref() else {
-      return;
+      return Ok(());
     };
     let state = state.clone();
     let text = format!("unhandled event {} in state {}", event.display_text(), self.state_text(&state));
     context.publish_warning(&text);
     let sender = context.sender();
-    let change = self.apply_next(context, FsmState::stay(), sender);
+    let change = self.apply_next(context, FsmState::stay(), sender)?;
     self.apply_unhandled_change(change);
+    Ok(())
   }
 
-  fn apply_event(&mut self, context: &mut ActorContext<'_>, event: &Message) -> Option<FsmState<S, D>> {
-    let (state, data) = self.current.as_ref()?;
+  fn apply_event(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    event: &Message,
+  ) -> Result<Option<FsmState<S, D>>, UnregisteredStateError> {
+    let Some((state, data)) = self.current.as_ref() else {
+      return Ok(None);
+    };
     let state = state.clone();
-    assert!(self.has_state(&state), "key not found: {}", self.state_text(&state));
+    if !self.has_state(&state) {
+      return Err(UnregisteredStateError::new(self.state_text(&state)));
+    }
     let view = FsmView::new(self.listeners.len(), state.clone(), &self.timers);
     let mut result = None;
     for (_, function) in self.state_functions.iter_mut().filter(|(name, _)| name == &state) {
@@ -522,21 +548,24 @@ where
     }
     if result.is_none() {
       if let Some(function) = self.unhandled_function.as_mut() {
-        let (_, data) = self.current.as_ref()?;
         result = function(context, &view, event, data);
       }
     }
-    result
+    Ok(result)
   }
 
-  fn add_listener(&mut self, context: &mut ActorContext<'_>, listener: ActorRef) {
+  fn add_listener(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    listener: ActorRef,
+  ) -> Result<(), WatchMessageMismatchError> {
     // Pekko answers every subscribe with the current state, even a
     // repeated one; the set itself holds the listener once.
     if !self.listeners.contains(&listener) {
       self.listeners.push(listener.clone());
     }
     if !context.is_watching(&listener) {
-      context.watch_with(&listener, ListenerTerminated(listener.clone()));
+      context.watch_with(&listener, ListenerTerminated(listener.clone()))?;
       self.watched_listeners.push(listener.clone());
     }
     // When the user already watches the listener, Pekko's `addListener`
@@ -550,6 +579,7 @@ where
     if let Some(state) = state {
       context.tell(&listener, CurrentState { fsm: self_ref, state });
     }
+    Ok(())
   }
 
   fn remove_listener(&mut self, context: &mut ActorContext<'_>, listener: &ActorRef) {
@@ -574,7 +604,11 @@ where
   /// through `receive`, so they neither cancel the state timer nor
   /// advance the generation.
   #[cfg(feature = "test-support")]
-  fn handle_control(&mut self, context: &mut ActorContext<'_>, control: &FsmControl<S, D>) {
+  fn handle_control(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    control: &FsmControl<S, D>,
+  ) -> Result<(), ScheduleError> {
     let tick_duration = context.scheduler_tick_duration();
     match control {
       | FsmControl::SetState { sequence, state, data, timeout } => {
@@ -596,7 +630,7 @@ where
           // `SomeMaxFiniteDuration` arms nothing at all.
           if let Some(timeout) = timeout.filter(|_| applied) {
             if timeout != SOME_MAX_FINITE_DURATION && check_max_delay(tick_duration, timeout).is_ok() {
-              self.arm_state_timer(context, timeout).unwrap_or_else(|refusal| panic!("{refusal}"));
+              self.arm_state_timer(context, timeout)?;
             }
           }
         }
@@ -619,6 +653,7 @@ where
         self.note_processed(*sequence);
       },
     }
+    Ok(())
   }
 
   /// Carries out one synchronous `set_state` request. The state timer
@@ -643,11 +678,15 @@ where
   /// state timer, and the over-limit check are not reached, so the call
   /// itself returns normally and the stop surfaces only to later calls.
   #[cfg(feature = "test-support")]
-  fn handle_sync_set_state(&mut self, context: &mut ActorContext<'_>, request: &SyncSetState<S, D>) {
+  fn handle_sync_set_state(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    request: &SyncSetState<S, D>,
+  ) -> Result<(), ScheduleError> {
     let tick_duration = context.scheduler_tick_duration();
     let target = request.state.clone().or_else(|| self.current.as_ref().map(|(name, _)| name.clone()));
     let Some(target) = target else {
-      return;
+      return Ok(());
     };
     let mut next = FsmState::goto(target);
     next.data = request.data.as_ref().and_then(|slot| slot.with(Option::take));
@@ -657,7 +696,7 @@ where
       let self_ref = context.self_ref();
       context.stop(&self_ref);
       request.answer(SyncSetStateReply::Stopped);
-      return;
+      return Ok(());
     }
     let sender = context.sender();
     if self.make_transition(context, next, sender) {
@@ -666,7 +705,7 @@ where
         if let Some(timeout) = selected.filter(|timeout| check_max_delay(tick_duration, *timeout).is_ok()) {
           if let Err(refusal) = self.arm_state_timer(context, timeout) {
             request.answer(SyncSetStateReply::Failed(format!("{refusal}")));
-            return;
+            return Ok(());
           }
         }
       }
@@ -674,7 +713,7 @@ where
         | (Some(timeout), _) if timeout == SOME_MAX_FINITE_DURATION => None,
         | (_, Some(timeout)) if check_max_delay(tick_duration, timeout).is_err() => Some(timeout),
         | (Some(timeout), Some(_)) => {
-          self.arm_state_timer(context, timeout).unwrap_or_else(|refusal| panic!("{refusal}"));
+          self.arm_state_timer(context, timeout)?;
           None
         },
         | (_, Some(_)) => None,
@@ -684,6 +723,7 @@ where
     } else {
       request.answer(SyncSetStateReply::Processed(None));
     }
+    Ok(())
   }
 }
 
@@ -703,7 +743,7 @@ where
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(subscribe) = message.downcast_ref::<SubscribeTransitionCallBack>() {
       let listener = subscribe.0.clone();
-      self.add_listener(context, listener);
+      self.add_listener(context, listener)?;
       return Ok(());
     }
     if let Some(unsubscribe) = message.downcast_ref::<UnsubscribeTransitionCallBack>() {
@@ -726,7 +766,7 @@ where
           // A timer receipt is an ordinary receipt for the state
           // timer: it cancels it and advances the generation.
           self.end_state_timer();
-          self.offer_logged(context, message, false, |_| format!("timer {name}"));
+          self.offer_logged(context, message, false, |_| format!("timer {name}"))?;
         },
         | FsmTimerMark::StateTimeout { generation } => {
           if !self.state_timer.counts(*generation) {
@@ -736,7 +776,7 @@ where
           // advances the generation, as in Pekko: the timer still
           // reads as active until the next ordinary message.
           let event = Message::with_display(StateTimeout);
-          self.offer_logged(context, &event, true, |_| String::from("state timeout"));
+          self.offer_logged(context, &event, true, |_| String::from("state timeout"))?;
         },
       }
       return Ok(());
@@ -748,12 +788,12 @@ where
     }
     #[cfg(feature = "test-support")]
     if let Some(control) = message.downcast_ref::<FsmControl<S, D>>() {
-      self.handle_control(context, control);
+      self.handle_control(context, control)?;
       return Ok(());
     }
     #[cfg(feature = "test-support")]
     if let Some(request) = message.downcast_ref::<SyncSetState<S, D>>() {
-      self.handle_sync_set_state(context, request);
+      self.handle_sync_set_state(context, request)?;
       return Ok(());
     }
     // Every ordinary message cancels the state timer, handled or not,
@@ -761,8 +801,7 @@ where
     // subscribe, unsubscribe, and listener-terminated receipts above
     // are the exceptions Pekko names, and they return before this point.
     self.end_state_timer();
-    self.offer_logged(context, &message, true, |context| format!("{}", context.sender()));
-    Ok(())
+    self.offer_logged(context, &message, true, |context| format!("{}", context.sender()))
   }
 
   fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {

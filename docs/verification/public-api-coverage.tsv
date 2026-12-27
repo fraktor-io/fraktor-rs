@@ -2899,7 +2899,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::pop_behavior(&mut self
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::publish_event<E: Any + Send + Sync>(&mut self, event: E)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::push_behavior<F>(&mut self, behavior: F) where F: FnMut(&mut ActorContext<'_>, Message) -> Result<(), ActorError> + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::receive_timeout(&self) -> ReceiveTimeoutSetting	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::remove_function_ref(&mut self, target: &FunctionRef)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::remove_function_ref(&mut self, target: &FunctionRef) -> Result<(), ForeignFunctionRefError>	actor-context-function-ref-removal
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::resolve_actor_ref(&self, path: &actor_path::ActorPath) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::self_ref(&self) -> ActorRef	gap-actor-executor
@@ -2919,9 +2919,9 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_stash(&mut self) -
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unhandled<M: Any + Send + Sync>(&mut self, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unstash_all(&mut self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unwatch(&mut self, target: &ActorRef) -> ActorRef	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch(&mut self, target: &ActorRef) -> ActorRef	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch_with<M: Any + Send + Sync + PartialEq>(&mut self, target: &ActorRef, message: M) -> ActorRef	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch_with_display<M: Any + Send + Sync + PartialEq + fmt::Display>(&mut self, target: &ActorRef, message: M) -> ActorRef	kernel-watch-display
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch(&mut self, target: &ActorRef) -> Result<ActorRef, WatchMessageMismatchError>	actor-context-watch-registration
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch_with<M: Any + Send + Sync + PartialEq>(&mut self, target: &ActorRef, message: M) -> Result<ActorRef, WatchMessageMismatchError>	actor-context-watch-registration
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch_with_display<M: Any + Send + Sync + PartialEq + fmt::Display>(&mut self, target: &ActorRef, message: M) -> Result<ActorRef, WatchMessageMismatchError>	kernel-watch-display
 pub fn fraktor_actor_kernel::kernel::actor::ActorIdentity::actor_ref(&self) -> Option<&ActorRef>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorIdentity::correlation_id(&self) -> &Message	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorIdentity::from_message(correlation_id: Message, actor_ref: Option<ActorRef>) -> Self	gap-actor-executor
@@ -11022,10 +11022,12 @@ pub struct fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefini
 pub struct fraktor_actor_kernel::kernel::actor::error::ActorInitializationError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::ActorKilledError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::ConfigurationError	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::ForeignFunctionRefError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::IllegalStateException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::InvalidMessageError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::StashOverflowError	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::UnregisteredStateError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::WatchMessageMismatchError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout	extension-registration

@@ -95,7 +95,7 @@ impl HubActor {
       DeviceProxyActor::new(profile, offline_policy, receiver.clone(), disconnect_policy, Arc::clone(&opened))
     });
     let proxy = context.actor_of(props, &name).map_err(|error| ActorError::message(error.to_string()))?;
-    context.watch(&proxy);
+    context.watch(&proxy)?;
     self.by_path.insert(proxy.path().to_string_without_address(), device_id.clone());
     Ok(proxy)
   }

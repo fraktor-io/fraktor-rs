@@ -77,7 +77,7 @@ impl Actor for Super {
       });
       context.tell(&reply_to, fref);
     } else if let Some(drop) = message.downcast_ref::<DropForwarder>() {
-      context.remove_function_ref(&drop.0);
+      context.remove_function_ref(&drop.0)?;
     };
     Ok(())
   }

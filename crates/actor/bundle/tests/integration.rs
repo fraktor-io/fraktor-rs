@@ -311,6 +311,7 @@ mod router_deadline_pool_test;
 mod routing_management_test;
 mod routing_spec;
 mod routing_stage1_pool_test;
+mod run_failure_types_test;
 mod running_actor_is_live_test;
 mod scatter_gather_first_completed_spec;
 mod scatter_gather_routing_logic_test;

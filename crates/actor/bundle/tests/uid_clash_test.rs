@@ -144,7 +144,7 @@ impl Actor for RestartedActor {
       | Ok(child) => child,
       | Err(error) => panic!("the restarted actor could not start its child: {error}"),
     };
-    let _ = context.watch(&child);
+    let _ = context.watch(&child)?;
     Ok(())
   }
 
@@ -177,7 +177,7 @@ impl Actor for RestartedActor {
     let colliding = create_colliding_ref(context, &old);
     assert_eq!(colliding.path(), old.path(), "the colliding reference must carry the old child's full path");
     assert!(colliding == old, "the colliding reference must carry the old child's live UID");
-    let _ = context.watch(&colliding);
+    let _ = context.watch(&colliding)?;
     let self_ref = context.self_ref();
     context.tell(&self_ref, PingMyself);
     Ok(())

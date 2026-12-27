@@ -458,7 +458,7 @@ impl World {
     match action.split('(').next().unwrap_or(action) {
       | "watch" | "watchForeignClosedFault" => {
         self.executor_of(args[0]).in_context_of(self.actor(args[0]), |context| {
-          context.watch(self.actor(args[1]));
+          context.watch(self.actor(args[1])).expect("a first watch is accepted");
         });
       },
       | "unwatch" => {

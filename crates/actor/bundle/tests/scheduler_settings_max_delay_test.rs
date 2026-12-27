@@ -358,12 +358,18 @@ fn custom_20ms_tick_extends_fsm_and_receive_timeout_limits() {
 
 #[test]
 fn custom_20ms_tick_rejects_over_limit_with_prefix_free_pekko_text() {
-  for event in ["named-over", "delay-over", "rate-over", "state-over"] {
+  for event in ["named-over", "delay-over", "rate-over"] {
     let mut world = World::new(TICK_20MS, false);
     let log = world.log.clone();
     let fsm = world.spawn(Props::with_context(move |context| tick_fsm(context, log.clone(), MAX_20MS, OVER_20MS)));
     assert_eq!(world.panic_on_send(&fsm, event), EXPECTED_OVER_20MS);
   }
+  // A refused state timeout is an `Err` of `receive`, so it does not unwind.
+  let mut world = World::new(TICK_20MS, false);
+  let log = world.log.clone();
+  let fsm = world.spawn(Props::with_context(move |context| tick_fsm(context, log.clone(), MAX_20MS, OVER_20MS)));
+  world.send(&fsm, "state-over");
+  assert_eq!(world.errors(), [EXPECTED_OVER_20MS]);
 }
 
 #[cfg(not(windows))]
@@ -393,10 +399,16 @@ fn custom_1ms_tick_tightens_fsm_and_receive_timeout_limits() {
 #[cfg(not(windows))]
 #[test]
 fn custom_1ms_tick_rejects_over_limit_with_prefix_free_pekko_text() {
-  for event in ["named-over", "delay-over", "rate-over", "state-over"] {
+  for event in ["named-over", "delay-over", "rate-over"] {
     let mut world = World::new(TICK_1MS, false);
     let log = world.log.clone();
     let fsm = world.spawn(Props::with_context(move |context| tick_fsm(context, log.clone(), MAX_1MS, OVER_1MS)));
     assert_eq!(world.panic_on_send(&fsm, event), EXPECTED_OVER_1MS);
   }
+  // A refused state timeout is an `Err` of `receive`, so it does not unwind.
+  let mut world = World::new(TICK_1MS, false);
+  let log = world.log.clone();
+  let fsm = world.spawn(Props::with_context(move |context| tick_fsm(context, log.clone(), MAX_1MS, OVER_1MS)));
+  world.send(&fsm, "state-over");
+  assert_eq!(world.errors(), [EXPECTED_OVER_1MS]);
 }

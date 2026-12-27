@@ -96,10 +96,10 @@ where
   /// timeout its entry selects, or else for the registered one
   /// (`FSM.scala:906-912`).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the scheduler refuses the timer, as `makeTransition` throws.
-  pub(super) fn arm_selected_timeout(&mut self, context: &ActorContext<'_>) {
+  /// Returns the scheduler's refusal of the timer, as `makeTransition` throws.
+  pub(super) fn arm_selected_timeout(&mut self, context: &ActorContext<'_>) -> Result<(), ScheduleError> {
     let selected = match self.entry.timeout {
       | Some(FsmTimeout::Infinite) => None,
       | Some(FsmTimeout::After(duration)) if duration == SOME_MAX_FINITE_DURATION => None,
@@ -107,8 +107,9 @@ where
       | None => self.registered_timeout(),
     };
     if let Some(duration) = selected {
-      self.arm_state_timer(context, duration).unwrap_or_else(|refusal| panic!("{refusal}"));
+      self.arm_state_timer(context, duration)?;
     }
+    Ok(())
   }
 
   /// Returns the timeout the current state was registered with, if any.

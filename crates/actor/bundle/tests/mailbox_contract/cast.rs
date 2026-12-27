@@ -232,7 +232,7 @@ struct Watcher(Reports);
 impl Actor for Watcher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if let Some(Watch(target)) = message.downcast_ref::<Watch>() {
-      context.watch(target);
+      context.watch(target)?;
       self.0.note(Note::Done);
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
       self.0.event(Event::Stopped { actor: terminated.target().clone() });

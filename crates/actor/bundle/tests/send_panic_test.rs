@@ -174,7 +174,7 @@ impl Actor for Watcher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     match message.downcast_ref::<ActorRef>() {
       | Some(watched) => {
-        context.watch(watched);
+        context.watch(watched)?;
       },
       | None => note(&self.0, message.downcast_ref::<&'static str>().copied().unwrap_or("other")),
     }

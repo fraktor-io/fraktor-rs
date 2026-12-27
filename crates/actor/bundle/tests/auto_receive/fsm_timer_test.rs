@@ -90,7 +90,7 @@ fn machine(
     }
     match *event.downcast_ref::<&'static str>()? {
       | "watch" => {
-        context.watch(&target);
+        context.watch(&target).expect("a first watch is accepted");
       },
       | "start" => start(view, kept.clone().expect("the target has stopped")),
       | _ => journal.note(format!("active {}", view.is_timer_active("tick"))),

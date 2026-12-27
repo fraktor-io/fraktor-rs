@@ -166,7 +166,7 @@ struct UnhandledMonitor;
 impl Actor for UnhandledMonitor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(WatchTarget(target)) = message.downcast_ref::<WatchTarget>() {
-      context.watch(target);
+      context.watch(target)?;
       context.sender().tell("watched", context.self_ref());
       return Ok(());
     }
@@ -182,7 +182,7 @@ struct ConcreteTerminatedUnhandledMonitor;
 impl Actor for ConcreteTerminatedUnhandledMonitor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(WatchTarget(target)) = message.downcast_ref::<WatchTarget>() {
-      context.watch(target);
+      context.watch(target)?;
       context.sender().tell("watched", context.self_ref());
       return Ok(());
     }
@@ -204,7 +204,7 @@ struct TrailingEffectMonitor {
 impl Actor for TrailingEffectMonitor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(WatchTarget(target)) = message.downcast_ref::<WatchTarget>() {
-      context.watch(target);
+      context.watch(target)?;
       context.sender().tell("watched", context.self_ref());
       return Ok(());
     }
@@ -222,7 +222,7 @@ struct WatchWithCustomMonitor;
 impl Actor for WatchWithCustomMonitor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(WatchTarget(target)) = message.downcast_ref::<WatchTarget>() {
-      context.watch_with(target, CustomNotice);
+      context.watch_with(target, CustomNotice)?;
       context.sender().tell("watched", context.self_ref());
       return Ok(());
     }
@@ -244,7 +244,7 @@ struct RestartCountingMonitor {
 impl Actor for RestartCountingMonitor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(WatchTarget(target)) = message.downcast_ref::<WatchTarget>() {
-      context.watch(target);
+      context.watch(target)?;
       context.sender().tell("watched", context.self_ref());
       return Ok(());
     }

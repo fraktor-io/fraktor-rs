@@ -53,7 +53,7 @@ impl Actor for Coordinator {
     let worker = ctx
       .actor_of(Props::new(|| Cruncher), "worker")
       .map_err(|err| ActorError::message(format!("worker creation failed: {err:?}")))?;
-    self.worker = Some(ctx.watch(&worker));
+    self.worker = Some(ctx.watch(&worker)?);
     Ok(())
   }
 

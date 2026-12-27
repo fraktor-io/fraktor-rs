@@ -131,7 +131,7 @@ impl ClassicActorContextOps for ClassicActorContext<'_> {
 
   fn watch_typed<U: 'static>(&mut self, other: &ActorRef<U>) {
     let target = to_classic(other);
-    self.watch(&target);
+    self.watch(&target).unwrap_or_else(|error| panic!("{error}"));
   }
 
   fn unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>) {

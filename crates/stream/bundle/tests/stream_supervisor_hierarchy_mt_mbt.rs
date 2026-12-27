@@ -158,7 +158,7 @@ struct ProbeActor {
 impl Actor for ProbeActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(WatchSupervisor(target)) = message.downcast_ref::<WatchSupervisor>() {
-      let _watched = context.watch(target);
+      let _watched = context.watch(target)?;
       let _sent = self.watched_tx.send(());
       return Ok(());
     }
