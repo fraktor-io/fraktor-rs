@@ -2703,10 +2703,10 @@ nodes:
     module: actor-tests
     class: ConsistencySpec
     test_cases_approx: 1
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "原典1件を移し、#234 段5a の直列の実行のまま通る（#256、設計 §11.14.3 の条件 3）。記憶の一貫性は並べて走らせて初めて原典の意味になるので、設計の条件 2 により #1224 まで移植済みに数えない"
+    reason: 'The upstream case (L70) passes in consistency_spec.rs on a fork-join pool of scaled_pool_size(1, 1.5, 2000) threads. Mailbox runs overlap on two or more worker threads of one system, which consistency_dispatcher_overlaps_mailbox_runs proves (#13).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg']
     premise_flags: []
@@ -2715,17 +2715,18 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 0
-    passing: 0
+    ported: 1
+    passing: 1
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/consistency_spec.rs
     tests_not_counted:
-    - test: provide_memory_consistency
+    - test: consistency_dispatcher_overlaps_mailbox_runs
       kind: auxiliary
-      reason: "#1224：直列の実行のまま通るが、並べて走らせたときの記憶の一貫性を見る Spec なので、#1224 まで数えない（docs/design/issue-234-multithread-executor.md の 11.14.3 条件 2）"
+      reason: 'Not an upstream case. Proves that two mailbox runs of consistency-dispatcher overlap on distinct worker threads (#13).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/routing/ConsistentHashSpec.scala
   name: actor-tests:ConsistentHashSpec
   # v2.0.0 追加（#556）。
@@ -3221,10 +3222,10 @@ nodes:
     module: actor-tests
     class: DispatcherActorsSpec
     test_cases_approx: 1
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "原典1件を移し、#234 段5a の直列の実行のまま通る（#256、設計 §11.14.3 の条件 3）。遅いアクターが速いアクターを塞がないことは並べて走らせて初めて原典の意味になるので、設計の条件 2 により #1224 まで移植済みに数えない"
+    reason: 'The upstream case (L45) passes in dispatcher_actors_spec.rs on the default fork-join dispatcher. The fast actor runs while the slow one is inside its receive, which fast_actor_finishes_inside_one_run_of_the_slow_actor proves (#13).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: ['thread-sleep']
@@ -3233,17 +3234,18 @@ nodes:
     coverage: approx
   cases:
     total: 1
-    ported: 0
-    passing: 0
+    ported: 1
+    passing: 1
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/dispatcher_actors_spec.rs
     tests_not_counted:
-    - test: not_block_fast_actors_by_slow_actors
+    - test: fast_actor_finishes_inside_one_run_of_the_slow_actor
       kind: auxiliary
-      reason: "#1224：直列の実行のまま通るが、並べて走らせたときの振る舞いを見る Spec なので、#1224 まで数えない（docs/design/issue-234-multithread-executor.md の 11.14.3 条件 2）"
+      reason: 'Not an upstream case. Proves that the fast actor finishes on another worker thread while the slow actor is still inside one receive (#13).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/dispatch/DispatcherShutdownSpec.scala
   name: actor-tests:DispatcherShutdownSpec
   kind: test
