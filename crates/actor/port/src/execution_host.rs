@@ -64,6 +64,10 @@ pub trait ExecutionHost: Send + Sync {
   /// once never get the same value, a context keeps its value while it can
   /// hold a permit, and `usize::MAX` names no context. `None` when the host
   /// cannot tell contexts apart.
+  ///
+  /// `Some(usize::MAX)` means the same as `None`. A caller that asks through
+  /// [`execution_context_id`] gets `None` for both; this method hands on the
+  /// answer of the host as it is.
   fn context_id(&self) -> Option<usize>;
 
   /// Returns `Some(true)` if the execution context `context_id` is still alive,
@@ -256,7 +260,7 @@ pub fn execution_context_id() -> Option<usize> {
 /// ```
 /// use std::any::Any;
 ///
-/// use fraktor_actor_port::{execution_host, ExecutionHost};
+/// use fraktor_actor_port::{execution_context_id, ExecutionHost};
 ///
 /// struct Host;
 ///
@@ -282,7 +286,7 @@ pub fn execution_context_id() -> Option<usize> {
 /// fraktor_actor_port::define_execution_host!(Host);
 ///
 /// fn main() {
-///   assert_eq!(execution_host().context_id(), None);
+///   assert_eq!(execution_context_id(), None);
 /// }
 /// ```
 ///

@@ -18,6 +18,9 @@
 //! `EmbassyExecutionHost`). The kernel's source names no host, so a unit test
 //! asks for such a host by the name of its thread.
 //!
+//! On a thread named `answers-usize-max` it names the context `usize::MAX`, the
+//! number that stands for no context (#2456).
+//!
 //! A test may also take over the blocking waits of one thread with
 //! [`fraktor_kernel_test_host_with_waits`], and read what one thread prints with
 //! [`fraktor_kernel_test_host_capture_standard_out`]. The kernel's tests reach
@@ -46,6 +49,7 @@ static NEXT_THREAD: AtomicUsize = AtomicUsize::new(1);
 thread_local! {
   static THREAD: usize = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
   static CATCHES: bool = thread::current().name() != Some("catches-nothing");
+  static ANSWERS_MAX: bool = thread::current().name() == Some("answers-usize-max");
   static WAIT_HOOK: RefCell<Option<WaitHook>> = const { RefCell::new(None) };
   static PRINTED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
@@ -176,6 +180,9 @@ impl ExecutionHost for KernelTestHost {
   }
 
   fn context_id(&self) -> Option<usize> {
+    if ANSWERS_MAX.with(|answers_max| *answers_max) {
+      return Some(usize::MAX);
+    }
     Some(THREAD.with(|thread| *thread))
   }
 

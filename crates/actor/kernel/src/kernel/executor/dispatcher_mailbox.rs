@@ -34,7 +34,8 @@ use fraktor_actor_kernel_domain::dispatch::{
   DefaultDispatcherPolicy, DispatcherRef, DispatcherSelection, ExecutionContextTarget,
 };
 use fraktor_actor_port::{
-  execution_host, executor::ExecutorSettings, sync::LockFactory, DispatcherExecutorFactory, PanicPayload,
+  execution_context_id, execution_host, executor::ExecutorSettings, sync::LockFactory, DispatcherExecutorFactory,
+  PanicPayload,
 };
 
 use super::{
@@ -804,8 +805,7 @@ impl SharedTables {
           -> Arc<dyn MessageQueue> {
       let boundary = Arc::clone(&boundary);
       let context_key: Arc<dyn Fn() -> usize + Send + Sync> = Arc::from(Box::new(move || {
-        execution_host()
-          .context_id()
+        execution_context_id()
           .or_else(|| boundary.reentry_context_id())
           .filter(|context| *context != usize::MAX)
           .unwrap_or(0)

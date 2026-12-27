@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, scheduler::Cancellable, supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
-use fraktor_actor_port::execution_host;
+use fraktor_actor_port::execution_context_id;
 use fraktor_stream_kernel_domain::interpreter::{DriverResumeDecision, ShellEventBudget};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -143,7 +143,7 @@ impl ActorShared {
     if active == 0 {
       return false;
     }
-    execution_host().context_id().is_some_and(|id| id.wrapping_add(1) == active)
+    execution_context_id().is_some_and(|id| id.wrapping_add(1) == active)
   }
 }
 
@@ -151,7 +151,7 @@ struct ActiveTurnGuard(Arc<ActorShared>);
 
 impl ActiveTurnGuard {
   fn enter(shared: &Arc<ActorShared>) -> Self {
-    let encoded = execution_host().context_id().map_or(0, |id| id.wrapping_add(1));
+    let encoded = execution_context_id().map_or(0, |id| id.wrapping_add(1));
     shared.active_context_id.store(encoded, Ordering::Release);
     Self(shared.clone())
   }

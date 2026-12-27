@@ -466,7 +466,8 @@ class Sources(unittest.TestCase):
 
     def test_the_context_id_symbol_is_a_definition(self):
         source = (
-            '#[export_name = "__fraktor_actor_port_context_id_abi_v3"]\nfn context_id() -> Option<usize> { None }\n'
+            '#[export_name = "__fraktor_actor_port_context_id_abi_v3_number"]\n'
+            "fn context_id() -> usize { usize::MAX }\n"
         )
         self.assertEqual(definitions(source), [(1, False)])
 

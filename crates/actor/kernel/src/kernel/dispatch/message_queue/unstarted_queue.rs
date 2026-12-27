@@ -22,6 +22,7 @@ use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
 
+use fraktor_actor_port::execution_context_id;
 use fraktor_actor_port::execution_host;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
@@ -47,7 +48,7 @@ const DEFAULT_UNSTARTED_PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn host_can_block() -> bool {
   let host = execution_host();
-  host.context_id().is_some() && host.new_wait_signal().is_some() && host.wait_time().is_some()
+  execution_context_id().is_some() && host.new_wait_signal().is_some() && host.wait_time().is_some()
 }
 
 /// The queue of an actor that `attachChild` created, until its guardian

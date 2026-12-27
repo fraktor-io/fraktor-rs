@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::{
   actor_system::{ActorSystem as ClassicActorSystem, WeakActorSystem},
   extension::{Extension as ClassicExtension, ExtensionError, ExtensionId as ClassicExtensionId},
 };
-use fraktor_actor_port::{execution_host, CompletionSignal};
+use fraktor_actor_port::{execution_context_id, execution_host, CompletionSignal};
 use spin::Mutex;
 
 use crate::{
@@ -110,7 +110,7 @@ impl TypedExtensionRegistry {
     id: &E,
     sys: &ActorSystem<Infallible>,
   ) -> Result<Arc<E::Ext>, ExtensionError> {
-    let (key, caller) = (id.key(), execution_host().context_id());
+    let (key, caller) = (id.key(), execution_context_id());
     let reserved = match self.entries.lock().entry(key) {
       | Entry::Occupied(e) => match e.get() {
         | TypedExtensionEntry::Creating { owner, pending } if matches!((caller, *owner), (Some(c), Some(o)) if c != o) => {
@@ -158,7 +158,7 @@ impl TypedExtensionRegistry {
   }
 
   fn lookup_or_wait(&self, key: ExtensionKey) -> Result<Option<TypedExtensionEntry>, ExtensionError> {
-    let caller = execution_host().context_id();
+    let caller = execution_context_id();
     match self.entries.lock().get(&key).cloned() {
       | Some(TypedExtensionEntry::Creating { owner, pending })
         if matches!((caller, owner), (Some(c), Some(o)) if c != o) && pending.wait() =>
