@@ -403,10 +403,14 @@ fn terminate_and_run_inside_a_delivery_of_a_guardian_leaves_the_next_one() {
 
   actor.tell("go", system.dead_letters());
   entered.recv_timeout(soon()).expect("the actor has the only thread of the pool");
+  // `/system` runs on the internal dispatcher, which the actor does not hold. The lock
+  // keeps the first answer until both questions are sent and the system is there to end.
+  let mut slot = to_end.lock().unwrap();
   for question in ["first", "second"] {
     guardian.tell(Identify::new(question), answers.clone());
   }
-  *to_end.lock().unwrap() = Some(system);
+  *slot = Some(system);
+  drop(slot);
   let_go.send(()).expect("the actor waits for the test");
 
   let _system = ended.recv_timeout(soon()).expect("the call returns inside the delivery");
