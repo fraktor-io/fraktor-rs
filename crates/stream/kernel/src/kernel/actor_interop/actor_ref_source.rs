@@ -110,7 +110,9 @@ impl<T: Any + Send + Sync + Clone> ActorRefSource<T> {
   /// # Errors
   ///
   /// Returns [`MaterializerError::ShutDown`](crate::kernel::error::MaterializerError::ShutDown) when
-  /// the supervisor has begun to stop or has stopped.
+  /// the supervisor has begun to stop or has stopped, and
+  /// [`StageActorError::SupervisorTimedOut`](crate::kernel::stage_actor::StageActorError::SupervisorTimedOut)
+  /// when it has not started within `pekko.actor.creation-timeout`.
   ///
   /// # Examples
   ///

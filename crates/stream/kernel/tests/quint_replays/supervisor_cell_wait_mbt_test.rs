@@ -65,7 +65,9 @@ const RUNS: &[(&str, usize)] = &[
   ("theCallerGivesUpAfterTheLimitTest", 5),
   ("aStartedSupervisorNeedsNoWaitTest", 3),
   ("theCallerRunsTheParentTest", 2),
-  ("aSupervisorThatNeverStartsAnswersAtOnceTest", 3),
+  ("theCallerSleepsOnWhenTheParentEndsTest", 4),
+  ("theCallerWaitsForASupervisorThatEndedOnItsThreadTest", 4),
+  ("aCallerWithoutHopeReturnsAtOnceTest", 3),
 ];
 
 const MUTANTS: &[(&str, &str)] = &[
@@ -75,9 +77,21 @@ const MUTANTS: &[(&str, &str)] = &[
     "step 1 Call.seen: expected {\"caller\":{\"tag\":\"TimedOut\"},\"supervisor\":{\"tag\":\"Unstarted\"}}, \
      got {\"caller\":{\"tag\":\"Asleep\"},\"supervisor\":{\"tag\":\"Unstarted\"}}",
   ),
-  // Only the answer ends this call before the limit: there will never be a cell to find.
+  // A thread ran the parent, so the caller sleeps as in Pekko, although the supervisor has ended.
   (
-    "mutantCallMissesTheAnswerTest",
+    "mutantCallFailsFastTest",
+    "step 2 Call.seen: expected {\"caller\":{\"tag\":\"ShutDown\"},\"supervisor\":{\"tag\":\"NeverStarted\"}}, \
+     got {\"caller\":{\"tag\":\"Asleep\"},\"supervisor\":{\"tag\":\"NeverStarted\"}}",
+  ),
+  // The end of the supervisor does not end the sleep of the caller, which gives up at the limit.
+  (
+    "mutantEndWakesTheCallerTest",
+    "step 3 TimeOut.seen: expected {\"caller\":{\"tag\":\"ShutDown\"},\"supervisor\":{\"tag\":\"NeverStarted\"}}, \
+     got {\"caller\":{\"tag\":\"TimedOut\"},\"supervisor\":{\"tag\":\"NeverStarted\"}}",
+  ),
+  // By hand nobody can start the supervisor any more, so the caller does not wait.
+  (
+    "mutantCallWaitsWithoutHopeTest",
     "step 1 Call.seen: expected {\"caller\":{\"tag\":\"TimedOut\"},\"supervisor\":{\"tag\":\"NeverStarted\"}}, \
      got {\"caller\":{\"tag\":\"ShutDown\"},\"supervisor\":{\"tag\":\"NeverStarted\"}}",
   ),
@@ -103,7 +117,7 @@ const MUTANTS: &[(&str, &str)] = &[
 /// The dispatcher of the supervisor on threads.
 const SUPERVISOR_DISPATCHER: &str = "held-supervisor-dispatcher";
 
-/// How long a caller that should sleep is watched. It is far below the short limit.
+/// How long a caller that should sleep until the long limit is watched.
 const WATCHED: Duration = Duration::from_millis(100);
 
 /// How long the driver waits for a caller that should return. It is far below the long limit.
@@ -113,6 +127,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 #[serde(tag = "tag")]
 enum Parent {
   Held,
+  HeldEnding,
   ByCaller,
   Ending,
 }
@@ -128,7 +143,7 @@ enum Limit {
 impl Limit {
   fn duration(self) -> Duration {
     dilated(match self {
-      | Self::Short => Duration::from_secs(2),
+      | Self::Short => Duration::from_millis(50),
       | Self::Long => Duration::from_secs(60),
     })
   }
@@ -191,7 +206,6 @@ struct World {
   limit: Duration,
   /// The dispatchers of `/system` and of the supervisor, on a host with threads.
   threads: Option<(GatedExecutor, GatedExecutor)>,
-  parent_is_held: bool,
   caller: Caller,
   call: Option<(JoinHandle<()>, Receiver<Caller>)>,
 }
@@ -201,25 +215,29 @@ impl World {
     let host = execution_host();
     assert!(host.wait_time().is_some() && host.new_wait_signal().is_some(), "the caller can sleep on a signal");
     let limit = limit.duration();
-    if parent == Parent::Held {
-      Self::on_threads(limit)
-    } else {
-      Self::by_hand(parent, limit)
+    match parent {
+      | Parent::Held | Parent::HeldEnding => Self::on_threads(parent, limit),
+      | Parent::ByCaller | Parent::Ending => Self::by_hand(parent, limit),
     }
   }
 
-  fn on_threads(limit: Duration) -> Self {
+  fn on_threads(parent: Parent, limit: Duration) -> Self {
     let (internal, own) = (GatedExecutor::new(), GatedExecutor::new());
     let dispatchers =
       internal.dispatchers().with_executor(SUPERVISOR_DISPATCHER, Arc::new(own.clone()), Throughput::new(5));
     let setup = internal.setup().with_setup(dispatchers).with_setup(ExtensionCreationTimeout::new(limit));
-    let system = ActorSystem::with_setup("SupervisorCellWait", Arc::new(ChannelBoundary::new()), setup);
+    let mut system = ActorSystem::with_setup("SupervisorCellWait", Arc::new(ChannelBoundary::new()), setup);
     internal.hold();
     own.hold();
+    if parent == Parent::HeldEnding {
+      // `/system` has its stop ahead of the `Supervise` for the supervisor.
+      let any_child = StreamSupervisor::start(&system).expect("a first child").actor_ref().path();
+      system.stop(&system.resolve_actor_ref(&any_child.parent()));
+    }
     let attributes = Attributes::none().and_attribute(DispatcherAttribute::new(SUPERVISOR_DISPATCHER));
     let supervisor = StreamSupervisor::start_with_attributes(&system, &attributes).expect("supervisor");
     let threads = Some((internal, own));
-    Self { system, supervisor, limit, threads, parent_is_held: true, caller: Caller::Idle, call: None }
+    Self { system, supervisor, limit, threads, caller: Caller::Idle, call: None }
   }
 
   fn by_hand(parent: Parent, limit: Duration) -> Self {
@@ -235,7 +253,7 @@ impl World {
     }
     let created = materializers.create_additional_system_materializer().expect("the guardian takes a child");
     let supervisor = created.supervisor().expect("supervisor").clone();
-    Self { system, supervisor, limit, threads: None, parent_is_held: false, caller: Caller::Idle, call: None }
+    Self { system, supervisor, limit, threads: None, caller: Caller::Idle, call: None }
   }
 
   fn call(&mut self) {
@@ -244,7 +262,12 @@ impl World {
     let caller = thread::spawn(move || returned.send(create_stage(&supervisor, limit)).expect("the driver listens"));
     self.call = Some((caller, result));
     self.caller = Caller::Asleep;
-    self.receive(if self.parent_is_held { WATCHED } else { PATIENCE });
+    if self.threads.is_none() || self.supervisor() == Supervisor::Started {
+      self.receive(PATIENCE);
+    } else if self.limit >= Limit::Long.duration() {
+      self.receive(WATCHED);
+    }
+    // `create_stage` measures the sleep until the short limit, which is too short to be watched from here.
   }
 
   /// Notes what the call gives within `patience`.
@@ -266,11 +289,10 @@ impl World {
     }
   }
 
-  fn start_supervisor(&mut self) {
+  fn run_parent(&self) {
     let (internal, _) = self.threads.as_ref().expect("a parent on a thread");
     internal.release();
-    self.parent_is_held = false;
-    wait_until(|| self.supervisor() == Supervisor::Started, "the parent starts the supervisor");
+    wait_until(|| self.supervisor() != Supervisor::Unstarted, "the parent starts the supervisor or ends");
   }
 
   fn let_supervisor_answer(&self) {
@@ -325,7 +347,7 @@ impl ReplayDriver for CellWait {
     let world = self.0.as_mut().expect("`Init` comes first");
     match step.action_taken() {
       | "Call" => world.call(),
-      | "ParentRuns" => world.start_supervisor(),
+      | "ParentRuns" => world.run_parent(),
       | "SupervisorAnswers" => world.let_supervisor_answer(),
       | "WakeByLook" | "WakeByAnswer" | "TimeOut" => world.receive(PATIENCE),
       | other => panic!("unknown action {other}"),

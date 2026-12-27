@@ -6,16 +6,17 @@
 // `crates/stream/kernel/specs/impl/supervisor_cell_wait_impl.qnt`).
 //
 // - It gets a reference only from a supervisor that has its cell.
-// - It gives up only after the limit, and only while the supervisor still waits for its start.
+// - It gives up only after the limit, and only while the supervisor has no cell. A parent that has ended on its
+//   thread changes nothing.
 // - It never waits beyond the limit.
+// - Only where nobody but the caller runs the parent does it hear at once that the supervisor will never start.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:315-336, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:94-136, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:712-733
+// impl: stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:315-336, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:94-136, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:259-281, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:712-733
 // spec: no counterpart.
-// Differences: the parent of the supervisor can end before it starts the supervisor. Pekko leaves the
-// question in the queue of the `UnstartedCell`, so the caller gives up after the limit
-// (`RepointableActorRef.scala:267-281`). In fraktor such an actor ends with its parent and answers at
-// once, and the caller hears that the materializer is shut down.
+// Differences: every parent has a thread in Pekko. On a `no_std` host, or in a system that is driven by hand, no
+// other thread can run the parent while the caller waits. There a supervisor that has ended without a cell is refused
+// at once, because a wait could not change that.
 module supervisor_cell_wait_rules {
   // `NeverStarted` has ended without a cell.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:94-136
@@ -25,12 +26,13 @@ module supervisor_cell_wait_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:315-336
   type Caller = Idle | Asleep | Reference | TimedOut | ShutDown
 
-  // fraktor-added: `isExpired` says that the limit of the last call has passed, and `isBroken` keeps a
-  // result that the supervisor did not allow.
-  type Contract = { supervisor: Supervisor, caller: Caller, isExpired: bool, isBroken: bool }
+  // fraktor-added: `isByHand` says that nobody but the caller runs the parent, `isExpired` that the limit of the last
+  // call has passed, and `isBroken` keeps a result that the supervisor did not allow.
+  type Contract = { supervisor: Supervisor, caller: Caller, isByHand: bool, isExpired: bool, isBroken: bool }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:94-136
-  pure val initial: Contract = { supervisor: Unstarted, caller: Idle, isExpired: false, isBroken: false }
+  pure def initial(isByHand: bool): Contract =
+    { supervisor: Unstarted, caller: Idle, isByHand: isByHand, isExpired: false, isBroken: false }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:712-733
   pure def starts(c: Contract): Contract = { ...c, supervisor: Started }
@@ -44,11 +46,15 @@ module supervisor_cell_wait_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:322-324
   pure def expires(c: Contract): Contract = { ...c, isExpired: true }
 
-  // fraktor-added: whether the caller may get `result` now.
+  // fraktor-added: whether the supervisor has ended without a cell where only the caller could have started it.
+  pure def isHopeless(c: Contract): bool = c.isByHand and c.supervisor == NeverStarted
+
+  // Whether the caller may get `result` now. The question to an actor that never starts stays in its `UnstartedCell`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:259-281
   pure def allows(c: Contract, result: Caller): bool = or {
     result == Reference and c.supervisor == Started,
-    result == TimedOut and c.supervisor == Unstarted and c.isExpired,
-    result == ShutDown and c.supervisor == NeverStarted,
+    result == TimedOut and c.supervisor != Started and not(isHopeless(c)) and c.isExpired,
+    result == ShutDown and isHopeless(c),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:320-331
