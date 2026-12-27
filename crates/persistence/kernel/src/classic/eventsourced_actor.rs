@@ -35,6 +35,7 @@ use super::{
   CommandContext, EventsourcedError, PersistentActorBehavior, RecoveryContext, RecoveryEvent, RecoveryTimedOutError,
 };
 use crate::{
+  catch_panic::catch_panic,
   extension::Persistence,
   journal::protocol::{
     DeleteMessagesFailure, DeleteMessagesSuccess, ReplayBatchResponse, ReplayControl, ReplayMessages, ReplayResponse,
@@ -327,10 +328,12 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     }
   }
 
+  /// Runs the handler of the front invocation. A panic becomes an error, so that the caller completes
+  /// the invocation before it fails, as the `catch` of Pekko does (`Eventsourced.scala:886-891,913-918`).
   fn invoke_front_handler(&mut self, context: &mut ActorContext<'_>, payload: Message) -> Result<(), ActorError> {
     let handler = self.state.pending_invocations.front_mut().and_then(PendingHandlerInvocation::take_handler);
     handler.map_or(Ok(()), |handler| {
-      handler(&mut self.behavior, &mut CommandContext::new(context, &mut self.state), payload)
+      catch_panic(|| handler(&mut self.behavior, &mut CommandContext::new(context, &mut self.state), payload))
     })
   }
 
@@ -353,7 +356,9 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
   }
 
   fn dispatch_command(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let res = self.behavior.receive_command(&mut CommandContext::new(context, &mut self.state), message);
+    // `aroundReceiveComplete` follows a panic too (`Eventsourced.scala:947-952`).
+    let res =
+      catch_panic(|| self.behavior.receive_command(&mut CommandContext::new(context, &mut self.state), message));
     self.state.flush_batch(context);
     self.state.mode = EventsourcedMode::next_processing_mode(self.state.pending_stashing_persist_invocations);
     if self.state.mode == EventsourcedMode::ProcessingCommands {

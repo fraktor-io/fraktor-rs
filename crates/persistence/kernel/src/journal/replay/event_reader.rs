@@ -23,7 +23,6 @@ use fraktor_actor_kernel::kernel::{
   serialization::Serialization,
   sync::Arc,
 };
-use fraktor_actor_port::execution_host;
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord},
   registry::ErasedJournal,
@@ -33,6 +32,7 @@ use fraktor_persistence_port::{
 use super::recovered::Recovered;
 use crate::{
   adapter::{EventAdapters, PersistentRepr},
+  catch_panic::catch_panic,
   journal::protocol::{ReplayMessages, ReplayResponse},
 };
 
@@ -114,23 +114,10 @@ impl EventReader {
   /// Makes the events that the actor gets for `record`, turning panics into
   /// failures (`WriteJournalBase.scala:36-40`, `AsyncWriteJournal.scala:328-340`).
   fn adapt(&self, record: &JournalRecord) -> Result<Vec<PersistentRepr>, ActorError> {
-    catch_adapt(|| {
+    catch_panic(|| {
       let repr = PersistentRepr::from_journal_record(record, &self.serialization)?;
       let payloads = self.adapters.for_event(&repr.payload).from_journal(&repr.payload, &repr.manifest)?;
       Ok(payloads.into_iter().map(|payload| PersistentRepr { payload, ..repr.clone() }).collect())
     })
-  }
-}
-
-fn catch_adapt<R>(body: impl FnOnce() -> Result<R, ActorError>) -> Result<R, ActorError> {
-  let mut body = Some(body);
-  let mut outcome = None;
-  match execution_host().catch(&mut || {
-    if let Some(body) = body.take() {
-      outcome = Some(body());
-    }
-  }) {
-    | Ok(()) => outcome.expect("the execution host runs the body before returning Ok"),
-    | Err(payload) => Err(ActorError::from_panic_payload(payload)),
   }
 }

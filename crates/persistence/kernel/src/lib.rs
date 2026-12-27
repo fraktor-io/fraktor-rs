@@ -42,6 +42,7 @@ use fraktor_persistence_port::{
 };
 
 pub mod adapter;
+mod catch_panic;
 pub mod classic;
 pub mod delivery;
 pub mod durable_state;
