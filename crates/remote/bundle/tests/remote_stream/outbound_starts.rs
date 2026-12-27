@@ -23,12 +23,18 @@ use std::{
   sync::{mpsc, Arc, Mutex, Weak},
   task::{Context, Waker},
   thread,
+  time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::{actor::scheduler::TaskExecutor, bytes::byte_string::ByteString};
 use fraktor_remote::StdRemoteBundle;
-use fraktor_remote_kernel::kernel::artery::outbound::{
-  OutboundListener, OutboundOfferError, OutboundStreams, OutboundTransport, TransportKillSwitch, TransportShutdownError,
+use fraktor_remote_kernel::kernel::artery::{
+  artery_settings::ArterySettings,
+  outbound::{
+    OutboundListener, OutboundOfferError, OutboundStreams, OutboundTransport, TransportKillSwitch,
+    TransportShutdownError,
+  },
+  tcp::ConnectionFlows,
 };
 use fraktor_remote_kernel_domain::{association_state::OutboundSendDecision, framing::StreamId};
 use fraktor_stream_kernel::{
@@ -42,10 +48,10 @@ pub(crate) const CONTROL_QUEUE: usize = OutboundSendDecision::CONTROL_QUEUE_INDE
 /// The queue of the first ordinary lane.
 pub(crate) const ORDINARY_QUEUE: usize = OutboundSendDecision::ORDINARY_QUEUE_INDEX;
 
-/// A message that the encoder of a test takes, so that no stream opens a connection.
+/// A message for the encoder of a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Message {
-  Counted,
+  Counted = 1,
   /// The same for the second lane of the ordinary stream.
   Later,
   /// The encoder fails, and the stream with it.
@@ -54,10 +60,20 @@ pub(crate) enum Message {
   Probe,
 }
 
+impl Message {
+  /// The frame of the message.
+  pub(crate) const fn payload(self) -> [u8; 1] {
+    [self as u8]
+  }
+}
+
 pub(crate) type Streams = Arc<OutboundStreams<Message>>;
 
 /// The streams of an association with `lanes` ordinary lanes that may restart once. `executor` hears their ends.
-pub(crate) fn streams(
+///
+/// `flows` makes the connections of these settings.
+pub(crate) fn streams_over(
+  flows: impl FnOnce(&ArterySettings) -> ConnectionFlows,
   node: &Node,
   lanes: usize,
   executor: Arc<dyn TaskExecutor>,
@@ -69,27 +85,48 @@ pub(crate) fn streams(
     values.outbound_max_restarts = 1;
     values.outbound_lanes = lanes;
     values.outbound_restart_timeout = patience() * 100;
+    values.outbound_restart_backoff = Duration::from_millis(1);
   });
-  let transport = OutboundTransport::new(node.flows(&settings, None), settings, "127.0.0.1", 1);
+  let transport = OutboundTransport::new(flows(&settings), settings, "127.0.0.1", 1);
   let runs_on = (node.materializer().clone(), executor);
   OutboundStreams::new(transport, switch.clone(), encoder, listener, runs_on, StdRemoteBundle::clock(), false)
 }
 
-/// Shows each counted message to `delivered` and sends nothing.
-pub(crate) fn swallow(delivered: impl Fn(Message) + Send + Sync + 'static) -> Flow<Message, ByteString, NotUsed> {
+/// Streams that open no connection, because `encoder` keeps every message.
+fn streams(
+  node: &Node,
+  lanes: usize,
+  executor: Arc<dyn TaskExecutor>,
+  switch: &TransportKillSwitch,
+  listener: Arc<dyn OutboundListener<Message>>,
+  encoder: impl Fn(StreamId) -> Flow<Message, ByteString, NotUsed> + Send + Sync + 'static,
+) -> Streams {
+  streams_over(|settings| node.flows(settings, None), node, lanes, executor, switch, listener, encoder)
+}
+
+/// Sends the payload of each message that `sends` chooses.
+pub(crate) fn encode(sends: impl Fn(Message) -> bool + Send + Sync + 'static) -> Flow<Message, ByteString, NotUsed> {
   let taken = FlowWithContext::from_tuples(Flow::from_function(|message: (Message, ())| message))
     .try_map(move |message| {
-      match message {
-        | Message::Counted | Message::Later => delivered(message),
-        | Message::Poison => return Err(StreamError::from_message("poison")),
-        | Message::Probe => {},
+      if message == Message::Poison {
+        return Err(StreamError::from_message("poison"));
       }
-      Ok(ByteString::from_array(&[0], 0, 1))
+      Ok(if sends(message) { ByteString::from_array(&message.payload(), 0, 1) } else { ByteString::default() })
     })
-    .filter(|_| false);
+    .filter(|frame| !frame.is_empty());
   Flow::from_function(|message: Message| (message, ()))
     .via(taken.as_flow())
     .via_stage(MapStage::new(|(frame, ())| frame))
+}
+
+/// Shows each counted message to `delivered` and sends nothing.
+fn swallow(delivered: impl Fn(Message) + Send + Sync + 'static) -> Flow<Message, ByteString, NotUsed> {
+  encode(move |message| {
+    if matches!(message, Message::Counted | Message::Later) {
+      delivered(message);
+    }
+    false
+  })
 }
 
 #[derive(Default)]

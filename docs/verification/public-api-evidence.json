@@ -6729,8 +6729,11 @@
       "remote-outbound-streams"
     ],
     "quint": [
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#connectionEndsWithItsStream",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#connectsWithAMessage",
       "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#contractSeesEachStream",
       "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#hintsEachQueueOnce",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#idleStopEndsTheConnection",
       "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#lanesRunTogether",
       "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#quarantinesForEachControlFailure",
       "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#terminatesAfterTheLimit"
@@ -6746,7 +6749,7 @@
       "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_all_lanes_until_a_message_for_the_first",
       "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_an_idle_stream_until_the_next_message"
     ],
-    "scope": "Outbound streams of an association over loopback sockets: one connection for each, restarts with their limits, idle and quarantine stops, the lanes of the ordinary stream over one connection, and the flush before a shutdown. A walk of the model starts the streams from several callers, with a second caller, a message, a shutdown or a removal between the claim and the run of a stream, on a real actor system, with a negative control for each rule."
+    "scope": "Outbound streams of an association over loopback sockets: one connection for each, restarts with their limits, idle and quarantine stops, the lanes of the ordinary stream over one connection, and the flush before a shutdown. A walk of the model starts the streams from several callers, with a second caller, a message, a shutdown or a removal between the claim and the run of a stream, on a real actor system. Its messages reach a peer without sockets: a connection opens with the first message, ends with an idle stop, a reset, or its stream, and opens again with the next message until the transport ends. Each rule has a negative control."
   },
   "remote-compression-sampling": {
     "lean": [

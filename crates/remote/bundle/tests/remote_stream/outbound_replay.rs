@@ -24,8 +24,12 @@ use std::{
   thread::{self, JoinHandle},
 };
 
-use fraktor_remote_kernel::kernel::artery::outbound::{OutboundListener, TransportKillSwitch};
+use fraktor_remote_kernel::kernel::artery::{
+  outbound::{OutboundListener, TransportKillSwitch},
+  tcp::ConnectionFlows,
+};
 use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_port::tcp::RemoteTcpConnectorPort;
 use fraktor_stream_kernel::kernel::error::StreamError;
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde::Deserialize;
@@ -34,7 +38,8 @@ use serde_json::{json, Value};
 use super::{
   super::remote_tls::{drive, drive_broken_watched, is_cache_mode, patience, replay_cached, Picks, Replayed, Watch},
   eventually,
-  outbound_starts::{streams, swallow, Message, Streams, CONTROL_QUEUE, ORDINARY_QUEUE},
+  outbound_starts::{encode, streams_over, Message, Streams, CONTROL_QUEUE, ORDINARY_QUEUE},
+  outbound_wire::Wire,
   Adaptor, Node,
 };
 
@@ -42,6 +47,8 @@ const CONTROL: usize = 0;
 const ORDINARY: usize = 1;
 /// The second lane of the ordinary stream.
 const LATER: usize = 2;
+/// The streams by their first lane.
+const STREAMS: [StreamId; 2] = [StreamId::Control, StreamId::Ordinary];
 const QUEUES: [usize; 3] = [CONTROL_QUEUE, ORDINARY_QUEUE, ORDINARY_QUEUE + 1];
 
 fn index(stream: StreamId) -> usize {
@@ -92,7 +99,6 @@ impl Gate {
 
 #[derive(Clone, Copy, Default)]
 struct Heard {
-  delivered: [usize; 3],
   restarts: [usize; 2],
   dropped: usize,
   quarantines: usize,
@@ -135,6 +141,8 @@ impl OutboundListener<Message> for Told {
 struct Walk {
   streams: Streams,
   switch: TransportKillSwitch,
+  /// The peer, which gets every message through the connection of its stream.
+  wire: Arc<Wire>,
   told: Arc<Told>,
   gate: Arc<Gate>,
   refused: [usize; 3],
@@ -147,17 +155,16 @@ impl Walk {
   fn new(node: &Node) -> Self {
     let (switch, told, gate) = (TransportKillSwitch::new(), Arc::new(Told::default()), Arc::new(Gate::default()));
     let encoder = {
-      let (told, gate) = (Arc::clone(&told), Arc::clone(&gate));
+      let gate = Arc::clone(&gate);
       move |stream| {
-        let (lane, told) = (index(stream), Arc::clone(&told));
-        gate.pass(lane);
-        swallow(move |message| {
-          let lane = if message == Message::Later { LATER } else { lane };
-          told.hear(|heard| heard.delivered[lane] += 1);
-        })
+        gate.pass(index(stream));
+        encode(|message| message != Message::Probe)
       }
     };
-    let streams = streams(
+    let wire = Arc::new(Wire::default());
+    let connector = Arc::clone(&wire) as Arc<dyn RemoteTcpConnectorPort>;
+    let streams = streams_over(
+      |settings| ConnectionFlows::new(connector, None, settings.clone()).expect("plain TCP"),
       node,
       2,
       node.system().execution_context(),
@@ -165,7 +172,7 @@ impl Walk {
       Arc::clone(&told) as Arc<dyn OutboundListener<Message>>,
       encoder,
     );
-    Self { streams, switch, told, gate, refused: [0; 3], hinted: 0, starting: array::from_fn(|_| None) }
+    Self { streams, switch, wire, told, gate, refused: [0; 3], hinted: 0, starting: array::from_fn(|_| None) }
   }
 
   /// Lets another caller do `call`, up to the end of it or to the start of a stream.
@@ -228,6 +235,12 @@ impl Walk {
     self.hinted += self.streams.send_to_running(false, || Message::Probe);
   }
 
+  /// The control stream has one connection to stop, and none after that.
+  fn stop_idle_control(&self) {
+    assert!(self.streams.stop_idle(StreamId::Control), "the control stream has no connection to stop");
+    assert!(!self.streams.stop_idle(StreamId::Control), "the control stream stops the same connection twice");
+  }
+
   fn abort(&self) {
     self.switch.abort_streams();
     for lane in [CONTROL, ORDINARY, LATER] {
@@ -237,21 +250,27 @@ impl Walk {
 
   fn observer(&self) -> impl Fn() -> Value {
     let (told, gate, switch) = (Arc::clone(&self.told), Arc::clone(&self.gate), self.switch.clone());
+    let wire = Arc::clone(&self.wire);
     let (refused, hinted) = (self.refused, self.hinted);
     move || {
       let (heard, starts) = (told.heard(), gate.come());
       let lane = |lane: usize| {
         json!({
           "starts": starts[lane],
-          "delivered": heard.delivered[lane],
+          "delivered": wire.received(STREAMS[lane], &Message::Counted.payload()),
           "refused": refused[lane],
           "restarts": heard.restarts[lane],
+          "isConnected": wire.is_connected(STREAMS[lane]),
+          "connections": wire.connections(STREAMS[lane]),
         })
       };
       json!({ "state": {
         "control": lane(CONTROL),
         "ordinary": lane(ORDINARY),
-        "later": { "delivered": heard.delivered[LATER], "refused": refused[LATER] },
+        "later": {
+          "delivered": wire.received(StreamId::Ordinary, &Message::Later.payload()),
+          "refused": refused[LATER],
+        },
         "hinted": hinted,
         "isShutdown": switch.is_shutdown(),
         "dropped": heard.dropped,
@@ -292,8 +311,10 @@ impl Replayed for Harness {
     match action {
       | "init" => self.walk = Walk::new(&self.node),
       | "associate" | "mutantStartTwice" => walk.call(CONTROL, |streams| drop(streams.associate())),
-      | "finishAssociate" => walk.finish(CONTROL, [1, 1]),
-      | "offer" | "mutantRestartAfterShutdown" => walk.offer(picked_lane(picks)),
+      | "finishAssociate" | "mutantConnectWithoutMessage" => walk.finish(CONTROL, [1, 1]),
+      | "offer" | "mutantRestartAfterShutdown" | "mutantSendWithoutConnection" | "mutantConnectAfterAbort" => {
+        walk.offer(picked_lane(picks));
+      },
       | "finishRestart" | "mutantRunAfterShutdown" => {
         let lane = picked_lane(picks);
         walk.finish(lane, array::from_fn(|other| usize::from(other == lane)));
@@ -311,12 +332,17 @@ impl Replayed for Harness {
         assert!(walk.streams.stop_idle(StreamId::Ordinary), "there is nothing to stop");
         walk.await_the_end_of_the_later_lane();
       },
+      | "stopIdleControl" | "mutantKeepIdleConnection" => walk.stop_idle_control(),
+      | "loseConnection" | "mutantQuarantineOnLostConnection" => walk.wire.lose(STREAMS[picked_lane(picks)]),
       | "stopQuarantined" | "mutantQuarantineOnStop" => {
         walk.streams.stop_quarantined();
         walk.await_the_end_of_the_later_lane();
       },
       | "remove" => walk.streams.remove(),
-      | "beginShutdown" | "mutantSetupShutdownInRestart" | "mutantSetupShutdownWhenLazy" => {
+      | "beginShutdown"
+      | "mutantSetupShutdownInRestart"
+      | "mutantSetupShutdownWhenLazy"
+      | "mutantSetupShutdownWhenRunning" => {
         assert!(walk.switch.begin_shutdown(), "the shutdown begins twice");
       },
       | "abortStreams" => walk.abort(),
@@ -365,10 +391,12 @@ fn outbound_streams_match_quint_spec() {
     "finishAssociate",
     "finishRestart",
     "init",
+    "loseConnection",
     "offer",
     "offerLater",
     "remove",
     "stopIdle",
+    "stopIdleControl",
     "stopQuarantined",
   ]
   .map(str::to_owned)
@@ -391,7 +419,14 @@ fn outbound_streams_reject_each_mutant() {
   let restarts: &[&str] =
     &["state.control.starts", "state.control.refused", "state.ordinary.starts", "state.ordinary.refused"];
   let later: &[&str] = &["state.ordinary.starts", "state.later.refused"];
-  let rows: [(&str, &str, &[&str]); 8] = [
+  let connection: &[&str] = &["state.control.isConnected", "state.control.connections"];
+  let connections: &[&str] = &[
+    "state.control.isConnected",
+    "state.control.connections",
+    "state.ordinary.isConnected",
+    "state.ordinary.connections",
+  ];
+  let rows: [(&str, &str, &[&str]); 13] = [
     ("mutantStepStartTwice", "mutantStartTwice", &["state.control.starts"]),
     ("mutantStepRunAfterShutdown", "mutantRunAfterShutdown", runs),
     ("mutantStepRestartAfterShutdown", "mutantRestartAfterShutdown", restarts),
@@ -400,6 +435,11 @@ fn outbound_streams_reject_each_mutant() {
     ("mutantStepQuarantineOnStop", "mutantQuarantineOnStop", &["state.quarantines"]),
     ("mutantStepHintLazyStream", "mutantHintLazyStream", &["state.hinted"]),
     ("mutantStepRestartByLater", "mutantRestartByLater", later),
+    ("mutantStepConnectWithoutMessage", "mutantConnectWithoutMessage", connection),
+    ("mutantStepKeepIdleConnection", "mutantKeepIdleConnection", &["state.control.isConnected"]),
+    ("mutantStepSendWithoutConnection", "mutantSendWithoutConnection", connections),
+    ("mutantStepQuarantineOnLostConnection", "mutantQuarantineOnLostConnection", &["state.quarantines"]),
+    ("mutantStepConnectAfterAbort", "mutantConnectAfterAbort", connections),
   ];
   for (step, action, governed) in rows {
     let (driver, log) = drive_broken_watched(step, Harness::new(), action, governed);
