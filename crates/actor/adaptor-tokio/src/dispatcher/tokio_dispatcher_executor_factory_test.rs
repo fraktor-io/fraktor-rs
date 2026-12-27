@@ -79,16 +79,22 @@ fn settings_ask_for_fewer_workers_and_never_for_more() {
   let factory = TokioDispatcherExecutorFactory::new(runtime.handle());
   let parallelism = |threads| ExecutorSettings::empty().with_parallelism_min(threads).with_parallelism_max(threads);
   let pool = |threads| ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(threads));
-  for (settings, expected) in
-    [(ExecutorSettings::empty(), 3), (parallelism(2), 2), (parallelism(8), 3), (pool(1), 1), (pool(8), 3)]
-  {
+  let no_core = ExecutorSettings::empty().with_core_pool_size_max(0);
+  for (settings, expected) in [
+    (ExecutorSettings::empty(), 3),
+    (parallelism(2), 2),
+    (parallelism(8), 3),
+    (pool(1), 1),
+    (pool(8), 3),
+    (no_core.with_max_pool_size_max(1), 1),
+  ] {
     assert_eq!(factory.workers_for(&settings), number(expected), "{settings:?}");
   }
   assert_eq!(workers(&*factory.create_with_settings("workers", &parallelism(2)), 5), 2);
 }
 
 #[test]
-#[should_panic(expected = "a pool of Tokio workers cannot have a size of 0")]
+#[should_panic(expected = "a pool of Tokio workers cannot have a maximum size of 0")]
 fn a_pool_without_threads_is_refused() {
   let runtime = runtime(1);
   let settings = ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(0));

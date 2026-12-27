@@ -1,0 +1,34 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/executor/worker_count_decision.rs",
+    "crates/actor/kernel-domain/src/executor/worker_count_input.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/WorkerCount.lean",
+    "tools/lean/product/WorkerCount/*"
+  ],
+  "axioms_file": "product/WorkerCount/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::executor::worker_count_decision::WorkerCountDecision::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "WorkerCount.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/WorkerCount/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/WorkerCount/Funs.lean"
+      }
+    ]
+  }
+}

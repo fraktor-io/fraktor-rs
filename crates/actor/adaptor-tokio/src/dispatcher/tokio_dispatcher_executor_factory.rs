@@ -19,6 +19,7 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 use std::thread;
 
+use fraktor_actor_kernel_domain::executor::{WorkerCountDecision, WorkerCountInput};
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 use tokio::runtime::Handle;
 
@@ -84,17 +85,19 @@ impl TokioDispatcherExecutorFactory {
     self
   }
 
-  /// The threads that `settings` ask for, but no more than this factory's
-  /// workers.
+  /// The workers of an executor with `settings`.
   fn workers_for(&self, settings: &ExecutorSettings) -> NonZeroUsize {
-    settings
-      .resolve_parallelism(scaled)
-      .or_else(|| {
-        let size = settings.resolve_core_pool_size(scaled)?;
-        assert!(size > 0, "a pool of Tokio workers cannot have a size of 0");
-        NonZeroUsize::new(size)
-      })
-      .map_or(self.workers, |asked| asked.min(self.workers))
+    let decision = WorkerCountDecision::decide(WorkerCountInput {
+      limit: self.workers.get(),
+      parallelism: settings.resolve_parallelism(scaled).map(NonZeroUsize::get),
+      core_pool_size: settings.resolve_core_pool_size(scaled),
+      max_pool_size: settings.resolve_max_pool_size(scaled),
+    });
+    match decision {
+      | WorkerCountDecision::Start(workers) => NonZeroUsize::new(workers),
+      | WorkerCountDecision::Refuse => None,
+    }
+    .expect("a pool of Tokio workers cannot have a maximum size of 0")
   }
 }
 
@@ -105,8 +108,8 @@ impl DispatcherExecutorFactory for TokioDispatcherExecutorFactory {
 
   /// # Panics
   ///
-  /// Panics when `settings` ask for a pool of 0 threads, which Pekko's executor
-  /// refuses too when it is made.
+  /// Panics when `settings` ask for a pool of at most 0 threads, which Pekko's
+  /// executor refuses too when it is made.
   fn create_with_settings(&self, _name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
     Box::new(TokioDispatcherExecutor::on_tasks(&self.handle, self.workers_for(settings), self.runs_per_yield))
   }
