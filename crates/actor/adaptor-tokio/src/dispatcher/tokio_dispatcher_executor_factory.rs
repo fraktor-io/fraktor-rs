@@ -49,8 +49,11 @@ const DEFAULT_RUNS_PER_YIELD: NonZeroU32 = NonZeroU32::new(32).expect("32 is not
 ///   not take a worker thread away from it.
 ///
 /// An actor that blocks takes a worker thread of the runtime with it. The other
-/// workers go on while the runtime has a free thread for them. When the runtime
-/// ends, its executors drop the tasks that wait and refuse new ones.
+/// workers go on while the runtime has a free thread for them.
+///
+/// When the runtime ends, the executors on its threads drop the tasks that wait
+/// and refuse new ones. The executor of a pinned dispatcher goes on, on its own
+/// thread, until it is shut down or dropped.
 #[derive(Clone, Debug)]
 pub struct TokioDispatcherExecutorFactory {
   handle: Handle,
@@ -119,6 +122,12 @@ impl DispatcherExecutorFactory for TokioDispatcherExecutorFactory {
   /// Panics when `name` contains a NUL byte, which a thread's name cannot hold.
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
     Box::new(TokioDispatcherExecutor::on_thread(&self.handle, name, self.runs_per_yield))
+  }
+
+  /// Never, so that a pinned dispatcher whose settings this factory does not apply
+  /// publishes Pekko's warning (`Dispatchers.scala:383-393`).
+  fn makes_thread_pool(&self, _settings: &ExecutorSettings) -> bool {
+    false
   }
 }
 

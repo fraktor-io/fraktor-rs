@@ -27,13 +27,18 @@ use std::{
   any::Any,
   panic::{self, AssertUnwindSafe},
   sync::Arc,
+  thread::Builder,
 };
 
 use fraktor_actor_kernel_domain::executor::RunsBeforeYield;
 use fraktor_actor_port::Runnable;
-use tokio::sync::futures::OwnedNotified;
+use tokio::{runtime::Handle, sync::futures::OwnedNotified};
 
 use super::run_queue::{Next, RunQueue};
+
+#[cfg(test)]
+#[path = "worker_test.rs"]
+mod tests;
 
 /// What a worker does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,13 +124,33 @@ impl Drop for Worker {
 /// another thread in the place of one that a task has ended.
 fn run(task: Runnable) {
   if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
-    discard(payload);
+    dispose(payload);
   }
 }
 
-/// The payload may panic again when it is dropped.
-fn discard(payload: Box<dyn Any + Send>) {
-  drop(panic::catch_unwind(AssertUnwindSafe(|| drop(payload))));
+/// Drops the payload of a panic on a thread of its own, unless it is a text. Its
+/// drop may wait for a task that is still in the queue of this worker.
+///
+/// When there is no thread for it, the payload is dropped right here.
+fn dispose(payload: Box<dyn Any + Send>) {
+  if payload.is::<&'static str>() || payload.is::<String>() {
+    return;
+  }
+  let context = Handle::try_current().ok();
+  contain(|| {
+    drop(Builder::new().spawn(move || {
+      let _context = context.as_ref().map(Handle::enter);
+      contain(|| drop(payload));
+    }));
+  });
+}
+
+/// Runs `act` and stops a panic in it. The payload of that panic stays in memory,
+/// because its drop may panic too.
+fn contain(act: impl FnOnce()) {
+  if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(act)) {
+    mem::forget(payload);
+  }
 }
 
 /// Goes behind the tasks that wait for this thread.

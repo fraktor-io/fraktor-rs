@@ -212,6 +212,31 @@ impl Drop for PanicsAgain {
   }
 }
 
+/// Waits in its drop until a later task releases it, longer than the test does.
+struct Waits(Receiver<()>);
+
+impl Drop for Waits {
+  fn drop(&mut self) {
+    self.0.recv_timeout(dilated(WAIT * 2)).ok();
+  }
+}
+
+#[test]
+fn a_panic_whose_payload_waits_for_the_next_task_does_not_hold_it_up() {
+  let runtime = runtime(1);
+  let pinned = TokioDispatcherExecutor::on_thread(runtime.handle(), "pinned", runs(32));
+  for executor in [pool(&runtime, 1), Arc::new(pinned)] {
+    let (release, released) = channel();
+    let (sender, received) = channel();
+    submit(&executor, move || panic::resume_unwind(Box::new(Waits(released))));
+    submit(&executor, move || {
+      release.send(()).ok();
+      sender.send(()).expect("the test listens");
+    });
+    receive(&received, "the next task runs");
+  }
+}
+
 /// Two tasks that each wait for the other one to start can only end when both
 /// run at the same time.
 #[test]
