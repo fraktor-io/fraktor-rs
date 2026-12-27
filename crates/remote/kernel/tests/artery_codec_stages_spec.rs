@@ -22,15 +22,20 @@ mod support {
   mod codec_pipeline;
   pub(super) use codec_pipeline::{Packet, Pipeline};
   mod serializing_system;
+  mod system_envelopes;
+  pub(super) use system_envelopes::{encode_system_envelope, FailedStep};
 }
-use fraktor_remote_kernel::kernel::envelope::{EnvelopeHeader, HeaderRef};
+use fraktor_remote_kernel::kernel::{
+  envelope::{EnvelopeHeader, HeaderRef},
+  serialization::artery::SystemMessageDeliveryEnvelope,
+};
 use fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane;
 use std::{
   any::type_name,
   panic::{catch_unwind, AssertUnwindSafe},
   time::Duration,
 };
-use support::{Packet, Pipeline};
+use support::{encode_system_envelope, FailedStep, Packet, Pipeline};
 
 #[test]
 fn initial_handshake_and_flush_repeat_in_lane_order() {
@@ -242,15 +247,16 @@ fn an_oversized_message_is_reported_and_published_as_dropped() {
 }
 
 #[test]
-fn a_system_message_that_is_not_encoded_is_reported_and_fails_the_stage() {
-  let mut stream = Pipeline::new(2, None);
-  assert!(catch_unwind(AssertUnwindSafe(|| stream.encode(Packet::Data(249)))).is_err());
-  let name = type_name::<Packet>();
-  assert_eq!(
-    stream.take_reports(),
-    [format!(
-      r#"Failed to serialize system message [{name}]. the serializer did not write the message: "not serializable""#
-    )]
-  );
-  stream.assert_returned();
+fn every_encoding_failure_of_a_system_message_fails_the_stage() {
+  let name = type_name::<SystemMessageDeliveryEnvelope>();
+  for (step, reason) in [
+    (FailedStep::Identifier, r#"no serializer took the message: "refused""#),
+    (FailedStep::Manifest, r#"the serializer gave no manifest: "refused""#),
+    (FailedStep::Payload, r#"the serializer did not write the message: "refused""#),
+    (FailedStep::Size, "the frame exceeds its limit"),
+  ] {
+    let (failed, reports) = encode_system_envelope(step);
+    assert_eq!(reports, [format!("Failed to serialize system message [{name}]. {reason}")]);
+    assert!(failed, "the stage goes on after {reason}");
+  }
 }

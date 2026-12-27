@@ -143,11 +143,10 @@ impl RemoteSerializerPort<Packet> for Serializer {
     if *p == Packet::Data(250) {
       return Err("no serializer");
     }
-    Ok(if matches!(p, Packet::Handshake | Packet::Flush | Packet::Data(249)) { self.artery } else { 71 })
+    Ok(if matches!(p, Packet::Handshake | Packet::Flush) { self.artery } else { 71 })
   }
   fn manifest<'a>(&'a self, p: &'a Packet) -> Result<Cow<'a, str>, &'static str> {
     Ok(Cow::Borrowed(match p {
-      | Packet::Data(249) => ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST,
       | Packet::Data(251) => return Err("no manifest"),
       | Packet::Data(252) => "not ASCII: é",
       | Packet::Handshake => "d",
@@ -161,7 +160,7 @@ impl RemoteSerializerPort<Packet> for Serializer {
         write(&HandshakeReq::new(peer(), Address::with_host_port("pekko", "local", "host", 2501)).encode().unwrap())
       },
       | Packet::Flush => {},
-      | Packet::Data(249) | Packet::EncodeError => return Err("not serializable"),
+      | Packet::EncodeError => return Err("not serializable"),
       | Packet::Data(253) => write(&[0; 513]),
       | Packet::Data(254) => panic!("serializer unwound"),
       | Packet::Data(n) | Packet::Deployed(n) => write(&[*n]),
@@ -197,7 +196,7 @@ impl<T: Send + 'static> InHandler for Collector<T> {
   }
 }
 
-struct Pipe<I, O> {
+pub(super) struct Pipe<I, O> {
   graph: GraphInterpreter,
   timers: StageTimerRegistry,
   clock: Arc<ManualClock>,
@@ -206,7 +205,7 @@ struct Pipe<I, O> {
 }
 
 impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
-  fn new(stage: impl TypedFlowStage<In = I, Out = O>) -> Self {
+  pub(super) fn new(stage: impl TypedFlowStage<In = I, Out = O>) -> Self {
     Self::with_clock(stage, Arc::new(ManualClock::new(Duration::ZERO)))
   }
   fn with_clock(stage: impl TypedFlowStage<In = I, Out = O>, clock: Arc<ManualClock>) -> Self {
@@ -230,11 +229,15 @@ impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
     pipe.pull();
     pipe
   }
+  /// Whether the stage has cancelled its upstream, whose logic is then gone.
+  pub(super) fn is_stopped(&mut self) -> bool {
+    self.graph.with_stage_context(0, |cx| cx.is_closed_out(OutletId::new(0))).is_none_or(|closed| closed)
+  }
   fn pull(&mut self) {
     self.graph.with_stage_context(2, |cx| cx.pull(InletId::new(0)).unwrap()).unwrap();
     self.graph.execute(100);
   }
-  fn push(&mut self, input: I) {
+  pub(super) fn push(&mut self, input: I) {
     self.graph.with_stage_context(0, |cx| cx.push(OutletId::new(0), input).unwrap()).unwrap();
     self.graph.execute(100);
   }
@@ -244,6 +247,7 @@ impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
   }
   fn run(&mut self, input: I) -> Vec<O> {
     self.push(input);
+    assert!(!self.is_stopped(), "the stage failed");
     self.drain()
   }
   /// Whether the retry timer of the decoder runs. Its sampling timer always does.
@@ -287,7 +291,7 @@ pub struct Pipeline {
   lanes: Vec<Pipe<Decoded, LaneEnvelope<Packet>>>,
 }
 
-fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<String>>> {
+pub(super) fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<String>>> {
   let reports = Arc::new(Mutex::new(Vec::new()));
   let seen = reports.clone();
   let listener = system.function_ref("reports", move |_, message| {

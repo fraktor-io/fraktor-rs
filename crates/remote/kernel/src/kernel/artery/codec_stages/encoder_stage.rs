@@ -26,8 +26,8 @@ use fraktor_stream_kernel::kernel::{
 
 use super::encode_failure_log::EncodeFailureLog;
 use alloc::{boxed::Box, string::ToString};
-use core::fmt::Debug;
-use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, sync::Arc};
+use core::{any::Any, fmt::Debug};
+use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, message::Message, sync::Arc};
 use fraktor_remote_kernel_domain::{envelope_header::FixedHeader, framing::FrameLength};
 use fraktor_remote_port::RemoteSerializerPort;
 
@@ -35,7 +35,7 @@ use crate::kernel::{
   connection::{EncodeFailure, EnvelopeEncoder},
   envelope::{CodecAssociation, EnvelopeBufferPool, PooledFrame, ReusableOutboundEnvelope},
   instrument::{InstrumentedMessage, RemoteInstruments, RemoteMessage},
-  serialization::{ArteryMessageSerializer, SerializerIdentities},
+  serialization::{artery::SystemMessageDeliveryEnvelope, SerializerIdentities},
 };
 
 /// Serializes outbound envelopes into pooled, length-prefixed Artery frames.
@@ -113,12 +113,12 @@ where
       let instrumented =
         InstrumentedMessage { recipient: env.recipient(), sender: env.sender(), message: RemoteMessage::User(msg) };
       let start = instruments.start_time();
-      let mut system = false;
+      // Known before the serializer runs, so that each of its failures counts (Codecs.scala:176-184).
+      let system = is_system_envelope(msg);
       let encoded = (|| {
         let id = serializer.identifier(msg).map_err(EncodeFailure::Serializer)?;
         let manifest = serializer.manifest(msg).map_err(EncodeFailure::Manifest)?;
         let control = id == serializers.artery();
-        system = control && manifest == ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST;
         let metadata = instruments.serialize(&instrumented, encoder.limit.saturating_sub(FixedHeader::WIDTH + 4));
         let peer = if control { None } else { association() };
         let header = match peer {
@@ -151,6 +151,10 @@ where
 {
   type In = ReusableOutboundEnvelope<M>;
   type Out = PooledFrame;
+}
+
+fn is_system_envelope<M: Any>(message: &M) -> bool {
+  (message as &dyn Any).downcast_ref::<Message>().is_some_and(Message::is::<SystemMessageDeliveryEnvelope>)
 }
 
 const IN: InletId = InletId::new(0);
