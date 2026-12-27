@@ -26,7 +26,6 @@ use fraktor_actor_kernel::kernel::{
   serialization::Serialization,
   sync::Arc,
 };
-use fraktor_actor_port::execution_host;
 use fraktor_persistence_port::{journal::JournalWriteBatch, registry::ErasedJournal};
 pub(super) use stored::Stored;
 
@@ -34,7 +33,10 @@ use super::{
   protocol::{AtomicWrite, PersistentEnvelope, WriteMessages, WriteResponse},
   resequencer::Desequenced,
 };
-use crate::adapter::{EventAdapters, PersistentRepr};
+use crate::{
+  adapter::{EventAdapters, PersistentRepr},
+  catch_panic::catch_panic,
+};
 
 /// The events of a request as the plugin stores them, one group for each atomic
 /// write.
@@ -46,19 +48,6 @@ pub(super) fn prepare(messages: &[PersistentEnvelope], adapters: &EventAdapters)
   catch_panic(|| {
     atomic_writes(messages).map(|write| write.payload().iter().map(|repr| adapt(repr, adapters)).collect()).collect()
   })
-}
-
-fn catch_panic<R>(body: impl FnOnce() -> Result<R, ActorError>) -> Result<R, ActorError> {
-  let mut body = Some(body);
-  let mut outcome = None;
-  match execution_host().catch(&mut || {
-    if let Some(body) = body.take() {
-      outcome = Some(body());
-    }
-  }) {
-    | Ok(()) => outcome.expect("the execution host runs the body before returning Ok"),
-    | Err(payload) => Err(ActorError::from_panic_payload(payload)),
-  }
 }
 
 pub(super) fn atomic_writes(messages: &[PersistentEnvelope]) -> impl Iterator<Item = &AtomicWrite> {
