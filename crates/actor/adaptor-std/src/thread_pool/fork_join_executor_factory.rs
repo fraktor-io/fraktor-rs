@@ -118,6 +118,11 @@ impl NumberedExecutors for ForkJoinExecutorFactory {
     }
     Box::new(ForkJoinExecutor::numbered(name, config, numbers))
   }
+
+  fn pinned_config(&self, settings: &ExecutorSettings) -> Option<ThreadPoolConfig> {
+    let is_named = settings.executor == Some(ExecutorKind::ThreadPool);
+    is_named.then(|| ThreadPoolConfig::new(self.threads.get()).pinned_with(settings))
+  }
 }
 
 impl DispatcherExecutorFactory for ForkJoinExecutorFactory {
@@ -130,7 +135,15 @@ impl DispatcherExecutorFactory for ForkJoinExecutorFactory {
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::pinned(name, OwnThreadNumbers::shared()))
+    Box::new(ThreadPoolExecutor::pinned(name, None, OwnThreadNumbers::shared()))
+  }
+
+  fn create_pinned_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    Box::new(ThreadPoolExecutor::pinned(name, self.pinned_config(settings), OwnThreadNumbers::shared()))
+  }
+
+  fn makes_thread_pool(&self, settings: &ExecutorSettings) -> bool {
+    self.pinned_config(settings).is_some()
   }
 
   fn numbered_by(&self, numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {

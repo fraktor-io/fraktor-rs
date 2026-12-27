@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 
 use crate::dispatcher_executor::DispatcherExecutor;
-use crate::executor::ExecutorSettings;
+use crate::executor::{ExecutorKind, ExecutorSettings};
 use crate::thread::ThreadNumbers;
 
 /// Makes the executor a dispatcher runs its mailboxes on.
@@ -52,11 +52,37 @@ pub trait DispatcherExecutorFactory: Send + Sync {
   /// Returns a new executor of one thread named after `name`, for one actor
   /// of a pinned dispatcher.
   ///
-  /// Mirrors `PinnedDispatcher`, which runs its actor on the factory's
-  /// thread pool with `corePoolSize` and `maxPoolSize` set to one
-  /// (`PinnedDispatcher.scala`). It has no default, so that a factory of
+  /// Mirrors `PinnedDispatcher` with a default `ThreadPoolConfig`, whose
+  /// `corePoolSize` and `maxPoolSize` it sets to one (`Dispatchers.scala:392`,
+  /// `PinnedDispatcher.scala:39-41`). It has no default, so that a factory of
   /// executors with more threads cannot run a pinned actor on all of them.
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>;
+
+  /// Returns a new executor of one thread named after `name`, for one actor of a
+  /// pinned dispatcher whose section `settings` this factory makes
+  /// [thread pools](Self::makes_thread_pool) of.
+  ///
+  /// The thread follows `keep-alive-time`, `allow-core-timeout` and the task queue
+  /// of the section, whatever sizes that has (`Dispatchers.scala:383-385`,
+  /// `PinnedDispatcher.scala:39-41`).
+  ///
+  /// The default implementation delegates to [`create_pinned`](Self::create_pinned),
+  /// so factories that take no settings continue to work unchanged.
+  fn create_pinned_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    self.create_pinned(name)
+  }
+
+  /// Returns whether the executor that [`create_with_settings`](Self::create_with_settings)
+  /// makes for `settings` is a `thread-pool-executor`.
+  ///
+  /// A pinned dispatcher takes its settings from that executor only. For any other
+  /// one the system publishes a warning and uses
+  /// [`create_pinned`](Self::create_pinned) (`Dispatchers.scala:383-393`).
+  ///
+  /// By default this is what the name in `settings` says.
+  fn makes_thread_pool(&self, settings: &ExecutorSettings) -> bool {
+    settings.executor == Some(ExecutorKind::ThreadPool)
+  }
 
   /// Returns a factory of the same executors whose threads take their numbers
   /// from `numbers`, or `None` when the threads of its executors have no such
