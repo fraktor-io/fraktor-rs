@@ -59,7 +59,7 @@ impl Actor for WatchingResponder {
       self.0.lock().unwrap().notices.push(notice.clone());
     } else {
       let replier = context.sender();
-      context.watch(&replier);
+      context.watch(&replier)?;
       self.0.lock().unwrap().replier = Some(replier);
     };
     Ok(())

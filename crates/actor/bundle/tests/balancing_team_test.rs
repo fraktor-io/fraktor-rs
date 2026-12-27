@@ -66,7 +66,7 @@ impl Actor for Worker {
     if let Some(number) = message.downcast_ref::<u32>() {
       self.note(number);
     } else if let Some(Watch(target)) = message.downcast_ref::<Watch>() {
-      context.watch(target);
+      context.watch(target)?;
     } else if message.is::<Terminated>() {
       self.note("terminated");
     } else if message.is::<Stash>() {

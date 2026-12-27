@@ -1066,7 +1066,7 @@ impl Actor for Watcher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     context.set_receive_timeout(finite(Duration::from_secs(1)));
     let target = self.target.clone();
-    context.watch(&target);
+    context.watch(&target)?;
     Ok(())
   }
 

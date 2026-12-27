@@ -262,7 +262,7 @@ impl ActorContext<'_> {
   pub fn add_function_ref<H>(&mut self, handler: H) -> FunctionRef
   where
     H: Fn(&ActorRef, Message) + Send + Sync + 'static; // Matches FunctionBoundary Handler = Arc<dyn Fn + Send + Sync> (L2)
-  pub fn remove_function_ref(&mut self, target: &FunctionRef);
+  pub fn remove_function_ref(&mut self, target: &FunctionRef) -> Result<(), ForeignFunctionRefError>;
 }
 ```
 
@@ -345,7 +345,7 @@ Add PBT in `bounded_stash_property_test.rs` driving fixed-seed operation sequenc
 | F2 | Watchability: a `FunctionRef` can be watched like a normal actor; on removal, each watcher receives `Terminated` exactly once. Duplicate removal does not emit a second `Terminated`. |
 | F3 | Watching: when a target watched by a `FunctionRef` terminates, `Terminated` arrives as a message to its handler with `sender` set to the terminated target (M5). The watch entry is not cleared by target termination; it clears only on `function_ref_unwatch` or **when the `FunctionRef` itself terminates** (upstream `FunctionRef.sendTerminated` clears `watching` on self-stop; exception added per review M4). `unwatch` is idempotent. Store `watching` in a dedicated `FunctionRef` set separate from the executor's `watchers` delivery table (which removes pairs upon notification), otherwise `is_watching` would turn false immediately after `Terminated` and fail Cases 3 and 7. |
 | F4 | Parent stop and cascade: stopping a parent actor terminates all `FunctionRef`s it created and notifies their watchers without affecting other parents' refs. Stopping an ancestor cascades through children to their `FunctionRef`s (Case 8: `SupSuper` stop -> `Super` stop -> `FunctionRef` termination). |
-| F5 | Removal scope: `remove_function_ref` removes only `FunctionRef`s created by the current cell. Passing another cell's `FunctionRef` panics per upstream `require` (actor failure; M7). Removing one's own `FunctionRef` is idempotent. |
+| F5 | Removal scope: `remove_function_ref` removes only `FunctionRef`s created by the current cell. Passing another cell's `FunctionRef` returns `ForeignFunctionRefError`, which fails the actor per upstream `require` when it is returned from the run (M7, #3040). Removing one's own `FunctionRef` is idempotent. |
 | F6 | Uniqueness: two `FunctionRef`s created by the same parent are distinct targets; removing one does not stop forwarding to the other, and generated path names never collide. |
 
 Adversarial inputs:

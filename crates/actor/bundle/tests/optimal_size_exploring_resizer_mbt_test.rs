@@ -164,7 +164,7 @@ impl Harness {
       | "init" => {},
       | "initialResizeFail" => {
         // Parent passes `verify_configuration`; `/parent/failing-pool/*` fails inside
-        // `try_spawn_pool_routee` AFTER `try_report_message_count`, exercising
+        // `spawn_pool_routee` AFTER `try_report_message_count`, exercising
         // `restore_exploring_record` in `executor/routing.rs:initial_resize`.
         let parent = self.system.actor_of_named(Props::new(|| Worker), "parent").unwrap();
         self.system.run_until_idle();

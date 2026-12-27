@@ -74,7 +74,7 @@ struct CustomWatcher {
 impl Actor for CustomWatcher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     self.handled.lock().unwrap().push("started");
-    context.watch_with(&self.subject, "gone");
+    context.watch_with(&self.subject, "gone")?;
     Ok(())
   }
 
@@ -158,7 +158,7 @@ impl Actor for Busy {
     if message.downcast_ref::<&'static str>() != Some(&"work") {
       return self.notices.receive(context, message);
     }
-    context.watch_with(&self.custom, "gone");
+    context.watch_with(&self.custom, "gone")?;
     self.entered.send(()).unwrap();
     self.go_on.lock().unwrap().recv().unwrap();
     Ok(())
@@ -228,7 +228,7 @@ impl Actor for WatchesItself {
     own.watch(&self.unwatched);
     own.unwatch(&self.unwatched);
     seen.push(format!("unwatched {}", context.is_watching(&self.unwatched)));
-    context.watch_with(&self.custom, "gone");
+    context.watch_with(&self.custom, "gone")?;
     seen.push(thrown_by_watch(own, &self.custom));
     Ok(())
   }

@@ -101,7 +101,7 @@ impl Actor for Speaker {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     match message.downcast_ref::<Order>() {
-      | Some(Order::Remove) => context.remove_function_ref(&self.reference()),
+      | Some(Order::Remove) => context.remove_function_ref(&self.reference())?,
       | Some(Order::StopAndReply) => context.stop_and_reply_after_termination(context.sender(), "done"),
       | None => {},
     }

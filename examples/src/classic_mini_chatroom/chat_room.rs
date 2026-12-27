@@ -52,7 +52,7 @@ impl Actor for ChatRoomActor {
         let props = Props::new(move || SessionActor { room: room.clone(), name: name.clone(), client: client.clone() });
         match ctx.actor_of(props, &encoded) {
           | Ok(handle) => {
-            ctx.watch(&handle);
+            ctx.watch(&handle)?;
             self.sessions.push(handle.clone());
             SessionEvent::SessionGranted { handle }
           },

@@ -73,7 +73,7 @@ struct Watcher {
 
 impl Actor for Watcher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target);
+    context.watch(&self.target)?;
     Ok(())
   }
 
@@ -199,7 +199,7 @@ struct Probe {
 impl Actor for Probe {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     for target in &self.watch {
-      context.watch(target);
+      context.watch(target)?;
     }
     Ok(())
   }

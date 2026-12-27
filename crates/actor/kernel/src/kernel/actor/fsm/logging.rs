@@ -23,6 +23,7 @@ use alloc::string::String;
 use crate::kernel::actor::fsm::Fsm;
 use crate::kernel::actor::fsm::FsmLogEntry;
 use crate::kernel::actor::fsm::FsmLogReader;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
 
@@ -117,16 +118,22 @@ where
   /// Runs one event through the state functions as `LoggingFSM`'s
   /// `processEvent` does: the logging before and after, around the
   /// plain machine's handling.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of [`offer_event`](Self::offer_event), without the
+  /// logging after it.
   pub(super) fn offer_logged(
     &mut self,
     context: &mut ActorContext<'_>,
     event: &Message,
     reoffer: bool,
     source: impl FnOnce(&ActorContext<'_>) -> String,
-  ) {
+  ) -> Result<(), ActorError> {
     let before = self.before_processing(context, event, source);
-    self.offer_event(context, event, reoffer);
+    self.offer_event(context, event, reoffer)?;
     self.after_processing(context, before);
+    Ok(())
   }
 
   /// Runs the part of `LoggingFSM.processEvent` that comes before the

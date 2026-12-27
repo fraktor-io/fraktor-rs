@@ -259,7 +259,7 @@ struct DeathWatcher {
 impl Actor for DeathWatcher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(WatchRef(target)) = message.downcast_ref::<WatchRef>() {
-      let _watched = context.watch(target);
+      let _watched = context.watch(target)?;
       return Ok(());
     }
     if let Some(terminated) = message.downcast_ref::<Terminated>() {

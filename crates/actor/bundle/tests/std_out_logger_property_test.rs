@@ -674,7 +674,7 @@ impl Actor for Child {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     match message.downcast_ref::<Order>() {
       | Some(Order::Watch(target)) => {
-        context.watch(target);
+        context.watch(target)?;
         Ok(())
       },
       | Some(Order::FailWith(error)) => Err(error.clone()),

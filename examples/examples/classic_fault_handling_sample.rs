@@ -260,7 +260,7 @@ impl CounterCoordinator {
     if let Ok(storage) =
       ctx.actor_of(Props::new(move || Storage { db: Arc::clone(&db), telemetry: Arc::clone(&telemetry) }), "storage")
     {
-      ctx.watch(&storage);
+      ctx.watch(&storage).expect("a new storage is watched once");
       if let Some(counter) = &self.counter {
         counter.tell(UseStorage(Some(storage.clone())), ctx.self_ref());
       }

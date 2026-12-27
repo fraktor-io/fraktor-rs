@@ -265,7 +265,7 @@ impl ActorContext<'_> {
   pub fn add_function_ref<H>(&mut self, handler: H) -> FunctionRef
   where
     H: Fn(&ActorRef, Message) + Send + Sync + 'static; // FunctionBoundary の Handler = Arc<dyn Fn + Send + Sync> にそろえる（L2）
-  pub fn remove_function_ref(&mut self, target: &FunctionRef);
+  pub fn remove_function_ref(&mut self, target: &FunctionRef) -> Result<(), ForeignFunctionRefError>;
 }
 ```
 
@@ -348,7 +348,7 @@ PBT は足す。`bounded_stash_property_test.rs` で、固定 seed の操作列�
 | F2 | watch 可能性：FunctionRef は通常の actor と同じく watch でき、除去されると watcher が `Terminated` をちょうど1回受ける。二重の除去では2回目は来ない |
 | F3 | watch する側：FunctionRef が watch した相手が終わると、`Terminated` がハンドラへのメッセージとして届く（sender は終わった相手自身。M5）。登録は相手の終了では消えず、`function_ref_unwatch` か、**FunctionRef 自身の停止**で消える（原典の `FunctionRef.sendTerminated` は自身が止まるときに watching を空にする。レビュー M4 で例外を追記）。`unwatch` は冪等である。なお watching の集合は FunctionRef 専用に持ち、executor の watchers 表（通知のときに組を消す）とは分ける。watchers 表から引くと Terminated の直後に偽になり、ケース3・7が落ちるためである |
 | F4 | 親の停止と連鎖：親 actor が止まると、その親が作ったすべての FunctionRef が終わり、それぞれの watcher が `Terminated` を受ける。ほかの親が作った FunctionRef は影響を受けない。連鎖もある。祖先が止まると、その子（生成した actor）が止まり、それでその FunctionRef が終わる（ケース8。`SupSuper` の停止 → `Super` の停止 → FunctionRef の終了） |
-| F5 | 除去の範囲：`remove_function_ref` が外せるのは、自セルが作った FunctionRef だけである。他人の FunctionRef への除去は、原典の `require` に対応して panic する（actor の失敗。M7）。自セルの FunctionRef の除去は冪等である |
+| F5 | 除去の範囲：`remove_function_ref` が外せるのは、自セルが作った FunctionRef だけである。他人の FunctionRef への除去は、原典の `require` に対応して `ForeignFunctionRefError` を返す（実行の戻り値として返すと actor の失敗になる。M7、#3040）。自セルの FunctionRef の除去は冪等である |
 | F6 | 一意性：同じ親から作った2つの FunctionRef は別の宛先であり、片方の除去がもう片方の転送を止めない。パスの名前も衝突しない |
 
 壊しうる入力:

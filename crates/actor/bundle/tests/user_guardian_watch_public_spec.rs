@@ -65,7 +65,7 @@ struct Observer {
 }
 impl Actor for Observer {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target);
+    context.watch(&self.target)?;
     Ok(())
   }
 
@@ -98,7 +98,7 @@ fn watch_probe(unwatch: bool) {
       match child.path().name() {
         | "a" => {
           assert!(!context.is_watching(&c));
-          context.watch(&c);
+          context.watch(&c).expect("a first watch is accepted");
           record(&observed, format!("hook A watches C: {}", context.is_watching(&c)));
         },
         | "b" => {

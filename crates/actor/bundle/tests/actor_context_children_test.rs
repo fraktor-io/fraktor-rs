@@ -92,7 +92,7 @@ impl Actor for Parent {
       self.report(context, None);
     } else if let Some(StopChild(name)) = message.downcast_ref::<StopChild>() {
       let child = context.child(name).expect("the child to stop is live");
-      let _ = context.watch(&child);
+      let _ = context.watch(&child)?;
       context.stop(&child);
       self.report(context, Some(name));
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {

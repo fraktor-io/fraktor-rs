@@ -303,7 +303,7 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
   fn watch_ref(&mut self, other: &ActorRef<Infallible>) {
     let target = Self::to_classic(other);
-    self.classic.watch(&target);
+    self.classic.watch(&target).unwrap_or_else(|error| panic!("{error}"));
   }
 
   fn unwatch_ref(&mut self, other: &ActorRef<Infallible>) {
@@ -585,7 +585,10 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     describe: fn(Option<&(dyn Any + Send)>, &mut fmt::Formatter<'_>) -> fmt::Result,
   ) {
     let target = Self::to_classic(other);
-    self.classic.watch_with_display(&target, ErasedWatchMessage::new(message, eq_fn, describe));
+    self
+      .classic
+      .watch_with_display(&target, ErasedWatchMessage::new(message, eq_fn, describe))
+      .unwrap_or_else(|error| panic!("{error}"));
   }
 
   /// Mirrors `ActorContextAdapter.setReceiveTimeout`

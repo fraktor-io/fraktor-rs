@@ -371,7 +371,7 @@ impl Actor for WatchingParent {
       return Ok(());
     };
     let employee = context.actor_of(props.clone(), EMPLOYEE_NAME).expect("the parent starts its employee");
-    let watched = context.watch(&employee);
+    let watched = context.watch(&employee)?;
     context.sender().tell(watched, context.self_ref());
     Ok(())
   }

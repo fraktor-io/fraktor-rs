@@ -185,6 +185,10 @@ impl ActorSystem {
   /// Panics once the system has been terminated, with the same cause as Pekko,
   /// which throws `IllegalStateException` from `attachChild` when a defunct
   /// guardian cannot create children.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor is refused, for example because the system has terminated.
   pub fn actor_of(&mut self, props: Props) -> ActorRef {
     match self.try_actor_of(props, None) {
       | Ok(reference) => reference,
@@ -521,6 +525,10 @@ impl ActorSystem {
   /// Mirrors `ActorSystem.deadLetters`. Pekko names the handle below the root
   /// path; the port makes one when the system is created and answers that same
   /// handle afterwards.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system is gone.
   pub fn dead_letters(&self) -> ActorRef {
     self.dead_letters.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name)).as_ref().clone()
   }

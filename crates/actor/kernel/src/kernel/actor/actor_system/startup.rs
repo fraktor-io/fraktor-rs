@@ -482,6 +482,10 @@ impl ActorSystem {
   /// [`with_setup`](Self::with_setup) does, that also reports a failing
   /// actor to `catcher`, as
   /// [`with_failure_catcher`](Self::with_failure_catcher) does.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system fails to start.
   pub fn with_setup_and_failure_catcher(
     name: &str,
     boundary: Arc<dyn ShardBoundary>,
@@ -518,6 +522,10 @@ impl ActorSystem {
   /// caller. This constructor disables process exit through
   /// [`FatalErrorSettings`], so the outermost call terminates the system
   /// before the panic reaches the caller.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system fails to start.
   #[cfg(feature = "test-support")]
   #[doc(hidden)]
   pub fn without_failure_catcher(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self {

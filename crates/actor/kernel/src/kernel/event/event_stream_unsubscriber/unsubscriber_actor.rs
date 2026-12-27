@@ -55,13 +55,14 @@ impl EventStreamUnsubscriber {
     self.bus.publish(Debug::new(String::from(UNSUBSCRIBER_LOG_SOURCE), DEBUG_LOG_CLASS, text));
   }
 
-  fn handle_register(&self, context: &mut ActorContext<'_>, register: &Register) {
+  fn handle_register(&self, context: &mut ActorContext<'_>, register: &Register) -> Result<(), ActorError> {
     let actor = register.actor();
     if self.debug {
       let text = format!("watching {actor} in order to unsubscribe from EventStream when it terminates");
       self.publish_debug(&text);
     }
-    context.watch(actor);
+    context.watch(actor)?;
+    Ok(())
   }
 
   fn handle_unregister(&self, context: &mut ActorContext<'_>, unregister: &UnregisterIfNoMoreSubscribedChannels) {
@@ -101,7 +102,7 @@ impl EventStreamUnsubscriber {
 impl Actor for EventStreamUnsubscriber {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(register) = message.downcast_ref::<Register>() {
-      self.handle_register(context, register);
+      self.handle_register(context, register)?;
     } else if let Some(unregister) = message.downcast_ref::<UnregisterIfNoMoreSubscribedChannels>() {
       self.handle_unregister(context, unregister);
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {

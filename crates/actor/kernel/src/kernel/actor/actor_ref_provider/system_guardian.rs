@@ -93,7 +93,7 @@ impl Actor for SystemGuardian {
         if !self.termination_hooks.contains(&sender) {
           self.termination_hooks.push(sender.clone());
         }
-        context.watch(&sender);
+        context.watch(&sender)?;
       },
       | SystemGuardianAction::StopChild => {
         if let Some(stop_child) = message.downcast_ref::<StopChild>() {

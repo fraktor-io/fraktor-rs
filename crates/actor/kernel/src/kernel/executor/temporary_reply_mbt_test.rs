@@ -94,7 +94,7 @@ impl Actor for Probe {
       self.notices.lock().push(notice.clone());
     } else if let Some(command) = message.downcast_ref::<ReplyCommand>() {
       match command {
-        | ReplyCommand::Watch(target) => drop(context.watch(target)),
+        | ReplyCommand::Watch(target) => drop(context.watch(target)?),
         | ReplyCommand::Unwatch(target) => drop(context.unwatch(target)),
         | ReplyCommand::Stop(target) => context.stop(target),
       }

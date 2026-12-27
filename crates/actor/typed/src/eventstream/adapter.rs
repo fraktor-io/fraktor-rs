@@ -112,7 +112,7 @@ impl EventStreamAdapter {
       | Some((_, bridge)) => bridge.clone(),
       | None => {
         let bridge = ctx.actor_of_anonymous(EventStreamBridge::props(subscription.subscriber().clone()));
-        ctx.watch(&bridge);
+        ctx.watch(&bridge).unwrap_or_else(|error| panic!("{error}"));
         self.bridges.push((subscription.subscriber().clone(), bridge.clone()));
         bridge
       },

@@ -227,7 +227,7 @@ impl Actor for RecreateChildWhenTerminated {
       | Ok(kid) => kid,
       | Err(error) => panic!("the parent could not start its kid: {error}"),
     };
-    self.kid = Some(context.watch(&kid));
+    self.kid = Some(context.watch(&kid)?);
     Ok(())
   }
 

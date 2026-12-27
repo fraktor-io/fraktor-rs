@@ -28,7 +28,9 @@ use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::error::ForeignFunctionRefError;
 use crate::kernel::actor::error::StashOverflowError;
+use crate::kernel::actor::error::WatchMessageMismatchError;
 use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
@@ -500,6 +502,10 @@ impl<'a> ActorContext<'a> {
   /// actor's path, runs `handler` for each message sent to it with the
   /// message's sender, ends when this actor ends, and can be removed
   /// with [`remove_function_ref`](Self::remove_function_ref).
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system has terminated or this actor has ended.
   pub fn add_function_ref<H>(&mut self, handler: H) -> FunctionRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
@@ -513,6 +519,10 @@ impl<'a> ActorContext<'a> {
   ///
   /// Mirrors `ActorCell.addFunctionRef(f, name)`: when `name` is non-empty,
   /// the generated path segment includes `-{name}`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system has terminated or this actor has ended.
   pub fn add_function_ref_with_name<H>(&mut self, name: &str, handler: H) -> FunctionRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
@@ -528,13 +538,14 @@ impl<'a> ActorContext<'a> {
   /// receive `Terminated` and later messages to it go to dead letters.
   /// Removing one's own reference again changes nothing.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `target` is a function reference of another actor, as
-  /// the original's `require` fails the actor in that case.
-  pub fn remove_function_ref(&mut self, target: &FunctionRef) {
+  /// Returns [`ForeignFunctionRefError`] when `target` is a function reference
+  /// of another actor. Returned from the actor's own hook or `receive`, it fails
+  /// the actor as the original's `require` does (`Children.scala:98`).
+  pub fn remove_function_ref(&mut self, target: &FunctionRef) -> Result<(), ForeignFunctionRefError> {
     let parent = self.self_ref();
-    self.shared.remove_function_ref(&parent, target);
+    self.shared.remove_function_ref(&parent, target)
   }
 
   /// Removes `target` if it is a live function reference created by this actor.
@@ -599,7 +610,11 @@ impl<'a> ActorContext<'a> {
   }
 
   /// Starts a routee that this pool head adds while it runs.
-  pub(crate) fn spawn_pool_routee(&mut self, props: Props) -> ActorRef {
+  ///
+  /// # Errors
+  ///
+  /// Returns the configuration or dispatch error that refuses the routee.
+  pub(crate) fn spawn_pool_routee(&mut self, props: Props) -> Result<ActorRef, ActorCreationError> {
     let head = self.self_ref();
     self.shared.spawn_pool_routee(&head, props)
   }
@@ -742,13 +757,16 @@ impl<'a> ActorContext<'a> {
   /// watch and keep the handle in one expression. The watcher receives a
   /// `Terminated` for `target` once it stops. Watching this actor itself does
   /// nothing, as Pekko's `watch` does.
-  pub fn watch(&mut self, target: &ActorRef) -> ActorRef {
-    self.watch_inner(target, None);
-    target.clone()
+  ///
+  /// # Errors
+  ///
+  /// Returns [`WatchMessageMismatchError`] when the pair already carries a
+  /// custom message from [`watch_with`](Self::watch_with), as Pekko's
+  /// `checkWatchingSame` throws (`DeathWatch.scala:126-132`). The first
+  /// registration stays.
+  pub fn watch(&mut self, target: &ActorRef) -> Result<ActorRef, WatchMessageMismatchError> {
+    self.watch_inner(target, None)
   }
-
-  // The `watch` above panics when the pair already carries a custom
-  // message from `watch_with`, as Pekko's `checkWatchingSame` throws.
 
   /// Registers this actor as a watcher of `target`, with `message` as
   /// the notice instead of the plain [`Terminated`](crate::kernel::actor::Terminated).
@@ -761,18 +779,23 @@ impl<'a> ActorContext<'a> {
   /// One (watcher, target) pair carries one notice: calling `watch_with`
   /// with a different message for a target this actor already watches,
   /// or calling [`watch`](Self::watch) for a target watched with a
-  /// custom message, is a contract violation and panics, as Pekko's
+  /// custom message, is refused, as Pekko's
   /// `checkWatchingSame` throws `IllegalStateException`. Repeating the
   /// same registration is idempotent. Two messages are the same when they
   /// have one type and are equal by its `PartialEq`, as Pekko compares
   /// them with `!=`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the pair already carries a different notice.
-  pub fn watch_with<M: Any + Send + Sync + PartialEq>(&mut self, target: &ActorRef, message: M) -> ActorRef {
-    self.watch_inner(target, Some(WatchNotice::new(message)));
-    target.clone()
+  /// Returns [`WatchMessageMismatchError`] when the pair already carries a
+  /// different notice. The first registration stays. Returned from `receive`,
+  /// the error reaches the supervisor's decider with its type.
+  pub fn watch_with<M: Any + Send + Sync + PartialEq>(
+    &mut self,
+    target: &ActorRef,
+    message: M,
+  ) -> Result<ActorRef, WatchMessageMismatchError> {
+    self.watch_inner(target, Some(WatchNotice::new(message)))
   }
 
   /// Watches `target` as [`watch_with`](Self::watch_with) does, keeping the
@@ -782,24 +805,25 @@ impl<'a> ActorContext<'a> {
   /// renders its `toString`: with this text, where `watch_with` renders a
   /// message of a type it cannot print by the name of the type.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics as [`watch_with`](Self::watch_with) does.
+  /// Fails as [`watch_with`](Self::watch_with) does.
   pub fn watch_with_display<M: Any + Send + Sync + PartialEq + fmt::Display>(
     &mut self,
     target: &ActorRef,
     message: M,
-  ) -> ActorRef {
-    self.watch_inner(target, Some(WatchNotice::with_display(message)));
-    target.clone()
+  ) -> Result<ActorRef, WatchMessageMismatchError> {
+    self.watch_inner(target, Some(WatchNotice::with_display(message)))
   }
 
-  fn watch_inner(&mut self, target: &ActorRef, notice: Option<WatchNotice>) {
+  fn watch_inner(
+    &mut self,
+    target: &ActorRef,
+    notice: Option<WatchNotice>,
+  ) -> Result<ActorRef, WatchMessageMismatchError> {
     let (watcher, watching) = (self.self_ref(), self.local.death_watch.watching());
-    self
-      .shared
-      .register_watch(Some(watching), &watcher, target, notice.as_ref())
-      .unwrap_or_else(|error| panic!("{error}"));
+    self.shared.register_watch(Some(watching), &watcher, target, notice.as_ref())?;
+    Ok(target.clone())
   }
 
   /// Returns whether this actor watches `target`.
@@ -918,6 +942,11 @@ impl<'a> ActorContext<'a> {
   ///
   /// Mirrors `ActorContext.setReceiveTimeout`. Callable from `pre_start`,
   /// `post_restart`, and `receive`, as in Pekko.
+  ///
+  /// # Panics
+  ///
+  /// Panics when a finite timeout has no clock to run on. An actor system
+  /// without a clock is refused at its creation, so this is a defect of fraktor.
   pub fn set_receive_timeout(&mut self, timeout: ReceiveTimeoutSetting) {
     if matches!(timeout, ReceiveTimeoutSetting::Finite(_)) {
       self.shared.require_receive_timeout_clock();

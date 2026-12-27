@@ -60,8 +60,7 @@ impl BackoffOnRestartSupervisor {
 impl Actor for BackoffOnRestartSupervisor {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     self.bridge.bind_context(context.self_ref(), context.system(), context.task_executor());
-    self.core.start_child(context);
-    Ok(())
+    self.core.start_child(context)
   }
 
   fn supervisor_strategy(&self) -> SupervisorStrategy {

@@ -145,7 +145,7 @@ struct Watcher {
 
 impl Actor for Watcher {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.watched);
+    context.watch(&self.watched)?;
     Ok(())
   }
 

@@ -365,14 +365,14 @@ mod death_watch_retention {
     fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
       match message.downcast_ref::<Command>() {
         | Some(Command::Watch) => {
-          context.watch_with(&self.target, "OLD");
+          context.watch_with(&self.target, "OLD")?;
         },
         | Some(Command::Filler) => self.seen.lock().unwrap().push("FILLER"),
         | Some(Command::Rewatch { target, unwatch_first }) => {
           if *unwatch_first {
             context.unwatch(&self.target);
           }
-          context.watch_with(target, "NEW");
+          context.watch_with(target, "NEW")?;
           self.seen.lock().unwrap().push("REWATCHED");
         },
         | None => {

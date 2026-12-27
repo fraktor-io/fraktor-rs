@@ -31,6 +31,7 @@ use super::{
 use crate::kernel::{
   actor::{
     actor_ref::{next_actor_ref, next_actor_uid, ActorRef, ActorRefKind},
+    error::ForeignFunctionRefError,
     FunctionRef,
   },
   message::Message,
@@ -172,15 +173,21 @@ impl SharedTables {
   }
 
   /// Removes the function reference `target` that `parent` created.
-  pub(crate) fn remove_function_ref(&self, parent: &ActorRef, target: &FunctionRef) {
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ForeignFunctionRefError`] when another actor created `target`.
+  pub(crate) fn remove_function_ref(
+    &self,
+    parent: &ActorRef,
+    target: &FunctionRef,
+  ) -> Result<(), ForeignFunctionRefError> {
     let target = target.as_actor_ref();
-    assert!(
-      target.parent_key() == Some(parent.key()),
-      "removeFunctionRef: {} is not a function ref of {}",
-      target.path(),
-      parent.path()
-    );
+    if target.parent_key() != Some(parent.key()) {
+      return Err(ForeignFunctionRefError::new(target, parent.clone()));
+    }
     self.try_remove_function_ref(parent, &target);
+    Ok(())
   }
 
   /// Removes `target` if it is a live function reference registered under

@@ -101,7 +101,7 @@ impl Actor for WatchStashActor {
     if let Some(control) = message.downcast_ref::<Control>() {
       match control {
         | Control::WatchWith => {
-          context.watch_with(&self.target, CustomNotice);
+          context.watch_with(&self.target, CustomNotice)?;
         },
         | Control::StartStashing => {
           self.stashing = true;

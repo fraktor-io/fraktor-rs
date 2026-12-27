@@ -32,6 +32,7 @@ use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::Transition;
+use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::ActorContext;
 
 /// A termination handler: hears why the machine stopped, with the state
@@ -155,10 +156,20 @@ where
 
   /// Enters `next` as Pekko's `makeTransition` does (`FSM.scala:886-914`): it
   /// makes the move and arms the state timer for the state it entered.
-  pub(super) fn enter(&mut self, context: &mut ActorContext<'_>, next: FsmState<S, D>, sender: ActorRef) {
+  ///
+  /// # Errors
+  ///
+  /// Returns the scheduler's refusal of the state timer. The move stands.
+  pub(super) fn enter(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    next: FsmState<S, D>,
+    sender: ActorRef,
+  ) -> Result<(), ScheduleError> {
     if self.make_transition(context, next, sender) {
-      self.arm_selected_timeout(context);
+      self.arm_selected_timeout(context)?;
     }
+    Ok(())
   }
 
   /// Moves to `next`, telling the handlers when Pekko's `makeTransition` would.

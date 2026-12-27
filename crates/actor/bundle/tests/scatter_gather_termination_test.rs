@@ -84,10 +84,10 @@ impl Actor for WatchingRoutee {
     if let Some(notice) = message.downcast_ref::<Terminated>() {
       self.notices.lock().unwrap().push(notice.clone());
     } else if let Some(WatchAgain::Watch(target)) = message.downcast_ref::<WatchAgain>() {
-      context.watch(target);
+      context.watch(target)?;
     } else {
       let replier = context.sender();
-      context.watch(&replier);
+      context.watch(&replier)?;
       self.repliers.lock().unwrap().push(replier);
     };
     Ok(())

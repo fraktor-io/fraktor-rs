@@ -195,7 +195,7 @@ impl Actor for WatchActor {
     if let Ok(child) =
       ctx.actor_of(Props::new(move || ChildWorker { name: "watched", log: Arc::clone(&child_log) }), "watched")
     {
-      ctx.watch(&child);
+      ctx.watch(&child)?;
       self.child = Some(child);
     };
     Ok(())
@@ -229,7 +229,7 @@ struct VictimWatcher {
 
 impl Actor for VictimWatcher {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    ctx.watch(&self.target);
+    ctx.watch(&self.target)?;
     Ok(())
   }
 

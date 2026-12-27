@@ -204,15 +204,14 @@ fn change_pool_size(
   routed: &RoutedEndpoint,
   routee_props: &Props,
   change: i32,
-) -> Result<(), ScheduleError> {
+) -> Result<(), ActorError> {
   if change > 0 {
     let added = (0..change)
       .map(|_| {
-        let child = context.spawn_pool_routee(Props::clone(routee_props));
-        context.watch(&child);
-        Routee::ActorRef(child)
+        let child = context.spawn_pool_routee(Props::clone(routee_props))?;
+        Ok(Routee::ActorRef(context.watch(&child)?))
       })
-      .collect();
+      .collect::<Result<_, ActorError>>()?;
     routed.add_routees(added);
   } else if change < 0 {
     let current = routed.routees();
@@ -253,7 +252,7 @@ impl Actor for RouterHeadActor {
       if let Some(add) = message.downcast_ref::<AddRoutee>() {
         let routee = add.routee().clone();
         if let Routee::ActorRef(actor_ref) = &routee {
-          context.watch(actor_ref);
+          context.watch(actor_ref)?;
         }
         routed.add_routee(routee);
         return Ok(());
@@ -437,15 +436,13 @@ impl SharedTables {
   }
 
   /// Spawns one routee of the pool `head`: the deployment registered for
-  /// the routee's path overrides `props`, and a refused configuration fails
-  /// the head.
-  pub(crate) fn spawn_pool_routee(&self, head: &ActorRef, props: Props) -> ActorRef {
-    self.try_spawn_pool_routee(head, props).unwrap_or_else(|error| panic!("{error}"))
-  }
-
-  /// Starts a routee of the pool `head`, or returns the configuration or
-  /// dispatch error that refuses it.
-  fn try_spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ActorCreationError> {
+  /// the routee's path overrides `props`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the configuration or dispatch error that refuses the routee. The
+  /// head fails with it.
+  pub(crate) fn spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ActorCreationError> {
     let drafted = self.draft_unnamed_child(head, props, Some(SupervisorStrategy::default_strategy()));
     let created =
       drafted.and_then(|(draft, strategy)| self.spawn_child_at(head, draft, strategy, SpawnOrigin::Inherited, false));
@@ -866,7 +863,7 @@ impl SharedTables {
     if requested > 0 {
       let mut added = Vec::new();
       for _ in 0..requested {
-        match RouterPartFailure::of(|| self.try_spawn_pool_routee(head, routee_props.clone())) {
+        match RouterPartFailure::of(|| self.spawn_pool_routee(head, routee_props.clone())) {
           | Ok(routee) => added.push(routee),
           | Err(failure) => {
             if let Some(record) = prior_record {

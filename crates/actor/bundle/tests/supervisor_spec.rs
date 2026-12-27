@@ -346,7 +346,7 @@ impl Actor for Master {
   // creates it.
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let temp = context.actor_of(ping_pong_props(&self.send_to), "temp").expect("the master starts temp");
-    self.temp = Some(context.watch(&temp));
+    self.temp = Some(context.watch(&temp)?);
     Ok(())
   }
 
@@ -897,7 +897,7 @@ impl DeciderFailingParent {
     let child = context
       .actor_of(Props::new(move || LatchFailingChild { test_actor: test_actor.clone(), wait }), "child")
       .expect("the parent starts its child");
-    context.watch(&child);
+    context.watch(&child).expect("a first watch is accepted");
     self.child = Some(child);
   }
 }

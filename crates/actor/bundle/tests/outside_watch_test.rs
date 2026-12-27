@@ -79,8 +79,8 @@ impl Actor for Watcher {
       Report::Gone
     } else {
       match message.downcast_ref::<Command>().expect("a watcher takes commands") {
-        | Command::Watch(target) => drop(context.watch(target)),
-        | Command::WatchWithGone(target) => drop(context.watch_with(target, GONE)),
+        | Command::Watch(target) => drop(context.watch(target)?),
+        | Command::WatchWithGone(target) => drop(context.watch_with(target, GONE)?),
         | Command::Unwatch(target) => drop(context.unwatch(target)),
         | Command::Answer => {},
       }

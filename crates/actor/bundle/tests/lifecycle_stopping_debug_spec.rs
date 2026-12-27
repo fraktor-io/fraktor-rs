@@ -229,7 +229,7 @@ struct TerminatedRecorder {
 
 impl Actor for TerminatedRecorder {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target);
+    context.watch(&self.target)?;
     Ok(())
   }
 

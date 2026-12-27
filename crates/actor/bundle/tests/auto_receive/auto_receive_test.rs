@@ -82,14 +82,26 @@ fn receives(watch: fn(&mut ActorContext<'_>, &ActorRef) -> ActorRef, received: &
 
 #[test]
 fn a_terminated_goes_to_receive() {
-  receives(|context, target| context.watch(target), "receive Terminated from target");
+  receives(
+    |context, target| context.watch(target).expect("a first watch is accepted"),
+    "receive Terminated from target",
+  );
 }
 
 #[test]
 fn the_message_of_a_watch_with_goes_to_receive_whatever_it_is() {
-  receives(|context, target| context.watch_with(target, "gone"), "receive gone from target");
-  receives(|context, target| context.watch_with(target, Kill), "receive Kill from target");
-  receives(|context, target| context.watch_with(target, PoisonPill), "receive PoisonPill from target");
+  receives(
+    |context, target| context.watch_with(target, "gone").expect("a first watch is accepted"),
+    "receive gone from target",
+  );
+  receives(
+    |context, target| context.watch_with(target, Kill).expect("a first watch is accepted"),
+    "receive Kill from target",
+  );
+  receives(
+    |context, target| context.watch_with(target, PoisonPill).expect("a first watch is accepted"),
+    "receive PoisonPill from target",
+  );
 }
 
 // The kill is a message like any other until the subject takes it out of its
@@ -99,7 +111,7 @@ fn the_kill_of_a_watch_with_kills_once_it_was_stashed_and_unstashed() {
   let play = |scene: &mut Scene| {
     scene.orders.stashes.store(true, Ordering::SeqCst);
     scene.command(|context, target| {
-      context.watch_with(target, Kill);
+      context.watch_with(target, Kill).expect("a first watch is accepted");
     });
     scene.stop_target();
     scene.expect(&[CANCEL, "log Terminated(target),target", "receive Kill from target", SCHEDULE]);
@@ -118,7 +130,7 @@ fn the_terminated_of_a_watch_with_goes_to_receive_also_once_it_was_stashed_and_u
     let earlier = earlier.downcast_ref::<Terminated>().expect("a Terminated").clone();
     scene.orders.stashes.store(true, Ordering::SeqCst);
     scene.command(move |context, target| {
-      context.watch_with(target, earlier.clone());
+      context.watch_with(target, earlier.clone()).expect("a first watch is accepted");
     });
     scene.expect(&received);
     scene.command(|context, _| context.unstash_all());
@@ -199,7 +211,7 @@ fn pre_restart_gets_the_message_of_a_watch_with_on_which_receive_failed() {
   let play = |scene: &mut Scene| {
     scene.orders.fails.store(true, Ordering::SeqCst);
     scene.command(|context, target| {
-      context.watch_with(target, Kill);
+      context.watch_with(target, Kill).expect("a first watch is accepted");
     });
     scene.stop_target();
   };
@@ -246,7 +258,7 @@ fn a_terminated_goes_nowhere_once_the_target_is_not_watched() {
   scene.stop_target();
   scene.expect(&[]);
   scene.command(|context, target| {
-    context.watch(target);
+    context.watch(target).expect("a first watch is accepted");
   });
   scene.command(|context, target| {
     context.unwatch(target);
@@ -270,11 +282,11 @@ fn tick_before_a_notice(
 }
 
 fn watch(context: &mut ActorContext<'_>, target: &ActorRef) -> ActorRef {
-  context.watch(target)
+  context.watch(target).expect("a first watch is accepted")
 }
 
 fn watch_with_gone(context: &mut ActorContext<'_>, target: &ActorRef) -> ActorRef {
-  context.watch_with(target, "gone")
+  context.watch_with(target, "gone").expect("a first watch is accepted")
 }
 
 #[test]
@@ -287,7 +299,10 @@ fn a_terminated_that_a_timer_brings_takes_the_place_of_a_notice() {
   }
   gets(watch, "receive Terminated from dead letters");
   gets(watch_with_gone, "receive gone from dead letters");
-  gets(|context, target| context.watch_with(target, Kill), "receive Kill from dead letters");
+  gets(
+    |context, target| context.watch_with(target, Kill).expect("a first watch is accepted"),
+    "receive Kill from dead letters",
+  );
 }
 
 // The stash holds the envelope of the timer, which has ended when it arrives

@@ -1170,7 +1170,7 @@ impl Actor for Observer {
   }
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.watch(&self.target);
+    context.watch(&self.target)?;
     context.tell(&self.system_guardian, RegisterTerminationHook);
     Ok(())
   }

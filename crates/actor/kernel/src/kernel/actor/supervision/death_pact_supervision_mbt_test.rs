@@ -188,8 +188,8 @@ impl Actor for Monitor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if let Some(WatchTarget(target)) = message.downcast_ref::<WatchTarget>() {
       match self.watch_mode {
-        | WatchMode::Watch => context.watch(target),
-        | WatchMode::WatchWithCustom => context.watch_with(target, CustomNotice),
+        | WatchMode::Watch => context.watch(target)?,
+        | WatchMode::WatchWithCustom => context.watch_with(target, CustomNotice)?,
       };
       return Ok(());
     }
@@ -250,7 +250,7 @@ struct Observer {
 impl Actor for Observer {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if let Some(WatchTarget(target)) = message.downcast_ref::<WatchTarget>() {
-      context.watch(target);
+      context.watch(target)?;
     } else if message.is::<Terminated>() {
       self.recorded.lock().observer_terminated += 1;
     };

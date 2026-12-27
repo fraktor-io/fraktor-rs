@@ -211,7 +211,7 @@ impl WatchCollector {
 impl Actor for WatchCollector {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(target) = message.downcast_ref::<ActorRef>() {
-      context.watch(target);
+      context.watch(target)?;
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
       self.0.send(terminated.target().clone()).expect("watch channel open");
     }

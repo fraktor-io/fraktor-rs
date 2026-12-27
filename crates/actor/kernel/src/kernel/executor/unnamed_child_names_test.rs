@@ -89,7 +89,7 @@ fn a_pool_head_names_its_later_routees_after_its_first_ones() {
 
   let first: BTreeSet<String> = head.children().iter().map(|routee| routee.path().name().to_string()).collect();
   assert_eq!(first, BTreeSet::from(["$a".to_string(), "$b".to_string(), "$c".to_string()]));
-  assert_eq!(executor.spawn_pool_routee(&head, Props::empty()).path().name(), "$d");
+  assert_eq!(executor.spawn_pool_routee(&head, Props::empty()).unwrap().path().name(), "$d");
 }
 
 struct Spawner(Arc<Mutex<Vec<String>>>);

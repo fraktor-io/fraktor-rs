@@ -207,7 +207,7 @@ impl Actor for Watcher {
     for child in children_of(self.name) {
       let child_ref = context.actor_of_anonymous(Self::props(child, &self.reports));
       if *child == "x" {
-        context.watch(&child_ref);
+        context.watch(&child_ref)?;
       }
     }
     self.report(Report::Started(self.name, context.self_ref()));

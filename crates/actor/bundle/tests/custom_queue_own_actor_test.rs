@@ -182,7 +182,7 @@ impl Actor for Parent {
       props = props.with_dispatcher(dispatcher);
     }
     let child = context.actor_of(props, "child").unwrap();
-    context.watch(&child);
+    context.watch(&child)?;
     self.children.lock().unwrap().send(child.clone()).unwrap();
     self.child = Some(child);
     Ok(())
@@ -206,7 +206,7 @@ impl Actor for Watcher {
     if message.downcast_ref::<Terminated>().is_some() {
       self.0.lock().unwrap().send("terminated".to_string()).unwrap();
     } else if let Some(target) = message.downcast_ref::<ActorRef>() {
-      context.watch(target);
+      context.watch(target)?;
       self.0.lock().unwrap().send("watching".to_string()).unwrap();
     }
     Ok(())

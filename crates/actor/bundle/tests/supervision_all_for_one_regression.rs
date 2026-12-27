@@ -1127,7 +1127,7 @@ impl Actor for HookedParent {
     self.created += 1;
     let child = context.actor_of(props.clone(), &name).expect("the parent starts its child");
     if self.watches {
-      context.watch(&child);
+      context.watch(&child)?;
     }
     context.sender().tell(child, context.self_ref());
     Ok(())

@@ -246,7 +246,7 @@ impl Actor for Watcher {
     if let Some(command) = message.downcast_ref::<WatcherCommand>() {
       match command {
         | WatcherCommand::WatchWithMessage(subject) => {
-          context.watch_with(subject, SubjectGone);
+          context.watch_with(subject, SubjectGone)?;
         },
         | WatcherCommand::WatchDirectly(subject) => {
           let answer = watch_directly(&context.system(), &context.self_ref(), subject);

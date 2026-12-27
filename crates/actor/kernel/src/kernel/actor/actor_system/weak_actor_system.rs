@@ -544,6 +544,10 @@ impl WeakActorSystem {
   /// can take it while the executor is lent elsewhere; the upgrade of the
   /// executor only keeps the owned handle alive for the duration of the
   /// call, which is what makes the answer valid without a borrow.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system is gone, because this handle does not keep it alive.
   pub fn dead_letters(&self) -> ActorRef {
     let _executor = self.upgrade();
     self.dead_letters.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name)).as_ref().clone()
@@ -571,6 +575,10 @@ impl WeakActorSystem {
   /// The scheduler handle is held weakly alongside the executor, so calling
   /// this from inside an actor's `receive` or from another thread never takes
   /// the execution permit and cannot be refused as a concurrent use.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system is gone, because this handle does not keep it alive.
   pub fn scheduler(&self) -> Arc<dyn Scheduler> {
     let _executor = self.upgrade();
     if let Some(custom) = &self.custom_scheduler {
@@ -581,6 +589,10 @@ impl WeakActorSystem {
   }
 
   /// Returns the default task executor for scheduled tasks on this system.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system is gone, because this handle does not keep it alive.
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
     let _executor = self.upgrade();
     self.default_task_executor.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
@@ -682,7 +694,8 @@ impl WeakActorSystem {
   pub fn remove_function_ref(&self, parent: &ActorRef, target: &FunctionRef) {
     let Some(_caller) = self.executor.upgrade() else { return };
     if let Some(owner) = Executor::actor_owner(parent) {
-      Executor::lend(&owner, |executor| executor.remove_function_ref(parent, target));
+      Executor::lend(&owner, |executor| executor.remove_function_ref(parent, target))
+        .unwrap_or_else(|error| panic!("{error}"));
     }
   }
 
@@ -1038,6 +1051,10 @@ impl WeakActorSystem {
   /// Panics if the actor system has not finished startup initialization.
   ///
   /// Mirrors `ActorSystemImpl.assertInitialized`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system is not initialized yet.
   pub fn assert_initialized(&self) {
     assert!(self.is_initialized(), "ActorSystem is not yet initialized");
   }

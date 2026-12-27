@@ -278,7 +278,7 @@ struct Observer(Events);
 impl Actor for Observer {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(target) = message.downcast_ref::<ActorRef>() {
-      context.watch(target);
+      context.watch(target)?;
     } else if message.downcast_ref::<Terminated>().is_some() {
       note(&self.0, "terminated");
     } else if let Some(letter) = message.downcast_ref::<DeadLetter>() {

@@ -81,7 +81,7 @@ struct ThirdPartyWatcher {
 impl Actor for ThirdPartyWatcher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(WatchTarget(target)) = message.downcast_ref::<WatchTarget>() {
-      let _ = context.watch(target);
+      let _ = context.watch(target)?;
       return Ok(());
     }
     if let Some(terminated) = message.downcast_ref::<Terminated>() {
@@ -130,7 +130,7 @@ impl Actor for MultiChildDefaultPreRestartParent {
     let mut children = self.children_log.lock().expect("children log is not poisoned");
     for name in ["child-1", "child-2"] {
       let child = spawn_tracked_child(context, name, &self.child_post_stop_count);
-      let _ = context.watch(&child);
+      let _ = context.watch(&child)?;
       children.push(child);
     }
     Ok(())
@@ -176,7 +176,7 @@ impl Actor for WatchWithDefaultPreRestartParent {
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let child = spawn_tracked_child(context, "watch-with-child", &self.child_post_stop_count);
-    let _ = context.watch_with(&child, CustomChildStopped);
+    let _ = context.watch_with(&child, CustomChildStopped)?;
     *self.child_slot.lock().expect("child slot is not poisoned") = Some(child);
     Ok(())
   }
@@ -211,7 +211,7 @@ impl Actor for SharedChildDefaultPreRestartParent {
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let child = spawn_tracked_child(context, "shared-child", &self.child_post_stop_count);
-    let _ = context.watch(&child);
+    let _ = context.watch(&child)?;
     *self.child_slot.lock().expect("child slot is not poisoned") = Some(child);
     Ok(())
   }
@@ -253,8 +253,8 @@ impl Actor for NonChildWatchParent {
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let child = spawn_tracked_child(context, "child", &self.child_post_stop_count);
-    let _ = context.watch(&child);
-    let _ = context.watch(&self.outsider);
+    let _ = context.watch(&child)?;
+    let _ = context.watch(&self.outsider)?;
     Ok(())
   }
 
@@ -294,7 +294,7 @@ impl Actor for OverriddenPreRestartWithoutUnwatchParent {
 
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let child = spawn_tracked_child(context, "overridden-child", &self.child_post_stop_count);
-    let _ = context.watch(&child);
+    let _ = context.watch(&child)?;
     *self.child_slot.lock().expect("child slot is not poisoned") = Some(child.clone());
     self.child = Some(child);
     Ok(())

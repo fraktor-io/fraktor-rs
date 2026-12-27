@@ -264,7 +264,7 @@ impl Actor for SilentWatchingRoutee {
       self.notices.lock().unwrap().push(notice.clone());
     } else {
       let reply_address = context.sender();
-      context.watch(&reply_address);
+      context.watch(&reply_address)?;
       self.reply_addresses.lock().unwrap().push(reply_address);
     };
     Ok(())
@@ -406,7 +406,7 @@ impl Actor for ReplyAddressWatcher {
     if let Some(notice) = message.downcast_ref::<Terminated>() {
       self.notices.lock().unwrap().push(notice.clone());
     } else if let Some(reply_address) = message.downcast_ref::<ActorRef>() {
-      context.watch(reply_address);
+      context.watch(reply_address)?;
       self.reply_addresses.lock().unwrap().push(reply_address.clone());
     };
     Ok(())

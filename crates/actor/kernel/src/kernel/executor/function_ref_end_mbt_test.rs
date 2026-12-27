@@ -97,7 +97,7 @@ impl Actor for Observer {
       self.0.lock().unwrap().push(notice);
     }
     match message.downcast_ref::<Order>() {
-      | Some(Order::Watch(target)) => drop(context.watch(target)),
+      | Some(Order::Watch(target)) => drop(context.watch(target)?),
       | Some(Order::Unwatch(target)) => drop(context.unwatch(target)),
       | None => {},
     }
@@ -199,7 +199,9 @@ impl Scene {
   /// What `WeakActorSystem::remove_function_ref` does.
   fn remove(&self) -> impl FnOnce() + Send + 'static {
     let (home, owner, reference) = (Arc::clone(&self.home), self.owner.clone(), self.reference.clone());
-    move || Executor::lend(&home, |home| home.remove_function_ref(&owner, &reference))
+    move || {
+      Executor::lend(&home, |home| home.remove_function_ref(&owner, &reference)).expect("the owner made the reference");
+    }
   }
 
   /// What `ActorContext::try_remove_function_ref` does. It counts in `ended` if it says

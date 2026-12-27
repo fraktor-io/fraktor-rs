@@ -28,7 +28,9 @@ use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dispatch_settings::{
   MailboxKind, MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
 };
-use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameError, StashOverflowError};
+use crate::kernel::actor::error::{
+  ActorCreationError, ForeignFunctionRefError, InvalidActorNameError, StashOverflowError,
+};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::setup::ClockSetup;
 use crate::kernel::actor::supervision::FailureCause;
@@ -901,7 +903,7 @@ fn stopping_a_function_watcher_releases_its_cross_system_target_once() {
     if stop_all {
       owner.force_release();
     } else {
-      owner.remove_function_ref(&parent, &function);
+      owner.remove_function_ref(&parent, &function).expect("the parent made the reference");
     }
     assert_eq!(*commands.lock().unwrap(), ["unwatch"], "stopping sends Unwatch for the function ref watch");
     commands.lock().unwrap().clear();
@@ -1583,7 +1585,7 @@ struct UnwatchBeforeDelivery {
 impl Actor for UnwatchBeforeDelivery {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message == "stop target" {
-      context.watch(&self.target);
+      context.watch(&self.target)?;
       context.tell(&context.self_ref(), "unwatch target");
       context.stop(&self.target);
     } else if message == "unwatch target" {
@@ -2026,7 +2028,7 @@ impl Executor {
   /// watcher's own context.
   pub(crate) fn watch_with<M: Any + Send + Sync + PartialEq>(&self, watcher: &ActorRef, target: &ActorRef, message: M) {
     self.in_context_of(watcher, |context| {
-      context.watch_with(target, message);
+      context.watch_with(target, message).expect("a first watch is accepted");
     });
   }
 }
@@ -2123,7 +2125,7 @@ mod uid_clash_restart {
 
     fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
       let grandchild = context.actor_of(Props::new(|| Leaf), "grandchild").expect("the grandchild name is free");
-      self.grandchild = Some(context.watch(&grandchild));
+      self.grandchild = Some(context.watch(&grandchild)?);
       self.observations.lock().expect("observations are not poisoned").steps.push("grandchild started");
       Ok(())
     }
@@ -3236,7 +3238,7 @@ mod stage3 {
     }
 
     fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-      context.watch_with(&self.target, "gone");
+      context.watch_with(&self.target, "gone")?;
       Ok(())
     }
   }
@@ -4383,7 +4385,7 @@ mod stage4a {
   impl Actor for WatchingParent {
     fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
       let child = context.actor_of(Props::empty(), "kid").expect("the name is free");
-      context.watch(&child);
+      context.watch(&child)?;
       Ok(())
     }
 
@@ -5215,7 +5217,7 @@ mod stage4a {
     impl Actor for SelfWatchingChild {
       fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
         let me = context.self_ref();
-        context.watch(&me);
+        context.watch(&me)?;
         Ok(())
       }
 
@@ -8645,7 +8647,7 @@ fn owns_recognizes_stopped_function_refs_and_rejects_foreign_dead_letters_and_dr
   assert!(!executor.owns(&foreign));
 
   executor.stop(&top_level);
-  executor.remove_function_ref(&parent, &child_fref);
+  executor.remove_function_ref(&parent, &child_fref).expect("the parent made the reference");
   assert!(executor.owns(&top_level), "stopped top-level function ref must stay owned");
   assert!(executor.owns(&child_actor_ref), "removed child function ref must stay owned");
 
@@ -8671,10 +8673,13 @@ fn function_ref_removal_checks_the_parent_incarnation() {
   let target_ref = target.as_actor_ref();
 
   assert!(!executor.try_remove_function_ref(&stale, &target_ref));
-  assert!(catch_unwind(std_panic::AssertUnwindSafe(|| executor.remove_function_ref(&stale, &target))).is_err());
+  assert_eq!(
+    executor.remove_function_ref(&stale, &target),
+    Err(ForeignFunctionRefError::new(target_ref.clone(), stale.clone()))
+  );
   assert!(!executor.is_actor_terminated(&target_ref));
-  executor.remove_function_ref(&parent, &target);
-  executor.remove_function_ref(&parent, &target);
+  executor.remove_function_ref(&parent, &target).expect("the parent made the reference");
+  executor.remove_function_ref(&parent, &target).expect("the parent made the reference");
   assert!(executor.is_actor_terminated(&target_ref));
 }
 
@@ -9781,7 +9786,7 @@ mod stage4c2_tests {
       });
     });
 
-    executor.remove_function_ref(&parent, &fn_ref);
+    executor.remove_function_ref(&parent, &fn_ref).expect("the parent made the reference");
     assert_eq!(parent.get_single_child(fn_ref.path().name(), crate::kernel::actor::actor_ref::UidSelector::ANY), None);
   }
 
@@ -11146,7 +11151,7 @@ fn function_ref_watch_matches_pekko_2624_rules() {
 
     fn receive(&mut self, ctx: &mut ActorContext<'_>, _msg: Message) -> Result<(), ActorError> {
       if let Some(fref) = self.held.take() {
-        ctx.remove_function_ref(&fref);
+        ctx.remove_function_ref(&fref)?;
       }
       Ok(())
     }

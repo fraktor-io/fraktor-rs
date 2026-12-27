@@ -120,7 +120,7 @@ impl Actor for FollowerActor {
           | Some(target) => {
             let path = target.path().to_string_without_address();
             self.emit(format!("identify({id}): found {path}"));
-            ctx.watch(target);
+            ctx.watch(target)?;
           },
           | None => {
             self.emit(format!("identify({id}): not found"));

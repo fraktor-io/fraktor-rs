@@ -45,12 +45,14 @@ use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
   fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout, FSM_TIMER_MAX_DELAY},
   ActorContext, PoisonPill, Props,
 };
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::{supervision::FailureCatcher, Clock};
@@ -341,10 +343,21 @@ fn the_panic_text_of_the_largest_duration_does_not_overflow() {
 }
 
 #[test]
-fn the_panic_text_of_a_state_timeout_is_pekkos() {
+fn the_failure_text_of_a_state_timeout_is_pekkos() {
+  // The refusal is an `Err` of the machine's `receive`, so nothing unwinds
+  // although the system has no catcher.
   let mut world = World::new(false);
+  let errors: Log = Log::default();
+  let captured = errors.clone();
+  let listener = world.system.function_ref("error-listener", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(error) = message.downcast_ref::<LogError>() {
+      captured.lock().unwrap().push(error.message().expect("the event carries a message").to_string());
+    }
+  });
+  world.system.event_stream().subscribe(Some(listener), EventClass::of::<LogError>());
   let actor = world.spawn();
-  assert_eq!(world.panic_text_of(&actor, "for-max-over"), too_far(21_474_836));
+  world.send(&actor, "for-max-over");
+  assert_eq!(*errors.lock().unwrap(), [too_far(21_474_836)]);
 }
 
 // e1: with the stop reason recorded, a restart of `p` over the limit

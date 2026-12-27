@@ -69,8 +69,8 @@ impl Actor for Runner {
     let props = Props::new(|| Peer(1_000_000)).with_dispatcher("ping");
     let first = ctx.actor_of(props.clone(), "first").unwrap();
     let second = ctx.actor_of(props, "second").unwrap();
-    ctx.watch_with(&first, 1usize);
-    ctx.watch_with(&second, 2usize);
+    ctx.watch_with(&first, 1usize)?;
+    ctx.watch_with(&second, 2usize)?;
     first.tell((), second);
     Ok(())
   }

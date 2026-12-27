@@ -111,7 +111,7 @@ impl Actor for Supervisor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(props) = message.downcast_ref::<Props>() {
       let router = context.actor_of(props.clone(), "router").expect("the router starts");
-      context.watch(&router);
+      context.watch(&router)?;
       self.router = Some(router.clone());
       context.tell(&context.sender(), router);
       return Ok(());

@@ -119,7 +119,7 @@ impl ChildRegistry {
       return Some(existing.clone());
     }
     let created = ctx.actor_of(make_props(), name).ok()?;
-    ctx.watch(&created);
+    ctx.watch(&created).ok()?;
     self.by_id.insert(id.to_owned(), created.clone());
     Some(created)
   }
@@ -334,7 +334,7 @@ impl Actor for DeviceGroupQueryActor {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
     ctx.timers().start_single_timer(COLLECTION_TIMEOUT_KEY, Message::new(CollectionTimeout), self.timeout);
     for device in self.pending.values().cloned().collect::<Vec<_>>() {
-      ctx.watch(&device);
+      ctx.watch(&device)?;
       device.tell(DeviceMessage::ReadTemperature { request_id: 0 }, ctx.self_ref());
     }
     Ok(())

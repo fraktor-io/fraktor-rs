@@ -549,7 +549,7 @@ impl Actor for Waves {
           SupervisorStrategy::default_strategy(),
         );
         self.counts.created.fetch_add(1, Ordering::SeqCst);
-        context.watch(&man);
+        context.watch(&man)?;
         man.tell("run", context.self_ref());
         self.terminators.insert(man);
       }

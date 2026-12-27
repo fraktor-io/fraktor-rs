@@ -448,7 +448,7 @@ impl OutsideDriver {
       | "watchInside" => {
         let (s, t) = (name("s")?, name("t")?);
         world.executor_of(&s).in_context_of(&world.refs[s.as_str()], |context| {
-          context.watch(&world.target(&s, &t));
+          context.watch(&world.target(&s, &t)).expect("a first watch is accepted");
         });
       },
       | "unwatchInside" => {

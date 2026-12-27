@@ -581,7 +581,7 @@ impl Hierarchy {
     let child_node_id = self.recipe.cache.next_node_id();
     let props = self.recipe.child(child_path, name, kid_size, child_node_id).into_props();
     let child = context.actor_of(props, name).expect("spawn hierarchy child");
-    (context.watch(&child), child_node_id)
+    (context.watch(&child).expect("a first watch is accepted"), child_node_id)
   }
 }
 
@@ -1056,7 +1056,7 @@ impl Actor for StressTest {
             cache: Arc::clone(&self.cache),
           };
           let head = context.actor_of(recipe.into_props(), "head").expect("spawn head");
-          self.hierarchy = Some(context.watch(&head));
+          self.hierarchy = Some(context.watch(&head)?);
           self.phase = StressPhase::Init;
         } else {
           self.handle_unhandled(context, &message);

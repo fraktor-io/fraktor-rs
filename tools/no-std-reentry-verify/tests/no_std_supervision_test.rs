@@ -160,8 +160,8 @@ fn no_std_typed_on_failure_all_four_strategies_and_death_pact_work_without_catch
           .on_failure::<DomainErr>(SupervisorStrategy::resume()),
         "mismatch-child",
       );
-      ctx.watch(&stop_child);
-      ctx.watch(&mismatch_child);
+      ctx.watch(&stop_child)?;
+      ctx.watch(&mismatch_child)?;
       stop_child.tell(());
       mismatch_child.tell(());
 
@@ -218,7 +218,7 @@ fn no_std_typed_on_failure_all_four_strategies_and_death_pact_work_without_catch
       let gen = br_c.fetch_add(1, Ordering::SeqCst) + 1;
       if gen == 1 {
         let doomed: TypedActorRef<()> = ctx.spawn(Behaviors::receive(|_c, _m: ()| Behaviors::stopped()), "doomed");
-        ctx.watch(&doomed);
+        ctx.watch(&doomed)?;
         doomed.tell(());
       }
       Behaviors::receive(|_c, _m: &'static str| Behaviors::same())

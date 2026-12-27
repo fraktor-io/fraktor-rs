@@ -76,7 +76,7 @@ impl EventStreamBridge {
 impl Actor for EventStreamBridge {
   fn pre_start(&mut self, context: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
     if let Some(subscriber) = self.subscriber.classic_ref() {
-      context.watch(&subscriber);
+      context.watch(&subscriber)?;
     }
     Ok(())
   }

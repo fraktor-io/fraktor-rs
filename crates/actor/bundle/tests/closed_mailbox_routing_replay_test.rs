@@ -119,7 +119,7 @@ impl Actor for Parent {
       },
       | Some(Command::Stop) => context.stop(&self.child()),
       | Some(Command::Watch) => {
-        context.watch(&self.child());
+        context.watch(&self.child())?;
       },
       | None => {},
     };
