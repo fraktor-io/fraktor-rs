@@ -4,7 +4,7 @@
     "crates/remote/kernel-domain/src/remote_daemon/child_match.rs",
     "crates/remote/kernel-domain/src/remote_daemon/create_request.rs",
     "crates/remote/kernel-domain/src/remote_daemon/create_verdict.rs",
-    "crates/remote/kernel-domain/src/remote_daemon/daemon_lifecycle.rs",
+    "crates/remote/kernel-domain/src/remote_daemon/hook_progress.rs",
     "crates/remote/kernel-domain/src/remote_daemon/supervisor_watch.rs"
   ],
   "src_dir": "product",
@@ -15,7 +15,7 @@
   "axioms_file": "product/RemoteSystemDaemon/Axioms.lean",
   "extract": {
     "crate_dir": "crates/remote/kernel-domain",
-    "start_from": "crate::remote_daemon::child_match::ChildMatch::of,crate::remote_daemon::daemon_lifecycle::DaemonLifecycle::RUNNING,crate::remote_daemon::daemon_lifecycle::DaemonLifecycle::is_terminating,crate::remote_daemon::daemon_lifecycle::DaemonLifecycle::admit,crate::remote_daemon::daemon_lifecycle::DaemonLifecycle::end_creation,crate::remote_daemon::daemon_lifecycle::DaemonLifecycle::terminate,crate::remote_daemon::daemon_lifecycle::DaemonLifecycle::is_hook_done,crate::remote_daemon::supervisor_watch::SupervisorWatch::on_added,crate::remote_daemon::supervisor_watch::SupervisorWatch::on_removed",
+    "start_from": "crate::remote_daemon::child_match::ChildMatch::of,crate::remote_daemon::create_verdict::CreateVerdict::of,crate::remote_daemon::hook_progress::HookProgress::of,crate::remote_daemon::supervisor_watch::SupervisorWatch::on_added,crate::remote_daemon::supervisor_watch::SupervisorWatch::on_removed",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

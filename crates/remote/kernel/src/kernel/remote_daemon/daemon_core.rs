@@ -21,7 +21,7 @@ use alloc::{
   format,
   string::{String, ToString},
 };
-use core::fmt::Display;
+use core::{fmt::Display, mem};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -35,15 +35,17 @@ use fraktor_actor_kernel::kernel::{
     ActorIdentity, Identify, Terminated,
   },
   message::Message,
-  sync::{Arc, SpinLockFactory},
+  sync::{switch::Switch, Arc, SpinLockFactory},
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::remote_daemon::{ChildMatch, CreateRequest, CreateVerdict};
+use fraktor_remote_kernel_domain::remote_daemon::{
+  ChildMatch, CreateRequest, CreateVerdict, HookProgress, SupervisorWatch,
+};
 
 use super::{
-  child_record::ChildRecord, daemon_effect::DaemonEffect, daemon_error::DaemonError, daemon_table::DaemonTable,
-  effect_turn::EffectTurn, open_creation::OpenCreation, selection_target::SelectionTarget, RemoteDaemonHost,
+  child_record::ChildRecord, daemon_error::DaemonError, daemon_table::DaemonTable, panic_keeper::PanicKeeper,
+  selection_target::SelectionTarget, RemoteDaemonHost,
 };
 use crate::kernel::{
   remote_watcher::RemoteActorRefId,
@@ -51,12 +53,19 @@ use crate::kernel::{
   sync::LockCell,
 };
 
+#[cfg(test)]
+#[path = "daemon_core_test.rs"]
+mod tests;
+
 pub(super) struct DaemonCore {
   system: WeakActorSystem,
   terminator: ActorRef,
   allow_list: RemoteDeploymentAllowList,
   is_untrusted: bool,
   host: Box<dyn RemoteDaemonHost>,
+  /// Held while a child is created or taken from the table, and while the termination hook runs
+  /// (`RemoteDaemon.scala:84`). A message that needs it waits, and its holder gets it again.
+  terminating: Switch,
   table: LockCell<DaemonTable>,
 }
 
@@ -68,30 +77,60 @@ impl DaemonCore {
     is_untrusted: bool,
     host: impl RemoteDaemonHost,
   ) -> Self {
-    let table = LockCell::new(SpinLockFactory.new_lock(), DaemonTable::new());
-    Self { system, terminator, allow_list, is_untrusted, host: Box::new(host), table }
+    let table = LockCell::new(SpinLockFactory.new_lock(), DaemonTable::default());
+    let terminating = Switch::new(false);
+    Self { system, terminator, allow_list, is_untrusted, host: Box::new(host), terminating, table }
   }
 
-  /// Tells the daemon its own reference. The handle is weak, as the reference holds the daemon.
+  /// Tells the daemon its own reference, and handles what has come before. The handle is weak, as the
+  /// reference holds the daemon.
   pub(super) fn register(&self, this: &ActorRef) {
-    let this = this.downgrade();
-    self.table.with(|table| table.this = Some(this));
+    let mut steps = PanicKeeper::default();
+    loop {
+      let early = self.table.with(|table| {
+        let early = mem::take(&mut table.early);
+        if early.is_empty() {
+          table.this = Some(this.downgrade());
+        }
+        early
+      });
+      if early.is_empty() {
+        break;
+      }
+      for (sender, message) in &early {
+        steps.run(|| self.handle(sender.as_ref(), message, this));
+      }
+    }
+    steps.resume();
   }
 
+  /// Handles `message`, or keeps it for [`Self::register`]: the reference is there for others before the
+  /// daemon has it.
   pub(super) fn receive(&self, sender: Option<&ActorRef>, message: &Message) {
-    let Some(this) = self.table.with(|table| table.this.clone()).and_then(|this| this.upgrade()) else { return };
+    let this = self.table.with(|table| {
+      if table.this.is_none() {
+        table.early.push((sender.cloned(), message.clone()));
+      }
+      table.this.clone()
+    });
+    if let Some(this) = this.and_then(|this| this.upgrade()) {
+      self.handle(sender, message, &this);
+    }
+  }
+
+  fn handle(&self, sender: Option<&ActorRef>, message: &Message, this: &ActorRef) {
     let done = if let Some(create) = message.downcast_ref::<DaemonMsgCreate>() {
-      self.create(create, &this)
+      self.create(create, this)
     } else if let Some(notice) = message.downcast_ref::<Terminated>() {
-      self.notice(notice.target());
+      self.notice(notice.target(), this);
       Ok(())
     } else if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
-      self.select(selection, sender.cloned().unwrap_or_else(|| this.no_sender()), &this)
+      self.select(selection, sender.cloned().unwrap_or_else(|| this.no_sender()), this)
     } else if let Some(identify) = message.downcast_ref::<Identify>() {
       let answer = ActorIdentity::from_message(identify.message_id().clone(), Some(this.clone()));
       sender.map(|sender| sender.tell(answer, this.clone())).ok_or(DaemonError::MissingSender)
     } else if message.is::<TerminationHook>() {
-      self.table.with(DaemonTable::terminate);
+      self.terminate(this);
       Ok(())
     } else {
       let text = format!("Unknown message [{}] received by [{this}]", message.display_text());
@@ -105,17 +144,40 @@ impl DaemonCore {
         log.error_with_cause::<_, &str>(Arc::new(error), &text, &[]);
       }
     }
-    self.run_effects();
   }
 
+  /// Stops the children whose supervisor is on `address` (`RemoteDaemon.scala:230-234`). They leave the
+  /// table when they have ended.
   pub(super) fn address_terminated(&self, address: &Address) {
-    self.table.with(|table| table.end_address(address));
-    self.run_effects();
+    let mut steps = PanicKeeper::default();
+    self.stop_all(&self.table.with(|table| table.children_of(address)), &mut steps);
+    steps.resume();
   }
 
-  pub(super) fn abandon_creation(&self) {
-    self.table.with(DaemonTable::abandon_creation);
-    self.run_effects();
+  /// The termination hook (`RemoteDaemon.scala:224-228`). Only the first one counts.
+  fn terminate(&self, this: &ActorRef) {
+    let mut steps = PanicKeeper::default();
+    self.terminating.locked(|switch| {
+      if switch.switch_on() {
+        self.report_hook(true, this, &mut steps);
+        self.stop_all(&self.table.with(|table| table.current_children()), &mut steps);
+      }
+    });
+    steps.resume();
+  }
+
+  /// Tells the terminator when the hook is done (`RemoteDaemon.scala:279-281`).
+  fn report_hook(&self, is_terminating: bool, this: &ActorRef, steps: &mut PanicKeeper) {
+    let has_children = self.table.with(|table| table.has_children());
+    if HookProgress::of(is_terminating, has_children) == HookProgress::Done {
+      steps.run(|| self.terminator.tell(TerminationHookDone, this.clone()));
+    }
+  }
+
+  fn stop_all(&self, children: &[ActorRef], steps: &mut PanicKeeper) {
+    for child in children {
+      steps.run(|| self.system.stop(child));
+    }
   }
 
   fn create(&self, create: &DaemonMsgCreate, this: &ActorRef) -> Result<(), DaemonError> {
@@ -134,12 +196,32 @@ impl DaemonCore {
       is_class_allowed: self.allow_list.is_allowed(create.props().canonical_name()),
       is_remote_path: place.is_some(),
     };
-    match (self.table.with(|table| table.admit(request)), place) {
-      | (CreateVerdict::Create, Some((name, path))) => return self.create_at(create, name, &path),
-      | (CreateVerdict::Untrusted, _) => {
+    let verdict = match (CreateVerdict::of(request, false), place) {
+      | (CreateVerdict::Create, Some((name, path))) => {
+        let mut steps = PanicKeeper::default();
+        let created = self.terminating.locked(|switch| match CreateVerdict::of(request, switch.is_on()) {
+          | CreateVerdict::Create => Ok(self.create_at(create, name, &path, this, &mut steps)),
+          | refusal => Err(refusal),
+        });
+        steps.resume();
+        match created {
+          | Ok(done) => return done,
+          | Err(refusal) => refusal,
+        }
+      },
+      | (verdict, _) => verdict,
+    };
+    self.report_refusal(verdict, create, this);
+    Ok(())
+  }
+
+  fn report_refusal(&self, verdict: CreateVerdict, create: &DaemonMsgCreate, this: &ActorRef) {
+    let class_name = create.props().class_name();
+    match verdict {
+      | CreateVerdict::Untrusted => {
         self.log(LogLevel::Debug, || format!("does not accept deployments (untrusted) for [{}]", create.path()))
       },
-      | (CreateVerdict::ClassNotAllowed, _) => {
+      | CreateVerdict::ClassNotAllowed => {
         let error = RemoteDeploymentError::NotAllowed {
           class_name: class_name.to_string(),
           allowed_class_names: self.allow_list.allowed_class_names(),
@@ -152,16 +234,15 @@ impl DaemonCore {
           log.error(LogMarker::security(), error, &text);
         }
       },
-      | (CreateVerdict::Terminating, _) => self.log(LogLevel::Error, || {
+      | CreateVerdict::Terminating => self.log(LogLevel::Error, || {
         let root = Self::root(this);
         let address = AddressDisplay::new(root.address());
         format!("Skipping [{class_name}] to RemoteSystemDaemon on [{address}] while terminating")
       }),
-      | (CreateVerdict::OtherPath | CreateVerdict::Create, _) => {
+      | CreateVerdict::OtherPath | CreateVerdict::Create => {
         self.log(LogLevel::Debug, || format!("remote path does not match path from message [{}]", create.path()))
       },
     }
-    Ok(())
   }
 
   /// The name of the child and its path on this node, when `text` is a path below `/remote`. The address
@@ -180,30 +261,53 @@ impl DaemonCore {
     Some((rest.join("/"), ActorPath::from_string(&place)?))
   }
 
-  /// Creates an admitted child (`RemoteDaemon.scala:257-270`).
-  fn create_at(&self, create: &DaemonMsgCreate, name: String, path: &ActorPath) -> Result<(), DaemonError> {
-    let mut creation = OpenCreation { core: self, has_actor: false };
+  /// Creates an admitted child (`RemoteDaemon.scala:257-270`). To be called with the switch held.
+  fn create_at(
+    &self,
+    create: &DaemonMsgCreate,
+    name: String,
+    path: &ActorPath,
+    this: &ActorRef,
+    steps: &mut PanicKeeper,
+  ) -> Result<(), DaemonError> {
+    let supervisor = create.supervisor();
     let actor = self.host.create_child(create, path).map_err(DaemonError::Creation)?;
     let id = RemoteActorRefId::from(&actor);
-    let child = ChildRecord { name, actor, supervisor: create.supervisor().into() };
-    let (same, has_replaced) = self.table.with(|table| table.add_child(id, child, create.supervisor()));
-    creation.has_actor = true;
-    drop(same);
-    if has_replaced {
+    let child = ChildRecord { name, actor: actor.clone(), supervisor: supervisor.into() };
+    let (replaced, watch) = self.table.with(|table| table.add_child(&id, child, supervisor));
+    if let Some(replaced) = replaced {
       self.log(LogLevel::Debug, || format!("replacing child at [{path}]"));
+      steps.run(|| self.system.stop(&replaced));
+    }
+    steps.run(|| self.system.watch(this, &actor));
+    if watch == SupervisorWatch::Watch {
+      steps.run(|| self.host.watch_supervisor(supervisor, this));
     }
     Ok(())
   }
 
-  /// `actor` has ended. One of this node is a child, and any other one is a supervisor
-  /// (`RemoteDaemon.scala:146-165`).
-  fn notice(&self, actor: &ActorRef) {
+  /// `actor` has ended (`RemoteDaemon.scala:146-165`). The table tells whether it is a child or a
+  /// supervisor, as a supervisor can be on this node too.
+  fn notice(&self, actor: &ActorRef, this: &ActorRef) {
     let id = RemoteActorRefId::from(actor);
-    if !actor.is_local() {
-      drop(self.table.with(|table| table.end_supervisor(&id)));
-    } else if self.table.with(|table| table.end_child(&id)).is_none() {
-      self.log(LogLevel::Warning, || format!("trying to remove non-child {}", actor.path()));
-    }
+    let mut steps = PanicKeeper::default();
+    self.terminating.locked(|switch| {
+      let child = self.table.with(|table| table.end_child(&id));
+      if let Some((_, Some(supervisor))) = &child {
+        steps.run(|| self.host.unwatch_supervisor(&supervisor.actor, this));
+      }
+      let supervisor = self.table.with(|table| table.end_supervisor(&id));
+      for child in supervisor.iter().flat_map(|(_, children)| children) {
+        steps.run(|| self.system.stop(&child.actor));
+      }
+      if actor.is_local() && child.is_none() && supervisor.is_none() {
+        self.log(LogLevel::Warning, || format!("trying to remove non-child {}", actor.path()));
+      }
+      if actor.is_local() || supervisor.is_some() {
+        self.report_hook(switch.is_on(), this, &mut steps);
+      }
+    });
+    steps.resume();
   }
 
   fn select(&self, selection: &ActorSelectionMessage, sender: ActorRef, this: &ActorRef) -> Result<(), DaemonError> {
@@ -253,29 +357,6 @@ impl DaemonCore {
   fn split_name_and_uid(text: &str) -> Result<(&str, i32), DaemonError> {
     let Some((name, uid)) = text.split_once('#') else { return Ok((text, 0)) };
     uid.parse().map(|uid| (name, uid)).map_err(|_| DaemonError::IllegalUid(uid.to_string()))
-  }
-
-  /// Runs the queued effects in their order. When another call is at it, that call runs them all.
-  fn run_effects(&self) {
-    if !self.table.with(DaemonTable::begin_effects) {
-      return;
-    }
-    let mut turn = EffectTurn { table: &self.table, is_over: false };
-    while let Some(effect) = self.table.with(DaemonTable::next_effect) {
-      self.run(effect);
-    }
-    turn.is_over = true;
-  }
-
-  fn run(&self, effect: DaemonEffect) {
-    let Some(this) = self.table.with(|table| table.this.clone()).and_then(|this| this.upgrade()) else { return };
-    match effect {
-      | DaemonEffect::WatchChild(child) => self.system.watch(&this, &child),
-      | DaemonEffect::StopChild(child) => self.system.stop(&child),
-      | DaemonEffect::WatchSupervisor(supervisor) => self.host.watch_supervisor(&supervisor, &this),
-      | DaemonEffect::UnwatchSupervisor(supervisor) => self.host.unwatch_supervisor(&supervisor, &this),
-      | DaemonEffect::CompleteHook => self.terminator.tell(TerminationHookDone, this),
-    }
   }
 
   fn root(this: &ActorRef) -> RootActorPath {

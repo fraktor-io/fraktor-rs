@@ -1,11 +1,9 @@
 import RemoteSystemDaemon
 
-#print axioms RemoteSystemDaemon.Proofs.admit_refines
+#print axioms RemoteSystemDaemon.Proofs.verdict_refines
 #print axioms RemoteSystemDaemon.Proofs.creates_iff_nothing_refuses
-#print axioms RemoteSystemDaemon.Proofs.end_creation_refines
-#print axioms RemoteSystemDaemon.Proofs.terminating_stays
 #print axioms RemoteSystemDaemon.Proofs.hook_done_iff
-#print axioms RemoteSystemDaemon.Proofs.hook_waits_for_an_open_creation
+#print axioms RemoteSystemDaemon.Proofs.terminating_creates_nothing
 #print axioms RemoteSystemDaemon.Proofs.same_child_iff_path_names_it
 #print axioms RemoteSystemDaemon.Proofs.watch_changes_when_needed
 #print axioms RemoteSystemDaemon.Proofs.watched_iff_children

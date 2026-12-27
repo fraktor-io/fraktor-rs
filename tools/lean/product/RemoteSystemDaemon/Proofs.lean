@@ -2,14 +2,14 @@
 Proofs about the decisions of the remote daemon (`crates/remote/kernel-domain/src/remote_daemon/`,
 #453) against the Spec translated from
 `crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt`.
-Every theorem covers all inputs, a full counter of creations included.
+Every theorem covers all inputs.
 
 | `remote_system_daemon_contract.qnt` | theorem |
 |---|---|
-| `verdict` | `admit_refines`, `creates_iff_nothing_refuses` |
+| `verdict` | `verdict_refines`, `creates_iff_nothing_refuses` |
 | `untrustedDeploysNothing`, `deploysListedClassesOnly` | `creates_iff_nothing_refuses` |
-| `terminatingStopsEveryChild` | `terminating_stays`, `creates_iff_nothing_refuses` |
-| `hookDoneWithoutChildren` | `hook_done_iff`, `hook_waits_for_an_open_creation` |
+| `terminatingStopsEveryChild`, `creationExcludesTheHook` | `terminating_creates_nothing` |
+| `hookDoneWithoutChildren` | `hook_done_iff` |
 | `watchesSupervisorsOfItsChildren` | `watched_iff_children`, `watch_changes_when_needed` |
 | `selected` | `same_child_iff_path_names_it` |
 -/
@@ -20,7 +20,6 @@ namespace RemoteSystemDaemon.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_remote_kernel_domain.remote_daemon
 
-abbrev Lifecycle := daemon_lifecycle.DaemonLifecycle
 abbrev Request := create_request.CreateRequest
 abbrev Verdict := create_verdict.CreateVerdict
 abbrev Watch := supervisor_watch.SupervisorWatch
@@ -33,37 +32,14 @@ def absVerdict : Verdict → Spec.Outcome
   | .Terminating => .refusedTerminating
   | .Create => .created
 
-private theorem saturating_add_one (x : U32) :
-    (core.num.U32.saturating_add x 1#u32).val = min (UScalar.max .U32) (x.val + 1) := by
-  have hmax : UScalar.max .U32 < 2 ^ 32 := by scalar_tac
-  have hlt : min (UScalar.max .U32) (x.val + 1) < 2 ^ 32 :=
-    Nat.lt_of_le_of_lt (Nat.min_le_left _ _) hmax
-  change (BitVec.ofNat 32 (min (UScalar.max .U32) (x.val + 1))).toNat = _
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-
-private theorem saturating_sub_one (x : U32) :
-    (core.num.U32.saturating_sub x 1#u32).val = x.val - 1 := by
-  have hx : x.val < 2 ^ 32 := by scalar_tac
-  have hlt : x.val - 1 < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.sub_le x.val 1) hx
-  change (BitVec.ofNat 32 (max 0 (x.val - 1))).toNat = _
-  rw [Nat.max_eq_right (Nat.zero_le _), BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-
-/- Informal: the verdict is the first check that refuses. Only a creation opens the count, and no
-verdict touches the switch. -/
-theorem admit_refines (life : Lifecycle) (request : Request) :
-    ∃ next verdict,
-      daemon_lifecycle.DaemonLifecycle.admit life request = ok (next, verdict) ∧
+/- Informal: the verdict is the first check that refuses. -/
+theorem verdict_refines (request : Request) (terminating : Bool) :
+    ∃ verdict, create_verdict.CreateVerdict.of request terminating = ok verdict ∧
       absVerdict verdict = Spec.verdict request.is_untrusted request.is_class_allowed
-        request.is_remote_path life.is_terminating ∧
-      next.is_terminating = life.is_terminating ∧
-      next.creations.val =
-        if absVerdict verdict = .created then min (UScalar.max .U32) (life.creations.val + 1)
-        else life.creations.val := by
-  obtain ⟨terminating, creations⟩ := life
+        request.is_remote_path terminating := by
   obtain ⟨untrusted, allowed, remote⟩ := request
   cases untrusted <;> cases allowed <;> cases remote <;> cases terminating <;>
-    simp [daemon_lifecycle.DaemonLifecycle.admit, absVerdict, Spec.verdict, Spec.checks, lift,
-      saturating_add_one]
+    simp [create_verdict.CreateVerdict.of, absVerdict, Spec.verdict, Spec.checks]
 
 /- Informal: a child needs a trusting node, a listed class, a path below `/remote` and a daemon that
 does not terminate. -/
@@ -72,49 +48,21 @@ theorem creates_iff_nothing_refuses (untrusted allowed remote terminating : Bool
       untrusted = false ∧ allowed = true ∧ remote = true ∧ terminating = false := by
   cases untrusted <;> cases allowed <;> cases remote <;> cases terminating <;> decide
 
-/- Informal: the end of a creation takes one from the count, which stays at zero there. -/
-theorem end_creation_refines (life : Lifecycle) :
-    ∃ next, daemon_lifecycle.DaemonLifecycle.end_creation life = ok next ∧
-      next.is_terminating = life.is_terminating ∧ next.creations.val = life.creations.val - 1 := by
-  simp [daemon_lifecycle.DaemonLifecycle.end_creation, lift, saturating_sub_one]
+/- Informal: nothing is created once the hook has the switch, whatever is asked for. -/
+theorem terminating_creates_nothing (request : Request) :
+    create_verdict.CreateVerdict.of request true ≠ ok .Create := by
+  obtain ⟨verdict, hVerdict, hSpec⟩ := verdict_refines request true
+  intro created
+  rw [hVerdict] at created
+  obtain rfl : verdict = .Create := by simpa using created
+  simpa using ((creates_iff_nothing_refuses _ _ _ _).mp hSpec.symm).2.2.2
 
-/- Informal: nothing turns the switch off again, and the hook leaves the count as it is. -/
-theorem terminating_stays (life : Lifecycle) :
-    ∃ next, daemon_lifecycle.DaemonLifecycle.terminate life = ok next ∧
-      next.is_terminating = true ∧ next.creations = life.creations :=
-  ⟨_, rfl, rfl, rfl⟩
-
-/- Informal: the hook is done without children and without an open creation, and not earlier. -/
-theorem hook_done_iff (life : Lifecycle) (hasChildren : Bool) :
-    ∃ done, daemon_lifecycle.DaemonLifecycle.is_hook_done life hasChildren = ok done ∧
-      (done = true ↔ Spec.HookDone life.is_terminating life.creations.val hasChildren) := by
-  obtain ⟨terminating, creations⟩ := life
-  by_cases h : creations = 0#u32
-  · subst h
-    cases terminating <;> cases hasChildren <;>
-      simp [daemon_lifecycle.DaemonLifecycle.is_hook_done, Spec.HookDone]
-  · have hval : creations.val ≠ 0 := fun hzero => h (by scalar_tac)
-    cases terminating <;> cases hasChildren <;>
-      simp [daemon_lifecycle.DaemonLifecycle.is_hook_done, Spec.HookDone, h, hval]
-
-/- Informal: a hook that arrives during a creation is not done before the creation is over, whatever
-the table of children says. -/
-theorem hook_waits_for_an_open_creation (life next : Lifecycle) (request : Request)
-    (hasChildren : Bool)
-    (admitted : daemon_lifecycle.DaemonLifecycle.admit life request = ok (next, .Create)) :
-    (do let hooked ← daemon_lifecycle.DaemonLifecycle.terminate next
-        daemon_lifecycle.DaemonLifecycle.is_hook_done hooked hasChildren) = ok false := by
-  obtain ⟨next', verdict, hAdmit, _, _, hCount⟩ := admit_refines life request
-  rw [admitted] at hAdmit
-  obtain ⟨rfl, rfl⟩ : next = next' ∧ create_verdict.CreateVerdict.Create = verdict := by
-    simpa using hAdmit
-  have hopen : next.creations ≠ 0#u32 := by
-    intro hzero
-    rw [hzero] at hCount
-    simp [absVerdict] at hCount
-    scalar_tac
-  simp [daemon_lifecycle.DaemonLifecycle.terminate, daemon_lifecycle.DaemonLifecycle.is_hook_done,
-    hopen]
+/- Informal: the hook is done when it has arrived and no child is left, and not earlier. -/
+theorem hook_done_iff (terminating hasChildren : Bool) :
+    ∃ progress, hook_progress.HookProgress.of terminating hasChildren = ok progress ∧
+      (progress = .Done ↔ Spec.HookDone terminating hasChildren) := by
+  cases terminating <;> cases hasChildren <;>
+    simp [hook_progress.HookProgress.of, Spec.HookDone]
 
 /- Informal: the uid 0 names every incarnation, and any other uid only its own. -/
 theorem same_child_iff_path_names_it (requested child : I32) :

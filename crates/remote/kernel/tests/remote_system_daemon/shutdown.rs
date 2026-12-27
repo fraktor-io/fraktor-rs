@@ -14,22 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A termination hook that arrives while the daemon creates a child (`RemoteDaemon.scala:224-281`).
-//!
-//! Pekko holds the `terminating` switch during a creation, so the hook waits for it. Here the hook does not
-//! wait, so it must not be done before the creation is over.
+//! The end of the daemon and of the supervisors, where the contract has no word for it
+//! (`RemoteDaemon.scala:147-281`).
 
 use std::{
   panic::{catch_unwind, AssertUnwindSafe},
-  sync::{mpsc, Arc, Weak},
+  sync::{Arc, Weak},
   thread,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef,
-  error::{ActorCreationError, InvalidActorNameError},
-  system_guardian::TerminationHook,
-};
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, system_guardian::TerminationHook, Props};
 
 use super::{DaemonHost, Request, Supervisor, Trust};
 
@@ -37,54 +31,20 @@ fn hook(daemon: &ActorRef) {
   daemon.tell(TerminationHook, daemon.no_sender());
 }
 
+/// The switch lets its holder in again (`LockUtil.scala:94-110`), so a hook that the creation itself sends
+/// finds no child yet.
 #[test]
-fn a_hook_during_a_creation_waits_for_the_new_child() {
+fn a_hook_from_within_a_creation_is_done_at_once() {
   let mut host = DaemonHost::new(Trust::Open);
   let daemon = host.daemon.actor_ref().clone();
-  let (send, dones) = mpsc::channel();
-  let seen = host.hook_dones_probe();
   host.provider.during_next_creation(move || {
     hook(&daemon);
-    send.send(seen()).expect("the test listens");
     Ok(())
   });
   host.deploy(1, Request::ListedClass);
-  assert_eq!(dones.recv(), Ok(0), "a creation is under way");
-  let view = host.view();
-  assert_eq!((view.stopping, view.hook_dones), ([1].into(), 0), "the new child is told to stop");
+  assert_eq!((host.hook_dones(), host.view().running), (1, [1].into()));
   host.end_child(1);
-  assert_eq!(host.hook_dones(), 1);
-  assert!(host.provider.watched().is_empty());
-  host.finish();
-}
-
-#[test]
-fn a_hook_during_a_creation_that_fails_is_done() {
-  let mut host = DaemonHost::new(Trust::Open);
-  let daemon = host.daemon.actor_ref().clone();
-  host.provider.during_next_creation(move || {
-    hook(&daemon);
-    Err(ActorCreationError::InvalidName(InvalidActorNameError::null_name()))
-  });
-  host.tell(host.message(1, Request::ListedClass, 41));
-  assert_eq!(host.hook_dones(), 1);
-  let log = host.log();
-  assert!(log.iter().any(|line| line.starts_with("error: exception while processing remote command [")), "{log:?}");
-  host.finish();
-}
-
-#[test]
-fn a_hook_during_a_creation_that_unwinds_is_done() {
-  let mut host = DaemonHost::new(Trust::Open);
-  let daemon = host.daemon.actor_ref().clone();
-  host.provider.during_next_creation(move || {
-    hook(&daemon);
-    panic!("the provider unwinds")
-  });
-  let message = host.message(1, Request::ListedClass, 41);
-  assert!(catch_unwind(AssertUnwindSafe(|| host.tell(message))).is_err());
-  assert_eq!(host.hook_dones(), 1);
-  assert!(host.provider.created().is_empty());
+  assert_eq!(host.hook_dones(), 2, "the end of the last child reports again");
   host.finish();
 }
 
@@ -94,7 +54,7 @@ fn a_hook_among_deployments_of_other_threads_leaves_no_child() {
   let mut host = DaemonHost::new(Trust::Open);
   thread::scope(|scope| {
     for child in [1, 2, 3] {
-      let (daemon, message) = (host.daemon.actor_ref().clone(), host.message(child, Request::ListedClass, 41));
+      let (daemon, message) = (host.daemon.actor_ref().clone(), host.message(child, Request::ListedClass));
       scope.spawn(move || daemon.tell(message, daemon.no_sender()));
     }
     let daemon = host.daemon.actor_ref().clone();
@@ -110,6 +70,47 @@ fn a_hook_among_deployments_of_other_threads_leaves_no_child() {
   }
   assert_eq!(host.hook_dones(), 1, "the last child ends the hook");
   assert!(host.provider.watched().is_empty());
+  host.finish();
+}
+
+/// The end of the last child is the last message that the daemon gets, so nothing would finish the hook
+/// later.
+#[test]
+fn a_watch_that_unwinds_does_not_hold_the_hook_back() {
+  let mut host = DaemonHost::new(Trust::Open);
+  host.deploy(1, Request::ListedClass);
+  host.hook();
+  host.provider.unwind_next_unwatch();
+  let (daemon, child) = (host.daemon.actor_ref().clone(), host.child(1));
+  let ended = catch_unwind(AssertUnwindSafe(|| daemon.send_death_watch_notification(&child, true, false)));
+  assert!(ended.is_err(), "the sender sees the unwind");
+  assert_eq!(host.hook_dones(), 1);
+  host.finish();
+}
+
+/// A supervisor of this node ends like one of another node: its children stop and leave the table.
+#[test]
+fn the_children_of_a_supervisor_on_this_node_end_with_it() {
+  let mut host = DaemonHost::new(Trust::Open);
+  let supervisor = host.node.system.actor_of(Props::empty());
+  host.settle();
+  for child in [1, 2] {
+    let message = host.message_of(child, Request::ListedClass, supervisor.clone());
+    host.tell(message);
+  }
+  host.settle();
+  host.node.system.stop(&supervisor);
+  host.settle();
+  for child in [1, 2] {
+    let elements = DaemonHost::names(DaemonHost::elements(child));
+    assert_eq!(host.identify(elements), Some(None), "child {child} has left the table");
+    host.run_held(child);
+  }
+  for (path, actor) in host.provider.created() {
+    assert!(host.node.system.is_actor_terminated(&actor), "{path} is told to stop");
+  }
+  host.hook();
+  assert_eq!(host.hook_dones(), 1, "no child is left");
   host.finish();
 }
 

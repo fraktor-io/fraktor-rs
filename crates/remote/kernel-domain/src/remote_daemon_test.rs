@@ -14,14 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{ChildMatch, CreateRequest, CreateVerdict, DaemonLifecycle, SupervisorWatch};
+use super::{ChildMatch, CreateRequest, CreateVerdict, HookProgress, SupervisorWatch};
 
 const ADMITTED: CreateRequest = CreateRequest { is_untrusted: false, is_class_allowed: true, is_remote_path: true };
 
 #[test]
 fn a_deployment_is_refused_for_the_first_reason() {
-  let running = DaemonLifecycle::RUNNING;
-  let ending = running.terminate();
   let every_reason = CreateRequest { is_untrusted: true, is_class_allowed: false, is_remote_path: false };
   let trusted = CreateRequest { is_untrusted: false, ..every_reason };
   let allowed = CreateRequest { is_class_allowed: true, ..trusted };
@@ -31,21 +29,17 @@ fn a_deployment_is_refused_for_the_first_reason() {
     (allowed, CreateVerdict::OtherPath),
     (ADMITTED, CreateVerdict::Terminating),
   ] {
-    assert_eq!(ending.admit(request), (ending, expected));
+    assert_eq!(CreateVerdict::of(request, true), expected);
   }
-  assert_eq!(running.admit(ADMITTED).1, CreateVerdict::Create);
+  assert_eq!(CreateVerdict::of(ADMITTED, false), CreateVerdict::Create);
 }
 
 #[test]
-fn the_hook_waits_for_children_and_for_a_creation_under_way() {
-  let (creating, _) = DaemonLifecycle::RUNNING.admit(ADMITTED);
-  assert!(!creating.is_hook_done(false), "no hook has arrived");
-  let ending = creating.terminate();
-  assert!(ending.is_terminating());
-  assert!(!ending.is_hook_done(false), "the creation may still add a child");
-  assert!(!ending.end_creation().is_hook_done(true));
-  assert!(ending.end_creation().is_hook_done(false));
-  assert_eq!(DaemonLifecycle::RUNNING.end_creation(), DaemonLifecycle::RUNNING);
+fn the_hook_is_done_without_children() {
+  assert_eq!(HookProgress::of(true, false), HookProgress::Done);
+  for (is_terminating, has_children) in [(false, false), (false, true), (true, true)] {
+    assert_eq!(HookProgress::of(is_terminating, has_children), HookProgress::Pending);
+  }
 }
 
 #[test]

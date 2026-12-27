@@ -16,17 +16,17 @@
 
 //! Replay of `specs/interface/remote_system_daemon_contract.qnt` on the daemon of a real actor system.
 
-use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, thread};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc, thread};
 
 use fraktor_remote_kernel::kernel::remote_daemon::RemoteSystemDaemon;
-use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use quint_connect::{
-  runner::{run_test, Config, RunConfig},
-  Driver, Result as ReplayResult, State, Step,
-};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
+use quint_connect::Result as ReplayResult;
 use serde::{de::DeserializeOwned, Deserialize};
 
-use super::{DaemonHost, Outcome, Request, Supervisor, Trust, View};
+use super::{DaemonHost, Ending, Outcome, Request, Supervisor, Trust, View};
+use crate::remote_system_daemon::mbt_support_test::{run_mbt, Walks};
+
+const SPEC: &str = "specs/interface/remote_system_daemon_contract.qnt";
 
 /// The step at which the code and the walk part.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,9 +125,12 @@ impl ReplayDriver for Walk {
       | "mutantDeployUntrusted" | "mutantDeployTerminating" => {
         self.host().deploy(pick(step, "child"), Request::ListedClass);
       },
+      | "creationStarts" => self.host().start_creation(pick(step, "child")),
+      | "creationEnds" => self.host().end_creation(pick::<Ending>(step, "ending")),
+      | "mutantUnwindLosesHook" => self.host().end_creation(Ending::Fatal),
       | "childEnds" | "mutantKeepWatch" => self.host().end_child(pick(step, "child")),
       | "supervisorEnds" => self.host().end_supervisor(pick::<Supervisor>(step, "supervisor")),
-      | "terminationHook" | "mutantEarlyDone" => self.host().hook(),
+      | "terminationHook" | "mutantEarlyDone" | "mutantHookPassesCreation" => self.host().hook(),
       | "addressTerminates" => self.host().end_address(pick::<Supervisor>(step, "supervisor")),
       | "selectChild" => self.host().select_child(pick(step, "child")),
       | other => panic!("the driver does not know the action `{other}`"),
@@ -145,45 +148,12 @@ impl ReplayDriver for Walk {
   }
 }
 
-impl State<Walk> for Comparison {
-  fn from_driver(driver: &Walk) -> ReplayResult<Self> {
-    driver.observe_state()
-  }
-}
-
-impl Driver for Walk {
-  type State = Comparison;
-
-  fn step(&mut self, step: &Step) -> ReplayResult {
-    ReplayDriver::step(self, step)
-  }
-}
-
 fn replay(step: &str, entry: &str) -> (ReplayResult<()>, Rc<RefCell<Log>>) {
   let log = Rc::new(RefCell::new(Log::default()));
-  let walk = Walk { host: None, current: None, log: Rc::clone(&log) };
+  let walk = || Walk { host: None, current: None, log: Rc::clone(&log) };
   let (max_samples, max_steps) = if step == "step" { (30, 12) } else { (10, 8) };
-  let outcome = match ReplayMode::from_env().expect("a valid FRAKTOR_MBT_MODE") {
-    | ReplayMode::Cache => {
-      let entry = format!("remote_system_daemon_contract/{entry}");
-      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry, walk)
-    },
-    | ReplayMode::Live => run_test(
-      walk,
-      Config {
-        test_name: format!("remote_system_daemon {entry}"),
-        gen_config: RunConfig {
-          spec: "specs/interface/remote_system_daemon_contract.qnt".into(),
-          main: None,
-          init: Some("init".to_owned()),
-          step: Some(step.to_owned()),
-          max_samples: Some(max_samples),
-          max_steps: Some(max_steps),
-          seed: "0x453".to_owned(),
-        },
-      },
-    ),
-  };
+  let entry = format!("remote_system_daemon_contract/{entry}");
+  let outcome = run_mbt(SPEC, &Walks { entry: &entry, step, seed: "0x453", max_samples, max_steps }, walk);
   (outcome, log)
 }
 
@@ -194,12 +164,23 @@ fn remote_system_daemon_matches_quint_spec() {
   let log = log.borrow();
   assert_eq!(log.divergence, None, "the code parts from the walk");
   outcome.expect("the replay runs to its end");
-  let actions =
-    ["init", "deploy", "childEnds", "supervisorEnds", "terminationHook", "addressTerminates", "selectChild"];
+  let actions = [
+    "init",
+    "deploy",
+    "creationStarts",
+    "creationEnds",
+    "childEnds",
+    "supervisorEnds",
+    "terminationHook",
+    "addressTerminates",
+    "selectChild",
+  ];
   assert_eq!(log.actions, actions.map(str::to_owned).into());
   for outcome in [
     Outcome::Quiet,
     Outcome::Created,
+    Outcome::Failed,
+    Outcome::Unwound,
     Outcome::RefusedUntrusted,
     Outcome::RefusedClass,
     Outcome::RefusedPath,
@@ -249,4 +230,16 @@ fn remote_system_daemon_rejects_each_mutant() {
   assert!(!before.running.is_empty(), "the hook finds a child");
   assert_eq!((expected.hook_dones, &expected.stopping), (1, &before.running));
   assert_eq!(actual, View { hook_dones: 0, ..expected }, "the hook waits for the children");
+
+  // The hook that is done while another thread creates a child.
+  let Divergence { before, expected, actual, .. } = divergence_of("mutantHookPassesStep", "mutantHookPassesCreation");
+  assert_eq!((before.creating.len(), before.hook_waits), (1, false), "a creation is open");
+  assert_eq!((expected.hook_dones, expected.hook_waits), (1, false));
+  assert_eq!(actual, View { hook_waits: true, ..before }, "the hook waits for the switch");
+
+  // The creation that unwinds and leaves the hook waiting.
+  let Divergence { before, expected, actual, .. } = divergence_of("mutantUnwindStep", "mutantUnwindLosesHook");
+  assert!(before.hook_waits, "a hook waits for the creation");
+  assert_eq!((expected.hook_dones, expected.hook_waits, expected.outcome), (0, true, Outcome::Unwound));
+  assert_eq!(actual, View { hook_waits: false, hook_dones: 1, ..expected }, "the hook gets the switch");
 }

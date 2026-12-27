@@ -11,8 +11,8 @@ What is translated:
 | `deployed`, `ended` | `Change`, `count` |
 | `selected` | `Names` |
 
-The model has no creation under way, as Pekko holds its switch meanwhile (`RemoteDaemon.scala:256`).
-The count of the open creations stands for that switch: a hook is done only without one.
+That a hook waits for an open creation is the work of the switch (`RemoteDaemon.scala:224, 256`). It is
+no decision of the domain, and the replay of the model covers it.
 
 Pekko v2.0.0, `remote/src/main/scala/org/apache/pekko/remote/RemoteDaemon.scala:84-281`.
 -/
@@ -38,9 +38,9 @@ def checks (untrusted classAllowed remotePath terminating : Bool) : List (Bool �
 def verdict (untrusted classAllowed remotePath terminating : Bool) : Outcome :=
   (((checks untrusted classAllowed remotePath terminating).find? (·.1)).map (·.2)).getD .created
 
-/-- `terminationHookDoneWhenNoChildren` (`RemoteDaemon.scala:279-281`), once no creation is open. -/
-def HookDone (terminating : Bool) (creations : Nat) (hasChildren : Bool) : Prop :=
-  terminating = true ∧ creations = 0 ∧ hasChildren = false
+/-- `terminationHookDoneWhenNoChildren` (`RemoteDaemon.scala:279-281`). -/
+def HookDone (terminating hasChildren : Bool) : Prop :=
+  terminating = true ∧ hasChildren = false
 
 /-- A path names a child when it has no uid, or the one of the child
 (`RemoteDaemon.scala:130-133`; `ActorCell.undefinedUid` is 0). -/
