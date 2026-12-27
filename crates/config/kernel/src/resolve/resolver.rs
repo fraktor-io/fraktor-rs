@@ -187,12 +187,10 @@ impl Resolver<'_> {
     origin: &Origin,
   ) -> Result<ResolvedSlot, ConfigError> {
     if optional {
-      if let Some((path, Some(below))) = self.looking_back.last() {
-        if path == target_path {
-          let below = below.clone();
-          let slot = self.eval_delayed_merge(target_path, &below, origin)?;
-          return self.finish_substitution(slot, target_path, optional, origin);
-        }
+      let layer = self.looking_back.iter().rev().find(|(path, _)| path == target_path);
+      if let Some(below) = layer.and_then(|(_, below)| below.clone()) {
+        let slot = self.eval_delayed_merge(target_path, &below, origin)?;
+        return self.finish_substitution(slot, target_path, optional, origin);
       }
     }
     if let Some(cached) = self.memo.get(target_path).cloned() {
