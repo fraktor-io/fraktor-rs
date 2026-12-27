@@ -1307,6 +1307,9 @@ pub const fn fraktor_remote_kernel_domain::envelope_header::WireType::from_bits(
 pub const fn fraktor_remote_kernel_domain::flush::OwedAcks::after_ack(self) -> Option<Self>	remote-owed-acks
 pub const fn fraktor_remote_kernel_domain::flush::OwedAcks::count(self) -> u32	remote-owed-acks
 pub const fn fraktor_remote_kernel_domain::flush::OwedAcks::new(count: u32) -> Self	remote-owed-acks
+pub const fn fraktor_remote_kernel_domain::framing::FrameBodyPart::capacity(self) -> usize	remote-frame-body-part
+pub const fn fraktor_remote_kernel_domain::framing::FrameBodyPart::next(declared: usize, buffered: usize, capacity: usize, available: usize) -> Self	remote-frame-body-part
+pub const fn fraktor_remote_kernel_domain::framing::FrameBodyPart::taken(self) -> usize	remote-frame-body-part
 pub const fn fraktor_remote_kernel_domain::framing::FrameLength::value(self) -> u32	stored-value
 pub const fn fraktor_remote_kernel_domain::framing::FrameLimits::limit_for(self, stream: StreamId) -> u32	remote-framing-stream-limit
 pub const fn fraktor_remote_kernel_domain::framing::FrameLimits::new(maximum_frame_size: u32, maximum_large_frame_size: u32) -> Self	data-value
@@ -11624,6 +11627,7 @@ pub struct fraktor_remote_kernel_domain::envelope_header::ProtoKey	remote-protob
 pub struct fraktor_remote_kernel_domain::envelope_header::Varint	data-value
 pub struct fraktor_remote_kernel_domain::envelope_header::VarintRead	data-value
 pub struct fraktor_remote_kernel_domain::flush::OwedAcks	remote-owed-acks
+pub struct fraktor_remote_kernel_domain::framing::FrameBodyPart	remote-frame-body-part
 pub struct fraktor_remote_kernel_domain::framing::FrameLength	remote-framing-length
 pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
 pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value

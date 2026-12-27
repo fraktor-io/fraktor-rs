@@ -8,6 +8,14 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.rejected_envelope_stays_rejected
 #print axioms RemoteDomain.Proofs.frame_length_decode_spec
 #print axioms RemoteDomain.Proofs.frame_length_decodes_little_endian
+#print axioms RemoteDomain.Proofs.frame_body_part_spec
+#print axioms RemoteDomain.Proofs.frame_body_part_takes_what_is_missing
+#print axioms RemoteDomain.Proofs.frame_body_part_capacity_spec
+#print axioms RemoteDomain.Proofs.frame_body_part_holds_the_received_bytes
+#print axioms RemoteDomain.Proofs.frame_body_part_never_exceeds_the_frame
+#print axioms RemoteDomain.Proofs.frame_body_part_grows_geometrically
+#print axioms RemoteDomain.Proofs.frame_body_part_allocates_nothing_without_bytes
+#print axioms RemoteDomain.Proofs.frame_body_part_accessors
 #print axioms RemoteDomain.Proofs.tls_record_length_spec
 #print axioms RemoteDomain.Proofs.tls_record_length_bounds
 #print axioms RemoteDomain.Proofs.tls_record_waits_iff

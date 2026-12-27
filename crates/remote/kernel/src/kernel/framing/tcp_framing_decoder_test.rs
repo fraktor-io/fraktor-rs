@@ -402,10 +402,11 @@ fn the_buffer_of_a_frame_never_exceeds_its_declared_length() {
   let mut decoder = opened();
   decoder.offer(&1000_u32.to_le_bytes()).expect("a valid length");
   assert_eq!(decoder.body.as_ref().map(Vec::capacity), Some(0), "the declared length alone allocates nothing");
+  let mut capacities = Vec::new();
   for chunk in [7; 1000].chunks(300) {
     decoder.offer(chunk).expect("a part of the body");
-    let capacity = decoder.body.as_ref().map(Vec::capacity).expect("a frame");
-    assert!(capacity <= 1000, "{capacity}");
+    capacities.extend(decoder.body.as_ref().map(Vec::capacity));
   }
+  assert_eq!(capacities, [300, 600, 1000, 1000], "the buffer doubles up to the frame");
   assert_eq!(decoder.phase(), FramingPhase::Ready);
 }

@@ -9,6 +9,7 @@ specifications under `crates/remote/kernel/specs/`:
 | `large_limit_only_for_large_stream` | `remote_framing.qnt` | `frameLimit` |
 | `envelope_capacity_conserved`, `envelope_exact_limit_accepted`, `envelope_oversize_rejected`, `rejected_envelope_stays_rejected` | `remote_outbound_framing.qnt` | `push`, `appendChunk`, `chunkCapacity`, `rejectedBufferIsFrozen` |
 | `frame_length_decode_spec`, `frame_length_decodes_little_endian` | `remote_framing.qnt` | `signedLength`, `recordLength`, `boundedFrame` |
+| `frame_body_part_spec`, `frame_body_part_takes_what_is_missing`, `frame_body_part_capacity_spec`, `frame_body_part_holds_the_received_bytes`, `frame_body_part_never_exceeds_the_frame`, `frame_body_part_grows_geometrically`, `frame_body_part_allocates_nothing_without_bytes` | `tcp_framing_buffers_impl.qnt` (`TcpFraming.scala:119-130`) | `parsed` (the bytes taken; the capacity bounds are proven here only) |
 | `tls_record_length_spec`, `tls_record_length_bounds`, `tls_record_waits_iff`, `tls_record_continues`, `tls_record_starts`, `tls_record_start_completes_iff` | `io_tls_impl.qnt` (`TlsEngineHelpers.scala:69-84`) | `hasCompleteTlsRecord` |
 | `magic_matches_configuration` | `remote_framing.qnt` | `readMagicWith(_, _, true)`, `acceptedConnectionMagic` |
 | `tcp_magic_setting_rejects_short` | `remote_tcp_magic_settings.qnt` | `build`, `acceptedSettingsAreLongEnough`, `rejectionNamesTheFirstShortSetting` |
@@ -191,6 +192,119 @@ theorem ok_of_spec {α : Type} {r : Result α} {p : α → Prop} (h : r ⦃ v =>
   | ret v => exact ⟨v, rfl, (WP.spec_ok v).mp h⟩
   | vis e k => exact ((WP.spec_vis e k).mp h).elim
   | div => exact (WP.spec_div.mp h).elim
+
+/-- The bytes of a body that are in the buffer after a read: what was there, and of the bytes at hand as many as
+the frame still misses (`TcpFraming.scala:119-130`). -/
+def bodyReceived (declared buffered available : Nat) : Nat :=
+  buffered + min available (declared - buffered)
+
+private theorem usize_saturating_sub_val (x y : Usize) :
+    (core.num.Usize.saturating_sub x y).val = x.val - y.val := by
+  simp only [core.num.Usize.saturating_sub, UScalar.saturating_sub, UScalar.val, BitVec.toNat_ofNat]
+  have hmax : Max.max 0 (x.bv.toNat - y.bv.toNat) = x.bv.toNat - y.bv.toNat :=
+    Nat.max_eq_right (Nat.zero_le _)
+  rw [hmax]
+  exact Nat.mod_eq_of_lt (by scalar_tac)
+
+/- Informal: the function has no failing input. The read takes the bytes at hand up to the end of the frame. A
+buffer that holds the result is kept; any other becomes twice as large up to the frame, or as large as the bytes
+need. Twice the capacity is the unbounded product, so no capacity near `usize::MAX` wraps. -/
+theorem frame_body_part_spec (declared buffered capacity available : Usize) :
+    framing.frame_body_part.FrameBodyPart.next declared buffered capacity available ⦃ part =>
+      part.taken.val = min available.val (declared.val - buffered.val) ∧
+        part.capacity.val =
+          if bodyReceived declared buffered available ≤ capacity.val then capacity.val
+          else max (bodyReceived declared buffered available) (min declared.val (2 * capacity.val)) ⦄ := by
+  unfold framing.frame_body_part.FrameBodyPart.next bodyReceived
+  have hmissing := usize_saturating_sub_val declared buffered
+  simp only [lift, bind_ok]
+  generalize core.num.Usize.saturating_sub declared buffered = missing at hmissing ⊢
+  obtain ⟨taken, htaken, hchoice⟩ : ∃ taken : Usize, taken.val = min available.val missing.val ∧
+      (if available < missing then ok available else ok missing) = ok taken := by
+    by_cases h : available < missing
+    · exact ⟨available, by scalar_tac, by simp only [h, ↓reduceIte]⟩
+    · exact ⟨missing, by scalar_tac, by simp only [h, ↓reduceIte]⟩
+  simp only [hchoice, bind_ok]
+  have hsum : buffered.val + taken.val ≤ Usize.max := by scalar_tac
+  step as ⟨received, hreceived⟩
+  by_cases hfits : received ≤ capacity
+  · have hroom : buffered.val + min available.val (declared.val - buffered.val) ≤ capacity.val := by scalar_tac
+    simp only [hfits, hroom, ↓reduceIte, WP.spec_ok]
+    exact ⟨by scalar_tac, trivial⟩
+  · have hroom : ¬ buffered.val + min available.val (declared.val - buffered.val) ≤ capacity.val := by scalar_tac
+    simp only [hfits, hroom, ↓reduceIte]
+    step as ⟨half, hhalf⟩
+    by_cases hlarge : capacity > half
+    · simp only [hlarge, ↓reduceIte, bind_ok]
+      split_ifs <;> simp only [WP.spec_ok] <;> exact ⟨by scalar_tac, by scalar_tac⟩
+    · simp only [hlarge, ↓reduceIte]
+      have hproduct : capacity.val * 2 ≤ Usize.max := by scalar_tac
+      step as ⟨doubled, hdoubled⟩
+      split_ifs <;> simp only [WP.spec_ok] <;> exact ⟨by scalar_tac, by scalar_tac⟩
+
+/- Informal: no byte behind the frame is taken, for every state of the buffer. -/
+theorem frame_body_part_takes_what_is_missing (declared buffered capacity available : Usize) :
+    framing.frame_body_part.FrameBodyPart.next declared buffered capacity available ⦃ part =>
+      part.taken.val = min available.val (declared.val - buffered.val) ⦄ := by
+  apply WP.spec_mono (frame_body_part_spec declared buffered capacity available)
+  exact fun _ h => h.1
+
+/- Informal: the capacity is kept or doubled up to the frame, and always holds the bytes. -/
+theorem frame_body_part_capacity_spec (declared buffered capacity available : Usize) :
+    framing.frame_body_part.FrameBodyPart.next declared buffered capacity available ⦃ part =>
+      part.capacity.val =
+        if bodyReceived declared buffered available ≤ capacity.val then capacity.val
+        else max (bodyReceived declared buffered available) (min declared.val (2 * capacity.val)) ⦄ := by
+  apply WP.spec_mono (frame_body_part_spec declared buffered capacity available)
+  exact fun _ h => h.2
+
+/- Informal: the buffer has room for what it holds and for what is taken, and it never shrinks. So the caller's
+`capacity - buffered` does not underflow, and adding the taken bytes does not allocate again. -/
+theorem frame_body_part_holds_the_received_bytes (declared buffered capacity available : Usize) :
+    framing.frame_body_part.FrameBodyPart.next declared buffered capacity available ⦃ part =>
+      buffered.val + part.taken.val ≤ part.capacity.val ∧ capacity.val ≤ part.capacity.val ⦄ := by
+  apply WP.spec_mono (frame_body_part_spec declared buffered capacity available)
+  rintro part ⟨htaken, hcapacity⟩
+  unfold bodyReceived at hcapacity
+  split_ifs at hcapacity <;> constructor <;> scalar_tac
+
+/- Informal: a peer that declares a length cannot make the buffer larger than the frame. Only a buffer that was
+larger before stays so. -/
+theorem frame_body_part_never_exceeds_the_frame (declared buffered capacity available : Usize) :
+    framing.frame_body_part.FrameBodyPart.next declared buffered capacity available ⦃ part =>
+      part.capacity.val ≤ max capacity.val (max buffered.val declared.val) ⦄ := by
+  apply WP.spec_mono (frame_body_part_spec declared buffered capacity available)
+  rintro part ⟨_, hcapacity⟩
+  unfold bodyReceived at hcapacity
+  split_ifs at hcapacity <;> scalar_tac
+
+/- Informal: a buffer that grows is at least doubled or reaches the frame, so the copies of a body in many chunks
+stay linear in its length; and it is at most doubled unless the bytes at hand need more, so the memory follows the
+bytes that arrived and not the declared length. -/
+theorem frame_body_part_grows_geometrically (declared buffered capacity available : Usize) :
+    framing.frame_body_part.FrameBodyPart.next declared buffered capacity available ⦃ part =>
+      (part.capacity.val = capacity.val ∨ min declared.val (2 * capacity.val) ≤ part.capacity.val) ∧
+        part.capacity.val ≤ max (buffered.val + part.taken.val) (2 * capacity.val) ⦄ := by
+  apply WP.spec_mono (frame_body_part_spec declared buffered capacity available)
+  rintro part ⟨htaken, hcapacity⟩
+  unfold bodyReceived at hcapacity
+  split_ifs at hcapacity
+  · exact ⟨Or.inl hcapacity, by scalar_tac⟩
+  · exact ⟨Or.inr (by scalar_tac), by scalar_tac⟩
+
+/- Informal: a declared length alone allocates nothing, for every length. -/
+theorem frame_body_part_allocates_nothing_without_bytes (declared : Usize) :
+    framing.frame_body_part.FrameBodyPart.next declared 0#usize 0#usize 0#usize ⦃ part =>
+      part.taken.val = 0 ∧ part.capacity.val = 0 ⦄ := by
+  apply WP.spec_mono (frame_body_part_spec declared 0#usize 0#usize 0#usize)
+  rintro part ⟨htaken, hcapacity⟩
+  unfold bodyReceived at hcapacity
+  split_ifs at hcapacity <;> constructor <;> scalar_tac
+
+/- Informal: the accessors answer the two decisions. -/
+theorem frame_body_part_accessors (part : framing.frame_body_part.FrameBodyPart) :
+    framing.frame_body_part.FrameBodyPart.impl.taken part = ok part.taken ∧
+      framing.frame_body_part.FrameBodyPart.impl.capacity part = ok part.capacity := ⟨rfl, rfl⟩
 
 /-- The length of a whole record whose length field is `length` (`TlsEngineHelpers.scala:79-80`). -/
 def tlsFrameLength (length : Array U8 2#usize) : Nat :=
