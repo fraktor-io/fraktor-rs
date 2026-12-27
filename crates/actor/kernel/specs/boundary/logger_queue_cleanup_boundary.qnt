@@ -12,6 +12,9 @@
 // | `leave` | a message to that actor, whose dispatcher does not run yet |
 // | `cleanUp` | the stop of the actor, which ends in `LoggerQueue::flush_envelopes` |
 //
+// `init` is any state from which a step can change something, so `quint verify` proves the
+// invariant by induction in one step. A replay starts at `noLogger`.
+//
 // The replay is
 // crates/actor/kernel/src/kernel/dispatch/logger_queue_cleanup_mbt_test.rs.
 //
@@ -120,8 +123,30 @@ module logger_queue_cleanup_boundary {
   pure def routed(s: State, events: List[int]): State =
     if (s.hasSink) stopped(s, events, [], 0) else stopped(s, [], events, 0)
 
-  // fraktor-added: the first state.
-  action init: bool = state' = initial
+  // fraktor-added: the first state of a replay.
+  action noLogger: bool = state' = initial
+
+  // fraktor-added: any state that keeps the invariant while the messages wait. The induction needs
+  // no stopped one, because `rest` is the only step there and changes nothing.
+  action anywhere: bool = {
+    nondet setting = Set(AtOff, AtError, AtWarning, AtInfo, AtDebug).oneOf()
+    nondet hasSink = Set(true, false).oneOf()
+    nondet first = Set(ErrorEvent, WarningEvent, InfoEvent, DebugEvent, NoEvent).oneOf()
+    nondet second = Set(ErrorEvent, WarningEvent, InfoEvent, DebugEvent, NoEvent).oneOf()
+    nondet third = Set(ErrorEvent, WarningEvent, InfoEvent, DebugEvent, NoEvent).oneOf()
+    nondet fourth = Set(ErrorEvent, WarningEvent, InfoEvent, DebugEvent, NoEvent).oneOf()
+    nondet count = 0.to(MAX_LEFT).oneOf()
+    state' = {
+      ...initial,
+      life: Queueing,
+      setting: setting,
+      hasSink: hasSink,
+      left: [first, second, third, fourth].slice(0, count),
+    }
+  }
+
+  // fraktor-added: the states that the induction starts from.
+  action init: bool = any { noLogger, anywhere }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/LoggerMailbox.scala:39-42
   action start(setting: Setting, hasSink: bool): bool = all {
@@ -199,46 +224,58 @@ module logger_queue_cleanup_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:210-216
   val offWritesNothing: bool = state.setting == AtOff implies (state.toSink == [] and state.toStdout == [])
 
+  // fraktor-added: before the stop a state is one of `init`, which the induction needs.
+  val nothingGoesBeforeTheStop: bool = and {
+    state.left.length() <= MAX_LEFT,
+    state.life == NotStarted implies state == initial,
+    state.life != Stopped implies and {
+      state.toSink == [],
+      state.toStdout == [],
+      state.deadLetters == 0,
+      state.seen == contract::initial,
+    },
+  }
+
   // fraktor-added: the promises to the user, and what they rest on.
   val invariant: bool = and {
     contractHolds(state.seen),
     offWritesNothing,
-    state.life != Stopped implies (state.toSink == [] and state.toStdout == []),
+    nothingGoesBeforeTheStop,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:190-206
-  run theEventsAreWrittenInOrderTest = init
+  run theEventsAreWrittenInOrderTest = noLogger
     .then(start(AtWarning, false)).then(leave(WarningEvent)).then(leave(NoEvent)).then(leave(InfoEvent))
     .then(leave(ErrorEvent)).then(cleanUp)
     .expect(state.toStdout == [0, 3] and state.toSink == [] and state.deadLetters == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:210-216
-  run offWritesNothingTest = init
+  run offWritesNothingTest = noLogger
     .then(start(AtOff, false)).then(leave(ErrorEvent)).then(leave(DebugEvent)).then(cleanUp)
     .expect(state.toStdout == [] and state.deadLetters == 0 and invariant)
 
   // fraktor-added: the sink takes the place of the standard output.
-  run theSinkTakesTheEventsTest = init
+  run theSinkTakesTheEventsTest = noLogger
     .then(start(AtDebug, true)).then(leave(DebugEvent)).then(leave(ErrorEvent)).then(cleanUp).then(rest)
     .expect(state.toSink == [0, 1] and state.toStdout == [] and invariant)
 
   // fraktor-added: the negative control breaks the first promise.
-  run mutantCleanUpIgnoresOffTest = init
+  run mutantCleanUpIgnoresOffTest = noLogger
     .then(start(AtOff, false)).then(leave(ErrorEvent)).then(mutantCleanUpIgnoresOff)
     .expect(state.seen.leaked and not(invariant))
 
   // fraktor-added: the negative control breaks the third promise.
-  run mutantCleanUpPrintsBesideTheSinkTest = init
+  run mutantCleanUpPrintsBesideTheSinkTest = noLogger
     .then(start(AtInfo, true)).then(leave(ErrorEvent)).then(mutantCleanUpPrintsBesideTheSink)
     .expect(state.seen.misrouted and not(invariant))
 
   // fraktor-added: the negative control breaks the second promise.
-  run mutantCleanUpNeedsASinkTest = init
+  run mutantCleanUpNeedsASinkTest = noLogger
     .then(start(AtInfo, false)).then(leave(ErrorEvent)).then(mutantCleanUpNeedsASink)
     .expect(state.seen.lost and not(invariant))
 
   // fraktor-added: the negative control breaks the fourth promise.
-  run mutantCleanUpWritesDeadLettersTest = init
+  run mutantCleanUpWritesDeadLettersTest = noLogger
     .then(start(AtInfo, false)).then(leave(NoEvent)).then(mutantCleanUpWritesDeadLetters)
     .expect(state.seen.deadLettered and not(invariant))
 }
