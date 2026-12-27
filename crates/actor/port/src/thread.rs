@@ -19,9 +19,11 @@
 mod new_thread;
 mod no_thread;
 mod thread_factory;
+mod thread_numbers;
 mod thread_spawner;
 
 pub use new_thread::NewThread;
 pub use no_thread::NoThread;
 pub use thread_factory::ThreadFactory;
+pub use thread_numbers::ThreadNumbers;
 pub use thread_spawner::ThreadSpawner;

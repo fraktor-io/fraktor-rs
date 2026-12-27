@@ -31,6 +31,7 @@ use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::{
   calling_thread::ManualExecutor,
   pool::{LazyDispatcherExecutor, LazyDispatcherPrerequisites},
+  thread_pool_builder::SystemThreadNumbers,
   DispatchFailureReporting, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::event::EventStream;
@@ -83,6 +84,9 @@ pub(crate) struct DispatcherExecutionContext {
   event_stream: Arc<LockCell<Option<EventStream>>>,
   event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
   boundary_factory: Option<Arc<dyn DispatcherExecutorFactory>>,
+  /// Numbers the threads that `boundary_factory` leads to, once the system has
+  /// installed its counter.
+  thread_numbers: SetOnce<SystemThreadNumbers>,
   boundary_executor: LockCell<Option<Arc<LazyDispatcherExecutor>>>,
   scheduler: WeakScheduler,
   /// Makes the locks of the dispatcher that `boundary_factory` gives threads.
@@ -140,6 +144,7 @@ impl DispatcherExecutionContext {
       event_stream,
       event_sink,
       boundary_factory,
+      thread_numbers: SetOnce::new(),
       boundary_executor,
       scheduler,
       locks,
@@ -204,6 +209,7 @@ impl DispatcherExecutionContext {
       event_stream: Arc::clone(&self.event_stream),
       event_sink: Arc::clone(&self.event_sink),
       boundary_factory: None,
+      thread_numbers: SetOnce::new(),
       boundary_executor: LockCell::new(
         SpinLockFactory.new_lock(),
         "DispatcherExecutionContext::boundary_executor",
@@ -279,6 +285,11 @@ impl DispatcherExecutionContext {
     drop(self.default_dispatcher.set(Box::new(dispatcher)));
   }
 
+  /// Gives the threads of the boundary executor the counter of the system.
+  pub(super) fn install_thread_numbers(&self, numbers: SystemThreadNumbers) {
+    drop(self.thread_numbers.set(Box::new(numbers)));
+  }
+
   /// Sets the `shutdown-timeout` of the boundary executor the context makes,
   /// the default dispatcher's.
   pub(crate) fn set_shutdown_timeout(&self, timeout: Duration) {
@@ -331,9 +342,14 @@ impl DispatcherExecutionContext {
     if let Some(dispatcher) = existing {
       return ResolvedExecutor::Dispatcher(dispatcher);
     }
+    let factory = Arc::clone(factory);
+    let factory = match self.thread_numbers.get() {
+      | Some(numbers) => numbers.for_threads_of(factory),
+      | None => factory,
+    };
     let made = LazyDispatcherExecutor::new(
       self.pool_name.clone(),
-      Arc::clone(factory),
+      factory,
       self.shutdown_timeout.with(|timeout| *timeout),
       LazyDispatcherPrerequisites { scheduler: self.scheduler.clone(), locks: &*self.locks },
     );

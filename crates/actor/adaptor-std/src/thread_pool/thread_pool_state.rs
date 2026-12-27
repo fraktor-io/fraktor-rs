@@ -20,10 +20,11 @@ use std::{
   collections::{BTreeMap, VecDeque},
   fmt, io,
   num::NonZeroUsize,
+  sync::Arc,
   time::Duration,
 };
 
-use fraktor_actor_port::RejectedExecution;
+use fraktor_actor_port::{thread::ThreadNumbers, RejectedExecution};
 
 use super::{
   submit_decision::SubmitDecision, thread_pool_config::ThreadPoolConfig, thread_pool_decision::ThreadCount,
@@ -70,22 +71,23 @@ impl fmt::Debug for SubmitOutcome {
 pub(super) struct ThreadPoolState {
   config: ThreadPoolConfig,
   /// The task each new thread was started for, until the thread begins it.
-  handed: BTreeMap<u64, Task>,
+  handed: BTreeMap<usize, Task>,
   queue: VecDeque<Task>,
   threads: ThreadCount,
-  /// The number of the newest thread.
-  newest: u64,
+  /// Gives the next thread its number. A thread that does not start uses one up too,
+  /// because Pekko's factory counts before the start (`ThreadPoolBuilder.scala:251`).
+  numbers: Arc<dyn ThreadNumbers>,
   shutdown: bool,
 }
 
 impl ThreadPoolState {
-  pub(super) const fn new(config: ThreadPoolConfig) -> Self {
+  pub(super) const fn new(config: ThreadPoolConfig, numbers: Arc<dyn ThreadNumbers>) -> Self {
     Self {
       config,
       handed: BTreeMap::new(),
       queue: VecDeque::new(),
       threads: ThreadCount::NONE,
-      newest: 0,
+      numbers,
       shutdown: false,
     }
   }
@@ -115,7 +117,7 @@ impl ThreadPoolState {
   pub(super) fn submit(
     &mut self,
     task: Task,
-    start: impl FnOnce(u64) -> io::Result<()>,
+    start: impl FnOnce(usize) -> io::Result<()>,
   ) -> Result<SubmitOutcome, RejectedExecution> {
     let queue_cap = self.config.task_queue_size().map(NonZeroUsize::get);
     match self.threads.decide_submit(
@@ -138,9 +140,9 @@ impl ThreadPoolState {
   fn spawn_with_task(
     &mut self,
     task: Task,
-    start: impl FnOnce(u64) -> io::Result<()>,
+    start: impl FnOnce(usize) -> io::Result<()>,
   ) -> Result<SubmitOutcome, RejectedExecution> {
-    let number = self.next_number();
+    let number = self.numbers.next_number();
     if let Err(error) = start(number) {
       return Err(RejectedExecution::new(task).with_cause(Box::new(error)));
     }
@@ -149,16 +151,9 @@ impl ThreadPoolState {
     Ok(SubmitOutcome::Started)
   }
 
-  /// Gives the next thread its number. A thread that does not start uses one up too,
-  /// because Pekko's factory counts before the start (`ThreadPoolBuilder.scala:251`).
-  const fn next_number(&mut self) -> u64 {
-    self.newest += 1;
-    self.newest
-  }
-
   /// The thread `number` begins. One that takes the place of a panicked thread
   /// has no task of its own.
-  pub(super) fn begin(&mut self, number: u64) -> Next {
+  pub(super) fn begin(&mut self, number: usize) -> Next {
     match self.handed.remove(&number) {
       | Some(task) => self.run(task),
       | None => self.look(false),
@@ -198,13 +193,13 @@ impl ThreadPoolState {
   /// The task of a thread has panicked, and the thread ends. `start` starts another
   /// one in its place, unless the pool was shut down and no task waits. When the
   /// operating system refuses that thread, the pool has one thread less.
-  pub(super) fn replace(&mut self, start: impl FnOnce(u64) -> io::Result<()>) -> io::Result<()> {
+  pub(super) fn replace(&mut self, start: impl FnOnce(usize) -> io::Result<()>) -> io::Result<()> {
     self.threads = self.threads.vacated();
     if self.shutdown && self.queue.is_empty() {
       self.threads = self.threads.removed();
       return Ok(());
     }
-    let started = start(self.next_number());
+    let started = start(self.numbers.next_number());
     if started.is_err() {
       self.threads = self.threads.removed();
     }

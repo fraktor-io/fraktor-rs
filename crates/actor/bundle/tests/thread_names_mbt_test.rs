@@ -23,8 +23,8 @@
 //! one that ends the process. Nothing holds them back, but a walk may begin with
 //! the refusal of the first, and then the start of the system fails.
 //!
-//! The walks leave out the pools, whose threads still have numbers of their own:
-//! `docs/pekko-differences/2399-thread-numbers.yaml`.
+//! The walks leave out the pools, which start their threads without this platform.
+//! `system_thread_numbers_test.rs` checks the numbers of their threads.
 
 mod support {
   mod spawner_boundary;

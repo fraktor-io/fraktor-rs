@@ -18,9 +18,11 @@
 
 use alloc::boxed::Box;
 use core::num::NonZeroUsize;
+use std::sync::Arc;
 
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings},
+  thread::ThreadNumbers,
   DispatcherExecutor, DispatcherExecutorFactory,
 };
 
@@ -28,7 +30,8 @@ use super::{
   config::{available_processors, scaled},
   scaled_pool_size, ForkJoinConfig, ForkJoinExecutor, ThreadPoolConfig, ThreadPoolExecutor,
 };
-use crate::affinity_pool::{AffinityPoolConfig, AffinityPoolExecutor};
+use crate::affinity_pool::AffinityPoolExecutorFactory;
+use crate::thread_numbers::{NumberedExecutors, NumberedFactory, OwnThreadNumbers};
 
 #[cfg(test)]
 #[path = "fork_join_executor_factory_test.rs"]
@@ -90,29 +93,47 @@ impl ForkJoinExecutorFactory {
   }
 }
 
-impl DispatcherExecutorFactory for ForkJoinExecutorFactory {
-  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ForkJoinExecutor::new(name, self.threads))
-  }
-
-  fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+impl NumberedExecutors for ForkJoinExecutorFactory {
+  fn make(
+    &self,
+    name: &str,
+    settings: Option<&ExecutorSettings>,
+    numbers: Arc<dyn ThreadNumbers>,
+  ) -> Box<dyn DispatcherExecutor> {
+    let Some(settings) = settings else {
+      return Box::new(ForkJoinExecutor::numbered(name, ForkJoinConfig::new(self.threads), numbers));
+    };
     if settings.executor == Some(ExecutorKind::ThreadPool) {
       let config = ThreadPoolConfig::new(self.threads.get()).with_settings(settings);
-      return Box::new(ThreadPoolExecutor::new(name, config));
+      return Box::new(ThreadPoolExecutor::numbered(name, config, numbers));
     }
     if settings.executor == Some(ExecutorKind::AffinityPool) {
-      let config = AffinityPoolConfig::default_scaled().with_settings(settings);
-      return Box::new(AffinityPoolExecutor::new(name, config));
+      let factory = AffinityPoolExecutorFactory::default_affinity_pool();
+      return factory.make(name, Some(settings), numbers);
     }
     let threads = settings.resolve_parallelism(scaled_pool_size).unwrap_or(self.threads);
     let mut config = ForkJoinConfig::new(threads);
     if let Some(mode) = settings.task_peeking_mode {
       config = config.with_task_peeking_mode(mode);
     }
-    Box::new(ForkJoinExecutor::with_config(name, config))
+    Box::new(ForkJoinExecutor::numbered(name, config, numbers))
+  }
+}
+
+impl DispatcherExecutorFactory for ForkJoinExecutorFactory {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.make(name, None, OwnThreadNumbers::shared())
+  }
+
+  fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    self.make(name, Some(settings), OwnThreadNumbers::shared())
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::new(name, ThreadPoolConfig::pinned()))
+    Box::new(ThreadPoolExecutor::pinned(name, OwnThreadNumbers::shared()))
+  }
+
+  fn numbered_by(&self, numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {
+    Some(Box::new(NumberedFactory::new(*self, numbers)))
   }
 }

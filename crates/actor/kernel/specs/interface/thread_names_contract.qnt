@@ -93,8 +93,8 @@
 //
 // The replay is crates/actor/bundle/tests/thread_names_mbt_test.rs. It runs the walks on real systems
 // whose platform starts, refuses and holds back each thread as the walk says. It leaves out `poolAsks`,
-// because each pool of fraktor still counts its own threads:
-// docs/pekko-differences/2399-thread-numbers.yaml.
+// because the pools of fraktor start their threads without that platform.
+// crates/actor/bundle/tests/system_thread_numbers_test.rs checks the numbers of their threads.
 
 // The contract as pure functions. This is the module to import.
 module thread_names_rules {

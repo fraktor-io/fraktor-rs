@@ -20,6 +20,7 @@ use alloc::boxed::Box;
 
 use crate::dispatcher_executor::DispatcherExecutor;
 use crate::executor::ExecutorSettings;
+use crate::thread::ThreadNumbers;
 
 /// Makes the executor a dispatcher runs its mailboxes on.
 ///
@@ -56,4 +57,17 @@ pub trait DispatcherExecutorFactory: Send + Sync {
   /// (`PinnedDispatcher.scala`). It has no default, so that a factory of
   /// executors with more threads cannot run a pinned actor on all of them.
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>;
+
+  /// Returns a factory of the same executors whose threads take their numbers
+  /// from `numbers`, or `None` when the threads of its executors have no such
+  /// numbers.
+  ///
+  /// A system asks each factory once, before it makes an executor, so that the
+  /// threads of all its executors are numbered in one row. Pekko hands the
+  /// thread factory of the system to each configurator for that
+  /// (`AbstractDispatcher.scala:517-520`). A factory that passes its calls on to
+  /// another one passes this call on too.
+  fn numbered_by(&self, _numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {
+    None
+  }
 }

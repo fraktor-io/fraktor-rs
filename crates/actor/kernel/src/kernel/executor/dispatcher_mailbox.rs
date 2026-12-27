@@ -135,7 +135,10 @@ impl SharedTables {
   /// which names no dispatcher: Pekko's `defaultGlobalDispatcher` throws
   /// `ConfigurationException` when the system starts.
   pub(super) fn apply_dispatch_setup(&self, setup: &ActorSystemSetup, waits: bool) {
-    let mut dispatchers = setup.get::<Dispatchers>().cloned().unwrap_or_default();
+    let numbers = self.platform().thread_factory().numbers();
+    self.dispatcher_execution_context.install_thread_numbers(numbers.clone());
+    let mut dispatchers =
+      setup.get::<Dispatchers>().cloned().unwrap_or_default().map_factories(|factory| numbers.for_threads_of(factory));
     let default = self.default_dispatcher_under(&dispatchers);
     assert!(!default.is_empty(), "the default dispatcher [{DEFAULT_DISPATCHER_ID}] leads to the empty dispatcher name");
     let has_pinned =
@@ -388,13 +391,15 @@ impl SharedTables {
 
   /// Returns the boundary's dedicated executor factory for a built-in
   /// non-default dispatcher (`INTERNAL_DISPATCHER_ID` or
-  /// `DEFAULT_BLOCKING_IO_DISPATCHER_ID`), if any.
+  /// `DEFAULT_BLOCKING_IO_DISPATCHER_ID`), if any. Its threads take their numbers
+  /// from the counter of the system.
   fn builtin_factory_for(&self, terminal: &str) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    match classify_dispatcher_ref(Some(terminal)) {
+    let factory = match classify_dispatcher_ref(Some(terminal)) {
       | DispatcherRef::Internal => self.boundary.internal_dispatcher_executor_factory(),
       | DispatcherRef::BlockingIo => self.boundary.blocking_io_dispatcher_executor_factory(),
       | _ => None,
-    }
+    };
+    factory.map(|factory| self.platform().thread_factory().numbers().for_threads_of(factory))
   }
 
   /// Installs the dispatcher registry that creation verifies against.

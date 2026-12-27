@@ -17,5 +17,7 @@
 //! The parts of Pekko's `ThreadPoolBuilder.scala`.
 
 mod monitorable_thread_factory;
+mod system_thread_numbers;
 
 pub use monitorable_thread_factory::MonitorableThreadFactory;
+pub(crate) use system_thread_numbers::SystemThreadNumbers;

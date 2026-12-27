@@ -28,7 +28,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, RejectedExecution};
 
 use super::{
   fork_join_config::ForkJoinConfig,
@@ -38,6 +38,7 @@ use super::{
   task_queues::{Queued, TaskQueues},
   worker_loop::{run_tasks, Task},
 };
+use crate::thread_numbers::OwnThreadNumbers;
 
 #[cfg(test)]
 #[path = "fork_join_executor_test.rs"]
@@ -175,7 +176,8 @@ struct Shared {
   gate: PoolGate,
   state: Mutex<ForkJoinState>,
   available: Condvar,
-  started: AtomicU64,
+  /// Gives each new thread its number.
+  numbers: Arc<dyn ThreadNumbers>,
 }
 
 impl ForkJoinExecutor {
@@ -197,8 +199,14 @@ impl ForkJoinExecutor {
   ///
   /// Panics when `name` contains a NUL byte, which a thread's name cannot hold.
   pub fn with_config(name: &str, config: ForkJoinConfig) -> Self {
+    Self::numbered(name, config, OwnThreadNumbers::shared())
+  }
+
+  /// As [`with_config`](Self::with_config), with threads that take their numbers
+  /// from `numbers`.
+  pub(crate) fn numbered(name: &str, config: ForkJoinConfig, numbers: Arc<dyn ThreadNumbers>) -> Self {
     assert!(!name.contains('\0'), "the name of a fork-join pool cannot contain a NUL byte: {name:?}");
-    Self { shared: Arc::new(Shared::new(name, &config)) }
+    Self { shared: Arc::new(Shared::new(name, &config, numbers)) }
   }
 }
 
@@ -235,7 +243,7 @@ impl Drop for ForkJoinExecutor {
 }
 
 impl Shared {
-  fn new(name: &str, config: &ForkJoinConfig) -> Self {
+  fn new(name: &str, config: &ForkJoinConfig, numbers: Arc<dyn ThreadNumbers>) -> Self {
     let parallelism = config.parallelism().get();
     let state = ForkJoinState::with_limits(parallelism, config.max_pool_size().get(), config.minimum_runnable());
     Self {
@@ -246,7 +254,7 @@ impl Shared {
       gate: PoolGate::new(&state.view()),
       state: Mutex::new(state),
       available: Condvar::new(),
-      started: AtomicU64::new(0),
+      numbers,
     }
   }
 
@@ -308,7 +316,7 @@ impl Shared {
   }
 
   fn start_thread(shared: &Arc<Self>, slot: usize) -> io::Result<()> {
-    let number = shared.started.fetch_add(1, Ordering::Relaxed) + 1;
+    let number = shared.numbers.next_number();
     let worker = Arc::clone(shared);
     let work = move || {
       let registration = Cell::new(Some(WorkerRegistration::enter(&worker, slot)));
