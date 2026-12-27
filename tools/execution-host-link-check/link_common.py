@@ -12,15 +12,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-PORT_MANIFEST = HERE.parents[1] / "crates" / "actor" / "port" / "Cargo.toml"
-
-
 # The source that declares the symbols of the real port.
-PORT_SOURCE = PORT_MANIFEST.parent / "src" / "execution_host.rs"
+PORT_SOURCE = HERE.parents[1] / "crates" / "actor" / "port" / "src" / "execution_host.rs"
 
 
-# Another version of the port, for the version mismatch.
-OTHER_PORT_MANIFEST = HERE / "port-v0-99-0" / "Cargo.toml"
+# The host symbol under the port's ABI tag, with an optional ending.
+ABI_SYMBOL = re.compile(r"__fraktor_actor_port_execution_host_abi_v[1-9][0-9]*(?:_[a-z][a-z_]*)?")
 
 
 THUMB = "thumbv7em-none-eabihf"
@@ -81,22 +78,22 @@ class Scenario:
     kind: str = "host"
 
 
-def port_version(port_manifest: str) -> str:
-    """The version of the port of this manifest, as the symbols carry it."""
-    version = re.search(r'^version\s*=\s*"([^"]+)"', port_manifest, re.MULTILINE)
-    if version is None:
-        raise SystemExit("the port's Cargo.toml names no version")
-    return version.group(1).replace(".", "_")
-
-
-def symbol_for(port_manifest: str, port_source: str) -> str:
-    """The name the port of this manifest and source gives the host symbol: the
-    version, and an ending when the host changed within it (#2882)."""
-    prefix = "__fraktor_actor_port_execution_host_v" + port_version(port_manifest)
-    declared = re.search(rf'#\[link_name = "({prefix}(?:_[a-z][a-z_]*)?)"\]', port_source)
-    if declared is None:
-        raise SystemExit(f"the port's source declares no symbol {prefix}")
-    return declared.group(1)
+def symbol_for(port_source: str) -> str:
+    """The name the port of this source gives the host symbol. It carries the
+    port's ABI tag, `abi_v<number>`, and never the version of the crate (#3295),
+    and the declaration and the definition agree on it."""
+    names = {}
+    for attribute in ("link_name", "export_name"):
+        found = re.findall(rf'#\[{attribute} = "(__fraktor_actor_port_execution_host_[^"]*)"\]', port_source)
+        if len(found) != 1:
+            raise SystemExit(f"the port's source gives the host symbol {len(found)} names by {attribute}, not one")
+        names[attribute] = found[0]
+    symbol = names["link_name"]
+    if not ABI_SYMBOL.fullmatch(symbol):
+        raise SystemExit(f"the host symbol {symbol} carries no ABI tag abi_v<number>")
+    if names["export_name"] != symbol:
+        raise SystemExit(f"the port declares {symbol} and defines {names['export_name']}")
+    return symbol
 
 
 def read_build(returncode: int, output: str, symbol: str) -> str:

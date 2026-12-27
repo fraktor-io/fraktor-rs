@@ -170,27 +170,33 @@ pub trait ExecutionHost: Send + Sync {
 }
 
 extern "Rust" {
-  // The name carries the version of this crate, so that a binary that mixes
-  // two versions of the port fails to link instead of calling a host of the
-  // other version. `the_link_name_carries_the_crate_version` keeps the two in
-  // step. The value pairs the host with a marker of the invocation of
-  // `define_execution_host!` that defined it (#931 S10, A2, option a): the
-  // signature changed with 0.1.0, and so did the name, so a host defined
-  // before it never resolves this declaration. The name ends in `_stack_trace`
-  // because earlier commits of the same version have other methods in
-  // `ExecutionHost`: a call through their vtable would reach the wrong one (#2882).
-  // `the_link_name_changes_with_the_methods_of_the_host` lists the methods that
-  // the name stands for.
-  #[link_name = "__fraktor_actor_port_execution_host_v0_2_0_stack_trace"]
+  // `abi_v3` is the ABI tag of the port. Both names carry the same one, here and
+  // in `define_execution_host!`. It goes up by one with every change of what the
+  // names stand for: the signatures below, the methods of `ExecutionHost`, or
+  // those of the signals that a host hands out, whose vtables are called too. A
+  // host built against another ABI then fails to link instead of being called
+  // through the wrong slot (#2882). A tag is never used twice.
+  //
+  // The tag is not the version of this crate. Until #3295 the names carried that
+  // version (`v0_0_0`, `v0_1_0`, `v0_2_0`), so a version that comes up again would
+  // have brought back a name of an older, incompatible ABI, and a pull request
+  // that only raises the version would have had to change this file. `abi_v` keeps
+  // the tag apart from every such name, whatever version this crate takes.
+  //
+  // `the_link_names_carry_the_abi_tag_and_no_crate_version` keeps the four names
+  // in step, and `the_abi_tag_changes_with_the_methods_of_the_host` lists the
+  // methods that the tag stands for.
+  //
+  // The value pairs the host with a marker of the invocation of
+  // `define_execution_host!` that defined it (#931 S10, A2, option a).
+  #[link_name = "__fraktor_actor_port_execution_host_abi_v3_stack_trace"]
   fn linked_execution_host() -> (&'static u8, &'static dyn ExecutionHost);
 
   // The host's `context_id`, called on the host's own type rather than
   // through `dyn ExecutionHost`, so the kernel's locks name their holder
   // with one direct call (#2324). It answers with one number, `usize::MAX`
-  // for no context, so the answer fits in one register (#2379). The name
-  // ends in `_number` because an earlier commit of the same version returned
-  // an `Option`.
-  #[link_name = "__fraktor_actor_port_context_id_v0_2_0_number"]
+  // for no context, so the answer fits in one register (#2379).
+  #[link_name = "__fraktor_actor_port_context_id_abi_v3_number"]
   fn linked_context_id() -> usize;
 }
 
@@ -238,9 +244,12 @@ pub fn execution_context_id() -> Option<usize> {
 /// invoke it again; one that assembles the kernel without the bundle invokes
 /// it once, in the crate that chooses the host.
 ///
-/// The names of the symbols carry the version of this crate, and an ending for a
-/// change within a version, so a host defined against another shape of
-/// [`ExecutionHost`](crate::ExecutionHost) does not link with this one.
+/// The names of the symbols carry the ABI tag of the port, `abi_v3`, which goes up
+/// with every change of the ABI and does not follow the version of this crate. A
+/// host defined against another shape of [`ExecutionHost`](crate::ExecutionHost)
+/// does not link with this one (#2882). The tag starts at `abi_v3`: the names before
+/// it carried a crate version, such as `v0_1_0` or `v0_2_0`, and no tag can ever
+/// match one of them (#3295).
 ///
 /// # Examples
 ///
@@ -280,7 +289,7 @@ pub fn execution_context_id() -> Option<usize> {
 /// # Implementation
 ///
 /// The host's symbol returns a marker of the invocation next to the host. No
-/// caller reads the marker; it stays because the symbol's name of this version
+/// caller reads the marker; it stays because the ABI tag in the symbol's name
 /// stands for that signature. The macro also defines the host's `context_id`
 /// as a symbol of its own, which [`execution_context_id`] calls on the host's
 /// type, so the kernel's locks name their holder without a call through
@@ -291,12 +300,12 @@ macro_rules! define_execution_host {
     const _: () = {
       static PROVIDER: u8 = 0;
 
-      #[export_name = "__fraktor_actor_port_execution_host_v0_2_0_stack_trace"]
+      #[export_name = "__fraktor_actor_port_execution_host_abi_v3_stack_trace"]
       fn linked_execution_host() -> (&'static u8, &'static dyn $crate::ExecutionHost) {
         (&PROVIDER, &$host)
       }
 
-      #[export_name = "__fraktor_actor_port_context_id_v0_2_0_number"]
+      #[export_name = "__fraktor_actor_port_context_id_abi_v3_number"]
       fn linked_context_id() -> usize {
         $crate::ExecutionHost::context_id(&$host).unwrap_or(usize::MAX)
       }

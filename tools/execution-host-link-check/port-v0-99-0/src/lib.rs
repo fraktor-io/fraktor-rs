@@ -2,7 +2,7 @@
 
 //! The execution host and the deadline timer of the port at version 0.99.0:
 //! the same as `crates/actor/port/src/host.rs` and `deadline.rs`,
-//! with the version in the symbols' names changed.
+//! with the ABI tag in the symbols' names changed.
 
 #![no_std]
 
@@ -30,7 +30,7 @@ pub trait ExecutionHost: Send + Sync {
   fn random_u64(&self) -> u64;
 }
 
-/// Defines the host the final binary links, under this version's names.
+/// Defines the host the final binary links, under this ABI's names.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! define_execution_host {
@@ -38,12 +38,12 @@ macro_rules! define_execution_host {
     const _: () = {
       static PROVIDER: u8 = 0;
 
-      #[export_name = "__fraktor_actor_port_execution_host_v0_99_0"]
+      #[export_name = "__fraktor_actor_port_execution_host_abi_v99"]
       fn linked_execution_host() -> &'static dyn $crate::ExecutionHost {
         &$host
       }
 
-      #[export_name = "__fraktor_actor_port_execution_host_provider_v0_99_0"]
+      #[export_name = "__fraktor_actor_port_execution_host_provider_abi_v99"]
       fn linked_execution_host_provider() -> &'static u8 {
         &PROVIDER
       }

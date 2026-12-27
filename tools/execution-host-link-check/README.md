@@ -1,6 +1,6 @@
 # execution-host-link-check
 
-#931 の H4（設計 `docs/design/issue-931-crate-split.md` §2.8）を、分割の後と同じ依存の向きの最小の構成で確かめる。kernel は `extern "Rust"` の記号 `__fraktor_actor_port_execution_host_v<port の版>`（同じ版の中で host が変わったときは、末尾に変更の名前が付く。今は `_stack_trace`、#2882）を参照し、最終のバイナリの中でちょうど1つの crate がそれを定める。この形で、正しい host がちょうど1つ選ばれるかを、構成ごとに組んで、走らせて確かめる。#946 の確かめの2段目である。
+#931 の H4（設計 `docs/design/issue-931-crate-split.md` §2.8）を、分割の後と同じ依存の向きの最小の構成で確かめる。kernel は `extern "Rust"` の記号 `__fraktor_actor_port_execution_host_abi_v<番号>_<末尾>`（今は `abi_v3_stack_trace`。番号は ABI が変わるたびに1つ上がり、crate の版には従わない、#2882、#3295）を参照し、最終のバイナリの中でちょうど1つの crate がそれを定める。この形で、正しい host がちょうど1つ選ばれるかを、構成ごとに組んで、走らせて確かめる。#946 の確かめの2段目である。
 
 ## 構成
 
@@ -12,7 +12,7 @@ port は本物の `crates/actor/port` を使う。記号の宣言（`execution_h
 | `adaptor-std/` | `fraktor-actor-adaptor-std` | port | `StdExecutionHost` を持つ。feature `execution-host` で記号を定める |
 | `bundle/` | `fraktor-actor` | kernel、port、adaptor-std（`std` のとき） | kernel を再公開しない。`std` では `extern crate fraktor_actor_adaptor_std as _;` で adaptor-std をリンクの対象に入れる。no_std では自分で noop の host を定める |
 | `user/` | `link-check-user` | kernel、バンドル | 型は kernel から名指しし、バンドルは `extern crate fraktor_actor as _;` でリンクの対象に入れる（例2 は `adaptor::ChannelBoundary` も名指しする）。例1（自前の boundary だけ）、例2（自前の boundary の後に標準の `ChannelBoundary`）、thumbv7em のバイナリ |
-| `port-v0-99-0/` | `fraktor-actor-port` 0.99.0 | なし | 版の違う port。記号の名前の版だけが違う |
+| `port-v0-99-0/` | `fraktor-actor-port` 0.99.0 | なし | 版も ABI も違う port。記号の名前の ABI の番号が違う（`abi_v99`） |
 | `single-definer/` | 試作（#999） | 下を参照 | 記号を定めるのをバンドルの1か所に寄せ、`links` を付けた形 |
 | `real-kernel/` | `real-kernel-user` | 本物の kernel と port | 本物の `crates/actor/kernel` を `blocking-api` つきで組む。バイナリ `start` が自分で host を定め、系を1つ開始する（#950） |
 
@@ -46,7 +46,7 @@ CI では Linux（ubuntu）分を `ci.yml` の `kernel-no-std` ジョブ内の `
 
 ## 結果
 
-run https://github.com/fraktor-io/fraktor-rs/actions/runs/47296129449 （コミット 073be4648、2026-12-04）。初回の run https://github.com/fraktor-io/fraktor-rs/actions/runs/47294682719 も、試作の前の行は同じ結果だった。記号は `__fraktor_actor_port_execution_host_v0_0_0` である（当時の port 0.0.0。A2 の案 a で port は 0.1.0 になり、記号は `…_v0_1_0` になった）。
+run https://github.com/fraktor-io/fraktor-rs/actions/runs/47296129449 （コミット 073be4648、2026-12-04）。初回の run https://github.com/fraktor-io/fraktor-rs/actions/runs/47294682719 も、試作の前の行は同じ結果だった。記号は `__fraktor_actor_port_execution_host_v0_0_0` である（当時の port 0.0.0。A2 の案 a で port は 0.1.0 になり、記号は `…_v0_1_0` になった。#3295 からは `…_abi_v3_stack_trace`）。
 
 | 構成 | 期待 | ubuntu debug | ubuntu release | macOS debug | macOS release |
 |:--|:--|:--|:--|:--|:--|
@@ -64,7 +64,7 @@ run https://github.com/fraktor-io/fraktor-rs/actions/runs/47296129449 （コミ�
 | missing: no host, thumbv7em | missing symbol | missing symbol | missing symbol | missing symbol | missing symbol |
 | duplicate: bundle and adaptor-std | duplicate symbol（記録だけ） | duplicate symbol | noop | noop | noop |
 | duplicate: user and adaptor-std | duplicate symbol（記録だけ） | duplicate symbol | own_host.rs | own_host.rs | own_host.rs |
-| port version mismatch | missing symbol | missing symbol | missing symbol | missing symbol | missing symbol |
+| port ABI mismatch（当時の名前は port version mismatch） | missing symbol | missing symbol | missing symbol | missing symbol | missing symbol |
 | single: std | std | std | std | std | std |
 | single: std+tokio | std | std | std | std | std |
 | single: no_std | noop | noop | noop | noop | noop |

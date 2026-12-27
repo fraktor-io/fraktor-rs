@@ -10,8 +10,8 @@ description = "The adaptor-std of the execution host link check: defines the sta
 # Defines the execution host symbol. The bundle's `std` turns it on. The
 # single-definer bundle leaves it off and defines the symbol itself.
 execution-host = []
-# Fixture only: defines the host through another version of the port, as a
-# dependency graph that mixes two versions of it would.
+# Fixture only: defines the host through a port of another ABI, as a
+# dependency graph that mixes two ABIs of it would.
 port-v0-99-0 = ["dep:port-v0-99-0"]
 
 [dependencies]

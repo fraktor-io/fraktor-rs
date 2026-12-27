@@ -1,7 +1,7 @@
 # Another version of crates/actor/port, for the scenario in which a
-# dependency graph mixes two versions of the port. It keeps only the
-# execution host, under the name that version gives the symbol. 0.99.0 is a
-# version the real port has not reached.
+# dependency graph mixes two ABIs of the port. It keeps only the execution
+# host, under the name that ABI gives the symbol. The real port has reached
+# neither the version 0.99.0 nor the ABI tag abi_v99.
 [package]
 name = "fraktor-actor-port"
 version = "0.99.0"

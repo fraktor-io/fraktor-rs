@@ -7,7 +7,7 @@ from pathlib import Path
 import check
 import link_common
 
-SYMBOL = "__fraktor_actor_port_execution_host_v0_0_0"
+SYMBOL = "__fraktor_actor_port_execution_host_abi_v3"
 
 LLD_MISSING = f"""   Compiling link-check-user v0.0.0
 error: linking with `cc` failed: exit status: 1
@@ -166,20 +166,43 @@ class CountDefinitionsTest(unittest.TestCase):
 
 
 class SymbolTest(unittest.TestCase):
-    def test_the_symbol_carries_the_version_of_the_port(self):
-        manifest = '[package]\nname = "fraktor-actor-port"\nversion = "1.2.3"\n'
-        for symbol in ("__fraktor_actor_port_execution_host_v1_2_3", "__fraktor_actor_port_execution_host_v1_2_3_life"):
-            with self.subTest(symbol=symbol):
-                self.assertEqual(link_common.symbol_for(manifest, f'  #[link_name = "{symbol}"]\n'), symbol)
+    PREFIX = "__fraktor_actor_port_execution_host_"
 
-    def test_a_source_of_another_version_has_no_symbol(self):
-        source = '#[link_name = "__fraktor_actor_port_execution_host_v1_2_30"]\n'
-        with self.assertRaises(SystemExit):
-            link_common.symbol_for('version = "1.2.3"\n', source)
+    def source(self, declared: str, defined: str) -> str:
+        return f'  #[link_name = "{self.PREFIX}{declared}"]\n      #[export_name = "{self.PREFIX}{defined}"]\n'
+
+    def test_the_symbol_carries_the_abi_tag_of_the_port(self):
+        for tag in ("abi_v3", "abi_v3_stack_trace", "abi_v12_life"):
+            with self.subTest(tag=tag):
+                self.assertEqual(link_common.symbol_for(self.source(tag, tag)), self.PREFIX + tag)
+
+    def test_a_name_that_follows_the_crate_version_is_rejected(self):
+        for tag in ("v0_0_0", "v0_1_0", "v0_2_0", "v0_2_0_stack_trace", "abi_v0_2_0", "abi_v"):
+            with self.subTest(tag=tag), self.assertRaisesRegex(SystemExit, f"{tag} carries no ABI tag"):
+                link_common.symbol_for(self.source(tag, tag))
+
+    def test_a_definition_under_another_abi_tag_is_rejected(self):
+        for defined in ("abi_v4_stack_trace", "v0_2_0_stack_trace"):
+            with (
+                self.subTest(defined=defined),
+                self.assertRaisesRegex(SystemExit, f"declares .*abi_v3_stack_trace and defines .*_{defined}"),
+            ):
+                link_common.symbol_for(self.source("abi_v3_stack_trace", defined))
+
+    def test_a_source_without_the_definition_is_rejected(self):
+        declaration = self.source("abi_v3", "abi_v3").splitlines()[0]
+        with self.assertRaisesRegex(SystemExit, "0 names by export_name"):
+            link_common.symbol_for(declaration)
 
     def test_the_real_port_declares_its_symbol(self):
-        symbol = link_common.symbol_for(link_common.PORT_MANIFEST.read_text(), link_common.PORT_SOURCE.read_text())
+        symbol = link_common.symbol_for(link_common.PORT_SOURCE.read_text())
         self.assertIn(f'#[export_name = "{symbol}"]', link_common.PORT_SOURCE.read_text())
+
+    def test_the_port_of_the_mismatch_defines_another_abi_tag(self):
+        other = (link_common.HERE / "port-v0-99-0/src/lib.rs").read_text()
+        name = f'#[export_name = "{self.PREFIX}abi_v99"]'
+        self.assertIn(name, other)
+        self.assertNotIn(name, link_common.PORT_SOURCE.read_text())
 
 
 MSVC_MISSING = f"""error: linking with `link.exe` failed: exit code: 1120
