@@ -15302,6 +15302,9 @@ nodes:
     - test: a_recursive_lookup_fails_and_another_key_does_not
       kind: auxiliary
       reason: 'LeaseProvider.scala:68: computeIfAbsent refuses a recursive update. Not a case of the original (#884).'
+    - test: a_handled_recursive_lookup_keeps_the_lease_that_is_being_made
+      kind: auxiliary
+      reason: 'LeaseProvider.scala:68: a refused recursive update leaves the lease that is being made in place. Not a case of the original (#884).'
     - test: a_lookup_after_a_panic_tries_again
       kind: auxiliary
       reason: 'LeaseProvider.scala:68: computeIfAbsent keeps nothing after a failure. Not a case of the original (#884).'
