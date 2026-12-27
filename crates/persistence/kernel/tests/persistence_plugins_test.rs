@@ -23,13 +23,15 @@
 
 mod quint_replays {
   mod discarded_save;
+  mod full_mailbox;
   mod gated_store;
 
   pub(super) use discarded_save::DiscardedSave;
+  pub(super) use full_mailbox::FullMailbox;
   pub(super) use gated_store::{submit, submit_to, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 }
 
-use quint_replays::{submit, submit_to, DiscardedSave, FactoryGate, FactoryResult, GatedStore, CLEANUP};
+use quint_replays::{submit, submit_to, DiscardedSave, FactoryGate, FactoryResult, FullMailbox, GatedStore, CLEANUP};
 use std::{
   iter::repeat_with,
   num::NonZeroUsize,
@@ -622,4 +624,47 @@ fn retained_failed_save_dead_letters_never_hold_the_termination_hook() {
     assert!(world.terminate(), "retained failure pinned shutdown (queued = {queued})");
     assert!(world.retained(), "diagnostics must outlive termination");
   }
+}
+
+#[test]
+fn shutdown_drains_both_requests_queued_in_a_full_plugin_mailbox() {
+  for snapshot in [false, true] {
+    let mut world = FullMailbox::new(snapshot);
+    world.fill();
+    world.begin_shutdown();
+    world.start();
+    assert_eq!(world.next_entry(), 1);
+    assert_eq!(world.next_entry(), 2);
+    for id in [2, 1] {
+      world.expect_pending();
+      assert_eq!(world.complete(id), id);
+    }
+    assert!(world.terminated(), "lost shutdown marker for snapshot={snapshot}");
+    assert!(world.overflow_retained());
+  }
+}
+
+#[test]
+fn a_full_mailbox_does_not_pin_a_failed_or_panicking_plugin() {
+  for snapshot in [false, true] {
+    for outcome in [FactoryResult::Fail, FactoryResult::Panic] {
+      let mut world = FullMailbox::new(snapshot);
+      world.fill();
+      world.begin_shutdown();
+      world.fail(outcome);
+      assert!(world.terminated(), "dead plugin held the termination hook");
+      assert!(world.overflow_retained());
+    }
+  }
+}
+
+#[test]
+fn full_mailbox_does_not_strand_failed_save_cleanup() {
+  let world = DiscardedSave::build(true);
+  world.submit_save();
+  assert_eq!(world.storage_entry(), 1);
+  world.overflow_failure();
+  world.finish_cleanup();
+  assert!(world.terminate(), "rejected cleanup token pinned shutdown");
+  assert!(world.retained());
 }

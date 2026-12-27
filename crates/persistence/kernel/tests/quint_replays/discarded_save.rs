@@ -50,7 +50,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_testkit::test_kit::TestProbe;
 
-use super::gated_store::{submit, wait, GatedStore};
+use super::gated_store::{submit, wait, GatedStore, CLEANUP};
 
 const MAILBOX: &str = "observed-snapshot-queue";
 
@@ -117,7 +117,8 @@ impl Actor for Diagnostics {
   }
 }
 
-struct StopOnRelease;
+struct HoldTurn;
+struct FillQueue;
 
 pub(crate) struct DiscardedSave {
   letters: Arc<Mutex<Vec<DeadLetter>>>,
@@ -133,7 +134,7 @@ pub(crate) struct DiscardedSave {
   observed: Receiver<()>,
 }
 
-fn settings(store: GatedStore, hold: Sender<()>, release: Receiver<()>) -> PluginSettings {
+fn settings(store: GatedStore, hold: Sender<()>, release: Receiver<()>, bounded: bool) -> PluginSettings {
   let release = Arc::new(Mutex::new(release));
   PluginSettings::new(move |_, _| {
     let (store, hold, release) = (store.clone(), hold.clone(), Arc::clone(&release));
@@ -141,22 +142,31 @@ fn settings(store: GatedStore, hold: Sender<()>, release: Receiver<()>) -> Plugi
       SnapshotStore::props_with_plugin_internal(
         move || store.clone(),
         move |_, context, message| {
-          if message.is::<StopOnRelease>() {
+          if message.is::<HoldTurn>() {
             hold.send(()).expect("observe actor turn");
             release.lock().expect("gate").recv_timeout(wait()).expect("release actor");
-            context.stop(&context.self_ref());
+            if !bounded {
+              context.stop(&context.self_ref());
+            }
+            return Ok(None);
+          }
+          if message.is::<FillQueue>() {
             return Ok(None);
           }
           Ok(Some(message))
         },
       )
-      .with_mailbox(MAILBOX),
+      .with_mailbox(if bounded { "bounded-capacity:1" } else { MAILBOX }),
     )
   })
 }
 
 impl DiscardedSave {
   pub(crate) fn new() -> Self {
+    Self::build(false)
+  }
+
+  pub(crate) fn build(bounded: bool) -> Self {
     let (started, entries) = channel();
     let (finished, returns) = channel();
     let store = GatedStore::new(started, finished);
@@ -167,7 +177,7 @@ impl DiscardedSave {
     let mut dispatch = DispatchSettings::new();
     dispatch
       .set_mailbox_kind(MAILBOX, MailboxKind::Custom(Arc::new(QueueFactory(enqueued)), MailboxSemantics::Unbounded));
-    let plugin = settings(store.clone(), hold, release);
+    let plugin = settings(store.clone(), hold, release, bounded);
     let setup = ActorSystemSetup::empty()
       .with_setup(std_dispatcher_prerequisites())
       .with_setup(dispatch)
@@ -199,11 +209,28 @@ impl DiscardedSave {
   }
 
   pub(crate) fn queue_failure(&self) {
-    self.actor.tell(StopOnRelease, self.actor.no_sender());
+    self.actor.tell(HoldTurn, self.actor.no_sender());
     self.held.recv_timeout(wait()).expect("actor is in receive");
     self.queued.try_iter().for_each(drop);
     self.store.fail_save(1);
     self.queued.recv_timeout(wait()).expect("failure is in the mailbox");
+  }
+
+  pub(crate) fn overflow_failure(&self) {
+    self.actor.tell(HoldTurn, self.actor.no_sender());
+    self.held.recv_timeout(wait()).expect("actor is in receive");
+    self.actor.tell(FillQueue, self.actor.no_sender());
+    self.store.fail_save(1);
+    assert_eq!(self.returns.recv_timeout(wait()), Ok(1), "failed storage returned");
+    self.observed.recv_timeout(wait()).expect("failure token overflow");
+    assert!(self.retained(), "diagnostics retained the refused token");
+    self.stop.send(()).expect("allow dequeue");
+    assert_eq!(self.storage_entry(), CLEANUP, "cleanup must survive overflow");
+  }
+
+  pub(crate) fn finish_cleanup(&self) {
+    self.store.release(CLEANUP, true);
+    assert_eq!(self.returns.recv_timeout(wait()), Ok(CLEANUP), "cleanup completed");
   }
 
   pub(crate) fn stop_before_failure(&mut self) {
@@ -233,5 +260,14 @@ impl DiscardedSave {
 
   pub(crate) fn terminate(&self) -> bool {
     self.system.terminate().try_await_result(wait()).is_ok()
+  }
+}
+
+impl Drop for DiscardedSave {
+  fn drop(&mut self) {
+    // A replay can stop at the first divergence while the delete is still parked.
+    if !self.system.when_terminated().is_completed() {
+      self.store.release(CLEANUP, true);
+    }
   }
 }

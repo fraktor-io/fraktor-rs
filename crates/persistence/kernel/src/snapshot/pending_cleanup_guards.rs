@@ -17,9 +17,13 @@
 //! Unclaimed failed saves of one snapshot store incarnation.
 
 use alloc::collections::BTreeMap;
-use core::{cell::RefCell, sync::atomic::Ordering};
+use core::{cell::RefCell, sync::atomic::Ordering, time::Duration};
 
-use fraktor_actor_kernel::kernel::sync::{Arc, LendCell, SharedU64};
+use fraktor_actor_kernel::kernel::{
+  actor::{dead_letter::DeadLetter, ActorContext, FunctionRef},
+  event::EventClass,
+  sync::{Arc, LendCell, SharedU64},
+};
 
 use super::{failed_save::FailedSave, protocol::SaveSnapshotFailure};
 use crate::extension::termination_drain::AcceptedCallGuard;
@@ -37,6 +41,41 @@ pub(super) struct PendingCleanupGuards {
 impl PendingCleanupGuards {
   pub(super) const fn new() -> Self {
     Self { entries: LendCell::new(RefCell::new(BTreeMap::new())) }
+  }
+
+  /// A failure token can overflow the same mailbox as a shutdown marker.
+  /// Observe refusal outside that mailbox so a full queue cannot lose the
+  /// notification. No guard travels in a dead letter or a scheduled task.
+  pub(super) fn watch_refusals(pending: &Arc<Self>, context: &mut ActorContext<'_>) -> Option<FunctionRef> {
+    let stream = context.event_stream()?;
+    let owner = context.self_ref();
+    let scheduler = context.scheduler();
+    let dispatcher = context.dispatcher();
+    let pending = Arc::downgrade(pending);
+    let listener = context.add_function_ref(move |_, message| {
+      let Some(letter) = message.downcast_ref::<DeadLetter>() else { return };
+      let Some(token) = letter.message().downcast_ref::<FailedSave>() else { return };
+      let Some(pending) = pending.upgrade() else { return };
+      if letter.recipient() != &owner || !pending.contains(token) {
+        return;
+      }
+      let retry = scheduler.schedule_once_message(
+        Duration::from_millis(10),
+        owner.clone(),
+        letter.message().clone(),
+        letter.sender().clone(),
+        Arc::clone(&dispatcher),
+      );
+      if retry.is_err() {
+        drop(pending.claim(token));
+      }
+    });
+    stream.subscribe(Some(listener.as_actor_ref()), EventClass::of::<DeadLetter>());
+    Some(listener)
+  }
+
+  fn contains(&self, token: &FailedSave) -> bool {
+    self.entries.lend().is_some_and(|entries| entries.borrow().contains_key(&token.0))
   }
 
   /// The callback and stop serialize on the same cell. A late callback drops

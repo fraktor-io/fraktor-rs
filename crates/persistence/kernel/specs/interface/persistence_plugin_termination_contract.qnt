@@ -12,7 +12,7 @@ module persistence_plugin_termination_contract {
   pure val CALL_IDS = Set(1, 2)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  type SystemPhase = Running | StartingPlugin | WaitingForFactory | StoppingUser | DrainingPlugins | Discarding | Terminated
+  type SystemPhase = Running | MailboxFull | WaitingForSpace | StartingPlugin | WaitingForFactory | StoppingUser | DrainingPlugins | Discarding | Terminated
 
   // fraktor-added: observations at the mailbox, store entry and return.
   type CallStatus = Idle | Queued | Started | TimedOut | Cleaning | Completed | Rejected | FailureQueued | StoreStopped | Discarded
@@ -22,8 +22,9 @@ module persistence_plugin_termination_contract {
 
   // fraktor-added: replay labels.
   type Action = Init | SubmitCall({ id: int }) | StartCall({ id: int }) | CompleteCall({ id: int })
+    | FillMailbox | StopWithFullMailbox | DispatchQueued | RejectFullStart({ panics: bool })
     | QueueDuringStartup | StopDuringStartup | FactoryReady | FactoryFailed({ panics: bool })
-    | QueueFailureBeforeStop | StopBeforeFailure | RetainDeadLetter | EndWithRetainedLetter
+    | RetryCleanup | QueueFailureBeforeStop | StopBeforeFailure | RetainDeadLetter | EndWithRetainedLetter
     | ResponseTimeout | FailSave | FinishCleanup
     | RequestSystemTerminate | BeginPluginDrain | FinishSystemTerminate | RejectLateCall({ id: int }) | Rest
 
@@ -159,17 +160,54 @@ module persistence_plugin_termination_contract {
     state' = { ...state, calls: state.calls.set(1, Discarded) }, lastAction' = RetainDeadLetter,
   }
 
+  // fraktor-added: a full live store retries the refused failure notification and starts one delete.
+  action retryCleanup = all {
+    state.phase == Running, state.calls.get(1) == Started, state.calls.get(2) == Idle,
+    state' = { ...state, phase: Discarding, calls: state.calls.set(1, Cleaning) }, lastAction' = RetryCleanup,
+  }
+
   // fraktor-added: an observer can retain dead letters indefinitely without holding the hook.
   action endWithRetainedLetter = all {
-    state.phase == Discarding, state.calls.get(1) == Discarded,
+    state.phase == Discarding, state.calls.get(1).in(Set(Discarded, Completed)),
     state' = { ...state, phase: Terminated }, lastAction' = EndWithRetainedLetter,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-595
+  // fraktor-added: a third send overflows the two-place mailbox while the backend constructor waits.
+  action fillMailbox = all {
+    state == initial,
+    state' = { ...state, phase: MailboxFull, calls: Map(1 -> Queued, 2 -> Queued), submittedOrder: [1, 2] },
+    lastAction' = FillMailbox,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:665-674
+  // fraktor-added: an empty identity from a full queue leaves the barrier outstanding.
+  action stopWithFullMailbox = all {
+    state.phase == MailboxFull,
+    state' = { ...state, phase: WaitingForSpace }, lastAction' = StopWithFullMailbox,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:588-598
+  // fraktor-added: the retried barrier runs behind both accepted requests.
+  action dispatchQueued = all {
+    state.phase == WaitingForSpace,
+    state' = { ...state, phase: DrainingPlugins, calls: Map(1 -> Started, 2 -> Started), startedOrder: [1, 2] },
+    lastAction' = DispatchQueued,
+  }
+
+  // fraktor-added: death watch settles the barrier if construction fails before the first dequeue.
+  action rejectFullStart(panics: bool): bool = all {
+    state.phase == WaitingForSpace,
+    state' = { ...state, phase: Terminated, calls: Map(1 -> Rejected, 2 -> Rejected) },
+    lastAction' = RejectFullStart({ panics: panics }),
   }
 
   // fraktor-added: termination is absorbing.
   action step: bool = any {
     nondet i = CALL_IDS.oneOf()
     any { submitCall(i), startCall(i), completeCall(i), rejectLateCall(i) },
-    queueFailureBeforeStop, stopBeforeFailure, retainDeadLetter, endWithRetainedLetter,
+    fillMailbox, stopWithFullMailbox, dispatchQueued, rejectFullStart(false), rejectFullStart(true),
+    retryCleanup, queueFailureBeforeStop, stopBeforeFailure, retainDeadLetter, endWithRetainedLetter,
     queueDuringStartup, stopDuringStartup, factoryReady, factoryFailed(false), factoryFailed(true),
     responseTimeout, failSave, finishCleanup, requestSystemTerminate, beginPluginDrain, finishSystemTerminate,
     all { state.phase == Terminated, state' = state, lastAction' = Rest },
@@ -183,7 +221,8 @@ module persistence_plugin_termination_contract {
 
   // fraktor-added: the drain seals the prefix.
   val noLateStartAfterDrain = (state.phase == DrainingPlugins or state.phase == Terminated) implies
-    (caughtUp(state) or (state.calls.get(1) == Rejected and state.submittedOrder == [1] and state.startedOrder == []))
+    (caughtUp(state) or (state.startedOrder == [] and
+      state.submittedOrder.indices().forall(i => state.calls.get(state.submittedOrder[i]) == Rejected)))
 
   // fraktor-added: a rejected request never reached storage.
   val rejectedBeforeEntry = state.startedOrder.indices().forall(i => state.calls.get(state.startedOrder[i]) != Rejected)
@@ -194,6 +233,34 @@ module persistence_plugin_termination_contract {
 
   // fraktor-added: check the properties together.
   val invariant: bool = startOrderMatchesSubmission and terminationLosesNoAcceptedCall and noLateStartAfterDrain and rejectedBeforeEntry and retainedLetterCannotBlock
+
+  // fraktor-added: a refused cleanup token must not strand its original admission.
+  run fullMailboxCleanupTest = init.then(submitCall(1)).then(startCall(1)).then(retryCleanup)
+    .then(finishCleanup).then(endWithRetainedLetter).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: negative control for treating overflow as the end of cleanup.
+  run lostCleanupRetryTest = init.then(submitCall(1)).then(startCall(1))
+    .then(all { state' = { ...state, phase: Discarding, calls: state.calls.set(1, Completed) }, lastAction' = RetryCleanup })
+    .expect(drained(state))
+
+  // fraktor-added: a full mailbox must drain even when the second call returns first.
+  run fullMailboxDrainTest = init.then(fillMailbox).then(stopWithFullMailbox).then(dispatchQueued)
+    .then(completeCall(2)).expect(invariant and not(drained(state)))
+    .then(completeCall(1)).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: a refused constructor leaves no waiter for a full mailbox.
+  run fullMailboxFailedStartTest = init.then(fillMailbox).then(stopWithFullMailbox)
+    .then(rejectFullStart(false)).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: a panic in the constructor also retires the full mailbox.
+  run fullMailboxPanicTest = init.then(fillMailbox).then(stopWithFullMailbox)
+    .then(rejectFullStart(true)).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: negative control for losing the marker and waiting forever after both returns.
+  run lostFullMailboxBarrierTest = init.then(fillMailbox).then(stopWithFullMailbox).then(dispatchQueued)
+    .then(completeCall(2)).then(completeCall(1))
+    .then(all { state' = state, lastAction' = FinishSystemTerminate })
+    .expect(drained(state) and state.phase == DrainingPlugins)
 
   // fraktor-added: stop with the failure still queued and keep the dead letter through termination.
   run discardQueuedFailureTest = init.then(submitCall(1)).then(startCall(1)).then(queueFailureBeforeStop)

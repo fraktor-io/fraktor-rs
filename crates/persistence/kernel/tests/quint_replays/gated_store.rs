@@ -238,6 +238,14 @@ pub(crate) struct FactoryGate {
 
 impl FactoryGate {
   pub(crate) fn plugin(store: &GatedStore, snapshot: bool) -> (Self, PluginSettings) {
+    Self::with_mailbox(store, snapshot, None)
+  }
+
+  pub(crate) fn with_mailbox(
+    store: &GatedStore,
+    snapshot: bool,
+    mailbox: Option<&'static str>,
+  ) -> (Self, PluginSettings) {
     let (started, entered) = channel();
     let (resume, released) = channel();
     let released = Arc::new(Mutex::new(released));
@@ -253,11 +261,15 @@ impl FactoryGate {
           | FactoryResult::Panic => panic!("backend construction panicked"),
         }
       };
-      if snapshot {
-        Ok(SnapshotStore::props_with_context(move |_| create()))
+      let props = if snapshot {
+        SnapshotStore::props_with_context(move |_| create())
       } else {
-        Ok(AsyncWriteJournal::props_with_context(move |_| create()))
-      }
+        AsyncWriteJournal::props_with_context(move |_| create())
+      };
+      Ok(match mailbox {
+        | Some(id) => props.with_mailbox(id),
+        | None => props,
+      })
     });
     (Self { entered, resume }, plugin.with_dispatcher("factory-dispatcher"))
   }
