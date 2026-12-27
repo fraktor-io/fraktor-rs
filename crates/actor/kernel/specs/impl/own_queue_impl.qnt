@@ -39,8 +39,12 @@
 // `unbounded_queue_impl.qnt`. What one count reads while others go on is for the model
 // `a_count_meets_a_take` of tools/kernel-loom-tests, and so is the order of every access.
 //
-// `init` is one of two states: an empty mailbox at rest, and a run that has just taken two
-// envelopes, so that a bounded check gets to the later steps.
+// `init` is any state that keeps the invariant, so `quint verify` proves it by induction in
+// one step, for walks of any length. A replay starts at `start`: an empty mailbox at rest, or
+// a run that has just taken two envelopes.
+//
+// A definition whose argument is a whole step names it with a `val` first. Apalache writes an
+// argument out at every use, and nested ones did not end.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:371-410, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:412-427, actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:533-560, actor/src/main/java/org/apache/pekko/dispatch/AbstractNodeQueue.java:115-136
@@ -144,11 +148,15 @@ module own_queue_impl {
   pure def withEach(s: State, f: (Envelope) => Envelope): State = { ...s, e1: f(s.e1), e2: f(s.e2), e3: f(s.e3) }
 
   // fraktor-added: changes the envelope with the name `e`.
-  pure def withEnvelope(s: State, e: int, value: Envelope): State = {
-    ...s,
-    e1: if (e == 1) value else s.e1,
-    e2: if (e == 2) value else s.e2,
-    e3: if (e == 3) value else s.e3,
+  pure def withEnvelope(from: State, e: int, value: Envelope): State = {
+    val s = from
+    val changed = value
+    {
+      ...s,
+      e1: if (e == 1) changed else s.e1,
+      e2: if (e == 2) changed else s.e2,
+      e3: if (e == 3) changed else s.e3,
+    }
   }
 
   // fraktor-added: how many envelopes `p` holds for.
@@ -172,7 +180,8 @@ module own_queue_impl {
   pure def isBefore(b: Envelope, a: Envelope, leaves: (Envelope) => bool): bool = leaves(b) and drainKey(b) < drainKey(a)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-551
-  pure def drained(s: State, leaves: (Envelope) => bool): State = {
+  pure def drained(from: State, leaves: (Envelope) => bool): State = {
+    val s = from
     val after = withEach(s, e =>
       if (leaves(e))
         { ...e, place: Drained, exit: s.left + 1 + countOf(s, b => isBefore(b, e, leaves)), ends: e.ends + 1, sighted: false }
@@ -188,24 +197,33 @@ module own_queue_impl {
     s.e3.place == Buffered implies e.rank <= s.e3.rank,
   }
 
-  // fraktor-added: `b` has left before `a` although it was behind it.
-  pure def overtakes(before: State, after: State, b: int, a: int): bool = and {
-    isQueued(envelopeOf(before, a)),
-    isQueued(envelopeOf(before, b)),
-    envelopeOf(before, a).rank < envelopeOf(before, b).rank,
-    envelopeOf(after, b).exit > 0,
-    envelopeOf(after, a).exit == 0 or envelopeOf(after, a).exit > envelopeOf(after, b).exit,
+  // fraktor-added: `b` was behind `a` on the queue, and it has left before `a`.
+  pure def overtakes(b: Envelope, bAfter: Envelope, a: Envelope, aAfter: Envelope): bool = and {
+    a.rank < b.rank,
+    bAfter.exit > 0,
+    aAfter.exit == 0 or aAfter.exit > bAfter.exit,
+    isQueued(a),
+    isQueued(b),
   }
+
+  // fraktor-added: one of two envelopes overtakes the other.
+  pure def swaps(a: Envelope, aAfter: Envelope, b: Envelope, bAfter: Envelope): bool =
+    overtakes(a, aAfter, b, bAfter) or overtakes(b, bAfter, a, aAfter)
 
   // fraktor-added: no envelope overtakes another in this step. A close that finds a run with the
   // consumer drains the lists alone, and the run brings the rest of its buffer later.
   pure def keepsOrder(before: State, after: State): bool = or {
     before.consumer == InRun and after.closed and not(before.closed),
-    not(ENVELOPES.exists(a => ENVELOPES.exists(b => overtakes(before, after, b, a)))),
+    not(or {
+      swaps(before.e1, after.e1, before.e2, after.e2),
+      swaps(before.e1, after.e1, before.e3, after.e3),
+      swaps(before.e2, after.e2, before.e3, after.e3),
+    }),
   }
 
   // fraktor-added: tells the contract what the step showed.
-  pure def told(before: State, after: State): State = {
+  pure def told(before: State, reached: State): State = {
+    val after = reached
     val queued = countOf(after, isQueued)
     val isDrained = after.closed and after.consumer != InRun
     {
@@ -285,14 +303,149 @@ module own_queue_impl {
   // fraktor-added: a look begins.
   pure def sighting(s: State): State = withEach(s, e => { ...e, sighted: isQueued(e) })
 
+  // fraktor-added: how often an envelope at `place` has ended.
+  pure def endsAt(place: Place): int =
+    if (place == HandedOut or place == Drained or place == Refused or place == Lost) 1 else 0
+
+  // fraktor-added: `sent` has the envelope.
+  pure def isCounted(e: Envelope): bool = e.place != Unsent and e.place != Refused
+
+  // fraktor-added: the consumer is between `announce` and `settle`.
+  pure def isTakingIn(dequeue: Dequeue): bool = match dequeue {
+    | Announced(_) => true
+    | Moved => true
+    | _ => false
+  }
+
+  // fraktor-added: what the place of an envelope says of its other fields. Only the stashed one
+  // may be on `front`, or have been there.
+  pure def isSound(s: State, e: Envelope, isStashed: bool): bool = and {
+    e.place != Lost,
+    e.place == Front implies isStashed,
+    e.place == Incoming implies e.rank > 0,
+    e.ends == endsAt(e.place),
+    e.sighted implies isQueued(e),
+    0 <= e.rank and e.rank <= s.arrivals,
+    0 <= e.exit and e.exit <= s.left,
+    (e.exit > 0) == (e.place == HandedOut or e.place == Drained),
+    if (isQueued(e) or e.exit > 0) (isStashed or e.rank > 0) and (e.place == Front implies e.rank == 0) else e.rank == 0,
+  }
+
+  // fraktor-added: two envelopes have their own ranks, and the buffer is ahead of `incoming`.
+  pure def areApart(a: Envelope, b: Envelope): bool = and {
+    a.rank > 0 implies a.rank != b.rank,
+    a.place == Buffered and b.place == Incoming implies a.rank < b.rank,
+    b.place == Buffered and a.place == Incoming implies b.rank < a.rank,
+  }
+
+  // fraktor-added: what the counts say of the envelopes. `moved` misses none that is in the
+  // buffer or handed out, and has more only once a close has drained the buffer.
+  pure def areCountsSound(s: State): bool = {
+    val buffered = countOf(s, e => e.place == Buffered)
+    val taken = buffered + countOf(s, e => e.place == HandedOut)
+    and {
+      s.arrivals == countOf(s, e => e.rank > 0),
+      s.sent == countOf(s, isCounted),
+      taken <= s.moved and s.moved <= taken + countOf(s, e => e.place == Drained),
+      0 <= s.shownMoved and s.shownMoved <= s.moved,
+      0 <= s.held.length and s.held.length <= buffered,
+      s.held.isTaking == isTakingIn(s.dequeue),
+      s.dequeue == Moved implies s.moved - s.shownMoved + s.held.length == buffered,
+      s.dequeue != Moved implies s.held.length == buffered,
+      s.dequeue != Moved and s.dequeue != Settled implies s.shownMoved == s.moved,
+    }
+  }
+
+  // fraktor-added: who may have the consumer, and what is empty then.
+  pure def isConsumerSound(s: State): bool = and {
+    s.dequeue != NoDequeue implies s.consumer == InRun,
+    s.consumer == Gone implies s.closed,
+    s.closed implies s.consumer == InRun or s.consumer == Gone,
+    s.closed implies not(isAny(s, Incoming)) and not(isAny(s, Front)),
+    s.consumer == Gone implies not(isAny(s, Buffered)),
+    isAny(s, Drained) or isAny(s, Refused) implies s.closed,
+    s.dequeue == Announced(FromIncoming) implies not(isAny(s, Buffered)),
+    isAny(s, Front) implies s.dequeue == NoDequeue or s.dequeue == Announced(FromFront),
+  }
+
+  // fraktor-added: an envelope that was queued when the look found both lists empty is in the buffer.
+  pure def isLookSound(s: State): bool = and {
+    not(s.lookMissed),
+    s.look != HeldWasZero,
+    s.look == ListsWereEmpty implies countOf(s, e => e.sighted and e.place != Buffered) == 0,
+  }
+
+  // fraktor-added: the rules that the induction needs. No action reads `drained`, `queued` or
+  // `activeRuns` of the contract, and nothing is said of them.
+  pure def inductive(s: State): bool = and {
+    isSound(s, s.e1, false),
+    isSound(s, s.e2, false),
+    isSound(s, s.e3, true),
+    areApart(s.e1, s.e2),
+    areApart(s.e1, s.e3),
+    areApart(s.e2, s.e3),
+    areCountsSound(s),
+    isConsumerSound(s),
+    isLookSound(s),
+    s.seen.closed == s.closed,
+  }
+
   // fraktor-added: the mailbox at rest.
   action startAtRest: bool = state' = initial
 
   // fraktor-added: the run with two envelopes.
   action startInRun: bool = state' = IN_RUN
 
-  // fraktor-added: the states that a check and a replay start from.
-  action init: bool = any { startAtRest, startInRun }
+  // fraktor-added: the states that a replay starts from.
+  action start: bool = any { startAtRest, startInRun }
+
+  // fraktor-added: any state that keeps `inductive`. The rules give the fields that are not chosen.
+  action anywhere: bool = {
+    nondet place1 = Set(Unsent, Counted, Incoming, Buffered, HandedOut, Drained, Refused).oneOf()
+    nondet place2 = Set(Unsent, Counted, Incoming, Buffered, HandedOut, Drained, Refused).oneOf()
+    nondet place3 = Set(Unsent, Counted, Incoming, Front, Buffered, HandedOut, Drained, Refused).oneOf()
+    nondet rank1 = 0.to(3).oneOf()
+    nondet rank2 = 0.to(3).oneOf()
+    nondet rank3 = 0.to(3).oneOf()
+    nondet exit1 = Int.oneOf()
+    nondet exit2 = Int.oneOf()
+    nondet exit3 = Int.oneOf()
+    nondet left = Int.oneOf()
+    nondet sighted1 = Bool.oneOf()
+    nondet sighted2 = Bool.oneOf()
+    nondet sighted3 = Bool.oneOf()
+    nondet moved = 0.to(3).oneOf()
+    nondet shownMoved = 0.to(3).oneOf()
+    nondet heldLength = 0.to(3).oneOf()
+    nondet consumer = Set(Parked, InRun, Lent, Gone).oneOf()
+    nondet dequeue = Set(NoDequeue, Announced(FromFront), Announced(FromIncoming), Moved, Settled).oneOf()
+    nondet look = Set(NobodyLooks, ListsWereEmpty, SaidYes, SaidNo).oneOf()
+    nondet isClosed = Bool.oneOf()
+    val envelopes = {
+      ...initial,
+      e1: { place: place1, rank: rank1, exit: exit1, ends: endsAt(place1), sighted: sighted1 },
+      e2: { place: place2, rank: rank2, exit: exit2, ends: endsAt(place2), sighted: sighted2 },
+      e3: { place: place3, rank: rank3, exit: exit3, ends: endsAt(place3), sighted: sighted3 },
+    }
+    val s = {
+      ...envelopes,
+      arrivals: countOf(envelopes, e => e.rank > 0),
+      left: left,
+      sent: countOf(envelopes, isCounted),
+      moved: moved,
+      shownMoved: shownMoved,
+      held: { length: heldLength, isTaking: isTakingIn(dequeue) },
+      consumer: consumer,
+      dequeue: dequeue,
+      look: look,
+      closed: isClosed,
+      seen: { ...contract::fresh, closed: isClosed },
+    }
+    all { inductive(s), state' = s }
+  }
+
+  // fraktor-added: the states that the induction starts from.
+  action init: bool = any { start, anywhere }
 
   // fraktor-added: a sender counts its envelope before it pushes it. Senders differ only by name,
   // so they come in the order of their names.
@@ -537,12 +690,14 @@ module own_queue_impl {
   // fraktor-added: a look says "empty" only when no envelope was there from its start to its end.
   val lookMissesNothing: bool = not(state.lookMissed)
 
-  // fraktor-added: the promises. The contract has the order, the close and that each envelope ends once.
+  // fraktor-added: the promises, and the rules that the induction needs. The contract has the
+  // order, the close and that each envelope ends once.
   val invariant: bool = and {
     contract::contractHolds(state.seen),
     countIsAnUpperBound,
     countIsExactAtRest,
     lookMissesNothing,
+    inductive(state),
   }
 
   // fraktor-added: the lists are empty and the buffer is not published yet, but the look finds out.

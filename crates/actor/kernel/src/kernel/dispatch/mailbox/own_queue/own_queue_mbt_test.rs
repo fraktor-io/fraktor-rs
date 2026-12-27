@@ -369,7 +369,7 @@ where
     gen_config: RunConfig {
       spec: SPEC.into(),
       main: Some("own_queue_impl".into()),
-      init: None,
+      init: Some("start".into()),
       step: Some(step.into()),
       max_samples: Some(samples),
       max_steps: Some(STEPS),
