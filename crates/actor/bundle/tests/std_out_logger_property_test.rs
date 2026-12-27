@@ -801,6 +801,30 @@ fn std_out_logger_prints_the_stack_trace_of_an_application_error_named_like_a_no
   }
 }
 
+// The class of a borrowed cause is the class behind the reference, so a borrow
+// does not change what `stackTraceFor` decides (Logging.scala:1165-1174).
+#[test]
+fn std_out_logger_tells_a_borrowed_cause_by_the_type_behind_the_reference() {
+  let mut timeout = AskTimeoutException::new("timed out");
+  let twice: &&AskTimeoutException = &&timeout;
+  for event in [
+    Error::with_cause(&timeout, "source".to_owned(), 0, "message"),
+    Error::with_cause(twice, "source".to_owned(), 0, "message"),
+    Error::with_cause(&mut timeout, "source".to_owned(), 0, "message"),
+  ] {
+    let (printed, _) = print_with_causes(&event);
+    assert!(event.cause_stack_trace().is_none(), "{printed}");
+    assert_eq!(printed.lines().count(), 1, "{printed}");
+  }
+  for event in [
+    Error::with_cause(&app::AskTimeoutException, "source".to_owned(), 0, "message"),
+    Error::with_cause(&mut app::AskTimeoutException, "source".to_owned(), 0, "message"),
+  ] {
+    let (printed, _) = print_with_causes(&event);
+    assert!(event.cause_stack_trace().is_some(), "{printed}");
+  }
+}
+
 // `printStackTrace` follows `getCause`, also for a shared `ActorError`.
 #[test]
 fn std_out_logger_prints_the_nested_causes_of_a_shared_actor_error() {
