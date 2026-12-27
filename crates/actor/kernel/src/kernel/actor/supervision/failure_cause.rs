@@ -228,8 +228,13 @@ impl FailureCause {
   /// Returns which of the kernel's own exceptions the Rust type `type_name` is.
   ///
   /// The whole path is compared, so a type of an application that only shares
-  /// the last segment is another one.
+  /// the last segment is another one. A borrowed value is the value behind its
+  /// references, so the leading `&` and `&mut` of the name are left out.
   pub(crate) fn payload_of_type(type_name: &str) -> CausePayload {
+    let mut type_name = type_name;
+    while let Some(referent) = type_name.strip_prefix('&') {
+      type_name = referent.strip_prefix("mut ").unwrap_or(referent);
+    }
     if type_name == any::type_name::<ActorKilledError>() {
       CausePayload::ActorKilled
     } else if type_name == any::type_name::<DeathPactException>() {
