@@ -55,6 +55,12 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/OverflowStrategy.scala:34-98
   SCN-SRB-002:
     quint_runs:
+    - batchAggregateResumeKeepsPartialMutationTest
+    - batchAggregateRestartDropsPartialMutationTest
+    - batchAggregateStopKeepsPartialMutationTest
+    - conflateAggregateResumeKeepsPartialMutationTest
+    - conflateAggregateRestartDropsPartialMutationTest
+    - conflateAggregateStopKeepsPartialMutationTest
     - batchHeavySeedTest
     - batchAggregateResumePreservesBudgetTest
     - batchAggregateRestartDropsAggTest
@@ -134,6 +140,18 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1219-1319
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2555-2610
 negative_control_runs:
+  batchAggregateResumeKeepsPartialMutationTest:
+    ears_ids: [EARS-SRB-004]
+    breaks: [resumeKeepsBatch]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  conflateAggregateResumeKeepsPartialMutationTest:
+    ears_ids: [EARS-SRB-004]
+    breaks: [resumeKeepsBatch]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
+  batchAggregateRestartDropsPartialMutationTest:
+    ears_ids: [EARS-SRB-004]
+    breaks: [failuresRespectStrategy]
+    mbt_replays: [mbt-replays/stream-rate-buffer-ops-mutants.json]
   bufferBackpressureAndDrainTest:
     ears_ids: [EARS-SRB-001, EARS-SRB-002, EARS-SRB-003]
     breaks: [bufferDirectPassthrough, backpressureStopsPullWhenFull, bufferDrainsBeforeComplete]

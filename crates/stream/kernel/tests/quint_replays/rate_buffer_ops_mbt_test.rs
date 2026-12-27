@@ -42,6 +42,12 @@ use serde::{Deserialize, Serialize};
 
 const SPEC: &str = "specs/interface/rate_buffer_ops_contract.qnt";
 const RUNS: &[(&str, usize)] = &[
+  ("batchAggregateResumeKeepsPartialMutationTest", 5),
+  ("batchAggregateRestartDropsPartialMutationTest", 5),
+  ("batchAggregateStopKeepsPartialMutationTest", 3),
+  ("conflateAggregateResumeKeepsPartialMutationTest", 5),
+  ("conflateAggregateRestartDropsPartialMutationTest", 5),
+  ("conflateAggregateStopKeepsPartialMutationTest", 3),
   ("bufferBackpressureAndDrainTest", 9),
   ("bufferFailsTest", 4),
   ("bufferDropsHeadTest", 5),
@@ -74,6 +80,42 @@ const RUNS: &[(&str, usize)] = &[
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
+  Mutant {
+    name: "BugBatchAggregateResumeRollsBackPartialMutation",
+    run: "batchAggregateResumeKeepsPartialMutationTest",
+    edits: &[(
+      "failed(updated),\n    lastAction' = BatchPushAggregateFail",
+      "failed(if (state.strategy == Resume) state else updated),\
+       \n    lastAction' = BatchPushAggregateFail",
+    )],
+    violates: ("resumeKeepsBatch", "batchPushAggregateFail"),
+    diverges: "batchAggregateResumeKeepsPartialMutationTest step 2 BatchPushAggregateFail.aggMutated: \
+               expected false, got true",
+  },
+  Mutant {
+    name: "BugConflateAggregateResumeRollsBackPartialMutation",
+    run: "conflateAggregateResumeKeepsPartialMutationTest",
+    edits: &[(
+      "failed(updated),\n    lastAction' = ConflatePushAggregateFail",
+      "failed(if (state.strategy == Resume) state else updated),\
+       \n    lastAction' = ConflatePushAggregateFail",
+    )],
+    violates: ("resumeKeepsBatch", "conflatePushAggregateFail"),
+    diverges: "conflateAggregateResumeKeepsPartialMutationTest step 2 ConflatePushAggregateFail.aggMutated: \
+               expected false, got true",
+  },
+  Mutant {
+    name: "BugBatchAggregateRestartKeepsPartialMutation",
+    run: "batchAggregateRestartDropsPartialMutationTest",
+    edits: &[(
+      "failed(updated),\n    lastAction' = BatchPushAggregateFail",
+      "if (state.strategy == Restart) { ...failed(updated), aggMutated: updated.aggMutated } else failed(updated),\
+       \n    lastAction' = BatchPushAggregateFail",
+    )],
+    violates: ("failuresRespectStrategy", "batchPushAggregateFail"),
+    diverges: "batchAggregateRestartDropsPartialMutationTest step 2 BatchPushAggregateFail.aggMutated: \
+               expected true, got false",
+  },
   Mutant {
     name: "BugBufferEnqueueWhenOutAvailable",
     run: "bufferBackpressureAndDrainTest",
@@ -135,11 +177,11 @@ const MUTANTS: &[Mutant<'_>] = &[
     run: "batchAggregateResumePreservesBudgetTest",
     edits: &[
       (
-        "failed(state),\n    lastAction' = BatchPushAggregateFail",
-        "failed(if (state.strategy == Resume) { ...state, batchLeft: state.batchLeft - 1 } else state),\
+        "failed(updated),\n    lastAction' = BatchPushAggregateFail",
+        "failed(if (state.strategy == Resume) { ...updated, batchLeft: state.batchLeft - 1 } else updated),\
          \n    lastAction' = BatchPushAggregateFail",
       ),
-      (".then(batchPushAggregateFail).then(batchPushAggregate(1))", ".then(batchPushAggregateFail)"),
+      (".then(batchPushAggregateFail(false)).then(batchPushAggregate(1))", ".then(batchPushAggregateFail(false))"),
     ],
     violates: ("resumeKeepsBatch", "batchPushAggregateFail"),
     diverges: "batchAggregateResumePreservesBudgetTest step 2 BatchPushAggregateFail.batchLeft: expected 0, got 1",
@@ -148,8 +190,8 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugBatchAggregateRestartKeepsAgg",
     run: "batchAggregateRestartDropsAggTest",
     edits: &[(
-      "failed(state),\n    lastAction' = BatchPushAggregateFail",
-      "if (state.strategy == Restart) { ...failed(state), hasAgg: true } else failed(state),\
+      "failed(updated),\n    lastAction' = BatchPushAggregateFail",
+      "if (state.strategy == Restart) { ...failed(updated), hasAgg: true } else failed(updated),\
          \n    lastAction' = BatchPushAggregateFail",
     )],
     violates: ("failuresRespectStrategy", "batchPushAggregateFail"),
@@ -159,8 +201,8 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugConflateAggregateResumeClearsAgg",
     run: "conflateAggregateResumeKeepsAggTest",
     edits: &[(
-      "failed(state),\n    lastAction' = ConflatePushAggregateFail",
-      "failed(if (state.strategy == Resume) { ...state, hasAgg: false } else state),\
+      "failed(updated),\n    lastAction' = ConflatePushAggregateFail",
+      "failed(if (state.strategy == Resume) { ...updated, hasAgg: false } else updated),\
          \n    lastAction' = ConflatePushAggregateFail",
     )],
     violates: ("resumeKeepsBatch", "conflatePushAggregateFail"),
@@ -197,6 +239,10 @@ enum Phase {
 const COST_ERROR: i32 = -1;
 const SEED_ERROR: i32 = -2;
 const AGGREGATE_ERROR: i32 = -3;
+const PARTIAL_AGGREGATE_ERROR: i32 = -4;
+// Successful costs sum to at most three in a batch. Reserve the hundreds for
+// failed updates so a retained mutation cannot be mistaken for consumed weight.
+const PARTIAL_MARK: i32 = 100;
 const MAX: i32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -243,6 +289,7 @@ struct Seen {
   upstream_done: bool,
   batch_left: i32,
   has_agg: bool,
+  agg_mutated: bool,
   has_pending: bool,
   pending_cost: i32,
   expand_iter_rem: usize,
@@ -281,6 +328,10 @@ fn seed(n: i32) -> Result<i32, io::Error> {
 fn aggregate(sum: &mut i32, n: i32) -> Result<(), io::Error> {
   if n == AGGREGATE_ERROR {
     return Err(io::Error::other("aggregate"));
+  }
+  if n == PARTIAL_AGGREGATE_ERROR {
+    *sum += PARTIAL_MARK;
+    return Err(io::Error::other("aggregate after partial mutation"));
   }
   *sum += n;
   Ok(())
@@ -411,7 +462,13 @@ impl Bench {
       | "BatchPushAggregate" | "BatchPushDeferPending" => Turn::Push(pick(step, "cost")),
       | "BatchPushCostFail" => Turn::Push(COST_ERROR),
       | "BatchPushSeedFail" | "ConflatePushSeedFail" => Turn::Push(SEED_ERROR),
-      | "BatchPushAggregateFail" | "ConflatePushAggregateFail" => Turn::Push(AGGREGATE_ERROR),
+      | "BatchPushAggregateFail" | "ConflatePushAggregateFail" => {
+        if pick(step, "mutated") {
+          Turn::Push(PARTIAL_AGGREGATE_ERROR)
+        } else {
+          Turn::Push(AGGREGATE_ERROR)
+        }
+      },
       | "BufPull" | "BatchPullFlush" | "ConflatePull" | "ExpandPullFromIter" => Turn::Pull,
       | "BatchPullPendingFail" => Turn::FailPending,
       | "BufUpstreamComplete" | "ExpandUpstreamComplete" => Turn::Complete,
@@ -433,6 +490,8 @@ impl Bench {
     if self.stream.phase() == Phase::Failed {
       if matches!(turn, Turn::FailPending) {
         self.queued.clear();
+      } else if matches!(self.operator, Operator::Batch | Operator::Conflate) && self.strategy == Strategy::Stop {
+        self.queued = self.replay_prefix_with(Strategy::Resume).drain();
       }
       return;
     }
@@ -443,7 +502,11 @@ impl Bench {
   }
 
   fn replay_prefix(&self) -> Stream {
-    let mut other = Stream::new(self.operator, self.overflow, self.strategy);
+    self.replay_prefix_with(self.strategy)
+  }
+
+  fn replay_prefix_with(&self, strategy: Strategy) -> Stream {
+    let mut other = Stream::new(self.operator, self.overflow, strategy);
     for &t in &self.turns {
       other.play(self.operator, t);
     }
@@ -454,7 +517,7 @@ impl Bench {
   // by finding the first unit input the stage defers. A heavy seed can exceed MAX.
   fn check_remaining_budget(&self) {
     let mut other = self.replay_prefix();
-    let used = self.queued.first().copied().unwrap_or_default();
+    let used = self.queued.first().copied().unwrap_or_default() % PARTIAL_MARK;
     for _ in 0..(MAX - used) {
       other.probe.push(1);
       assert!(other.probe.pulled(), "a unit input still fits after {used} weight");
@@ -464,6 +527,7 @@ impl Bench {
   }
 
   fn seen(&self) -> Seen {
+    let raw = self.queued.first().copied().unwrap_or_default();
     let batching = matches!(self.operator, Operator::Batch | Operator::Conflate);
     let (remaining, expanded) = self.stream.expansion_start.map_or((0, false), |start| {
       let emitted = self.stream.delivered() - start;
@@ -479,11 +543,12 @@ impl Bench {
       out_available: self.out_available,
       upstream_done: self.stream.upstream_done,
       batch_left: match self.operator {
-        | Operator::Batch => MAX - self.queued.first().copied().unwrap_or_default(),
+        | Operator::Batch => MAX - raw % PARTIAL_MARK,
         | Operator::Conflate => 1,
         | _ => MAX,
       },
       has_agg: batching && !self.queued.is_empty(),
+      agg_mutated: batching && raw >= PARTIAL_MARK,
       has_pending: batching && self.queued.len() > 1,
       pending_cost: if batching { self.queued.get(1).copied().unwrap_or_default() } else { 0 },
       expand_iter_rem: remaining,
