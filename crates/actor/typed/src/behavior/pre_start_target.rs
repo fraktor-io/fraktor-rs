@@ -22,7 +22,7 @@ use core::any::{Any, TypeId};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::Behavior,
+  behavior::{error::BehaviorProtocolError, Behavior},
   context::ActorContext,
   internal::context::erased::{ErasedContextView, RewrapBehaviorFn},
 };
@@ -44,11 +44,13 @@ impl<'a, T: Send + 'static> PreStartTarget<'a, T> {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorError`] when starting the nested behavior fails.
+  /// Returns [`ActorError`] when starting the nested behavior fails, or when
+  /// `ctx` provides no erased context view for the other message type.
   ///
   /// # Panics
   ///
-  /// Panics when `ctx` does not provide an erased context view.
+  /// Never panics in practice: the only check left is that two message types
+  /// with one `TypeId` are the same type.
   pub fn start<O: 'static>(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<T>, ActorError> {
     if let Some(erased) = ctx.as_erased_context() {
       let mut view =
@@ -61,6 +63,6 @@ impl<'a, T: Send + 'static> PreStartTarget<'a, T> {
       let started = nested.start(ctx)?;
       return Ok(*(Box::new(started) as Box<dyn Any>).downcast::<Behavior<T>>().expect("O equals T"));
     }
-    panic!("ActorContext must support erased context view for heterogeneous interception");
+    Err(BehaviorProtocolError::MissingErasedContext.into())
   }
 }

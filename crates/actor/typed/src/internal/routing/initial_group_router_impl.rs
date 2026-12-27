@@ -17,7 +17,7 @@
 //! Starting behavior of a group router before its first receptionist listing.
 
 use alloc::{boxed::Box, collections::VecDeque, format, sync::Arc};
-use core::any::{self, Any, TypeId};
+use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use spin::Mutex;
@@ -154,17 +154,7 @@ impl<T: Send + 'static> InitialGroupRouterImpl<T> {
     ctx: &mut dyn ActorContext<T>,
     message: Box<dyn Any + Send>,
   ) -> Result<Behavior<T>, ActorError> {
-    let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
-      let wrapped: Box<dyn Any + Send> = Box::new(message);
-      *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")
-    } else {
-      match message.downcast::<T>() {
-        | Ok(typed) => *typed,
-        | Err(_) => {
-          panic!("a typed behavior expecting {} received a message of an incompatible type", any::type_name::<T>())
-        },
-      }
-    };
+    let typed = TypeMismatchMessage::typed_message::<T>(message)?;
     self.stash_or_forward(ctx, typed)
   }
 }

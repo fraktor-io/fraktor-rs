@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
-  behavior::Behavior,
+  behavior::{error::BehaviorProtocolError, Behavior},
   context::{
     ActorContext, AskRequest, ChildBehavior, EffectorScope, ErasedMessageAdapter, PipeToSelfRequest,
     ScheduleOncePayload,
@@ -136,12 +136,9 @@ impl<U: Send + 'static> ErasedContextView<'_, U> {
   ///
   /// # Errors
   ///
-  /// Returns the [`ActorError`] `nested` fails with.
-  ///
-  /// # Panics
-  ///
-  /// Panics when the interceptor changes the message type and `ctx` has no
-  /// erased view.
+  /// Returns the [`ActorError`] `nested` fails with, or
+  /// [`BehaviorProtocolError::MissingErasedContext`] when the interceptor
+  /// changes the message type and `ctx` has no erased view.
   pub(crate) fn deliver_bypassed<O: Send + 'static>(
     ctx: &mut dyn ActorContext<O>,
     nested: &Behavior<U>,
@@ -159,7 +156,7 @@ impl<U: Send + 'static> ErasedContextView<'_, U> {
       let next = same_typed.interpret_any_message(ctx, message)?;
       return Ok(*(Box::new(next) as Box<dyn Any>).downcast::<Behavior<U>>().expect("O equals I"));
     }
-    panic!("ActorContext must support erased context view for heterogeneous bypass");
+    Err(BehaviorProtocolError::MissingErasedContext.into())
   }
 }
 

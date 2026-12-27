@@ -22,7 +22,7 @@ use core::any::{Any, TypeId};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{Behavior, Signal},
+  behavior::{error::BehaviorProtocolError, Behavior, Signal},
   context::ActorContext,
   internal::context::erased::{ErasedContextView, RewrapBehaviorFn},
 };
@@ -45,11 +45,13 @@ impl<'a, T: Send + 'static> SignalTarget<'a, T> {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorError`] when handling `signal` fails.
+  /// Returns [`ActorError`] when handling `signal` fails, or when
+  /// `ctx` provides no erased context view for the other message type.
   ///
   /// # Panics
   ///
-  /// Panics when `ctx` does not provide an erased context view.
+  /// Never panics in practice: the only check left is that two message types
+  /// with one `TypeId` are the same type.
   pub fn apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal) -> Result<Behavior<T>, ActorError> {
     if let Some(erased) = ctx.as_erased_context() {
       let mut view =
@@ -62,7 +64,7 @@ impl<'a, T: Send + 'static> SignalTarget<'a, T> {
       let next = nested.interpret_signal(ctx, signal)?;
       return Ok(*(Box::new(next) as Box<dyn Any>).downcast::<Behavior<T>>().expect("O equals T"));
     }
-    panic!("ActorContext must support erased context view for heterogeneous interception");
+    Err(BehaviorProtocolError::MissingErasedContext.into())
   }
 
   pub(crate) const fn behavior(&self) -> &'a Behavior<T> {

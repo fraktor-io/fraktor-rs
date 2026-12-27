@@ -22,6 +22,7 @@ mod behavior_interceptor;
 mod behaviors;
 mod child_failed;
 mod death_pact_exception;
+pub mod error;
 mod extensible_behavior;
 mod into_message_transformer;
 mod message_adaption_failure;
@@ -59,13 +60,14 @@ pub use supervise::Supervise;
 pub use supervisor_strategy::SupervisorStrategy;
 pub use terminated::Terminated;
 
-use alloc::{boxed::Box, sync::Arc};
+use alloc::{boxed::Box, format, sync::Arc};
 use core::{any::Any, fmt};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_domain::behavior::{BehaviorTag, CanonicalStep};
 
 use crate::{
+  behavior::error::BehaviorProtocolError,
   context::ActorContext,
   internal::{
     behavior::{
@@ -282,8 +284,9 @@ impl<T: 'static> Behavior<T> {
   /// leaving non-matching messages unhandled.
   ///
   /// Mirrors `Behavior.transformMessages`. Signals are not transformed.
-  /// Stacking the same [`MessageTransformer`]
-  /// deduplicates to a single interceptor; stacking a different matcher panics.
+  /// Stacking the same [`MessageTransformer`] deduplicates to a single
+  /// interceptor; an actor whose stack has a different matcher fails with
+  /// [`BehaviorProtocolError::TransformMessagesConflict`].
   #[track_caller]
   pub fn transform_messages<O, F>(self, matcher: F) -> Behavior<O>
   where
@@ -373,12 +376,9 @@ impl<T: 'static> Behavior<T> {
   /// # Errors
   ///
   /// Returns [`ActorError`] when the behavior or its interceptor returns an
-  /// error.
-  ///
-  /// # Panics
-  ///
-  /// Panics when this behavior is `same`, `unhandled` or deferred, which
-  /// cannot handle an input before they are resolved or started.
+  /// error, and with a [`BehaviorProtocolError`] when this behavior is `same`,
+  /// `unhandled` or deferred, which cannot handle an input before they are
+  /// resolved or started.
   pub fn interpret_message(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<PartialReceive<T>, ActorError> {
     let mut slot = Some(message);
     let next = self.interpret_message_in_place(ctx, &mut slot)?;
@@ -431,11 +431,8 @@ impl<T: 'static> Behavior<T> {
   /// # Errors
   ///
   /// Returns [`ActorError`] when the signal handler or its interceptor returns
-  /// an error.
-  ///
-  /// # Panics
-  ///
-  /// Panics as [`Self::interpret_message`] does, and when a `Terminated` (or
+  /// an error, as [`Self::interpret_message`] does for a behavior that cannot
+  /// handle an input, and with a [`DeathPactException`] when a `Terminated` (or
   /// `ChildFailed`) signal is left unhandled: that is the death pact.
   pub fn interpret_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError> {
     let result = self.interpret(ctx, Input::Signal(signal))?;
@@ -477,8 +474,10 @@ impl<T: 'static> Behavior<T> {
 
   fn interpret(&self, ctx: &mut dyn ActorContext<T>, input: Input<'_, T>) -> Result<Behavior<T>, ActorError> {
     match &self.kind {
-      | Kind::Same | Kind::Unhandled => panic!("cannot execute with [{self:?}] as behavior"),
-      | Kind::Deferred(_) => panic!("deferred [{self:?}] should not be passed to interpreter"),
+      | Kind::Same | Kind::Unhandled => {
+        Err(BehaviorProtocolError::NotExecutable { behavior: format!("{self:?}") }.into())
+      },
+      | Kind::Deferred(_) => Err(BehaviorProtocolError::DeferredNotStarted { behavior: format!("{self:?}") }.into()),
       | Kind::Ignore => Ok(Behavior::same()),
       | Kind::Stopped(callback) => {
         if let (Input::Signal(Signal::PostStop), Some(callback)) = (&input, callback) {
@@ -527,12 +526,8 @@ impl<T: 'static> Behavior<T> {
   /// # Errors
   ///
   /// Returns [`ActorError`] when the behavior or its interceptor returns an
-  /// error.
-  ///
-  /// # Panics
-  ///
-  /// Panics when this behavior is `same`, `unhandled`, or deferred, or when
-  /// an extensible behavior receives a message of an incompatible type.
+  /// error, and with a [`BehaviorProtocolError`] when this behavior is `same`,
+  /// `unhandled` or deferred, or receives a message of an incompatible type.
   #[doc(hidden)]
   pub fn interpret_any_message(
     &self,
@@ -556,8 +551,12 @@ impl<T: 'static> Behavior<T> {
     T: Send + 'static,
   {
     let received = match &self.kind {
-      | Kind::Same | Kind::Unhandled => panic!("cannot execute with [{self:?}] as behavior"),
-      | Kind::Deferred(_) => panic!("deferred [{self:?}] should not be passed to interpreter"),
+      | Kind::Same | Kind::Unhandled => {
+        return Err(BehaviorProtocolError::NotExecutable { behavior: format!("{self:?}") }.into())
+      },
+      | Kind::Deferred(_) => {
+        return Err(BehaviorProtocolError::DeferredNotStarted { behavior: format!("{self:?}") }.into())
+      },
       | Kind::Ignore => return Ok(PartialAnyReceive::Handled(Behavior::same())),
       | Kind::Stopped(_) | Kind::Failed(_) => return Ok(PartialAnyReceive::Handled(self.clone())),
       | Kind::Empty => return Ok(PartialAnyReceive::Unhandled(message)),
@@ -572,14 +571,6 @@ impl<T: 'static> Behavior<T> {
     }
   }
 
-  /// Returns whether `predicate` holds for any interceptor in this behavior
-  /// stack, traversing across heterogeneous outer/inner message types.
-  ///
-  /// Mirrors `Behavior.existsInStack` for `InterceptorImpl` deduplication.
-  ///
-  /// # Panics
-  ///
-  /// Panics when it reaches a deferred behavior, which must be started first.
   /// Returns this stack without the interceptors `predicate` holds for, or
   /// `None` when it has none of them.
   pub(crate) fn without_interceptors(
@@ -592,14 +583,24 @@ impl<T: 'static> Behavior<T> {
     }
   }
 
-  pub(crate) fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool {
+  /// Returns whether `predicate` holds for any interceptor in this behavior
+  /// stack, traversing across heterogeneous outer/inner message types.
+  ///
+  /// Mirrors `Behavior.existsInStack` for `InterceptorImpl` deduplication.
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of `predicate`, or
+  /// [`BehaviorProtocolError::DeferredInStack`] when it reaches a deferred
+  /// behavior, which must be started first.
+  pub(crate) fn exists_interceptor_in_stack(
+    &self,
+    predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> Result<bool, BehaviorProtocolError>,
+  ) -> Result<bool, BehaviorProtocolError> {
     match &self.kind {
       | Kind::Intercepted(intercepted) => intercepted.exists_interceptor_in_stack(predicate),
-      | Kind::Deferred(_) => panic!(
-        "Cannot verify behavior existence when there are deferred in the behavior stack, Behavior.start the stack \
-         first. This is probably a bug, please create an issue. {self:?}"
-      ),
-      | _ => false,
+      | Kind::Deferred(_) => Err(BehaviorProtocolError::DeferredInStack { behavior: format!("{self:?}") }),
+      | _ => Ok(false),
     }
   }
 

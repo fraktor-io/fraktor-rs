@@ -21,7 +21,7 @@ use core::any::{Any, TypeId};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{Behavior, PartialReceive, Signal},
+  behavior::{error::BehaviorProtocolError, Behavior, PartialReceive, Signal},
   context::ActorContext,
   internal::context::erased::{ErasedContextView, RewrapBehaviorFn},
 };
@@ -55,11 +55,13 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorError`] when handling `message` fails.
+  /// Returns [`ActorError`] when handling `message` fails, or when
+  /// `ctx` provides no erased context view for the other message type.
   ///
   /// # Panics
   ///
-  /// Panics when `ctx` does not provide an erased context view.
+  /// Never panics in practice: the only check left is that two message types
+  /// with one `TypeId` are the same type.
   pub fn apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<PartialReceive<T>, ActorError> {
     let mut slot = Some(message);
     let next = self.apply_in_place(ctx, &mut slot)?;
@@ -84,7 +86,7 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
       let slot = (slot as &mut dyn Any).downcast_mut::<Option<O>>().expect("O equals T");
       return Ok(cast_same_type(nested.interpret_message_in_place(ctx, slot)?));
     }
-    panic!("ActorContext must support erased context view for heterogeneous interception");
+    Err(BehaviorProtocolError::MissingErasedContext.into())
   }
 
   /// Delivers [`Signal::PreRestart`] to the intercepted behavior.
@@ -93,11 +95,13 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorError`] when the `PreRestart` handler fails.
+  /// Returns [`ActorError`] when the `PreRestart` handler fails, or when
+  /// `ctx` provides no erased context view for the other message type.
   ///
   /// # Panics
   ///
-  /// Panics when `ctx` does not provide an erased context view.
+  /// Never panics in practice: the only check left is that two message types
+  /// with one `TypeId` are the same type.
   pub fn signal_restart<O: 'static>(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<T>, ActorError> {
     if let Some(erased) = ctx.as_erased_context() {
       let mut view =
@@ -109,7 +113,7 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
       let next = nested.interpret_signal(ctx, &Signal::PreRestart)?;
       return Ok(cast_same_type(next));
     }
-    panic!("ActorContext must support erased context view for heterogeneous interception");
+    Err(BehaviorProtocolError::MissingErasedContext.into())
   }
 
   pub(crate) const fn behavior(&self) -> &'a Behavior<T> {

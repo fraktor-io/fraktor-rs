@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, format, vec::Vec};
 use core::{
-  any::{self, Any, TypeId},
+  any::{Any, TypeId},
   sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -146,19 +146,10 @@ impl<T: Send + 'static> GroupRouterImpl<T> {
     }
   }
 
-  fn receive_typed_any(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) {
-    let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
-      let wrapped: Box<dyn Any + Send> = Box::new(message);
-      *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")
-    } else {
-      match message.downcast::<T>() {
-        | Ok(typed) => *typed,
-        | Err(_) => {
-          panic!("a typed behavior expecting {} received a message of an incompatible type", any::type_name::<T>())
-        },
-      }
-    };
+  fn receive_typed_any(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) -> Result<(), ActorError> {
+    let typed = TypeMismatchMessage::typed_message::<T>(message)?;
     self.route_message(ctx, typed);
+    Ok(())
   }
 }
 
@@ -189,8 +180,8 @@ impl<T: Send + 'static> ExtensibleBehavior<T> for GroupRouterImpl<T> {
     };
     match message.downcast::<Listing>() {
       | Ok(listing) if listing.is_for_key(&self.service_key) => self.handle_listing(ctx, &listing),
-      | Ok(listing) => self.receive_typed_any(ctx, listing as Box<dyn Any + Send>),
-      | Err(other) => self.receive_typed_any(ctx, other),
+      | Ok(listing) => self.receive_typed_any(ctx, listing as Box<dyn Any + Send>)?,
+      | Err(other) => self.receive_typed_any(ctx, other)?,
     }
     Ok(Behavior::same())
   }

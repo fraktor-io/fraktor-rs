@@ -17,7 +17,7 @@
 //! The behavior that `Behaviors::receive` builds.
 
 use alloc::boxed::Box;
-use core::any::{self, Any, TypeId};
+use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
@@ -93,21 +93,7 @@ impl<T: 'static> ReceiveBehavior<T> {
   where
     T: Send + 'static,
   {
-    let message = match message.downcast::<TypeMismatchMessage>() {
-      | Ok(mismatch) => return Err(mismatch.into_error()),
-      | Err(message) => message,
-    };
-    let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
-      let wrapped: Box<dyn Any + Send> = Box::new(message);
-      *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")
-    } else {
-      match message.downcast::<T>() {
-        | Ok(typed) => *typed,
-        | Err(_) => {
-          panic!("a typed behavior expecting {} received a message of an incompatible type", any::type_name::<T>())
-        },
-      }
-    };
+    let typed = TypeMismatchMessage::typed_message::<T>(message)?;
     let mut slot = Some(typed);
     let next = self.receive_in_place(ctx, &mut slot)?;
     Ok(PartialReceive::from_slot(next, slot))

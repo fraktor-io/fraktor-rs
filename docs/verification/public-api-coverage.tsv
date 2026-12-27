@@ -2432,6 +2432,7 @@ pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
 pub enum fraktor_actor_port::sync::AcquireRefusal	raw-lock-take-release
 pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
+pub enum fraktor_actor_typed::behavior::error::BehaviorProtocolError	data-value
 pub enum fraktor_actor_typed::context::PipedFailure<E>	typed-pipe-to-self
 pub enum fraktor_actor_typed::delivery::DeliveryArgumentError	typed-delivery
 pub enum fraktor_actor_typed::delivery::DeliveryStateError	typed-delivery
@@ -8834,6 +8835,14 @@ pub fraktor_actor_typed::behavior::Signal::PostStop	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::PreRestart	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::Supervisor(SupervisorSignal)	typed-supervision
 pub fraktor_actor_typed::behavior::Signal::Terminated(Terminated)	gap-typed-runtime
+pub fraktor_actor_typed::behavior::error::BehaviorProtocolError::DeferredInStack { behavior: String }	data-value
+pub fraktor_actor_typed::behavior::error::BehaviorProtocolError::DeferredNotStarted { behavior: String }	data-value
+pub fraktor_actor_typed::behavior::error::BehaviorProtocolError::IncompatibleDuplicate { outer: &'static str, inner: &'static str }	data-value
+pub fraktor_actor_typed::behavior::error::BehaviorProtocolError::IncompatibleMessage { expected: &'static str }	data-value
+pub fraktor_actor_typed::behavior::error::BehaviorProtocolError::MissingErasedContext	data-value
+pub fraktor_actor_typed::behavior::error::BehaviorProtocolError::NotExecutable { behavior: String }	data-value
+pub fraktor_actor_typed::behavior::error::BehaviorProtocolError::TransformMessagesConflict { outer: &'static Location<'static>, inner: &'static Location<'static> }	typed-transform-messages
+pub fraktor_actor_typed::behavior::error::BehaviorProtocolError::UnhandledUnstashStart	data-value
 pub fraktor_actor_typed::context::PipedFailure::Failed(E)	typed-pipe-to-self
 pub fraktor_actor_typed::context::PipedFailure::Panicked(ActorError)	typed-pipe-to-self
 pub fraktor_actor_typed::delivery::ConsumerControllerSettings::flow_control_window: u32	typed-delivery
@@ -10609,6 +10618,7 @@ pub mod fraktor_actor_typed::adapter::classic	namespace
 pub mod fraktor_actor_typed::adapter::scheduler	namespace
 pub mod fraktor_actor_typed::adapter::typed	namespace
 pub mod fraktor_actor_typed::behavior	namespace
+pub mod fraktor_actor_typed::behavior::error	namespace
 pub mod fraktor_actor_typed::behavior::poison_pill	namespace
 pub mod fraktor_actor_typed::context	namespace
 pub mod fraktor_actor_typed::delivery	namespace

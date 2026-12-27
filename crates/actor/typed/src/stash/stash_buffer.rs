@@ -24,7 +24,7 @@ use fraktor_actor_port::execution_host;
 use spin::{Mutex, MutexGuard};
 
 use crate::{
-  behavior::{Behavior, PartialReceive},
+  behavior::{error::BehaviorProtocolError, Behavior, PartialReceive},
   context::ActorContext,
   stash::{EffectorUnstash, StashOverflowError, UnstashException},
 };
@@ -227,7 +227,7 @@ impl<T: 'static> StashBuffer<T> {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorError`] when starting or interpreting `behavior` fails.
+  /// Returns [`ActorError`] as [`Self::try_unstash`] does.
   pub fn try_unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Result<Behavior<T>, ActorError>
   where
     T: Clone + Send,
@@ -266,8 +266,8 @@ impl<T: 'static> StashBuffer<T> {
   ///
   /// # Panics
   ///
-  /// Panics when `behavior` starts as `unhandled`, and with the panic of a
-  /// behavior that fails. The failure of a behavior that handles a message gets
+  /// Raises the [`ActorError`] that [`Self::try_unstash`] returns, and panics
+  /// with the panic of a behavior that fails. The failure of a behavior that handles a message gets
   /// one layer, as Pekko's `UnstashException`. A supervisor and the parent see
   /// the type below one layer (`Supervision.scala:78-79`,
   /// `ActorAdapter.scala:156-166`), so not that of a failure inside an unstash
@@ -310,7 +310,8 @@ impl<T: 'static> StashBuffer<T> {
   /// # Errors
   ///
   /// Returns [`ActorError`] when starting, interpreting, or canonicalizing a
-  /// behavior fails. When message handling returns `Err`, the active behavior
+  /// behavior fails, and with [`BehaviorProtocolError::UnhandledUnstashStart`]
+  /// when `behavior` starts as `unhandled`. When message handling returns `Err`, the active behavior
   /// remains registered via `keep_behavior_on_failure` for `PreRestart` /
   /// `PostStop` delivery.
   pub fn try_unstash(
@@ -356,7 +357,9 @@ impl<T: 'static> StashBuffer<T> {
       return Ok(behavior);
     }
     let started = behavior.start(ctx)?;
-    assert!(!started.is_unhandled(), "Cannot unstash with unhandled as starting behavior");
+    if started.is_unhandled() {
+      return Err(BehaviorProtocolError::UnhandledUnstashStart.into());
+    }
     let depth = ctx.as_erased_context().map_or(0, |erased| erased.nesting_depth());
     if let Some(scope) = ctx.effector_scope() {
       scope.defer_unstash(EffectorUnstash::new(self.clone(), wrap, number_of_messages.min(size), size, depth));
@@ -421,7 +424,9 @@ impl<T: 'static> StashBuffer<T> {
   {
     let mut remaining = count;
     let started = behavior.start(ctx)?;
-    assert!(!started.is_unhandled(), "Cannot unstash with unhandled as starting behavior");
+    if started.is_unhandled() {
+      return Err(BehaviorProtocolError::UnhandledUnstashStart.into());
+    }
     let initial = if started.is_same() {
       let unstashing = self.lock().unstashing.clone();
       unstashing.unwrap_or_else(|| ctx.current_behavior())
