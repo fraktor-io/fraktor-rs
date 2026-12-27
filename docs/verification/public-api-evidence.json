@@ -2275,12 +2275,14 @@
   },
   "persistence-snapshot-store": {
     "mbt": [
-      "persistence-snapshot-store"
+      "persistence-snapshot-store",
+      "persistence-plugin-breaker"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_snapshot_store_contract.qnt#invariant"
+      "crates/persistence/kernel/specs/interface/persistence_snapshot_store_contract.qnt#invariant",
+      "crates/persistence/kernel/specs/interface/persistence_plugin_breaker_contract.qnt#invariant"
     ],
-    "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify SnapshotStore actor load/save/delete protocol, None-criteria bypass, circuit breaker protection, failed-save cleanup, receivePluginInternal forwarding, publish-plugin-commands, NoSnapshotStore fallback, and snapshot-is-optional recovery fallback, backed by the ported OptionalSnapshotStoreSpec and SnapshotStore tests."
+    "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify SnapshotStore actor load/save/delete protocol, None-criteria bypass, circuit breaker protection and recovery, failed-save cleanup, receivePluginInternal forwarding, publish-plugin-commands, NoSnapshotStore fallback, and snapshot-is-optional recovery fallback, backed by the ported OptionalSnapshotStoreSpec and SnapshotStore tests."
   },
   "persistence-stash-capacity": {
     "lean": [
@@ -6364,7 +6366,8 @@
   "persistence-journal-actor": {
     "mbt": [
       "persistence-journal-writes",
-      "persistence-journal-replays"
+      "persistence-journal-replays",
+      "persistence-plugin-breaker"
     ],
     "pbt": [
       "crates/persistence/kernel/tests/async_write_journal/response_order_spec.rs#write_responses_come_in_request_order_whichever_write_ends_first",
@@ -6372,9 +6375,10 @@
     ],
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_journal_writes_contract.qnt#invariant",
-      "crates/persistence/kernel/specs/interface/persistence_journal_replays_contract.qnt#invariant"
+      "crates/persistence/kernel/specs/interface/persistence_journal_replays_contract.qnt#invariant",
+      "crates/persistence/kernel/specs/interface/persistence_plugin_breaker_contract.qnt#invariant"
     ],
-    "scope": "Two internal models cover overlapping writes, with their order, their call timeout and the circuit breaker, and replays in batches, with stale acknowledgements, cancelled replays and a restarted journal. Real journal actors answer writes in the order of their requests, whichever ends first, and replays in batches of any size with the events of one replay. The ported specifications of Pekko cover the other messages: deletions, rejected and failed writes, the circuit breaker, and the replay filter, which runs as a child actor."
+    "scope": "A contract covers how the circuit breaker opens, tries the journal again and closes, for each protected call. Two internal models cover overlapping writes, with their order, their call timeout and the circuit breaker, and replays in batches, with stale acknowledgements, cancelled replays and a restarted journal. Real journal actors answer writes in the order of their requests, whichever ends first, and replays in batches of any size with the events of one replay. The ported specifications of Pekko cover the other messages: deletions, rejected and failed writes, the circuit breaker, and the replay filter, which runs as a child actor."
   },
   "persistence-journal-domain": {
     "lean": [

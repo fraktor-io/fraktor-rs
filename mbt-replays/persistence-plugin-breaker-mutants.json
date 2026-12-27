@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/persistence_plugin_breaker_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/plugin_breaker/plugin_breaker_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "plugin_breaker::plugin_breaker_mbt_test::the_plugin_breakers_reject_each_broken_model"
+}
