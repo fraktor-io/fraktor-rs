@@ -2,9 +2,10 @@ import TcpCoalescePolicy
 #print axioms TcpCoalescePolicy.Proofs.starts_idle
 #print axioms TcpCoalescePolicy.Proofs.on_push_in_progress_buffers_only
 #print axioms TcpCoalescePolicy.Proofs.on_push_disabled_flushes_immediately
-#print axioms TcpCoalescePolicy.Proofs.on_push_at_capacity_flushes_immediately
-#print axioms TcpCoalescePolicy.Proofs.small_push_starts_probe
+#print axioms TcpCoalescePolicy.Proofs.already_full_before_push_flushes
+#print axioms TcpCoalescePolicy.Proofs.push_with_room_before_append_probes
 #print axioms TcpCoalescePolicy.Proofs.on_write_delay_ack_flushes_on_idle_or_exhausted_or_full
+#print axioms TcpCoalescePolicy.Proofs.first_write_waits_for_transport
 #print axioms TcpCoalescePolicy.Proofs.stale_delay_ack_ignored
 #print axioms TcpCoalescePolicy.Proofs.on_write_delay_ack_schedule_strictly_decreases_countdown
 #print axioms TcpCoalescePolicy.Proofs.on_write_ack_empty_marks_idle

@@ -18,9 +18,10 @@
 //! that never open.
 
 use std::{
-  io::{copy, sink, ErrorKind},
-  sync::{Arc, Mutex},
-  thread,
+  io::{copy, sink, ErrorKind, Read},
+  sync::{mpsc, Arc, Mutex},
+  thread::{self, ThreadId},
+  time::Duration,
 };
 
 use fraktor_remote_adaptor_std::tls::RustlsEngineProvider;
@@ -38,7 +39,7 @@ use rustls::{
 };
 
 use super::{
-  super::remote_tls::{patience, Certificates, Engines, Identity},
+  super::remote_tls::{dilated, patience, Certificates, Engines, Identity},
   eventually,
   node::{settings, HOST},
   Adaptor, Node, Peer, Seen,
@@ -67,6 +68,72 @@ fn client(certificates: &Certificates, own: Option<&Identity>, version: Version)
 
 fn payload(length: usize) -> Vec<u8> {
   (0..length).map(|index| u8::try_from(index % 251).expect("a byte")).collect()
+}
+
+struct WriteObserver {
+  connected: mpsc::Sender<Box<dyn RemoteTcpConnectionPort>>,
+  ready: mpsc::Sender<ThreadId>,
+}
+
+impl RemoteTcpObserver for WriteObserver {
+  fn connected(&self, connection: Box<dyn RemoteTcpConnectionPort>) {
+    self.connected.send(connection).expect("connection listener");
+  }
+
+  fn connect_failed(&self, reason: String) {
+    panic!("{reason}");
+  }
+
+  fn events_ready(&self) {
+    self.ready.send(thread::current().id()).expect("event listener");
+  }
+}
+
+/// `TcpConnection.scala:441-451`: an empty write gets its own acknowledgement from the connection.
+#[test]
+fn both_transports_acknowledge_empty_writes_off_the_callers_thread() {
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    let (incoming, mut peer) = node.accept_incoming();
+    let (connected, connection) = mpsc::channel();
+    let (ready, notifications) = mpsc::channel();
+    incoming.register(Box::new(WriteObserver { connected, ready }));
+    let mut port = connection.recv_timeout(dilated(Duration::from_secs(5))).expect("connection");
+    for bytes in [Vec::new(), Vec::new(), b"payload".to_vec()] {
+      port.write(bytes);
+      let sender = notifications.recv_timeout(dilated(Duration::from_secs(5))).expect("transport notification");
+      assert_ne!(sender, thread::current().id());
+      assert_eq!(port.poll_event(), Some(ConnectionEvent::WriteAck), "{adaptor:?}");
+      assert_eq!(port.poll_event(), None);
+    }
+    port.close(ConnectionCloseCommand::Close);
+    notifications.recv_timeout(dilated(Duration::from_secs(5))).expect("close notification");
+    assert_eq!(port.poll_event(), Some(ConnectionEvent::Closed));
+    peer.set_read_timeout(Some(dilated(Duration::from_secs(5)))).unwrap();
+    let mut received = Vec::new();
+    peer.read_to_end(&mut received).unwrap();
+    assert_eq!(received, b"payload");
+  }
+}
+
+/// `TcpStages.scala:362-388,474-485`: a full first element must eventually release
+/// demand for the next element and drain both writes before closing.
+#[test]
+fn full_first_element_drains_over_both_connection_flows() {
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    let flows = node.flows(&settings(false, |_| {}), None);
+    let bytes = payload(16 * 1024 + 1);
+    for (connection, peer) in [node.connect(&flows, None), node.accept(&flows, None)] {
+      for part in bytes.chunks(16 * 1024) {
+        assert!(connection.input.offer(part), "{adaptor:?} cancelled the input");
+      }
+      connection.input.complete();
+      eventually("the peer waits for the final write", || peer.seen() != Seen::Nothing);
+      assert_eq!(peer.seen(), Seen::End);
+      assert_eq!(peer.bytes(), bytes);
+    }
+  }
 }
 
 /// `TcpSpec.scala:128-160`, `TlsSpec.scala:292-309`: more than the buffers of both sides, in both directions at once.

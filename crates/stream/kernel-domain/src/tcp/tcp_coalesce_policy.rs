@@ -81,13 +81,14 @@ impl TcpCoalescePolicy {
     self.previous_buffer_len
   }
 
-  /// Handles an upstream element after its bytes have been appended.
+  /// Tests capacity before appending but records the resulting length for the probe
+  /// (`TcpStages.scala:474-485`).
   #[must_use]
-  pub fn on_push(&mut self, buffered_len: usize) -> TcpWriteAction {
+  pub fn on_push(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction {
     if self.write_in_progress {
       return TcpWriteAction::BufferOnly;
     }
-    self.start_batch(buffered_len)
+    self.start_batch(before, buffered_len)
   }
 
   /// Ends one probe. Send if the producer went idle, the batch is full or the budget ran out.
@@ -114,7 +115,7 @@ impl TcpCoalescePolicy {
       self.clear();
       return TcpWriteAction::MarkIdle;
     }
-    self.start_batch(buffered_len)
+    self.start_batch(buffered_len, buffered_len)
   }
 
   /// Discards outstanding work while retaining both configuration values.
@@ -122,8 +123,8 @@ impl TcpCoalescePolicy {
     *self = Self::new(self.coalesce_writes, self.write_buffer_size);
   }
 
-  fn start_batch(&mut self, buffered_len: usize) -> TcpWriteAction {
-    if self.coalesce_writes == 0 || buffered_len >= self.write_buffer_size {
+  fn start_batch(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction {
+    if self.coalesce_writes == 0 || before >= self.write_buffer_size {
       return self.flush();
     }
     self.write_in_progress = true;

@@ -21,7 +21,7 @@ pub enum TcpWriteAction {
   BufferOnly,
   /// Send the entire buffer and wait for the transport acknowledgement.
   FlushNow,
-  /// Probe for more upstream data after another mailbox turn.
+  /// Send an empty write and wait for its transport acknowledgement.
   ScheduleDelay,
   /// The transport has acknowledged all outstanding bytes.
   MarkIdle,

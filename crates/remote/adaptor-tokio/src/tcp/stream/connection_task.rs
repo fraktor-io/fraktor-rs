@@ -116,6 +116,9 @@ impl ConnectionTask {
 
   fn accept(&mut self, command: Command) -> Option<ConnectionEvent> {
     match command {
+      // Empty writes are acknowledged by the connection task even when the socket is
+      // backpressured (TcpConnection.scala:441-451).
+      | Command::Write(bytes) if bytes.is_empty() => self.report(ConnectionEvent::WriteAck),
       | Command::Write(bytes) => self.outbound = Some((bytes, 0)),
       | Command::ResumeReading => self.read_requested = !self.peer_ended,
       | Command::Close(ConnectionCloseCommand::Abort) => {
