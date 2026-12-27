@@ -14,15 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The private mailbox message retains the admission until cleanup starts.
-//! Only the public failure is passed to the plugin callback and the requester.
+//! A failure notification can be retained in dead letters. Only the store
+//! owns the corresponding failure and admission.
 
-use fraktor_actor_kernel::kernel::sync::Arc;
-
-use super::protocol::SaveSnapshotFailure;
-use crate::extension::termination_drain::AcceptedCallGuard;
-
-pub(super) struct FailedSave {
-  pub(super) failure: SaveSnapshotFailure,
-  pub(super) guard: Arc<AcceptedCallGuard>,
-}
+pub(super) struct FailedSave(pub(super) u64);

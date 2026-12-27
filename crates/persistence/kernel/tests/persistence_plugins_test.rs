@@ -22,12 +22,14 @@
 //! 362-425`.
 
 mod quint_replays {
+  mod discarded_save;
   mod gated_store;
 
+  pub(super) use discarded_save::DiscardedSave;
   pub(super) use gated_store::{submit, submit_to, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 }
 
-use quint_replays::{submit, submit_to, FactoryGate, FactoryResult, GatedStore, CLEANUP};
+use quint_replays::{submit, submit_to, DiscardedSave, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 use std::{
   iter::repeat_with,
   num::NonZeroUsize,
@@ -602,4 +604,22 @@ fn rejected_spawn_and_custom_plugin_leave_no_drain_obligation() {
   assert!(plugins.journal_for("unknown").is_err());
   plugins.snapshot_store_for("ordinary").expect("custom actor");
   system.terminate().await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
+}
+
+#[test]
+fn retained_failed_save_dead_letters_never_hold_the_termination_hook() {
+  for queued in [false, true] {
+    let mut world = DiscardedSave::new();
+    world.submit_save();
+    assert_eq!(world.storage_entry(), 1);
+    if queued {
+      world.queue_failure();
+    } else {
+      world.stop_before_failure();
+    }
+    world.discard();
+    assert!(world.retained(), "diagnostic listener retained the failure");
+    assert!(world.terminate(), "retained failure pinned shutdown (queued = {queued})");
+    assert!(world.retained(), "diagnostics must outlive termination");
+  }
 }
