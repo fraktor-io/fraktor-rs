@@ -2386,6 +2386,7 @@ pub const fraktor_testkit_typed::logging_test_kit::LoggingTestKit::UNLIMITED_OCC
 pub enum fraktor_actor_adaptor_embassy::EmbassyTaskJoin<T>	embassy-task-spawner
 pub enum fraktor_actor_adaptor_wasm::HostTaskJoin<T>	wasm-browser-host-adapter
 pub enum fraktor_actor_kernel::kernel::actor::ProviderSelection	gap-actor-executor
+pub enum fraktor_actor_kernel::kernel::actor::actor_selection::InvalidSelectionElementError	malformed-selection
 pub enum fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement	data-value
 pub enum fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError	data-value
@@ -8430,6 +8431,8 @@ pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Cluster	gap-actor-ex
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Custom(String)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Local	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Remote	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::actor_selection::InvalidSelectionElementError::InvalidUid(String)	malformed-selection
+pub fraktor_actor_kernel::kernel::actor::actor_selection::InvalidSelectionElementError::PathSeparator(String)	malformed-selection
 pub fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::NotFound(ActorNotFound)	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::Refused(ScheduleError)	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::ChildName(String)	data-value

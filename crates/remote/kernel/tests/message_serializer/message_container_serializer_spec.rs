@@ -18,17 +18,24 @@
 //!
 //! Its `DaemonMsgCreate` case (lines 50-55) is in `daemon_msg_create/constructor_arguments_spec.rs`.
 
+use std::{
+  mem,
+  sync::{Arc, Mutex},
+};
+
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_selection::{ActorSelectionMessage, SelectChildPattern, SelectionPathElement},
-    Kill,
+    actor_ref::ActorRef,
+    actor_selection::{ActorSelectionMessage, InvalidSelectionElementError, SelectChildPattern, SelectionPathElement},
+    supervision::{ActorError, Directive, SupervisorStrategy},
+    Actor, ActorContext, Kill, Props,
   },
   message::Message,
   serialization::SerializationErrorKind,
 };
 use fraktor_remote_kernel::kernel::{control::ProtoWriter, serialization::MessageContainerSerializer};
 
-use crate::Fixture;
+use crate::{EmptyActor, Fixture};
 
 fn selection(message: Message, wildcard_fan_out: bool) -> ActorSelectionMessage {
   let name = |name: &str| SelectionPathElement::ChildName(name.to_owned());
@@ -87,4 +94,61 @@ fn other_messages_are_refused() {
   let serializer = fixture.serialization.serializer_by_identity(MessageContainerSerializer::DEFAULT_ID);
   let error = serializer.expect("the serializer").to_binary(&Message::new(1_i32)).expect_err("not a selection");
   assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
+}
+
+/// Starts `target` and records each failure of it before it is resumed.
+struct Boss(Arc<Mutex<Vec<(bool, String)>>>);
+
+impl Actor for Boss {
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    let failures = Arc::clone(&self.0);
+    SupervisorStrategy::one_for_one(10).with_decider(move |_, cause| {
+      let text = cause.message().unwrap_or_default().to_owned();
+      failures.lock().expect("the failures").push((cause.is::<InvalidSelectionElementError>(), text));
+      Directive::Resume
+    })
+  }
+
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.actor_of(Props::new(|| EmptyActor), "target")?;
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// The original decodes the text of an element as it stands
+/// (`MessageContainerSerializer.scala:83-92`), and the actor that receives the
+/// selection fails on it (`ActorCell.scala:399-403`, `ActorPath.scala:359-360`).
+#[test]
+fn a_malformed_element_from_the_wire_arrives_intact_and_fails_only_its_receiver() {
+  let mut fixture = Fixture::new();
+  let failures = Arc::new(Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&failures);
+  let boss = fixture.system.actor_of_named(Props::new(move || Boss(Arc::clone(&recorded))), "boss").expect("starts");
+  fixture.system.run_until_idle();
+  let target: ActorRef = fixture.system.resolve_actor_ref(&boss.path().with_child("target"));
+
+  for (text, reason) in [
+    ("child#notanint", "invalid uid after # in selection element: [child#notanint]"),
+    ("child#99999999999999", "invalid uid after # in selection element: [child#99999999999999]"),
+    ("child#", "invalid uid after # in selection element: [child#]"),
+    ("a/b", "/ is a path separator and is not legal in ActorPath names: [a/b]"),
+    ("/", "/ is a path separator and is not legal in ActorPath names: [/]"),
+  ] {
+    let elements = vec![SelectionPathElement::ChildName(text.to_owned())];
+    let sent = Message::new(ActorSelectionMessage::new(Message::new(String::from("hello")), elements.clone(), false));
+    let read = fixture.round_trip(MessageContainerSerializer::NAME, &sent);
+    let selection = read.downcast_ref::<ActorSelectionMessage>().expect("a selection");
+    assert_eq!(selection.elements(), elements);
+
+    target.tell(selection.clone(), boss.clone());
+    fixture.system.run_until_idle();
+
+    let failed = mem::take(&mut *failures.lock().expect("the failures"));
+    assert_eq!(failed, [(true, reason.to_owned())]);
+    assert!(!target.is_terminated(), "the receiver goes on after {text:?}");
+  }
 }

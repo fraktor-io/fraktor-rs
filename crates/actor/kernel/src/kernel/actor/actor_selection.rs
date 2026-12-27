@@ -24,6 +24,7 @@
 mod actor_not_found;
 mod actor_selection_impl;
 mod actor_selection_message;
+mod invalid_selection_element_error;
 #[cfg(feature = "blocking-api")]
 mod resolve_one_error;
 #[cfg(feature = "blocking-api")]
@@ -36,6 +37,7 @@ use crate::kernel::sync::Arc;
 #[cfg(feature = "blocking-api")]
 pub use actor_not_found::ActorNotFound;
 pub use actor_selection_message::ActorSelectionMessage;
+pub use invalid_selection_element_error::InvalidSelectionElementError;
 #[cfg(feature = "blocking-api")]
 pub use resolve_one_error::ResolveOneError;
 #[cfg(feature = "blocking-api")]

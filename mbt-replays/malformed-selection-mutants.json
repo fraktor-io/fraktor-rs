@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/malformed_selection_contract.qnt",
+  "source": "crates/actor/bundle/tests/malformed_selection_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "malformed_selection_mbt_test",
+  "test": "malformed_selection_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
