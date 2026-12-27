@@ -21,6 +21,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::hash::Hash;
 use core::hash::Hasher;
@@ -36,6 +37,8 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::ActorIdentity;
+use crate::kernel::actor::Identify;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::event::EventClass;
@@ -490,6 +493,57 @@ fn a_string_path_whose_fragment_is_not_a_uid_fails_the_tell() {
 
   let selection = generations.system.actor_selection_from_string("/user/target#abc");
   generations.send(&selection, &target);
+}
+
+/// Pekko throws out of `tell` here (`ActorSelection.scala:218-222`,
+/// `ActorPath.scala:367-370`). `tell` returns no `Result` yet, and it must not
+/// panic for a uid that no lookup reads (#3040).
+#[test]
+fn a_told_selection_with_a_bad_uid_that_no_lookup_reads_is_a_dead_letter() {
+  let mut generations = Generations::new();
+  let anchor = generations.system.actor_of_named(generations.recorder_props(), "p").expect("the anchor starts");
+  generations.system.run_until_idle();
+
+  for (elements, path) in [
+    (vec!["missing", "child#bad"], "/user/p/missing/child"),
+    (vec!["missing", "child#"], "/user/p/missing/child"),
+    (vec!["z*#bad"], "/user/p/z*"),
+    (vec!["..", "..", "temp", "child#bad"], "/temp/child"),
+  ] {
+    ActorSelection::from_elements(anchor.clone(), elements.iter()).tell("ping", anchor.clone());
+    generations.system.run_until_idle();
+    assert_eq!(core::mem::take(&mut *generations.dead.lock()), [path], "{elements:?}");
+  }
+  assert!(generations.received.lock().is_empty());
+}
+
+#[test]
+fn a_told_identify_of_nobody_is_answered_whatever_the_elements_behind_it_are() {
+  let mut fixture = Fixture::new();
+  let answers = Arc::new(spin::Mutex::new(Vec::new()));
+  let noted = Arc::clone(&answers);
+  let asker = fixture.system.actor_of(Props::new(move || IdentityRecorder { answers: Arc::clone(&noted) }));
+
+  for behind in ["child#bad", "a/b"] {
+    let selection = ActorSelection::from_elements(fixture.c2.clone(), ["missing", behind]);
+    selection.tell(Identify::new("who"), asker.clone());
+    fixture.system.run_until_idle();
+    assert_eq!(core::mem::take(&mut *answers.lock()), [false], "{behind}");
+  }
+}
+
+/// Notes for each answer whether it names an actor.
+struct IdentityRecorder {
+  answers: Arc<spin::Mutex<Vec<bool>>>,
+}
+
+impl Actor for IdentityRecorder {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(identity) = message.downcast_ref::<ActorIdentity>() {
+      self.answers.lock().push(identity.actor_ref().is_some());
+    }
+    Ok(())
+  }
 }
 
 #[test]

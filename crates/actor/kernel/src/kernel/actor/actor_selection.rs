@@ -31,6 +31,7 @@ mod resolve_one_error;
 mod resolve_one_future;
 mod select_child_pattern;
 mod selection_path_element;
+mod selection_walk;
 
 use self::actor_selection_impl::ActorSelectionInner;
 use crate::kernel::sync::Arc;
