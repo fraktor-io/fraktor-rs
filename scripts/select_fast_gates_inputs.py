@@ -104,6 +104,8 @@ GATE_INPUTS = {
         "scripts/detect_docs_ci_changes*.py",
         "scripts/check_pr_scope_test.py",
         "scripts/check_crate_packaging*.py",
+        "tools/xtask/crate-boundary-domain/*",
+        "tools/xtask/xtask/src/crate_layout.rs",
         "scripts/check_pekko_differences*.py",
         "scripts/check_public_hygiene*.py",
         "scripts/check_cargo_*.py",

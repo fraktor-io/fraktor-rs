@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "tools/xtask/crate-boundary-domain/Cargo.toml",
+    "tools/xtask/crate-boundary-domain/src/crate_layout.rs",
+    "tools/xtask/crate-boundary-domain/src/crate_layout/*",
+    "tools/xtask/xtask/src/crate_layout.rs",
+    "tools/xtask/specs/boundary/crate_layout_boundary.qnt"
+  ],
+  "src_dir": "tooling",
+  "lean_paths": [
+    "tools/lean/tooling/CrateLayout.lean",
+    "tools/lean/tooling/CrateLayout/*"
+  ],
+  "axioms_file": "tooling/CrateLayout/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/crate-boundary-domain",
+    "start_from": "crate::crate_layout::judge_crate,crate::crate_layout::lists,crate::crate_layout::notice_for",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "CrateLayout.llbc",
+    "aeneas_flags": ["-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/CrateLayout/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/CrateLayout/Funs.lean"}
+    ]
+  }
+}
