@@ -13,7 +13,8 @@
 // `tools/xtask/tests/spec_separation_mbt.rs` writes a real spec for each shape and runs the real
 // command. How the command reads a text is tested in `tools/xtask/tests/spec_separation.rs`.
 module spec_separation {
-  type Finding = { code: str, path: str }
+  import xtask_spec_types.* from "./spec_kind"
+
   // `specs` maps a path to a shape, `rows` to `none`, `bare`, `reasoned` or `broken`. `list` says
   // whether the file is there, with or without rows.
   type Tree = { specs: str -> str, rows: str -> str, list: bool }

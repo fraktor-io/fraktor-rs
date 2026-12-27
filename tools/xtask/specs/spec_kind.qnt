@@ -5,10 +5,17 @@
 // The repository starts with two specs that declare `impl`. Each action changes one file: a new
 // spec, its header (`none` removes it), or a positive replay in `mbt-replays/`. `violations` and
 // `passes` are what the command reports for the result.
+
+// What both models of `xtask spec-kind` report. spec_separation.qnt imports it too.
+module xtask_spec_types {
+  type Finding = { code: str, path: str }
+}
+
 module spec_kind {
+  import xtask_spec_types.*
+
   // A replay names `lib-a` and, unless `extra` is empty, one more package.
   type Replay = { spec: str, host: str, extra: str }
-  type Finding = { code: str, path: str }
 
   pure val A = "crates/lib-a/specs/a.qnt"
   pure val B = "crates/lib-a/specs/b.qnt"
