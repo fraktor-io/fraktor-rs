@@ -13147,6 +13147,294 @@ def supervision.hook_outcome_resolution.HookOutcomeResolution.is_failed
       ok false
   ok (¬ b)
 
+/-- [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}::clone]:
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 22:9-22:14
+    Visibility: public -/
+def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCloneClone.clone
+  (self : supervision.initialization_wrapper_kind.InitializationWrapperKind) :
+  Result supervision.initialization_wrapper_kind.InitializationWrapperKind
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}]
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 22:9-22:14 -/
+@[reducible]
+def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCloneClone
+  : core.clone.Clone
+  supervision.initialization_wrapper_kind.InitializationWrapperKind := {
+  clone :=
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}]
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 22:16-22:20 -/
+@[reducible]
+def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  supervision.initialization_wrapper_kind.InitializationWrapperKind := {
+  cloneInst :=
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind> for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}::eq]:
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 22:22-22:31
+    Visibility: public -/
+def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCmpPartialEqInitializationWrapperKind.eq
+  (self : supervision.initialization_wrapper_kind.InitializationWrapperKind)
+  (other : supervision.initialization_wrapper_kind.InitializationWrapperKind) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind> for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}]
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCmpPartialEqInitializationWrapperKind
+  : core.cmp.PartialEq
+  supervision.initialization_wrapper_kind.InitializationWrapperKind
+  supervision.initialization_wrapper_kind.InitializationWrapperKind := {
+  eq :=
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCmpPartialEqInitializationWrapperKind.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCmpPartialEqInitializationWrapperKind
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}]
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 22:22-22:31 -/
+@[reducible]
+def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  supervision.initialization_wrapper_kind.InitializationWrapperKind := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}]
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 22:33-22:35 -/
+@[reducible]
+impl_def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCmpEq
+  : core.cmp.Eq
+  supervision.initialization_wrapper_kind.InitializationWrapperKind := {
+  partialEqInst :=
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCmpPartialEqInitializationWrapperKind
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 39:2-47:3
+    Visibility: public -/
+def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreFmtDebug.fmt
+  (self : supervision.initialization_wrapper_kind.InitializationWrapperKind)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | supervision.initialization_wrapper_kind.InitializationWrapperKind.Creation
+    =>
+    core.fmt.Formatter.write_str f (toStr "Creation")
+  |
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.CellCreation
+    =>
+    core.fmt.Formatter.write_str f (toStr "CellCreation")
+  | supervision.initialization_wrapper_kind.InitializationWrapperKind.Whole =>
+    core.fmt.Formatter.write_str f (toStr "Whole")
+  | supervision.initialization_wrapper_kind.InitializationWrapperKind.Nameless
+    =>
+    core.fmt.Formatter.write_str f (toStr "Nameless")
+  | supervision.initialization_wrapper_kind.InitializationWrapperKind.Raised =>
+    core.fmt.Formatter.write_str f (toStr "Raised")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}]
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 38:0-48:1 -/
+@[reducible]
+def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreFmtDebug
+  : core.fmt.Debug
+  supervision.initialization_wrapper_kind.InitializationWrapperKind := {
+  fmt :=
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::{fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind}::wraps_start]:
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 54:2-59:3
+    Visibility: public -/
+def
+  supervision.initialization_wrapper_kind.InitializationWrapperKind.wraps_start
+  (self : supervision.initialization_wrapper_kind.InitializationWrapperKind) :
+  Result Bool
+  := do
+  match self with
+  | supervision.initialization_wrapper_kind.InitializationWrapperKind.Creation
+    =>
+    ok true
+  |
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.CellCreation
+    =>
+    ok true
+  | supervision.initialization_wrapper_kind.InitializationWrapperKind.Whole =>
+    ok false
+  | supervision.initialization_wrapper_kind.InitializationWrapperKind.Nameless
+    =>
+    ok false
+  | supervision.initialization_wrapper_kind.InitializationWrapperKind.Raised =>
+    ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}::clone]:
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:9-27:14
+    Visibility: public -/
+def supervision.logged_cause.LoggedCause.Insts.CoreCloneClone.clone
+  (self : supervision.logged_cause.LoggedCause) :
+  Result supervision.logged_cause.LoggedCause
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}]
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:9-27:14 -/
+@[reducible]
+def supervision.logged_cause.LoggedCause.Insts.CoreCloneClone :
+  core.clone.Clone supervision.logged_cause.LoggedCause := {
+  clone := supervision.logged_cause.LoggedCause.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}]
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:16-27:20 -/
+@[reducible]
+def supervision.logged_cause.LoggedCause.Insts.CoreMarkerCopy :
+  core.marker.Copy supervision.logged_cause.LoggedCause := {
+  cloneInst := supervision.logged_cause.LoggedCause.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:22-27:27
+    Visibility: public -/
+def supervision.logged_cause.LoggedCause.Insts.CoreFmtDebug.fmt
+  (self : supervision.logged_cause.LoggedCause) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | supervision.logged_cause.LoggedCause.Failure =>
+    core.fmt.Formatter.write_str f (toStr "Failure")
+  | supervision.logged_cause.LoggedCause.Underlying =>
+    core.fmt.Formatter.write_str f (toStr "Underlying")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}]
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:22-27:27 -/
+@[reducible]
+def supervision.logged_cause.LoggedCause.Insts.CoreFmtDebug : core.fmt.Debug
+  supervision.logged_cause.LoggedCause := {
+  fmt := supervision.logged_cause.LoggedCause.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause> for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}::eq]:
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:29-27:38
+    Visibility: public -/
+def supervision.logged_cause.LoggedCause.Insts.CoreCmpPartialEqLoggedCause.eq
+  (self : supervision.logged_cause.LoggedCause)
+  (other : supervision.logged_cause.LoggedCause) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause> for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}]
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def supervision.logged_cause.LoggedCause.Insts.CoreCmpPartialEqLoggedCause
+  : core.cmp.PartialEq supervision.logged_cause.LoggedCause
+  supervision.logged_cause.LoggedCause := {
+  eq :=
+    supervision.logged_cause.LoggedCause.Insts.CoreCmpPartialEqLoggedCause.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    supervision.logged_cause.LoggedCause.Insts.CoreCmpPartialEqLoggedCause
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}]
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:29-27:38 -/
+@[reducible]
+def supervision.logged_cause.LoggedCause.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq supervision.logged_cause.LoggedCause := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::logged_cause::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}]
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 27:40-27:42 -/
+@[reducible]
+impl_def supervision.logged_cause.LoggedCause.Insts.CoreCmpEq : core.cmp.Eq
+  supervision.logged_cause.LoggedCause := {
+  partialEqInst :=
+    supervision.logged_cause.LoggedCause.Insts.CoreCmpPartialEqLoggedCause
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    supervision.logged_cause.LoggedCause.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::is_initialization]:
+    Source: 'crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs', lines 69:2-74:3
+    Visibility: public -/
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization
+  (self : supervision.supervision_failure_kind.SupervisionFailureKind) :
+  Result Bool
+  := do
+  match self with
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+    =>
+    ok true
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+    =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
+    ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::logged_cause::{fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}::of_message]:
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 42:2-48:3
+    Visibility: public -/
+def supervision.logged_cause.LoggedCause.of_message
+  (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (has_underlying : Bool) :
+  Result supervision.logged_cause.LoggedCause
+  := do
+  let b ←
+    supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization
+      kind
+  if b
+  then
+    if has_underlying
+    then ok supervision.logged_cause.LoggedCause.Underlying
+    else ok supervision.logged_cause.LoggedCause.Failure
+  else ok supervision.logged_cause.LoggedCause.Failure
+
+/-- [fraktor_actor_kernel_domain::supervision::logged_cause::{fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause}::of_value]:
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 54:2-64:3
+    Visibility: public -/
+def supervision.logged_cause.LoggedCause.of_value
+  (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (wrapper : supervision.initialization_wrapper_kind.InitializationWrapperKind)
+  (has_underlying_value : Bool) :
+  Result supervision.logged_cause.LoggedCause
+  := do
+  let b ←
+    supervision.initialization_wrapper_kind.InitializationWrapperKind.wraps_start
+      wrapper
+  if b
+  then
+    supervision.logged_cause.LoggedCause.of_message kind has_underlying_value
+  else ok supervision.logged_cause.LoggedCause.Failure
+
 /-- [fraktor_actor_kernel_domain::supervision::restart_history::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::restart_history::RestartHistory}::clone]:
     Source: 'crates/actor/kernel-domain/src/supervision/restart_history.rs', lines 36:9-36:14
     Visibility: public -/
@@ -13463,30 +13751,6 @@ def supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug :
   fmt :=
     supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug.fmt
 }
-
-/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::is_initialization]:
-    Source: 'crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs', lines 69:2-74:3
-    Visibility: public -/
-def
-  supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization
-  (self : supervision.supervision_failure_kind.SupervisionFailureKind) :
-  Result Bool
-  := do
-  match self with
-  | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
-    =>
-    ok true
-  | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
-    ok false
-  | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
-    ok false
-  | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
-    =>
-    ok false
-  | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
-    ok false
-  | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
-    ok false
 
 /-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::is_post_restart]:
     Source: 'crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs', lines 60:2-65:3

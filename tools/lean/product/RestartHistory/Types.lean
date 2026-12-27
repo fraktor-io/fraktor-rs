@@ -949,6 +949,39 @@ inductive supervision.hook_outcome_resolution.HookOutcomeResolution where
 | ActorError : supervision.hook_outcome_resolution.HookOutcomeResolution
 | DeathPact : supervision.hook_outcome_resolution.HookOutcomeResolution
 
+/-- [fraktor_actor_kernel_domain::supervision::initialization_wrapper_kind::InitializationWrapperKind]
+    Source: 'crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs', lines 23:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive supervision.initialization_wrapper_kind.InitializationWrapperKind
+  where
+| Creation : supervision.initialization_wrapper_kind.InitializationWrapperKind
+| CellCreation :
+  supervision.initialization_wrapper_kind.InitializationWrapperKind
+| Whole : supervision.initialization_wrapper_kind.InitializationWrapperKind
+| Nameless : supervision.initialization_wrapper_kind.InitializationWrapperKind
+| Raised : supervision.initialization_wrapper_kind.InitializationWrapperKind
+
+/-- [fraktor_actor_kernel_domain::supervision::logged_cause::LoggedCause]
+    Source: 'crates/actor/kernel-domain/src/supervision/logged_cause.rs', lines 28:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive supervision.logged_cause.LoggedCause where
+| Failure : supervision.logged_cause.LoggedCause
+| Underlying : supervision.logged_cause.LoggedCause
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind]
+    Source: 'crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs', lines 29:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive supervision.supervision_failure_kind.SupervisionFailureKind where
+| Initialization : supervision.supervision_failure_kind.SupervisionFailureKind
+| Killed : supervision.supervision_failure_kind.SupervisionFailureKind
+| DeathPact : supervision.supervision_failure_kind.SupervisionFailureKind
+| MessageHandling : supervision.supervision_failure_kind.SupervisionFailureKind
+| PostRestart : supervision.supervision_failure_kind.SupervisionFailureKind
+| NonException : supervision.supervision_failure_kind.SupervisionFailureKind
+
 /-- [fraktor_actor_kernel_domain::supervision::restart_history::RestartHistory]
     Source: 'crates/actor/kernel-domain/src/supervision/restart_history.rs', lines 37:0-40:1
     Visibility: public -/
@@ -974,18 +1007,6 @@ inductive supervision.strategy_selection.StrategySelection where
 | SpawnPolicy : supervision.strategy_selection.StrategySelection
 | GoverningPolicy : supervision.strategy_selection.StrategySelection
 | DefaultPolicy : supervision.strategy_selection.StrategySelection
-
-/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind]
-    Source: 'crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs', lines 29:0-42:1
-    Visibility: public -/
-@[discriminant isize]
-inductive supervision.supervision_failure_kind.SupervisionFailureKind where
-| Initialization : supervision.supervision_failure_kind.SupervisionFailureKind
-| Killed : supervision.supervision_failure_kind.SupervisionFailureKind
-| DeathPact : supervision.supervision_failure_kind.SupervisionFailureKind
-| MessageHandling : supervision.supervision_failure_kind.SupervisionFailureKind
-| PostRestart : supervision.supervision_failure_kind.SupervisionFailureKind
-| NonException : supervision.supervision_failure_kind.SupervisionFailureKind
 
 /-- [fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput]
     Source: 'crates/actor/kernel-domain/src/supervision/strategy_selection_input.rs', lines 24:0-43:1

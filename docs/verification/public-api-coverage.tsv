@@ -445,6 +445,9 @@ pub const fn fraktor_actor_kernel_domain::routing::effective_pool_size_change(cu
 pub const fn fraktor_actor_kernel_domain::serialization::SerializerIdVerdict::decide(same_instance: Option<bool>) -> Self	serialization-id-claim
 pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::is_failed(self) -> bool	hook-failed
 pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::resolve(caught_panic: bool, returned_error: bool, has_death_pact: bool) -> Self	hook-outcome
+pub const fn fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::wraps_start(self) -> bool	supervision-decision
+pub const fn fraktor_actor_kernel_domain::supervision::LoggedCause::of_message(kind: SupervisionFailureKind, has_underlying: bool) -> Self	supervision-decision
+pub const fn fraktor_actor_kernel_domain::supervision::LoggedCause::of_value(kind: SupervisionFailureKind, wrapper: InitializationWrapperKind, has_underlying_value: bool) -> Self	supervision-decision
 pub const fn fraktor_actor_kernel_domain::supervision::StrategySelection::select(input: StrategySelectionInput) -> Self	supervision-decision
 pub const fn fraktor_actor_kernel_domain::supervision::StrategySelection::uses_spawn_strategy(self) -> bool	supervision-decision
 pub const fn fraktor_actor_kernel_domain::supervision::SupervisionDirective::consumes_restart_budget(self) -> bool	supervision-decision
@@ -2381,6 +2384,8 @@ pub enum fraktor_actor_kernel_domain::routing::SmallestMailboxChoice	smallest-ma
 pub enum fraktor_actor_kernel_domain::routing::TailChoppingStep	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::serialization::SerializerIdVerdict	serialization-id-claim
 pub enum fraktor_actor_kernel_domain::supervision::HookOutcomeResolution	gap-actor-domain
+pub enum fraktor_actor_kernel_domain::supervision::InitializationWrapperKind	supervision-decision
+pub enum fraktor_actor_kernel_domain::supervision::LoggedCause	supervision-decision
 pub enum fraktor_actor_kernel_domain::supervision::StrategySelection	supervision-decision
 pub enum fraktor_actor_kernel_domain::supervision::SupervisionDirective	supervision-decision
 pub enum fraktor_actor_kernel_domain::supervision::SupervisionFailureKind	supervision-decision
@@ -8635,6 +8640,13 @@ pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::ActorError	
 pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::Completed	gap-actor-domain
 pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::DeathPact	gap-actor-domain
 pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::Panic	gap-actor-domain
+pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::CellCreation	supervision-decision
+pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::Creation	supervision-decision
+pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::Nameless	supervision-decision
+pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::Raised	supervision-decision
+pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::Whole	supervision-decision
+pub fraktor_actor_kernel_domain::supervision::LoggedCause::Failure	supervision-decision
+pub fraktor_actor_kernel_domain::supervision::LoggedCause::Underlying	supervision-decision
 pub fraktor_actor_kernel_domain::supervision::StrategySelection::DefaultPolicy	supervision-decision
 pub fraktor_actor_kernel_domain::supervision::StrategySelection::GoverningDeciderAllForOne	supervision-decision
 pub fraktor_actor_kernel_domain::supervision::StrategySelection::GoverningDeciderOneForOne	supervision-decision

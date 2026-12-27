@@ -17,6 +17,8 @@
 //! The judgments a parent makes about a child that fails.
 
 mod hook_outcome_resolution;
+mod initialization_wrapper_kind;
+mod logged_cause;
 mod restart_history;
 mod retry_limit;
 mod strategy_selection;
@@ -26,6 +28,8 @@ mod supervision_failure_kind;
 mod supervision_policy;
 
 pub use hook_outcome_resolution::HookOutcomeResolution;
+pub use initialization_wrapper_kind::InitializationWrapperKind;
+pub use logged_cause::LoggedCause;
 pub use restart_history::RestartHistory;
 pub use retry_limit::RetryLimit;
 pub use strategy_selection::StrategySelection;

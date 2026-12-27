@@ -167,4 +167,35 @@ def mutantDefaultRestartsDeathPact : FailureKind → Directive
   | .deathPact => .restart
   | k => defaultDirective k
 
+/-- The five ways in which an `ActorInitializationException` is raised. -/
+inductive Wrapper
+  | creation
+  | cellCreation
+  | whole
+  | nameless
+  | raised
+  deriving DecidableEq, Repr
+
+/-- The exceptions that Pekko builds around what the start of an actor threw:
+`ActorCell.create` (`actor/ActorCell.scala:694-699`) and `Dispatch.initWithFailure`
+(`actor/dungeon/Dispatch.scala:117-125`). -/
+def StartWrapper (w : Wrapper) : Prop :=
+  w = .creation ∨ w = .cellCreation
+
+/-- `logMessage` of `SupervisorStrategy.logFailure` (`actor/FaultHandling.scala:406-413`):
+`case e: ActorInitializationException if e.getCause ne null` takes the text of the cause,
+and every other failure its own. A cause is `none` where `getCause` is `null`. -/
+def logMessage {α : Type} (k : FailureKind) (cause : Option α) (own : α) : α :=
+  match k, cause with
+  | .initialization, some text => text
+  | _, _ => own
+
+/-- Negative-control mutant: takes the cause of a failure of any kind. -/
+def mutantLogMessageOfAnyKind {α : Type} (_ : FailureKind) (cause : Option α) (own : α) : α :=
+  cause.getD own
+
+/-- Negative-control mutant: never looks at the cause. -/
+def mutantLogMessageOfFailure {α : Type} (_ : FailureKind) (_ : Option α) (own : α) : α :=
+  own
+
 end SupervisionDecision.Spec

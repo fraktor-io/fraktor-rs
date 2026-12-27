@@ -10,6 +10,8 @@ Proofs for pure supervision decision logic extracted from `fraktor-actor-kernel-
 - `supervision_policy.rs` (`SupervisionPolicy`)
 - `strategy_selection_input.rs` (`StrategySelectionInput`)
 - `strategy_selection.rs` (`StrategySelection`)
+- `initialization_wrapper_kind.rs` (`InitializationWrapperKind`)
+- `logged_cause.rs` (`LoggedCause`)
 
 Source of specifications (Quint master):
 | `.qnt` file | Quint item | Lean theorem(s) |
@@ -23,6 +25,11 @@ Source of specifications (Quint master):
 | `crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt` | `suppliedStrategyReceivesKill` | `non_top_parent_selects_spawn_strategy_on_kill` |
 | `crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt` | `decide` | `post_restart_never_uses_spawn_strategy`, `post_restart_default_stops_and_ignores_spawn_strategy` |
 | `crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt` | `retryHistoryCountsRefusedAttempts` | `post_restart_retry_refusal_stops_and_counts` |
+
+The theorems about `LoggedCause` have no Quint item. Their statements come from
+`SupervisorStrategy.logFailure` of Apache Pekko v2.0.0 (`actor/FaultHandling.scala:406-413`)
+and the places that build an `ActorInitializationException` around what a start threw
+(`actor/ActorCell.scala:694-699`, `actor/dungeon/Dispatch.scala:117-125`).
 -/
 
 namespace SupervisionDecision.Proofs
@@ -321,6 +328,97 @@ theorem post_restart_retry_refusal_stops_and_counts :
 theorem refutes_default_restarts_death_pact_mutant :
     SupervisionDecision.Spec.mutantDefaultRestartsDeathPact .deathPact ≠
       SupervisionDecision.Spec.defaultDirective .deathPact := by
+  decide
+
+abbrev RustWrapper := supervision.initialization_wrapper_kind.InitializationWrapperKind
+abbrev RustLoggedCause := supervision.logged_cause.LoggedCause
+
+/-- Abstraction from Rust `InitializationWrapperKind` to `Spec.Wrapper`. -/
+def absWrapper : RustWrapper → SupervisionDecision.Spec.Wrapper
+  | .Creation => .creation
+  | .CellCreation => .cellCreation
+  | .Whole => .whole
+  | .Nameless => .nameless
+  | .Raised => .raised
+
+/-- What a caller takes that follows the verdict: from the cause below, or from the
+failure itself. -/
+def taken {α : Type} (verdict : RustLoggedCause) (below : Option α) (own : α) : Option α :=
+  match verdict with
+  | .Underlying => below
+  | .Failure => some own
+
+/-- Helper: the value of `of_message` on every input. -/
+private theorem of_message_eval (k : RustFailureKind) (b : Bool) :
+    supervision.logged_cause.LoggedCause.of_message k b =
+      ok (match k, b with
+        | .Initialization, true => .Underlying
+        | _, _ => .Failure) := by
+  cases k <;> cases b <;>
+    simp [supervision.logged_cause.LoggedCause.of_message,
+      supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization]
+
+/-- Helper: the value of `of_value` on every input. -/
+private theorem of_value_eval (k : RustFailureKind) (w : RustWrapper) (b : Bool) :
+    supervision.logged_cause.LoggedCause.of_value k w b =
+      ok (match k, w, b with
+        | .Initialization, .Creation, true => .Underlying
+        | .Initialization, .CellCreation, true => .Underlying
+        | _, _, _ => .Failure) := by
+  cases k <;> cases w <;> cases b <;>
+    simp [supervision.logged_cause.LoggedCause.of_value, of_message_eval,
+      supervision.initialization_wrapper_kind.InitializationWrapperKind.wraps_start]
+
+/- Informal: case split on the 6 kinds and on whether there is a cause. A caller that follows
+the verdict always has a text, and it is the `logMessage` of `logFailure`. -/
+theorem logged_message_is_log_message {α : Type} (k : RustFailureKind) (cause : Option α) (own : α) :
+    ∃ verdict,
+      supervision.logged_cause.LoggedCause.of_message k cause.isSome = ok verdict ∧
+      taken verdict cause own =
+        some (SupervisionDecision.Spec.logMessage (absFailureKind k) cause own) := by
+  refine ⟨_, of_message_eval k cause.isSome, ?_⟩
+  cases k <;> cases cause <;> rfl
+
+/- Informal: case split on the 5 wrappers. -/
+theorem wraps_start_iff (w : RustWrapper) :
+    ∃ b,
+      supervision.initialization_wrapper_kind.InitializationWrapperKind.wraps_start w = ok b ∧
+      (b = true ↔ SupervisionDecision.Spec.StartWrapper (absWrapper w)) := by
+  cases w <;> refine ⟨_, rfl, ?_⟩ <;>
+    simp [SupervisionDecision.Spec.StartWrapper, absWrapper]
+
+/- Informal: case split on all 6 * 5 * 2 inputs. The event keeps the thrown value exactly for
+an initialization failure that was raised around what a start threw and has that value. -/
+theorem logged_value_is_thrown_iff (k : RustFailureKind) (w : RustWrapper) (hasValue : Bool) :
+    ∃ verdict,
+      supervision.logged_cause.LoggedCause.of_value k w hasValue = ok verdict ∧
+      (verdict = .Underlying ↔
+        absFailureKind k = .initialization ∧
+        SupervisionDecision.Spec.StartWrapper (absWrapper w) ∧ hasValue = true) := by
+  refine ⟨_, of_value_eval k w hasValue, ?_⟩
+  cases k <;> cases w <;> cases hasValue <;>
+    simp [SupervisionDecision.Spec.StartWrapper, absWrapper, absFailureKind]
+
+/- Informal: a caller that follows the verdict never loses a value: whatever the kind and the
+wrapper are, it takes the thrown value or the one of the failure. -/
+theorem logged_value_is_never_missing {α : Type} (k : RustFailureKind) (w : RustWrapper)
+    (thrown : Option α) (own : α) :
+    ∃ verdict,
+      supervision.logged_cause.LoggedCause.of_value k w thrown.isSome = ok verdict ∧
+      (taken verdict thrown own).isSome = true := by
+  refine ⟨_, of_value_eval k w thrown.isSome, ?_⟩
+  cases k <;> cases w <;> cases thrown <;> rfl
+
+/- Informal: a failure to handle a message that has a cause logs its own text. -/
+theorem refutes_log_message_of_any_kind_mutant :
+    SupervisionDecision.Spec.mutantLogMessageOfAnyKind .messageHandling (some 1) 0 ≠
+      SupervisionDecision.Spec.logMessage .messageHandling (some 1) 0 := by
+  decide
+
+/- Informal: an initialization failure that has a cause logs the text of the cause. -/
+theorem refutes_log_message_of_failure_mutant :
+    SupervisionDecision.Spec.mutantLogMessageOfFailure .initialization (some 1) 0 ≠
+      SupervisionDecision.Spec.logMessage .initialization (some 1) 0 := by
   decide
 
 end SupervisionDecision.Proofs

@@ -20,6 +20,8 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use core::any::{self, Any};
 
+use fraktor_actor_kernel_domain::supervision::LoggedCause;
+
 use super::RestartCause;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -123,22 +125,27 @@ impl Failure {
   /// Returns the message that a supervisor logs: the one of the cause of an
   /// initialization failure that has a cause (`FaultHandling.scala:406-413`).
   pub(crate) fn log_message(&self) -> Option<&str> {
-    match self.below() {
-      | Some(below) => below.message(),
-      | None => self.message.as_deref(),
+    let below = self.below();
+    match LoggedCause::of_message(self.kind.to_domain(), below.is_some()) {
+      | LoggedCause::Underlying => below.and_then(FailureCause::message),
+      | LoggedCause::Failure => self.message.as_deref(),
     }
   }
 
   /// Returns the value that an `Error` event of this failure keeps. The event of
   /// a failed start is named after the wrapper and keeps what the start threw.
   pub(crate) fn logged_value(&self) -> Option<ErrorCause> {
-    let thrown = self.below().filter(|_| self.initialization_wrapper().wraps_start()).and_then(FailureCause::value);
-    thrown.or(self.cause_payload.as_ref()).cloned()
+    let thrown = self.below().and_then(FailureCause::value);
+    let wrapper = self.initialization_wrapper().to_domain();
+    match LoggedCause::of_value(self.kind.to_domain(), wrapper, thrown.is_some()) {
+      | LoggedCause::Underlying => thrown.cloned(),
+      | LoggedCause::Failure => self.cause_payload.clone(),
+    }
   }
 
-  /// Returns the cause of an initialization failure.
+  /// Returns the cause of the value that caused the failure.
   fn below(&self) -> Option<&FailureCause> {
-    self.cause_payload.as_ref().filter(|_| self.kind == FailureKind::Initialization)?.below()
+    self.cause_payload.as_ref()?.below()
   }
 
   /// Returns the child that failed.
