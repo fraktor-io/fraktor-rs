@@ -39720,15 +39720,9 @@ nodes:
     crate: fraktor-stream-typed
     test_file: crates/stream/typed/tests/actor_source_sink_spec.rs
     tests_not_counted:
-    - test: actor_sink_delivery_actor_stops_on_completion
+    - test: actor_sink_delivers_directly_without_delivery_actor
       kind: auxiliary
-      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
-    - test: actor_sink_delivery_actor_stops_on_failure
-      kind: auxiliary
-      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
-    - test: actor_sink_delivery_actor_stops_on_abrupt_termination
-      kind: auxiliary
-      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+      reason: "Checks direct delivery, terminal signals, and target termination before or after startup (#2790)."
     - test: actor_sink_with_backpressure_delivery_actor_stops_on_completion
       kind: auxiliary
       reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
@@ -39746,16 +39740,16 @@ nodes:
       reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
     - test: actor_sink_delivers_message_typed_protocol_elements_and_completion
       kind: auxiliary
-      reason: "Auxiliary test added in #382: with the typed protocol M = Message, the internal TypedDeliveryActor bridge forwards init, element, and terminal messages that Message::new leaves unwrapped. Not an upstream case (Pekko needs no bridge)."
+      reason: "Checks unwrapped element and terminal payloads for the Message protocol (#382)."
     - test: actor_sink_delivers_message_typed_protocol_failure
       kind: auxiliary
-      reason: "Auxiliary test added in #382: with the typed protocol M = Message, the internal TypedDeliveryActor bridge forwards init, element, and terminal messages that Message::new leaves unwrapped. Not an upstream case (Pekko needs no bridge)."
+      reason: "Checks unwrapped element and terminal payloads for the Message protocol (#382)."
     - test: actor_sink_with_backpressure_delivers_message_typed_protocol
       kind: auxiliary
       reason: "Auxiliary test added in #382: with the typed protocol M = Message, the internal TypedDeliveryActor bridge forwards init, element, and terminal messages that Message::new leaves unwrapped. Not an upstream case (Pekko needs no bridge)."
-    - test: actor_sink_delivery_actor_stops_under_bounded_default_mailbox
+    - test: actor_sink_delivers_directly_under_bounded_default_mailbox
       kind: auxiliary
-      reason: "Auxiliary test added in #384: the internal TypedDeliveryActor bridge pins an unbounded FIFO mailbox so PoisonPill is never rejected by a bounded default mailbox on stream shutdown. Not an upstream case (Pekko needs no bridge)."
+      reason: "Checks direct completion with a bounded default mailbox (#384, #2790)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/CustomGuardianAndMaterializerTest.java
   name: stream-typed:CustomGuardianAndMaterializerTest

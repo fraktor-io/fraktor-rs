@@ -35,11 +35,14 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   timing::timeout::Timeout,
 };
-use fraktor_actor_typed::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, behavior::Behaviors};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, behavior::Behaviors,
+  context::ActorContext as TypedActorContext,
+};
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   attributes::Attributes,
-  error::StreamError,
+  error::{AbruptStageTerminationError, StreamError},
   graph_ops::GraphStage,
   interpreter::{Connection, GraphInterpreter},
   operators::{OverflowStrategy, SinkStage, SourceStage},
@@ -204,15 +207,74 @@ fn await_stopped(sup: &StreamSupervisor, i: &mut GraphInterpreter, actor: &Class
     thread::sleep(dilated(Duration::from_millis(2)));
   }
 }
-fn verify_sink_delivery_stops(name: &str, end: impl FnOnce(&mut GraphInterpreter), terminal: &str) {
+fn verify_direct_sink(name: &str, end: impl FnOnce(&mut GraphInterpreter), terminal: &str) {
   with_kit(name, |kit, sup| {
     let probe = kit.create_test_probe::<String>();
-    let sink = ActorSink::actor_ref(probe.actor_ref().clone(), "DONE".into(), |e| format!("FAILED: {e}"));
+    let sink = ActorSink::actor_ref(probe.actor_ref().clone(), "DONE".into(), |e| {
+      if e.downcast_ref::<AbruptStageTerminationError>().is_some() {
+        "ABRUPT".into()
+      } else {
+        format!("FAILED: {e}")
+      }
+    });
     let mut i = start_sink(sup, &sink);
-    let delivery = live_delivery_actor(kit, sup);
+    assert!(
+      resolve_delivery_actor(kit, sup, dilated(Duration::from_millis(100))).is_none(),
+      "unexpected delivery actor"
+    );
     end(&mut i);
-    await_stopped(sup, &mut i, &delivery);
-    assert!(probe.receive_message_within(Duration::from_secs(3)).starts_with(terminal));
+    pump(sup, &mut i);
+    assert_eq!(probe.receive_message(), terminal);
+  });
+}
+fn verify_adapted_target() {
+  with_kit("DirectSinkAdapter", |kit, sup| {
+    let ready = kit.create_test_probe::<ActorRef<u8>>();
+    let received = kit.create_test_probe::<String>();
+    let (address, output) = (ready.actor_ref().clone(), received.actor_ref().clone());
+    let recipient = kit.spawn(Behaviors::setup(move |ctx: &mut dyn TypedActorContext<String>| {
+      address.tell(ctx.message_adapter(|n: u8| format!("value {n}")));
+      let output = output.clone();
+      Behaviors::receive_message(move |text| {
+        output.tell(text);
+        Behaviors::same()
+      })
+    }));
+    let sink = ActorSink::actor_ref(ready.receive_message(), 2, |_| 3);
+    let mut i = start_sink(sup, &sink);
+    i.with_stage_context(0, |cx| cx.push(OutletId::new(0), 1_u8).expect("push"));
+    pump(sup, &mut i);
+    i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+    pump(sup, &mut i);
+    assert_eq!(received.receive_messages(2), ["value 1", "value 2"]);
+    kit.stop(&recipient);
+  });
+}
+fn verify_stopped_target(before_start: bool) {
+  with_kit("DirectSinkTargetStops", |kit, sup| {
+    let target = kit.spawn(Behaviors::receive_message(|_: String| Behaviors::same()));
+    let failures = Arc::new(Mutex::new(Vec::new()));
+    let observed = failures.clone();
+    let sink = ActorSink::actor_ref(target.clone(), "DONE".into(), move |e| {
+      observed.lock().expect("failures").push(e);
+      "FAILED".into()
+    });
+    if before_start {
+      kit.stop(&target);
+    }
+    let mut i = start_sink(sup, &sink);
+    if !before_start {
+      kit.stop(&target);
+    }
+    let deadline = Instant::now() + dilated(Duration::from_secs(3));
+    while !i.is_completed() {
+      pump(sup, &mut i);
+      assert!(Instant::now() < deadline, "target termination must cancel upstream");
+      thread::yield_now();
+    }
+    let errors = failures.lock().expect("errors");
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].downcast_ref::<AbruptStageTerminationError>().is_some());
   });
 }
 fn verify_source_delivery_stops(name: &str, end: impl FnOnce(&ActorRef<String>, &mut GraphInterpreter)) {
@@ -315,22 +377,25 @@ fn actor_source_sends_message_and_ack() {
   });
 }
 #[test]
-fn actor_sink_delivery_actor_stops_on_completion() {
-  let complete = |i: &mut GraphInterpreter| {
-    i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
-  };
-  verify_sink_delivery_stops("DeliveryStopsSinkComplete", complete, "DONE");
-}
-#[test]
-fn actor_sink_delivery_actor_stops_on_failure() {
-  let fail = |i: &mut GraphInterpreter| {
-    i.with_stage_context(0, |cx| cx.fail(OutletId::new(0), StreamError::from_message("boom")));
-  };
-  verify_sink_delivery_stops("DeliveryStopsSinkFail", fail, "FAILED: boom");
-}
-#[test]
-fn actor_sink_delivery_actor_stops_on_abrupt_termination() {
-  verify_sink_delivery_stops("DeliveryStopsSinkAbort", |i| i.try_abort(StreamError::from_message("abort")), "FAILED");
+fn actor_sink_delivers_directly_without_delivery_actor() {
+  verify_direct_sink(
+    "DirectComplete",
+    |i| {
+      i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+    },
+    "DONE",
+  );
+  verify_direct_sink(
+    "DirectFail",
+    |i| {
+      i.with_stage_context(0, |cx| cx.fail(OutletId::new(0), StreamError::from_message("boom")));
+    },
+    "FAILED: boom",
+  );
+  verify_direct_sink("DirectAbort", |i| i.try_abort(StreamError::from_message("abort")), "ABRUPT");
+  verify_adapted_target();
+  verify_stopped_target(true);
+  verify_stopped_target(false);
 }
 #[test]
 fn actor_sink_with_backpressure_delivery_actor_stops_on_completion() {
@@ -422,15 +487,15 @@ fn actor_sink_with_backpressure_delivers_message_typed_protocol() {
   });
 }
 #[test]
-fn actor_sink_delivery_actor_stops_under_bounded_default_mailbox() {
+fn actor_sink_delivers_directly_under_bounded_default_mailbox() {
   with_kit_setup("DeliveryBoundedDefaultMailbox", bounded_default_mailbox(), |kit, sup| {
     let probe = kit.create_test_probe::<String>();
     let sink = ActorSink::actor_ref(probe.actor_ref().clone(), "DONE".into(), |e| format!("FAILED: {e}"));
     let mut i = start_sink(sup, &sink);
-    let delivery = live_delivery_actor(kit, sup);
+    assert!(resolve_delivery_actor(kit, sup, dilated(Duration::from_millis(100))).is_none());
     i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
     i.execute(LIMIT);
-    await_stopped(sup, &mut i, &delivery);
-    assert_eq!(probe.expect_message_within(Duration::from_secs(3), "DONE".into()), "DONE");
+    pump(sup, &mut i);
+    assert_eq!(probe.expect_message("DONE".into()), "DONE");
   });
 }

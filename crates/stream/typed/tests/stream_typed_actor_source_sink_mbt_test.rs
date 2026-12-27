@@ -14,13 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/stream/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt` (#258).
+//! Replay typed source and sink contracts against the graph interpreter and live actors.
 
 extern crate fraktor_actor;
 
 use std::{
-  collections::{BTreeMap, VecDeque},
+  cell::RefCell,
+  collections::VecDeque,
   panic::catch_unwind,
+  path::Path,
+  rc::Rc,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
@@ -37,7 +40,7 @@ use fraktor_actor_typed::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps,
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   attributes::Attributes,
-  error::StreamError,
+  error::{AbruptStageTerminationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   operators::{OverflowStrategy, SinkStage, SourceStage},
   shape::{InletId, OutletId},
@@ -48,8 +51,15 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 use fraktor_stream_typed::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
-use serde::Deserialize;
+use quint_connect::{
+  runner::{run_test, Config as TestRunner, TestConfig},
+  Config, Driver, Result as QuintResult, State, Step,
+};
+use serde::{Deserialize, Serialize};
+
+const SPEC: &str = "specs/interface/stream_typed_actor_source_sink_contract.qnt";
 
 const LIMIT: usize = 100_000;
 const IN0: InletId = InletId::new(0);
@@ -57,60 +67,71 @@ const OUT0: OutletId = OutletId::new(0);
 fn dilated(d: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(d)
 }
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Snap {
-  source_api_mode: String,
-  source_overflow_config: String,
-  source_state: String,
-  source_buf_len: usize,
-  source_awaiting_ack: bool,
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "tag")]
+enum Endpoint {
+  Direct,
+  AckSink,
+  Buffered,
+  AckSource,
+  InvalidOverflow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "tag")]
+enum Phase {
+  New,
+  Running,
+  Waiting,
+  Draining,
+  Completed,
+  Failed,
+  Cancelled,
+  Rejected,
+  Abrupt,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Snapshot {
+  endpoint: Endpoint,
+  phase: Phase,
+  pending: usize,
+  delivered: usize,
+  terminal_count: usize,
+  sink_bridge_alive: bool,
   source_actor_alive: bool,
   source_bridge_alive: bool,
-  source_dropped_on_cancel: usize,
-  sink_api_mode: String,
-  sink_state: String,
-  sink_init_sent: bool,
-  sink_pending_elem: bool,
-  sink_completion_pending: bool,
-  sink_sent_elems: usize,
-  sink_terminal_sent_count: usize,
-  sink_target_alive: bool,
-  sink_bridge_alive: bool,
-  sent_before_ack: bool,
-  reentrant_double_send: bool,
+  initialized: bool,
+  target_alive: bool,
+  credits: usize,
+  offered: usize,
+  #[serde(skip)]
+  progress: Option<Rc<RefCell<Progress>>>,
 }
-impl Snap {
-  fn diff_fields(&self, expected: &Self) -> Vec<&'static str> {
-    let checks: [(&'static str, bool); 19] = [
-      ("sourceApiMode", self.source_api_mode != expected.source_api_mode),
-      ("sourceOverflowConfig", self.source_overflow_config != expected.source_overflow_config),
-      ("sourceState", self.source_state != expected.source_state),
-      ("sourceBufLen", self.source_buf_len != expected.source_buf_len),
-      ("sourceAwaitingAck", self.source_awaiting_ack != expected.source_awaiting_ack),
-      ("sourceActorAlive", self.source_actor_alive != expected.source_actor_alive),
-      ("sourceBridgeAlive", self.source_bridge_alive != expected.source_bridge_alive),
-      ("sourceDroppedOnCancel", self.source_dropped_on_cancel != expected.source_dropped_on_cancel),
-      ("sinkApiMode", self.sink_api_mode != expected.sink_api_mode),
-      ("sinkState", self.sink_state != expected.sink_state),
-      ("sinkInitSent", self.sink_init_sent != expected.sink_init_sent),
-      ("sinkPendingElem", self.sink_pending_elem != expected.sink_pending_elem),
-      ("sinkCompletionPending", self.sink_completion_pending != expected.sink_completion_pending),
-      ("sinkSentElems", self.sink_sent_elems != expected.sink_sent_elems),
-      ("sinkTerminalSentCount", self.sink_terminal_sent_count != expected.sink_terminal_sent_count),
-      ("sinkTargetAlive", self.sink_target_alive != expected.sink_target_alive),
-      ("sinkBridgeAlive", self.sink_bridge_alive != expected.sink_bridge_alive),
-      ("sentBeforeAck", self.sent_before_ack != expected.sent_before_ack),
-      ("reentrantDoubleSend", self.reentrant_double_send != expected.reentrant_double_send),
-    ];
-    checks.into_iter().filter_map(|(field, differs)| differs.then_some(field)).collect()
-  }
-}
-#[derive(Debug, Deserialize)]
-struct Row {
+
+#[derive(Default, Debug)]
+struct Progress {
+  steps: usize,
   action: String,
-  #[serde(flatten)]
-  state: Snap,
+  difference: Option<String>,
+}
+
+impl PartialEq for Snapshot {
+  fn eq(&self, actual: &Self) -> bool {
+    let expected = serde_json::to_value(self).expect("model state");
+    let observed = serde_json::to_value(actual).expect("actor observations");
+    for (field, value) in expected.as_object().expect("record") {
+      if observed[field] != *value {
+        let mut p = actual.progress.as_ref().expect("driver state").borrow_mut();
+        p.difference =
+          Some(format!("step {} {}.{field}: expected {value}, got {}", p.steps - 1, p.action, observed[field]));
+        return false;
+      }
+    }
+    true
+  }
 }
 #[derive(Clone)]
 struct DropTok(Arc<AtomicBool>, Arc<AtomicUsize>);
@@ -141,6 +162,7 @@ enum SnkMsg {
   Plain,
   Complete,
   Failed,
+  Abrupt,
   Stop,
 }
 struct Down(Arc<Mutex<VecDeque<SrcEv>>>);
@@ -192,12 +214,12 @@ fn run_graph(sup: &StreamSupervisor, s0: StageLogic, s1: StageLogic) -> GraphInt
   pump(sup, &mut i);
   i
 }
-fn resolve_bridge(kit: &ActorTestKit, sup: &StreamSupervisor) -> ClassicActorRef {
+fn resolve_bridge(kit: &ActorTestKit, sup: &StreamSupervisor) -> Option<ClassicActorRef> {
   let t = dilated(Duration::from_secs(3));
   let selection = kit.system().classic_system().actor_selection_from_string("/system/StreamTypedDelivery-*");
   let resolved = selection.resolve_one(Timeout::new(t));
   sup.system().run_until_idle();
-  resolved.try_await_result(t).expect("delivery bridge alive")
+  resolved.try_await_result(t).ok()
 }
 fn await_bridge_stopped(sup: &StreamSupervisor, i: &mut GraphInterpreter, bridge: Option<&ClassicActorRef>) {
   let Some(bridge) = bridge else {
@@ -211,17 +233,13 @@ fn await_bridge_stopped(sup: &StreamSupervisor, i: &mut GraphInterpreter, bridge
 type EvQueue = Arc<Mutex<VecDeque<SrcEv>>>;
 type UpLog = Arc<Mutex<Vec<InterpreterTestEvent>>>;
 type SrcRt = (GraphInterpreter, ActorRef<SrcMsg>, EvQueue, Option<TestProbe<String>>, Option<ClassicActorRef>);
+
 #[derive(Default)]
 struct SinkObs {
-  backpressure: bool,
-  init_sent: bool,
-  awaiting_ack: bool,
-  in_reentrant_ack: bool,
-  pushed_elems: usize,
-  sent_elems: usize,
-  terminal_sent_count: usize,
-  sent_before_ack: bool,
-  reentrant_double_send: bool,
+  initialized: bool,
+  delivered: usize,
+  terminals: usize,
+  acknowledgements: usize,
 }
 struct SnkRt {
   interp: GraphInterpreter,
@@ -231,73 +249,86 @@ struct SnkRt {
   auto_ack: Arc<AtomicBool>,
   ack_ref: Option<ActorRef<String>>,
   bridge: Option<ClassicActorRef>,
+  failures: Arc<AtomicUsize>,
   obs: Arc<Mutex<SinkObs>>,
 }
+
 struct Harness {
   kit: ActorTestKit,
   sup: StreamSupervisor,
-  snap: Snap,
-  enq: usize,
-  emit: usize,
+  endpoint: Endpoint,
+  phase: Phase,
+  offered: usize,
+  emitted: usize,
   dropped: Arc<AtomicUsize>,
   src: Option<SrcRt>,
   snk: Option<SnkRt>,
 }
+
+impl Drop for Harness {
+  fn drop(&mut self) {
+    self.kit.shutdown_test_kit();
+  }
+}
+
 impl Harness {
-  fn new(name: &str, init: &Snap) -> Self {
-    let kit = ActorTestKit::new(name);
-    let sup = StreamSupervisor::start(kit.system().classic_system()).expect("sup");
-    let mut h = Self { kit, sup, snap: init.clone(), enq: 0, emit: 0, dropped: Arc::default(), src: None, snk: None };
-    if init.sink_api_mode == "actor_ref" {
+  fn new(endpoint: Endpoint) -> Self {
+    let kit = ActorTestKit::new("TypedSourceSink");
+    let sup = StreamSupervisor::start(kit.system().classic_system()).expect("supervisor");
+    let mut h = Self {
+      kit,
+      sup,
+      endpoint,
+      phase: Phase::New,
+      offered: 0,
+      emitted: 0,
+      dropped: Arc::default(),
+      src: None,
+      snk: None,
+    };
+    if endpoint == Endpoint::Direct {
       h.mount_sink(false);
+      h.phase = Phase::Running;
     }
     h
   }
+
   fn mount_sink(&mut self, bp: bool) {
     let probe = self.kit.create_test_probe::<SnkMsg>();
-    let (p_ref, auto_ack) = (probe.actor_ref().clone(), Arc::new(AtomicBool::new(false)));
-    let obs = Arc::new(Mutex::new(SinkObs { backpressure: bp, ..Default::default() }));
-    let (a_cb, obs_cb) = (Arc::clone(&auto_ack), Arc::clone(&obs));
+    let p_ref = probe.actor_ref().clone();
+    let auto_ack = Arc::new(AtomicBool::new(false));
+    let obs = Arc::new(Mutex::new(SinkObs::default()));
+    let (auto, seen) = (auto_ack.clone(), obs.clone());
     let target = self.kit.spawn(Behaviors::receive_message(move |msg: SnkMsg| {
-      if matches!(msg, SnkMsg::Stop) {
-        return Behaviors::stopped();
+      let mut o = seen.lock().expect("observations");
+      match &msg {
+        | SnkMsg::Stop => return Behaviors::stopped(),
+        | SnkMsg::Init(_) => o.initialized = true,
+        | SnkMsg::Elem(ack, ()) => {
+          o.delivered += 1;
+          if auto.swap(false, Ordering::AcqRel) {
+            o.acknowledgements += 1;
+            ack.tell("ACK".into());
+          }
+        },
+        | SnkMsg::Plain => o.delivered += 1,
+        | SnkMsg::Complete | SnkMsg::Failed | SnkMsg::Abrupt => o.terminals += 1,
       }
-      let mut reentrant_ack = None;
-      {
-        let mut o = obs_cb.lock().expect("obs");
-        match &msg {
-          | SnkMsg::Init(_) => {
-            o.init_sent = true;
-            o.awaiting_ack = true;
-          },
-          | SnkMsg::Elem(ack, ()) => {
-            if o.backpressure && (!o.init_sent || o.awaiting_ack) {
-              o.sent_before_ack = true;
-            }
-            if o.in_reentrant_ack || o.sent_elems >= o.pushed_elems {
-              o.reentrant_double_send = true;
-            }
-            o.sent_elems += 1;
-            if a_cb.swap(false, Ordering::AcqRel) {
-              o.in_reentrant_ack = true;
-              o.awaiting_ack = false;
-              reentrant_ack = Some(ack.clone());
-            } else if o.backpressure {
-              o.awaiting_ack = true;
-            }
-          },
-          | SnkMsg::Plain => o.sent_elems += 1,
-          | SnkMsg::Complete | SnkMsg::Failed => o.terminal_sent_count += 1,
-          | SnkMsg::Stop => {},
-        }
-      }
-      if let Some(ack) = reentrant_ack {
-        ack.tell("ACK".into());
-        obs_cb.lock().expect("obs").in_reentrant_ack = false;
-      }
+      drop(o);
       p_ref.tell(msg);
       Behaviors::same()
     }));
+    let failures = Arc::new(AtomicUsize::new(0));
+    let calls = failures.clone();
+    let failed = move |e: StreamError| {
+      calls.fetch_add(1, Ordering::AcqRel);
+      if e.downcast_ref::<AbruptStageTerminationError>().is_some() {
+        SnkMsg::Abrupt
+      } else {
+        assert_eq!(e.to_string(), "boom");
+        SnkMsg::Failed
+      }
+    };
     let up_log = Arc::default();
     let up = GraphInterpreterSpecKit::upstream_probe("up", 0, Arc::clone(&up_log));
     let (env, attrs) = (MaterializationEnv::empty().with_supervisor(self.sup.clone()), Attributes::none());
@@ -309,198 +340,130 @@ impl Harness {
         SnkMsg::Init,
         Some("ACK".into()),
         SnkMsg::Complete,
-        |_| SnkMsg::Failed,
+        failed,
       );
       s.create_logic_and_materialized_value(0, &cx).expect("bp")
     } else {
-      ActorSink::actor_ref(target.clone(), SnkMsg::Complete, |_| SnkMsg::Failed)
+      ActorSink::actor_ref(target.clone(), SnkMsg::Complete, failed)
         .create_logic_and_materialized_value(0, &cx)
         .expect("plain")
     };
     let interp = run_graph(&self.sup, up, logic);
     let bridge = resolve_bridge(&self.kit, &self.sup);
-    self.snk = Some(SnkRt { interp, up_log, target, probe, auto_ack, ack_ref: None, bridge: Some(bridge), obs });
+    self.snk = Some(SnkRt { interp, up_log, target, probe, auto_ack, ack_ref: None, bridge, failures, obs });
   }
   fn next_snk(&mut self) -> SnkMsg {
     let rt = self.snk.as_mut().expect("snk");
     pump(&self.sup, &mut rt.interp);
-    rt.probe.receive_message_within(Duration::from_secs(3))
+    rt.probe.receive_message()
   }
-  fn tell_src(&mut self, msg: SrcMsg, expect: Option<(SrcEv, &str)>) {
-    let rt = self.src.as_mut().expect("src");
-    rt.1.tell(msg);
-    wait_async(&self.sup, &mut rt.0);
-    if let Some((ev, st)) = expect {
-      assert!(rt.2.lock().expect("ev").pop_front() == Some(ev));
-      await_bridge_stopped(&self.sup, &mut rt.0, rt.4.as_ref());
-      self.set_src(st);
-    }
-  }
-  fn snk_push<T: Send + 'static>(&mut self, v: T) {
-    let rt = self.snk.as_mut().expect("snk");
-    rt.obs.lock().expect("obs").pushed_elems += 1;
-    rt.interp.with_stage_context(0, |cx| cx.push(OUT0, v).expect("push"));
-    pump(&self.sup, &mut rt.interp);
-  }
-  fn observe(&self) -> Snap {
-    let dropped = self.dropped.load(Ordering::Acquire);
-    let mut s = self.snap.clone();
-    s.source_buf_len = self.enq.saturating_sub(self.emit).saturating_sub(dropped);
-    s.source_dropped_on_cancel = dropped;
-    s.source_actor_alive =
-      self.src.as_ref().is_some_and(|rt| !rt.1.to_classic().expect("source classic ref").is_terminated());
-    s.source_bridge_alive = self.src.as_ref().and_then(|rt| rt.4.as_ref()).is_some_and(|b| !b.is_terminated());
-    s.sink_bridge_alive = self.snk.as_ref().and_then(|rt| rt.bridge.as_ref()).is_some_and(|b| !b.is_terminated());
-    if let Some(snk) = &self.snk {
-      let o = snk.obs.lock().expect("obs");
-      s.sink_init_sent = o.init_sent;
-      s.sink_sent_elems = o.sent_elems;
-      s.sink_terminal_sent_count = o.terminal_sent_count;
-      s.sent_before_ack = o.sent_before_ack;
-      s.reentrant_double_send = o.reentrant_double_send;
-    } else {
-      s.sink_init_sent = false;
-      s.sink_sent_elems = 0;
-      s.sink_terminal_sent_count = 0;
-      s.sent_before_ack = false;
-      s.reentrant_double_send = false;
+
+  fn observe(&self, progress: Rc<RefCell<Progress>>) -> Snapshot {
+    let mut s = Snapshot {
+      endpoint: self.endpoint,
+      phase: self.phase,
+      offered: self.offered,
+      delivered: self.emitted,
+      pending: self.offered.saturating_sub(self.emitted + self.dropped.load(Ordering::Acquire)),
+      terminal_count: 0,
+      initialized: false,
+      target_alive: true,
+      credits: 0,
+      source_actor_alive: self.src.as_ref().is_some_and(|r| !r.1.to_classic().expect("source").is_terminated()),
+      source_bridge_alive: self.src.as_ref().and_then(|r| r.4.as_ref()).is_some_and(|b| !b.is_terminated()),
+      sink_bridge_alive: false,
+      progress: Some(progress),
+    };
+    if let Some(rt) = &self.snk {
+      let o = rt.obs.lock().expect("observations");
+      s.initialized = o.initialized;
+      s.delivered = o.delivered;
+      s.credits = o.acknowledgements;
+      s.pending = self.offered.saturating_sub(o.delivered);
+      s.sink_bridge_alive = rt.bridge.as_ref().is_some_and(|b| !b.is_terminated());
+      s.target_alive = !rt.target.to_classic().expect("target").is_terminated();
+      // A dead recipient cannot acknowledge delivery. Observe the failure adapter instead.
+      s.terminal_count = if s.target_alive { o.terminals } else { rt.failures.load(Ordering::Acquire) };
     }
     s
   }
-  fn set_src(&mut self, st: &str) {
-    self.snap.source_state = st.into();
-    self.snap.source_awaiting_ack = false;
-  }
-  fn step(&mut self, action: &str) {
+
+  fn drive(&mut self, action: &str) {
     match action {
-      | a if a.starts_with("initWith(") => {},
-      | "sourceCreateOrReject" => self.src_create(),
-      | "sourceEnqueueBuffered" | "sourceEnqueueBackpressure" => {
-        self.tell_src(SrcMsg::Data(Arc::new(DropTok(Arc::default(), Arc::clone(&self.dropped)))), None);
-        self.enq += 1;
-        self.snap.source_awaiting_ack |= action == "sourceEnqueueBackpressure";
-      },
-      | "sourceSendBeforeAckFails" => self.tell_src(
-        SrcMsg::Data(Arc::new(DropTok(Arc::new(AtomicBool::new(true)), Arc::clone(&self.dropped)))),
-        Some((SrcEv::Error, "failed")),
-      ),
-      | "sourceEmitAndAck" => {
-        let rt = self.src.as_mut().expect("src");
-        rt.0.with_stage_context(1, |cx| cx.pull(IN0).expect("pull"));
-        pump(&self.sup, &mut rt.0);
-        assert!(rt.2.lock().expect("ev").pop_front() == Some(SrcEv::Next));
-        if let Some(p) = rt.3.as_ref() {
-          assert_eq!(p.expect_message_within(Duration::from_secs(3), "ACK".into()), "ACK");
-        }
-        self.emit += 1;
-        let dropped = self.dropped.load(Ordering::Acquire);
-        if self.snap.source_state == "draining" && self.enq.saturating_sub(self.emit).saturating_sub(dropped) == 0 {
-          assert!(rt.2.lock().expect("ev").pop_front() == Some(SrcEv::Complete));
-          await_bridge_stopped(&self.sup, &mut rt.0, rt.4.as_ref());
-          self.set_src("completed");
-        } else {
-          self.snap.source_awaiting_ack = false;
-        }
-      },
-      | "sourceMatchCompleteDraining" => {
-        let empty = self.observe().source_buf_len == 0;
-        self.tell_src(SrcMsg::Drain, empty.then_some((SrcEv::Complete, "completed")));
-        if !empty {
-          self.snap.source_state = "draining".into();
-        }
-      },
-      | "sourceMatchCompleteImmediately" => self.tell_src(SrcMsg::Immediate, Some((SrcEv::Complete, "completed"))),
-      | "sourceCancelDrop" | "bugSourceLeakActorAfterCancel" | "bugSourceLeakBridgeAfterCancel" => {
-        let rt = self.src.as_mut().expect("src");
-        rt.0.with_stage_context(1, |cx| cx.cancel(IN0, None));
-        pump(&self.sup, &mut rt.0);
-        await_bridge_stopped(&self.sup, &mut rt.0, rt.4.as_ref());
-        self.set_src("cancelled");
-      },
-      | "sourceMatchFailure" => self.tell_src(SrcMsg::Fail("boom".into()), Some((SrcEv::Error, "failed"))),
-      | "sinkSendElementNoBackpressure" => {
-        self.snk_push(SnkMsg::Plain);
-        assert!(matches!(self.next_snk(), SnkMsg::Plain));
-      },
-      | "sinkSendInit" => {
+      | "Create" => self.src_create(),
+      | "InitSink" => {
         self.mount_sink(true);
         let SnkMsg::Init(ack) = self.next_snk() else { panic!("Init") };
-        self.snk.as_mut().expect("snk").ack_ref = Some(ack);
-        self.snap.sink_state = "awaiting_init_ack".into();
+        self.snk.as_mut().expect("sink").ack_ref = Some(ack);
+        self.phase = Phase::Waiting;
       },
-      | "sinkBufferElementWhileAwaitingAck" => {
-        self.snk_push(());
-        self.snap.sink_pending_elem = true;
-      },
-      | "sinkUpstreamCompleteDeferred" | "sinkComplete" | "bugSinkLeakBridgeAfterComplete" => {
-        let rt = self.snk.as_mut().expect("snk");
-        rt.interp.with_stage_context(0, |cx| cx.complete(OUT0));
-        pump(&self.sup, &mut rt.interp);
-        if action != "sinkUpstreamCompleteDeferred" {
-          let bridge = rt.bridge.clone();
-          await_bridge_stopped(&self.sup, &mut rt.interp, bridge.as_ref());
-          assert!(matches!(self.next_snk(), SnkMsg::Complete));
-          self.snap.sink_state = "completed".into();
-        } else {
-          self.snap.sink_completion_pending = true;
-        }
-      },
-      | "sinkFail" => {
-        let rt = self.snk.as_mut().expect("snk");
-        rt.interp.with_stage_context(0, |cx| cx.fail(OUT0, StreamError::from_message("boom")));
-        pump(&self.sup, &mut rt.interp);
-        let bridge = rt.bridge.clone();
-        await_bridge_stopped(&self.sup, &mut rt.interp, bridge.as_ref());
-        assert!(matches!(self.next_snk(), SnkMsg::Failed));
-        self.snap.sink_state = "failed".into();
-      },
-      | "sinkReceiveAck" => self.snk_ack(),
-      | "sinkSendElement" | "sinkReentrantAckSerialized" | "bugReentrantDoubleSend" => {
-        let re = action != "sinkSendElement";
-        if re {
-          self.snk.as_ref().expect("snk").auto_ack.store(true, Ordering::Release);
-        }
-        self.snk_push(());
-        let SnkMsg::Elem(ack, ()) = self.next_snk() else { panic!("Elem") };
-        let rt = self.snk.as_mut().expect("snk");
-        rt.ack_ref = Some(ack);
-        if re {
-          pump(&self.sup, &mut rt.interp);
-        }
-        self.snap.sink_state = if re { "ready" } else { "awaiting_elem_ack" }.into();
-      },
-      | "sinkTargetTerminates" | "bugSinkIgnoreTargetTermination" => {
-        self.snk.as_ref().expect("snk").target.tell(SnkMsg::Stop);
-        let (sup, rt) = (self.sup.clone(), self.snk.as_mut().expect("snk"));
-        wait_until(|| {
-          pump(&sup, &mut rt.interp);
-          rt.up_log.lock().expect("log").iter().any(|e| matches!(e, InterpreterTestEvent::Cancel { .. })).then_some(())
-        });
-        await_bridge_stopped(&sup, &mut rt.interp, rt.bridge.as_ref());
-        self.snap.sink_target_alive = false;
-        self.snap.sink_state = "cancelled".into();
-      },
-      | "bugSinkSendBeforeInitOrAck" | "bugSinkDoubleTerminalMessage" => {
-        if let Some(rt) = self.snk.as_mut() {
-          pump(&self.sup, &mut rt.interp);
-        }
-      },
-      | other => panic!("unhandled: {other}"),
+      | "Idle" => {},
+      | _ if self.src.is_some() => self.source_step(action),
+      | _ => self.sink_step(action),
     }
   }
+
+  fn source_step(&mut self, action: &str) {
+    let rt = self.src.as_mut().expect("source");
+    match action {
+      | "Emit" => {
+        rt.0.with_stage_context(1, |cx| cx.pull(IN0).expect("pull"));
+        pump(&self.sup, &mut rt.0);
+        assert!(rt.2.lock().expect("events").pop_front() == Some(SrcEv::Next));
+        if let Some(p) = &rt.3 {
+          p.expect_message("ACK".into());
+        }
+        self.emitted += 1;
+      },
+      | "Cancel" => {
+        rt.0.with_stage_context(1, |cx| cx.cancel(IN0, None));
+        pump(&self.sup, &mut rt.0);
+        self.phase = Phase::Cancelled;
+      },
+      | _ => {
+        let msg = match action {
+          | "Enqueue" | "BeforeAck" => {
+            self.offered += usize::from(action == "Enqueue");
+            SrcMsg::Data(Arc::new(DropTok(Arc::new(AtomicBool::new(action == "BeforeAck")), self.dropped.clone())))
+          },
+          | "Drain" => {
+            self.phase = Phase::Draining;
+            SrcMsg::Drain
+          },
+          | "Immediate" => SrcMsg::Immediate,
+          | "FailSource" => SrcMsg::Fail("boom".into()),
+          | _ => panic!("unexpected {action}"),
+        };
+        rt.1.tell(msg);
+        wait_async(&self.sup, &mut rt.0);
+      },
+    }
+    let mut events = rt.2.lock().expect("events");
+    match events.pop_front() {
+      | Some(SrcEv::Complete) => self.phase = Phase::Completed,
+      | Some(SrcEv::Error) => self.phase = Phase::Failed,
+      | Some(SrcEv::Next) => panic!("output without demand"),
+      | None => {},
+    }
+    assert!(events.is_empty(), "duplicate output");
+    drop(events);
+    if rt.0.is_completed() {
+      await_bridge_stopped(&self.sup, &mut rt.0, rt.4.as_ref());
+    }
+  }
+
   fn src_create(&mut self) {
     let (env, attrs) = (MaterializationEnv::empty().with_supervisor(self.sup.clone()), Attributes::none());
     let cx = CreateContext::new(&attrs, &env);
     let fail = |m: &SrcMsg| if let SrcMsg::Fail(t) = m { Some(StreamError::from_message(t.clone())) } else { None };
-    let (logic, actor, ack) = if self.snap.source_api_mode == "actor_ref" {
-      let ov = match self.snap.source_overflow_config.as_str() {
-        | "dropBuffer" => OverflowStrategy::DropBuffer,
-        | "fail" => OverflowStrategy::Fail,
-        | "backpressure" => OverflowStrategy::Backpressure,
-        | o => panic!("unknown: {o}"),
+    let (logic, actor, ack) = if self.endpoint != Endpoint::AckSource {
+      let ov = if self.endpoint == Endpoint::InvalidOverflow {
+        OverflowStrategy::Backpressure
+      } else {
+        OverflowStrategy::DropBuffer
       };
       let Ok(s) = catch_unwind(|| ActorSource::actor_ref::<SrcMsg>(|m| matches!(m, SrcMsg::Drain), fail, 2, ov)) else {
-        self.snap.source_state = "rejected_invalid_config".into();
+        self.phase = Phase::Rejected;
         return;
       };
       let (l, r) = s.create_logic_and_materialized_value(0, &cx).expect("source");
@@ -524,82 +487,225 @@ impl Harness {
     let mut down = StageLogic::new(vec![0], vec![]);
     down.set_in_handler(0, Box::new(Down(Arc::clone(&events))));
     let interp = run_graph(&self.sup, logic, down);
-    let bridge = ack.is_some().then(|| resolve_bridge(&self.kit, &self.sup));
+    let bridge = resolve_bridge(&self.kit, &self.sup);
     self.src = Some((interp, actor, events, ack, bridge));
-    self.snap.source_state = "running".into();
+    self.phase = Phase::Running;
   }
-  fn snk_ack(&mut self) {
-    let rt = self.snk.as_mut().expect("snk");
-    rt.obs.lock().expect("obs").awaiting_ack = false;
-    rt.ack_ref.clone().expect("ack").tell("ACK".into());
-    wait_async(&self.sup, &mut rt.interp);
-    if self.snap.sink_pending_elem {
-      let SnkMsg::Elem(ack, ()) = self.next_snk() else { panic!("Elem") };
-      self.snk.as_mut().expect("snk").ack_ref = Some(ack);
-      self.snap.sink_pending_elem = false;
-      self.snap.sink_state = "awaiting_elem_ack".into();
-    } else if self.snap.sink_completion_pending {
-      let rt = self.snk.as_mut().expect("snk");
-      let bridge = rt.bridge.clone();
-      await_bridge_stopped(&self.sup, &mut rt.interp, bridge.as_ref());
-      assert!(matches!(self.next_snk(), SnkMsg::Complete));
-      self.snap.sink_completion_pending = false;
-      self.snap.sink_state = "completed".into();
+
+  fn sink_step(&mut self, action: &str) {
+    let rt = self.snk.as_mut().expect("sink");
+    match action {
+      | "Buffer" | "Send" | "Reentrant" => {
+        self.offered += 1;
+        rt.auto_ack.store(action == "Reentrant", Ordering::Release);
+        rt.interp.with_stage_context(0, |cx| {
+          if self.endpoint == Endpoint::Direct {
+            cx.push(OUT0, SnkMsg::Plain).expect("plain");
+          } else {
+            cx.push(OUT0, ()).expect("acknowledged");
+          }
+        });
+        pump(&self.sup, &mut rt.interp);
+        if action != "Buffer" {
+          self.receive_element(action == "Reentrant");
+        }
+      },
+      | "Ack" => {
+        let buffered = self.offered > rt.obs.lock().expect("observations").delivered;
+        rt.obs.lock().expect("observations").acknowledgements += 1;
+        rt.ack_ref.take().expect("reply address").tell("ACK".into());
+        wait_async(&self.sup, &mut rt.interp);
+        if buffered {
+          self.receive_element(false);
+        } else if self.phase == Phase::Draining {
+          self.receive_terminal();
+        } else {
+          self.phase = Phase::Running;
+        }
+      },
+      | "TargetStops" => {
+        rt.target.tell(SnkMsg::Stop);
+        wait_until(|| {
+          pump(&self.sup, &mut rt.interp);
+          rt.up_log.lock().expect("log").iter().any(|e| matches!(e, InterpreterTestEvent::Cancel { .. })).then_some(())
+        });
+        await_bridge_stopped(&self.sup, &mut rt.interp, rt.bridge.as_ref());
+        self.phase = Phase::Cancelled;
+      },
+      | _ => self.end_sink(action),
+    }
+  }
+
+  fn receive_element(&mut self, immediate: bool) {
+    match self.next_snk() {
+      | SnkMsg::Plain if self.endpoint == Endpoint::Direct => {},
+      | SnkMsg::Elem(ack, ()) => {
+        let rt = self.snk.as_mut().expect("sink");
+        if immediate {
+          pump(&self.sup, &mut rt.interp);
+          self.phase = Phase::Running;
+        } else {
+          rt.ack_ref = Some(ack);
+          if self.phase != Phase::Draining {
+            self.phase = Phase::Waiting;
+          }
+        }
+      },
+      | msg => panic!("expected element, received {msg:?}"),
+    }
+  }
+
+  fn end_sink(&mut self, action: &str) {
+    let rt = self.snk.as_mut().expect("sink");
+    match action {
+      | "Defer" | "Complete" => {
+        rt.interp.with_stage_context(0, |cx| cx.complete(OUT0));
+      },
+      | "Fail" => {
+        rt.interp.with_stage_context(0, |cx| cx.fail(OUT0, StreamError::from_message("boom")));
+      },
+      | "Shutdown" => rt.interp.try_abort(StreamError::from_message("shutdown")),
+      | _ => panic!("unexpected action {action}"),
+    }
+    pump(&self.sup, &mut rt.interp);
+    if action == "Defer" {
+      assert!(!rt.interp.is_completed(), "buffered element lost");
+      self.phase = Phase::Draining;
     } else {
-      self.snap.sink_state = "ready".into();
+      self.receive_terminal();
     }
   }
-}
-fn first_divergence(name: &str, rows: &[Row]) -> Option<(usize, String, Vec<&'static str>)> {
-  let mut h = Harness::new(name, &rows[0].state);
-  let mut divergence = None;
-  for (idx, row) in rows.iter().enumerate() {
-    h.step(&row.action);
-    let observed = h.observe();
-    if observed != row.state {
-      divergence = Some((idx, row.action.clone(), observed.diff_fields(&row.state)));
-      break;
-    }
+
+  fn receive_terminal(&mut self) {
+    let rt = self.snk.as_mut().expect("sink");
+    await_bridge_stopped(&self.sup, &mut rt.interp, rt.bridge.as_ref());
+    self.phase = match self.next_snk() {
+      | SnkMsg::Complete => Phase::Completed,
+      | SnkMsg::Failed => Phase::Failed,
+      | SnkMsg::Abrupt => Phase::Abrupt,
+      | msg => panic!("expected terminal, received {msg:?}"),
+    };
+    let rt = self.snk.as_mut().expect("sink");
+    rt.interp.finish();
+    pump(&self.sup, &mut rt.interp);
+    rt.probe.expect_no_message_within(dilated(Duration::from_millis(20)));
   }
-  h.kit.shutdown_test_kit();
-  divergence
 }
+
+struct Replay {
+  harness: Option<Harness>,
+  progress: Rc<RefCell<Progress>>,
+}
+
+impl ReplayDriver for Replay {
+  type State = Snapshot;
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state"], nondet: &["lastAction"] }
+  }
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let mut p = self.progress.borrow_mut();
+    p.steps += 1;
+    p.action = step.action_taken().into();
+    if p.action == "Start" {
+      let endpoint = Endpoint::deserialize(step.nondet_pick("endpoint").expect("endpoint").clone())?;
+      self.harness = Some(Harness::new(endpoint));
+    } else {
+      self.harness.as_mut().expect("start").drive(&p.action);
+    }
+    Ok(())
+  }
+  fn observe_state(&self) -> QuintResult<Snapshot> {
+    Ok(self.harness.as_ref().expect("start").observe(self.progress.clone()))
+  }
+}
+
+impl Driver for Replay {
+  type State = Snapshot;
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<Replay> for Snapshot {
+  fn from_driver(driver: &Replay) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+fn replay(run: &str) -> Result<usize, String> {
+  let progress = Rc::new(RefCell::new(Progress::default()));
+  let driver = Replay { harness: None, progress: progress.clone() };
+  let result = match ReplayMode::from_env().expect("replay mode") {
+    | ReplayMode::Cache => ItfRunner::replay_entry(
+      Path::new(env!("CARGO_MANIFEST_DIR")),
+      &format!("stream_typed_actor_source_sink_contract/{run}"),
+      driver,
+    ),
+    | ReplayMode::Live => {
+      let config = TestRunner {
+        test_name: run.into(),
+        gen_config: TestConfig {
+          spec: SPEC.into(),
+          main: None,
+          test: run.into(),
+          max_samples: Some(1),
+          seed: "0x2790".into(),
+        },
+      };
+      run_test(driver, config)
+    },
+  };
+  let p = progress.borrow();
+  match (result, &p.difference) {
+    | (Ok(()), None) => Ok(p.steps),
+    | (Err(_), Some(difference)) => Err(difference.clone()),
+    | (other, _) => panic!("{run} stopped without a state comparison: {other:?}"),
+  }
+}
+
 #[test]
 fn stream_typed_actor_source_sink_replays_all_positive_traces() {
-  let traces: BTreeMap<String, Vec<Row>> =
-    serde_json::from_str(include_str!("stream_typed_actor_source_sink_traces.json")).expect("traces");
-  assert_eq!(traces.len(), 10);
-  for (name, rows) in &traces {
-    assert_eq!(first_divergence(name, rows), None, "{name} diverged");
+  let runs = [
+    ("actorSourceDrainAndAckTest", 7),
+    ("actorSourceBackpressureSendBeforeAckFailsTest", 4),
+    ("actorSourceImmediateCompletionAndRejectOverflowTest", 4),
+    ("actorSourceFailAndCancelDropTest", 5),
+    ("actorSourceRejectBackpressureOverflowTest", 2),
+    ("actorSourceAckTest", 5),
+    ("actorSourceCancelTest", 4),
+    ("actorSinkNoBackpressureAcceptsDirectlyTest", 4),
+    ("actorSinkBufferedElementDefersCompletionTest", 6),
+    ("actorSinkBackpressureProtocolTest", 7),
+    ("actorSinkTargetTerminationTest", 3),
+    ("actorSinkFailStopsBridgeTest", 3),
+    ("actorSinkDirectTargetTerminationTest", 2),
+    ("actorSinkAbruptTest", 3),
+  ];
+  for (run, states) in runs {
+    assert_eq!(replay(run), Ok(states), "{run}");
   }
 }
+
 #[test]
 fn stream_typed_actor_source_sink_rejects_each_mutant() {
-  let traces: BTreeMap<String, Vec<Row>> =
-    serde_json::from_str(include_str!("stream_typed_actor_source_sink_bug_runs_traces.json")).expect("traces");
-  let expected: [(&str, usize, &str, &[&str]); 7] = [
+  let mutants = [
+    ("bugSourceLeakActorAfterCancelTest", "step 3 Cancel.sourceActorAlive: expected true, got false"),
+    ("bugSourceLeakBridgeAfterCancelTest", "step 2 Cancel.sourceBridgeAlive: expected true, got false"),
+    ("bugSinkSendBeforeInitOrAckTest", "step 1 InitSink.delivered: expected 1, got 0"),
+    ("bugSinkDoubleTerminalMessageTest", "step 1 Complete.terminalCount: expected 2, got 1"),
     (
-      "bugSourceLeakActorAfterCancelTest",
-      3,
-      "bugSourceLeakActorAfterCancel",
-      &["sourceBufLen", "sourceActorAlive", "sourceDroppedOnCancel"],
+      "bugSinkIgnoreTargetTerminationTest",
+      r#"step 1 TargetStops.phase: expected {"tag":"Running"}, got {"tag":"Cancelled"}"#,
     ),
-    (
-      "bugSinkSendBeforeInitOrAckTest",
-      1,
-      "bugSinkSendBeforeInitOrAck",
-      &["sinkState", "sinkSentElems", "sentBeforeAck"],
-    ),
-    ("bugSinkDoubleTerminalMessageTest", 3, "bugSinkDoubleTerminalMessage", &["sinkState", "sinkTerminalSentCount"]),
-    ("bugSinkIgnoreTargetTerminationTest", 3, "bugSinkIgnoreTargetTermination", &["sinkState", "sinkBridgeAlive"]),
-    ("bugReentrantDoubleSendTest", 3, "bugReentrantDoubleSend", &["sinkState", "sinkSentElems", "reentrantDoubleSend"]),
-    ("bugSinkLeakBridgeAfterCompleteTest", 1, "bugSinkLeakBridgeAfterComplete", &["sinkBridgeAlive"]),
-    ("bugSourceLeakBridgeAfterCancelTest", 2, "bugSourceLeakBridgeAfterCancel", &["sourceBridgeAlive"]),
+    ("bugReentrantDoubleSendTest", "step 3 Reentrant.delivered: expected 2, got 1"),
+    ("bugSinkLeakBridgeAfterCompleteTest", "step 2 Complete.sinkBridgeAlive: expected true, got false"),
+    ("bugSinkMissingAbruptTest", "step 1 Shutdown.terminalCount: expected 0, got 1"),
+    ("bugSinkUnexpectedBridgeTest", "step 1 Send.sinkBridgeAlive: expected true, got false"),
   ];
-  assert_eq!(traces.len(), expected.len());
-  for (name, step_idx, action, fields) in expected {
-    let rows = traces.get(name).unwrap_or_else(|| panic!("missing mutant trace {name}"));
-    let expected_div = Some((step_idx, action.to_owned(), fields.to_vec()));
-    assert_eq!(first_divergence(name, rows), expected_div, "{name} divergence mismatch");
+  for (run, divergence) in mutants {
+    assert_eq!(replay(run), Err(divergence.to_owned()), "{run}");
   }
 }
