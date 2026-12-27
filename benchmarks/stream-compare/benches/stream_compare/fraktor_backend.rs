@@ -17,7 +17,9 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, TaskSpawner};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, TaskSpawner,
+};
 use fraktor_stream_kernel::{
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
   async_time::FlowWithContext,
@@ -134,7 +136,7 @@ where
 
 /// Folds the stream and sends the tally.
 fn fold<T: Send + 'static>(absorb: Absorb<T>, done: Sender<Tally>) -> Sink<T, SinkCompletion> {
-  let stage = AccumulateStage::fold(Tally::default(), move |tally: &Tally, item| absorb(*tally, item));
+  let stage = AccumulateStage::fold(Tally::default(), move |tally: &mut Tally, item| *tally = absorb(*tally, item));
   let report = move |tally| done.send(tally).expect("tally receiver disappeared");
   flow(stage).via(Flow::from_function(report)).to_mat(Sink::ignore(), Keep::right)
 }
@@ -174,7 +176,7 @@ fn aggregated(elements: Source<u64>, stage: BatchStage<u64, Tally>, done: Sender
 
 fn graph(workload: Workload, done: Sender<Tally>) -> RunnableGraph<NotUsed> {
   let seed = |value| Tally::default().add(value);
-  let add = |aggregate: &Tally, value| aggregate.add(value);
+  let add = |aggregate: &mut Tally, value| *aggregate = aggregate.add(value);
   let elements = source(RecoverSource::from_iterator(|| 0..ELEMENTS));
   let parallelism = PARALLELISM.into();
   match workload {
