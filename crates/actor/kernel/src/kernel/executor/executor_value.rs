@@ -3272,7 +3272,9 @@ impl SharedTables {
       cell.record_start_failure();
     }
     let child = cell.self_ref();
-    let origin = CauseOrigin::new(Self::named_path(&failure, &child), InitializationWrapper::Whole);
+    let wrapper =
+      if failure.actor().is_some() { InitializationWrapper::Whole } else { InitializationWrapper::Nameless };
+    let origin = CauseOrigin::new(Self::named_path(&failure, &child), wrapper);
     let failure = Failure {
       child,
       kind: FailureKind::Initialization,
@@ -6409,10 +6411,10 @@ impl SharedTables {
       | InitializationWrapper::Creation | InitializationWrapper::CellCreation => {
         CauseLink::wrapping(FailureKind::Initialization, text, origin.clone(), thrown)
       },
-      | InitializationWrapper::Whole | InitializationWrapper::Raised => match thrown.cause() {
-        | Some(cause) => CauseLink::wrapping(FailureKind::Initialization, text, origin.clone(), cause.clone()),
-        | None => CauseLink::uncaused(FailureKind::Initialization, text, origin.clone()),
+      | InitializationWrapper::Whole | InitializationWrapper::Raised => {
+        CauseLink::initialization(text, Some(origin.clone()), thrown.cause().cloned())
       },
+      | InitializationWrapper::Nameless => CauseLink::initialization(text, None, thrown.cause().cloned()),
     }
   }
 

@@ -5600,6 +5600,49 @@ mod stage4a {
     assert!(system.is_actor_terminated(&child));
   }
 
+  /// `Actor.scala:200-204`: `getActor` of an exception without an actor is `null`, and
+  /// its text names none, also for the restart that answers it.
+  #[test]
+  fn a_carried_failure_without_an_actor_names_none() {
+    let mut system = with_catcher("NamelessFailure");
+    let decided = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&decided);
+    let note = move |cause: &FailureCause| {
+      let link = (cause.kind(), cause.message().map(String::from), cause.actor_path().cloned());
+      seen.lock().unwrap().push(link);
+    };
+    let told = note.clone();
+    let strategy = SupervisorStrategy::one_for_one(5).with_decider(move |_: &ActorRef, cause: &FailureCause| {
+      told(cause);
+      Directive::Restart
+    });
+    let parent = system.actor_of(Node::new("parent", &new_log()).supervising_with(strategy).props());
+    system.run_until_idle();
+    let props = Props::new(move || NotesRestart(note.clone()));
+    let child = system.executor_for_test().spawn_named_child(&parent, props, "child").unwrap();
+    system.run_until_idle();
+
+    let failure = Some(ActorInitializationError::new(String::from("x")));
+    system.executor_for_test().send_system_message(&child, SystemMessage::Create { failure });
+    system.run_until_idle();
+    let expected = (FailureKind::Initialization, Some(String::from("x")), None);
+    assert_eq!(*decided.lock().unwrap(), [expected.clone(), expected]);
+  }
+
+  /// Hands the reason of its restart to a function.
+  struct NotesRestart<F>(F);
+
+  impl<F: Fn(&FailureCause) + Send + 'static> Actor for NotesRestart<F> {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+
+    fn post_restart(&mut self, _context: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
+      (self.0)(reason);
+      Ok(())
+    }
+  }
+
   /// `Actor.scala:198-204`: an actor that raises the exception with its own
   /// reference is named once in the text, and the cause is the exception's.
   #[test]

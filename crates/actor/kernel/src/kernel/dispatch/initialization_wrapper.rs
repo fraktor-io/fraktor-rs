@@ -39,6 +39,9 @@ pub(crate) enum InitializationWrapper {
   /// (`dungeon/Dispatch.scala:92-102`), `Create` carried the exception, or the
   /// actor raised one with a reference.
   Whole,
+  /// `Create` carried the exception, and it names no actor: `getActor` is `null`
+  /// and its message has no path (`Actor.scala:198-204`).
+  Nameless,
   /// The actor raised the exception, without a reference, while it handled a message, as
   /// `Eventsourced` does when `RecoveryCompleted` fails
   /// (`Eventsourced.scala:795-803`), so the failure has its message and cause.
@@ -56,7 +59,7 @@ impl InitializationWrapper {
         format!("{origin}: exception during creation, root cause message: [{root}]")
       },
       | Self::CellCreation => format!("{origin}: failure while creating ActorCell"),
-      | Self::Whole => message.unwrap_or_default().to_string(),
+      | Self::Whole | Self::Nameless => message.unwrap_or_default().to_string(),
       | Self::Raised => format!("{origin}: {}", message.unwrap_or_default()),
     }
   }
