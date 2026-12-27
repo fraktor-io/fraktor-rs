@@ -272,6 +272,82 @@ inductive row_verdict.RowVerdict where
 | ReasonMissing : row_verdict.RowVerdict
 | RowBroken : row_verdict.RowVerdict
 
+/-- [spec_kind_domain::proof_part::eligibility::Eligibility]
+    Source: 'spec-kind-domain/src/proof_part/eligibility.rs', lines 4:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive proof_part.eligibility.Eligibility where
+| Eligible : proof_part.eligibility.Eligibility
+| EntryNotSole : proof_part.eligibility.Eligibility
+| ParentMalformed : proof_part.eligibility.Eligibility
+| ParentMissing : proof_part.eligibility.Eligibility
+| ParentItself : proof_part.eligibility.Eligibility
+| StepsNotOne : proof_part.eligibility.Eligibility
+| FullStepsNotOne : proof_part.eligibility.Eligibility
+| ParentEntryNotSole : proof_part.eligibility.Eligibility
+| ParentIsPart : proof_part.eligibility.Eligibility
+| NotImpl : proof_part.eligibility.Eligibility
+| OwnDeclaration : proof_part.eligibility.Eligibility
+| ParentNotImported : proof_part.eligibility.Eligibility
+| ForeignState : proof_part.eligibility.Eligibility
+
+/-- [spec_kind_domain::proof_part::parent_entry::ParentEntry]
+    Source: 'spec-kind-domain/src/proof_part/parent_entry.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive proof_part.parent_entry.ParentEntry where
+| NotSole : proof_part.parent_entry.ParentEntry
+| Part : proof_part.parent_entry.ParentEntry
+| Whole : proof_part.parent_entry.ParentEntry
+
+/-- [spec_kind_domain::proof_part::source_facts::SourceFacts]
+    Source: 'spec-kind-domain/src/proof_part/source_facts.rs', lines 7:0-17:1
+    Visibility: public -/
+structure proof_part.source_facts.SourceFacts where
+  parent_entry : proof_part.parent_entry.ParentEntry
+  part_header : declared.Declared
+  parent_header : declared.Declared
+  declares_own : Bool
+  imports_parent : Bool
+  imports_foreign_state : Bool
+
+/-- [spec_kind_domain::proof_part::named_parent::NamedParent]
+    Source: 'spec-kind-domain/src/proof_part/named_parent.rs', lines 6:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive proof_part.named_parent.NamedParent where
+| Malformed : proof_part.named_parent.NamedParent
+| Missing : proof_part.named_parent.NamedParent
+| Itself : proof_part.named_parent.NamedParent
+| Another :
+  proof_part.source_facts.SourceFacts →
+  proof_part.named_parent.NamedParent
+
+/-- [spec_kind_domain::proof_part::steps::Steps]
+    Source: 'spec-kind-domain/src/proof_part/steps.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive proof_part.steps.Steps where
+| Absent : proof_part.steps.Steps
+| One : proof_part.steps.Steps
+| Other : proof_part.steps.Steps
+
+/-- [spec_kind_domain::proof_part::sole_entry::SoleEntry]
+    Source: 'spec-kind-domain/src/proof_part/sole_entry.rs', lines 6:0-10:1
+    Visibility: public -/
+structure proof_part.sole_entry.SoleEntry where
+  parent : proof_part.named_parent.NamedParent
+  max_steps : proof_part.steps.Steps
+  full_max_steps : proof_part.steps.Steps
+
+/-- [spec_kind_domain::proof_part::part_entry::PartEntry]
+    Source: 'spec-kind-domain/src/proof_part/part_entry.rs', lines 6:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive proof_part.part_entry.PartEntry where
+| NotSole : proof_part.part_entry.PartEntry
+| Sole : proof_part.sole_entry.SoleEntry → proof_part.part_entry.PartEntry
+
 /-- [spec_kind_domain::version::cursor::Cursor]
     Source: 'spec-kind-domain/src/version/cursor.rs', lines 5:0-9:1
     Visibility: public -/

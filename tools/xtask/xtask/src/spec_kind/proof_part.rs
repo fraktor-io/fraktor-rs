@@ -2,7 +2,8 @@
 //! The registrations in `quint-verify/*.json`, and which of them are proof parts (#3212): a spec
 //! that proves some steps of the 1-step induction of its parent, which `"proof_part_of"` names. A
 //! part has no state and no `run` of its own. `spec-kind` and `qnt-spec-lint` ask here, and both
-//! reject a part that breaks a rule (docs/design/spec-kind.md section 4.4).
+//! reject a part that breaks a rule (docs/design/spec-kind.md section 4.4). The facts are read
+//! here, and `spec-kind-domain::proof_part` decides on them.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -12,13 +13,17 @@ use std::{
 };
 
 use serde_json::Value;
-use spec_kind_domain::{Declared, Kind};
+use spec_kind_domain::proof_part::{
+  judge_part, Eligibility, NamedParent, ParentEntry, PartEntry, SoleEntry, SourceFacts, Steps,
+};
 
 use super::{files, header, input};
 use crate::qnt_imports::{extract_direct_imports, lex_quint, Token};
 
 const DIRECTORY: &str = "quint-verify";
 const FIELD: &str = "proof_part_of";
+const MAX: &str = "max_steps";
+const FULL_MAX: &str = "full_max_steps";
 
 /// Every entry of `quint-verify/`, by file.
 pub(crate) struct Registry(BTreeMap<String, Value>);
@@ -54,60 +59,99 @@ impl Registry {
     self.of(spec).any(|(_, entry)| entry.get(FIELD).is_some()).then(|| self.checked_parent(root, spec))
   }
 
-  /// The one entry of `spec`, under the name of the spec.
-  fn entry<'a>(&'a self, spec: &'a str) -> Result<&'a Value, String> {
-    let stem = spec.rsplit('/').next().and_then(|name| name.strip_suffix(".qnt")).unwrap_or(spec);
-    let wanted = format!("quint-verify/{stem}.json");
+  /// The one entry of `spec`, if it has the name of the spec.
+  fn entry<'a>(&'a self, spec: &'a str) -> Option<&'a Value> {
     match self.of(spec).collect::<Vec<_>>().as_slice() {
-      | [(file, entry)] if **file == wanted => Ok(entry),
-      | _ => Err(format!("{wanted} is not the one entry for `{spec}`")),
+      | [(file, entry)] if **file == entry_file(spec) => Some(entry),
+      | _ => None,
     }
   }
 
   fn checked_parent(&self, root: &Path, spec: &str) -> Result<String, String> {
-    let entry = self.entry(spec)?;
-    let parent = checked_path(root, &entry[FIELD])?;
+    let Some(entry) = self.entry(spec) else {
+      return judged(PartEntry::NotSole, spec, &Value::Null, &Shown::default());
+    };
+    let (parent, shown) = self.named_parent(root, spec, &entry[FIELD])?;
+    let facts = SoleEntry { parent, max_steps: steps(entry, MAX), full_max_steps: steps(entry, FULL_MAX) };
+    judged(PartEntry::Sole(facts), spec, entry, &shown)
+  }
+
+  fn named_parent(&self, root: &Path, spec: &str, value: &Value) -> Result<(NamedParent, Shown), String> {
+    let is_normal =
+      |path: &&str| path.split('/').all(|part| !matches!(part, "" | "." | "..")) && path.ends_with(".qnt");
+    let Some(parent) = value.as_str().filter(is_normal) else {
+      return Ok((NamedParent::Malformed, Shown::default()));
+    };
+    let shown = Shown { parent: parent.to_owned(), ..Shown::default() };
+    if !root.join(parent).is_file() {
+      return Ok((NamedParent::Missing, shown));
+    }
     if parent == spec {
-      return Err(format!("`{FIELD}` names the spec itself"));
-    }
-    for field in ["max_steps", "full_max_steps"] {
-      let is_left_out = field == "full_max_steps" && entry.get(field).is_none();
-      if !is_left_out && entry[field].as_u64() != Some(1) {
-        return Err(format!("`{field}` has to be 1, not {}", entry[field]));
-      }
-    }
-    if self.entry(parent)?.get(FIELD).is_some() {
-      return Err(format!("its parent `{parent}` is a proof part itself"));
+      return Ok((NamedParent::Itself, shown));
     }
     let text = text_of(root, spec)?;
-    if [&text, &text_of(root, parent)?].iter().any(|text| header(text).0 != Declared::Kind(Kind::Impl)) {
-      return Err(format!("it and its parent `{parent}` are not both `impl` specs"));
-    }
-    if let Some(own) = stateful(spec, &text, &["var", "run"])? {
-      return Err(format!("it declares `{own}`, and only its parent may have a `var` or a `run`"));
-    }
-    if !extract_direct_imports(spec, &text)?.iter().any(|import| import == parent) {
-      return Err(format!("it does not import its parent `{parent}`"));
-    }
-    for other in closure(root, spec)?.difference(&closure(root, parent)?).filter(|other| *other != spec) {
-      if let Some(foreign) = stateful(other, &text_of(root, other)?, &["var"])? {
-        return Err(format!("it imports `{foreign}` of `{other}`, which its parent does not import"));
-      }
-    }
-    Ok(parent.to_owned())
+    let own = stateful(spec, &text, &["var", "run"])?;
+    let foreign = foreign_state(root, spec, parent)?;
+    let facts = SourceFacts {
+      parent_entry:          match self.entry(parent) {
+        | None => ParentEntry::NotSole,
+        | Some(entry) if entry.get(FIELD).is_some() => ParentEntry::Part,
+        | Some(_) => ParentEntry::Whole,
+      },
+      part_header:           header(&text).0,
+      parent_header:         header(&text_of(root, parent)?).0,
+      declares_own:          own.is_some(),
+      imports_parent:        extract_direct_imports(spec, &text)?.iter().any(|import| import == parent),
+      imports_foreign_state: foreign.is_some(),
+    };
+    let shown = Shown { own: own.unwrap_or_default(), foreign: foreign.unwrap_or_default(), ..shown };
+    Ok((NamedParent::Another(facts), shown))
   }
 }
 
-/// The value of the field as the normalized path of a `.qnt` file of the repository.
-fn checked_path<'a>(root: &Path, value: &'a Value) -> Result<&'a str, String> {
-  let is_normal = |path: &&str| path.split('/').all(|part| !matches!(part, "" | "." | "..")) && path.ends_with(".qnt");
-  let path = value.as_str().filter(is_normal).ok_or_else(|| {
-    format!("`{FIELD}` has to be the normalized path of a `.qnt` file from the repository root, not {value}")
-  })?;
-  if root.join(path).is_file() {
-    Ok(path)
-  } else {
-    Err(format!("its parent `{path}` does not exist"))
+/// The names behind the facts, for the message of a broken rule.
+#[derive(Default)]
+struct Shown {
+  parent:  String,
+  /// The first `var` or `run` of the part.
+  own:     String,
+  /// The first `var` that the part imports and its parent does not, with its file.
+  foreign: String,
+}
+
+/// The parent of an eligible part, or the message of the rule that the domain names.
+fn judged(facts: PartEntry, spec: &str, entry: &Value, shown: &Shown) -> Result<String, String> {
+  let Shown { parent, own, foreign } = shown;
+  Err(match judge_part(facts) {
+    | Eligibility::Eligible => return Ok(parent.clone()),
+    | Eligibility::EntryNotSole => format!("{} is not the one entry for `{spec}`", entry_file(spec)),
+    | Eligibility::ParentMalformed => {
+      format!("`{FIELD}` has to be the normalized path of a `.qnt` file from the repository root, not {}", entry[FIELD])
+    },
+    | Eligibility::ParentMissing => format!("its parent `{parent}` does not exist"),
+    | Eligibility::ParentItself => format!("`{FIELD}` names the spec itself"),
+    | Eligibility::StepsNotOne => format!("`{MAX}` has to be 1, not {}", entry[MAX]),
+    | Eligibility::FullStepsNotOne => format!("`{FULL_MAX}` has to be 1, not {}", entry[FULL_MAX]),
+    | Eligibility::ParentEntryNotSole => format!("{} is not the one entry for `{parent}`", entry_file(parent)),
+    | Eligibility::ParentIsPart => format!("its parent `{parent}` is a proof part itself"),
+    | Eligibility::NotImpl => format!("it and its parent `{parent}` are not both `impl` specs"),
+    | Eligibility::OwnDeclaration => format!("it declares `{own}`, and only its parent may have a `var` or a `run`"),
+    | Eligibility::ParentNotImported => format!("it does not import its parent `{parent}`"),
+    | Eligibility::ForeignState => format!("it imports {foreign}, which its parent does not import"),
+  })
+}
+
+/// The file of the one entry that `spec` may have.
+fn entry_file(spec: &str) -> String {
+  let stem = spec.rsplit('/').next().and_then(|name| name.strip_suffix(".qnt")).unwrap_or(spec);
+  format!("{DIRECTORY}/{stem}.json")
+}
+
+fn steps(entry: &Value, field: &str) -> Steps {
+  match entry.get(field) {
+    | None => Steps::Absent,
+    | Some(value) if value.as_u64() == Some(1) => Steps::One,
+    | Some(_) => Steps::Other,
   }
 }
 
@@ -133,4 +177,14 @@ fn closure(root: &Path, spec: &str) -> Result<BTreeSet<String>, String> {
     }
   }
   Ok(seen)
+}
+
+/// The first `var` that `spec` imports and `parent` does not, with its file.
+fn foreign_state(root: &Path, spec: &str, parent: &str) -> Result<Option<String>, String> {
+  for other in closure(root, spec)?.difference(&closure(root, parent)?).filter(|other| *other != spec) {
+    if let Some(foreign) = stateful(other, &text_of(root, other)?, &["var"])? {
+      return Ok(Some(format!("`{foreign}` of `{other}`")));
+    }
+  }
+  Ok(None)
 }

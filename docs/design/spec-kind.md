@@ -302,7 +302,7 @@ The key `proof_part_of` alone declares a part, whatever its value. When a rule i
 
 A valid part differs from another `impl` spec in two points:
 
-- `qnt-spec-lint` asks for no `type State`, no `var state` and no `run`. Every other rule of section 9 holds.
+- `qnt-spec-lint` asks for no `type State`, no `var state` and no `run`. Every other rule of section 9 holds, also for a `type State` or an `initial` that the part declares.
 - `spec-kind` asks for the tie of the parent in place of a tie with a state of its own. If the parent keeps no contract, the part gets `NO_CONTRACT_ABOVE`, even when the parent has a row in the list. The part imports the same contract as its parent, and its registered invariant joins `contract::contractHolds(<name of the parent>::<contract state of the parent>, ...)`. Without that term the proof would not cover the contract.
 
 The MBT gate has rules of its own for the replay of the parent. No command checks that `init` covers every state that keeps the invariant, or that the parts together take every step of the parent. The `init` above is the one start state of the template and no induction. Review reads those lines.
@@ -368,7 +368,7 @@ All but the first begin with `warning[spec-kind]`, and in GitHub Actions they ar
 | The host | Tested only: the replay of `spec_kind.qnt` writes in-crate sources directly in `src/`, two directories down and in `src/tests/` |
 | What an API spec and its replay show | Tested only: `an_api_spec_shows_what_no_user_can_see`, `an_internal_spec_has_no_further_duty` |
 | The forms of section 4 | Tested only: `a_boundary_spec_checks_its_contract`, `a_contract_that_promises_nothing_ties_no_model`, `a_model_may_keep_its_contract_in_these_forms`, `a_model_that_is_not_tied_says_which_piece_is_missing` |
-| The proof parts of section 4.4 | Tested only: `tools/xtask/tests/proof_part.rs`, for both commands |
+| What the registration and the texts say about a proof part of section 4.4 | Tested only: `tools/xtask/tests/proof_part.rs`, for both commands. The verdict on it, `judge_part` in `spec-kind-domain::proof_part`, is proved in `tools/lean/tooling/SpecKind/ProofPart.lean` |
 | The lines of the list, and the base | Tested only: the replay of `spec_separation.qnt`, `every_line_of_the_list_is_a_path_or_a_path_with_a_reason`, `ci_needs_a_base_to_compare_the_list_with` |
 | What a run prints | Tested only: the replay of `spec_separation.qnt` (the rows), `a_run_prints_every_row_and_the_totals`, `a_change_of_a_listed_spec_is_named`, `an_empty_list_asks_to_be_deleted_with_its_rules` |
 
@@ -571,7 +571,7 @@ A state is a sum type (`state-code`). The command finds a raw `int` or `str` by 
 
 A file of rules alone is a `boundary` spec named `_rules.qnt`, or one whose only module is `<base>_rules`. It has no state, so sections 3, 5 and 7, `type State` and `val invariant` do not apply. It needs `pure def contractHolds` in their place.
 
-A valid proof part (section 4.4) has the state and the scenarios of its parent, so sections 3 and 7 and `type State` do not apply to it. Any other spec that names a `proof_part_of` gets `proof-part`.
+A valid proof part (section 4.4) has the state and the scenarios of its parent, so it may leave out sections 3 and 7 and `type State`. A `type State` or an `initial` that it declares follows the rules above. Any other spec that names a `proof_part_of` gets `proof-part`.
 
 The one state record also holds the contract state of an `impl` spec, as a field of the type `contract::Contract`. For a `0.2.x` spec, `xtask spec-kind` therefore asks for that field and for `contract::contractHolds(state.<field>, ...)` in the registered invariant, in place of points 2 to 5 of section 4.2. Quint notices a variable that an action forgets, but not a field, so name the field in every action that changes the record.
 

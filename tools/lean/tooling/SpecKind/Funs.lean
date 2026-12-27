@@ -391,7 +391,7 @@ def layout.judge_spec_ratchet
     else ok layout.spec_ratchet_verdict.SpecRatchetVerdict.Clear
 
 /-- [spec_kind_domain::package_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 34:0-39:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 35:0-40:1
     Visibility: public -/
 def package_surface
   («class» : package.Package) : Result surface.Surface := do
@@ -400,7 +400,7 @@ def package_surface
   | package.Package.Other => ok surface.Surface.Internal
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 45:2-51:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 46:2-52:3
     Visibility: public -/
 @[rust_loop]
 def replay_surface_loop
@@ -421,7 +421,7 @@ def replay_surface_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::replay_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 42:0-53:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 43:0-54:1
     Visibility: public -/
 @[reducible]
 def replay_surface
@@ -429,7 +429,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 58:0-65:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 59:0-66:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -448,7 +448,7 @@ def replay_verdict
   | kind.Kind.Impl => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 68:0-74:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 69:0-75:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
@@ -457,7 +457,7 @@ def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   | declared.Declared.Unreadable => ok verdict.Verdict.KindUnreadable
 
 /-- [spec_kind_domain::sign_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 78:0-91:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 79:0-92:1
     Visibility: public -/
 def sign_verdict
   (claim : kind.Kind) (seen : sign.Sign) : Result verdict.Verdict := do
@@ -485,7 +485,7 @@ def sign_verdict
     | sign.Sign.NoContract => ok verdict.Verdict.NoContractAbove
 
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 94:0-107:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 95:0-108:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -505,7 +505,7 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   | verdict.Verdict.KindUnreadable => ok (some remedy.Remedy.DeclareKind)
 
 /-- [spec_kind_domain::finding_weight]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 109:0-120:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 110:0-121:1
     Visibility: public -/
 def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
   match finding with
@@ -522,7 +522,7 @@ def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
   | verdict.Verdict.KindUnreadable => ok weight.Weight.Fatal
 
 /-- [spec_kind_domain::heavier]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 122:0-129:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 123:0-130:1
     Visibility: public -/
 def heavier
   (left : weight.Weight) (right : weight.Weight) : Result weight.Weight := do
@@ -548,7 +548,7 @@ def heavier
   | weight.Weight.Fatal => ok weight.Weight.Fatal
 
 /-- [spec_kind_domain::spec_weight]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 135:2-138:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 136:2-139:3
     Visibility: public -/
 @[rust_loop]
 def spec_weight_loop
@@ -568,14 +568,14 @@ def spec_weight_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::spec_weight]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 132:0-140:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 133:0-141:1
     Visibility: public -/
 @[reducible]
 def spec_weight (findings : Slice verdict.Verdict) : Result weight.Weight := do
   spec_weight_loop findings weight.Weight.Free 0#usize
 
 /-- [spec_kind_domain::list_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 143:0-156:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 144:0-157:1
     Visibility: public -/
 def list_verdict
   (spec : weight.Weight) (line : row.Row) (before : base.Base) :
@@ -648,7 +648,7 @@ def list_verdict
   | weight.Weight.Fatal => ok row_verdict.RowVerdict.Stopped
 
 /-- [spec_kind_domain::spec_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 159:0-161:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 160:0-162:1
     Visibility: public -/
 def spec_verdict
   (findings : Slice verdict.Verdict) (line : row.Row) (before : base.Base) :
@@ -656,6 +656,87 @@ def spec_verdict
   := do
   let w ← spec_weight findings
   list_verdict w line before
+
+/-- [spec_kind_domain::proof_part::is_impl]:
+    Source: 'spec-kind-domain/src/proof_part.rs', lines 61:0-63:1 -/
+def proof_part.is_impl (header : declared.Declared) : Result Bool := do
+  match header with
+  | declared.Declared.Kind k =>
+    match k with
+    | kind.Kind.Interface => ok false
+    | kind.Kind.Boundary => ok false
+    | kind.Kind.Impl => ok true
+  | declared.Declared.Undeclared => ok false
+  | declared.Declared.Unreadable => ok false
+
+/-- [spec_kind_domain::proof_part::judge_sources]:
+    Source: 'spec-kind-domain/src/proof_part.rs', lines 41:0-59:1 -/
+def proof_part.judge_sources
+  (facts : proof_part.source_facts.SourceFacts) :
+  Result proof_part.eligibility.Eligibility
+  := do
+  match facts.parent_entry with
+  | proof_part.parent_entry.ParentEntry.NotSole =>
+    ok proof_part.eligibility.Eligibility.ParentEntryNotSole
+  | proof_part.parent_entry.ParentEntry.Part =>
+    ok proof_part.eligibility.Eligibility.ParentIsPart
+  | proof_part.parent_entry.ParentEntry.Whole =>
+    let b ← proof_part.is_impl facts.part_header
+    if b
+    then
+      let b1 ← proof_part.is_impl facts.parent_header
+      if b1
+      then
+        if facts.declares_own
+        then ok proof_part.eligibility.Eligibility.OwnDeclaration
+        else
+          if facts.imports_parent
+          then
+            if facts.imports_foreign_state
+            then ok proof_part.eligibility.Eligibility.ForeignState
+            else ok proof_part.eligibility.Eligibility.Eligible
+          else ok proof_part.eligibility.Eligibility.ParentNotImported
+      else ok proof_part.eligibility.Eligibility.NotImpl
+    else ok proof_part.eligibility.Eligibility.NotImpl
+
+/-- [spec_kind_domain::proof_part::judge_sole_entry]:
+    Source: 'spec-kind-domain/src/proof_part.rs', lines 30:0-39:1 -/
+def proof_part.judge_sole_entry
+  (entry : proof_part.sole_entry.SoleEntry) :
+  Result proof_part.eligibility.Eligibility
+  := do
+  match entry.parent with
+  | proof_part.named_parent.NamedParent.Malformed =>
+    ok proof_part.eligibility.Eligibility.ParentMalformed
+  | proof_part.named_parent.NamedParent.Missing =>
+    ok proof_part.eligibility.Eligibility.ParentMissing
+  | proof_part.named_parent.NamedParent.Itself =>
+    ok proof_part.eligibility.Eligibility.ParentItself
+  | proof_part.named_parent.NamedParent.Another facts =>
+    match entry.max_steps with
+    | proof_part.steps.Steps.Absent =>
+      ok proof_part.eligibility.Eligibility.StepsNotOne
+    | proof_part.steps.Steps.One =>
+      match entry.full_max_steps with
+      | proof_part.steps.Steps.Absent => proof_part.judge_sources facts
+      | proof_part.steps.Steps.One => proof_part.judge_sources facts
+      | proof_part.steps.Steps.Other =>
+        ok proof_part.eligibility.Eligibility.FullStepsNotOne
+    | proof_part.steps.Steps.Other =>
+      ok proof_part.eligibility.Eligibility.StepsNotOne
+
+/-- [spec_kind_domain::proof_part::judge_part]:
+    Source: 'spec-kind-domain/src/proof_part.rs', lines 23:0-28:1
+    Visibility: public -/
+def proof_part.judge_part
+  (entry : proof_part.part_entry.PartEntry) :
+  Result proof_part.eligibility.Eligibility
+  := do
+  match entry with
+  | proof_part.part_entry.PartEntry.NotSole =>
+    ok proof_part.eligibility.Eligibility.EntryNotSole
+  | proof_part.part_entry.PartEntry.Sole sole =>
+    proof_part.judge_sole_entry sole
 
 /-- [spec_kind_domain::version::DOT]
     Source: 'spec-kind-domain/src/version.rs', lines 22:0-22:21 -/
