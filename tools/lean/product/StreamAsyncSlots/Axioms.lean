@@ -19,5 +19,6 @@ import StreamAsyncSlots
 #print axioms StreamAsyncSlots.Proofs.occupied_slot_admits_only_its_generation
 #print axioms StreamAsyncSlots.Proofs.vacated_slot_admits_nobody
 #print axioms StreamAsyncSlots.Proofs.lease_counts_modulo_two_pow_64
+#print axioms StreamAsyncSlots.Proofs.less_than_a_round_moves
 #print axioms StreamAsyncSlots.Proofs.earlier_lease_is_refused
 #print axioms StreamAsyncSlots.Proofs.generation_returns_after_two_pow_64_leases

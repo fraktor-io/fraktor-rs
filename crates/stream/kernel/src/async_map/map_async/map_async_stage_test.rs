@@ -18,7 +18,12 @@
 
 extern crate std;
 
-use alloc::{boxed::Box, string::ToString, vec, vec::Vec};
+use alloc::{
+  boxed::Box,
+  string::{String, ToString},
+  vec,
+  vec::Vec,
+};
 use core::{
   future::{poll_fn, ready, Future, Ready},
   marker::PhantomPinned,
@@ -30,13 +35,14 @@ use core::{
 
 use fraktor_stream_kernel_domain::async_slots::{MapAsyncParallelism, SlotTenancy};
 use fraktor_testkit_itf::replay::ReplayMode;
+use quint_connect::runner::run_test;
 
 use super::{
   BufferRoom, MapAsyncStage, OrderedBuffer, OrderedCore, SlotLease, SomeFuture, Started, WakeAction, INITIAL_POOL_CAP,
 };
 use crate::{
   async_map::{
-    slot_lease_mbt_test::{replay, Futures, LeasingStage},
+    slot_lease_mbt_test::{live_run, outcome, replay_cached, slot_leases, Futures, LeasingStage},
     StageFuture,
   },
   kernel::{
@@ -187,14 +193,24 @@ fn leasing_stage(futures: Futures) -> (StageLogic, Box<dyn LeasingStage>) {
   (stage.wire(core.clone(), 0, 1), Box::new(core))
 }
 
+/// Replays `run`, and gives its number of states with what came out, or the first divergence.
+fn replay(run: &str, mode: ReplayMode) -> Result<(usize, Vec<i64>), String> {
+  let (driver, progress) = slot_leases(leasing_stage);
+  let result = match mode {
+    | ReplayMode::Cache => replay_cached(run, driver),
+    | ReplayMode::Live => run_test(driver, live_run(run)),
+  };
+  outcome(run, result, &progress)
+}
+
 fn assert_a_stale_lease_is_refused(mode: ReplayMode) {
-  assert_eq!(replay("aStaleLeaseIsRefusedInOrderTest", leasing_stage, mode), Ok((9, vec![1, 2])));
+  assert_eq!(replay("aStaleLeaseIsRefusedInOrderTest", mode), Ok((9, vec![1, 2])));
 }
 
 /// The spec lets the first result end the second element, and the stage does not.
 fn assert_an_admitted_stale_lease_is_caught(mode: ReplayMode) {
   let divergence = r#"step 5 SettleLate.elements.2.phase: expected {"tag":"Emitted"}, got {"tag":"Running"}"#;
-  assert_eq!(replay("mutantStaleLeaseIsAdmittedInOrderTest", leasing_stage, mode), Err(divergence.to_string()));
+  assert_eq!(replay("mutantStaleLeaseIsAdmittedInOrderTest", mode), Err(divergence.to_string()));
 }
 
 #[test]

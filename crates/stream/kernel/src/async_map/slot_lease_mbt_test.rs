@@ -43,9 +43,9 @@ use core::{
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel_domain::async_slots::SlotTenancy;
-use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{
-  runner::{run_test, Config as TestRunner, TestConfig},
+  runner::{Config as TestRunner, TestConfig},
   Config, Driver, Result as QuintResult, State, Step,
 };
 use serde::{Deserialize, Serialize};
@@ -233,7 +233,7 @@ impl World {
 }
 
 #[derive(Debug, Default)]
-struct Progress {
+pub(crate) struct Progress {
   steps: usize,
   action: String,
   difference: Option<String>,
@@ -242,7 +242,7 @@ struct Progress {
 
 #[derive(Debug, Deserialize)]
 #[serde(transparent)]
-struct Compared {
+pub(crate) struct Compared {
   state: Observation,
   #[serde(skip)]
   progress: Option<Rc<RefCell<Progress>>>,
@@ -270,7 +270,7 @@ impl PartialEq for Compared {
   }
 }
 
-struct SlotLeases {
+pub(crate) struct SlotLeases {
   build: Build,
   world: Option<World>,
   progress: Rc<RefCell<Progress>>,
@@ -332,20 +332,28 @@ impl Driver for SlotLeases {
   }
 }
 
-/// Replays `run`, and gives its number of states with what came out, or the first divergence.
-pub(crate) fn replay(run: &str, build: Build, mode: ReplayMode) -> Result<(usize, Vec<i64>), String> {
+/// A driver for the stage of `build`, with the progress that `outcome` reads.
+pub(crate) fn slot_leases(build: Build) -> (SlotLeases, Rc<RefCell<Progress>>) {
   let progress = Rc::new(RefCell::new(Progress::default()));
-  let driver = SlotLeases { build, world: None, progress: progress.clone() };
-  let result = match mode {
-    | ReplayMode::Cache => {
-      ItfRunner::replay_entry(env!("CARGO_MANIFEST_DIR").as_ref(), &format!("{CACHE}/{run}"), driver)
-    },
-    | ReplayMode::Live => {
-      let test =
-        TestConfig { spec: SPEC.into(), main: None, test: run.into(), max_samples: Some(1), seed: "0x739".into() };
-      run_test(driver, TestRunner { test_name: run.into(), gen_config: test })
-    },
-  };
+  (SlotLeases { build, world: None, progress: progress.clone() }, progress)
+}
+
+pub(crate) fn replay_cached(run: &str, driver: SlotLeases) -> QuintResult {
+  ItfRunner::replay_entry(env!("CARGO_MANIFEST_DIR").as_ref(), &format!("{CACHE}/{run}"), driver)
+}
+
+/// How quint makes the trace of `run`.
+pub(crate) fn live_run(run: &str) -> TestRunner<TestConfig> {
+  let test = TestConfig { spec: SPEC.into(), main: None, test: run.into(), max_samples: Some(1), seed: "0x739".into() };
+  TestRunner { test_name: run.into(), gen_config: test }
+}
+
+/// The number of states of a replayed `run` with what came out, or the first divergence.
+pub(crate) fn outcome(
+  run: &str,
+  result: QuintResult,
+  progress: &RefCell<Progress>,
+) -> Result<(usize, Vec<i64>), String> {
   let Progress { steps, difference, emitted, .. } = progress.take();
   match (result, difference) {
     | (Ok(()), None) => Ok((steps, emitted)),
