@@ -121,3 +121,16 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.tls_transport_cancel_waits_iff
 #print axioms StreamDomain.Proofs.tls_transport_cancel_keeps_completed_iff
 #print axioms StreamDomain.Proofs.tls_transport_cancel_ends_session_iff
+#print axioms StreamDomain.Proofs.ok_of_spec
+#print axioms StreamDomain.Proofs.timer_numbers_book_takes_free_then_new
+#print axioms StreamDomain.Proofs.timer_numbers_release_adds_one_free
+#print axioms StreamDomain.Proofs.timer_numbers_replacement_keeps_the_number
+#print axioms StreamDomain.Proofs.free_lt_issued
+#print axioms StreamDomain.Proofs.timer_numbers_book_keeps_the_invariant
+#print axioms StreamDomain.Proofs.timer_numbers_unbook_keeps_the_invariant
+#print axioms StreamDomain.Proofs.timer_numbers_reachable_invariant
+#print axioms StreamDomain.Proofs.timer_numbers_operations_never_fail
+#print axioms StreamDomain.Proofs.timer_numbers_two_keys_never_share
+#print axioms StreamDomain.Proofs.timer_numbers_new_booking_is_unoccupied
+#print axioms StreamDomain.Proofs.timer_numbers_refused_iff_all_booked
+#print axioms StreamDomain.Proofs.timer_numbers_unbook_frees_only_its_key

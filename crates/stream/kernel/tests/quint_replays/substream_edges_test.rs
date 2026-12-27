@@ -186,9 +186,9 @@ fn a_forgotten_substream_acts_on_the_newer_one_of_its_key() {
   assert!(newer.is_closed());
 }
 
-/// A new timer has the lowest free number, and a key that still has a timer keeps its number.
+/// A new timer takes a number that was given back, and a key that still has a timer keeps its number.
 #[test]
-fn group_by_books_the_lowest_free_timer_number() {
+fn group_by_reuses_the_free_timer_numbers() {
   let mut probe = SubstreamProbe::new(Stage::GroupBy { recreation: true });
   let _first = probe.push_open(Item::Key(1));
   probe.advance(Duration::from_millis(1));
@@ -200,7 +200,7 @@ fn group_by_books_the_lowest_free_timer_number() {
   assert_eq!(probe.booked(), 0);
 
   let third = probe.push_open(Item::Key(3));
-  assert_eq!(probe.booked_numbers(), [0], "the lowest of two free numbers");
+  assert_eq!(probe.booked_numbers(), [1], "the number that was given back last");
   let fourth = probe.push_open(Item::Key(4));
   assert_eq!(probe.booked_numbers(), [0, 1]);
   // A cancelled substream leaves its timer booked until its key opens another one.
@@ -211,5 +211,5 @@ fn group_by_books_the_lowest_free_timer_number() {
   let again = probe.push_open(Item::Key(4));
   assert_eq!(probe.booked_numbers(), [0, 1, 2], "the key replaces its own timer");
   probe.pull(&again);
-  assert_eq!(probe.booked_numbers(), [0, 2]);
+  assert_eq!(probe.booked_numbers(), [1, 2]);
 }

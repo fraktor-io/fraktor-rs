@@ -420,6 +420,14 @@ inductive port.port_event.PortEvent where
 | PushThenClose : port.port_event.PortEvent
 | NoEvent : port.port_event.PortEvent
 
+/-- [fraktor_stream_kernel_domain::substream::timer_numbers::TimerNumbers]
+    Source: 'crates/stream/kernel-domain/src/substream/timer_numbers.rs', lines 26:0-32:1
+    Visibility: public -/
+structure substream.timer_numbers.TimerNumbers where
+  issued : Std.U32
+  free : alloc.vec.Vec Std.U32
+  free_len : Std.Usize
+
 /-- [fraktor_stream_kernel_domain::supervision::recover_budget_error::RecoverBudgetError]
     Source: 'crates/stream/kernel-domain/src/supervision/recover_budget_error.rs', lines 23:0-26:1
     Visibility: public -/

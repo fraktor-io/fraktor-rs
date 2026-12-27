@@ -5174,6 +5174,25 @@
     ],
     "scope": "The initial, completion, idle and backpressure timeout stages and the initial delay stage, each built and driven on the real GraphInterpreter and StageTimerRegistry tick by tick: a timeout fails the stage with its StreamTimeoutKind only once its deadline has passed, an element resets the idle deadline, downstream demand stops the backpressure deadline, completion stops the timers, and the initial delay holds the upstream pull until the delay passed."
   },
+  "stream-timer-numbers": {
+    "lean": [
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_book_takes_free_then_new",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_release_adds_one_free",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_replacement_keeps_the_number",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_book_keeps_the_invariant",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_unbook_keeps_the_invariant",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_reachable_invariant",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_operations_never_fail",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_two_keys_never_share",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_new_booking_is_unoccupied",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_refused_iff_all_booked",
+      "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_unbook_frees_only_its_key"
+    ],
+    "mbt": [
+      "stream-substream-groupby-split"
+    ],
+    "scope": "The numbers of the groupBy subscription timers, for every type of keys and every sequence of bookings, replacements, cancellations and timeouts: booked and free numbers are disjoint and gap-free, no two keys share a number, no operation fails, and a booking is refused only when every number below u32::MAX is booked."
+  },
   "stream-timers-keep-alive": {
     "mbt": [
       "stream-timers-timeout"
