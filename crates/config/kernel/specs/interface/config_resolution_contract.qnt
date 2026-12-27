@@ -20,6 +20,16 @@
 // - `HOCON.md:625-628` and `ConfigTest.scala:1332-1360`
 //   (`allowUnresolvedDoesAllowUnresolved`), with §5.3 of the design above: a
 //   partial resolve leaves a substitution that it cannot resolve in place (#3178).
+// - `HOCON.md#the--field-separator` (`:719-736`): `x += n` is `x = ${?x} [n]`.
+// - `HOCON.md#self-referential-field-lookup` (`:623-694`): an optional reference to
+//   the field that is being evaluated reads the layers below the current one, also
+//   when it is reached through another field. The document leaves open what the other
+//   field keeps. The values here were observed on the published `config` 1.4.9 jar:
+//   all documents of three keys with optional references only, and all stacks of the
+//   field `x` up to four layers.
+//
+// `x` is a field that is built by appending, and `y = [8], y = ${?x} [9]` reads it.
+// `y` has a layer of its own, so a reference through it crosses two merge stacks.
 //
 // `rule` is `"hocon"` for the contract. The other values break one rule each
 // for negative control MBT replay.
@@ -39,6 +49,12 @@ module config_resolution {
   // The field that a partial resolve adds to the document, `name = ${start.x}` or
   // `name = ${?start.x}` (`kind`), and what the resolve leaves of it (`outcome`).
   var reference: str -> str
+  // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
+  // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
+  var layers: List[str]
+  // The elements of `x` and `y` once the document is resolved.
+  var xs: List[int]
+  var ys: List[int]
 
   // Follow required edges up to 3 hops from `start` to detect if `start` lies on
   // a required-only cycle.
@@ -59,117 +75,147 @@ module config_resolution {
   pure def withoutOptional(ks: str -> str): str -> str =
     KEYS.mapBy(k => if (ks.get(k) == "opt") "req" else ks.get(k))
 
-  pure def reqNextRev(k: str, ks: str -> str, ts: str -> str, fbs: str -> str): str =
-    if (k.in(KEYS) and fbs.get(k) != "lit" and ks.get(k) == "req") ts.get(k) else ""
+  // What evaluating a field gives. `value` is "top_<k>" or "fb_<k>" for the literal of field `k`,
+  // "absent", "unresolved", or "cycle". `cut` is the lowest place on the way to it whose field was
+  // read while it was being evaluated: the cycle that failed, or the reason of an omission. `known`
+  // has the fields whose value is final.
+  type Outcome = { value: str, cut: int, steps: int, known: str -> str }
 
-  pure def inReqCycleRev(start: str, ks: str -> str, ts: str -> str, fbs: str -> str): bool = {
-    val n1 = reqNextRev(start, ks, ts, fbs)
-    val n2 = reqNextRev(n1, ks, ts, fbs)
-    val n3 = reqNextRev(n2, ks, ts, fbs)
-    n1 == start or n2 == start or n3 == start
-  }
+  // Above every place of a chain of three keys.
+  pure val NO_CUT: int = 9
 
-  pure def hasRequiredCycleRev(ks: str -> str, ts: str -> str, fbs: str -> str): bool =
-    inReqCycleRev("a", ks, ts, fbs) or inReqCycleRev("b", ks, ts, fbs) or inReqCycleRev("c", ks, ts, fbs)
+  pure val TOP_OF: str -> str = Map("a" -> "top_a", "b" -> "top_b", "c" -> "top_c")
+  pure val FB_OF: str -> str = Map("a" -> "fb_a", "b" -> "fb_b", "c" -> "fb_c")
 
-  pure def fallbackRes(k: str, fbs: str -> str): str =
-    if (fbs.get(k) == "lit") "fb" else "absent"
+  pure def fallbackValue(k: str, fbs: str -> str): str =
+    if (fbs.get(k) == "lit") FB_OF.get(k) else "absent"
 
-  pure def omitOrUnres(opt: bool, k: str, fbs: str -> str): str =
-    if (opt) fallbackRes(k, fbs) else "unresolved"
+  // A reference to the field `t`, which is being evaluated at `place`. An optional one reads
+  // the layer below.
+  pure def lookBack(t: str, opt: bool, place: int, fbs: str -> str, found: Outcome): Outcome =
+    if (not(opt)) { ...found, value: "cycle", cut: place }
+    else if (fbs.get(t) == "lit") { ...found, value: FB_OF.get(t) }
+    else { ...found, value: "absent", cut: place }
 
-  // Outcome of resolving a single key `k` in a 3-key graph with optional literal fallbacks:
-  // returns "top", "fb", "absent", "unresolved", or "cycle".
-  pure def evalKey(k: str, ks: str -> str, ts: str -> str, fbs: str -> str, r: str): str = {
-    if (not(k.in(KEYS))) {
-      "absent"
-    } else if (r == "reverseMergeOrder" and fbs.get(k) == "lit") {
-      "fb"
-    } else if (ks.get(k) == "absent") {
-      fallbackRes(k, fbs)
-    } else if (ks.get(k) == "lit") {
-      "top"
+  // Field `k` at `place`, whose winning layer is a reference that gave `found`. An optional
+  // reference on a cycle that failed counts as undefined. A value is kept for later references,
+  // and so is an omission that no field above it caused.
+  pure def settle(k: str, opt: bool, place: int, fbs: str -> str, found: Outcome): Outcome = {
+    val steps = found.steps + 1
+    val isCaught = found.value == "cycle" and opt and place >= found.cut
+    if (found.value == "unresolved" or (found.value == "cycle" and not(isCaught))) {
+      { ...found, steps: steps }
     } else {
-      val k1 = ts.get(k)
-      val opt0 = ks.get(k) == "opt"
-      if (k1 == k) {
-        if (opt0) fallbackRes(k, fbs) else "cycle"
-      } else if (not(k1.in(KEYS))) {
-        omitOrUnres(opt0, k, fbs)
-      } else if (r == "reverseMergeOrder" and fbs.get(k1) == "lit") {
-        "top"
-      } else if (ks.get(k1) == "lit") {
-        "top"
-      } else if (ks.get(k1) == "absent") {
-        if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs)
-      } else {
-        val k2 = ts.get(k1)
-        val opt1 = ks.get(k1) == "opt"
-        if (k2 == k) {
-          if (opt1 and fbs.get(k1) == "lit") "top"
-          else if (opt0) fallbackRes(k, fbs)
-          else if (opt1) "unresolved"
-          else "cycle"
-        } else if (k2 == k1) {
-          if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs)) else "cycle"
-        } else if (not(k2.in(KEYS))) {
-          if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs)) else "unresolved"
-        } else if (r == "reverseMergeOrder" and fbs.get(k2) == "lit") {
-          "top"
-        } else if (ks.get(k2) == "lit") {
-          "top"
-        } else if (ks.get(k2) == "absent") {
-          if (fbs.get(k2) == "lit") "top"
-          else if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs))
-          else "unresolved"
-        } else {
-          val k3 = ts.get(k2)
-          val opt2 = ks.get(k2) == "opt"
-          if (k3 == k) {
-            if (opt2 and fbs.get(k2) == "lit") "top"
-            else if (opt1 and fbs.get(k1) == "lit") "top"
-            else if (opt0) fallbackRes(k, fbs)
-            else if (opt1 or opt2) "unresolved"
-            else "cycle"
-          } else if (k3 == k1) {
-            if (opt2 and fbs.get(k2) == "lit") "top"
-            else if (opt1 and fbs.get(k1) == "lit") "top"
-            else if (opt1 or opt2) omitOrUnres(opt0, k, fbs)
-            else "cycle"
-          } else if (k3 == k2) {
-            if (opt2) (if (fbs.get(k2) == "lit") "top" else if (opt1 and fbs.get(k1) == "lit") "top" else if (opt1) omitOrUnres(opt0, k, fbs) else "unresolved") else "cycle"
-          } else if (not(k3.in(KEYS))) {
-            if (opt2) (if (fbs.get(k2) == "lit") "top" else if (opt1 and fbs.get(k1) == "lit") "top" else if (opt1) omitOrUnres(opt0, k, fbs) else "unresolved") else "unresolved"
-          } else if (ks.get(k3) == "lit" or fbs.get(k3) == "lit") {
-            "top"
-          } else {
-            "absent"
-          }
-        }
+      val isMissing = isCaught or found.value == "absent"
+      val value = if (not(isMissing)) found.value else if (opt) fallbackValue(k, fbs) else "unresolved"
+      val cutAt = if (isCaught) NO_CUT else found.cut
+      val isFinal = cutAt >= place
+      {
+        value: value,
+        cut: if (isFinal) NO_CUT else cutAt,
+        steps: steps,
+        known: if (value != "unresolved" and (isFinal or value != "absent")) found.known.set(k, value) else found.known,
       }
     }
   }
 
-  // Number of substitution hops initiated by key `k` (0 for absent/lit, 1..3 for chains).
-  pure def keyCost(k: str, ks: str -> str, ts: str -> str): int =
-    if (not(k.in(KEYS)) or ks.get(k) == "absent" or ks.get(k) == "lit") {
-      0
-    } else {
-      val k1 = ts.get(k)
-      if (not(k1.in(KEYS)) or k1 == k or ks.get(k1) == "absent" or ks.get(k1) == "lit") {
-        1
-      } else {
-        val k2 = ts.get(k1)
-        if (not(k2.in(KEYS)) or k2 == k or k2 == k1 or ks.get(k2) == "absent" or ks.get(k2) == "lit") {
-          2
-        } else {
-          3
-        }
-      }
+  pure def isLeaf(k: str, ks: str -> str, fbs: str -> str, r: str): bool =
+    ks.get(k) == "absent" or ks.get(k) == "lit" or (r == "reverseMergeOrder" and fbs.get(k) == "lit")
+
+  pure def leaf(k: str, ks: str -> str, fbs: str -> str, r: str, found: Outcome): Outcome =
+    if (ks.get(k) == "lit" and not(r == "reverseMergeOrder" and fbs.get(k) == "lit")) { ...found, value: TOP_OF.get(k) }
+    else { ...found, value: fallbackValue(k, fbs) }
+
+  // `k2`, reached from `k0` through `k1`. Three keys leave no fourth one.
+  pure def evalThird(
+    k0: str, k1: str, k2: str, ks: str -> str, ts: str -> str, fbs: str -> str, r: str, before: Outcome
+  ): Outcome =
+    if (isLeaf(k2, ks, fbs, r)) leaf(k2, ks, fbs, r, before)
+    else {
+      val t = ts.get(k2)
+      val opt = ks.get(k2) == "opt"
+      val found =
+        if (not(t.in(KEYS))) { ...before, value: "absent" }
+        else if (before.known.get(t) != "") { ...before, value: before.known.get(t) }
+        else lookBack(t, opt, if (t == k0) 0 else if (t == k1) 1 else 2, fbs, before)
+      settle(k2, opt, 2, fbs, found)
     }
 
-  pure def totalCost(ks: str -> str, ts: str -> str): int =
-    keyCost("a", ks, ts) + keyCost("b", ks, ts) + keyCost("c", ks, ts)
+  // `k1`, reached from `k0`.
+  pure def evalSecond(
+    k0: str, k1: str, ks: str -> str, ts: str -> str, fbs: str -> str, r: str, before: Outcome
+  ): Outcome =
+    if (isLeaf(k1, ks, fbs, r)) leaf(k1, ks, fbs, r, before)
+    else {
+      val t = ts.get(k1)
+      val opt = ks.get(k1) == "opt"
+      val found =
+        if (not(t.in(KEYS))) { ...before, value: "absent" }
+        else if (before.known.get(t) != "") { ...before, value: before.known.get(t) }
+        else if (t == k0 or t == k1) lookBack(t, opt, if (t == k0) 0 else 1, fbs, before)
+        else evalThird(k0, k1, t, ks, ts, fbs, r, before)
+      settle(k1, opt, 1, fbs, found)
+    }
+
+  // Resolves the key `k` of the document, after the keys that `before` knows.
+  pure def evalKey(
+    k: str, ks: str -> str, ts: str -> str, fbs: str -> str, r: str, before: Outcome
+  ): Outcome =
+    if (before.value == "unresolved" or before.value == "cycle") before
+    else if (before.known.get(k) != "") { ...before, value: before.known.get(k) }
+    else if (isLeaf(k, ks, fbs, r)) leaf(k, ks, fbs, r, before)
+    else {
+      val t = ts.get(k)
+      val opt = ks.get(k) == "opt"
+      val found =
+        if (not(t.in(KEYS))) { ...before, value: "absent" }
+        else if (before.known.get(t) != "") { ...before, value: before.known.get(t) }
+        else if (t == k) lookBack(t, opt, 0, fbs, before)
+        else evalSecond(k, t, ks, ts, fbs, r, before)
+      settle(k, opt, 0, fbs, found)
+    }
+
+  pure val nothingKnown: Outcome =
+    { value: "absent", cut: NO_CUT, steps: 0, known: Map("a" -> "", "b" -> "", "c" -> "") }
+
+  // Which literal a key resolved to: its own top one, its own fallback, or another key's.
+  // A replay sees only whether the value is the own fallback, so every other one is "top".
+  pure def shown(k: str, value: str): str =
+    if (value == "absent") "absent" else if (value == FB_OF.get(k)) "fb" else "top"
+
+  // Appending. `overBase` counts the layers from the last "base" on, since that one hides the
+  // layers below it, and one more for the merge stack of `y` when a layer reads through it.
+  type Stack = { elements: List[int], through: List[int], isRead: bool, place: int, overBase: int }
+
+  pure val emptyStack: Stack = { elements: [], through: [], isRead: false, place: 1, overBase: 0 }
+
+  pure val DEPTH_LIMIT: int = 4
+  pure val MAX_LAYERS: int = 4
+  pure val Y_ELEMENT: int = 9
+  // A walk of the fields `x` and `y` alone goes on until it has this many layers, so that it reaches the limit. A later
+  // "base" makes the shorter stacks.
+  pure val WALKED_LAYERS: int = 4
+
+  pure def putLayer(below: Stack, layer: str, r: str): Stack = {
+    val n = below.place
+    val seen = if (r == "appendDropsBelow") [] else below.elements
+    if (layer == "base") { elements: [n], through: [], isRead: false, place: n + 1, overBase: 1 }
+    else if (layer == "append") {
+      ...below, elements: seen.append(n), place: n + 1, overBase: below.overBase + 1
+    } else {
+      val y = if (r == "innermostLookBack") [Y_ELEMENT] else seen.append(Y_ELEMENT)
+      { elements: y.append(n), through: y, isRead: true, place: n + 1, overBase: below.overBase + 1 }
+    }
+  }
+
+  pure def stackOf(ls: List[str], r: str): Stack =
+    ls.foldl(emptyStack, (below, layer) => putLayer(below, layer, r))
+
+  pure def readsThrough(ls: List[str]): bool = ls.indices().exists(i => ls[i] == "through")
+
+  // One layer alone is no merge stack.
+  pure def isTooDeep(stack: Stack): bool =
+    stack.overBase > 1 and stack.overBase + (if (stack.isRead) 1 else 0) > DEPTH_LIMIT
 
   // Whether the document gives `t` a value of any kind.
   pure def defined(t: str, ks: str -> str, fbs: str -> str): bool =
@@ -219,32 +265,45 @@ module config_resolution {
   pure def emptyResolved: str -> str =
     Map("a" -> "absent", "b" -> "absent", "c" -> "absent")
 
-  action initWithBudget(r: str, limit: int): bool = all {
+  action initWithBudget(r: str, limit: int, start: str): bool = all {
     rule' = r,
     kind' = Map("a" -> "absent", "b" -> "absent", "c" -> "absent"),
     target' = Map("a" -> "", "b" -> "", "c" -> ""),
     fbKind' = Map("a" -> "absent", "b" -> "absent", "c" -> "absent"),
     budgetLimit' = limit,
-    phase' = "edit",
+    phase' = start,
     errKind' = "none",
     resolvedKeys' = emptyResolved,
     stepsUsed' = 0,
     reference' = Map("name" -> "", "start" -> "", "kind" -> "", "outcome" -> ""),
+    layers' = [],
+    xs' = [],
+    ys' = [],
   }
 
-  action initWith(r: str): bool = initWithBudget(r, 4)
+  action initWith(r: str, start: str): bool = initWithBudget(r, 5, start)
 
-  action init = initWith("hocon")
+  action init = initWith("hocon", "edit")
   // Start of the `stepLinks` walks, with a budget that covers every graph of three links.
-  action initLinks = initWithBudget("hocon", 9)
+  action initLinks = initWithBudget("hocon", 9, "edit")
   // Mutant 1: skips cycle reporting and misclassifies required cycles as unresolved.
-  action initSkipCycleCheck = initWith("skipCycleCheck")
+  action initSkipCycleCheck = initWith("skipCycleCheck", "edit")
   // Mutant 2: fails resolution on missing optional substitutions instead of omitting them.
-  action initOptionalMissingFails = initWith("optionalMissingFails")
+  action initOptionalMissingFails = initWith("optionalMissingFails", "edit")
   // Mutant 3: evaluates fallback layer before top layer in merge stacks.
-  action initReverseMergeOrder = initWith("reverseMergeOrder")
-  // Mutant 6: still reports a cycle when an optional link has dropped out of it.
-  action initOptionalLinkKeepsCycle = initWithBudget("optionalLinkKeepsCycle", 9)
+  action initReverseMergeOrder = initWith("reverseMergeOrder", "edit")
+
+  // Documents that have the fields `x` and `y` alone.
+  action initAppend = initWith("hocon", "layers")
+  // Mutant 4: `+=` replaces what stands below it.
+  action initAppendDropsBelow = initWith("appendDropsBelow", "layers")
+  // Mutant 5: only the innermost merge stack is looked at, so a reference through `y` misses the layers of `x`.
+  action initInnermostLookBack = initWith("innermostLookBack", "layers")
+  // Mutant 6: a merge stack may be of any depth.
+  action initNoDepthLimit = initWith("noDepthLimit", "layers")
+
+  // Mutant 9: still reports a cycle when an optional link has dropped out of it.
+  action initOptionalLinkKeepsCycle = initWithBudget("optionalLinkKeepsCycle", 9, "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -259,6 +318,9 @@ module config_resolution {
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
     reference' = reference,
+    layers' = layers,
+    xs' = xs,
+    ys' = ys,
   }
 
   action setReq(k: str, t: str): bool = all {
@@ -275,6 +337,9 @@ module config_resolution {
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
     reference' = reference,
+    layers' = layers,
+    xs' = xs,
+    ys' = ys,
   }
 
   action setOpt(k: str, t: str): bool = all {
@@ -291,6 +356,9 @@ module config_resolution {
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
     reference' = reference,
+    layers' = layers,
+    xs' = xs,
+    ys' = ys,
   }
 
   action setFallbackLit(k: str): bool = all {
@@ -306,11 +374,14 @@ module config_resolution {
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
     reference' = reference,
+    layers' = layers,
+    xs' = xs,
+    ys' = ys,
   }
 
   action setBudget(limit: int): bool = all {
     phase == "edit",
-    limit.in(Set(1, 2, 4)),
+    limit.in(Set(1, 2, 5)),
     budgetLimit' = limit,
     rule' = rule,
     kind' = kind,
@@ -321,53 +392,80 @@ module config_resolution {
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
     reference' = reference,
+    layers' = layers,
+    xs' = xs,
+    ys' = ys,
+  }
+
+  // The next layer of `x`. One layer at most reads through `y`.
+  action addLayer(layer: str): bool = all {
+    phase.in(Set("edit", "layers")),
+    layers.length() < MAX_LAYERS,
+    not(layer == "through" and readsThrough(layers)),
+    layers' = layers.append(layer),
+    rule' = rule,
+    kind' = kind,
+    target' = target,
+    fbKind' = fbKind,
+    budgetLimit' = budgetLimit,
+    phase' = phase,
+    errKind' = errKind,
+    resolvedKeys' = resolvedKeys,
+    stepsUsed' = stepsUsed,
+    reference' = reference,
+    xs' = xs,
+    ys' = ys,
   }
 
   action runResolve: bool = {
-    val ra = evalKey("a", kind, target, fbKind, rule)
-    val rb = evalKey("b", kind, target, fbKind, rule)
-    val rc = evalKey("c", kind, target, fbKind, rule)
-    val cost = totalCost(kind, target)
-    val hasUnres = ra == "unresolved" or rb == "unresolved" or rc == "unresolved"
-    val hasCyc =
-      if (rule == "reverseMergeOrder") hasRequiredCycleRev(kind, target, fbKind)
-      else if (rule == "optionalLinkKeepsCycle" and hasUnres) hasRequiredCycle(withoutOptional(kind), target)
-      else hasRequiredCycle(kind, target)
+    val ra = evalKey("a", kind, target, fbKind, rule, nothingKnown)
+    val rb = evalKey("b", kind, target, fbKind, rule, ra)
+    val rc = evalKey("c", kind, target, fbKind, rule, rb)
+    val stack = stackOf(layers, rule)
     val hasOptMissing =
-      (kind.get("a") == "opt" and (ra == "absent" or ra == "fb"))
-        or (kind.get("b") == "opt" and (rb == "absent" or rb == "fb"))
-        or (kind.get("c") == "opt" and (rc == "absent" or rc == "fb"))
-    val overBudget = cost > budgetLimit
+      (kind.get("a") == "opt" and shown("a", ra.value) != "top")
+        or (kind.get("b") == "opt" and shown("b", rb.value) != "top")
+        or (kind.get("c") == "opt" and shown("c", rc.value) != "top")
+    val overBudget = rc.steps > budgetLimit
     val nextErr =
-      if (hasCyc) {
+      if (rc.value == "cycle") {
         if (rule == "skipCycleCheck") "unresolved" else "cycle"
-      } else if (hasUnres) {
-        "unresolved"
+      } else if (rc.value == "unresolved") {
+        if (rule == "optionalLinkKeepsCycle" and hasRequiredCycle(withoutOptional(kind), target)) "cycle" else "unresolved"
       } else if (rule == "optionalMissingFails" and hasOptMissing) {
         "unresolved"
       } else if (overBudget) {
         "budget"
+      } else if (isTooDeep(stack) and rule != "noDepthLimit") {
+        "depth"
       } else {
         "none"
       }
+    val isResolved = nextErr == "none" and layers != []
     all {
-      phase == "edit",
+      phase == "edit" or (phase == "layers" and layers.length() >= WALKED_LAYERS),
       rule' = rule,
       kind' = kind,
       target' = target,
       fbKind' = fbKind,
       budgetLimit' = budgetLimit,
-      stepsUsed' = if (overBudget) budgetLimit else cost,
-      reference' = reference,
+      stepsUsed' = if (overBudget) budgetLimit else rc.steps,
       phase' = if (nextErr == "none") "resolved" else "error",
       errKind' = nextErr,
-      resolvedKeys' = if (nextErr == "none") Map("a" -> ra, "b" -> rb, "c" -> rc) else emptyResolved,
+      resolvedKeys' =
+        if (nextErr == "none") Map("a" -> shown("a", ra.value), "b" -> shown("b", rb.value), "c" -> shown("c", rc.value))
+        else emptyResolved,
+      layers' = layers,
+      reference' = reference,
+      xs' = if (isResolved) stack.elements else [],
+      ys' = if (not(isResolved)) [] else if (stack.isRead) stack.through else stack.elements.append(Y_ELEMENT),
     }
   }
 
   // Partial resolve of the document with one more field, `name = ${start.x}`. The field `m` closes
   // a way through every key that refers to `m`; nothing refers to `r`. Not covered here: documents
-  // with a required cycle, and ways that end in "cycle". The mutant values of `rule` belong to `runResolve`. `brokenEnd` is the end that a
+  // with a required cycle or with the fields `x` and `y`, and ways that end in "cycle". The mutant
+  // values of `rule` belong to `runResolve`. `brokenEnd` is the end that a
   // mutant answers wrongly.
   action partialWith(name: str, start: str, k: str, brokenEnd: str): bool = {
     val end = lookup(name, start, k == "opt", kind, target, fbKind)
@@ -382,6 +480,7 @@ module config_resolution {
       rule == "hocon",
       end != "cycle",
       not(hasRequiredCycle(kind, target)),
+      layers == [],
       rule' = rule,
       kind' = kind,
       target' = target,
@@ -391,18 +490,21 @@ module config_resolution {
       errKind' = if (grows) "badPath" else "none",
       resolvedKeys' = resolvedKeys,
       stepsUsed' = stepsUsed,
+      layers' = layers,
+      xs' = xs,
+      ys' = ys,
       reference' = Map("name" -> name, "start" -> start, "kind" -> k, "outcome" -> outcome),
     }
   }
 
   action runPartial(name: str, start: str, k: str): bool = partialWith(name, start, k, "")
-  // Mutant 4: joins the path without a value and `x` into a new reference (#3178).
+  // Mutant 7: joins the path without a value and `x` into a new reference (#3178).
   action runPartialRewriting(name: str, start: str, k: str): bool = partialWith(name, start, k, "undefined")
-  // Mutant 5: does the same on a way that comes back, until the path is too long (#3178).
+  // Mutant 8: does the same on a way that comes back, until the path is too long (#3178).
   action runPartialGrowing(name: str, start: str, k: str): bool = partialWith(name, start, k, "loop")
 
   action idle: bool = all {
-    phase != "edit",
+    not(phase.in(Set("edit", "layers"))),
     rule' = rule,
     kind' = kind,
     target' = target,
@@ -412,7 +514,10 @@ module config_resolution {
     errKind' = errKind,
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
+    layers' = layers,
     reference' = reference,
+    xs' = xs,
+    ys' = ys,
   }
 
   action step = any {
@@ -426,8 +531,10 @@ module config_resolution {
     setOpt(k, t),
     nondet k = oneOf(KEYS)
     setFallbackLit(k),
-    nondet limit = oneOf(Set(1, 2, 4))
+    nondet limit = oneOf(Set(1, 2, 5))
     setBudget(limit),
+    nondet layer = oneOf(Set("base", "append", "through"))
+    addLayer(layer),
     runResolve,
     nondet name = oneOf(Set("r", "m"))
     nondet start = oneOf(KEYS)
@@ -487,27 +594,67 @@ module config_resolution {
     )))
       and (phase == "error" implies (errKind != "none" and KEYS.forall(k => resolvedKeys.get(k) == "absent")))
 
-  val cycleIffGraphCycle: bool =
-    (phase == "resolved" implies not(hasRequiredCycle(kind, target)))
-      and ((phase == "error" and errKind != "budget") implies ((errKind == "cycle") == hasRequiredCycle(kind, target)))
+  // A cycle fails only when every reference on it is required. The first failure in the order of the keys
+  // is the one that is reported, and `a` is the first key.
+  val cycleIffGraphCycle: bool = and {
+    phase == "resolved" implies not(hasRequiredCycle(kind, target)),
+    errKind == "cycle" implies hasRequiredCycle(kind, target),
+    (phase == "error" and inReqCycle("a", kind, target)) implies errKind == "cycle",
+  }
 
-  val optionalMissingRemoves: bool =
-    (phase == "resolved" implies KEYS.forall(k =>
-      (kind.get(k) == "opt" and evalKey(k, kind, target, fbKind, "hocon") == "absent") implies resolvedKeys.get(k) == "absent"
-    ))
-      and ((phase == "error" and errKind == "unresolved") implies (
-        evalKey("a", kind, target, fbKind, "hocon") == "unresolved"
-          or evalKey("b", kind, target, fbKind, "hocon") == "unresolved"
-          or evalKey("c", kind, target, fbKind, "hocon") == "unresolved"
-      ))
+  val optionalMissingRemoves: bool = and {
+    errKind == "unresolved" implies KEYS.exists(k => kind.get(k) == "req"),
+    phase == "resolved" implies KEYS.forall(k =>
+      (kind.get(k) == "opt" and target.get(k).in(Set(k, "m")) and fbKind.get(k) == "absent")
+        implies resolvedKeys.get(k) == "absent"
+    ),
+  }
 
   val mergeStackOrder: bool =
-    phase == "resolved" implies KEYS.forall(k =>
-      (kind.get(k) == "lit" implies resolvedKeys.get(k) == "top")
-        and ((kind.get(k) == "absent" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb")
-        and ((kind.get(k) == "opt" and fbKind.get(k) == "lit" and evalKey(k, kind, target, fbKind, "hocon") == "fb")
-          implies resolvedKeys.get(k) == "fb")
-    )
+    phase == "resolved" implies KEYS.forall(k => and {
+      kind.get(k) == "lit" implies resolvedKeys.get(k) == "top",
+      (kind.get(k) == "absent" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb",
+      (kind.get(k) == "opt" and target.get(k).in(Set(k, "m")) and fbKind.get(k) == "lit")
+        implies resolvedKeys.get(k) == "fb",
+    })
+
+  // Two fields that refer to each other: the first one reads its own lower layer through the second.
+  val lookBackCrossesFields: bool =
+    (phase == "resolved" and kind.get("a") == "opt" and target.get("a") == "b" and fbKind.get("a") == "lit"
+      and kind.get("b") == "opt" and target.get("b") == "a")
+      implies (resolvedKeys.get("a") == "fb" and resolvedKeys.get("b") == "top")
+
+  // `x` has the element of each layer that no later "base" hides, and the element of `y` once when one of
+  // those layers reads through it. The top layer comes last.
+  val appendKeepsBelow: bool =
+    (phase == "resolved" and layers != []) implies and {
+      layers.indices().forall(i => {
+        val isHidden = layers.indices().exists(j => j > i and layers[j] == "base")
+        and {
+          xs.indices().exists(p => xs[p] == i + 1) == not(isHidden),
+          (layers[i] == "through" and not(isHidden)) implies xs.indices().exists(p => xs[p] == Y_ELEMENT),
+        }
+      }),
+      xs.indices().forall(p => (p > 0 and xs[p - 1] != Y_ELEMENT) implies xs[p - 1] < xs[p]),
+      xs[xs.length() - 1] == layers.length(),
+    }
+
+  // `y` has what stood below the reference to it, and its own element last.
+  val readThroughLooksBack: bool =
+    (phase == "resolved" and layers != []) implies and {
+      ys[ys.length() - 1] == Y_ELEMENT,
+      ys.length() <= xs.length() + 1,
+      ys.indices().forall(p => p < ys.length() - 1 implies xs[p] == ys[p]),
+    }
+
+  // Only a stack of `DEPTH_LIMIT` layers whose references cross the stack of `y` too is refused.
+  val depthBound: bool = and {
+    errKind == "depth" implies (layers.length() == MAX_LAYERS and readsThrough(layers)),
+    phase == "resolved" implies not(
+      layers.length() == MAX_LAYERS and readsThrough(layers)
+        and layers.indices().forall(i => i > 0 implies layers[i] != "base")
+    ),
+  }
 
   val budgetBound: bool =
     stepsUsed >= 0 and stepsUsed <= budgetLimit
@@ -527,6 +674,7 @@ module config_resolution {
   val invariant: bool =
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
       and partialKeepsReference
+      and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
 
   run resolvedChainTest =
     init
@@ -627,6 +775,86 @@ module config_resolution {
       .then(setOpt("a", "m"))
       .then(runPartialGrowing("m", "a", "req"))
       .expect(errKind == "badPath" and not(partialKeepsReference))
+
+  // Observed on the jar: `b` keeps what it read below the top layer of `a`.
+  run lookBackThroughAnotherFieldTest =
+    init
+      .then(setFallbackLit("a"))
+      .then(setOpt("a", "b"))
+      .then(setFallbackLit("b"))
+      .then(setOpt("b", "a"))
+      .then(runResolve)
+      .expect(resolvedKeys == Map("a" -> "fb", "b" -> "top", "c" -> "absent") and invariant)
+
+  // Observed on the jar: `c` is omitted while `a` is evaluated, and has a value once `a` is known.
+  run omissionInsideACycleIsNotKeptTest =
+    init
+      .then(setOpt("a", "b"))
+      .then(setFallbackLit("b"))
+      .then(setOpt("b", "c"))
+      .then(setOpt("c", "a"))
+      .then(runResolve)
+      .expect(resolvedKeys == Map("a" -> "top", "b" -> "fb", "c" -> "top") and invariant)
+
+  run repeatedAppendTest =
+    init
+      .then(addLayer("base"))
+      .then(addLayer("append"))
+      .then(addLayer("append"))
+      .then(runResolve)
+      .expect(phase == "resolved" and xs == [1, 2, 3] and ys == [1, 2, 3, 9] and invariant)
+
+  run appendReadsThroughAnotherStackTest =
+    init
+      .then(addLayer("base"))
+      .then(addLayer("through"))
+      .then(addLayer("append"))
+      .then(runResolve)
+      .expect(phase == "resolved" and xs == [1, 9, 2, 3] and ys == [1, 9] and invariant)
+
+  run baseHidesTheLayersBelowTest =
+    init
+      .then(addLayer("through"))
+      .then(addLayer("base"))
+      .then(addLayer("append"))
+      .then(runResolve)
+      .expect(phase == "resolved" and xs == [2, 3] and ys == [2, 3, 9] and invariant)
+
+  run depthLimitTest =
+    init
+      .then(addLayer("base"))
+      .then(addLayer("append"))
+      .then(addLayer("append"))
+      .then(addLayer("through"))
+      .then(runResolve)
+      .expect(phase == "error" and errKind == "depth" and xs == [] and invariant)
+
+  run bugAppendDropsBelowTest =
+    initAppendDropsBelow
+      .then(addLayer("base"))
+      .then(addLayer("append"))
+      .then(addLayer("append"))
+      .then(addLayer("append"))
+      .then(runResolve)
+      .expect(not(appendKeepsBelow))
+
+  run bugInnermostLookBackTest =
+    initInnermostLookBack
+      .then(addLayer("append"))
+      .then(addLayer("base"))
+      .then(addLayer("through"))
+      .then(addLayer("append"))
+      .then(runResolve)
+      .expect(not(appendKeepsBelow))
+
+  run bugNoDepthLimitTest =
+    initNoDepthLimit
+      .then(addLayer("base"))
+      .then(addLayer("append"))
+      .then(addLayer("append"))
+      .then(addLayer("through"))
+      .then(runResolve)
+      .expect(not(depthBound))
 }
 
 // The proof that `quint verify` runs: `invariant` holds after one step from any document that is
@@ -642,13 +870,26 @@ module config_resolution_induction {
   pure def targetsFit(ks: str -> str, ts: str -> str): bool =
     model::KEYS.forall(k => (ts.get(k) == "") == ks.get(k).in(Set("absent", "lit")))
 
+  pure val LAYERS: Set[str] = Set("base", "append", "through")
+
+  // One layer at most reads through `y`.
+  pure def readsThroughOnce(ls: List[str]): bool =
+    ls.indices().forall(i => ls.indices().forall(j => (ls[i] == "through" and ls[j] == "through") implies i == j))
+
   action anyDocument = {
     nondet ks = model::KEYS.setOfMaps(KINDS).oneOf()
     nondet ts = model::KEYS.setOfMaps(model::TARGETS.union(Set(""))).oneOf()
     nondet fbs = model::KEYS.setOfMaps(Set("absent", "lit")).oneOf()
-    nondet limit = Set(1, 2, 4).oneOf()
+    nondet limit = Set(1, 2, 5).oneOf()
+    nondet lowest = LAYERS.oneOf()
+    nondet second = LAYERS.oneOf()
+    nondet third = LAYERS.oneOf()
+    nondet highest = LAYERS.oneOf()
+    nondet count = 0.to(model::MAX_LAYERS).oneOf()
+    val ls = [lowest, second, third, highest].slice(0, count)
     all {
       targetsFit(ks, ts),
+      readsThroughOnce(ls),
       model::rule' = "hocon",
       model::kind' = ks,
       model::target' = ts,
@@ -659,6 +900,9 @@ module config_resolution_induction {
       model::resolvedKeys' = model::emptyResolved,
       model::stepsUsed' = 0,
       model::reference' = NO_REFERENCE,
+      model::layers' = ls,
+      model::xs' = [],
+      model::ys' = [],
     }
   }
 
@@ -674,11 +918,16 @@ module config_resolution_induction {
       model::fbKind.get(k).in(Set("absent", "lit")),
     }),
     targetsFit(model::kind, model::target),
-    model::budgetLimit.in(Set(1, 2, 4)),
+    model::budgetLimit.in(Set(1, 2, 5)),
     model::errKind == "none",
     model::resolvedKeys == model::emptyResolved,
     model::stepsUsed == 0,
     model::reference == NO_REFERENCE,
+    model::layers.length() <= model::MAX_LAYERS,
+    model::layers.indices().forall(i => model::layers[i].in(LAYERS)),
+    readsThroughOnce(model::layers),
+    model::xs == [],
+    model::ys == [],
   }
 
   val inductive: bool = model::invariant and editsStayDocuments

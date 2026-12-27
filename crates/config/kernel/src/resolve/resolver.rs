@@ -46,6 +46,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
     looking_back: Vec::new(),
+    cut_at: None,
   };
   let mut prefix = Vec::new();
   resolver.resolve_entries(root, &mut prefix, true)
@@ -62,6 +63,9 @@ struct Resolver<'a> {
   /// The fields whose merge layers are being evaluated, with what stands below the current layer. A list or an
   /// object has `None` there: a reference inside it looks at the final value (`HOCON.md:680-688`).
   looking_back: Vec<(ConfigPath, Option<Vec<ConfigValue>>)>,
+  /// The lowest place of the visit stack whose field an optional reference read as omitted while that field was
+  /// being evaluated. A field above that place which is omitted for this reason is evaluated again later.
+  cut_at: Option<usize>,
 }
 
 impl Resolver<'_> {
@@ -120,10 +124,9 @@ impl Resolver<'_> {
     let node_id = self.intern_path(path);
     self.push_node(node_id)?;
     let result = self.eval_value(path, value, use_memo);
-    let popped = self.visit_stack.pop();
-    debug_assert_eq!(popped, Some(node_id));
+    let is_final = self.pop_node(node_id);
     let slot = result?;
-    if use_memo && should_memoize(&slot) {
+    if use_memo && should_memoize(&slot, is_final) {
       self.memo.insert(path.clone(), slot.clone());
     }
     Ok(slot)
@@ -190,6 +193,10 @@ impl Resolver<'_> {
       let layer = self.looking_back.iter().rev().find(|(path, _)| path == target_path);
       if let Some(below) = layer.and_then(|(_, below)| below.clone()) {
         let slot = self.eval_delayed_merge(target_path, &below, origin)?;
+        if matches!(slot, ResolvedSlot::Omitted) {
+          let target_id = self.intern_path(target_path);
+          self.cut(target_id);
+        }
         return self.finish_substitution(slot, target_path, optional, origin);
       }
     }
@@ -215,6 +222,7 @@ impl Resolver<'_> {
           | Ok(()) => {},
           | Err(VisitError::Cycle) => {
             if optional {
+              self.cut(target_id);
               return Ok(ResolvedSlot::Omitted);
             }
             return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) });
@@ -224,11 +232,10 @@ impl Resolver<'_> {
           },
         }
         let result = self.eval_value(target_path, &raw_val, true);
-        let popped = self.visit_stack.pop();
-        debug_assert_eq!(popped, Some(target_id));
+        let is_final = self.pop_node(target_id);
         match result {
           | Ok(slot) => {
-            if should_memoize(&slot) {
+            if should_memoize(&slot, is_final) {
               self.memo.insert(target_path.clone(), slot.clone());
             }
             self.finish_substitution(slot, target_path, optional, origin)
@@ -572,6 +579,22 @@ impl Resolver<'_> {
     })
   }
 
+  fn cut(&mut self, node_id: u32) {
+    let place = self.visit_stack.as_slice().iter().position(|&id| id == node_id);
+    self.cut_at = self.cut_at.into_iter().chain(place).min();
+  }
+
+  /// Ends the visit of a field. Returns whether an omission of it is final.
+  fn pop_node(&mut self, node_id: u32) -> bool {
+    let popped = self.visit_stack.pop();
+    debug_assert_eq!(popped, Some(node_id));
+    let is_final = self.cut_at.is_none_or(|cut| cut >= self.visit_stack.as_slice().len());
+    if is_final {
+      self.cut_at = None;
+    }
+    is_final
+  }
+
   fn build_cycle_chain(&self, repeated: u32) -> Vec<String> {
     let active = self.visit_stack.as_slice();
     let start = active.iter().position(|&id| id == repeated).unwrap_or(0);
@@ -619,9 +642,9 @@ fn decide_cycle(optional: bool, path: &ConfigPath, chain: &[String]) -> CycleVer
   CycleVerdict::decide(optional, number_of(&path.render()), &numbered)
 }
 
-fn should_memoize(slot: &ResolvedSlot) -> bool {
+fn should_memoize(slot: &ResolvedSlot, is_final: bool) -> bool {
   match slot {
-    | ResolvedSlot::Omitted => true,
+    | ResolvedSlot::Omitted => is_final,
     | ResolvedSlot::Value(v) => v.is_resolved(),
   }
 }
