@@ -24515,10 +24515,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorRetentionSpec
     test_cases_approx: 11
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedBehaviorRetentionSpec.scala:142-626 has eleven cases.'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-terminated', 'within', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24526,14 +24526,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 11
+    ported: 11
+    passing: 11
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/event_sourced_behavior_retention_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorSignalSpec.scala
   name: persistence-typed-tests:EventSourcedBehaviorSignalSpec
   kind: test
