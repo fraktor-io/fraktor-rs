@@ -44,6 +44,11 @@
 // `#2399` (`AbstractDispatcher.scala:527-537,567-593`,
 // `ThreadPoolBuilder.scala:175-185`) and checked by `effectiveMaxPoolSize` below.
 //
+// One step reaches every state, so `quint verify` needs one step only. `mode`,
+// `factory` and `threads` keep the values of the start, and each action writes all
+// the other fields without reading them. An action that keeps one of those fields
+// needs more steps in `quint-verify/std_thread_pool_factory_contract.json`.
+//
 // Rust-specific transitions:
 //   (1) unwinding : a refused setting unwinds out of the factory, and the next
 //       pool is made as if nothing had happened.
