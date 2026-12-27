@@ -3500,6 +3500,21 @@
     "scope": "For a pool without a resizer, computes the AdjustPoolSize delta as max(1, current_size + change) - current_size, ensuring at least one routee remains for every change including 32-bit signed integer wraparound."
   },
   "router-selection": {
+    "lean": [
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#classify_refines_spec",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#is_no_routee_refines_spec",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#absent_routes_to_dead_letters",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#borrowed_no_routee_routes_to_dead_letters",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#owned_no_routee_routes_to_dead_letters",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#empty_several_drops_without_dead_letters",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#non_empty_several_delivers",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#borrowed_concrete_delivers",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#owned_concrete_delivers",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#dead_letters_iff_absent_or_no_routee",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#verdict_total_and_exclusive",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#refutes_mutant_empty_group_to_dead_letters",
+      "tools/lean/product/SelectedRouteeVerdict/Proofs.lean#refutes_mutant_owned_no_routee_delivers"
+    ],
     "mbt": [
       "router-select-reentry",
       "router-delivery-paths"
@@ -3511,7 +3526,7 @@
       "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt#invariant",
       "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt#invariant"
     ],
-    "scope": "Router selection can reenter the router and deliver through custom destinations. Borrowed, owned and absent destinations preserve delivery order, duplicate recipients and dead-letter handling when converted to Routee."
+    "scope": "Router selection can reenter the router and deliver through custom destinations. Borrowed, owned and absent destinations preserve delivery order, duplicate recipients and dead-letter handling when converted to Routee, and the fallback classification of absent, borrowed, owned, and empty/non-empty Several selections is proved over the full input domain in Lean 4."
   },
   "runnable": {
     "mbt": [

@@ -16,6 +16,8 @@
 
 //! Destinations borrowed or owned by a routing decision.
 
+use fraktor_actor_kernel_domain::routing::{SelectedRouteeShape, SelectedRouteeVerdict};
+
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;
 use crate::kernel::routing::Routee;
@@ -75,11 +77,28 @@ impl SelectedRoutee<'_> {
     }
   }
 
+  /// Maps this runtime selection to its pure domain shape.
+  fn shape(&self) -> SelectedRouteeShape {
+    match self {
+      | Self::None => SelectedRouteeShape::Absent,
+      | Self::One(routee) => SelectedRouteeShape::Borrowed { is_no_routee: matches!(routee, Routee::NoRoutee) },
+      | Self::Several(routees) => SelectedRouteeShape::Several { len: routees.len() },
+      | Self::Owned(routee) => SelectedRouteeShape::Owned { is_no_routee: matches!(routee, Routee::NoRoutee) },
+    }
+  }
+
+  /// Classifies this selection into its routing delivery verdict via
+  /// [`SelectedRouteeVerdict`].
+  #[must_use]
+  pub(crate) fn verdict(&self) -> SelectedRouteeVerdict {
+    SelectedRouteeVerdict::classify(self.shape())
+  }
+
   /// Returns whether the router should forward the message to dead letters.
   ///
   /// An empty group still represents a broadcast to zero destinations.
   #[must_use]
   pub fn is_no_routee(&self) -> bool {
-    matches!(self, Self::None | Self::One(Routee::NoRoutee) | Self::Owned(Routee::NoRoutee))
+    self.verdict().is_no_routee()
   }
 }

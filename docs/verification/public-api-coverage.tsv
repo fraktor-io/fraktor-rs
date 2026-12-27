@@ -437,6 +437,8 @@ pub const fn fraktor_actor_kernel_domain::routing::ResizerBounds::upper_bound(&s
 pub const fn fraktor_actor_kernel_domain::routing::RouteeMailboxLoad::score(self) -> i64	smallest-mailbox-routing
 pub const fn fraktor_actor_kernel_domain::routing::RouterFallback::decide(preferred: RouterFamily, fallback: RouterFamily) -> Self	router-fallback
 pub const fn fraktor_actor_kernel_domain::routing::RouterFamily::is_pool(self) -> bool	router-fallback
+pub const fn fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::classify(shape: SelectedRouteeShape) -> Self	router-selection
+pub const fn fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::is_no_routee(self) -> bool	router-selection
 pub const fn fraktor_actor_kernel_domain::routing::SmallestMailboxScan::new() -> Self	smallest-mailbox-routing
 pub const fn fraktor_actor_kernel_domain::routing::SmallestMailboxScan::offer(&mut self, index: usize, load: RouteeMailboxLoad) -> bool	smallest-mailbox-routing
 pub const fn fraktor_actor_kernel_domain::routing::SmallestMailboxScan::proposal(&self) -> Option<usize>	smallest-mailbox-routing
@@ -2409,6 +2411,8 @@ pub enum fraktor_actor_kernel_domain::routing::OptimalResizerAction	data-value
 pub enum fraktor_actor_kernel_domain::routing::RouteeMailboxLoad	smallest-mailbox-routing
 pub enum fraktor_actor_kernel_domain::routing::RouterFallback	router-fallback
 pub enum fraktor_actor_kernel_domain::routing::RouterFamily	router-fallback
+pub enum fraktor_actor_kernel_domain::routing::SelectedRouteeShape	router-selection
+pub enum fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict	router-selection
 pub enum fraktor_actor_kernel_domain::routing::SmallestMailboxChoice	smallest-mailbox-routing
 pub enum fraktor_actor_kernel_domain::routing::TailChoppingStep	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::serialization::SerializerIdVerdict	serialization-id-claim
@@ -8736,6 +8740,13 @@ pub fraktor_actor_kernel_domain::routing::RouterFamily::FromConfig	data-value
 pub fraktor_actor_kernel_domain::routing::RouterFamily::Group	data-value
 pub fraktor_actor_kernel_domain::routing::RouterFamily::NoRouter	data-value
 pub fraktor_actor_kernel_domain::routing::RouterFamily::Pool	data-value
+pub fraktor_actor_kernel_domain::routing::SelectedRouteeShape::Absent	router-selection
+pub fraktor_actor_kernel_domain::routing::SelectedRouteeShape::Borrowed { is_no_routee: bool }	router-selection
+pub fraktor_actor_kernel_domain::routing::SelectedRouteeShape::Owned { is_no_routee: bool }	router-selection
+pub fraktor_actor_kernel_domain::routing::SelectedRouteeShape::Several { len: usize }	router-selection
+pub fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::DeadLetters	router-selection
+pub fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::Deliver	router-selection
+pub fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::DropEmptyGroup	router-selection
 pub fraktor_actor_kernel_domain::routing::SmallestMailboxChoice::AnyRoutee	smallest-mailbox-routing
 pub fraktor_actor_kernel_domain::routing::SmallestMailboxChoice::NoRoutee	smallest-mailbox-routing
 pub fraktor_actor_kernel_domain::routing::SmallestMailboxChoice::Routee(usize)	smallest-mailbox-routing
