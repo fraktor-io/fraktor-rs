@@ -8600,6 +8600,53 @@ def executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq : core.cmp.Eq
     executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
+/-- [fraktor_actor_kernel_domain::executor::runs_before_yield::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::runs_before_yield::RunsBeforeYield}::clone]:
+    Source: 'crates/actor/kernel-domain/src/executor/runs_before_yield.rs', lines 26:9-26:14
+    Visibility: public -/
+def executor.runs_before_yield.RunsBeforeYield.Insts.CoreCloneClone.clone
+  (self : executor.runs_before_yield.RunsBeforeYield) :
+  Result executor.runs_before_yield.RunsBeforeYield
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::runs_before_yield::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::runs_before_yield::RunsBeforeYield}]
+    Source: 'crates/actor/kernel-domain/src/executor/runs_before_yield.rs', lines 26:9-26:14 -/
+@[reducible]
+def executor.runs_before_yield.RunsBeforeYield.Insts.CoreCloneClone :
+  core.clone.Clone executor.runs_before_yield.RunsBeforeYield := {
+  clone :=
+    executor.runs_before_yield.RunsBeforeYield.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::runs_before_yield::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::runs_before_yield::RunsBeforeYield}]
+    Source: 'crates/actor/kernel-domain/src/executor/runs_before_yield.rs', lines 26:16-26:20 -/
+@[reducible]
+def executor.runs_before_yield.RunsBeforeYield.Insts.CoreMarkerCopy :
+  core.marker.Copy executor.runs_before_yield.RunsBeforeYield := {
+  cloneInst := executor.runs_before_yield.RunsBeforeYield.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::executor::runs_before_yield::{fraktor_actor_kernel_domain::executor::runs_before_yield::RunsBeforeYield}::new]:
+    Source: 'crates/actor/kernel-domain/src/executor/runs_before_yield.rs', lines 35:2-37:3
+    Visibility: public -/
+def executor.runs_before_yield.RunsBeforeYield.new
+  (runs_per_yield : Std.U32) :
+  Result executor.runs_before_yield.RunsBeforeYield
+  := do
+  ok { runs := 0#u32, runs_per_yield }
+
+/-- [fraktor_actor_kernel_domain::executor::runs_before_yield::{fraktor_actor_kernel_domain::executor::runs_before_yield::RunsBeforeYield}::end_run]:
+    Source: 'crates/actor/kernel-domain/src/executor/runs_before_yield.rs', lines 42:2-50:3
+    Visibility: public -/
+def executor.runs_before_yield.RunsBeforeYield.end_run
+  (self : executor.runs_before_yield.RunsBeforeYield) :
+  Result (Bool × executor.runs_before_yield.RunsBeforeYield)
+  := do
+  let runs ← lift (core.num.U32.saturating_add self.runs 1#u32)
+  if runs < self.runs_per_yield
+  then ok (false, { self with runs })
+  else ok (true, { self with runs := 0#u32 })
+
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision}::clone]:
     Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 22:9-22:14
     Visibility: public -/
@@ -8836,6 +8883,264 @@ def executor.termination_settle_input.TerminationSettleInput.Insts.CoreCmpEq :
     executor.termination_settle_input.TerminationSettleInput.Insts.CoreCmpPartialEqTerminationSettleInput
   assert_fields_are_eq :=
     executor.termination_settle_input.TerminationSettleInput.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}::clone]:
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 22:9-22:14
+    Visibility: public -/
+def
+  executor.worker_count_decision.WorkerCountDecision.Insts.CoreCloneClone.clone
+  (self : executor.worker_count_decision.WorkerCountDecision) :
+  Result executor.worker_count_decision.WorkerCountDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 22:9-22:14 -/
+@[reducible]
+def executor.worker_count_decision.WorkerCountDecision.Insts.CoreCloneClone :
+  core.clone.Clone executor.worker_count_decision.WorkerCountDecision := {
+  clone :=
+    executor.worker_count_decision.WorkerCountDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_decision::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 22:16-22:20 -/
+@[reducible]
+def executor.worker_count_decision.WorkerCountDecision.Insts.CoreMarkerCopy :
+  core.marker.Copy executor.worker_count_decision.WorkerCountDecision := {
+  cloneInst :=
+    executor.worker_count_decision.WorkerCountDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision> for fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}::eq]:
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 22:22-22:31
+    Visibility: public -/
+def
+  executor.worker_count_decision.WorkerCountDecision.Insts.CoreCmpPartialEqWorkerCountDecision.eq
+  (self : executor.worker_count_decision.WorkerCountDecision)
+  (other : executor.worker_count_decision.WorkerCountDecision) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | executor.worker_count_decision.WorkerCountDecision.Start __self_0 =>
+      match other with
+      | executor.worker_count_decision.WorkerCountDecision.Start __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+      | executor.worker_count_decision.WorkerCountDecision.Refuse => ok true
+    | executor.worker_count_decision.WorkerCountDecision.Refuse => ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision> for fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def
+  executor.worker_count_decision.WorkerCountDecision.Insts.CoreCmpPartialEqWorkerCountDecision
+  : core.cmp.PartialEq executor.worker_count_decision.WorkerCountDecision
+  executor.worker_count_decision.WorkerCountDecision := {
+  eq :=
+    executor.worker_count_decision.WorkerCountDecision.Insts.CoreCmpPartialEqWorkerCountDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    executor.worker_count_decision.WorkerCountDecision.Insts.CoreCmpPartialEqWorkerCountDecision
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 22:22-22:31 -/
+@[reducible]
+def
+  executor.worker_count_decision.WorkerCountDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  executor.worker_count_decision.WorkerCountDecision := {
+}
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_decision::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 22:33-22:35
+    Visibility: public -/
+def
+  executor.worker_count_decision.WorkerCountDecision.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : executor.worker_count_decision.WorkerCountDecision) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_decision::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 22:33-22:35 -/
+@[reducible]
+def executor.worker_count_decision.WorkerCountDecision.Insts.CoreCmpEq :
+  core.cmp.Eq executor.worker_count_decision.WorkerCountDecision := {
+  partialEqInst :=
+    executor.worker_count_decision.WorkerCountDecision.Insts.CoreCmpPartialEqWorkerCountDecision
+  assert_fields_are_eq :=
+    executor.worker_count_decision.WorkerCountDecision.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_decision::{fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision}::decide]:
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 40:2-49:3
+    Visibility: public -/
+def executor.worker_count_decision.WorkerCountDecision.decide
+  (input : executor.worker_count_input.WorkerCountInput) :
+  Result executor.worker_count_decision.WorkerCountDecision
+  := do
+  match input.parallelism with
+  | none =>
+    match input.core_pool_size with
+    | none =>
+      let workers ←
+        if input.limit = 0#usize
+        then ok 1#usize
+        else ok input.limit
+      if workers < input.limit
+      then
+        ok (executor.worker_count_decision.WorkerCountDecision.Start workers)
+      else
+        ok (executor.worker_count_decision.WorkerCountDecision.Start
+          input.limit)
+    | some threads =>
+      match input.max_pool_size with
+      | none =>
+        let workers ← if threads = 0#usize
+                        then ok 1#usize
+                        else ok threads
+        if workers < input.limit
+        then
+          ok (executor.worker_count_decision.WorkerCountDecision.Start workers)
+        else
+          ok (executor.worker_count_decision.WorkerCountDecision.Start
+            input.limit)
+      | some i =>
+        match threads.val with
+        | 0 =>
+          match i.val with
+          | 0 => ok executor.worker_count_decision.WorkerCountDecision.Refuse
+          | _ =>
+            let workers ←
+              if threads = 0#usize
+              then ok 1#usize
+              else ok threads
+            if workers < input.limit
+            then
+              ok (executor.worker_count_decision.WorkerCountDecision.Start
+                workers)
+            else
+              ok (executor.worker_count_decision.WorkerCountDecision.Start
+                input.limit)
+        | _ =>
+          let workers ← if threads = 0#usize
+                          then ok 1#usize
+                          else ok threads
+          if workers < input.limit
+          then
+            ok (executor.worker_count_decision.WorkerCountDecision.Start
+              workers)
+          else
+            ok (executor.worker_count_decision.WorkerCountDecision.Start
+              input.limit)
+  | some threads =>
+    let workers ← if threads = 0#usize
+                    then ok 1#usize
+                    else ok threads
+    if workers < input.limit
+    then ok (executor.worker_count_decision.WorkerCountDecision.Start workers)
+    else
+      ok (executor.worker_count_decision.WorkerCountDecision.Start input.limit)
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_input::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput}::clone]:
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 24:9-24:14
+    Visibility: public -/
+def executor.worker_count_input.WorkerCountInput.Insts.CoreCloneClone.clone
+  (self : executor.worker_count_input.WorkerCountInput) :
+  Result executor.worker_count_input.WorkerCountInput
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_input::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 24:9-24:14 -/
+@[reducible]
+def executor.worker_count_input.WorkerCountInput.Insts.CoreCloneClone :
+  core.clone.Clone executor.worker_count_input.WorkerCountInput := {
+  clone :=
+    executor.worker_count_input.WorkerCountInput.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_input::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 24:16-24:20 -/
+@[reducible]
+def executor.worker_count_input.WorkerCountInput.Insts.CoreMarkerCopy :
+  core.marker.Copy executor.worker_count_input.WorkerCountInput := {
+  cloneInst :=
+    executor.worker_count_input.WorkerCountInput.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_input::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput> for fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput}::eq]:
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 24:22-24:31
+    Visibility: public -/
+def
+  executor.worker_count_input.WorkerCountInput.Insts.CoreCmpPartialEqWorkerCountInput.eq
+  (self : executor.worker_count_input.WorkerCountInput)
+  (other : executor.worker_count_input.WorkerCountInput) :
+  Result Bool
+  := do
+  if self.limit = other.limit
+  then
+    let b ←
+      core.option.Option.Insts.CoreCmpPartialEqOption.eq
+        core.cmp.PartialEqUsize self.parallelism other.parallelism
+    if b
+    then
+      let b1 ←
+        core.option.Option.Insts.CoreCmpPartialEqOption.eq
+          core.cmp.PartialEqUsize self.core_pool_size other.core_pool_size
+      if b1
+      then
+        core.option.Option.Insts.CoreCmpPartialEqOption.eq
+          core.cmp.PartialEqUsize self.max_pool_size other.max_pool_size
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_input::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput> for fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 24:22-24:31 -/
+@[reducible]
+impl_def
+  executor.worker_count_input.WorkerCountInput.Insts.CoreCmpPartialEqWorkerCountInput
+  : core.cmp.PartialEq executor.worker_count_input.WorkerCountInput
+  executor.worker_count_input.WorkerCountInput := {
+  eq :=
+    executor.worker_count_input.WorkerCountInput.Insts.CoreCmpPartialEqWorkerCountInput.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    executor.worker_count_input.WorkerCountInput.Insts.CoreCmpPartialEqWorkerCountInput
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_input::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 24:22-24:31 -/
+@[reducible]
+def
+  executor.worker_count_input.WorkerCountInput.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  executor.worker_count_input.WorkerCountInput := {
+}
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_input::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 24:33-24:35
+    Visibility: public -/
+def
+  executor.worker_count_input.WorkerCountInput.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : executor.worker_count_input.WorkerCountInput) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::worker_count_input::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput}]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 24:33-24:35 -/
+@[reducible]
+def executor.worker_count_input.WorkerCountInput.Insts.CoreCmpEq : core.cmp.Eq
+  executor.worker_count_input.WorkerCountInput := {
+  partialEqInst :=
+    executor.worker_count_input.WorkerCountInput.Insts.CoreCmpPartialEqWorkerCountInput
+  assert_fields_are_eq :=
+    executor.worker_count_input.WorkerCountInput.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
 /-- [fraktor_actor_kernel_domain::extension::extension_caller::{impl core::clone::Clone for fraktor_actor_kernel_domain::extension::extension_caller::ExtensionCaller}::clone]:
