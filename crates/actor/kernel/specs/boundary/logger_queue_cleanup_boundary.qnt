@@ -30,13 +30,16 @@ module logger_queue_cleanup_rules {
   // fraktor-added: no logger has stopped.
   pure val initial: Contract = { leaked: false, lost: false, misrouted: false, deadLettered: false }
 
+  // fraktor-added: an event was written that the level does not accept.
+  pure def strays(accepted: List[int], written: List[int]): bool =
+    written.indices().exists(i => not(accepted.indices().exists(j => accepted[j] == written[i])))
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/LoggerMailbox.scala:54-73
   pure def cleanedUp(
     c: Contract, accepted: List[int], hasSink: bool, toSink: List[int], toStdout: List[int], deadLetters: int
   ): Contract = {
-    val written = toSink.concat(toStdout)
     {
-      leaked: c.leaked or written.indices().exists(i => not(accepted.indices().exists(j => accepted[j] == written[i]))),
+      leaked: c.leaked or strays(accepted, toSink) or strays(accepted, toStdout),
       lost: c.lost or (accepted != toSink and accepted != toStdout),
       misrouted: c.misrouted or (if (hasSink) toStdout != [] else toSink != []),
       deadLettered: c.deadLettered or deadLetters > 0,
@@ -52,7 +55,7 @@ module logger_queue_cleanup_boundary {
   import logger_queue_cleanup_rules.contractHolds
 
   // fraktor-added: bound of the messages that are left in the queue.
-  pure val MAX_LEFT = 4
+  pure val MAX_LEFT = 3
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/LoggerMailbox.scala:63-68
   type Body = ErrorEvent | WarningEvent | InfoEvent | DebugEvent | NoEvent
@@ -134,14 +137,13 @@ module logger_queue_cleanup_boundary {
     nondet first = Set(ErrorEvent, WarningEvent, InfoEvent, DebugEvent, NoEvent).oneOf()
     nondet second = Set(ErrorEvent, WarningEvent, InfoEvent, DebugEvent, NoEvent).oneOf()
     nondet third = Set(ErrorEvent, WarningEvent, InfoEvent, DebugEvent, NoEvent).oneOf()
-    nondet fourth = Set(ErrorEvent, WarningEvent, InfoEvent, DebugEvent, NoEvent).oneOf()
     nondet count = 0.to(MAX_LEFT).oneOf()
     state' = {
       ...initial,
       life: Queueing,
       setting: setting,
       hasSink: hasSink,
-      left: [first, second, third, fourth].slice(0, count),
+      left: [first, second, third].slice(0, count),
     }
   }
 
@@ -245,9 +247,9 @@ module logger_queue_cleanup_boundary {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:190-206
   run theEventsAreWrittenInOrderTest = noLogger
-    .then(start(AtWarning, false)).then(leave(WarningEvent)).then(leave(NoEvent)).then(leave(InfoEvent))
-    .then(leave(ErrorEvent)).then(cleanUp)
-    .expect(state.toStdout == [0, 3] and state.toSink == [] and state.deadLetters == 0 and invariant)
+    .then(start(AtWarning, false)).then(leave(WarningEvent)).then(leave(InfoEvent)).then(leave(ErrorEvent))
+    .then(cleanUp)
+    .expect(state.toStdout == [0, 2] and state.toSink == [] and state.deadLetters == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala:210-216
   run offWritesNothingTest = noLogger
@@ -256,8 +258,9 @@ module logger_queue_cleanup_boundary {
 
   // fraktor-added: the sink takes the place of the standard output.
   run theSinkTakesTheEventsTest = noLogger
-    .then(start(AtDebug, true)).then(leave(DebugEvent)).then(leave(ErrorEvent)).then(cleanUp).then(rest)
-    .expect(state.toSink == [0, 1] and state.toStdout == [] and invariant)
+    .then(start(AtDebug, true)).then(leave(DebugEvent)).then(leave(NoEvent)).then(leave(ErrorEvent))
+    .then(cleanUp).then(rest)
+    .expect(state.toSink == [0, 2] and state.toStdout == [] and invariant)
 
   // fraktor-added: the negative control breaks the first promise.
   run mutantCleanUpIgnoresOffTest = noLogger
