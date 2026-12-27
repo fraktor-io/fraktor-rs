@@ -101,7 +101,10 @@ module logger_queue_cleanup_boundary {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/LoggerMailbox.scala:60-71
   pure def acceptedOf(setting: Setting, left: List[Body]): List[int] =
-    range(0, left.length()).foldl([], (sofar, i) => if (accepts(setting, left[i])) sofar.append(i) else sofar)
+    left.foldl({ next: 0, events: [] }, (sofar, body) => {
+      next: sofar.next + 1,
+      events: if (accepts(setting, body)) sofar.events.append(sofar.next) else sofar.events,
+    }).events
 
   // fraktor-added: the logger has stopped, and its messages are where they went.
   pure def stopped(s: State, toSink: List[int], toStdout: List[int], deadLetters: int): State = {
