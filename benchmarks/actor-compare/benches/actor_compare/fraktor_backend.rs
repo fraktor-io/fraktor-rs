@@ -70,8 +70,7 @@ impl Actor for ClassicGuardian {
     batch.spawn(|init| {
       let props = Props::new(move || Worker::new(init.clone()));
       let actor = context.actor_of_with_strategy(props, SupervisorStrategy::stopping_strategy());
-      let sender = context.dead_letters();
-      Arc::new(move |work| actor.tell(work, sender.clone()))
+      Arc::new(move |work| actor.tell(work, actor.no_sender()))
     });
     Ok(())
   }
@@ -125,7 +124,8 @@ impl FraktorClassic {
 impl Backend for FraktorClassic {
   fn spawn_batch(&mut self, actors: Vec<ActorInit>) -> Vec<Address> {
     let (reply, received) = channel();
-    self.0.guardian().tell(SpawnBatch { actors, reply }, self.0.dead_letters());
+    let guardian = self.0.guardian();
+    guardian.tell(SpawnBatch { actors, reply }, guardian.no_sender());
     await_reply(&received, "classic spawn")
   }
 
