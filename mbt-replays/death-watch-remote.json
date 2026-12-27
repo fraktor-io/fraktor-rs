@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/remote_watch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "death-watch-remote-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::remote_watch_mbt_test::remote_watch_mbt"
+}

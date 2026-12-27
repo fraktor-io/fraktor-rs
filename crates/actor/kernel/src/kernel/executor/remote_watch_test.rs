@@ -23,12 +23,12 @@ use crate::kernel::actor::actor_ref::ActorRefKind;
 const WORKER: &str = "pekko://peer@10.0.0.2:2552/user/worker#77";
 
 /// Decodes `path` once more, as a remote message that carries it does.
-fn decoded(path: &str) -> ActorRef {
+pub(super) fn decoded(path: &str) -> ActorRef {
   ActorRef::for_remote_path(ActorPath::from_string(path).expect("a valid remote path"))
 }
 
 /// The targets and flags of the `Terminated` messages an actor received.
-type Notices = Arc<Mutex<Vec<(ActorRef, bool, bool)>>>;
+pub(super) type Notices = Arc<Mutex<Vec<(ActorRef, bool, bool)>>>;
 
 struct RecordsTerminated(Notices);
 
@@ -41,7 +41,7 @@ impl Actor for RecordsTerminated {
   }
 }
 
-fn spawn_recorder(executor: &Executor) -> (ActorRef, Notices) {
+pub(super) fn spawn_recorder(executor: &Executor) -> (ActorRef, Notices) {
   let notices = Notices::default();
   let inbox = notices.clone();
   let watcher = executor.try_spawn_user(Props::new(move || RecordsTerminated(inbox.clone())), None).unwrap();
@@ -140,11 +140,11 @@ fn a_watcher_without_a_cell_finds_a_remote_watch_through_another_reference() {
 }
 
 /// The names of the watchers in the order in which they were notified.
-type Order = Arc<Mutex<Vec<&'static str>>>;
+pub(super) type Order = Arc<Mutex<Vec<&'static str>>>;
 
 /// Returns a reference at `path` that writes `name` down for each
 /// `DeathWatchNotification` it gets. `kind` says whether it is remote.
-fn recording_watcher(
+pub(super) fn recording_watcher(
   executor: &Executor,
   path: &str,
   kind: ActorRefKind,
@@ -165,7 +165,7 @@ fn recording_watcher(
   ))
 }
 
-fn watch_from_outside(executor: &Executor, watchee: &ActorRef, watcher: &ActorRef) {
+pub(super) fn watch_from_outside(executor: &Executor, watchee: &ActorRef, watcher: &ActorRef) {
   let message = SystemMessage::Watch { watchee: watchee.clone(), watcher: watcher.clone() };
   executor.send_system_message(watchee, message);
 }

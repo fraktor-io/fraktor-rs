@@ -3678,3 +3678,197 @@ module death_watch_outside_replay {
     unwatchInside,
   }
 }
+
+// Which entry of the watch tables a reference to a remote actor finds, and whom a
+// stopping actor tells first. remote_watch_mbt_test.rs replays these traces on the
+// executor (#2503). The modules above know an actor by its name, so neither shows there.
+//
+// The local actor "w" watches remote actors, and remote and local actors watch the local
+// actor "t". Whatever names a remote actor comes from a message, so each step decodes a
+// reference of its own, with an endpoint of its own.
+//
+// | Action                    | Pekko v2.0.0 source                                         |
+// |---------------------------|-------------------------------------------------------------|
+// | entryOf                   | ActorRef.scala:181-184 (equals: path and uid),              |
+// |                           | dungeon/DeathWatch.scala:30-31 (both tables hold ActorRefs) |
+// | watch, unwatch            | dungeon/DeathWatch.scala:36-50, 68-80                       |
+// | remoteEnds                | dungeon/DeathWatch.scala:100-116 (watchedActorTerminated)   |
+// | addWatcher, removeWatcher | dungeon/DeathWatch.scala:183-216 (addWatcher, remWatcher)   |
+// | stop                      | dungeon/DeathWatch.scala:134-164 (tellWatchersWeDied)       |
+//
+// Each step runs until every mailbox is empty. Left out are the parent, which hears of the
+// end by itself, the order inside one group, which is that of a Set in Pekko, and a watch
+// of an actor that has stopped. The modules above have the first and the last.
+module death_watch_remote_replay {
+  // The path and the uid of an actor.
+  type Id = (str, int)
+  type Ref = { id: Id, isLocal: bool, endpoint: int }
+  // Watchers that were told one after the other and are all local or all remote.
+  type Group = { isLocal: bool, ids: Set[Id] }
+
+  // Two of them have one path and differ in the uid.
+  pure val RemoteIds: Set[Id] = Set(("worker", 1), ("worker", 2), ("other", 1))
+  // A reference to a local actor always has the endpoint of that actor.
+  pure val LocalRefs: Set[Ref] = Set(
+    { id: ("one", 1), isLocal: true, endpoint: 1 },
+    { id: ("two", 2), isLocal: true, endpoint: 2 }
+  )
+
+  var watching: Set[Ref]
+  var watchedBy: Set[Ref]
+  // The endpoint of the reference that is decoded next.
+  var nextEndpoint: int
+  var stopped: bool
+  // The actors whose Terminated "w" received.
+  var delivered: List[Id]
+  // The watchers of "t" in the order in which they were told of its end.
+  var told: List[Group]
+  // Whom "w" and the watchers of "t" asked for, whatever the tables hold.
+  var wanted: Set[Id]
+  var subscribed: Set[Id]
+
+  // What two references have in common when they find the same entry.
+  pure def entryOf(ref: Ref): (Id, int) =
+    if (ref.isLocal) (ref.id, ref.endpoint) else (ref.id, 0)
+
+  pure def holds(table: Set[Ref], ref: Ref): bool = table.exists(x => entryOf(x) == entryOf(ref))
+
+  pure def including(table: Set[Ref], ref: Ref): Set[Ref] =
+    if (holds(table, ref)) table else table.union(Set(ref))
+
+  pure def without(table: Set[Ref], ref: Ref): Set[Ref] = table.filter(x => entryOf(x) != entryOf(ref))
+
+  // The passes of tellWatchersWeDied over the watchers, each with its value of ifLocal.
+  pure val Passes: List[bool] = [false, true]
+
+  pure def groupsOf(watchers: Set[Ref]): List[Group] =
+    Passes
+      .foldl([], (groups, ifLocal) =>
+        groups.append({ isLocal: ifLocal, ids: watchers.filter(x => x.isLocal == ifLocal).map(x => x.id) }))
+      .select(group => group.ids != Set())
+
+  def decoded(id: Id): Ref = { id: id, isLocal: false, endpoint: nextEndpoint }
+
+  action init: bool = all {
+    watching' = Set(),
+    watchedBy' = Set(),
+    nextEndpoint' = 3,
+    stopped' = false,
+    delivered' = [],
+    told' = [],
+    wanted' = Set(),
+    subscribed' = Set(),
+  }
+
+  action keepWatcher: bool = all {
+    watching' = watching,
+    delivered' = delivered,
+    wanted' = wanted,
+  }
+
+  action keepWatchee: bool = all {
+    watchedBy' = watchedBy,
+    stopped' = stopped,
+    told' = told,
+    subscribed' = subscribed,
+  }
+
+  action watch: bool = {
+    nondet id = oneOf(RemoteIds)
+    all {
+      watching' = including(watching, decoded(id)),
+      wanted' = wanted.union(Set(id)),
+      delivered' = delivered,
+      nextEndpoint' = nextEndpoint + 1,
+      keepWatchee,
+    }
+  }
+
+  action unwatch: bool = {
+    nondet id = oneOf(RemoteIds)
+    all {
+      watching' = without(watching, decoded(id)),
+      wanted' = wanted.exclude(Set(id)),
+      delivered' = delivered,
+      nextEndpoint' = nextEndpoint + 1,
+      keepWatchee,
+    }
+  }
+
+  // A DeathWatchNotification comes in for "w". One that finds no watch gives no Terminated.
+  action remoteEnds: bool = {
+    nondet id = oneOf(RemoteIds)
+    all {
+      watching' = without(watching, decoded(id)),
+      wanted' = wanted.exclude(Set(id)),
+      delivered' = if (holds(watching, decoded(id))) delivered.append(id) else delivered,
+      nextEndpoint' = nextEndpoint + 1,
+      keepWatchee,
+    }
+  }
+
+  action addWatcher: bool = {
+    nondet watcher = oneOf(LocalRefs.union(RemoteIds.map(id => decoded(id))))
+    all {
+      not(stopped),
+      watchedBy' = including(watchedBy, watcher),
+      subscribed' = subscribed.union(Set(watcher.id)),
+      nextEndpoint' = nextEndpoint + 1,
+      stopped' = stopped,
+      told' = told,
+      keepWatcher,
+    }
+  }
+
+  action removeWatcher: bool = {
+    nondet watcher = oneOf(LocalRefs.union(RemoteIds.map(id => decoded(id))))
+    all {
+      not(stopped),
+      watchedBy' = without(watchedBy, watcher),
+      subscribed' = subscribed.exclude(Set(watcher.id)),
+      nextEndpoint' = nextEndpoint + 1,
+      stopped' = stopped,
+      told' = told,
+      keepWatcher,
+    }
+  }
+
+  // Only while a remote and a local actor watch "t": the order shows with both.
+  action stop: bool = all {
+    not(stopped),
+    watchedBy.exists(x => x.isLocal),
+    watchedBy.exists(x => not(x.isLocal)),
+    stopped' = true,
+    told' = groupsOf(watchedBy),
+    watchedBy' = Set(),
+    subscribed' = subscribed,
+    nextEndpoint' = nextEndpoint,
+    keepWatcher,
+  }
+
+  action step: bool = any {
+    watch,
+    unwatch,
+    remoteEnds,
+    addWatcher,
+    removeWatcher,
+    stop,
+  }
+
+  // One entry for each actor that was asked for, and none for another.
+  pure def isTableOf(table: Set[Ref], ids: Set[Id]): bool = and {
+    table.map(x => x.id) == ids,
+    table.size() == ids.size(),
+  }
+
+  // `quint run` checks this in every state of the replay.
+  invariant contractKept = and {
+    isTableOf(watching, wanted),
+    not(stopped) implies isTableOf(watchedBy, subscribed),
+    // Each watcher is told, and no remote one after a local one.
+    stopped implies and {
+      told.foldl(Set(), (ids, group) => ids.union(group.ids)) == subscribed,
+      told.indices().forall(i => i > 0 implies told[i].isLocal),
+    },
+  }
+}
