@@ -38,8 +38,8 @@ scenarios:
     upstream_sources: []
   SCN-CDOC-007:
     quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
-    rust_tests: [crates/config/domain/tests/config_literal_test.rs::number_shape_accepts_json_and_rejects_leading_zeros_and_bare_dots]
-    lean_theorems: [fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.number_shape_rejects_leading_zero, fraktor_config_domain.number_shape_rejects_bare_dot, fraktor_config_domain.number_shape_len_le_input]
+    rust_tests: [crates/config/domain/tests/config_literal_test.rs::number_shape_accepts_json_and_the_other_spellings_of_config_1_4_9]
+    lean_theorems: [fraktor_config_domain.number_shape_accepts_digits, fraktor_config_domain.number_shape_accepts_trailing_dot, fraktor_config_domain.number_shape_accepts_minus_dot_digits, fraktor_config_domain.number_shape_rejects_leading_dot, fraktor_config_domain.number_shape_rejects_minus_without_digits, fraktor_config_domain.number_shape_len_le_input]
     upstream_sources: [HOCON.md#unchanged-from-json@v1.4.9]
   SCN-CDOC-008:
     quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
@@ -54,7 +54,7 @@ scenarios:
   SCN-CDOC-010:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
     rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::valid_json_and_render_round_trip_property, crates/config/kernel/tests/config_kernel_test.rs::invalid_json_reports_accurate_line_numbers]
-    lean_theorems: [fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.escape_decodes_documented, fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.nesting_depth_le_max]
+    lean_theorems: [fraktor_config_domain.number_shape_accepts_digits, fraktor_config_domain.escape_decodes_documented, fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.nesting_depth_le_max]
     upstream_sources: [HOCON.md#unchanged-from-json@v1.4.9, JsonTest.scala::validJsonWorks@v1.4.9, JsonTest.scala::invalidJsonThrows@v1.4.9, JsonTest.scala::renderingJsonStrings@v1.4.9]
   SCN-CDOC-011:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
@@ -64,7 +64,7 @@ scenarios:
   SCN-CDOC-012:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
     rust_tests: [crates/config/kernel/tests/config_kernel_test.rs::config_value_origin_and_numeric_equality, crates/config/kernel/tests/config_kernel_test.rs::round_trip_numbers_through_string_and_integer_range_checks, crates/config/kernel/tests/config_kernel_test.rs::public_api_empty_has_path_null_and_typed_queries]
-    lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.scan_spans_within_input]
+    lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.number_shape_accepts_digits, fraktor_config_domain.scan_spans_within_input]
     upstream_sources: [HOCON.md#automatic-type-conversions@v1.4.9, ConfigTest.scala::integerRangeChecks@v1.4.9, ConfigTest.scala::test01Exceptions@v1.4.9, ConfigValueTest.scala::configIntAndDoubleEquality@v1.4.9, PublicApiTest.scala::stringParsing@v1.4.9, PublicApiTest.scala::hasPathOrNullWorks@v1.4.9, PublicApiTest.scala::getIsNullWorks@v1.4.9]
   SCN-CDOC-013:
     quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
@@ -111,7 +111,7 @@ scenarios:
   SCN-CDOC-021:
     quint_excluded_reason: pure function; covered by Lean target ConfigLiteral and conformance tests
     rust_tests: [crates/config/domain/tests/config_literal_test.rs::bool_word_accepts_only_the_six_documented_lowercase_spellings, crates/config/kernel/tests/config_kernel_test.rs::hocon_automatic_type_conversions_and_boolean_words]
-    lean_theorems: [fraktor_config_domain.bool_word_documented, fraktor_config_domain.number_shape_accepts_json_int]
+    lean_theorems: [fraktor_config_domain.bool_word_documented, fraktor_config_domain.number_shape_accepts_digits]
     upstream_sources: [HOCON.md#automatic-type-conversions@v1.4.9, ConfigValueTest.scala::automaticBooleanConversions@v1.4.9, ConfigTest.scala::test01Conversions@v1.4.9]
   SCN-CDOC-022:
     quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests

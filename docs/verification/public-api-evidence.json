@@ -607,7 +607,7 @@
       "tools/lean/product/ConfigPath/Proofs.lean#scan_spans_ordered",
       "tools/lean/product/ConfigPath/Proofs.lean#scan_quoted_dot_not_separator",
       "tools/lean/product/ConfigPath/Proofs.lean#nesting_depth_le_max",
-      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_digits",
       "tools/lean/product/ConfigLiteral/Proofs.lean#escape_decodes_documented",
       "tools/lean/product/ConfigLiteral/Proofs.lean#keyword_prefix_exact",
       "tools/lean/product/ConfigLiteral/Proofs.lean#newline_separates_fields",
@@ -673,9 +673,11 @@
   },
   "config-literal-domain": {
     "lean": [
-      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
-      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_rejects_leading_zero",
-      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_rejects_bare_dot",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_digits",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_trailing_dot",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_minus_dot_digits",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_rejects_leading_dot",
+      "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_rejects_minus_without_digits",
       "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_len_le_input",
       "tools/lean/product/ConfigLiteral/Proofs.lean#escape_decodes_documented",
       "tools/lean/product/ConfigLiteral/Proofs.lean#escape_surrogate_pair_combines",

@@ -59,6 +59,14 @@ impl ParsedObject {
   }
 }
 
+/// Field whose value comes next.
+struct PendingField {
+  path: ConfigPath,
+  line: usize,
+  /// Whether `+=` stands before the value.
+  appends: bool,
+}
+
 /// Field value or array element that later values on the same line may still extend.
 struct OpenValue {
   value: ParsedValue,
@@ -69,7 +77,7 @@ enum Frame {
   Object {
     origin: Origin,
     entries: BTreeMap<String, ParsedValue>,
-    pending: Option<(ConfigPath, usize)>,
+    pending: Option<PendingField>,
     open: Option<OpenValue>,
     braced: bool,
   },
@@ -214,25 +222,33 @@ impl HoconParser<'_> {
       return self.step_separator();
     }
     let (path, key_line) = self.tokenizer.scan_key_path()?;
-    self.consume_key_value_separator(key_line)?;
-    self.enter_path_depth(&path, key_line)?;
+    let appends = self.consume_key_value_separator(key_line)?;
+    if appends && self.is_inside_list() {
+      return Err(self.err(key_line, "'+=' has no place inside a list, whose elements no substitution can name"));
+    }
+    let field = PendingField { path, line: key_line, appends };
+    self.step_field_depth(&field, true)?;
     if let Some(Frame::Object { pending, .. }) = self.stack.last_mut() {
-      *pending = Some((path, key_line));
+      *pending = Some(field);
     }
     Ok(State::ExpectValue)
   }
 
-  fn consume_key_value_separator(&mut self, key_line: usize) -> Result<(), ConfigError> {
+  /// Returns `true` for the separator `+=`.
+  fn consume_key_value_separator(&mut self, key_line: usize) -> Result<bool, ConfigError> {
     let Some((b, line)) = self.tokenizer.peek_byte_after_ws()? else {
-      return Err(self.err(key_line, "expected ':', '=', or '{' after object key"));
+      return Err(self.err(key_line, "expected ':', '=', '+=', or '{' after object key"));
     };
+    if self.tokenizer.take("+=")? {
+      return Ok(true);
+    }
     match FieldSeparator::classify_key_value_separator(b) {
       | FieldSeparator::KeyValue => {
         self.tokenizer.consume_punct(b)?;
-        Ok(())
+        Ok(false)
       },
-      | FieldSeparator::ImpliedBrace => Ok(()),
-      | _ => Err(self.err(line, "expected ':', '=', or '{' after object key")),
+      | FieldSeparator::ImpliedBrace => Ok(false),
+      | _ => Err(self.err(line, "expected ':', '=', '+=', or '{' after object key")),
     }
   }
 
@@ -257,9 +273,7 @@ impl HoconParser<'_> {
       | TokenKind::Punct(b'[') => return self.open_array(tok.line),
       | TokenKind::Null => ParsedValue::Scalar(ConfigValue::Null(origin)),
       | TokenKind::Bool(b) => ParsedValue::Scalar(ConfigValue::Bool(b, origin)),
-      | TokenKind::Int(n) => ParsedValue::Scalar(ConfigValue::Int(n, origin)),
-      | TokenKind::BigInt(n) => ParsedValue::Scalar(ConfigValue::BigInt(n, origin)),
-      | TokenKind::Double(d) => ParsedValue::Scalar(ConfigValue::Double(d, origin)),
+      | TokenKind::Number(number) => ParsedValue::Scalar(number),
       | TokenKind::String(s) | TokenKind::Unquoted(s) => ParsedValue::Scalar(ConfigValue::String(s, origin)),
       | TokenKind::Substitution { path, optional } => {
         ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Substitution { path, optional, origin }))
@@ -351,7 +365,6 @@ impl HoconParser<'_> {
 
   fn concat(&self, left: OpenValue, right: ParsedValue, span: &Range<usize>) -> Result<ParsedValue, ConfigError> {
     if is_unresolved_parsed(&left.value) || is_unresolved_parsed(&right) {
-      let gap = self.tokenizer.source(left.span.end..span.start);
       let left_val = materialize_value(left.value);
       let right_val = materialize_value(right);
       let origin = left_val.origin().clone();
@@ -359,6 +372,10 @@ impl HoconParser<'_> {
         | ConfigValue::Unresolved(Unresolved::Concatenation(existing, _)) => existing,
         | other => vec![ConcatPart::new(String::new(), other)],
       };
+      let is_container = |value: &ConfigValue| matches!(value, ConfigValue::List(..) | ConfigValue::Object(_));
+      // Whitespace next to a list or an object has no meaning, and the span of such a value covers its last token only.
+      let beside_container = parts.last().is_some_and(|part| is_container(part.value())) || is_container(&right_val);
+      let gap = if beside_container { "" } else { self.tokenizer.source(left.span.end..span.start) };
       parts.push(ConcatPart::new(gap.to_string(), right_val));
       return Ok(ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Concatenation(parts, origin))));
     }
@@ -397,18 +414,25 @@ impl HoconParser<'_> {
     }
   }
 
+  fn pending_fields(&self) -> impl Iterator<Item = &PendingField> {
+    self.stack.iter().filter_map(|frame| match frame {
+      | Frame::Object { pending, .. } => pending.as_ref(),
+      | Frame::Array { .. } => None,
+    })
+  }
+
+  fn current_segments(&self) -> Vec<String> {
+    self.pending_fields().flat_map(|field| field.path.segments()).cloned().collect()
+  }
+
   fn current_path(&self) -> String {
-    let segments: Vec<String> = self
-      .stack
-      .iter()
-      .filter_map(|frame| match frame {
-        | Frame::Object { pending: Some((path, _)), .. } => Some(path.segments()),
-        | _ => None,
-      })
-      .flatten()
-      .cloned()
-      .collect();
-    render_path_segments(&segments)
+    render_path_segments(&self.current_segments())
+  }
+
+  /// Whether the innermost object is in an array or in the value of a `+=`, which becomes an element.
+  fn is_inside_list(&self) -> bool {
+    self.stack.iter().any(|frame| matches!(frame, Frame::Array { .. }))
+      || self.pending_fields().any(|field| field.appends)
   }
 
   fn close_open_value(&mut self) -> Result<(), ConfigError> {
@@ -418,8 +442,9 @@ impl HoconParser<'_> {
     }
   }
 
-  fn attach(&mut self, value: ParsedValue) -> Result<(), ConfigError> {
-    let pending_info = match self.stack.last_mut() {
+  fn attach(&mut self, mut value: ParsedValue) -> Result<(), ConfigError> {
+    let segments = self.current_segments();
+    let pending_field = match self.stack.last_mut() {
       | Some(Frame::Object { pending, .. }) => pending.take(),
       | Some(Frame::Array { items, .. }) => {
         items.push(value);
@@ -427,26 +452,25 @@ impl HoconParser<'_> {
       },
       | None => return Ok(()),
     };
-    if let Some((path, key_line)) = pending_info {
-      self.leave_path_depth(&path, key_line)?;
-      let origin = self.tokenizer.origin_at(key_line);
+    if let Some(field) = pending_field {
+      self.step_field_depth(&field, false)?;
+      let origin = self.tokenizer.origin_at(field.line);
+      if field.appends {
+        let path =
+          ConfigPath::from_segments(segments).map_err(|_| self.err(field.line, "path depth exceeds maximum"))?;
+        value = appended(path, value, origin.clone());
+      }
       if let Some(Frame::Object { entries, .. }) = self.stack.last_mut() {
-        insert_path_value(entries, &path, value, &origin);
+        insert_path_value(entries, &field.path, value, &origin);
       }
     }
     Ok(())
   }
 
-  fn enter_path_depth(&mut self, path: &ConfigPath, line: usize) -> Result<(), ConfigError> {
-    for _ in 1..path.len() {
-      self.tokenizer.step_depth(line, true)?;
-    }
-    Ok(())
-  }
-
-  fn leave_path_depth(&mut self, path: &ConfigPath, line: usize) -> Result<(), ConfigError> {
-    for _ in 1..path.len() {
-      self.tokenizer.step_depth(line, false)?;
+  /// Counts the objects that the path stands for, and the list around an appended value.
+  fn step_field_depth(&mut self, field: &PendingField, enter: bool) -> Result<(), ConfigError> {
+    for _ in 1..field.path.len() + usize::from(field.appends) {
+      self.tokenizer.step_depth(field.line, enter)?;
     }
     Ok(())
   }
@@ -454,6 +478,14 @@ impl HoconParser<'_> {
   fn err(&self, line: usize, reason: &str) -> ConfigError {
     ConfigError::Parse { origin: self.tokenizer.origin_at(line), reason: reason.to_string() }
   }
+}
+
+/// The value of `path += value`, which is `${?path} [value]` (`HOCON.md:719-736`).
+fn appended(path: ConfigPath, value: ParsedValue, origin: Origin) -> ParsedValue {
+  let previous = Unresolved::Substitution { path, optional: true, origin: origin.clone() };
+  let list = materialize_value(ParsedValue::List(vec![value], origin.clone()));
+  let parts = [ConfigValue::Unresolved(previous), list].map(|part| ConcatPart::new(String::new(), part));
+  ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Concatenation(parts.into(), origin)))
 }
 
 fn scalar_text(value: ConfigValue, source: &str) -> String {

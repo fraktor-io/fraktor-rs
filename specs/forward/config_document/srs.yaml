@@ -11,7 +11,7 @@ requirements:
   - id: SRS-CDOC-001
     parent: SRS-CDOC-000
     title: JSON number grammar and string escape decoding
-    description: Leading JSON numbers are classified as integer, decimal, no-number, or invalid while rejecting leading zeros and bare dots, and JSON string escapes decode the eight single-character escapes, BMP \uXXXX escapes, and UTF-16 surrogate pairs while rejecting lone surrogates.
+    description: Leading numbers are classified as integer, decimal, no-number, or invalid, with the spellings of config 1.4.9 beyond JSON (`007`, `1.`, `-.5`), and JSON string escapes decode the eight single-character escapes, BMP \uXXXX escapes, and UTF-16 surrogate pairs while rejecting lone surrogates.
     status: forward-draft
     sources: [HOCON.md#unchanged-from-json@v1.4.9]
   - id: SRS-CDOC-002

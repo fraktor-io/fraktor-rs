@@ -245,13 +245,12 @@ impl Config {
     to_long(path, self.lookup_non_null(path)?)
   }
 
-  /// Reads `path` as an IEEE 754 `f64`.
+  /// Reads `path` as an IEEE 754 `f64`, which is infinite for a number beyond its range.
   ///
   /// # Errors
   ///
-  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
-  /// [`ConfigError::WrongType`] when it is not a number or a string that holds one, and
-  /// [`ConfigError::BadValue`] when it is outside the finite `f64` range.
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`
+  /// and [`ConfigError::WrongType`] when it is not a number or a string that holds one.
   pub fn get_double(&self, path: &str) -> Result<f64, ConfigError> {
     to_double(path, self.lookup_non_null(path)?)
   }
@@ -486,14 +485,8 @@ impl Display for Config {
 }
 
 fn to_string(path: &str, value: &ConfigValue) -> Result<String, ConfigError> {
-  match value {
-    | ConfigValue::String(s, _) => Ok(s.clone()),
-    | ConfigValue::Int(n, _) => Ok(n.to_string()),
-    | ConfigValue::BigInt(n, _) => Ok(n.as_str().to_string()),
-    | ConfigValue::Double(d, _) => Ok(d.source_text().map_or_else(|| d.to_string(), ToString::to_string)),
-    | ConfigValue::Bool(b, _) => Ok(if *b { "true" } else { "false" }.to_string()),
-    | other => Err(wrong_type(path, "string", other.type_name())),
-  }
+  let text = if matches!(value, ConfigValue::Null(_)) { None } else { value.scalar_text() };
+  text.ok_or_else(|| wrong_type(path, "string", value.type_name()))
 }
 
 fn to_bool(path: &str, value: &ConfigValue) -> Result<bool, ConfigError> {
@@ -539,7 +532,7 @@ fn to_double(path: &str, value: &ConfigValue) -> Result<f64, ConfigError> {
   match value {
     | ConfigValue::Double(d, _) => Ok(d.get()),
     | ConfigValue::Int(n, _) => Ok(*n as f64),
-    | ConfigValue::BigInt(n, _) => parse_finite_f64(path, n.as_str()),
+    | ConfigValue::BigInt(n, _) => parse_str_f64(path, n.as_str()),
     | ConfigValue::String(s, _) => parse_str_f64(path, s),
     | other => Err(wrong_type(path, "number", other.type_name())),
   }
@@ -697,18 +690,11 @@ fn parse_exact_decimal_in_range(text: &str, min: i64, max: i64) -> Option<i64> {
   Some(signed as i64)
 }
 
-fn parse_finite_f64(path: &str, text: &str) -> Result<f64, ConfigError> {
-  let v = text.parse::<f64>().map_err(|_| bad_value(path, "number out of finite f64 range"))?;
-  if v.is_finite() {
-    Ok(v)
-  } else {
-    Err(bad_value(path, "number out of finite f64 range"))
-  }
-}
-
 fn parse_str_f64(path: &str, text: &str) -> Result<f64, ConfigError> {
   match NumberShape::scan(text.as_bytes()) {
-    | NumberShape::Integer(n) | NumberShape::Decimal(n) if n == text.len() => parse_finite_f64(path, text),
+    | NumberShape::Integer(n) | NumberShape::Decimal(n) if n == text.len() => {
+      text.parse().map_err(|_| wrong_type(path, "number", "string"))
+    },
     | _ => Err(wrong_type(path, "number", "string")),
   }
 }

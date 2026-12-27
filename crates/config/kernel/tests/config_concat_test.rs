@@ -48,7 +48,7 @@ fn simple_values_join_with_the_whitespace_between_them() {
 #[test]
 fn numbers_join_as_written_and_malformed_numbers_are_strings() {
   for value in
-    ["1E2 1e2 100", "0.50 x", "9ms", "9 ms", "4.5.6", "4.5.", "2e1e1", "7-e2", "-verbose", "2026-12-23", "08"]
+    ["1E2 1e2 100", "0.50 x", "9ms", "9 ms", "4.5.6", "4.5.", "2e1e1", "7-e2", "-verbose", "2026-12-23", "08x"]
   {
     let cfg = Config::parse_str(&format!("k = {value}")).expect(value);
     assert_eq!(cfg.get_value("k").expect(value).type_name(), "string", "{value:?}");

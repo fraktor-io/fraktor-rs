@@ -402,7 +402,7 @@ def literal.keyword_prefix.KeywordPrefix.detect
         else ok literal.keyword_prefix.KeywordPrefix.None
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::is_ascii_digit]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 23:2-25:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 25:2-27:3 -/
 def literal.number_shape.NumberShape.is_ascii_digit
   (byte : Std.U8) : Result Bool := do
   if 48#u8 <= byte
@@ -412,7 +412,7 @@ def literal.number_shape.NumberShape.is_ascii_digit
   else ok false
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::is_number_start]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 28:2-30:3
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 30:2-32:3
     Visibility: public -/
 def literal.number_shape.NumberShape.is_number_start
   (byte : Std.U8) : Result Bool := do
@@ -421,7 +421,7 @@ def literal.number_shape.NumberShape.is_number_start
   else literal.number_shape.NumberShape.is_ascii_digit byte
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_digits]: loop 0:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 34:4-39:5 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 36:4-41:5 -/
 @[rust_loop]
 def literal.number_shape.NumberShape.scan_digits_loop
   (input : Slice Std.U8) (idx : Std.Usize) : Result Std.Usize := do
@@ -439,14 +439,14 @@ def literal.number_shape.NumberShape.scan_digits_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_digits]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 32:2-41:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 34:2-43:3 -/
 @[reducible]
 def literal.number_shape.NumberShape.scan_digits
   (input : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
   literal.number_shape.NumberShape.scan_digits_loop input start
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_digits_nonempty]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 43:2-48:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 45:2-50:3 -/
 def literal.number_shape.NumberShape.scan_digits_nonempty
   (input : Slice Std.U8) (start : Std.Usize) : Result (Option Std.Usize) := do
   let i := Slice.len input
@@ -462,37 +462,8 @@ def literal.number_shape.NumberShape.scan_digits_nonempty
       ok (some i3)
     else ok none
 
-/-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_int]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 50:2-62:3 -/
-def literal.number_shape.NumberShape.scan_int
-  (input : Slice Std.U8) (start : Std.Usize) : Result (Option Std.Usize) := do
-  let i := Slice.len input
-  if start >= i
-  then ok none
-  else
-    let i1 ← Slice.index_usize input start
-    let b ← literal.number_shape.NumberShape.is_ascii_digit i1
-    if b
-    then
-      let next ← start + 1#usize
-      if i1 = 48#u8
-      then
-        let i2 := Slice.len input
-        if next < i2
-        then
-          let i3 ← Slice.index_usize input next
-          let b1 ← literal.number_shape.NumberShape.is_ascii_digit i3
-          if b1
-          then ok none
-          else ok (some next)
-        else ok (some next)
-      else
-        let i2 ← literal.number_shape.NumberShape.scan_digits input next
-        ok (some i2)
-    else ok none
-
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_exp]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 64:2-72:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 52:2-60:3 -/
 def literal.number_shape.NumberShape.scan_exp
   (input : Slice Std.U8) (exp_idx : Std.Usize) :
   Result (Option Std.Usize)
@@ -512,7 +483,7 @@ def literal.number_shape.NumberShape.scan_exp
     literal.number_shape.NumberShape.scan_digits_nonempty input digit_start
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_exp_tail]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 74:2-89:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 62:2-77:3 -/
 def literal.number_shape.NumberShape.scan_exp_tail
   (input : Slice Std.U8) (idx : Std.Usize) (is_decimal : Bool) :
   Result literal.number_shape.NumberShape
@@ -544,9 +515,9 @@ def literal.number_shape.NumberShape.scan_exp_tail
     else ok (literal.number_shape.NumberShape.Integer idx)
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan_tail]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 91:2-99:3 -/
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 79:2-94:3 -/
 def literal.number_shape.NumberShape.scan_tail
-  (input : Slice Std.U8) (after_int : Std.Usize) :
+  (input : Slice Std.U8) (after_int : Std.Usize) (has_int : Bool) :
   Result literal.number_shape.NumberShape
   := do
   let i := Slice.len input
@@ -555,17 +526,27 @@ def literal.number_shape.NumberShape.scan_tail
     let i1 ← Slice.index_usize input after_int
     if i1 = 46#u8
     then
-      let i2 ← after_int + 1#usize
-      let o ← literal.number_shape.NumberShape.scan_digits_nonempty input i2
-      match o with
-      | none => ok literal.number_shape.NumberShape.Invalid
-      | some after_frac =>
-        literal.number_shape.NumberShape.scan_exp_tail input after_frac true
-    else literal.number_shape.NumberShape.scan_exp_tail input after_int false
-  else literal.number_shape.NumberShape.scan_exp_tail input after_int false
+      let frac_start ← after_int + 1#usize
+      let after_frac ←
+        literal.number_shape.NumberShape.scan_digits input frac_start
+      if has_int
+      then literal.number_shape.NumberShape.scan_exp_tail input after_frac true
+      else
+        if frac_start < after_frac
+        then
+          literal.number_shape.NumberShape.scan_exp_tail input after_frac true
+        else ok literal.number_shape.NumberShape.Invalid
+    else
+      if has_int
+      then literal.number_shape.NumberShape.scan_exp_tail input after_int false
+      else ok literal.number_shape.NumberShape.Invalid
+  else
+    if has_int
+    then literal.number_shape.NumberShape.scan_exp_tail input after_int false
+    else ok literal.number_shape.NumberShape.Invalid
 
 /-- [fraktor_config_domain::literal::number_shape::{fraktor_config_domain::literal::number_shape::NumberShape}::scan]:
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 103:2-116:3
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 100:2-111:3
     Visibility: public -/
 def literal.number_shape.NumberShape.scan
   (input : Slice Std.U8) : Result literal.number_shape.NumberShape := do
@@ -580,11 +561,10 @@ def literal.number_shape.NumberShape.scan
       let int_start ← if first = 45#u8
                         then ok 1#usize
                         else ok 0#usize
-      let o ← literal.number_shape.NumberShape.scan_int input int_start
-      match o with
-      | none => ok literal.number_shape.NumberShape.Invalid
-      | some after_int =>
-        literal.number_shape.NumberShape.scan_tail input after_int
+      let after_int ←
+        literal.number_shape.NumberShape.scan_digits input int_start
+      literal.number_shape.NumberShape.scan_tail input after_int (int_start <
+        after_int)
     else ok literal.number_shape.NumberShape.NoNumber
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::is_double_slash_at]:

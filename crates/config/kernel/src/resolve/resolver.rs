@@ -45,6 +45,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     path_ids: BTreeMap::new(),
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
+    looking_back: Vec::new(),
   };
   let mut prefix = Vec::new();
   resolver.resolve_entries(root, &mut prefix, true)
@@ -58,6 +59,9 @@ struct Resolver<'a> {
   path_ids: BTreeMap<ConfigPath, u32>,
   id_paths: Vec<ConfigPath>,
   memo: BTreeMap<ConfigPath, ResolvedSlot>,
+  /// The fields whose merge layers are being evaluated, with what stands below the current layer. A list or an
+  /// object has `None` there: a reference inside it looks at the final value (`HOCON.md:680-688`).
+  looking_back: Vec<(ConfigPath, Option<Vec<ConfigValue>>)>,
 }
 
 impl Resolver<'_> {
@@ -182,6 +186,15 @@ impl Resolver<'_> {
     optional: bool,
     origin: &Origin,
   ) -> Result<ResolvedSlot, ConfigError> {
+    if optional {
+      if let Some((path, Some(below))) = self.looking_back.last() {
+        if path == target_path {
+          let below = below.clone();
+          let slot = self.eval_delayed_merge(target_path, &below, origin)?;
+          return self.finish_substitution(slot, target_path, optional, origin);
+        }
+      }
+    }
     if let Some(cached) = self.memo.get(target_path).cloned() {
       return self.finish_substitution(cached, target_path, optional, origin);
     }
@@ -516,7 +529,14 @@ impl Resolver<'_> {
   ) -> Result<ResolvedSlot, ConfigError> {
     let mut winner: Option<ConfigValue> = None;
     for (index, layer) in layers.iter().enumerate() {
-      let ResolvedSlot::Value(value) = self.eval_value(current_path, layer, false)? else {
+      if self.looking_back.len() >= self.options.max_depth() {
+        return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
+      }
+      let below = matches!(layer, ConfigValue::Unresolved(_)).then(|| layers[index + 1..].to_vec());
+      self.looking_back.push((current_path.clone(), below));
+      let slot = self.eval_value(current_path, layer, false);
+      self.looking_back.pop();
+      let ResolvedSlot::Value(value) = slot? else {
         continue;
       };
       if matches!(value, ConfigValue::Unresolved(_)) {
@@ -647,15 +667,7 @@ fn resolved_concat_kind(value: &ConfigValue, other: &ConfigValue) -> ConcatKind 
 }
 
 fn value_to_concat_string(value: &ConfigValue) -> String {
-  match value {
-    | ConfigValue::String(s, _) => s.clone(),
-    | ConfigValue::Null(_) => "null".to_string(),
-    | ConfigValue::Bool(b, _) => if *b { "true" } else { "false" }.to_string(),
-    | ConfigValue::Int(n, _) => n.to_string(),
-    | ConfigValue::BigInt(n, _) => n.as_str().to_string(),
-    | ConfigValue::Double(d, _) => d.format_json(),
-    | _ => String::new(),
-  }
+  value.scalar_text().unwrap_or_default()
 }
 
 fn concat_kind_label(kind: ConcatKind) -> &'static str {

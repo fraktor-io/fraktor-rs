@@ -194,5 +194,5 @@ fn a_number_keeps_its_spelling_as_a_string() {
   for (path, text) in [("a", "1.50"), ("b", "-2e3"), ("c", "1.5")] {
     assert_eq!(config.get_string(path), Ok(text.into()));
   }
-  assert_eq!(config.to_string(), r#"{"a":1.5,"b":-2000.0,"c":1.5}"#);
+  assert_eq!(config.to_string(), r#"{"a":1.5,"b":-2000,"c":1.5}"#);
 }
