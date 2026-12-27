@@ -37,7 +37,7 @@ use fraktor_remote_kernel_domain::{
   envelope_header::FixedHeader,
   framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
 };
-use fraktor_remote_port::RemoteSerializerPort;
+use fraktor_remote_port::{RemoteSerializerPort, TimerKey};
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -219,7 +219,11 @@ impl Receiver {
 
   /// A message with an unknown id of `kind`.
   fn unknown_id(&mut self, kind: TableKind) {
-    let mut header = Self::header(self.peer, None, None);
+    self.unknown_id_from(self.peer, kind);
+  }
+
+  fn unknown_id_from(&mut self, uid: u64, kind: TableKind) {
+    let mut header = Self::header(uid, None, None);
     let unknown = match kind {
       | TableKind::ActorRef => {
         header.sender = Some(HeaderRef::Compressed(0));
@@ -257,7 +261,12 @@ impl Receiver {
   }
 
   fn tick_of(&mut self, of: TableKind) -> Option<CompressionTable<String>> {
-    match self.association.advertise_used(of)? {
+    let timer = match of {
+      | TableKind::ActorRef => TimerKey::AdvertiseActorRefs,
+      | TableKind::Manifest => TimerKey::AdvertiseManifests,
+    };
+    self.association.on_timer(timer);
+    match self.association.take_advertisement()? {
       | CompressionMessage::Advertisement { kind, from, table } => {
         assert_eq!((kind, from.uid(), table.origin_uid()), (of, LOCAL_UID, self.peer));
         Some(table)
@@ -430,11 +439,101 @@ fn a_quarantined_peer_is_offered_nothing() {
   assert_eq!(receiver.tick(), None);
 }
 
+// InboundCompressions.scala:129-146,159-179,193-205. A lookup starts an empty counter
+// even when no association can yet receive its advertisement.
+#[test]
+fn compression_lookup_before_handshake_offers_only_the_looked_up_kind() {
+  for (kind, other) in [(TableKind::ActorRef, TableKind::Manifest), (TableKind::Manifest, TableKind::ActorRef)] {
+    let mut receiver = Receiver::unassociated();
+    receiver.unknown_id(kind);
+    receiver.handshake(StreamId::Control);
+    assert_eq!(receiver.tick_of(other), None);
+    assert!(entries(&receiver.tick_of(kind).expect("lookup before handshake")).is_empty());
+    receiver.acknowledge(kind);
+    assert_eq!(receiver.tick_of(kind), None);
+  }
+}
+
+#[test]
+fn compression_lookup_before_handshake_expires_at_the_next_tick() {
+  for kind in [TableKind::ActorRef, TableKind::Manifest] {
+    let mut receiver = Receiver::unassociated();
+    receiver.unknown_id(kind);
+    assert_eq!(receiver.tick_of(kind), None);
+    receiver.handshake(StreamId::Control);
+    assert_eq!(receiver.tick_of(kind), None);
+  }
+}
+
+#[test]
+fn compression_lookup_keeps_the_first_32_origins_per_kind_until_the_tick() {
+  for kind in [TableKind::ActorRef, TableKind::Manifest] {
+    let mut receiver = Receiver::unassociated();
+    for uid in PEER..=PEER + 32 {
+      receiver.unknown_id_from(uid, kind);
+      receiver.unknown_id_from(uid, kind);
+    }
+    receiver.peer = PEER + 32;
+    receiver.handshake(StreamId::Control);
+    assert_eq!(receiver.tick_of(kind), None, "the 33rd origin did not displace any other");
+    receiver.peer = PEER;
+    receiver.handshake(StreamId::Control);
+    assert_eq!(receiver.tick_of(kind), None, "the tick expired the other origins");
+
+    for uid in PEER + 1..=PEER + 33 {
+      receiver.unknown_id_from(uid, kind);
+    }
+    receiver.peer = PEER + 32;
+    receiver.handshake(StreamId::Control);
+    assert!(receiver.tick_of(kind).expect("the last available slot was reused").dictionary().is_empty());
+  }
+}
+
+#[test]
+fn compression_looks_up_both_kinds_before_dropping_an_ordinary_frame() {
+  let mut header = Receiver::header(PEER, None, Some(HeaderRef::Compressed(0)));
+  header.manifest = HeaderRef::Compressed(0);
+  let frame = Receiver::frame(&header);
+  for stream in [StreamId::Control, StreamId::Large, StreamId::Ordinary] {
+    let mut receiver = Receiver::unassociated();
+    assert_eq!(receiver.dropped(stream, &frame), Some(EnvelopeError::UnknownActorRef));
+    receiver.handshake(StreamId::Control);
+    for kind in [TableKind::ActorRef, TableKind::Manifest] {
+      let offer = receiver.tick_of(kind);
+      assert_eq!(offer.is_some(), stream == StreamId::Ordinary, "{stream:?}: {kind:?}");
+      if let Some(table) = offer {
+        assert!(table.dictionary().is_empty());
+      }
+    }
+  }
+}
+
+#[test]
+fn compression_tick_closes_both_counters_for_an_unconnected_origin() {
+  let mut receiver = Receiver::unassociated();
+  receiver.unknown_id(TableKind::ActorRef);
+  receiver.unknown_id(TableKind::Manifest);
+  assert_eq!(receiver.tick_of(TableKind::ActorRef), None);
+  receiver.handshake(StreamId::Control);
+  assert_eq!(receiver.tick(), None);
+}
+
+#[test]
+fn compression_lookup_waits_for_its_own_timer_and_matching_origin() {
+  let mut receiver = Receiver::unassociated();
+  receiver.unknown_id(TableKind::Manifest);
+  receiver.handshake_of(PEER + 1, StreamId::Control);
+  assert_eq!(receiver.tick_of(TableKind::ActorRef), None);
+  receiver.handshake(StreamId::Control);
+  assert!(receiver.tick().expect("the manifest timer has not fired").dictionary().is_empty());
+}
+
 /// The variables of the spec that the public API shows.
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Observed {
   peer: u64,
+  connected: bool,
   lane_running: bool,
   active_version: u8,
   advertising: bool,
@@ -455,8 +554,7 @@ fn differing_fields(left: &Observed, right: &Observed) -> BTreeSet<String> {
 /// What a test reads after the runner has consumed the driver.
 #[derive(Clone, Debug, Default)]
 struct Log {
-  actions: Rc<RefCell<BTreeSet<String>>>,
-  action: Rc<RefCell<String>>,
+  history: Rc<RefCell<Vec<String>>>,
   differing: Rc<RefCell<BTreeSet<String>>>,
 }
 
@@ -469,19 +567,23 @@ struct AdvertiseDriver {
 
 impl AdvertiseDriver {
   fn observed(&self) -> Observed {
-    let inbound = self.receiver.inbound(self.kind);
-    let versions = inbound.versions();
-    let offered: BTreeSet<String> =
-      inbound.advertised().map(|table| table.entries().iter().cloned().collect()).unwrap_or_default();
+    let peer = self.receiver.association.state().peer_uid();
+    let inbound = peer.map(|_| self.receiver.inbound(self.kind));
+    let versions = inbound.map(InboundCompression::versions);
+    let offered: BTreeSet<String> = inbound
+      .and_then(InboundCompression::advertised)
+      .map(|table| table.entries().iter().cloned().collect())
+      .unwrap_or_default();
     if let Some(table) = &self.sent {
       assert_eq!(entries(table), offered, "the peer is sent the table that is on offer");
     }
     Observed {
-      peer: self.receiver.association.state().peer_uid().expect("a peer"),
+      peer: peer.unwrap_or(self.receiver.peer),
+      connected: peer.is_some(),
       lane_running: self.receiver.association.phase().is_running(),
-      active_version: versions.active().value(),
-      advertising: versions.is_advertising(),
-      resends: versions.resends(),
+      active_version: versions.map_or(0, |v| v.active().value()),
+      advertising: versions.is_some_and(|v| v.is_advertising()),
+      resends: versions.map_or(0, |v| v.resends()),
       offered,
       sent: self.sent.as_ref().map_or(0, |table| table.version().value()),
     }
@@ -489,16 +591,11 @@ impl AdvertiseDriver {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(from = "Observed")]
 struct ComparedState {
+  #[serde(rename = "state")]
   observed: Observed,
+  #[serde(skip)]
   log: Option<Log>,
-}
-
-impl From<Observed> for ComparedState {
-  fn from(observed: Observed) -> Self {
-    Self { observed, log: None }
-  }
 }
 
 impl PartialEq for ComparedState {
@@ -517,11 +614,21 @@ impl ReplayDriver for AdvertiseDriver {
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     let action = step.action_taken();
-    self.log.actions.borrow_mut().insert(action.to_owned());
-    action.clone_into(&mut self.log.action.borrow_mut());
+    self.log.history.borrow_mut().push(action.to_owned());
     self.sent = None;
     match action {
+      | "init" | "initIgnoresEarlyLookup" | "initRetainsEarlyLookup" | "initExceedsCapacity" => {
+        self.receiver = Receiver::unassociated();
+      },
       | init if init.starts_with("init") => self.receiver = Receiver::new(),
+      | "receiveBeforeHandshake" => self.receiver.unknown_id(self.kind),
+      | "receiveAtCapacity" => {
+        for uid in PEER + 1..=PEER + 32 {
+          self.receiver.unknown_id_from(uid, self.kind);
+        }
+        self.receiver.unknown_id(self.kind);
+      },
+      | "completeHandshake" => self.receiver.handshake(StreamId::Control),
       | "receiveFrame" => {
         let manifest = step.nondet_pick("frameManifest").expect("the step picks a manifest");
         let entry = String::deserialize(manifest.clone())?;
@@ -598,11 +705,30 @@ fn remote_compression_advertise_matches_quint_spec() {
   for kind in [TableKind::ActorRef, TableKind::Manifest] {
     let (outcome, log) = replay(kind, "init");
     if let Err(error) = outcome {
-      panic!("{kind:?}: `{}` diverges on {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
+      panic!("{kind:?}: {:?} diverges on {:?}: {error:#}", log.history.borrow().last(), log.differing.borrow());
     }
-    let expected =
-      ["init", "receiveAck", "receiveFrame", "receiveUnknownId", "replacePeer", "startLane", "stopLane", "tick"];
-    assert_eq!(*log.actions.borrow(), expected.map(str::to_owned).into());
+    let history = log.history.borrow();
+    for order in [
+      &["receiveAtCapacity", "completeHandshake", "tick"][..],
+      &["receiveBeforeHandshake", "completeHandshake", "tick"][..],
+      &["receiveBeforeHandshake", "tick", "completeHandshake", "tick"][..],
+    ] {
+      assert!(history.windows(order.len()).any(|actions| actions == order), "{kind:?}: missing {order:?}");
+    }
+    let expected = [
+      "init",
+      "receiveAtCapacity",
+      "receiveBeforeHandshake",
+      "completeHandshake",
+      "receiveAck",
+      "receiveFrame",
+      "receiveUnknownId",
+      "replacePeer",
+      "startLane",
+      "stopLane",
+      "tick",
+    ];
+    assert_eq!(history.iter().map(String::as_str).collect::<BTreeSet<_>>(), expected.into());
   }
 }
 
@@ -620,12 +746,19 @@ fn remote_compression_advertise_rejects_each_mutant() {
     ("initOffersWithoutLane", offer),
     ("initKeepsCountsOfEarlierPeer", offer),
     ("initIgnoresUnknownId", offer),
+    ("initIgnoresEarlyLookup", &["advertising", "sent"]),
+    ("initRetainsEarlyLookup", &["advertising", "sent"]),
+    ("initExceedsCapacity", &["advertising", "sent"]),
   ] {
     for kind in [TableKind::ActorRef, TableKind::Manifest] {
       let (outcome, log) = replay(kind, mutant);
       assert!(outcome.is_err(), "{kind:?}: `{mutant}` agrees with the implementation");
       let differing = log.differing.borrow();
-      assert_eq!(*log.action.borrow(), "tick", "{kind:?}: `{mutant}` diverges on {differing:?}");
+      let history = log.history.borrow();
+      assert_eq!(history.last().map(String::as_str), Some("tick"), "{kind:?}: `{mutant}` diverges on {differing:?}");
+      if matches!(mutant, "initIgnoresEarlyLookup" | "initRetainsEarlyLookup" | "initExceedsCapacity") {
+        assert_eq!(*differing, BTreeSet::from(["advertising".to_owned(), "sent".to_owned()]), "{kind:?}: {mutant}");
+      }
       assert!(!differing.is_empty(), "{kind:?}: `{mutant}` failed without a differing state");
       assert!(
         differing.iter().all(|field| governed.contains(&field.as_str())),

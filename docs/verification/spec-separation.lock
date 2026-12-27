@@ -297,7 +297,6 @@ crates/persistence/port/specs/interface/persistence_state_port_contract.qnt  # m
 crates/remote/kernel/specs/interface/actor_protocol_override_contract.qnt  # moved from crates/actor/bundle/specs/interface/actor_protocol_override_contract.qnt
 crates/remote/kernel/specs/interface/death_watch_heartbeat_contract.qnt  # moved from crates/remote/kernel/specs/death_watch_heartbeat.qnt
 crates/remote/kernel/specs/interface/remote_association_contract.qnt  # moved from crates/remote/kernel/specs/remote_association.qnt
-crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt  # moved from crates/remote/kernel/specs/remote_compression_advertise.qnt
 crates/remote/kernel/specs/interface/remote_compression_drop_contract.qnt  # moved from crates/remote/kernel/specs/remote_compression_drop.qnt
 crates/remote/kernel/specs/interface/remote_control_junction_contract.qnt  # moved from crates/remote/kernel/specs/remote_control_junction.qnt
 crates/remote/kernel/specs/interface/remote_death_watch_contract.qnt  # moved from crates/remote/kernel/specs/remote_death_watch.qnt
