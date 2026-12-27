@@ -21,6 +21,40 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::new]:
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 17:2-19:3
+    Visibility: public -/
+def resolve.cycle_cut.CycleCut.new : Result resolve.cycle_cut.CycleCut := do
+  ok { lowest := none }
+
+/-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::cut]:
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 22:2-27:3
+    Visibility: public -/
+def resolve.cycle_cut.CycleCut.cut
+  (self : resolve.cycle_cut.CycleCut) (place : Std.Usize) :
+  Result resolve.cycle_cut.CycleCut
+  := do
+  match self.lowest with
+  | none => ok { lowest := (some place) }
+  | some lowest =>
+    if lowest <= place
+    then ok { lowest := self.lowest }
+    else ok { lowest := (some place) }
+
+/-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::end_visit]:
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 31:2-39:3
+    Visibility: public -/
+def resolve.cycle_cut.CycleCut.end_visit
+  (self : resolve.cycle_cut.CycleCut) (place : Std.Usize) :
+  Result (Bool × resolve.cycle_cut.CycleCut)
+  := do
+  match self.lowest with
+  | none => ok (true, { lowest := none })
+  | some lowest =>
+    if lowest < place
+    then ok (false, { lowest := self.lowest })
+    else ok (true, { lowest := none })
+
 /-- [fraktor_config_domain::resolve::cycle_verdict::{fraktor_config_domain::resolve::cycle_verdict::CycleVerdict}::is_inside]: loop 0:
     Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 37:4-44:3 -/
 @[rust_loop]
@@ -122,6 +156,18 @@ def resolve.expansion_budget.ExpansionBudget.consume
             let i3 ← self.steps + added_steps
             ok (core.result.Result.Ok (),
               { self with bytes := i2, steps := i3 })
+
+/-- [fraktor_config_domain::resolve::field_outcome::{fraktor_config_domain::resolve::field_outcome::FieldOutcome}::is_memoized]:
+    Source: 'crates/config/domain/src/resolve/field_outcome.rs', lines 20:2-26:3
+    Visibility: public -/
+def resolve.field_outcome.FieldOutcome.is_memoized
+  (self : resolve.field_outcome.FieldOutcome) (omission_is_final : Bool) :
+  Result Bool
+  := do
+  match self with
+  | resolve.field_outcome.FieldOutcome.Resolved => ok true
+  | resolve.field_outcome.FieldOutcome.Unresolved => ok false
+  | resolve.field_outcome.FieldOutcome.Omitted => ok omission_is_final
 
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3

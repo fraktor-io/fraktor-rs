@@ -595,6 +595,10 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::FieldOutcome::is_memoized(self, omission_is_final: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::units::DecimalQuantity::is_negative(self) -> bool	config-units-domain
 pub const fn fraktor_config_domain::units::DecimalQuantity::new(negative: bool, mantissa: u128, scale: u8) -> Self	config-units-domain
 pub const fn fraktor_config_domain::units::DurationUnit::nanos_per_unit(self) -> u128	config-units-domain
@@ -2441,6 +2445,7 @@ pub enum fraktor_config_domain::merge::MergeDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
 pub enum fraktor_config_domain::resolve::CycleVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
+pub enum fraktor_config_domain::resolve::FieldOutcome	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
@@ -8908,6 +8913,9 @@ pub fraktor_config_domain::resolve::CycleVerdict::ReportCycle	config-resolve-dom
 pub fraktor_config_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::Exhausted	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::StepsExceeded	config-resolve-domain
+pub fraktor_config_domain::resolve::FieldOutcome::Omitted	config-resolve-domain
+pub fraktor_config_domain::resolve::FieldOutcome::Resolved	config-resolve-domain
+pub fraktor_config_domain::resolve::FieldOutcome::Unresolved	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::ErrorUnresolved	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::OmitOptional	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolve-domain
@@ -11254,6 +11262,7 @@ pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-rout
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::include::UrlRule	config-include-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
+pub struct fraktor_config_domain::resolve::CycleCut	config-resolve-domain
 pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain

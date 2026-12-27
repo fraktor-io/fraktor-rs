@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for `VisitStack`, `ResolveVerdict`, `ExpansionBudget` (#1012), and
-//! `CycleVerdict` (#3186).
+//! Unit and property tests for the judgments of `resolve` (#1012, #3128, #3186).
 
 use fraktor_config_domain::resolve::{
-  CycleVerdict, ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack,
+  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, VisitError, VisitStack,
 };
 
 #[test]
@@ -147,5 +146,34 @@ fn a_cycle_is_a_missing_value_only_at_an_optional_link_between_its_ends() {
   }
   for short in [&[][..], &[1], &[1, 1]] {
     assert_eq!(CycleVerdict::decide(true, 1, short), CycleVerdict::ReportCycle, "chain={short:?}");
+  }
+}
+
+#[test]
+fn cycle_cut_makes_an_omission_final_only_at_or_below_the_lowest_place() {
+  for (cuts, place, is_final) in [
+    (&[][..], 0, true),
+    (&[2], 3, false),
+    (&[2], 2, true),
+    (&[2], 1, true),
+    (&[1, 2], 2, false),
+    (&[2, 1], 2, false),
+    (&[0], usize::MAX, false),
+    (&[usize::MAX], usize::MAX, true),
+  ] {
+    let mut cut = CycleCut::new();
+    cuts.iter().for_each(|&place| cut.cut(place));
+    let before = cut;
+    assert_eq!(cut.end_visit(place), is_final, "{cuts:?} at {place}");
+    assert_eq!(cut, if is_final { CycleCut::new() } else { before }, "{cuts:?} at {place}");
+  }
+}
+
+#[test]
+fn field_outcome_remembers_values_without_substitutions_and_final_omissions() {
+  for is_final in [false, true] {
+    assert!(FieldOutcome::Resolved.is_memoized(is_final));
+    assert!(!FieldOutcome::Unresolved.is_memoized(is_final));
+    assert_eq!(FieldOutcome::Omitted.is_memoized(is_final), is_final);
   }
 }

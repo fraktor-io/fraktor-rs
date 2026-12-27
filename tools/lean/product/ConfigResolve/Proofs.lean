@@ -2,7 +2,7 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`ExpansionBudget`, #1012, and `CycleVerdict`, #3186).
+`ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128).
 
 Covers the 11 cycle-detection, cycle-verdict, lookup-verdict, and expansion-budget theorems of `ConfigResolve` per
 `docs/design/config-forward-specs.md` (`window_excludes_current` and `window_strictly_below` land
@@ -11,7 +11,8 @@ in CFG-12 when `StackWindow` is introduced). -/
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open resolve.cycle_verdict resolve.expansion_budget resolve.expansion_error resolve.resolve_verdict
+open resolve.cycle_cut resolve.cycle_verdict resolve.expansion_budget resolve.expansion_error
+  resolve.field_outcome resolve.resolve_verdict
   resolve.visit_error resolve.visit_stack
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
@@ -513,5 +514,109 @@ theorem cycle_separates_inner_from_leading_links (lead inner : List Std.Usize) (
 theorem cycle_required_link_reports (target : Std.Usize) (chain : Slice Std.Usize) :
     CycleVerdict.decide false target chain = ok .ReportCycle := by
   simp [CycleVerdict.decide]
+
+/-- The mark after references met a cycle at each of `places`, in this order. -/
+def cutAll : List Std.Usize → CycleCut → Result CycleCut
+  | [], mark => ok mark
+  | place :: places, mark => do
+    let next ← CycleCut.cut mark place
+    cutAll places next
+
+/-- Every place that `mark` still knows is `floor` or above it. -/
+def cutsFrom (mark : CycleCut) (floor : Nat) : Prop :=
+  ∀ lowest : Std.Usize, mark.lowest = some lowest → floor ≤ lowest.val
+
+private theorem cut_spec (mark : CycleCut) (place : Std.Usize) :
+    ∃ next, CycleCut.cut mark place = ok next ∧
+      ∀ floor : Nat, cutsFrom next floor ↔ cutsFrom mark floor ∧ floor ≤ place.val := by
+  obtain ⟨lowest⟩ := mark
+  cases lowest with
+  | none => exact ⟨_, rfl, fun floor => by simp [cutsFrom]⟩
+  | some lowest =>
+    by_cases h : lowest <= place
+    · refine ⟨⟨some lowest⟩, by simp [CycleCut.cut, h], fun floor => ?_⟩
+      have hle : lowest.val ≤ place.val := by scalar_tac
+      simp only [cutsFrom, Option.some.injEq, forall_eq']
+      exact ⟨fun hf => ⟨hf, Nat.le_trans hf hle⟩, And.left⟩
+    · refine ⟨⟨some place⟩, by simp [CycleCut.cut, h], fun floor => ?_⟩
+      have hle : place.val ≤ lowest.val := by scalar_tac
+      simp only [cutsFrom, Option.some.injEq, forall_eq']
+      exact ⟨fun hf => ⟨Nat.le_trans hf hle, hf⟩, And.right⟩
+
+private theorem cut_all_spec (places : List Std.Usize) :
+    ∀ mark : CycleCut, ∃ last, cutAll places mark = ok last ∧
+      ∀ floor : Nat, cutsFrom last floor ↔
+        cutsFrom mark floor ∧ ∀ place ∈ places, floor ≤ place.val := by
+  induction places with
+  | nil => exact fun mark => ⟨mark, rfl, fun floor => by simp⟩
+  | cons place places ih =>
+    intro mark
+    obtain ⟨next, hnext, hcut⟩ := cut_spec mark place
+    obtain ⟨last, hlast, hall⟩ := ih next
+    refine ⟨last, by simp [cutAll, hnext, hlast], fun floor => ?_⟩
+    rw [hall, hcut, List.forall_mem_cons, and_assoc]
+
+private theorem end_visit_spec (mark : CycleCut) (place : Std.Usize) :
+    ∃ final rest, CycleCut.end_visit mark place = ok (final, rest) ∧
+      (final = true ↔ cutsFrom mark place.val) ∧
+      rest = if final then ⟨none⟩ else mark := by
+  obtain ⟨lowest⟩ := mark
+  cases lowest with
+  | none => exact ⟨true, ⟨none⟩, rfl, by simp [cutsFrom], rfl⟩
+  | some lowest =>
+    by_cases h : lowest < place
+    · have hlt : lowest.val < place.val := by scalar_tac
+      exact ⟨false, ⟨some lowest⟩, by simp [CycleCut.end_visit, h],
+        by simp [cutsFrom, Nat.not_le.mpr hlt], rfl⟩
+    · have hle : place.val ≤ lowest.val := by scalar_tac
+      exact ⟨true, ⟨none⟩, by simp [CycleCut.end_visit, h], by simp [cutsFrom, hle], rfl⟩
+
+/-- An omission of the field at `place` is final exactly when no reference met a cycle at a field below it on
+    the visit stack, whatever cycles were met and in whatever order. HOCON.md:714-716 of config v1.4.9: the
+    target of such a reference counts as missing because it is still being evaluated. -/
+theorem omission_final_iff_no_cut_below (places : List Std.Usize) (place : Std.Usize) :
+    ∃ mark final rest, (do let fresh ← CycleCut.new; cutAll places fresh) = ok mark ∧
+      CycleCut.end_visit mark place = ok (final, rest) ∧
+      (final = true ↔ ∀ cut ∈ places, place.val ≤ cut.val) := by
+  obtain ⟨mark, hmark, hall⟩ := cut_all_spec places ⟨none⟩
+  obtain ⟨final, rest, hend, hfinal, _⟩ := end_visit_spec mark place
+  refine ⟨mark, final, rest, by simp [CycleCut.new, hmark], hend, ?_⟩
+  rw [hfinal, hall]
+  simp [cutsFrom]
+
+/-- Ending the visit of a field loses no cycle that matters: every field `outer` that is at or below it on the
+    visit stack, and so ends later, gets the answer that it would have got before. -/
+theorem end_visit_keeps_outer_answers (mark : CycleCut) (place outer : Std.Usize)
+    (inside : outer.val ≤ place.val) :
+    ∃ final rest answer after before, CycleCut.end_visit mark place = ok (final, rest) ∧
+      CycleCut.end_visit rest outer = ok (answer, after) ∧
+      CycleCut.end_visit mark outer = ok (answer, before) := by
+  obtain ⟨final, rest, hend, hfinal, hrest⟩ := end_visit_spec mark place
+  obtain ⟨answer, after, hafter, hanswer, _⟩ := end_visit_spec rest outer
+  obtain ⟨expected, before, hbefore, hexpected, _⟩ := end_visit_spec mark outer
+  have same : answer = expected := by
+    rw [Bool.eq_iff_iff, hanswer, hexpected]
+    cases final with
+    | false => simp [hrest]
+    | true =>
+      have hmark := hfinal.mp rfl
+      simp only [hrest, ite_true]
+      exact ⟨fun _ lowest h => Nat.le_trans inside (hmark lowest h), fun _ => by simp [cutsFrom]⟩
+  exact ⟨final, rest, answer, after, before, hend, hafter, same ▸ hbefore⟩
+
+/-- The evaluation of a field is remembered exactly when a later one gives the same: it is a value without
+    substitutions, or an omission that no cycle below the field on the visit stack decided. -/
+theorem memoized_iff_settled (outcome : FieldOutcome) (places : List Std.Usize)
+    (place : Std.Usize) :
+    ∃ mark final rest kept, (do let fresh ← CycleCut.new; cutAll places fresh) = ok mark ∧
+      CycleCut.end_visit mark place = ok (final, rest) ∧
+      FieldOutcome.is_memoized outcome final = ok kept ∧
+      (kept = true ↔ outcome = .Resolved ∨
+        (outcome = .Omitted ∧ ∀ cut ∈ places, place.val ≤ cut.val)) := by
+  obtain ⟨mark, final, rest, hmark, hend, hfinal⟩ := omission_final_iff_no_cut_below places place
+  cases outcome with
+  | Resolved => exact ⟨mark, final, rest, true, hmark, hend, rfl, by simp⟩
+  | Unresolved => exact ⟨mark, final, rest, false, hmark, hend, rfl, by simp⟩
+  | Omitted => exact ⟨mark, final, rest, final, hmark, hend, rfl, by simp [hfinal]⟩
 
 end fraktor_config_domain

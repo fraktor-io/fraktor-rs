@@ -657,7 +657,10 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#expansion_exhaust_sticky",
       "tools/lean/product/ConfigResolve/Proofs.lean#cycle_omits_iff_optional_inside",
       "tools/lean/product/ConfigResolve/Proofs.lean#cycle_separates_inner_from_leading_links",
-      "tools/lean/product/ConfigResolve/Proofs.lean#cycle_required_link_reports"
+      "tools/lean/product/ConfigResolve/Proofs.lean#cycle_required_link_reports",
+      "tools/lean/product/ConfigResolve/Proofs.lean#omission_final_iff_no_cut_below",
+      "tools/lean/product/ConfigResolve/Proofs.lean#end_visit_keeps_outer_answers",
+      "tools/lean/product/ConfigResolve/Proofs.lean#memoized_iff_settled"
     ],
     "mbt": [
       "config-resolution"
@@ -742,9 +745,12 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#expansion_exhaust_sticky",
       "tools/lean/product/ConfigResolve/Proofs.lean#cycle_omits_iff_optional_inside",
       "tools/lean/product/ConfigResolve/Proofs.lean#cycle_separates_inner_from_leading_links",
-      "tools/lean/product/ConfigResolve/Proofs.lean#cycle_required_link_reports"
+      "tools/lean/product/ConfigResolve/Proofs.lean#cycle_required_link_reports",
+      "tools/lean/product/ConfigResolve/Proofs.lean#omission_final_iff_no_cut_below",
+      "tools/lean/product/ConfigResolve/Proofs.lean#end_visit_keeps_outer_answers",
+      "tools/lean/product/ConfigResolve/Proofs.lean#memoized_iff_settled"
     ],
-    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), and the verdict on a cycle below a link (#3186)."
+    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), and which omissions are final and remembered (#3128)."
   },
   "config-units-domain": {
     "lean": [
