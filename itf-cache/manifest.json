@@ -34905,6 +34905,45 @@
       "qnt_closure_hash": "a08426827d40f139d7fa7428748e00162fe5f8ce8c34b85222635ccefc0217dd",
       "itf_json_hash": "97e779f780d361fb611ccd8dfe55a1046f9be5aa062724c50c4c6969c6a7ac83"
     },
+    "typed_delivery_failed_read_contract/mutant/confirmation_undone": {
+      "spec": "crates/actor/typed/specs/interface/typed_delivery_failed_read_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_failed_read_contract/mutant/confirmation_undone.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_failed_read_contract",
+      "step": "walk",
+      "seed": "0x3168",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81f8aad6773bdaf3f8ba6ea5daf2905887aae14205fb0930993829ef440f6a4b",
+      "itf_json_hash": "1728a82bbd473598c4817f1d5f28b6956d4e125beebe4e28727e823bbbcf2403"
+    },
+    "typed_delivery_failed_read_contract/mutant/interval_kept": {
+      "spec": "crates/actor/typed/specs/interface/typed_delivery_failed_read_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_failed_read_contract/mutant/interval_kept.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_failed_read_contract",
+      "step": "walk",
+      "seed": "0x3168",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81f8aad6773bdaf3f8ba6ea5daf2905887aae14205fb0930993829ef440f6a4b",
+      "itf_json_hash": "989077ae985b2bf6c9a006c63b506008b063435aa740fad6c8a0db8537b2d61a"
+    },
+    "typed_delivery_failed_read_contract/walk": {
+      "spec": "crates/actor/typed/specs/interface/typed_delivery_failed_read_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_failed_read_contract/walk.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_failed_read_contract",
+      "step": "walk",
+      "seed": "0x3168",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "81f8aad6773bdaf3f8ba6ea5daf2905887aae14205fb0930993829ef440f6a4b",
+      "itf_json_hash": "83ca894819ecd21888e5053dda27f85aaafbd1528ed7192d9570710b86d3bea3"
+    },
     "typed_delivery_graceful_stop_contract/init": {
       "spec": "crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt",
       "trace": "itf-cache/traces/typed_delivery_graceful_stop_contract/init.itf.json",

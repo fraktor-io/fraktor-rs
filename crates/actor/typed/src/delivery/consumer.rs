@@ -389,6 +389,8 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     ctx: &mut dyn ActorContext<ConsumerController<T>>,
     sequenced: SequencedMessage<T>,
   ) -> Result<(), ActorError> {
+    // Pekko resets the timer before it reads the message, and the timer is not in `State`, so a failure
+    // does not undo this (`ConsumerControllerImpl.scala:233-266, 308`).
     if !self.resending {
       self.reset_retry_timer();
     }

@@ -17,10 +17,7 @@
 //! Messages that a producer controller splits and a consumer controller puts together again (#433).
 
 use std::{
-  sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc,
-  },
+  sync::{Arc, Mutex},
   time::Duration,
 };
 
@@ -95,13 +92,24 @@ fn a_message_that_cannot_be_serialized_fails_the_producer_controller() {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Order(Vec<u8>);
+pub(super) struct Order(pub(super) Vec<u8>);
 
-/// Reads an [`Order`] only when the type hint names it, and not at the reading `fails_at`.
+/// The bytes that an [`OrderSerializer`] fails to read once.
+pub(super) type UnreadableOnce = Arc<Mutex<Option<Vec<u8>>>>;
+
+/// Reads an [`Order`] only when the type hint names it.
 #[derive(Default)]
 struct OrderSerializer {
-  fails_at: Option<usize>,
-  readings: AtomicUsize,
+  unreadable_once: UnreadableOnce,
+}
+
+/// Serialization of an [`Order`] that fails once to read what `unreadable_once` holds.
+pub(super) fn order_serialization(unreadable_once: UnreadableOnce) -> SerializationSetup {
+  SerializationSetup::new(move |cx| {
+    let order = cx.types().register::<Order>("example.Order");
+    let serializer = OrderSerializer { unreadable_once: Arc::clone(&unreadable_once) };
+    vec![SerializerDetails::new("order", Arc::new(serializer), vec![order])]
+  })
 }
 
 impl Serializer for OrderSerializer {
@@ -127,8 +135,7 @@ impl Serializer for OrderSerializer {
     manifest: Option<&SerializableType>,
     _cx: &mut DeserializeContext<'_>,
   ) -> Result<Message, SerializationError> {
-    let reading = self.readings.fetch_add(1, Ordering::SeqCst) + 1;
-    if self.fails_at == Some(reading) {
+    if self.unreadable_once.lock().expect("unreadable bytes").take_if(|unreadable| unreadable == bytes).is_some() {
       return Err(SerializationError::new(SerializationErrorKind::NotSerializable, "unreadable once".to_owned()));
     }
     match manifest.map(SerializableType::name) {
@@ -142,10 +149,7 @@ impl Serializer for OrderSerializer {
 // the manifest of the last chunk names.
 #[test]
 fn a_serializer_with_a_class_manifest_reads_the_chunks() {
-  let setup = SerializationSetup::new(|cx| {
-    let order = cx.types().register::<Order>("example.Order");
-    vec![SerializerDetails::new("order", Arc::new(OrderSerializer::default()), vec![order])]
-  });
+  let setup = order_serialization(UnreadableOnce::default());
   let mut kit = ActorTestKit::with_setup("ReliableDeliveryManifest", ActorSystemSetup::empty().with_setup(setup));
   let requests = kit.create_test_probe::<RequestNext<Order>>();
   let deliveries = kit.create_test_probe::<Delivery<Order>>();
@@ -162,13 +166,9 @@ fn a_serializer_with_a_class_manifest_reads_the_chunks() {
 }
 
 /// Sends `orders` in chunks of two bytes to a consumer controller that resumes after a failure, and
-/// expects every order although the serializer fails at the reading `fails_at`.
-fn every_order_arrives_after_a_failed_reading(name: &str, fails_at: usize, orders: &[&[u8]]) {
-  let setup = SerializationSetup::new(move |cx| {
-    let order = cx.types().register::<Order>("example.Order");
-    let serializer = OrderSerializer { fails_at: Some(fails_at), ..Default::default() };
-    vec![SerializerDetails::new("order", Arc::new(serializer), vec![order])]
-  });
+/// expects every order although the serializer fails once to read `unreadable`.
+fn every_order_arrives_after_a_failed_reading(name: &str, unreadable: &[u8], orders: &[&[u8]]) {
+  let setup = order_serialization(Arc::new(Mutex::new(Some(unreadable.to_vec()))));
   let mut kit = ActorTestKit::with_setup(name, ActorSystemSetup::empty().with_setup(setup));
   let requests = kit.create_test_probe::<RequestNext<Order>>();
   let deliveries = kit.create_test_probe::<Delivery<Order>>();
@@ -198,14 +198,14 @@ fn every_order_arrives_after_a_failed_reading(name: &str, fails_at: usize, order
 // the chunks have given a message, so the last chunk is still expected after the failure.
 #[test]
 fn a_message_that_cannot_be_read_leaves_the_state_as_it_was() {
-  every_order_arrives_after_a_failed_reading("ReliableDeliveryUnreadableOnce", 1, &[&[1, 2, 3]]);
+  every_order_arrives_after_a_failed_reading("ReliableDeliveryUnreadableOnce", &[1, 2, 3], &[&[1, 2, 3]]);
 }
 
 // ConsumerControllerImpl.scala:601-604, StashBufferImpl.scala:211: the confirmation counts before the
 // stashed message is taken, so a failure of that message does not undo it.
 #[test]
 fn a_stashed_message_that_cannot_be_read_keeps_the_confirmation() {
-  every_order_arrives_after_a_failed_reading("ReliableDeliveryStashUnreadableOnce", 2, &[&[1], &[2]]);
+  every_order_arrives_after_a_failed_reading("ReliableDeliveryStashUnreadableOnce", &[2], &[&[1], &[2]]);
 }
 
 // ConsumerControllerImpl.scala:335-336, 499: without resending, a message is put together from the
