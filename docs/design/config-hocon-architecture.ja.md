@@ -51,8 +51,10 @@ fraktor-config --> fraktor-config-kernel, fraktor-config-port,
 次の 2 つの規則で、この系を手を入れずに独立したリポジトリへ切り出せるようにする。
 
 1. **外向き。** `fraktor-config-*` と `fraktor-config` のどの crate も、系の外の crate に依存しない。`fraktor-actor-*`、`fraktor-stream-*`、`fraktor-remote-*`、`fraktor-persistence-*`、testkit のすべての crate が対象で、依存の種類（normal、build、dev）も問わない。外部の crate もどの種類でも宣言しないので、切り出しのときに第三者のライセンスを調べる必要がない。
-2. **内向き。** Fraktor の kernel・domain・port の crate（`fraktor-*-kernel`、`fraktor-*-domain`、`fraktor-*-port`）は、config のどの crate にも依存しない。Phase 2 では、ファサードの crate（`fraktor-actor`、`fraktor-actor-typed`、`fraktor-stream`、`fraktor-remote`、`fraktor-persistence`）だけが、`config` feature の後ろの省略可能な依存として `fraktor-config-kernel` と `fraktor-config` に依存してよい。
-   - **承認済みの唯一の例外（2026-12-27, #3101）。** `fraktor-remote-kernel` は `fraktor-config-kernel` への normal の依存を宣言してよい。Pekko のリモートのシリアライザは、メッセージで届いた `Config` のバイト列を HOCON の構文解析器で `Config` にする（`MiscMessageSerializer.scala:553-556`）。そのため、リモートのカーネル自身が構文解析器を必要とする。例外はこの 1 本の依存だけである。build や dev の依存、ほかの config の crate への依存、ほかの kernel・domain・port の crate からの依存は、これまでどおり拒む。外向きの規則は変わらないので、この系は切り出せるままである。
+2. **内向き。** Fraktor の kernel・domain・port の crate（`fraktor-*-kernel`、`fraktor-*-domain`、`fraktor-*-port`）は、config のどの crate にも依存しない。Phase 2 では、ファサードの crate（`fraktor-actor`、`fraktor-actor-typed`、`fraktor-stream`、`fraktor-remote`、`fraktor-persistence` と、#884 の `fraktor-cluster`、`fraktor-distributed-data`、`fraktor-cluster-sharding`）だけが、`config` feature の後ろの省略可能な依存として `fraktor-config-kernel` と `fraktor-config` に依存してよい。
+   - **承認済みの 1 つ目の例外（2026-12-27, #3101）。** `fraktor-remote-kernel` は `fraktor-config-kernel` への normal の依存を宣言してよい。Pekko のリモートのシリアライザは、メッセージで届いた `Config` のバイト列を HOCON の構文解析器で `Config` にする（`MiscMessageSerializer.scala:553-556`）。そのため、リモートのカーネル自身が構文解析器を必要とする。
+   - **承認済みの 2 つ目の例外（2026-12-27, #884）。** `fraktor-cluster-kernel` も同じ依存を宣言してよい。クラスタのノードは、join のときに `Config` の一部を送り合う（`cluster/protobuf/ClusterMessageSerializer.scala:267-281`）。利用者が書く検査は、2 つの `Config` を比べる（`JoinConfigCompatChecker.scala:40`）。
+   - **限度。** 例外はこの 2 本の依存だけである。build や dev の依存、ほかの config の crate への依存、ほかの kernel・domain・port の crate からの依存は、これまでどおり拒む。外向きの規則は変わらないので、この系は切り出せるままである。
 
 どちらの規則も、レビューではなく新しい `xtask` の検査（9.1 節）で機械的に守る。
 
@@ -277,7 +279,7 @@ let config = ConfigFactory::new()
 - **reference のファイル。** 各ファサードは `reference.conf` を持ち、`pub const REFERENCE_CONF: &str = include_str!("../reference.conf");` を公開する。ファイルのキーとコメントは対応する Pekko v2.0.0 の `reference.conf` に由来するので、Pekko の帰属のヘッダーを付ける。
 - **入口。** `ActorSystem` は `fraktor-actor-kernel` で定義されているので、ファサードは固有のメソッドを足せない。各ファサードは `config` feature の後ろに拡張トレイト（たとえば `ActorSystemConfigExt::from_config`）を置くので、トレイトをスコープに入れれば issue が書くとおり `ActorSystem::from_config(&config)` と書ける。
 - **層の重ね。** ファサードの入口（`ActorSystem::from_config` と、typed、stream、remote、persistence の同等のもの）は、自分の `REFERENCE_CONF` を決まった順に `with_fallback` で重ねる。全体での登録、リンカのセクション、`unsafe` は使わない。
-- **写像。** `Config` から `ActorSystemSetup` や typed、stream、remote、persistence の設定への写像は、feature の後ろでファサードの crate に置く。値の検査は既存のカーネルの setup の型に残す。カーネルが `Config` を見ることはない。ただし `fraktor-remote-kernel` だけは、メッセージで届く `Config` を解析する（2.2 節の承認済みの例外）。
+- **写像。** `Config` から `ActorSystemSetup` や typed、stream、remote、persistence の設定への写像は、feature の後ろでファサードの crate に置く。値の検査は既存のカーネルの setup の型に残す。カーネルが `Config` を見ることはない。ただし `fraktor-remote-kernel` と `fraktor-cluster-kernel` だけは、メッセージで届く `Config` を解析する（2.2 節の承認済みの例外）。
 - **優先順位。** 明示した setup の値は設定の値より強く、設定の値は reference の値より強い。`config_load_layering.qnt` はこのためにモジュールの reference の動作を得て、`ActorSystem::from_config` で再生する。
 
 ## 9. リポジトリへの組み込み
@@ -287,7 +289,7 @@ let config = ConfigFactory::new()
 いまの検査 `scripts/check_crate_dependencies.py` は Python の CI の台本である。リポジトリの方針では、新しい CI の検査や変更する CI の検査は Rust の `xtask` に移し、純粋な判定は Lean 4 で証明した `xtask` のドメインの crate に、実際のコマンドとの一致は MBT で示す。そこで config の系には、Python に項目を足す代わりに新しい `xtask crate-boundary` のコマンドを用意する。
 
 - 純粋な判定 `boundary_verdict(package_family, dependency_family, kind, optional)` は、依存の無い新しい crate `tools/xtask/crate-boundary-domain` に置き、Lean の対象を持つ。`pr-readiness-domain` や `check-domain` と同じく、既存の `tools/xtask/Cargo.toml` のワークスペースに依存の無いメンバーとして入るので、Aeneas はこれだけを抽出できる。
-- `tools/xtask/xtask` の `crate-boundary` サブコマンドは `cargo metadata --no-deps` を読み、すべてのパッケージに、2.2 節の承認済みの唯一の例外を含めて、2.1 節と 2.2 節を強制する。新しいロックファイルは作らない。9.3 節の順方向仕様の追跡も同じ形にする。`forward-trace-domain` のメンバーと `forward-trace` のサブコマンドで、YAML は `pr-signal-yaml` と同じく `serde-saphyr` 3.1.0（`default-features = false, features = ["deserialize"]`）で読む。
+- `tools/xtask/xtask` の `crate-boundary` サブコマンドは `cargo metadata --no-deps` を読み、すべてのパッケージに、2.2 節の承認済みの 2 つの例外を含めて、2.1 節と 2.2 節を強制する。新しいロックファイルは作らない。9.3 節の順方向仕様の追跡も同じ形にする。`forward-trace-domain` のメンバーと `forward-trace` のサブコマンドで、YAML は `pr-signal-yaml` と同じく `serde-saphyr` 3.1.0（`default-features = false, features = ["deserialize"]`）で読む。
 - `.github/workflows/ci.yml` と `scripts/check_pr.sh` は、既存の Python の検査の隣でこれを呼ぶ。これは CI の変更なので、CI の変更のレビューを通す。
 - Phase 1 では Python の台本は変えない。`ALLOWED` の表に無いパッケージは `DOMAIN_USERS` に対してだけ確かめるので、config の crate はそのまま通る。
 - Phase 2 は違う。`ALLOWED` には `fraktor-actor`、`fraktor-actor-typed`、`fraktor-stream` の行があり、行に無いローカルの `fraktor-*` の依存は、省略可能なものでも違反になる。そこで Phase 2 の各ファサードのスライスは、その行に config の crate を足す（OD-17）。
