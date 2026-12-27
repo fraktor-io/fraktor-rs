@@ -22,6 +22,7 @@
 #![no_std]
 
 pub mod allow_list;
+pub mod artery_control_stage;
 pub mod artery_handshake_stage;
 pub mod association_state;
 pub mod compression_table;

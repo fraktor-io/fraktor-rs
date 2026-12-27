@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/artery_control_stages_contract.qnt",
+  "source": "crates/remote/kernel/tests/artery_control_stages_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-artery-control-stages-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "artery_control_stages_mbt_test",
+  "test": "artery_control_stages_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

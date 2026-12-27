@@ -3018,6 +3018,20 @@
     ],
     "scope": "For every manifest and every class, which one of the five verdicts it gets, and that bytes reach a parser only when the class is allowed and has one."
   },
+  "remote-artery-control-stages": {
+    "lean": [
+      "tools/lean/product/ArteryControlStages/Proofs.lean#outbound_arbitration",
+      "tools/lean/product/ArteryControlStages/Proofs.lean#observer_isolation",
+      "tools/lean/product/ArteryControlStages/Proofs.lean#expiry_requires_overdue_delivery"
+    ],
+    "mbt": [
+      "remote-artery-control-stages"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/artery_control_stages_contract.qnt#invariant"
+    ],
+    "scope": "Artery junctions route observed control messages and arbitrate demand. The actor-hosted delivery and acknowledgement stages use the materialized stage index for timed retries, reject duplicates and quarantine overflow."
+  },
   "remote-artery-handshake-stages": {
     "lean": [
       "tools/lean/product/ArteryHandshakeStages/Proofs.lean#harmless_quarantine_only_on_control_stream",

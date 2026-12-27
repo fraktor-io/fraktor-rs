@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Demand-driven probes around a GraphInterpreter hosted by an actor on a threaded system.
+
+use std::{
+  cell::Cell,
+  marker::PhantomData,
+  sync::mpsc::{self, Receiver, Sender},
+  thread,
+  time::{Duration, Instant},
+};
+
+use fraktor_remote_kernel::kernel::{
+  artery::control_stages::{handles::ControlMessageSubject, InboundControlJunctionStage, SystemMessageDeliveryStage},
+  control_junction::JunctionMessage,
+  system_message::{SystemMessageEnvelope, SystemMessageReply},
+};
+use fraktor_remote_kernel_domain::system_message::{ReplyKind, SeqNo};
+use fraktor_stream_kernel::kernel::{
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
+  graph_ops::{GraphFlow, GraphFragment, GraphStage},
+  materializer::StreamMaterializer,
+  operators::{sink::SinkCompletion, TypedFlowStage},
+  shape::{Outlet, OutletId},
+  stage::{callback::AsyncCallback, CreateContext, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
+  traversal::{Keep, NotUsed},
+};
+
+use super::{test_node::TestNode, test_time::TestTime};
+
+pub fn recv<T>(rx: &Receiver<T>) -> T {
+  rx.recv_timeout(TestTime::dilated(Duration::from_secs(5))).expect("interpreter signal")
+}
+
+pub fn wait<T>(mut f: impl FnMut() -> Option<T>) -> T {
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(5));
+  loop {
+    if let Some(value) = f() {
+      return value;
+    }
+    assert!(Instant::now() < deadline, "interpreter did not complete");
+    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
+  }
+}
+
+struct Input<T>(PhantomData<fn(T)>);
+struct Demand(Sender<()>);
+
+impl OutHandler for Demand {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.send(()).map_err(|_| StreamError::from_message("probe closed"))
+  }
+}
+
+impl<T: Send + 'static> GraphStage for Input<T> {
+  type Mat = (AsyncCallback<Option<T>>, Receiver<()>);
+  type Shape = Outlet<T>;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Outlet<T> {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _: Vec<usize>,
+    outputs: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let mut logic = StageLogic::new(vec![], outputs);
+    let (tx, rx) = mpsc::channel();
+    logic.set_out_handler(0, Box::new(Demand(tx)));
+    let input = logic.async_callback(|cx, item: Option<T>| {
+      if let Some(value) = item {
+        cx.push(OutletId::new(0), value).map_err(StreamError::from_protocol)?;
+      } else {
+        cx.complete_stage();
+      }
+      Ok(())
+    });
+    Ok((logic, (input, rx)))
+  }
+}
+
+pub struct Host {
+  pub node: TestNode,
+  mat: StreamMaterializer,
+}
+
+impl Host {
+  pub fn new(threaded: bool) -> Self {
+    let mut node = if threaded { TestNode::threaded("control-stages") } else { TestNode::driven("control-stages") };
+    let supervisor = StreamSupervisor::start(&node.system).unwrap();
+    let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    if !threaded {
+      node.advance(Duration::ZERO);
+    }
+    Self { node, mat }
+  }
+
+  pub fn run<S: TypedFlowStage>(&self, stage: S) -> Run<S::In, S::Out, S::Mat>
+  where
+    S::In: Send + 'static,
+    S::Out: Send + 'static,
+  {
+    let (tx, output) = mpsc::channel();
+    let source = Source::from_graph(GraphFragment::from_stage(Input::<S::In>(PhantomData)));
+    let flow = Flow::from_graph(GraphFlow::from_flow_stage(stage));
+    let (((input, demand), mat), end) = source
+      .via_mat(flow, Keep::both)
+      .via(Flow::from_function(move |v| drop(tx.send(v))))
+      .to_mat(Sink::ignore(), Keep::both)
+      .run(&self.mat)
+      .unwrap();
+    Run { input, demand, pulled: Cell::new(false), mat, output, end }
+  }
+}
+
+impl Drop for Host {
+  fn drop(&mut self) {
+    self.mat.shutdown();
+    self.node.system.terminate();
+  }
+}
+
+pub struct Run<I, O, M> {
+  input: AsyncCallback<Option<I>>,
+  demand: Receiver<()>,
+  pulled: Cell<bool>,
+  pub mat: M,
+  pub output: Receiver<O>,
+  pub end: SinkCompletion,
+}
+
+impl<I: Send + 'static, O, M> Run<I, O, M> {
+  pub fn await_pull(&self) {
+    if !self.pulled.replace(true) {
+      recv(&self.demand);
+    }
+  }
+
+  pub fn send(&self, value: I) {
+    self.await_pull();
+    self.pulled.set(false);
+    self.input.invoke(Some(value));
+  }
+
+  pub fn next(&self) -> O {
+    recv(&self.output)
+  }
+
+  pub fn finish(&self) {
+    self.input.invoke(None);
+  }
+
+  pub fn completed(&self) {
+    wait(|| self.end.value()).unwrap();
+  }
+}
+
+pub fn msg(n: u64) -> SystemMessageEnvelope<u64> {
+  SystemMessageEnvelope::new(SeqNo::new(n), n)
+}
+
+pub fn reply(kind: ReplyKind, uid: u64, n: u64) -> SystemMessageReply {
+  SystemMessageReply::new(kind, uid, SeqNo::new(n))
+}
+
+pub type Inbound =
+  Run<JunctionMessage<SystemMessageReply>, SystemMessageReply, ControlMessageSubject<SystemMessageReply>>;
+pub type Delivery = Run<u64, SystemMessageEnvelope<u64>, NotUsed>;
+pub fn delivery(host: &Host, capacity: u64) -> (Inbound, Delivery, Receiver<Vec<u64>>) {
+  let control = host.run(InboundControlJunctionStage::new());
+  let (tx, rx) = mpsc::channel();
+  let run = host.run(SystemMessageDeliveryStage::new(
+    9,
+    capacity,
+    TestTime::dilated(Duration::from_millis(100)),
+    TestTime::dilated(Duration::from_secs(5)),
+    control.mat.clone(),
+    move |dead| drop(tx.send(dead)),
+  ));
+  (control, run, rx)
+}

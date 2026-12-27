@@ -1,0 +1,9 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/artery_control_stages_contract.qnt",
+  "main": "artery_control_stages_contract",
+  "invariant": "invariant",
+  "max_steps": 15,
+  "timeout_sec": 48,
+  "full_max_steps": 16,
+  "full_timeout_sec": 48
+}
