@@ -833,9 +833,12 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-typed",
  "fraktor-stream-kernel",
+ "fraktor-stream-kernel-domain",
  "fraktor-stream-testkit",
  "fraktor-testkit",
+ "fraktor-testkit-itf",
  "fraktor-testkit-typed",
+ "quint-connect",
  "serde",
  "serde_json",
 ]

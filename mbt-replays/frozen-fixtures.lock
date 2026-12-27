@@ -800,8 +800,6 @@ mbt-replays/stream-typed-actor-flow-mutants.json
 mbt-replays/stream-typed-actor-flow-ordering-mutants.json
 mbt-replays/stream-typed-actor-flow-ordering.json
 mbt-replays/stream-typed-actor-flow.json
-mbt-replays/stream-typed-actor-source-sink-mutants.json
-mbt-replays/stream-typed-actor-source-sink.json
 mbt-replays/stream-typed-materializer-keep-bound-streams-alive.json
 mbt-replays/stream-typed-materializer-reentrant-double-abrupt.json
 mbt-replays/stream-typed-materializer-shutdown-keeps-lifecycle-child-alive.json

@@ -2,7 +2,7 @@
 domain: stream_stage12_actor_source_sink
 domain_code: TAS
 quint:
-  spec: crates/stream/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt
+  spec: crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
@@ -19,6 +19,8 @@ ledger:
 scenarios:
   SCN-TAS-001:
     quint_runs:
+    - actorSourceAckTest
+    - actorSourceCancelTest
     - actorSourceDrainAndAckTest
     - actorSourceBackpressureSendBeforeAckFailsTest
     - actorSourceImmediateCompletionAndRejectOverflowTest
@@ -54,6 +56,8 @@ scenarios:
     - actorSinkBufferedElementDefersCompletionTest
     - actorSinkBackpressureProtocolTest
     - actorSinkTargetTerminationTest
+    - actorSinkDirectTargetTerminationTest
+    - actorSinkAbruptTest
     - actorSinkFailStopsBridgeTest
     quint_invariants:
     - sinkInitPrecedesElements
@@ -74,6 +78,7 @@ scenarios:
     - sinkComplete
     - sinkFail
     - sinkTargetTerminates
+    - sinkShutdown
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink.json
     rust_tests:
@@ -84,6 +89,20 @@ scenarios:
     pekko_sources:
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-113
 negative_control_runs:
+  bugSinkUnexpectedBridgeTest:
+    ears_ids:
+    - EARS-TAS-003
+    breaks:
+    - sinkBridgeStopsOnStreamEnd
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
+  bugSinkMissingAbruptTest:
+    ears_ids:
+    - EARS-TAS-003
+    breaks:
+    - sinkTerminalMessageAtMostOnce
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
   bugSourceLeakActorAfterCancelTest:
     ears_ids:
     - EARS-TAS-001
