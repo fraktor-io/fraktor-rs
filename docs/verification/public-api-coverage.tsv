@@ -2439,6 +2439,8 @@ pub enum fraktor_actor_kernel_domain::pattern::AskCompletionAction	ask-lifecycle
 pub enum fraktor_actor_kernel_domain::pattern::AskOutcomeKind	ask-lifecycle
 pub enum fraktor_actor_kernel_domain::pattern::AskPipeDelivery	ask-lifecycle-pipe
 pub enum fraktor_actor_kernel_domain::pattern::AwaiterPoll<W>	data-value
+pub enum fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection	backoff-options
+pub enum fraktor_actor_kernel_domain::pattern::BackoffResetPolicy	backoff-options
 pub enum fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass<'a>	circuit-breaker-registry-allowlist
 pub enum fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase	data-value
 pub enum fraktor_actor_kernel_domain::pattern::detached::PollEnd	detached-future
@@ -4513,6 +4515,7 @@ pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::pipe(self) -> AskPipe
 pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::reply(&mut self) -> AskCompletionAction	ask-lifecycle
 pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::settled(outcome: AskOutcomeKind) -> Self	ask-lifecycle-settled
 pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::terminate_system(&mut self) -> bool	ask-lifecycle
+pub fn fraktor_actor_kernel_domain::pattern::BackoffResetPolicy::resolve(configured: Option<Self>, min_backoff: Duration, max_backoff: Duration, random_factor_bits: u64) -> Result<Self, BackoffOptionsRejection>	backoff-options
 pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::admit(&mut self) -> bool	circuit-breaker-machine
 pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::call_failed(&mut self, origin: CircuitBreakerPhase) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
 pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::call_succeeded(&mut self, origin: CircuitBreakerPhase) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
@@ -8833,6 +8836,12 @@ pub fraktor_actor_kernel_domain::pattern::AskPipeDelivery::DeliverTimeout	ask-li
 pub fraktor_actor_kernel_domain::pattern::AskPipeDelivery::Queue	ask-lifecycle-pipe
 pub fraktor_actor_kernel_domain::pattern::AwaiterPoll::Pending(Option<W>)	data-value
 pub fraktor_actor_kernel_domain::pattern::AwaiterPoll::Ready(W)	data-value
+pub fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection::MaxBackoffBelowMin	backoff-options
+pub fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection::RandomFactorOutOfRange	backoff-options
+pub fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection::ResetBackoffOutOfRange(Duration)	backoff-options
+pub fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection::ZeroMinBackoff	backoff-options
+pub fraktor_actor_kernel_domain::pattern::BackoffResetPolicy::Auto(Duration)	backoff-options
+pub fraktor_actor_kernel_domain::pattern::BackoffResetPolicy::Manual	backoff-options
 pub fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass::Completion(Option<&'a str>)	circuit-breaker-registry-allowlist
 pub fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass::Direct(&'a str)	circuit-breaker-registry-allowlist
 pub fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase::Closed	data-value

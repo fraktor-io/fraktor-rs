@@ -232,6 +232,16 @@
     ],
     "scope": "\u9001\u308a\u624b\u3064\u304d\u306e askWithStatus \u304c\u9001\u308a\u624b\u3064\u304d\u306e ask \u3068\u540c\u3058\u958b\u59cb\u3092\u305f\u3069\u308a\u3001\u671f\u9650\u5207\u308c\u306e\u6587\u9762\u306b\u9001\u308a\u624b\u3092\u5165\u308c\u308b\u3002"
   },
+  "backoff-options": {
+    "lean": [
+      "tools/lean/product/BackoffOptions/Proofs.lean#resolve_refines",
+      "tools/lean/product/BackoffOptions/Proofs.lean#outcome_unique",
+      "tools/lean/product/BackoffOptions/Proofs.lean#is_unit_factor_refines",
+      "tools/lean/product/BackoffOptions/Proofs.lean#default_resets_after_the_minimum_backoff",
+      "tools/lean/product/BackoffOptions/Proofs.lean#manual_reset_is_kept"
+    ],
+    "scope": "Report the first of Pekko's four preconditions that the backoff options break, for any durations and any 64 bits of the random factor, and choose the automatic reset after the minimum backoff when no reset is configured."
+  },
   "backoff-supervisor": {
     "mbt": [
       "backoff-supervisor"

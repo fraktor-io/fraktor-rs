@@ -19,12 +19,14 @@
 use alloc::string::String;
 use core::time::Duration;
 
+use fraktor_actor_kernel_domain::pattern::BackoffResetPolicy;
+
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{ActorContext, Props};
 use crate::kernel::message::Message;
-use crate::kernel::pattern::backoff::{BackoffResetPolicy, ResetRestartCount, StartChild};
+use crate::kernel::pattern::backoff::{ResetRestartCount, StartChild};
 use crate::kernel::pattern::{
   backoff::CurrentChild, backoff::GetCurrentChild, backoff::GetRestartCount, backoff::HandlingWhileStopped,
   backoff::Reset, backoff::RestartCount, calculate_delay,
