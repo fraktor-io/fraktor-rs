@@ -31,7 +31,7 @@ use alloc::string::String;
 use core::iter;
 
 use crate::kernel::actor::logging::{Error, LogEvent, LogLevel, Mdc};
-use crate::kernel::actor::supervision::{FailureCause, FailureKind};
+use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::text::helpers;
 
 /// Prints log events as lines in Pekko's standard output format.
@@ -162,14 +162,7 @@ fn stack_trace_for(event: &dyn LogEvent) -> String {
 /// A wrapper of the kernel records no type name, so its kind gives the class.
 /// A value whose type is not known is written as its message.
 fn describe(cause: &FailureCause) -> String {
-  let class = cause.cause_type().or(match cause.kind() {
-    | FailureKind::Initialization => Some("ActorInitializationException"),
-    | FailureKind::PostRestart => Some("PostRestartException"),
-    | FailureKind::Killed => Some("ActorKilledException"),
-    | FailureKind::DeathPact => Some("DeathPactException"),
-    | FailureKind::MessageHandling | FailureKind::NonException => None,
-  });
-  match (class, cause.message()) {
+  match (cause.class_name(), cause.message()) {
     | (Some(class), Some(message)) => format!("{class}: {message}"),
     | (Some(text), None) | (None, Some(text)) => String::from(text),
     | (None, None) => String::from("null"),

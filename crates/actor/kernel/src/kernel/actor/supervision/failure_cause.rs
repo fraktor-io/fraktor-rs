@@ -22,7 +22,9 @@ use core::fmt;
 
 use crate::kernel::{
   actor::actor_path::ActorPath,
+  actor::error::ActorKilledError,
   actor::supervision::{ActorError, CauseReadBusy, ErrorCause, FailureKind},
+  routing::AskTimeoutException,
   sync::Arc,
 };
 
@@ -195,6 +197,27 @@ impl FailureCause {
   /// cause link, when known.
   pub fn cause_type(&self) -> Option<&'static str> {
     self.link().cause_type
+  }
+
+  /// Returns the class of this cause: the type name recorded on it, or else the
+  /// class that Pekko raises for its [`kind`](Self::kind), or else the class of
+  /// its value where that is one of the kernel's own.
+  ///
+  /// The message is no class, so a value whose type is not known answers `None`.
+  pub(crate) fn class_name(&self) -> Option<&'static str> {
+    self.cause_type().or_else(|| match self.kind() {
+      | FailureKind::Initialization => Some("ActorInitializationException"),
+      | FailureKind::PostRestart => Some("PostRestartException"),
+      | FailureKind::Killed => Some("ActorKilledException"),
+      | FailureKind::DeathPact => Some("DeathPactException"),
+      | FailureKind::MessageHandling | FailureKind::NonException if self.is::<ActorKilledError>() => {
+        Some("ActorKilledException")
+      },
+      | FailureKind::MessageHandling | FailureKind::NonException if self.is::<AskTimeoutException>() => {
+        Some("AskTimeoutException")
+      },
+      | FailureKind::MessageHandling | FailureKind::NonException => None,
+    })
   }
 
   /// Returns the runtime [`TypeId`] of the underlying concrete cause value,
