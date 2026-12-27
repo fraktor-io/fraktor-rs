@@ -167,6 +167,8 @@ struct Facts {
   stage: &'static str,
   /// The logger, and after it the one who makes the extension.
   holder: Listener,
+  /// The name of the thread on which the logger runs.
+  loggers_thread: Option<String>,
   /// The task on the thread of the scheduler.
   task: Listener,
   extensions: usize,
@@ -273,7 +275,11 @@ struct HeldLogger(SceneBoard);
 impl Actor for HeldLogger {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if message.is::<InitializeLogger>() {
-      self.0.change(|facts| facts.stage = AT_THE_LOGGER);
+      let thread = thread::current().name().map(str::to_owned);
+      self.0.change(|facts| {
+        facts.stage = AT_THE_LOGGER;
+        facts.loggers_thread = thread;
+      });
       let system = context.system();
       match obey(&self.0, |facts| &mut facts.holder, &system, || drop(system.terminate())) {
         | Outcome::Success => context.tell(&context.sender(), LoggerInitialized),
@@ -473,13 +479,32 @@ fn a_task_of_a_logger_runs_while_the_system_starts() {
   assert_eq!(began, (AT_THE_LOGGER, Some(format!("{}-scheduler-1", scene.name))));
 }
 
+/// The number in the name `<owner>-<number>` of a thread.
+fn number_of(thread: &str, owner: &str) -> usize {
+  let number = thread.strip_prefix(owner).and_then(|rest| rest.strip_prefix('-'));
+  number.and_then(|number| number.parse().ok()).unwrap_or_else(|| panic!("{thread} is no thread of {owner}"))
+}
+
+/// The scheduler is made before the dispatchers (`actor/ActorSystem.scala:996` and
+/// `:1017`), and the guardians start before the loggers
+/// (`actor/ActorRefProvider.scala:620-627`). All executors take their numbers from
+/// the counter of the system (`dispatch/ThreadPoolBuilder.scala:235-253`), so the
+/// thread that the logger asks for comes after the one that the logger runs on. How
+/// many threads the pools have started by then is up to the pools.
 #[test]
 fn the_scheduler_has_the_first_thread_though_a_logger_asks_for_one() {
   let mut scene = Scene::start();
   scene.holder_does(Act::AskForThread);
   assert!(scene.comes_to_rest(), "the logger does not get a thread");
-  let names: Vec<_> = scene.board.change(|facts| facts.threads.iter().map(|thread| thread.name.clone()).collect());
-  assert_eq!(names, [format!("{}-scheduler-1", scene.name), format!("{}-2", scene.name)]);
+  let (names, own): (Vec<_>, _) = scene
+    .board
+    .change(|facts| (facts.threads.iter().map(|thread| thread.name.clone()).collect(), facts.loggers_thread.clone()));
+  let [first, asked] = names.as_slice() else { panic!("the system has other threads: {names:?}") };
+  assert_eq!(*first, format!("{}-scheduler-1", scene.name));
+  let own = own.expect("the thread of the logger has a name");
+  let own_number = number_of(&own, &format!("{}-{DEFAULT_DISPATCHER_ID}", scene.name));
+  assert!(own_number > 1, "{own} has the number of the scheduler");
+  assert!(number_of(asked, &scene.name) > own_number, "{asked} does not come after {own}");
 }
 
 #[test]
