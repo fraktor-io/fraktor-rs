@@ -102,6 +102,8 @@ cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml
 | `<処理>_cpu_ms_per_1m_msg` | 100 万件あたりの CPU ミリ秒。 |
 | `<処理>_sys_ratio_pct` | `sys / (user + sys) * 100`。スレッドの待機や起床など、カーネルで使った時間が現れる。 |
 
+`fraktor_*` の待機中の CPU 負荷（[Linux での計測](https://github.com/fraktor-io/fraktor-rs/actions/runs/52061670993)で p50 が 0.12%、p95 が最大 0.22%）は、Apache Pekko v2.0.0 の既定である 10 ms の scheduler tick（`LightArrayRevolverScheduler.scala:331-338`、`reference.conf:948` の `tick-duration = 10ms`）によるもので、`pekko-actor` 2.0.0 と同じく 1 本の scheduler スレッドが毎秒 100 回起き、ワーカースレッドは起きない。
+
 Ping-Pong の 1 往復は 2 件と数える。CPU 時間は `getrusage(RUSAGE_SELF)` から取り、送信側を含むプロセスの全スレッドを対象とする。割り当ての指標の Req/s は、CPU の計測での同じ処理の速さ。どの試行にも、ベンチマークと同じく、ワーカー 1 本の待機中の Tokio ランタイムが含まれる。Linux は CPU 時間を `user` と `sys` にクロックティックの標本で分けることがあり、その場合、短い 1 試行のカーネルの割合は粗い値になる。対応する環境は 64 ビットの Linux と macOS。
 
 ## 計測する処理

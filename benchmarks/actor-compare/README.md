@@ -102,6 +102,8 @@ cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml
 | `<workload>_cpu_ms_per_1m_msg` | CPU milliseconds per million messages. |
 | `<workload>_sys_ratio_pct` | `sys / (user + sys) * 100`. Shows time spent in the kernel, such as waiting for and waking threads. |
 
+The idle CPU of `fraktor_*` (0.12% at p50 and up to 0.22% at p95 in [this Linux run](https://github.com/fraktor-io/fraktor-rs/actions/runs/52061670993)) comes from the default 10 ms scheduler tick of Apache Pekko v2.0.0 (`LightArrayRevolverScheduler.scala:331-338`, `tick-duration = 10ms` at `reference.conf:948`): the single scheduler thread wakes 100 times per second, as the one of `pekko-actor` 2.0.0 does, and no worker thread wakes.
+
 A ping-pong round trip is 2 messages. CPU time comes from `getrusage(RUSAGE_SELF)` and covers every thread of the process, the senders included. The Req/s of the allocation metrics is the rate of the same workload in the CPU measurement. Every trial also contains an idle Tokio runtime with 1 worker, as the benchmark does. Linux may split CPU time into `user` and `sys` by sampling clock ticks, so there the kernel share of one short trial is coarse. The program supports 64-bit Linux and macOS.
 
 ## Measured Scenarios
