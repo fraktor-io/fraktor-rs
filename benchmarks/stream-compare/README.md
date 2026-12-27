@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 Compares `fraktor-stream` (on `std` and Tokio workers) with two baselines: `futures` / `tokio-stream` combinators and `actix::StreamHandler`. `benchmarks/stream-compare` maintains its own Cargo workspace and `Cargo.lock`. It is the stream counterpart of [`benchmarks/actor-compare`](../actor-compare/README.md).
 
-No baseline figures are published here yet. No workflow runs this suite yet either; it follows in a later change of [#3210](https://github.com/fraktor-io/fraktor-rs/issues/3210).
+No baseline figures are published here yet. A [scheduled workflow](#scheduled-workflow) measures the suite for reference.
 
 ## Implementations
 
@@ -71,6 +71,24 @@ cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- bench-repo
 ```
 
 It holds the list of implementations and scenarios, so a change to the suite needs the same change there. If a case is missing, malformed or unknown, it writes the reasons instead of the tables and exits 1.
+
+## Scheduled Workflow
+
+[`.github/workflows/bench-stream-compare.yml`](../../.github/workflows/bench-stream-compare.yml) guards this crate against compile and runtime bit-rot and measures it, on a daily UTC schedule and on `workflow_dispatch`. It runs only on GitHub-hosted `ubuntu-latest` runners and does not block pull requests or merge queues. It runs two smoke tests, a dependency check and, if both smoke tests succeeded, the two full measurements:
+
+```sh
+cargo bench --manifest-path benchmarks/stream-compare/Cargo.toml --locked -- --test
+cargo run --release --locked --manifest-path benchmarks/stream-compare/Cargo.toml --bin resource_compare -- --smoke --output "$RUNNER_TEMP/resource-smoke.json"
+cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/stream-compare/Cargo.toml check licenses bans sources
+cargo bench --manifest-path benchmarks/stream-compare/Cargo.toml --locked
+cargo run --release --locked --manifest-path benchmarks/stream-compare/Cargo.toml --bin resource_compare -- --output "$RUNNER_TEMP/stream-compare/resource-results.json"
+```
+
+Each run shows its results as [statistics tables](#statistics-tables) on the run page and uploads them as the `stream-compare-results` artifact, kept for 90 days: the tables (`summary.md`), the figures (`results.json`), the output of `resource_compare` (`resource-results.json`) and Criterion's JSON files (`criterion/`).
+
+Every failure fails the run. There are no tables and no artifact if a smoke test or the Criterion benchmark fails, a case is missing, malformed or unknown, or the memory and CPU results are missing or incomplete. If only the dependency check or some memory and CPU trials fail, the tables still appear, with the failed trials as KO.
+
+Figures from these shared runners are for reference. Their hardware and load change from run to run, so do not compare them with figures from another machine.
 
 ## Statistics Tables
 
