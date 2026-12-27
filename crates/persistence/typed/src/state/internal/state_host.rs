@@ -23,7 +23,7 @@ use core::{any::Any, mem};
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed::{
-  behavior::{Behavior, Behaviors, DeathPactException, ExtensibleBehavior, Signal},
+  behavior::{Behavior, Behaviors, DeathPactError, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope},
 };
 use fraktor_persistence_domain::{
@@ -319,7 +319,7 @@ where
     let to_config = StateEffectorSignal::Actor(signal.clone());
     let interpreted = EffectorScope::with_current(ctx, &current, |ctx| SignalGuard::interpret(&current, ctx, signal));
     let (next, changed) = match interpreted {
-      | Err(error) if error.is::<DeathPactException>() => {
+      | Err(error) if error.is::<DeathPactError>() => {
         return if deliver_signal(ctx, &self.cell, &to_config, false)? { Ok(current) } else { Err(error) };
       },
       | interpreted => interpreted?,
