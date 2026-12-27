@@ -12,6 +12,8 @@ translated from `crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_imp
 | guard of `finish` | `may_forget_iff`, `a_visit_since_the_note_keeps_the_queue` |
 | `forgotLive` stays false | `a_live_context_keeps_its_queue`, `a_host_that_cannot_tell_keeps_every_queue` |
 | `keptUnused` stays false | `the_drained_queue_of_a_departed_context_goes` |
+| `startsSweep` of `calling_thread_queue_sweep_impl.qnt` | `starts_sweep_iff`, `no_sweep_until_as_many_new_queues_as_the_last_one_left` |
+| `isPaidFor`, `doesNotPileUp` of its contract | `each_registration_pays_for_two_looks`, `a_sweep_starts_before_the_queues_have_more_than_doubled` |
 
 Every statement holds for all values of both counters, the largest ones included.
 -/
@@ -188,42 +190,63 @@ theorem the_drained_queue_of_a_departed_context_goes (v : Visits)
   have hall : b = true := hiff.mpr ⟨⟨rfl, hunvisited⟩, rfl, rfl, hnumber⟩
   rw [hb, hall]
 
-/- Informal: `n &&& (n - 1)` is zero exactly at the powers of two, and from 16 on the subtraction
-does not underflow. -/
-theorem starts_sweep_iff (registered : Usize) :
-    executor.calling_thread_queue_visits.CallingThreadQueueVisits.starts_sweep registered ⦃ b =>
-      (b = true ↔ StartsSweep registered.val) ⦄ := by
+/- Informal: `r - r / 2` is half of `r`, rounded up, so it is at most `n` exactly when `r ≤ 2 * n`.
+The verdict multiplies nothing, so the largest numbers need no exception. -/
+theorem starts_sweep_iff (registered newQueues : Usize) :
+    executor.calling_thread_queue_visits.CallingThreadQueueVisits.starts_sweep registered newQueues
+      ⦃ b => (b = true ↔ StartsSweep registered.val newQueues.val) ⦄ := by
   unfold executor.calling_thread_queue_visits.CallingThreadQueueVisits.starts_sweep StartsSweep
   simp only [global_simps]
   split
-  · rename_i hge
-    have hge' : 16 ≤ registered.val := by scalar_tac
-    step as ⟨less, hless⟩
-    simp only [lift, bind_ok, WP.spec_ok]
-    have hbits : (registered &&& less).val = registered.val &&& (registered.val - 1) := by
-      rw [UScalar.val_and]
-      congr 1
-    have hzero : registered &&& less = 0#usize ↔ (registered &&& less).val = 0 :=
-      ⟨fun h => by simp [h], fun h => UScalar.eq_of_val_eq (by simpa using h)⟩
-    rw [decide_eq_true_iff, hzero, hbits, Nat.and_sub_one_eq_zero_iff_isPowerOfTwo (by scalar_tac)]
-    exact ⟨fun h => ⟨hge', h⟩, fun h => h.2⟩
-  · rename_i hlt
-    simp only [WP.spec_ok, Bool.false_eq_true, false_iff, not_and]
+  · step as ⟨half, hhalf⟩
+    step as ⟨rest, hrest⟩
+    simp only [decide_eq_true_iff]
+    constructor <;> intro <;> scalar_tac
+  · simp only [WP.spec_ok, Bool.false_eq_true, false_iff, not_and]
     intro hge
     exact absurd hge (by scalar_tac)
 
-/- Informal: below 16 the next sweep is at 16. From 16 on, the next power of two above `kept` is at
-most `2 * kept`. -/
+/- Informal: a sweep left `kept` queues, and fewer have come since. Then the next registration
+starts none, however large `kept` is. For `kept ≥ 2` this is the registration right after it. -/
+theorem no_sweep_until_as_many_new_queues_as_the_last_one_left (registered newQueues : Usize)
+    (kept : Nat) (hregistered : registered.val = kept + newQueues.val)
+    (hfewer : newQueues.val < kept) :
+    executor.calling_thread_queue_visits.CallingThreadQueueVisits.starts_sweep registered newQueues
+      ⦃ b => b = false ⦄ := by
+  apply WP.spec_mono (starts_sweep_iff registered newQueues)
+  intro b hstarts
+  cases b
+  · rfl
+  · have := (hstarts.mp rfl).2
+    scalar_tac
+
+/- Informal: below 16 the next sweep is at 16 at the latest. From 8 kept queues on, it starts when
+as many new ones have come. -/
 theorem a_sweep_starts_before_the_queues_have_more_than_doubled (kept : Nat) :
-    ∃ registered, kept < registered ∧ registered ≤ max 16 (2 * kept) ∧ StartsSweep registered := by
-  by_cases hsmall : kept < 16
-  · exact ⟨16, hsmall, Nat.le_max_left _ _, Nat.le_refl _, 4, rfl⟩
-  · have hpos : kept ≠ 0 := fun h => hsmall (by simp [h])
-    have habove : kept < 2 ^ (kept.log2 + 1) := Nat.lt_log2_self
-    have hbelow : 2 ^ kept.log2 ≤ kept := Nat.log2_self_le hpos
-    have hdouble : 2 ^ (kept.log2 + 1) = 2 * 2 ^ kept.log2 := by rw [Nat.pow_succ, Nat.mul_comm]
-    refine ⟨2 ^ (kept.log2 + 1), habove, ?_, ?_, _, rfl⟩
-    · exact Nat.le_trans (by scalar_tac) (Nat.le_max_right _ _)
-    · scalar_tac
+    ∃ newQueues, 0 < newQueues ∧ kept + newQueues ≤ max 16 (2 * kept) ∧
+      StartsSweep (kept + newQueues) newQueues := by
+  unfold StartsSweep
+  by_cases hsmall : kept < 8
+  · exact ⟨16 - kept, by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac⟩
+  · exact ⟨kept, by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac⟩
+
+/- Informal: the new queue brings two looks. A sweep looks at `registered` queues, and the verdict
+says that twice the new ones cover them. So the cost of all sweeps follows the registrations,
+whatever the live contexts and the short-lived ones do. -/
+theorem each_registration_pays_for_two_looks (registered newQueues : Usize)
+    (looks before registrations : Nat) (hnew : newQueues.val = before + 1)
+    (hpaid : IsPaidFor looks before registrations) :
+    executor.calling_thread_queue_visits.CallingThreadQueueVisits.starts_sweep registered newQueues
+      ⦃ b => if b then IsPaidFor (looks + registered.val) 0 (registrations + 1)
+        else IsPaidFor looks newQueues.val (registrations + 1) ⦄ := by
+  apply WP.spec_mono (starts_sweep_iff registered newQueues)
+  intro b hstarts
+  unfold IsPaidFor at *
+  cases b
+  · simp only [Bool.false_eq_true, ite_false]
+    scalar_tac
+  · have := (hstarts.mp rfl).2
+    simp only [ite_true]
+    scalar_tac
 
 end CallingThreadQueueVisits.Proofs

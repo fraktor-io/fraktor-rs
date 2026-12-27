@@ -9,7 +9,11 @@ When a calling-thread mailbox may forget the queue of a sending context, transla
 | guard of `finish`, `isUnchanged` | `MayForget` |
 | `visitors` of an entry, `senderHoldsTheEntry` | `Counts` |
 | `enter`, which gives each visit a number of its own | `NumberAfter` |
-| no action, the model has one sending context | `StartsSweep` |
+| `startsSweep` of the sweep model | `StartsSweep` |
+| `looks` and `newQueues` against `registrations` in `isConsistent` of the sweep model | `IsPaidFor` |
+
+The sweep model is `crates/actor/kernel/specs/impl/calling_thread_queue_sweep_impl.qnt`, with
+`crates/actor/kernel/specs/boundary/calling_thread_queue_sweep_boundary.qnt`.
 
 Pekko forgets a queue only when the weak reference to it is cleared, so never that of a live thread
 (`testkit/src/main/scala/org/apache/pekko/testkit/CallingThreadDispatcher.scala:80-92`). The model
@@ -36,8 +40,14 @@ def Counts (visitors most unended : Nat) : Prop :=
 def NumberAfter (latest last number : Nat) : Prop :=
   (latest < last → number = latest + 1) ∧ (latest = last → number = last)
 
-/-- A registration starts a sweep when it makes the number of queues a power of two, from 16 on. -/
-def StartsSweep (registered : Nat) : Prop :=
-  16 ≤ registered ∧ registered.isPowerOfTwo
+/-- `startsSweep`: a registration starts a sweep when it makes at least 16 queues, and at least half
+of all came after the sweep before. -/
+def StartsSweep (registered newQueues : Nat) : Prop :=
+  16 ≤ registered ∧ registered ≤ 2 * newQueues
+
+/-- The looks so far, and two for each queue that came after the latest sweep, are at most two for
+each registration. -/
+def IsPaidFor (looks newQueues registrations : Nat) : Prop :=
+  looks + 2 * newQueues ≤ 2 * registrations
 
 end CallingThreadQueueVisits.Spec

@@ -382,7 +382,7 @@ pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::le
 pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::may_forget(self, noted: Self, is_live: Option<bool>, is_drained: bool) -> bool	calling-thread-queue-visits
 pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::may_sweep(self, is_live: Option<bool>) -> bool	calling-thread-queue-visits
 pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::number_after(latest: u64) -> u64	calling-thread-queue-visits
-pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::starts_sweep(registered: usize) -> bool	calling-thread-queue-visits
+pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::starts_sweep(registered: usize, new_queues: usize) -> bool	calling-thread-queue-visits
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::begin_handling(self) -> (Self, bool)	fatal-begin-handling
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::begin_shutdown(self) -> (Self, bool)	fatal-begin-shutdown
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::finish(self) -> (Self, bool)	fatal-finish

@@ -84,10 +84,11 @@ impl CallingThreadQueueVisits {
   }
 
   /// Decides whether the registration that made `registered` queues starts a
-  /// sweep. At a power of two their number has doubled since the sweep before, so
-  /// the queues of many live contexts do not make every new one look at all of them.
+  /// sweep, when `new_queues` of them came after the sweep before. The new ones
+  /// have to be at least half of all. So each registration pays for two looks at a
+  /// queue, however many queues a sweep has to keep.
   #[must_use]
-  pub const fn starts_sweep(registered: usize) -> bool {
-    registered >= Self::SWEEP_FROM && registered & (registered - 1) == 0
+  pub const fn starts_sweep(registered: usize, new_queues: usize) -> bool {
+    registered >= Self::SWEEP_FROM && registered - registered / 2 <= new_queues
   }
 }

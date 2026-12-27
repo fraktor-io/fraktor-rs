@@ -24,7 +24,6 @@ use alloc::{
 };
 use core::{mem, time::Duration};
 
-use fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::{ContextQueues, QueueVisit};
@@ -57,9 +56,9 @@ type ContextLivenessFn = Box<dyn Fn(usize) -> Option<bool> + Send + Sync>;
 /// moves all messages from every other thread's queue into the resuming
 /// thread's queue (`CallingThreadDispatcher.scala:117-133`, `:209-221`).
 ///
-/// The drained queues of departed contexts go when a new context registers, as
-/// Pekko's `gc()` runs in `registerQueue` (`:83-106`), and after a gather or a
-/// drain has emptied them (#2882). A live context keeps its queue, as a live
+/// The drained queues of departed contexts go when new contexts register, as
+/// Pekko's `gc()` runs in `registerQueue` (`:83-106`), though only once half of the
+/// queues are new, and after a gather or a drain has emptied them (#2882). A live context keeps its queue, as a live
 /// thread keeps its `ThreadLocal` (`:356-362`).
 pub(crate) struct CallingThreadQueue {
   factory: QueueFactory,
@@ -98,8 +97,8 @@ impl CallingThreadQueue {
     if let Some(existing) = self.queues.visit(key) {
       return existing;
     }
-    let (visit, registered) = self.queues.register(key, (self.factory)());
-    if registered.is_some_and(CallingThreadQueueVisits::starts_sweep) {
+    let (visit, starts_sweep) = self.queues.register(key, (self.factory)());
+    if starts_sweep {
       self.reclaim_departed();
     }
     visit
