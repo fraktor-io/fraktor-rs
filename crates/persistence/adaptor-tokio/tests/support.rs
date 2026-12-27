@@ -18,18 +18,32 @@
 
 use std::{
   future::Future,
+  num::NonZeroUsize,
   pin::Pin,
   sync::{mpsc, Arc},
   thread::{self, Thread},
   time::Duration,
 };
 
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  message::Message,
+};
+use fraktor_persistence_kernel::{
+  adapter::PersistentRepr,
+  extension::PersistenceSetup,
+  journal::protocol::{AtomicWrite, PersistentEnvelope, WriteMessages},
+};
 use fraktor_persistence_port::journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult};
 use fraktor_persistence_testkit::{dilated, memory::InMemoryJournal};
+use fraktor_testkit::test_kit::TestProbe;
 use tokio::{runtime::Handle, sync::oneshot, time::sleep};
 
-/// Runtime, release signal and threads at construction and first poll.
-pub type OpenWrite = (Handle, oneshot::Sender<bool>, [Thread; 2]);
+/// Runtime, release signal, worker threads and independent storage completion.
+pub type OpenWrite = (Handle, oneshot::Sender<bool>, [Thread; 2], oneshot::Receiver<bool>);
 
 /// Journal that awaits a timer on each call and can pause individual writes.
 pub struct TokioTimerJournal {
@@ -62,6 +76,7 @@ impl JournalPort for TokioTimerJournal {
     let started = self.started.clone();
     let created = thread::current();
     Box::pin(async move {
+      let (finished, completion) = oneshot::channel();
       if let Some(started) = started {
         let (resume, released) = oneshot::channel();
         let timer = tokio::spawn(async move {
@@ -69,12 +84,17 @@ impl JournalPort for TokioTimerJournal {
           sleep(dilated(Duration::from_millis(1))).await;
           panic_on_poll
         });
-        started.send((Handle::current(), resume, [created, thread::current()])).expect("signal open write");
-        let panic_on_poll = timer.await.map_err(|error| JournalError::Unavailable(error.to_string().into()))?;
+        started.send((Handle::current(), resume, [created, thread::current()], completion)).expect("signal open write");
+        let panic_on_poll = timer.await.map_err(|error| {
+          assert!(error.is_cancelled(), "timer task panicked: {error}");
+          JournalError::Unavailable("write timer cancelled".into())
+        })?;
         assert!(!panic_on_poll, "journal poll failed");
       }
       sleep(dilated(Duration::from_millis(1))).await;
-      inner.write_messages(batches).await
+      let result = inner.write_messages(batches).await;
+      let _reported = finished.send(result.is_ok());
+      result
     })
   }
 
@@ -115,4 +135,36 @@ impl JournalPort for TokioTimerJournal {
       inner.read_highest_sequence_nr(&pid, from_sequence_nr).await
     })
   }
+}
+
+/// Creates a real actor system with the supplied persistence plugins.
+pub fn system_with_persistence(persistence: PersistenceSetup) -> ActorSystem {
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(persistence);
+  ActorSystem::with_setup("TokioPersistencePlugin", Arc::new(ChannelBoundary::new()), setup)
+}
+
+/// Builds a single-event request protected by the journal circuit breaker.
+///
+/// # Panics
+///
+/// Panics if the journal refuses a nonempty single-event batch.
+pub fn write_request(entity_id: &str, probe: &TestProbe) -> WriteMessages {
+  let seq = 1;
+  let repr = PersistentRepr {
+    persistence_id: String::from(entity_id),
+    sequence_nr: seq,
+    writer_uuid: String::from("writer-1"),
+    timestamp_millis: 0,
+    manifest: String::new(),
+    tags: Vec::new(),
+    deleted: false,
+    payload: Message::new(format!("ev-{seq}")),
+    sender: None,
+  };
+  let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("non-empty batch");
+  WriteMessages::new(vec![PersistentEnvelope::Atomic(batch)], probe.ref_handle(), 1)
 }

@@ -16,9 +16,11 @@
 
 //! Inline polling for application handles and detached execution for owned calls.
 
-use std::{future::Future, pin::Pin};
+use std::{future::Future, pin::Pin, sync::Mutex};
 
 pub(crate) enum PortTask<F: Future> {
   Inline(Pin<Box<F>>),
-  Owned(Pin<Box<dyn Future<Output = F::Output> + Send>>),
+  // Only the poller accesses this task, through get_mut. Sharing an inline future
+  // therefore needs Sync only from F, even when a plugin task is merely Send.
+  Owned(Mutex<Pin<Box<dyn Future<Output = F::Output> + Send>>>),
 }
