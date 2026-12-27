@@ -41734,6 +41734,47 @@
       "qnt_closure_hash": "049b3108c94d9114f53977650d96f6bf1e0fe22f5d6c03add203ab193b0f3cf3",
       "itf_json_hash": "7b563ffe91b1767c852fb9ce0df8768d61f75257396f95413e836e7b14447469"
     },
+    "unstarted_abort_unwind_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/unstarted_abort_unwind_impl.qnt",
+      "trace": "itf-cache/traces/unstarted_abort_unwind_impl/init.itf.json",
+      "kind": "run",
+      "main": "unstarted_abort_unwind_impl",
+      "init": "init",
+      "seed": "0x2828",
+      "max_samples": 60,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "c920cdc97f3645e7f05472d1668494927e313610ba9be8c1092ab5e506553bb6",
+      "itf_json_hash": "637b8cc4d5e5b5c2709a06a04523baeaf567dfbd01a84f7a2c32a18441ca8752"
+    },
+    "unstarted_abort_unwind_impl/mutantStepRefusedHeadTellsFirst": {
+      "spec": "crates/actor/kernel/specs/impl/unstarted_abort_unwind_impl.qnt",
+      "trace": "itf-cache/traces/unstarted_abort_unwind_impl/mutantStepRefusedHeadTellsFirst.itf.json",
+      "kind": "run",
+      "main": "unstarted_abort_unwind_impl",
+      "init": "init",
+      "step": "mutantStepRefusedHeadTellsFirst",
+      "seed": "0x2828",
+      "max_samples": 60,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "c920cdc97f3645e7f05472d1668494927e313610ba9be8c1092ab5e506553bb6",
+      "itf_json_hash": "d839cf6e007693e063ea358c3755effbc16ae597ff9058c251b70b615b0f4ba4"
+    },
+    "unstarted_abort_unwind_impl/mutantStepUnstartedChildTellsFirst": {
+      "spec": "crates/actor/kernel/specs/impl/unstarted_abort_unwind_impl.qnt",
+      "trace": "itf-cache/traces/unstarted_abort_unwind_impl/mutantStepUnstartedChildTellsFirst.itf.json",
+      "kind": "run",
+      "main": "unstarted_abort_unwind_impl",
+      "init": "init",
+      "step": "mutantStepUnstartedChildTellsFirst",
+      "seed": "0x2828",
+      "max_samples": 60,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "c920cdc97f3645e7f05472d1668494927e313610ba9be8c1092ab5e506553bb6",
+      "itf_json_hash": "482385381988b754b6d94e84ae10fe4e1a1c64c3cd6acbb0afbe366ffef2d04c"
+    },
     "unstarted_queue_impl/aCloseBeforeTheMoveLeavesNothingTest": {
       "spec": "crates/actor/kernel/specs/impl/unstarted_queue_impl.qnt",
       "trace": "itf-cache/traces/unstarted_queue_impl/aCloseBeforeTheMoveLeavesNothingTest.itf.json",
