@@ -63,6 +63,7 @@ mod stage_error_log_mbt_test;
 mod stage_timer_cadence_mbt_test;
 mod started_supervisor;
 mod step_executor;
+mod stream_lock_cell_mbt_test;
 mod stream_snapshot_collection_mbt_test;
 mod stream_sub_fusing_boundary_mbt_test;
 mod stream_supervisor_hierarchy_mbt_test;

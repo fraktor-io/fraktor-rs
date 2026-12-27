@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/stream_lock_cell_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "stream-lock-cell-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "stream_lock_cell_mbt_test::stream_lock_cell_follows_the_runs"
+}
