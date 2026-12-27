@@ -64,6 +64,10 @@ const SPEC: &str = "../../crates/actor/kernel/specs/impl/fatal_run_end_impl.qnt"
 const SEED: &str = "0x2639";
 const SAMPLES: usize = 40;
 const STEPS: usize = 10;
+/// A mailbox that takes a lock when it looks at its queue. The own queue of a default
+/// mailbox takes none (#2416), and the thread would pass the moment between the
+/// release of the mailbox and the request for the end without a stop.
+const LOCKING_MAILBOX: &str = "pekko.actor.mailbox.unbounded-control-aware-queue-based";
 /// More pieces of work than any step of the model needs.
 const WORK: usize = 64;
 
@@ -395,7 +399,7 @@ impl Bench {
       | Path::SenderThread => {
         let panicking = self.spawn(Props::new(move || Panicking(weak.clone())).with_dispatcher(CALLING_THREAD));
         let target = panicking.clone();
-        let sender = self.spawn(Props::new(move || Forwarder(target.clone())));
+        let sender = self.spawn(Props::new(move || Forwarder(target.clone())).with_mailbox(LOCKING_MAILBOX));
         (sender.clone(), None, vec![panicking, sender])
       },
       | Path::CallerDrive | Path::PoolTicket => {
