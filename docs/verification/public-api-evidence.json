@@ -3094,6 +3094,18 @@
     ],
     "scope": "RemoteDeathWatch correlates Identify replies by peer and ID, emits ReWatch on the first and changed UID, and forwards NotifyTerminated to each observer once. The replay compares event payloads, watch counts, pending replies and quarantine UIDs across two peers."
   },
+  "remote-deployment-watcher": {
+    "mbt": [
+      "remote-deployment-watcher"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/remote_deployment_watcher_spec.rs#forwards_the_reported_flags_and_forgets_the_supervisor"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_deployment_watcher_contract.qnt#extraNotificationMatchesSupervisedOnly"
+    ],
+    "scope": "Register two deployed children, forward each termination once to its supervisor, preserve both flags and remove only the terminated child. Replay detects lost notifications and retained watches."
+  },
   "remote-duplicate-flush": {
     "pbt": [
       "crates/remote/kernel/tests/duplicate_flush_spec.rs#duplicate_flush_messages"
@@ -3952,6 +3964,13 @@
     ],
     "scope": "Outbound stream and lane selection, quarantine gating and piercing, UID-collision notices, and the termination hint of one Artery Association, verified with Lean 4 proofs of the pure routing decision, and Quint invariants of the unified association contract (#2801)."
   },
+  "remote-watcher-actor": {
+    "pbt": [
+      "crates/remote/kernel/tests/remote_watcher_actor_test.rs#watch_and_unwatch_follow_provider_settings",
+      "crates/remote/kernel/tests/remote_watcher_actor_test.rs#cluster_watch_records_uid_and_forwards_only_individual_terminations"
+    ],
+    "scope": "Exercise the system actor with all four provider configurations. Observe warnings, watch counts, scheduled probes, final unwatch and the effects of both individual and address termination."
+  },
   "remote-watcher-domain": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#watched_node_heartbeat_eligibility_iff",
@@ -3981,6 +4000,12 @@
       "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt#onlyFirstWatchForgets"
     ],
     "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, and stop replayed against remote_watcher.qnt through the runtime, with negative controls naming the action and the fields that differ."
+  },
+  "remote-watcher-timers": {
+    "pbt": [
+      "crates/remote/kernel/tests/remote_watcher_actor_test.rs#first_response_grace_delays_detection_until_the_configured_deadline"
+    ],
+    "scope": "Vary the first response deadline and reaper interval on a real actor system scheduler. Only a first probe whose grace period has elapsed starts detection."
   },
   "resizable-pool": {
     "quint": [

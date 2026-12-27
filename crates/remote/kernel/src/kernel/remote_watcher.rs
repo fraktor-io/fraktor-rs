@@ -14,26 +14,45 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Sans-IO remote watcher and remote death-watch coordinator
+//! Remote watch system actor, state machine and death-watch coordinator
 //! (`RemoteWatcher.scala`, `RemoteDeathWatchSpec.scala`).
 //!
-//! Sans-IO `RemoteWatcher` state machine (`RemoteWatcher.scala:103-342`).
+//! [`RemoteWatcherActor`] runs the timers and dispatches messages to [`RemoteWatcher`]. The
+//! provider supplies a [`WatcherEffectSink`] to perform each operation in mailbox order.
 //!
 //! Pure node-tracking, heartbeat-exclusion, single `AddressTerminated` emission,
 //! and reachability judgments are delegated to
 //! `fraktor_remote_kernel_domain::remote_watcher`.
 
 mod death_watch_event;
+mod expected_first_heartbeat;
+mod heartbeat_tick;
+mod reap_unreachable_tick;
 mod remote_actor_ref_id;
 mod remote_death_watch;
+mod remote_watcher_actor;
+mod remote_watcher_settings;
+mod unwatch_remote;
+mod watch_remote;
 mod watcher_effect;
+mod watcher_effect_sink;
 mod watcher_stats;
+mod watcher_stats_query;
 
 pub use death_watch_event::DeathWatchEvent;
+pub use expected_first_heartbeat::ExpectedFirstHeartbeat;
+pub use heartbeat_tick::HeartbeatTick;
+pub use reap_unreachable_tick::ReapUnreachableTick;
 pub use remote_actor_ref_id::RemoteActorRefId;
 pub use remote_death_watch::RemoteDeathWatch;
+pub use remote_watcher_actor::RemoteWatcherActor;
+pub use remote_watcher_settings::RemoteWatcherSettings;
+pub use unwatch_remote::UnwatchRemote;
+pub use watch_remote::WatchRemote;
 pub use watcher_effect::WatcherEffect;
+pub use watcher_effect_sink::WatcherEffectSink;
 pub use watcher_stats::WatcherStats;
+pub use watcher_stats_query::WatcherStatsQuery;
 
 #[cfg(test)]
 #[path = "remote_watcher_test.rs"]

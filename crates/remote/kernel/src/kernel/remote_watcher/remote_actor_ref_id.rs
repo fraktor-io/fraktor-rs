@@ -19,6 +19,7 @@
 
 use alloc::string::String;
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel_domain::actor::Address;
 
 /// Identifies an actor by its system [`Address`], hierarchical path, and incarnation UID.
@@ -52,5 +53,12 @@ impl RemoteActorRefId {
   #[must_use]
   pub const fn uid(&self) -> u64 {
     self.uid
+  }
+}
+
+impl From<&ActorRef> for RemoteActorRefId {
+  fn from(actor: &ActorRef) -> Self {
+    let path = actor.path();
+    Self::new(path.root().address().clone(), path.to_string_without_address(), u64::from(actor.uid().cast_unsigned()))
   }
 }
