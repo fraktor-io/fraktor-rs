@@ -434,7 +434,6 @@ crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt
 crates/remote/kernel/specs/interface/remote_idle_shutdown_contract.qnt
 crates/remote/kernel/specs/interface/remote_inbound_connection_contract.qnt
 crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt
-crates/remote/kernel/specs/interface/remote_instruments_contract.qnt
 crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt
 crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt
 crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt

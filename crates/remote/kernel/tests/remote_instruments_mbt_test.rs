@@ -367,21 +367,15 @@ impl InstrumentsDriver {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(from = "Observed")]
 struct ComparedState {
-  observed: Observed,
+  state: Observed,
+  #[serde(skip)]
   log: Option<Log>,
-}
-
-impl From<Observed> for ComparedState {
-  fn from(observed: Observed) -> Self {
-    Self { observed, log: None }
-  }
 }
 
 impl PartialEq for ComparedState {
   fn eq(&self, other: &Self) -> bool {
-    let differing = differing_fields(&self.observed, &other.observed);
+    let differing = differing_fields(&self.state, &other.state);
     let agrees = differing.is_empty();
     if let Some(log) = self.log.as_ref().or(other.log.as_ref()) {
       *log.differing.borrow_mut() = differing;
@@ -399,12 +393,16 @@ impl ReplayDriver for InstrumentsDriver {
     action.clone_into(&mut self.log.action.borrow_mut());
     let pick = |name: &str| step.nondet_pick(name).expect("the step picks a value").clone();
     match action {
-      | init if init.starts_with("init") => *self = Self { log: self.log.clone(), ..Self::default() },
-      | "send" => {
+      | "init" => *self = Self { log: self.log.clone(), ..Self::default() },
+      | "send" | "mutantKeepsCallOrder" | "mutantKeepsFailedEntry" | "mutantLargeEntryDropsAll" => {
         let [writers, broken, large] = ["writers", "brokenWriters", "largeWriters"].map(pick);
         self.send(&BTreeSet::deserialize(writers)?, &BTreeSet::deserialize(broken)?, &BTreeSet::deserialize(large)?);
       },
-      | "receive" => {
+      | "receive"
+      | "mutantStopsAtUnknownEntry"
+      | "mutantStopsAtFailedRead"
+      | "mutantSkipsCutEntry"
+      | "mutantReadsOnAfterCutEntry" => {
         let (readers, broken) = (pick("readers"), pick("brokenReaders"));
         self.receive(
           &BTreeSet::deserialize(readers)?,
@@ -420,7 +418,7 @@ impl ReplayDriver for InstrumentsDriver {
   }
 
   fn observe_state(&self) -> ReplayResult<Self::State> {
-    Ok(ComparedState { observed: self.observed.clone(), log: Some(self.log.clone()) })
+    Ok(ComparedState { state: self.observed.clone(), log: Some(self.log.clone()) })
   }
 }
 
@@ -438,23 +436,23 @@ impl Driver for InstrumentsDriver {
   }
 }
 
-/// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
-fn replay(init: &str) -> (ReplayResult<()>, Log) {
+/// Replays the walks of the action `step` of the spec using `FRAKTOR_MBT_MODE`.
+fn replay(step: &str) -> (ReplayResult<()>, Log) {
   let log = Log::default();
   let driver = InstrumentsDriver { log: log.clone(), ..InstrumentsDriver::default() };
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("remote_instruments_contract/{init}");
+      let entry_id = format!("remote_instruments_contract/{step}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },
     | ReplayMode::Live => {
       let config = Config {
-        test_name: format!("remote_instruments {init}"),
+        test_name: format!("remote_instruments {step}"),
         gen_config: RunConfig {
           spec: "specs/interface/remote_instruments_contract.qnt".into(),
           main: None,
-          init: Some(init.to_owned()),
-          step: None,
+          init: Some("init".to_owned()),
+          step: Some(step.to_owned()),
           max_samples: Some(200),
           max_steps: Some(25),
           seed: "0x446".to_owned(),
@@ -469,32 +467,32 @@ fn replay(init: &str) -> (ReplayResult<()>, Log) {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_instruments_matches_quint_spec() {
-  let (outcome, log) = replay("init");
+  let (outcome, log) = replay("step");
   if let Err(error) = outcome {
     panic!("`{}` diverges on {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
   }
   assert_eq!(*log.actions.borrow(), ["init", "receive", "receivePlain", "send"].map(str::to_owned).into());
 }
 
-/// Every walk below breaks one rule. The replay must stop at the action the rule is about, and only
-/// on the fields it governs.
+/// Every walk below breaks one rule. The replay must stop at the broken action, and only on the
+/// fields that the rule governs.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_instruments_rejects_each_mutant() {
   let served = ["failed", "read"].as_slice();
-  for (mutant, action, governed) in [
-    ("initKeepsCallOrder", "send", ["entries"].as_slice()),
-    ("initKeepsFailedEntry", "send", &["entries"]),
-    ("initLargeEntryDropsAll", "send", &["entries"]),
-    ("initStopsAtUnknownEntry", "receive", served),
-    ("initStopsAtFailedRead", "receive", served),
-    ("initSkipsCutEntry", "receive", &["failed", "malformed", "noData", "noLocalMatch", "read", "unread"]),
-    ("initReadsOnAfterCutEntry", "receive", &["failed", "noData", "noLocalMatch", "read", "unread"]),
+  for (mutant, governed) in [
+    ("mutantKeepsCallOrder", ["entries"].as_slice()),
+    ("mutantKeepsFailedEntry", &["entries"]),
+    ("mutantLargeEntryDropsAll", &["entries"]),
+    ("mutantStopsAtUnknownEntry", served),
+    ("mutantStopsAtFailedRead", served),
+    ("mutantSkipsCutEntry", &["failed", "malformed", "noData", "noLocalMatch", "read", "unread"]),
+    ("mutantReadsOnAfterCutEntry", &["failed", "noData", "noLocalMatch", "read", "unread"]),
   ] {
-    let (outcome, log) = replay(mutant);
+    let (outcome, log) = replay(&format!("{mutant}Step"));
     assert!(outcome.is_err(), "`{mutant}` agrees with the implementation");
     let differing = log.differing.borrow();
-    assert_eq!(*log.action.borrow(), action, "`{mutant}` diverges on {differing:?}");
+    assert_eq!(*log.action.borrow(), mutant, "`{mutant}` diverges on {differing:?}");
     assert!(!differing.is_empty(), "`{mutant}` failed without a differing state");
     assert!(differing.iter().all(|field| governed.contains(&field.as_str())), "`{mutant}` diverges on {differing:?}");
   }
