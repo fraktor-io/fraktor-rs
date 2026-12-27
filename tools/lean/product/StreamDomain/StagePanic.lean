@@ -7,10 +7,10 @@ every moment, with and without a running stage, with and without a silent stop.
 | Theorem | Quint spec | Quint invariant / action / operator |
 |---|---|---|
 | `panic_without_a_stage_is_rethrown` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | none, `GraphInterpreter.scala:455` |
-| `panic_in_pre_start_or_post_stop_is_logged` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | `verdictOf`, `contract::contractHolds` |
-| `panic_in_async_callback_is_silent` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | `verdictOf`, `contract::contractHolds` |
-| `panic_in_port_event_is_silent_iff_allowed` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | `verdictOf`, `contract::contractHolds` |
-| `only_a_port_event_reads_the_silent_stop` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | `verdictOf`, `contract::contractHolds` |
+| `panic_in_pre_start_or_post_stop_is_logged` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | `contract::isLogged`, `contract::contractHolds` |
+| `panic_in_async_callback_is_silent` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | none, `GraphInterpreter.scala:597-604` |
+| `panic_in_port_event_is_silent_iff_allowed` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | `contract::isLogged`, `contract::contractHolds` |
+| `only_a_port_event_reads_the_silent_stop` | `crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt` | `contract::isLogged`, `contract::contractHolds` |
 -/
 
 namespace StreamDomain.Proofs
