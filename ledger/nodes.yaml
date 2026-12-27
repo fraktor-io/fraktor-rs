@@ -3097,6 +3097,12 @@ nodes:
     - test: a_rejected_message_names_its_receiver_after_the_dispatcher
       kind: auxiliary
       reason: "#2398 で追加した、メッセージを断られたときの 2 つの報告の順と受け手のパスを確かめる補助試験（Dispatch.scala:136-149、:172-179）。原典のケースではない。"
+    - test: a_rejected_run_reports_why_the_executor_refused_it_the_second_time
+      kind: auxiliary
+      reason: "#3051 で追加した、実行の登録を 2 回断られたとき、報告が 2 回目の断りの理由を原因に持つことを確かめる補助試験（Dispatcher.scala:159-165）。原典のケースではない。"
+    - test: a_rejected_task_reports_why_the_executor_refused_it_the_first_time
+      kind: auxiliary
+      reason: "#3051 で追加した、実行コンテキストに渡した処理を 2 回断られたとき、報告が 1 回目の断りの理由を原因に持つことを確かめる補助試験（Dispatcher.scala:103-118）。原典のケースではない。"
     - test: a_rejected_run_of_a_teammate_names_the_addressee_after_the_dispatcher
       kind: auxiliary
       reason: "#70 で追加した、balancing の dispatcher が忙しい宛先の代わりに起こす仲間の実行を断られたとき、報告が宛先を名指しすることを確かめる補助試験（BalancingDispatcher.scala:106-124、Dispatch.scala:172-179）。原典のケースではない。"

@@ -4434,6 +4434,7 @@ pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	runnable
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor>	dispatcher-fallback-executor
+pub fn fraktor_actor_port::DispatcherExecutorFactory::numbered_by(&self, _numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>>	thread-names
 pub fn fraktor_actor_port::ExecutionHost::catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::context_id(&self) -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::current_thread_name(&self) -> Option<String>	gap-ports
@@ -4456,7 +4457,9 @@ pub fn fraktor_actor_port::QueueConditionFactory::new_condition(&self) -> Box<dy
 pub fn fraktor_actor_port::RejectedExecution::cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	data-value
 pub fn fraktor_actor_port::RejectedExecution::into_task(self) -> Runnable	runnable
 pub fn fraktor_actor_port::RejectedExecution::new(task: Runnable) -> Self	runnable
+pub fn fraktor_actor_port::RejectedExecution::split_task(self) -> (Runnable, Self)	dispatcher-execution-context
 pub fn fraktor_actor_port::RejectedExecution::with_cause(self, cause: Box<dyn Error + Send + Sync>) -> Self	data-value
+pub fn fraktor_actor_port::RejectedExecution::with_task(self, task: Runnable) -> Self	dispatcher-execution-context
 pub fn fraktor_actor_port::Runnable::data(&self) -> * const ()	runnable
 pub fn fraktor_actor_port::Runnable::from_boxed(task: Box<dyn FnOnce() + Send>) -> Self	runnable
 pub fn fraktor_actor_port::Runnable::into_raw(self) -> (* const (), &'static RunnableVTable)	runnable
@@ -4506,6 +4509,7 @@ pub fn fraktor_actor_port::thread::NewThread::start(self) -> Result<(), NoThread
 pub fn fraktor_actor_port::thread::NoThread::cause(&self) -> &(dyn Error + Send + Sync + 'static)	stored-value
 pub fn fraktor_actor_port::thread::NoThread::new(cause: Box<dyn Error + Send + Sync>) -> Self	thread-names
 pub fn fraktor_actor_port::thread::ThreadFactory::new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread	thread-names
+pub fn fraktor_actor_port::thread::ThreadNumbers::next_number(&self) -> usize	thread-names
 pub fn fraktor_actor_port::thread::ThreadSpawner::spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread>	thread-names
 pub fn fraktor_actor_typed::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
@@ -11970,6 +11974,7 @@ pub trait fraktor_actor_port::shutdown_hook::ShutdownHooks: Send + Sync	coordina
 pub trait fraktor_actor_port::supervision::FailureCatcher: Send + Sync	gap-ports
 pub trait fraktor_actor_port::sync::LockFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::thread::ThreadFactory: Any + Send + Sync	thread-names
+pub trait fraktor_actor_port::thread::ThreadNumbers: Send + Sync	thread-names
 pub trait fraktor_actor_port::thread::ThreadSpawner: Send + Sync	thread-names
 pub trait fraktor_actor_typed::actor_system::ActorSystemView	typed-system-view
 pub trait fraktor_actor_typed::adapter::ClassicSchedulerOps	gap-typed-runtime
