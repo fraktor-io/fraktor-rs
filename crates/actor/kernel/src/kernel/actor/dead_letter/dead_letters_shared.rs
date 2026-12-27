@@ -26,6 +26,7 @@ use alloc::collections::BTreeSet;
 use core::any::TypeId;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_ref_provider::DeadLetterUnwrapper;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
@@ -72,6 +73,7 @@ pub(crate) struct DeadLettersShared {
   bus: spin::Once<EventStreamBusWeak>,
   suppression: LockCell<BTreeSet<TypeId>>,
   trampoline: LockCell<Option<Arc<dyn DeadLetterTrampoline>>>,
+  unwrapper: spin::Once<Arc<dyn DeadLetterUnwrapper>>,
   #[cfg(feature = "test-support")]
   sink: LockCell<Option<Arc<dyn EventSink>>>,
 }
@@ -103,6 +105,7 @@ impl DeadLettersShared {
     suppression.insert(TypeId::of::<ResetRestartCount>());
     Self {
       bus: spin::Once::new(),
+      unwrapper: spin::Once::new(),
       suppression: LockCell::new(SpinLockFactory.new_lock(), "DeadLettersShared::suppression", suppression),
       trampoline: LockCell::new(SpinLockFactory.new_lock(), "DeadLettersShared::trampoline", None),
       #[cfg(feature = "test-support")]
@@ -141,6 +144,13 @@ impl DeadLettersShared {
   /// later call keeps the first table.
   pub(crate) fn set_bus(&self, bus: EventStreamBusWeak) {
     self.bus.call_once(|| bus);
+  }
+
+  /// Installs what takes the messages out of the envelopes of the provider of the system.
+  ///
+  /// The system calls this once, when it is built; a later call keeps the first one.
+  pub(crate) fn set_unwrapper(&self, unwrapper: Arc<dyn DeadLetterUnwrapper>) {
+    self.unwrapper.call_once(|| unwrapper);
   }
 
   /// Registers the payload type `id` for suppression.
@@ -242,7 +252,13 @@ impl DeadLettersShared {
   /// letters handle is published instead. Any other message is wrapped:
   /// suppressed payloads as a `SuppressedDeadLetter`, the rest as a
   /// `DeadLetter`, both naming the dead letters handle as the recipient.
+  ///
+  /// The envelope of a remote provider is opened first, whether it comes as it is or in a `DeadLetter`
+  /// (`RemoteActorRefProvider.scala:134-148`).
   pub(crate) fn route_at_dead_letters(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
+    let carried = message.downcast_ref::<DeadLetter>().map_or(&message, DeadLetter::message);
+    let unwrapped = self.unwrapper.get().and_then(|unwrapper| unwrapper.unwrap(carried, dead_letters));
+    let message = unwrapped.map_or(message, Message::new);
     let sender = sender.or_dead_letters(|| dead_letters.clone());
     if let Some(dead) = message.downcast_ref::<DeadLetter>() {
       let dead = dead.clone();

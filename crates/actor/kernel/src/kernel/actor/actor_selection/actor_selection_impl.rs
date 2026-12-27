@@ -185,8 +185,10 @@ impl ActorSelection {
     self.inner.path.clone()
   }
 
-  /// Returns the local anchor reference for this selection.
-  pub(crate) fn anchor(&self) -> &ActorRef {
+  /// Returns the reference that the elements of this selection start from.
+  ///
+  /// Mirrors `ActorSelection.anchor` (`ActorSelection.scala:42`). It is remote for a selection in another system.
+  pub fn anchor(&self) -> &ActorRef {
     &self.inner.anchor
   }
 

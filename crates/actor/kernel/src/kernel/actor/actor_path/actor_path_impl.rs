@@ -51,7 +51,7 @@ impl ActorPath {
   }
 
   /// Returns the root path of an actor system, with no child elements.
-  pub(crate) fn from_root(root: RootActorPath) -> Self {
+  pub fn from_root(root: RootActorPath) -> Self {
     Self { node: Arc::new(PathNode::Root(root)) }
   }
 
@@ -138,6 +138,18 @@ impl ActorPath {
     }
     Some(path)
   }
+
+  /// Returns the path with the names and the uid of this one below `root`.
+  pub(crate) fn below(&self, root: &ActorPath) -> Self {
+    let mut names = self.names_from_root().into_iter().peekable();
+    let mut path = root.clone();
+    while let Some(name) = names.next() {
+      let uid = if names.peek().is_none() { self.uid() } else { ActorPathUid::UNDEFINED.get() };
+      path = path.child_with_uid(name.to_string(), uid);
+    }
+    path
+  }
+
   /// Returns whether `element` is a legal path element.
   ///
   /// Mirrors `ActorPath.isValidPathElement`, the non-failing form of

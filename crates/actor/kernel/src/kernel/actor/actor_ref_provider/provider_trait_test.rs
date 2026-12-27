@@ -111,6 +111,14 @@ impl ActorRefProvider for RecordingProvider {
     self.journal.note(Asked::Resolve(elements(path)));
     self.local.resolve_actor_ref(path)
   }
+
+  fn root_guardian_at(&self, address: &Address) -> ActorRef {
+    self.local.root_guardian_at(address)
+  }
+
+  fn resolve_actor_ref_str(&self, path: &str) -> ActorRef {
+    self.local.resolve_actor_ref_str(path)
+  }
 }
 
 struct Parent;

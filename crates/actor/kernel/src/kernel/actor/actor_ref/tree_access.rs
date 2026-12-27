@@ -96,7 +96,9 @@ impl ActorRef {
         parent: Some(parent.downgrade()),
         function_ref: routed.function_ref.clone(),
       },
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) => return self,
+      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) | Endpoint::Remote(_) => {
+        return self
+      },
     };
     self.edit(|core| core.endpoint = Endpoint::RoutedBoundary(Arc::new(routed)))
   }
@@ -106,9 +108,11 @@ impl ActorRef {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => mailbox.actor_node(),
       | Endpoint::Routed(routed) => routed.head_mailbox().actor_node(),
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::RoutedBoundary(_) | Endpoint::DeadLetters(_) => {
-        None
-      },
+      | Endpoint::Boundary(_)
+      | Endpoint::GatedBoundary(_)
+      | Endpoint::RoutedBoundary(_)
+      | Endpoint::DeadLetters(_)
+      | Endpoint::Remote(_) => None,
     }
   }
 
@@ -117,9 +121,11 @@ impl ActorRef {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => mailbox.actor_node().map(|node| node.children()),
       | Endpoint::Routed(routed) => routed.head_mailbox().actor_node().map(|node| node.children()),
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::RoutedBoundary(_) | Endpoint::DeadLetters(_) => {
-        None
-      },
+      | Endpoint::Boundary(_)
+      | Endpoint::GatedBoundary(_)
+      | Endpoint::RoutedBoundary(_)
+      | Endpoint::DeadLetters(_)
+      | Endpoint::Remote(_) => None,
     }
   }
 
@@ -214,7 +220,7 @@ impl ActorRef {
       | Endpoint::Mailbox(mailbox) => mailbox.creator.get(),
       | Endpoint::Routed(routed) => routed.head_mailbox().creator.get(),
       | Endpoint::RoutedBoundary(routed) => routed.parent_key,
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) => None,
+      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) | Endpoint::Remote(_) => None,
     }
   }
 

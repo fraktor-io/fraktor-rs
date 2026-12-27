@@ -1261,6 +1261,10 @@ pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelop
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::new(enclosed_message: Vec<u8>, serializer_id: i32, patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::pattern_type_number(&self) -> i32	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::remote_daemon::RemoteSystemDaemon::actor_ref(&self) -> &ActorRef	remote-system-daemon
+pub const fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRef::local_address_to_use(&self) -> &'a Address	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRef::reference(&self) -> &'a ActorRef	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransportError::new(message: String) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransportError::with_cause(message: String, cause: Box<dyn Error + Send + Sync>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::address(&self) -> &Address	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::uid(&self) -> u64	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::new(failure_detector: FailureDetectorRegistry<Address, F, D>) -> Self	remote-subscriptions
@@ -1526,6 +1530,14 @@ pub const fn fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::on_ad
 pub const fn fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::on_removed(is_known: bool, has_children_left: bool) -> Self	remote-system-daemon
 pub const fn fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::of(args: usize, manifests: usize, serializer_ids: usize, has_manifest: usize) -> Self	remote-daemon-msg-create
 pub const fn fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::decide(is_registered: bool, is_allow_list_enabled: bool, is_listed: bool) -> Self	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::decide(is_system_actor: bool, scope: MergedScope, is_local_only: bool, allows_unsafe_use: bool, is_permitted: bool) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel_domain::remote_provider::AddressMatch::decide(is_own: bool, is_known_to_transport: bool, has_host: bool, is_protocol_accepted: bool) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute::decide(is_own: bool, has_host: bool, has_port: bool, is_known_to_transport: bool) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel_domain::remote_provider::ResolveRoute::of_path(address: AddressMatch) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel_domain::remote_provider::ResolveRoute::of_text(text: PathText) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute::decide(address: AddressMatch) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel_domain::remote_provider::StartupPolicy::decide(has_cluster: bool, uses_unsafe: bool, warns_of_unsafe_watch: bool, warns_of_direct_use: bool, security: TransportSecurity) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_kernel_domain::remote_provider::WatchRoute::decide(is_watch: bool, is_own_watchee: bool, is_by_remote_watcher: bool, has_remote_watcher: bool) -> Self	remote-actor-ref-provider
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility::decide(has_cluster: bool, allow_unsafe_outside_cluster: bool) -> Self	remote-watch-eligibility
@@ -2892,6 +2904,16 @@ pub enum fraktor_remote_kernel_domain::remote_daemon::HookProgress	remote-system
 pub enum fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch	remote-system-daemon
 pub enum fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout	remote-daemon-msg-create
 pub enum fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission	remote-daemon-msg-create
+pub enum fraktor_remote_kernel_domain::remote_provider::ActorOfRoute	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::AddressMatch	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::MergedScope	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::PathText	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::ResolveRoute	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::TransportSecurity	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice	remote-actor-ref-provider
+pub enum fraktor_remote_kernel_domain::remote_provider::WatchRoute	remote-actor-ref-provider
 pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility	remote-watch-eligibility
 pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
@@ -3264,6 +3286,7 @@ pub fn fraktor_actor_kernel::kernel::actor::UnhandledMessage::recipient(&self) -
 pub fn fraktor_actor_kernel::kernel::actor::UnhandledMessage::sender(&self) -> &ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::compare_to(&self, other: &ActorPath) -> Ordering	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::elements(&self) -> Vec<String>	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::from_root(root: RootActorPath) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::from_string(s: &str) -> Option<Self>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::is_valid_path_element(element: &str) -> bool	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::name(&self) -> &str	gap-actor-config
@@ -3292,6 +3315,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_status
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_timeout<M: Any + Send + Sync>(&self, message: M, timeout: Timeout) -> AskFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::compare_to(&self, other: &ActorRef) -> cmp::Ordering	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::downgrade(&self) -> WeakActorRef	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::for_remote_endpoint(path: ActorPath, local: &LocalActorRefProvider, endpoint: Arc<dyn RemoteRefEndpoint>) -> Self	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::for_remote_path(path: ActorPath) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::forward(&self, message: Message, context: &mut ActorContext<'_>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::has_mailbox_messages(&self) -> bool	persistence-plugin-termination
@@ -3308,15 +3332,31 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::provider_dead_l
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::send_death_watch_notification(&self, actor: &Self, existence_confirmed: bool, address_terminated: bool)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::RemoteRefEndpoint::send(&self, recipient: &ActorRef, message: Message, sender: ActorRef)	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::RemoteRefEndpoint::send_system_message(&self, recipient: &ActorRef, message: SystemMessage)	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef::upgrade(&self) -> Option<ActorRef>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorOfRequest::path(&self) -> &ActorPath	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::actor_of(&self, request: ActorOfRequest<'_>) -> Result<ActorRef, ActorCreationError>	actor-ref-provider-lifecycle
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::address_string(&self) -> String	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::dead_letter_unwrapper(&self) -> Option<Arc<dyn DeadLetterUnwrapper>>	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::default_address(&self) -> &Address	actor-ref-provider-seam
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::external_address_for(&self, address: &Address) -> Option<Address>	actor-ref-provider-seam
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::init(&self, _system: &ActorSystem) -> Result<(), ConfigurationError>	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	actor-ref-provider-seam
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::resolve_actor_ref_str(&self, path: &str) -> ActorRef	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::root_guardian_at(&self, address: &Address) -> ActorRef	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::root_path(&self) -> &ActorPath	actor-ref-provider-seam
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::system_uid(&self) -> Option<i64>	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProviderFactory::create(&self, local: LocalActorRefProvider) -> Result<Arc<dyn ActorRefProvider>, ConfigurationError>	actor-ref-provider-lifecycle
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::DeadLetterUnwrapper::unwrap(&self, message: &Message, dead_letters: &ActorRef) -> Option<DeadLetter>	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider::dead_letters(&self) -> ActorRef	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider::empty_ref(&self, path: ActorPath) -> ActorRef	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider::register_extra_name<H>(&self, name: &str, handler: H) -> Result<ActorRef, ConfigurationError> where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider::resolve_elements(&self, path: &ActorPath) -> ActorRef	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider::root_guardian(&self) -> ActorRef	remote-actor-ref-provider
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider::system_guardian(&self) -> ActorRef	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorNotFound::path(&self) -> &ActorPath	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::anchor(&self) -> &ActorRef	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask<M: Any + Send + Sync>(&self, message: M) -> AskFuture	classic-actor-selection-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_reply_to<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout) -> AskFuture	explicit-ask-selection
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_reply_to_and_sender<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout, sender: &ActorRef) -> AskFuture	explicit-ask-sender-selection
@@ -3381,6 +3421,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_not_influence_receive_timeout<T: Any + NotInfluenceReceiveTimeout>(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionError> where F: FnOnce() + Send + 'static	termination-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::resolve_actor_ref_str(&self, path: &str) -> ActorRef	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_one(&mut self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_until_idle(&mut self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
@@ -6726,6 +6767,20 @@ pub fn fraktor_remote_kernel::kernel::remote_daemon::RemoteDaemonHost::unwatch_s
 pub fn fraktor_remote_kernel::kernel::remote_daemon::RemoteDaemonHost::watch_supervisor(&self, supervisor: &ActorRef, daemon: &ActorRef)	remote-system-daemon
 pub fn fraktor_remote_kernel::kernel::remote_daemon::RemoteSystemDaemon::address_terminated(&self, address: &Address)	remote-system-daemon
 pub fn fraktor_remote_kernel::kernel::remote_daemon::RemoteSystemDaemon::start(system: &WeakActorSystem, terminator: ActorRef, allow_list: RemoteDeploymentAllowList, is_untrusted: bool, host: impl RemoteDaemonHost) -> Self	remote-system-daemon
+pub fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProvider::quarantine(&self, address: &Address, uid: Option<i64>, reason: &str) -> Result<(), RemoteTransportError>	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProvider::resolve_actor_ref_with_local_address(&self, path: &str, local_address: &Address) -> ActorRef	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProviderFactory::new<F>(settings: RemoteSettings, transport: F) -> Self where F: Fn(WeakActorSystem) -> Result<Arc<dyn RemoteTransport>, RemoteTransportError> + Send + Sync + 'static	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProviderFactory::with_remote_watcher(mut self, props: Props) -> Self	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::RemoteSettings::configure_dispatcher(&self, props: Props) -> Props	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::addresses(&self) -> &[Address]	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::default_address(&self) -> Option<&Address>	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::local_address_for_remote(&self, remote: &Address) -> Result<Address, RemoteTransportError>	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::quarantine(&self, address: &Address, uid: Option<i64>, reason: &str)	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::send(&self, message: &Message, sender: Option<&ActorRef>, recipient: RemoteActorRef<'_>) -> Result<(), RemoteTransportError>	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::send_system_message(&self, message: &SystemMessage, recipient: RemoteActorRef<'_>) -> Result<(), RemoteTransportError>	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::shutdown(&self) -> Pin<Box<dyn Future<Output = Result<Done, RemoteTransportError>> + Send>>	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::start(&self) -> Result<(), RemoteTransportError>	remote-actor-ref-provider
+pub fn fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport::system_uid(&self) -> i64	remote-actor-ref-provider
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::new(address: Address, path: impl Into<String>, uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::path(&self) -> &str	stored-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-death-watch
@@ -10501,6 +10556,11 @@ pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Par
 pub fraktor_remote_kernel::kernel::remote_deployer::RemoteScope::node: Address	deployment-scope-types
 pub fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment::actor: ActorRef	remote-deployment-watcher
 pub fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment::supervisor: ActorRef	remote-deployment-watcher
+pub fraktor_remote_kernel::kernel::remote_provider::RemoteSettings::artery: ArterySettings	data-value
+pub fraktor_remote_kernel::kernel::remote_provider::RemoteSettings::has_cluster: bool	data-value
+pub fraktor_remote_kernel::kernel::remote_provider::RemoteSettings::use_unsafe_remote_features_outside_cluster: bool	data-value
+pub fraktor_remote_kernel::kernel::remote_provider::RemoteSettings::warn_about_direct_use: bool	data-value
+pub fraktor_remote_kernel::kernel::remote_provider::RemoteSettings::warn_unsafe_watch_outside_cluster: bool	data-value
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::ActorIdentity { correlation_id: String, actor_ref: Option<RemoteActorRefId> }	remote-death-watch-replies
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnreachable { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-death-watch
@@ -10713,6 +10773,45 @@ pub fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::Uneven	remo
 pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::Admitted	remote-daemon-msg-create
 pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::NotAllowed	remote-daemon-msg-create
 pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::NotRegistered	remote-daemon-msg-create
+pub fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::Local	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::LocalWithNotice	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::Refused	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::Remote	data-value
+pub fraktor_remote_kernel_domain::remote_provider::AddressMatch::Own	data-value
+pub fraktor_remote_kernel_domain::remote_provider::AddressMatch::Reachable	data-value
+pub fraktor_remote_kernel_domain::remote_provider::AddressMatch::Refused	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute::Local	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute::OfTransport	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute::Unreachable	data-value
+pub fraktor_remote_kernel_domain::remote_provider::MergedScope::NotRemote	data-value
+pub fraktor_remote_kernel_domain::remote_provider::MergedScope::RemoteElsewhere	data-value
+pub fraktor_remote_kernel_domain::remote_provider::MergedScope::RemoteHere	data-value
+pub fraktor_remote_kernel_domain::remote_provider::PathText::Ignore	data-value
+pub fraktor_remote_kernel_domain::remote_provider::PathText::Invalid	data-value
+pub fraktor_remote_kernel_domain::remote_provider::PathText::Path(AddressMatch)	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::DeadLetters	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::Empty	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::Ignore	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::Local	data-value
+pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::Remote	data-value
+pub fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute::Empty	data-value
+pub fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute::Remote	data-value
+pub fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute::RootGuardian	data-value
+pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::starts_watchers: bool	data-value
+pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::unsafe_use: UnsafeUseNotice	data-value
+pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::warns_of_direct_use: bool	data-value
+pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::warns_of_dropped_use: bool	data-value
+pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::warns_of_plain_text: bool	data-value
+pub fraktor_remote_kernel_domain::remote_provider::TransportSecurity::PlainTcp	data-value
+pub fraktor_remote_kernel_domain::remote_provider::TransportSecurity::PlainUdp	data-value
+pub fraktor_remote_kernel_domain::remote_provider::TransportSecurity::Tls	data-value
+pub fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice::ClusterRecommended	data-value
+pub fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice::EnabledAnyway	data-value
+pub fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice::Silent	data-value
+pub fraktor_remote_kernel_domain::remote_provider::WatchRoute::DropSilently	data-value
+pub fraktor_remote_kernel_domain::remote_provider::WatchRoute::DropWithNotice	data-value
+pub fraktor_remote_kernel_domain::remote_provider::WatchRoute::RemoteWatcher	data-value
+pub fraktor_remote_kernel_domain::remote_provider::WatchRoute::Wire	data-value
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility::Allowed	remote-watch-eligibility
@@ -11701,6 +11800,8 @@ pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
 pub mod fraktor_remote_kernel::kernel::remote_daemon	namespace
 pub mod fraktor_remote_kernel::kernel::remote_deployer	namespace
 pub mod fraktor_remote_kernel::kernel::remote_deployment_watcher	namespace
+pub mod fraktor_remote_kernel::kernel::remote_provider	namespace
+pub mod fraktor_remote_kernel::kernel::remote_provider::transport	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::serialization	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::artery	data-value
@@ -11728,6 +11829,7 @@ pub mod fraktor_remote_kernel_domain::outbound_stream	namespace
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
 pub mod fraktor_remote_kernel_domain::remote_daemon	namespace
 pub mod fraktor_remote_kernel_domain::remote_deployment	remote-daemon-msg-create
+pub mod fraktor_remote_kernel_domain::remote_provider	namespace
 pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::settings	namespace
 pub mod fraktor_remote_kernel_domain::shutdown	namespace
@@ -12706,6 +12808,11 @@ pub struct fraktor_remote_kernel::kernel::remote_daemon::RemoteSystemDaemon	remo
 pub struct fraktor_remote_kernel::kernel::remote_deployer::RemoteScope	deployment-scope-types
 pub struct fraktor_remote_kernel::kernel::remote_deployment_watcher::RemoteDeploymentWatcher	remote-deployment-watcher
 pub struct fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment	remote-deployment-watcher
+pub struct fraktor_remote_kernel::kernel::remote_provider::RemoteActorRef<'a>	remote-actor-ref-provider
+pub struct fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProvider	remote-actor-ref-provider
+pub struct fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProviderFactory	remote-actor-ref-provider
+pub struct fraktor_remote_kernel::kernel::remote_provider::RemoteSettings	data-value
+pub struct fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransportError	data-value
 pub struct fraktor_remote_kernel::kernel::remote_watcher::ExpectedFirstHeartbeat	remote-watcher-timers
 pub struct fraktor_remote_kernel::kernel::remote_watcher::HeartbeatTick	remote-watcher-actor
 pub struct fraktor_remote_kernel::kernel::remote_watcher::ReapUnreachableTick	remote-watcher-timers
@@ -12794,6 +12901,7 @@ pub struct fraktor_remote_kernel_domain::instrument_metadata::InstrumentId	data-
 pub struct fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry	data-value
 pub struct fraktor_remote_kernel_domain::outbound_stream::IdleAssociation	remote-idle-association
 pub struct fraktor_remote_kernel_domain::remote_daemon::CreateRequest	remote-system-daemon
+pub struct fraktor_remote_kernel_domain::remote_provider::StartupPolicy	remote-actor-ref-provider
 pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
@@ -13300,8 +13408,10 @@ pub trait fraktor_actor_kernel::kernel::actor::Actor: Send	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::DiagnosticActorLogging: Actor	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::Receive: Any + Send	gap-actor-executor
+pub trait fraktor_actor_kernel::kernel::actor::actor_ref::RemoteRefEndpoint: Send + Sync	remote-actor-ref-provider
 pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider: Send + Sync	actor-ref-provider-lifecycle
 pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProviderFactory: Send + Sync	actor-ref-provider-lifecycle
+pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::DeadLetterUnwrapper: Send + Sync	remote-actor-ref-provider
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::ActorNameArg<'name>: ActorNameArgSeal	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Reason: Any + Send + Sync + Debug	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression	dead-letter-routing
@@ -13430,6 +13540,7 @@ pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handsha
 pub trait fraktor_remote_kernel::kernel::handshake::HandshakeOutlet<M>	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::instrument::RemoteInstrument<M>: Send	data-value
 pub trait fraktor_remote_kernel::kernel::remote_daemon::RemoteDaemonHost: Send + Sync + 'static	remote-system-daemon
+pub trait fraktor_remote_kernel::kernel::remote_provider::transport::RemoteTransport: Send + Sync + 'static	remote-actor-ref-provider
 pub trait fraktor_remote_kernel::kernel::remote_watcher::WatcherEffectSink: Send + Sync	remote-watcher-actor
 pub trait fraktor_remote_kernel::kernel::shutdown::RemoteShutdownHandle: Send + Sync + 'static	remote-remoting-terminator
 pub trait fraktor_remote_port::FrameDecoderPort	remote-framing-sink
@@ -13492,6 +13603,8 @@ pub type fraktor_actor_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = sync::Arc<T>	target-portable-arc-alias
 pub type fraktor_actor_kernel::kernel::sync::SharedU64 = CriticalU64	critical-u64
 pub type fraktor_actor_kernel::kernel::sync::SharedU64 = portable_atomic::AtomicU64	critical-u64
+pub type fraktor_actor_kernel::kernel::sync::Weak<T> = portable_atomic_util::Weak<T>	target-portable-arc-alias
+pub type fraktor_actor_kernel::kernel::sync::Weak<T> = sync::Weak<T>	target-portable-arc-alias
 pub type fraktor_actor_port::DeadLetterJob = Box<dyn FnOnce() + Send + 'static>	gap-ports
 pub type fraktor_actor_port::PanicPayload = Box<dyn Any + Send>	gap-ports
 pub type fraktor_actor_port::TaskSpawner::Error	gap-ports

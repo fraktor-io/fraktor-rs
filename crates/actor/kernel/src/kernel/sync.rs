@@ -83,10 +83,13 @@ pub type SharedU64 = portable_atomic::AtomicU64;
 #[cfg(not(target_has_atomic = "64"))]
 pub type SharedU64 = CriticalU64;
 
+/// Target-portable `Weak` alias of [`Arc`] on targets with pointer-sized atomics.
 #[cfg(target_has_atomic = "ptr")]
-pub(crate) type Weak<T> = sync::Weak<T>;
+pub type Weak<T> = sync::Weak<T>;
+
+/// Target-portable `Weak` alias of [`Arc`] on targets without pointer-sized atomics.
 #[cfg(not(target_has_atomic = "ptr"))]
-pub(crate) type Weak<T> = portable_atomic_util::Weak<T>;
+pub type Weak<T> = portable_atomic_util::Weak<T>;
 
 /// Puts `value` behind an [`Arc`] of the trait object `D`.
 ///

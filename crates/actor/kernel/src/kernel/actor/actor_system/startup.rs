@@ -362,6 +362,13 @@ impl ActorSystem {
       system.terminate();
       return Err(error);
     }
+    // The rest of `provider.init(this)` of a provider that is built on the local one
+    // (RemoteActorRefProvider.scala:235-283). No lock is held, so it can start actors.
+    let provider = Arc::clone(system.executor.provider());
+    if let Err(error) = provider.init(&system) {
+      system.terminate();
+      return Err(error);
+    }
     // Pekko ActorSystemImpl._start (ActorSystem.scala:1099-1101): the
     // listener when log-dead-letters > 0, then the unsubscriber.
     let settings = system.setup.get::<DeadLetterSettings>().copied().unwrap_or_else(DeadLetterSettings::defaults);

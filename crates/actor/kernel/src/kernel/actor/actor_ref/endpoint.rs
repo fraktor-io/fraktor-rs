@@ -16,7 +16,7 @@
 
 //! Where a handle sends its messages.
 
-use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};
+use crate::kernel::actor::actor_ref::{ActorRef, RemoteRefEndpoint, WeakActorRef};
 use crate::kernel::dispatch::{mailbox::Mailbox, SystemMessage};
 use crate::kernel::executor::function_ref::FunctionRefState;
 use crate::kernel::executor::ActorCell;
@@ -78,6 +78,14 @@ pub(crate) struct DeadLettersEndpoint {
   pub(crate) owner: Arc<spin::Once<Weak<SharedTables>>>,
 }
 
+/// The way to an actor of another system, and the system that the handle was made in.
+pub(crate) struct RemoteEndpoint {
+  pub(crate) endpoint: Arc<dyn RemoteRefEndpoint>,
+  /// The system whose provider made the handle. Its dead letters, its scheduler and its `/temp` serve an ask,
+  /// as the provider of a `RemoteActorRef` is that of its own system (`RemoteActorRefProvider.scala:815`).
+  pub(crate) owner: Weak<SharedTables>,
+}
+
 /// Where the messages of one handle go.
 pub(crate) enum Endpoint {
   /// The mailbox of an actor with a cell: a message goes straight onto its
@@ -98,6 +106,8 @@ pub(crate) enum Endpoint {
   /// A pool router endpoint: management messages go to the head mailbox and
   /// normal messages route directly to routees.
   Routed(Arc<RoutedEndpoint>),
+  /// The transport to the system of an actor that lives elsewhere.
+  Remote(Arc<RemoteEndpoint>),
 }
 
 impl Endpoint {
@@ -108,7 +118,7 @@ impl Endpoint {
       | Self::GatedBoundary(gated) => Some(&gated.boundary),
       | Self::RoutedBoundary(routed) => Some(&routed.boundary),
       | Self::DeadLetters(dead_letters) => Some(&dead_letters.boundary),
-      | Self::Mailbox(_) | Self::Routed(_) => None,
+      | Self::Mailbox(_) | Self::Routed(_) | Self::Remote(_) => None,
     }
   }
 
@@ -117,7 +127,7 @@ impl Endpoint {
     match self {
       | Self::GatedBoundary(gated) => Some(&gated.gate),
       | Self::RoutedBoundary(routed) => routed.gate.as_ref(),
-      | Self::Mailbox(_) | Self::Boundary(_) | Self::DeadLetters(_) | Self::Routed(_) => None,
+      | Self::Mailbox(_) | Self::Boundary(_) | Self::DeadLetters(_) | Self::Routed(_) | Self::Remote(_) => None,
     }
   }
 
@@ -126,6 +136,7 @@ impl Endpoint {
     match (self, other) {
       | (Self::Mailbox(mine), Self::Mailbox(theirs)) => Arc::ptr_eq(mine, theirs),
       | (Self::Routed(mine), Self::Routed(theirs)) => Arc::ptr_eq(mine, theirs),
+      | (Self::Remote(mine), Self::Remote(theirs)) => Arc::ptr_eq(mine, theirs),
       | _ => match (self.boundary_ref(), other.boundary_ref()) {
         | (Some(mine), Some(theirs)) => Arc::ptr_eq(mine, theirs),
         | _ => false,
@@ -145,6 +156,7 @@ impl Clone for Endpoint {
       | Self::RoutedBoundary(routed) => Self::RoutedBoundary(Arc::clone(routed)),
       | Self::DeadLetters(dead_letters) => Self::DeadLetters(Arc::clone(dead_letters)),
       | Self::Routed(routed) => Self::Routed(Arc::clone(routed)),
+      | Self::Remote(remote) => Self::Remote(Arc::clone(remote)),
     }
   }
 }

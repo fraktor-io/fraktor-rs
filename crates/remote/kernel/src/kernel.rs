@@ -38,6 +38,7 @@ pub mod queue_distribution;
 pub mod remote_daemon;
 pub mod remote_deployer;
 pub mod remote_deployment_watcher;
+pub mod remote_provider;
 pub mod remote_watcher;
 pub mod serialization;
 pub mod shutdown;

@@ -173,6 +173,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "logging_remote_instrument_mbt_test",
       "--test",
+      "remote_actor_ref_provider_mbt_test",
+      "--test",
       "remote_association_mbt_test",
       "--test",
       "remote_compression_advertise_mbt_test",

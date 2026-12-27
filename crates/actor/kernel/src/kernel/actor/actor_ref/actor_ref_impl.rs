@@ -40,7 +40,11 @@ use crate::kernel::id_allocator::IdAllocator;
 use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
-    actor_ref::{ActorUid, DeadLettersEndpoint, Endpoint, GatedBoundary, RoutedBoundary, SystemRoute},
+    actor_ref::{
+      ActorUid, DeadLettersEndpoint, Endpoint, GatedBoundary, RemoteEndpoint, RemoteRefEndpoint, RoutedBoundary,
+      SystemRoute,
+    },
+    actor_ref_provider::LocalActorRefProvider,
     ActorContext,
   },
   dispatch::{mailbox::Mailbox, pool::SecondRefusal, SystemMessage},
@@ -206,6 +210,27 @@ impl ActorRef {
       .with_uid(uid)
       .with_kind(ActorRefKind::Remote)
       .minimal()
+  }
+
+  /// Returns a handle to the actor at `path` of another system, whose messages go to `endpoint`.
+  ///
+  /// Mirrors a `RemoteActorRef` (`RemoteActorRefProvider.scala:710-830`), which the provider that is
+  /// built on `local` makes. The handle never counts as terminated, keeps the uid of `path`, and uses
+  /// the system of `local` for what an `ask` needs. It does not keep that system alive.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the address of `path` has no host.
+  #[must_use]
+  pub fn for_remote_endpoint(
+    path: ActorPath,
+    local: &LocalActorRefProvider,
+    endpoint: Arc<dyn RemoteRefEndpoint>,
+  ) -> Self {
+    assert!(path.root().address().host().is_some(), "remote actor ref path must carry a host address");
+    let uid = path.uid();
+    let endpoint = Endpoint::Remote(Arc::new(RemoteEndpoint { endpoint, owner: local.owner() }));
+    Self::at_endpoint(next_actor_id(), 0, path, endpoint).with_uid(uid).with_kind(ActorRefKind::Remote)
   }
 
   /// Returns a handle that names this actor without keeping where its
@@ -389,7 +414,7 @@ impl ActorRef {
     match self.endpoint() {
       | Endpoint::Mailbox(_) | Endpoint::Routed(_) => true,
       | Endpoint::RoutedBoundary(routed) => routed.gate.is_some(),
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) => false,
+      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) | Endpoint::Remote(_) => false,
     }
   }
 
@@ -429,9 +454,11 @@ impl ActorRef {
   pub(crate) fn mailbox_is_closed(&self) -> bool {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => mailbox.is_closed(),
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::RoutedBoundary(_) | Endpoint::DeadLetters(_) => {
-        false
-      },
+      | Endpoint::Boundary(_)
+      | Endpoint::GatedBoundary(_)
+      | Endpoint::RoutedBoundary(_)
+      | Endpoint::DeadLetters(_)
+      | Endpoint::Remote(_) => false,
       | Endpoint::Routed(routed) => routed.head_mailbox().is_closed(),
     }
   }
@@ -554,6 +581,7 @@ impl ActorRef {
       | Endpoint::RoutedBoundary(routed) => routed.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::DeadLetters(dead_letters) => dead_letters.boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::Routed(routed) => routed.send_message(self, message, sender),
+      | Endpoint::Remote(remote) => remote.endpoint.send(self, message, sender),
     }
   }
 
@@ -621,6 +649,10 @@ impl ActorRef {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => Ok(self.send_system_to(mailbox, message)),
       | Endpoint::Routed(routed) => Ok(self.send_system_to(routed.head_mailbox(), message)),
+      | Endpoint::Remote(remote) => {
+        remote.endpoint.send_system_message(self, message);
+        Ok(false)
+      },
       | Endpoint::RoutedBoundary(routed) => {
         (routed.system_route)(message, self.clone());
         Ok(false)
@@ -744,6 +776,7 @@ impl ActorRef {
       | Endpoint::RoutedBoundary(routed) => Arc::as_ptr(&routed.boundary) as *const () as usize,
       | Endpoint::DeadLetters(dead_letters) => Arc::as_ptr(&dead_letters.boundary) as *const () as usize,
       | Endpoint::Routed(routed) => Arc::as_ptr(routed) as usize,
+      | Endpoint::Remote(remote) => Arc::as_ptr(remote) as usize,
     };
     let (id, generation) = self.key();
     WatchKey::Local(id, generation, endpoint)
@@ -754,9 +787,11 @@ impl ActorRef {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => Some(mailbox),
       | Endpoint::Routed(routed) => Some(routed.head_mailbox()),
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::RoutedBoundary(_) | Endpoint::DeadLetters(_) => {
-        None
-      },
+      | Endpoint::Boundary(_)
+      | Endpoint::GatedBoundary(_)
+      | Endpoint::RoutedBoundary(_)
+      | Endpoint::DeadLetters(_)
+      | Endpoint::Remote(_) => None,
     }
   }
 
@@ -875,6 +910,7 @@ impl ActorRef {
       | Endpoint::DeadLetters(_) => Some(self.clone()),
       | Endpoint::GatedBoundary(gated) => gated.gate.dead_letters(),
       | Endpoint::RoutedBoundary(routed) => routed.gate.as_ref().and_then(BoundaryGate::dead_letters),
+      | Endpoint::Remote(remote) => remote.owner.upgrade().map(|tables| tables.dead_letters()),
       | Endpoint::Boundary(_) => None,
     }
   }
@@ -898,6 +934,7 @@ impl ActorRef {
       },
       | Endpoint::DeadLetters(dead_letters) => dead_letters.owner.get()?.upgrade(),
       | Endpoint::Routed(routed) => routed.head_mailbox().executor()?.system_tables(),
+      | Endpoint::Remote(remote) => remote.owner.upgrade(),
       | Endpoint::Boundary(_) => None,
     }
   }
@@ -919,6 +956,7 @@ impl ActorRef {
         dead_letters.owner.get().and_then(Weak::upgrade).map(|tables| tables.wait_drivers())
       },
       | Endpoint::Routed(routed) => routed.head_mailbox().executor().and_then(|executor| executor.wait_drivers()),
+      | Endpoint::Remote(remote) => remote.owner.upgrade().map(|tables| tables.wait_drivers()),
       | Endpoint::Boundary(_) => None,
     }
   }
@@ -944,6 +982,7 @@ impl ActorRef {
       | Endpoint::RoutedBoundary(routed) => Arc::as_ptr(&routed.boundary) as *const () as usize,
       | Endpoint::DeadLetters(dead_letters) => Arc::as_ptr(&dead_letters.boundary) as *const () as usize,
       | Endpoint::Routed(routed) => routed.head_mailbox().executor().map_or(0, |executor| executor.key()),
+      | Endpoint::Remote(remote) => Arc::as_ptr(remote) as usize,
     }
   }
 }

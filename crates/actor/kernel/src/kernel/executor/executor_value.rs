@@ -787,6 +787,10 @@ impl Executor {
     let deployer = setup.get::<Deployer>().cloned().unwrap_or_default();
     let shared = Arc::new_cyclic(|weak_shared| {
       owner.call_once(|| weak_shared.clone());
+      let provider = provider.init(weak_shared.clone());
+      if let Some(unwrapper) = provider.dead_letter_unwrapper() {
+        dead_letters_shared.set_unwrapper(unwrapper);
+      }
       let log_owner = weak_shared.clone();
       if let Some(wheel) = scheduler.wheel() {
         wheel.set_timer_task_log(Arc::from(Box::new(move |event| {
@@ -800,7 +804,7 @@ impl Executor {
       let bubble_walker = BubbleWalker::new(&root, weak_shared.clone(), &*locks);
       let mut shared = SharedTables {
         id: ExecutorId::next(),
-        provider: provider.init(weak_shared.clone()),
+        provider,
         system_uid: SystemUid::draw(),
         boundary,
         manual,
@@ -1415,7 +1419,7 @@ impl SharedTables {
 
   /// Returns the uid the system drew at startup.
   pub(crate) fn system_uid(&self) -> i64 {
-    self.system_uid.value()
+    self.provider.system_uid().unwrap_or_else(|| self.system_uid.value())
   }
 
   /// Returns a non-owning handle to the system this executor runs.
@@ -1471,11 +1475,7 @@ impl SharedTables {
   /// (which carries envelopes addressed to it), so it never borrows the
   /// executor when it sends.
   pub(crate) fn actor_selection(&self, path: ActorPath) -> ActorSelection {
-    let anchor = self.resolve_selection_anchor(
-      SelectionAnchor::for_address_match(path.root().address() == self.root.root().address()),
-      &self.root_guardian,
-    );
-    self.anchored_selection(anchor, path.elements())
+    self.anchored_selection(self.provider.root_guardian_at(path.root().address()), path.elements())
   }
 
   /// Creates the three guardian actors `/`, `/user`, and `/system`, each with
@@ -1876,7 +1876,35 @@ impl SharedTables {
         path.elements().join("/")
       )
     });
-    self.empty_ref(path.clone()).with_uid(expected_uid)
+    self.empty_ref_at(path.clone())
+  }
+
+  /// Asks the provider of the system for the reference that the text `path` names.
+  pub(crate) fn resolve_actor_ref_str(&self, path: &str) -> ActorRef {
+    self.provider.resolve_actor_ref_str(path)
+  }
+
+  /// Returns the provider of the actor references of this system.
+  pub(crate) fn provider(&self) -> &Arc<dyn ActorRefProvider> {
+    &self.provider
+  }
+
+  /// Resolves the text `path` in the tree of this system, as `LocalActorRefProvider.resolveActorRef(String)`
+  /// does (`ActorRefProvider.scala:629-634`).
+  pub(crate) fn resolve_local_actor_ref_str(&self, path: &str) -> ActorRef {
+    if let Some(parsed) = ActorPath::from_string(path).filter(|parsed| parsed.root() == self.root.root()) {
+      return self.resolve_local_actor_ref(&parsed);
+    }
+    self.publish_deserialization_debug(|| {
+      format!("Resolve (deserialization) of unknown (invalid) path [{path}], using deadLetters.")
+    });
+    self.dead_letters.as_ref().clone()
+  }
+
+  /// Creates the reference of a `path` that names no actor, with the uid of that path.
+  pub(crate) fn empty_ref_at(&self, path: ActorPath) -> ActorRef {
+    let uid = path.uid();
+    self.empty_ref(path).with_uid(uid)
   }
 
   /// Creates the reference of a `path` that names no actor, as Pekko's
@@ -2288,15 +2316,19 @@ impl SharedTables {
       return self.anchored_selection(self.resolve_selection_anchor(anchor, lookup_root), selected);
     }
     match ActorPathExtractor::try_apply(path) {
-      | Some((address, elements)) => {
-        let anchor = SelectionAnchor::for_address_match(&address == self.root.root().address());
-        self.anchored_selection(self.resolve_selection_anchor(anchor, lookup_root), elements)
-      },
+      | Some((address, elements)) => self.anchored_selection(self.provider.root_guardian_at(&address), elements),
       | None => {
         let anchor = SelectionAnchor::for_unparseable();
         self.anchored_selection(self.resolve_selection_anchor(anchor, lookup_root), Vec::new())
       },
     }
+  }
+
+  /// Returns the root guardian when `address` is that of this system, and the dead letters otherwise, as
+  /// `LocalActorRefProvider.rootGuardianAt` does (`ActorRefProvider.scala:561-563`).
+  pub(crate) fn local_root_guardian_at(&self, address: &Address) -> ActorRef {
+    let anchor = SelectionAnchor::for_address_match(address == self.root.root().address());
+    self.resolve_selection_anchor(anchor, &self.root_guardian)
   }
 
   fn resolve_selection_anchor(&self, anchor: SelectionAnchor, lookup_root: &ActorRef) -> ActorRef {
@@ -3422,6 +3454,11 @@ impl SharedTables {
     }
     if self.owns(target) && target.function_ref_state().is_some() {
       self.stop_function_ref(target);
+      return;
+    }
+    if !target.is_local() {
+      // `RemoteActorRef.stop` (`RemoteActorRefProvider.scala:824`).
+      drop(target.send_system_message(SystemMessage::Terminate));
       return;
     }
     let Some(mailbox) = self.mailbox_of(target) else {
@@ -5350,6 +5387,10 @@ impl SharedTables {
   /// (`ActorRef.scala:361`, `dungeon/Dispatch.scala:71`,
   /// `ActorRefProvider.scala:545-605`, `pattern/AskSupport.scala:648`).
   pub(super) fn is_live(&self, target: &ActorRef) -> bool {
+    if !target.is_local() {
+      // `RemoteActorRef.isTerminated` (`RemoteActorRefProvider.scala:764`).
+      return true;
+    }
     if self.owns(target) || self.is_guardian(target) {
       return self.is_live_own(target);
     }

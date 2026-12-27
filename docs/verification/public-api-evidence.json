@@ -4509,6 +4509,44 @@
     ],
     "scope": "Quarantine state machine, UID quarantine registry, and InboundQuarantineCheck across lanes and association removal."
   },
+  "remote-actor-ref-provider": {
+    "lean": [
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#resolve_refines",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#anchor_refines",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#external_address_refines",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#text_and_path_agree",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#ignore_path_always_returns_ignore_ref",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#invalid_text_yields_dead_letters",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#own_address_never_creates_remote_ref",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#remote_ref_iff_every_condition_holds",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#unaccepted_protocol_yields_empty_ref",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#address_without_host_yields_empty_ref",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#transport_address_iff_foreign_with_port",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#watch_refines",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#unwatch_refines",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#ordinary_watch_is_intercepted",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#remote_watcher_watch_goes_on_the_wire",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#reverse_watch_is_not_intercepted",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#silent_drop_iff_unwatch_without_watcher",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#system_actor_is_always_local",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#own_address_beats_local_only_props",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#refused_iff_local_only_elsewhere",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#remote_iff_elsewhere_and_allowed",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#startup_follows_the_settings",
+      "tools/lean/product/RemoteActorRefProvider/Proofs.lean#unsafe_use_notice_follows_the_settings"
+    ],
+    "mbt": [
+      "remote-actor-ref-provider"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_actor_ref_provider_contract.qnt#cacheKeepsWhatLasts",
+      "crates/remote/kernel/specs/interface/remote_actor_ref_provider_contract.qnt#nothingIsLostInSilence",
+      "crates/remote/kernel/specs/interface/remote_actor_ref_provider_contract.qnt#othersGoThroughTheWatcher",
+      "crates/remote/kernel/specs/interface/remote_actor_ref_provider_contract.qnt#runsOnlyWithTransport",
+      "crates/remote/kernel/specs/interface/remote_actor_ref_provider_contract.qnt#endsBehindTheTransport"
+    ],
+    "scope": "The remote provider resolves local, remote and unresolved references, sends through the transport or logs what it cannot send, routes watches through the remote watcher, and ends behind its transport. The parts of the actor kernel that it needs belong to it (#453, #2500)."
+  },
   "remote-remoting-terminator": {
     "lean": [
       "tools/lean/product/RemotingTerminator/Proofs.lean#transition_refines",

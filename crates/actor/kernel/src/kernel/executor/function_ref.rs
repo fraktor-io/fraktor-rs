@@ -30,8 +30,9 @@ use super::{
 };
 use crate::kernel::{
   actor::{
+    actor_path::ActorPath,
     actor_ref::{next_actor_ref, next_actor_uid, ActorRef, ActorRefKind},
-    error::{ForeignFunctionRefError, FunctionRefError},
+    error::{ConfigurationError, ForeignFunctionRefError, FunctionRefError},
     FunctionRef,
   },
   message::Message,
@@ -71,20 +72,8 @@ impl SharedTables {
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
   {
-    let path = self.root.with_child("system").with_child(name);
-    let dead_letters = self.dead_letters();
-    let boundary = self.function_boundary(FunctionBoundary::new_naming_recipient(
-      FunctionBoundary::function_handler(handler),
-      dead_letters,
-    ));
-    let fn_state = Arc::new(FunctionRefState::new(&*self.locks));
-    let reference = next_actor_ref(path, boundary)
-      .with_uid(next_actor_uid())
-      .with_owner_executor(self.id)
-      .with_system_route(self.non_cell_system_route())
-      .with_owner_tables(self.self_shared())
-      .with_function_ref_state(fn_state)
-      .with_parent(&self.system_guardian);
+    let reference =
+      self.function_ref_at(self.root.with_child("system").with_child(name), &self.system_guardian, handler);
     let is_taken = self.inner.with(|_| {
       if self.is_system_guardian_down() {
         return false;
@@ -93,6 +82,41 @@ impl SharedTables {
     });
     assert!(is_taken, "{TERMINATED_MESSAGE}");
     reference
+  }
+
+  /// Registers a function below `/`, next to the guardians, running `handler` for each message it receives.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] once `/` takes no more children.
+  pub(crate) fn function_ref_below_root<H>(&self, name: &str, handler: H) -> Result<ActorRef, ConfigurationError>
+  where
+    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
+  {
+    let reference = self.function_ref_at(self.root.with_child(name), self.root_guardian(), handler);
+    match self.root_children.add_function_ref(reference.clone()) {
+      | Ok(()) => Ok(reference),
+      | Err(refused) => Err(ConfigurationError::new(format!("[{}] has no place: the system ends", refused.path()))),
+    }
+  }
+
+  fn function_ref_at<H>(&self, path: ActorPath, parent: &ActorRef, handler: H) -> ActorRef
+  where
+    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
+  {
+    let dead_letters = self.dead_letters();
+    let boundary = self.function_boundary(FunctionBoundary::new_naming_recipient(
+      FunctionBoundary::function_handler(handler),
+      dead_letters,
+    ));
+    let fn_state = Arc::new(FunctionRefState::new(&*self.locks));
+    next_actor_ref(path, boundary)
+      .with_uid(next_actor_uid())
+      .with_owner_executor(self.id)
+      .with_system_route(self.non_cell_system_route())
+      .with_owner_tables(self.self_shared())
+      .with_function_ref_state(fn_state)
+      .with_parent(parent)
   }
 
   /// Registers a function reference below `parent`, running `handler`
