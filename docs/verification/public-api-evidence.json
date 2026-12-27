@@ -2761,7 +2761,7 @@
     "pbt": [
       "crates/remote/kernel-domain/src/envelope_header_test.rs#fields_and_required_keys"
     ],
-    "scope": "6 \u7a2e\u306e\u5236\u5fa1\u30de\u30cb\u30d5\u30a7\u30b9\u30c8\u3092 1 \u30d0\u30a4\u30c8\u3067\u5f80\u5fa9\u3057\u3001\u305d\u308c\u305e\u308c\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u306b\u5fc5\u8981\u306a\u5916\u5074\u306e Protobuf \u30ad\u30fc\u3092\u6c42\u3081\u308b\u3002"
+    "scope": "10 \u7a2e\u306e\u5236\u5fa1\u30de\u30cb\u30d5\u30a7\u30b9\u30c8\u3092 1 \u30d0\u30a4\u30c8\u3067\u5f80\u5fa9\u3057\u3001\u305d\u308c\u305e\u308c\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u306b\u5fc5\u8981\u306a\u5916\u5074\u306e Protobuf \u30ad\u30fc\u3092\u6c42\u3081\u308b\u3002"
   },
   "remote-control-wire-write": {
     "pbt": [
@@ -2796,7 +2796,8 @@
       "tools/lean/product/RemoteDomain/Proofs.lean#group_step_progress",
       "tools/lean/product/RemoteDomain/Proofs.lean#group_end_in_input",
       "tools/lean/product/RemoteDomain/Proofs.lean#group_key_rejects_beyond_depth",
-      "tools/lean/product/RemoteDomain/Proofs.lean#group_key_rejects_unmatched_end"
+      "tools/lean/product/RemoteDomain/Proofs.lean#group_key_rejects_unmatched_end",
+      "tools/lean/product/RemoteDomain/Proofs.lean#control_manifest_sender_field"
     ],
     "mbt": [
       "remote-envelope"
@@ -3191,6 +3192,7 @@
       "tools/lean/product/RemoteDomain/Proofs.lean#instrument_id_new_spec",
       "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_data_end_spec",
       "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_from_word_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_new_spec",
       "tools/lean/product/RemoteDomain/Proofs.lean#metadata_entry_round_trip"
     ],
     "pbt": [
@@ -3204,6 +3206,22 @@
       "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#one_timed_instrument_is_enough_to_time_serialization"
     ],
     "scope": "\u9001\u4fe1\u3068\u53d7\u4fe1\u306e\u77e5\u3089\u305b\u306f\u3001\u9014\u4e2d\u306e\u62e1\u5f35\u304c\u5931\u6557\u3057\u3066\u3082\u5168\u90e8\u306e\u62e1\u5f35\u306b\u5c4a\u304f\u30021 \u3064\u3067\u3082\u8a08\u6642\u3092\u6c42\u3081\u308c\u3070\u76f4\u5217\u5316\u3092\u8a08\u6642\u3059\u308b\u3002"
+  },
+  "remote-instrument-calls": {
+    "mbt": [
+      "remote-instrument-calls"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/remote_instrument_calls_mbt_test.rs#an_instrument_hears_of_every_message_on_both_sides",
+      "crates/remote/kernel/tests/remote_instrument_calls_mbt_test.rs#an_instrument_hears_of_a_message_whose_origin_is_refused",
+      "crates/remote/kernel/tests/remote_instrument_calls_mbt_test.rs#a_message_without_room_behind_the_metadata_is_dropped",
+      "crates/remote/kernel/tests/remote_instrument_calls_mbt_test.rs#an_instrument_does_not_hear_of_a_frame_that_nobody_can_read"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_instrument_calls_contract.qnt#sentIsReported",
+      "crates/remote/kernel/specs/interface/remote_instrument_calls_contract.qnt#receivedIsReported"
+    ],
+    "scope": "The connections call their instruments for user, handshake, Quarantined, compression and system messages on every stream that carries them: before and after the encoding, and after the decoding before the origin is checked. The replay sends every frame through the encoder and the decoder of two connections and covers unserializable, unreadable and oversized messages."
   },
   "remote-instruments": {
     "mbt": [
@@ -3365,6 +3383,19 @@
       "crates/remote/kernel/specs/interface/remote_system_message_contract.qnt#checksUidAtReceipt"
     ],
     "scope": "Prove monotonic SeqNo, cumulative Ack(n) prefix release, duplicate/gap receipt decisions, buffer-size overflow rejection, incarnation clear guards, and DeliveryPhase draining transitions in Lean 4."
+  },
+  "remote-system-wire": {
+    "pbt": [
+      "crates/remote/kernel/tests/remote_instrument_calls_mbt_test.rs#a_system_message_and_its_reply_arrive_as_they_were_sent",
+      "crates/remote/kernel/tests/remote_instrument_calls_mbt_test.rs#a_system_message_without_a_required_field_is_malformed"
+    ],
+    "mbt": [
+      "remote-instrument-calls"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_instrument_calls_contract.qnt#receivedIsReported"
+    ],
+    "scope": "ControlConnection::send_system writes SystemMessageEnvelope, Ack and Nack with the manifests and fields of Pekko, and the inbound control stream hands the same value over. A payload without a required field is refused."
   },
   "remote-system-message-runtime": {
     "mbt": [

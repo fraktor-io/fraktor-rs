@@ -121,7 +121,7 @@ struct System {
   association: ArteryAssociation<OutboundEnvelope<String>, Outbound, NoTimers, Epoch>,
   sampling: InboundSampling<NoTimers, Epoch>,
   socket: Socket,
-  inbound: InboundConnection<Strings<'static>>,
+  inbound: InboundConnection<String, Strings<'static>>,
   delivered: Vec<String>,
   dropped: Vec<EnvelopeError>,
   quarantined: Vec<ThisActorSystemQuarantinedEvent>,
@@ -155,6 +155,7 @@ impl System {
       | InboundEvent::Delivered { message, .. } => delivered.push(message),
       | InboundEvent::Refused { .. } => {},
       | InboundEvent::Dropped(error) => dropped.push(error),
+      | InboundEvent::System { .. } => panic!("no system message was sent"),
       | InboundEvent::ThisActorSystemQuarantined(event) => quarantined.push(event),
     })
   }
@@ -289,6 +290,7 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
       | InboundEvent::Delivered { .. } => panic!("handshake is not a user message"),
       | InboundEvent::Refused { .. } => {},
       | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
+      | InboundEvent::System { .. } => panic!("no system message was sent"),
       | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
     })
     .expect("well-formed framing");
@@ -305,6 +307,7 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
       | InboundEvent::Delivered { .. } => panic!("handshake is not a user message"),
       | InboundEvent::Refused { .. } => {},
       | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
+      | InboundEvent::System { .. } => panic!("no system message was sent"),
       | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
     })
     .expect("well-formed framing");
@@ -330,6 +333,7 @@ fn an_oversize_handshake_response_keeps_registration_and_the_control_connection(
       | InboundEvent::Delivered { .. } => panic!("the request is a control message"),
       | InboundEvent::Refused { .. } => {},
       | InboundEvent::Dropped(error) => panic!("the request decodes: {error:?}"),
+      | InboundEvent::System { .. } => panic!("no system message was sent"),
       | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
     })
     .expect("well-formed request");
@@ -587,6 +591,7 @@ fn dispatches_the_complete_frame_before_rejecting_the_next_length() {
         | InboundEvent::Delivered { .. } => panic!("handshake is not a user message"),
         | InboundEvent::Refused { .. } => {},
         | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       },
     );
@@ -1008,6 +1013,7 @@ fn delivered_paths(envelope: OutboundEnvelope<String>) -> (Option<String>, Optio
       },
       | InboundEvent::Refused { .. } => {},
       | InboundEvent::Dropped(error) => panic!("the frame decodes: {error:?}"),
+      | InboundEvent::System { .. } => panic!("no system message was sent"),
       | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
     })
     .expect("well-formed framing");

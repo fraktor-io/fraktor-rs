@@ -28,9 +28,12 @@ fn identifiers_fit_the_key() {
 }
 
 #[test]
-fn a_length_beyond_26_bits_has_no_entry() {
-  assert_eq!(MetadataEntry::new(id(31), 0x03FF_FFFF).map(MetadataEntry::word), Some(0x7FFF_FFFF));
-  assert_eq!(MetadataEntry::new(id(0), 0x0400_0000), None);
+fn a_length_is_cut_to_26_bits() {
+  assert_eq!(MetadataEntry::new(id(31), 0x03FF_FFFF).word(), 0x7FFF_FFFF);
+  for (length, cut) in [(0x0400_0000, 0), (0x0400_0001, 1), (u32::MAX, 0x03FF_FFFF)] {
+    let entry = MetadataEntry::new(id(3), length);
+    assert_eq!((entry.id(), entry.length(), entry.word()), (id(3), cut, 3 << 26 | cut));
+  }
 }
 
 #[test]
@@ -42,7 +45,7 @@ fn a_word_with_the_top_bit_has_no_entry() {
 
 #[test]
 fn data_ends_inside_the_container() {
-  let entry = MetadataEntry::new(id(1), 4).expect("an entry");
+  let entry = MetadataEntry::new(id(1), 4);
   assert_eq!(entry.data_end(4, 8), Some(8));
   for (start, limit) in [(4, 7), (8, 4), (usize::MAX, usize::MAX)] {
     assert_eq!(entry.data_end(start, limit), None);

@@ -16,7 +16,7 @@
 
 //! A decoded inbound message.
 
-use crate::kernel::{compression::CompressionMessage, quarantine::Quarantined};
+use crate::kernel::{compression::CompressionMessage, quarantine::Quarantined, system_message::SystemDeliveryMessage};
 
 /// A message that passes the checks of its origin (`Handshake.scala:242-335`,
 /// `InboundQuarantineCheck.scala:43-76`): every message except those of the handshake.
@@ -28,4 +28,6 @@ pub enum InboundMessage<M> {
   Quarantined(Quarantined),
   /// A compression table or its acknowledgement.
   Compression(CompressionMessage),
+  /// A system message with its sequence number, or the reply to one.
+  System(SystemDeliveryMessage<M>),
 }

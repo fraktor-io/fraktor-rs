@@ -129,7 +129,7 @@ struct PeerLink {
   sampling: NodeSampling,
   transport: SharedTransport,
   timer: SharedTimer,
-  inbound: InboundConnection<TextSerializer>,
+  inbound: InboundConnection<String, TextSerializer>,
   delivered: Vec<String>,
   dropped_envelopes: Vec<EnvelopeError>,
 }
@@ -188,6 +188,7 @@ impl PeerLink {
         | InboundEvent::Delivered { message: msg, .. } => delivered.push(msg),
         | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::System { .. } => eprintln!("received a system message"),
         | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
       })
       .map_err(|err| io::Error::other(format!("{} framing error: {err:?}", self.name)))

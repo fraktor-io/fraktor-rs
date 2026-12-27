@@ -57,8 +57,13 @@ impl<'a> MetadataEntries<'a> {
     Some(LeWord::decode(*word))
   }
 
+  /// The frame behind the word of the next entry: its data and all that follows.
+  pub(crate) fn rest(&self) -> &'a [u8] {
+    self.received.get(self.position + WORD..).unwrap_or_default()
+  }
+
   /// The data of the next entry, whose word is `entry`, as far as the frame holds it.
-  pub(crate) fn data(&self, entry: MetadataEntry) -> &'a [u8] {
+  fn data(&self, entry: MetadataEntry) -> &'a [u8] {
     let start = self.position + WORD;
     let limit = self.received.len();
     self.received.get(start..entry.data_end(start, limit).unwrap_or(limit)).unwrap_or_default()

@@ -198,7 +198,7 @@ structure compression_table.sketch_dimensions.SketchDimensions where
   width : Std.U32
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest]
-    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 24:0-39:1
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 24:0-46:1
     Visibility: public -/
 @[discriminant isize]
 inductive envelope_header.control_manifest.ControlManifest where
@@ -209,6 +209,9 @@ inductive envelope_header.control_manifest.ControlManifest where
 | ActorRefAdvertisementAck : envelope_header.control_manifest.ControlManifest
 | ManifestAdvertisement : envelope_header.control_manifest.ControlManifest
 | ManifestAdvertisementAck : envelope_header.control_manifest.ControlManifest
+| SystemMessageEnvelope : envelope_header.control_manifest.ControlManifest
+| SystemMessageDeliveryAck : envelope_header.control_manifest.ControlManifest
+| SystemMessageDeliveryNack : envelope_header.control_manifest.ControlManifest
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::KeySet]
     Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 23:0-25:1

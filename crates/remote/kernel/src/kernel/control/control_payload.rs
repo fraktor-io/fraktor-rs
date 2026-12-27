@@ -44,7 +44,7 @@ impl<'a> ControlPayload<'a> {
   pub fn check(manifest: ControlManifest, payload: &'a [u8]) -> Result<(), EnvelopeError> {
     let message = Self::Message(payload);
     message.require(manifest.required_outer())?;
-    let from = message.nested(1);
+    let from = message.nested(manifest.sender_field());
     from.require(KeySet::UNIQUE_ADDRESS)?;
     from.nested(1).require(KeySet::ADDRESS)?;
     if manifest.has_destination() {

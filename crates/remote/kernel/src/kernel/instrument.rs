@@ -22,6 +22,7 @@ mod instrumented_message;
 mod metadata_entries;
 mod remote_instrument;
 mod remote_instruments;
+mod remote_message;
 
 pub use instrument_diagnostic::InstrumentDiagnostic;
 pub use instrument_error::InstrumentError;
@@ -29,3 +30,4 @@ pub use instrumented_message::InstrumentedMessage;
 pub use metadata_entries::MetadataEntries;
 pub use remote_instrument::RemoteInstrument;
 pub use remote_instruments::RemoteInstruments;
+pub use remote_message::RemoteMessage;

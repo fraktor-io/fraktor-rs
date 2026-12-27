@@ -46,6 +46,7 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.varint_decode_progress
 #print axioms RemoteDomain.Proofs.control_manifest_round_trip
 #print axioms RemoteDomain.Proofs.control_manifest_required_keys
+#print axioms RemoteDomain.Proofs.control_manifest_sender_field
 #print axioms RemoteDomain.Proofs.control_manifest_unique_destination
 #print axioms RemoteDomain.Proofs.scalar_progress
 #print axioms RemoteDomain.Proofs.group_key_rejects_beyond_depth
@@ -123,6 +124,7 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.quarantined_notice_should_publish_spec
 #print axioms RemoteDomain.Proofs.instrument_id_new_spec
 #print axioms RemoteDomain.Proofs.metadata_length_limit
+#print axioms RemoteDomain.Proofs.metadata_entry_new_spec
 #print axioms RemoteDomain.Proofs.metadata_entry_from_word_spec
 #print axioms RemoteDomain.Proofs.metadata_entry_round_trip
 #print axioms RemoteDomain.Proofs.metadata_entry_data_end_spec

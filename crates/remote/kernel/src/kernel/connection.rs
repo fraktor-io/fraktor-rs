@@ -19,6 +19,7 @@
 
 mod connection_error;
 mod control_connection;
+mod decoded_message;
 mod inbound_connection;
 mod inbound_event;
 mod inbound_message;

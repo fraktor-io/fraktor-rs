@@ -130,7 +130,7 @@ struct Harness {
   association: ArteryAssociation<Message, Discard, FakeTimer, FakeClock>,
   sampling: InboundSampling<FakeTimer, FakeClock>,
   outbound: Outbound,
-  inbound: InboundConnection<MessageSerializer>,
+  inbound: InboundConnection<Message, MessageSerializer>,
   /// The frame between the two, and the header it was written with.
   frame: Option<(Vec<u8>, EnvelopeHeader)>,
   sent: usize,
@@ -205,7 +205,9 @@ impl Harness {
         | InboundEvent::Delivered { message, .. } => outcomes.push(name_of(&message, number)),
         | InboundEvent::Dropped(EnvelopeError::InvalidUserPayload) => outcomes.push("refused".to_owned()),
         | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
-        | InboundEvent::Refused { .. } | InboundEvent::ThisActorSystemQuarantined(_) => panic!("the peer is admitted"),
+        | InboundEvent::Refused { .. } | InboundEvent::System { .. } | InboundEvent::ThisActorSystemQuarantined(_) => {
+          panic!("the peer is admitted")
+        },
       });
     received.expect("well-formed framing");
     assert_eq!(outcomes.len(), 1, "one frame has one outcome: {outcomes:?}");

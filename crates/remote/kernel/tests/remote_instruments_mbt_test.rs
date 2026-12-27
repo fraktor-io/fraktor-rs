@@ -17,8 +17,6 @@
 //! Metadata of remote instruments: malformed sections, the hooks around a message, and the replay
 //! of `specs/interface/remote_instruments_contract.qnt` (#446).
 
-extern crate fraktor_remote_testkit;
-
 use std::{
   cell::RefCell,
   collections::BTreeSet,
@@ -32,8 +30,10 @@ use std::{
 
 use fraktor_remote_kernel::kernel::instrument::{
   InstrumentDiagnostic, InstrumentError, InstrumentedMessage, MetadataEntries, RemoteInstrument, RemoteInstruments,
+  RemoteMessage,
 };
 use fraktor_remote_kernel_domain::instrument_metadata::InstrumentId;
+use fraktor_remote_testkit::FakeClock;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -86,7 +86,7 @@ impl RemoteInstrument<u32> for Recorder {
     write: &mut dyn FnMut(&[u8]),
   ) -> Result<(), InstrumentError> {
     // An instrument that has nothing to say about the message writes nothing.
-    if *message.message != 0 {
+    if message.message != RemoteMessage::User(&0) {
       write(&[self.id]);
       write(&[self.id]);
     }
@@ -105,12 +105,12 @@ impl RemoteInstrument<u32> for Recorder {
     self.record(format!("sent {} {message:?} {size} {time:?}", self.id))
   }
 
-  fn read_metadata(&mut self, _: &InstrumentedMessage<'_, u32>, metadata: &[u8]) -> Result<(), InstrumentError> {
+  fn read_metadata(&mut self, _: &InstrumentedMessage<'_, u32>, frame: &[u8]) -> Result<(), InstrumentError> {
     // The replay cuts an entry after its first byte. Anything but the whole entry is spelled out.
-    if metadata == [self.id, self.id] {
+    if frame.starts_with(&[self.id, self.id]) {
       self.record(format!("read {}", self.id))
     } else {
-      self.record(format!("read {} {metadata:?}", self.id))
+      self.record(format!("read {} {frame:?}", self.id))
     }
   }
 
@@ -136,7 +136,7 @@ fn instruments(
   log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static,
 ) -> RemoteInstruments<u32> {
   let boxed = |recorder| Box::new(recorder) as Box<dyn RemoteInstrument<u32>>;
-  RemoteInstruments::new(recorders.into_iter().map(boxed).collect(), log)
+  RemoteInstruments::new(recorders.into_iter().map(boxed).collect(), FakeClock::default(), log)
 }
 
 /// A log that keeps the text of each diagnostic.
@@ -146,7 +146,7 @@ fn text_log(log: &Calls) -> impl FnMut(InstrumentDiagnostic<'_>) + Send + 'stati
 }
 
 const MESSAGE: InstrumentedMessage<'static, u32> =
-  InstrumentedMessage { recipient: Some("pekko://b/user/b"), message: &7, sender: None };
+  InstrumentedMessage { recipient: Some("pekko://b/user/b"), message: RemoteMessage::User(&7), sender: None };
 
 /// What the instruments `ids` read and log for a section of `length` bytes at the start of `received`.
 fn read(ids: &[u8], received: &[u8], length: usize) -> (Vec<String>, Vec<String>) {
@@ -186,6 +186,13 @@ fn an_entry_that_the_frame_cuts_is_read_as_far_as_it_was_received() {
   assert_eq!(read(&[1, 2], &[], 0), (Vec::new(), Vec::new()));
 }
 
+// `RemoteInstrument.scala:301-311`: the buffer stands at the entry and ends with the frame.
+#[test]
+fn an_instrument_may_read_on_behind_its_entry() {
+  let received = [1, 0, 0, 4, 1, 9, 9];
+  assert_eq!(read(&[1], &received, 5), (vec!["read 1 [1, 9, 9]".to_owned()], Vec::new()));
+}
+
 // The buffer goes on behind the section, so nothing fails there.
 #[test]
 fn an_entry_that_only_runs_past_the_section_is_the_last_one_read() {
@@ -210,7 +217,7 @@ fn an_entry_with_the_top_bit_in_its_word_is_read_by_nobody() {
 fn an_instrument_that_writes_nothing_has_no_entry() {
   let calls = Calls::default();
   let recorders = recorders(&BTreeSet::from([1, 2]), &BTreeSet::new(), &calls);
-  let message = InstrumentedMessage { message: &0, ..MESSAGE };
+  let message = InstrumentedMessage { message: RemoteMessage::User(&0), ..MESSAGE };
   assert_eq!(instruments(recorders, |diagnostic| panic!("{diagnostic}")).serialize(&message, ROOM), None);
   assert_eq!(take(&calls), ["write 1", "write 2"]);
 }

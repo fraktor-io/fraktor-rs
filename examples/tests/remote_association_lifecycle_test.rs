@@ -96,7 +96,7 @@ type TestAssoc = ArteryAssociation<
 struct TcpPeer {
   assoc: TestAssoc,
   sampling: InboundSampling<FakeTimer, StdRemoteClock>,
-  inbound: InboundConnection<TextSerializer>,
+  inbound: InboundConnection<String, TextSerializer>,
   rx: mpsc::Receiver<(u8, Vec<u8>)>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
   magic: [u8; 4],
@@ -161,6 +161,7 @@ impl TcpPeer {
         | InboundEvent::Delivered { envelope: env, message: msg } => out.push((env.header().origin_uid, msg)),
         | InboundEvent::Refused { origin, .. } => self.refused.push(origin),
         | InboundEvent::Dropped(err) => panic!("unexpected drop: {err:?}"),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("inbound receive");

@@ -116,7 +116,7 @@ struct Received {
 struct System {
   association: ArteryAssociation<(), Acknowledged, FakeTimer, FakeClock>,
   sampling: InboundSampling<FakeTimer, FakeClock>,
-  streams: [InboundConnection<NoUserMessages>; 3],
+  streams: [InboundConnection<(), NoUserMessages>; 3],
   tables: u8,
 }
 
@@ -152,6 +152,7 @@ impl System {
           received.refused.push((message, envelope.header().origin_uid, origin));
         },
         | InboundEvent::Dropped(error) => received.dropped.push(error),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => received.events.push(event),
       })
       .expect("well-formed framing");

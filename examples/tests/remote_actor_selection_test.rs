@@ -203,7 +203,7 @@ type SelectionAssoc = ArteryAssociation<
 struct SelectionPeer {
   assoc: SelectionAssoc,
   sampling: InboundSampling<FakeTimer, StdRemoteClock>,
-  inbound: InboundConnection<TestSelectionSerializer>,
+  inbound: InboundConnection<TestWire, TestSelectionSerializer>,
   rx: FrameReceiver,
   reader: Option<ReaderJoin>,
   magic: [u8; 4],
@@ -271,6 +271,7 @@ impl SelectionPeer {
         | InboundEvent::Delivered { envelope: env, message: m } => out.push((env.header().origin_uid, m)),
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(e) => panic!("dropped envelope: {e:?}"),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("inbound receive");

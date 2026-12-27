@@ -30,14 +30,11 @@ impl MetadataEntry {
   /// The first length that 26 bits do not hold.
   pub const LENGTH_LIMIT: u32 = 67_108_864;
 
-  /// The entry of `id` with `length` bytes of data; `None` when the length needs more than 26 bits.
+  /// The entry of `id` for `length` bytes of data. A longer length is cut to its lowest 26 bits, and
+  /// the entry then names fewer bytes than were written (`RemoteInstrument.scala:436-437`).
   #[must_use]
-  pub const fn new(id: InstrumentId, length: u32) -> Option<Self> {
-    if length < Self::LENGTH_LIMIT {
-      Some(Self { id, length })
-    } else {
-      None
-    }
+  pub const fn new(id: InstrumentId, length: u32) -> Self {
+    Self { id, length: length % Self::LENGTH_LIMIT }
   }
 
   /// The instrument that wrote the entry.

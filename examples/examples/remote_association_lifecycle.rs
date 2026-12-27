@@ -173,7 +173,7 @@ struct LifecycleNode {
   system: ActorSystem,
   association: Assoc,
   sampling: InboundSampling<SchedulerRemoteTimer, StdRemoteClock>,
-  inbound: InboundConnection<PlainSerializer>,
+  inbound: InboundConnection<String, PlainSerializer>,
   rx: mpsc::Receiver<NodeInput>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
   listener: Option<StdTcpListener>,
@@ -287,6 +287,7 @@ impl LifecycleNode {
         | InboundEvent::Delivered { envelope, message: msg } => delivered.push((envelope.header().origin_uid, msg)),
         | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::System { .. } => eprintln!("received a system message"),
         | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
       })
       .map_err(|err| io::Error::other(format!("inbound receive failed: {err:?}")))?;

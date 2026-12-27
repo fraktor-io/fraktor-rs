@@ -17,8 +17,6 @@
 //! Port of `RemoteInstrumentsSerializationSpec.scala` (Pekko v2.0.0). A recipient that records what
 //! the instruments read stands in for the test probe.
 
-extern crate fraktor_remote_testkit;
-
 use std::{
   mem,
   sync::{Arc, Mutex},
@@ -27,8 +25,10 @@ use std::{
 
 use fraktor_remote_kernel::kernel::instrument::{
   InstrumentDiagnostic, InstrumentError, InstrumentedMessage, MetadataEntries, RemoteInstrument, RemoteInstruments,
+  RemoteMessage,
 };
 use fraktor_remote_kernel_domain::instrument_metadata::InstrumentId;
+use fraktor_remote_testkit::FakeClock;
 
 type Probe = Arc<Mutex<Vec<String>>>;
 
@@ -79,15 +79,15 @@ impl RemoteInstrument<&'static str> for TestInstrument {
   fn read_metadata(
     &mut self,
     message: &InstrumentedMessage<'_, &'static str>,
-    metadata: &[u8],
+    frame: &[u8],
   ) -> Result<(), InstrumentError> {
     if self.read_fails {
       return Err(InstrumentError::new("boom"));
     }
-    let (size, text) = metadata.split_first_chunk::<4>().expect("the length");
-    assert_eq!(u32::from_le_bytes(*size) as usize, text.len());
-    let text = str::from_utf8(text).expect("the text");
-    self.probe.lock().expect("no instrument panicked").push(format!("{}-{}-{text}", message.message, self.id));
+    let RemoteMessage::User(message) = message.message else { panic!("a user message, got {message:?}") };
+    let (size, rest) = frame.split_first_chunk::<4>().expect("the length");
+    let text = str::from_utf8(&rest[..u32::from_le_bytes(*size) as usize]).expect("the text");
+    self.probe.lock().expect("no instrument panicked").push(format!("{message}-{}-{text}", self.id));
     Ok(())
   }
 
@@ -110,12 +110,12 @@ fn remote_instruments(
   log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static,
 ) -> RemoteInstruments<&'static str> {
   let boxed = |instrument: &TestInstrument| Box::new(instrument.clone()) as Box<dyn RemoteInstrument<&'static str>>;
-  RemoteInstruments::new(instruments.iter().map(boxed).collect(), log)
+  RemoteInstruments::new(instruments.iter().map(boxed).collect(), FakeClock::default(), log)
 }
 
 /// Sends `message` between the two sides and returns the debug log.
 fn serialize_deserialize(from: &[TestInstrument], to: &[TestInstrument], message: &'static str) -> Vec<String> {
-  let message = InstrumentedMessage { recipient: None, message: &message, sender: None };
+  let message = InstrumentedMessage { recipient: None, message: RemoteMessage::User(&message), sender: None };
   let log = Probe::default();
   let text_log = || {
     let log = log.clone();
@@ -129,7 +129,7 @@ fn serialize_deserialize(from: &[TestInstrument], to: &[TestInstrument], message
 
 #[test]
 fn not_write_anything_in_the_buffer_if_not_deserializing() {
-  let message = InstrumentedMessage { recipient: None, message: &"foo", sender: None };
+  let message = InstrumentedMessage { recipient: None, message: RemoteMessage::User(&"foo"), sender: None };
   let section = remote_instruments(&[], |diagnostic| panic!("{diagnostic}")).serialize(&message, ROOM);
   assert_eq!(section, None);
 }

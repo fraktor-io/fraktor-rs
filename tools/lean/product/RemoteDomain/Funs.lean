@@ -1126,7 +1126,7 @@ def compression_table.table_version.TableVersion.impl.value
   ok self.value
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::from_byte]:
-    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 47:2-58:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 54:2-68:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.from_byte
   (byte : Std.U8) :
@@ -1151,10 +1151,19 @@ def envelope_header.control_manifest.ControlManifest.from_byte
   | 105#uscalar =>
     ok (some
       envelope_header.control_manifest.ControlManifest.ManifestAdvertisementAck)
+  | 106#uscalar =>
+    ok (some
+      envelope_header.control_manifest.ControlManifest.SystemMessageEnvelope)
+  | 107#uscalar =>
+    ok (some
+      envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryAck)
+  | 108#uscalar =>
+    ok (some
+      envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryNack)
   | _ => ok none
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::to_byte]:
-    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 62:2-72:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 72:2-85:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.to_byte
   (self : envelope_header.control_manifest.ControlManifest) :
@@ -1174,6 +1183,14 @@ def envelope_header.control_manifest.ControlManifest.to_byte
   | envelope_header.control_manifest.ControlManifest.ManifestAdvertisementAck
     =>
     ok 105#u8
+  | envelope_header.control_manifest.ControlManifest.SystemMessageEnvelope =>
+    ok 106#u8
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryAck
+    =>
+    ok 107#u8
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryNack
+    =>
+    ok 108#u8
 
 /-- [fraktor_remote_kernel_domain::envelope_header::key_set::{fraktor_remote_kernel_domain::envelope_header::key_set::KeySet}::from_bits]:
     Source: 'crates/remote/kernel-domain/src/envelope_header/key_set.rs', lines 53:2-55:3
@@ -1183,7 +1200,7 @@ def envelope_header.key_set.KeySet.from_bits
   ok { bits }
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::required_outer]:
-    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 76:2-85:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 89:2-100:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.required_outer
   (self : envelope_header.control_manifest.ControlManifest) :
@@ -1229,9 +1246,60 @@ def envelope_header.control_manifest.ControlManifest.required_outer
     let i1 ← 1#u64 <<< 16#i32
     let i2 ← lift (i ||| i1)
     envelope_header.key_set.KeySet.from_bits i2
+  | envelope_header.control_manifest.ControlManifest.SystemMessageEnvelope =>
+    let i ← 1#u64 <<< 10#i32
+    let i1 ← 1#u64 <<< 16#i32
+    let i2 ← lift (i ||| i1)
+    let i3 ← 1#u64 <<< 32#i32
+    let i4 ← lift (i2 ||| i3)
+    let i5 ← 1#u64 <<< 42#i32
+    let i6 ← lift (i4 ||| i5)
+    envelope_header.key_set.KeySet.from_bits i6
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryAck
+    =>
+    let i ← 1#u64 <<< 8#i32
+    let i1 ← 1#u64 <<< 18#i32
+    let i2 ← lift (i ||| i1)
+    envelope_header.key_set.KeySet.from_bits i2
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryNack
+    =>
+    let i ← 1#u64 <<< 8#i32
+    let i1 ← 1#u64 <<< 18#i32
+    let i2 ← lift (i ||| i1)
+    envelope_header.key_set.KeySet.from_bits i2
+
+/-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::sender_field]:
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 104:2-116:3
+    Visibility: public -/
+def envelope_header.control_manifest.ControlManifest.sender_field
+  (self : envelope_header.control_manifest.ControlManifest) :
+  Result Std.U32
+  := do
+  match self with
+  | envelope_header.control_manifest.ControlManifest.Quarantined => ok 1#u32
+  | envelope_header.control_manifest.ControlManifest.HandshakeReq => ok 1#u32
+  | envelope_header.control_manifest.ControlManifest.HandshakeRsp => ok 1#u32
+  | envelope_header.control_manifest.ControlManifest.ActorRefAdvertisement =>
+    ok 1#u32
+  | envelope_header.control_manifest.ControlManifest.ActorRefAdvertisementAck
+    =>
+    ok 1#u32
+  | envelope_header.control_manifest.ControlManifest.ManifestAdvertisement =>
+    ok 1#u32
+  | envelope_header.control_manifest.ControlManifest.ManifestAdvertisementAck
+    =>
+    ok 1#u32
+  | envelope_header.control_manifest.ControlManifest.SystemMessageEnvelope =>
+    ok 5#u32
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryAck
+    =>
+    ok 2#u32
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryNack
+    =>
+    ok 2#u32
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::has_destination]:
-    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 89:2-91:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 120:2-122:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.has_destination
   (self : envelope_header.control_manifest.ControlManifest) : Result Bool := do
@@ -1249,9 +1317,17 @@ def envelope_header.control_manifest.ControlManifest.has_destination
   | envelope_header.control_manifest.ControlManifest.ManifestAdvertisementAck
     =>
     ok false
+  | envelope_header.control_manifest.ControlManifest.SystemMessageEnvelope =>
+    ok false
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryAck
+    =>
+    ok false
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryNack
+    =>
+    ok false
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::has_unique_destination]:
-    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 95:2-97:3
+    Source: 'crates/remote/kernel-domain/src/envelope_header/control_manifest.rs', lines 126:2-128:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.has_unique_destination
   (self : envelope_header.control_manifest.ControlManifest) : Result Bool := do
@@ -1267,6 +1343,14 @@ def envelope_header.control_manifest.ControlManifest.has_unique_destination
   | envelope_header.control_manifest.ControlManifest.ManifestAdvertisement =>
     ok false
   | envelope_header.control_manifest.ControlManifest.ManifestAdvertisementAck
+    =>
+    ok false
+  | envelope_header.control_manifest.ControlManifest.SystemMessageEnvelope =>
+    ok false
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryAck
+    =>
+    ok false
+  | envelope_header.control_manifest.ControlManifest.SystemMessageDeliveryNack
     =>
     ok false
 
@@ -2675,18 +2759,18 @@ def instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT : Std.U32 :=
   67108864#u32
 
 /-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::new]:
-    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 35:2-41:3
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 36:2-38:3
     Visibility: public -/
 def instrument_metadata.metadata_entry.MetadataEntry.new
   (id : instrument_metadata.instrument_id.InstrumentId) (length : Std.U32) :
-  Result (Option instrument_metadata.metadata_entry.MetadataEntry)
+  Result instrument_metadata.metadata_entry.MetadataEntry
   := do
-  if length < instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
-  then ok (some { id, length })
-  else ok none
+  let i ←
+    length % instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT
+  ok { id, length := i }
 
 /-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::id]:
-    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 45:2-47:3
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 42:2-44:3
     Visibility: public -/
 def instrument_metadata.metadata_entry.MetadataEntry.impl.id
   (self : instrument_metadata.metadata_entry.MetadataEntry) :
@@ -2695,7 +2779,7 @@ def instrument_metadata.metadata_entry.MetadataEntry.impl.id
   ok self.id
 
 /-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::length]:
-    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 51:2-53:3
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 48:2-50:3
     Visibility: public -/
 def instrument_metadata.metadata_entry.MetadataEntry.impl.length
   (self : instrument_metadata.metadata_entry.MetadataEntry) :
@@ -2704,7 +2788,7 @@ def instrument_metadata.metadata_entry.MetadataEntry.impl.length
   ok self.length
 
 /-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::word]:
-    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 57:2-59:3
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 54:2-56:3
     Visibility: public -/
 def instrument_metadata.metadata_entry.MetadataEntry.word
   (self : instrument_metadata.metadata_entry.MetadataEntry) :
@@ -2716,7 +2800,7 @@ def instrument_metadata.metadata_entry.MetadataEntry.word
   i2 + self.length
 
 /-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::from_word]:
-    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 64:2-69:3
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 61:2-66:3
     Visibility: public -/
 def instrument_metadata.metadata_entry.MetadataEntry.from_word
   (word : Std.U32) :
@@ -2734,7 +2818,7 @@ def instrument_metadata.metadata_entry.MetadataEntry.from_word
     ok (some { id, length := i2 })
 
 /-- [fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::{fraktor_remote_kernel_domain::instrument_metadata::metadata_entry::MetadataEntry}::data_end]:
-    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 74:2-80:3
+    Source: 'crates/remote/kernel-domain/src/instrument_metadata/metadata_entry.rs', lines 71:2-77:3
     Visibility: public -/
 def instrument_metadata.metadata_entry.MetadataEntry.data_end
   (self : instrument_metadata.metadata_entry.MetadataEntry) (start : Std.Usize)

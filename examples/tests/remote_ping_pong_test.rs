@@ -159,6 +159,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
         | InboundEvent::Delivered { message: m, .. } => msgs.push(m),
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(e) => panic!("dropped: {e:?}"),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("inbound a");
@@ -173,6 +174,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
         | InboundEvent::Delivered { message: m, .. } => msgs.push(m),
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(e) => panic!("dropped: {e:?}"),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("inbound b");

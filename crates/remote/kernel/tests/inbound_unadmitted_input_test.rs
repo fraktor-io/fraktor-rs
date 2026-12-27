@@ -130,7 +130,7 @@ enum Origin {
 struct Receiver {
   association: ArteryAssociation<usize, Discard, FakeTimer, FakeClock>,
   sampling: InboundSampling<FakeTimer, FakeClock>,
-  inbound: InboundConnection<Length>,
+  inbound: InboundConnection<usize, Length>,
   decoded: Rc<Cell<usize>>,
   delivered: Vec<usize>,
   refused: Vec<(InboundMessage<usize>, u64, RefusedOrigin)>,
@@ -195,6 +195,7 @@ impl Receiver {
         *refused_recipient = envelope.recipient().map(str::to_owned);
       },
       | InboundEvent::Dropped(_) => *dropped += 1,
+      | InboundEvent::System { .. } => panic!("no system message was sent"),
       | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
     })
   }

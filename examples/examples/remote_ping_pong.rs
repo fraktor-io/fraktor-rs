@@ -128,7 +128,7 @@ struct RemoteNode {
   system: ActorSystem,
   association: NodeAssociation,
   sampling: InboundSampling<SchedulerRemoteTimer, StdRemoteClock>,
-  inbound: InboundConnection<TextSerializer>,
+  inbound: InboundConnection<String, TextSerializer>,
   rx: mpsc::Receiver<NodeInput>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
   listener: Option<StdTcpListener>,
@@ -244,6 +244,7 @@ impl RemoteNode {
         | InboundEvent::Delivered { message: msg, .. } => batch.push(msg),
         | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::System { .. } => eprintln!("received a system message"),
         | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
       })
       .map_err(|err| io::Error::other(format!("inbound receive failed: {err:?}")))?;
