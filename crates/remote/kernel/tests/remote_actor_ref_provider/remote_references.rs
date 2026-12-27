@@ -21,6 +21,7 @@ use std::time::Duration;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef},
+  dispatch::SystemMessage,
   sync::Arc,
   timing::timeout::Timeout,
 };
@@ -77,7 +78,64 @@ fn a_refused_watch_tells_the_watcher_that_the_actor_is_gone() {
   host.system.watch(&watcher, &remote);
   host.settle("remote-watcher");
   let lines = host.take_lines();
-  assert_eq!(lines, ["error: swallowing exception during message send (the wire is cut)"]);
+  assert_eq!(
+    lines,
+    [
+      "error: swallowing exception during message send (the wire is cut)",
+      "/user/echo is gone, confirmed: false, address: false"
+    ]
+  );
+}
+
+#[test]
+fn a_refused_system_message_ends_as_its_kind_says() {
+  let (mut host, remote) = start(false);
+  host.transport().fail_sends(true);
+  host.system.stop(&remote);
+  let lines = host.take_lines();
+  assert_eq!(
+    lines,
+    [
+      "error: swallowing exception during message send (the wire is cut)",
+      "dead letter: suppressed Terminate() to /deadLetters"
+    ]
+  );
+}
+
+/// `RemoteActorRefProvider.scala:121-152`, `ActorRef.scala:717-722`.
+#[test]
+fn a_dropped_watch_tells_the_watcher_that_the_actor_is_gone() {
+  let (mut host, remote) = start(true);
+  host.system.watch(&host.echo, &remote);
+  host.settle("remote-watcher");
+  assert_eq!(host.take_lines(), ["watcher: WatchRemote"]);
+  let watch = SystemMessage::Watch { watchee: remote, watcher: host.echo.clone() };
+  host.drop_envelope(Message::with_display(watch));
+  host.settle("remote-watcher");
+  assert_eq!(host.take_lines(), ["/user/echo is gone, confirmed: false, address: false"]);
+}
+
+/// `ActorRef.scala:671, 688-690, 710`.
+#[test]
+fn a_dropped_system_message_ends_as_its_kind_says() {
+  let (host, remote) = start(true);
+  let dead_letters = host.system.dead_letters();
+  let unwatch = SystemMessage::Unwatch { watchee: remote.clone(), watcher: host.echo.clone() };
+  let own_watch = SystemMessage::Watch { watchee: remote.clone(), watcher: dead_letters };
+  let gone =
+    SystemMessage::DeathWatchNotification { actor: remote, existence_confirmed: true, address_terminated: false };
+  for silent in [unwatch, own_watch] {
+    host.drop_envelope(Message::with_display(silent));
+  }
+  assert_eq!(host.take_lines(), Vec::<String>::new());
+  for message in [SystemMessage::Terminate, gone, SystemMessage::Suspend] {
+    host.drop_envelope(Message::with_display(message));
+  }
+  let lines = host.take_lines();
+  assert_eq!(lines.len(), 3, "{lines:?}");
+  assert_eq!(lines[0], "dead letter: suppressed Terminate() to /deadLetters");
+  assert!(lines[1].starts_with("dead letter: suppressed DeathWatchNotification("), "{lines:?}");
+  assert_eq!(lines[2], "dead letter: Suspend() to /user/echo");
 }
 
 #[test]

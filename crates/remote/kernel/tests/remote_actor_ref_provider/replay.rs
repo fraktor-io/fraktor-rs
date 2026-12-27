@@ -18,7 +18,11 @@
 
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc};
 
-use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_ref::ActorRef},
+  dispatch::SystemMessage,
+  message::Message,
+};
 use fraktor_actor_kernel_domain::actor::Address as ActorAddress;
 use fraktor_remote_kernel::kernel::remote_provider::RemoteSettings;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
@@ -133,6 +137,19 @@ enum Watcher {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "tag", content = "value")]
+enum Payload {
+  #[serde(rename = "OrdinaryPayload")]
+  Ordinary,
+  #[serde(rename = "WatchPayload")]
+  Watch,
+  #[serde(rename = "UnwatchPayload")]
+  Unwatch,
+  #[serde(rename = "TerminatePayload")]
+  Terminate,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "tag", content = "value")]
 enum Delivery {
   NothingSent,
   OnWire,
@@ -140,6 +157,9 @@ enum Delivery {
   DroppedWithWarning,
   DroppedSilently,
   ToDeadLettersWithError,
+  ToDeadLetters,
+  WatcherIsTold,
+  SuppressedDeadLetter,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -291,6 +311,10 @@ impl Walk {
         0,
         ["error: swallowing exception during message send (the wire is cut)", "dead letter: ping to /deadLetters"],
       ) => Delivery::ToDeadLettersWithError,
+      | (0, ["dead letter: ping to /user/echo"]) => Delivery::ToDeadLetters,
+      | (0, ["/user/echo is gone, confirmed: false, address: false"]) => Delivery::WatcherIsTold,
+      | (0, ["dead letter: suppressed Terminate() to /deadLetters"]) => Delivery::SuppressedDeadLetter,
+      | (0, [line]) if line.starts_with("dead letter: Watch(") => Delivery::ToDeadLetters,
       | other => panic!("a message goes to one place: {other:?}"),
     };
     self.view = View { answer: Answer::Nothing, asked: false, logged: false, delivery, ..self.view };
@@ -314,6 +338,20 @@ impl Walk {
         }
       });
     }
+  }
+
+  /// Has the transport drop an envelope that it took, while `/user/echo` watches the remote actor.
+  fn drop_envelope(&mut self, payload: Payload) {
+    self.send(false, |host, remote| host.system.watch(&host.echo, remote));
+    self.send(false, |host, remote| {
+      let (watchee, watcher) = (remote.clone(), host.echo.clone());
+      host.drop_envelope(match payload {
+        | Payload::Ordinary => Message::new("ping".to_owned()),
+        | Payload::Watch => Message::with_display(SystemMessage::Watch { watchee, watcher }),
+        | Payload::Unwatch => Message::with_display(SystemMessage::Unwatch { watchee, watcher }),
+        | Payload::Terminate => Message::with_display(SystemMessage::Terminate),
+      });
+    });
   }
 
   fn resolve_text(&mut self, text: Text) {
@@ -431,6 +469,8 @@ impl ReplayDriver for Walk {
       | "watchRemote" => self.watch(pick(step, "watcher"), true),
       | "mutantInterceptsWatcherOwnWatch" => self.watch(Watcher::RemoteWatcher, true),
       | "unwatchRemote" => self.watch(pick(step, "watcher"), false),
+      | "transportDropsEnvelope" => self.drop_envelope(pick(step, "payload")),
+      | "mutantPublishesDroppedWatch" => self.drop_envelope(Payload::Watch),
       | "terminate" | "mutantShutdownSkipsTransport" => self.terminate(),
       | "transportEnds" => self.end_transport(pick(step, "fails")),
       | other => panic!("the driver does not know the action `{other}`"),
@@ -502,6 +542,7 @@ fn assert_follows(driven: bool) {
     "tellRemoteWhileTransportFails",
     "watchRemote",
     "unwatchRemote",
+    "transportDropsEnvelope",
     "terminate",
     "transportEnds",
   ];
@@ -577,4 +618,11 @@ fn remote_actor_ref_provider_rejects_each_mutant() {
   let actual = View { system: Life::StartFailed, ..View::INITIAL };
   let action = "mutantTransportBindFailureStartsSystem".to_owned();
   assert_eq!(found, Divergence { action, expected, actual }, "no system without its transport");
+
+  let found = divergence_of("mutantPublishesDroppedWatch");
+  let up = View::up(found.actual.watches);
+  let expected = View { delivery: Delivery::ToDeadLetters, ..up };
+  let actual = View { delivery: Delivery::WatcherIsTold, ..up };
+  let action = "mutantPublishesDroppedWatch".to_owned();
+  assert_eq!(found, Divergence { action, expected, actual }, "the watcher learns that the watch was dropped");
 }

@@ -32,12 +32,12 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_ref_provider::{ActorRefProvider, ActorRefProviderFactory, LocalActorRefProvider},
     actor_system::{ActorSystem, WeakActorSystem},
-    dead_letter::DeadLetter,
+    dead_letter::{DeadLetter, SuppressedDeadLetter},
     error::ConfigurationError,
     logging::{Error, Info, LogEvent, Warning},
     setup::{ActorSystemSetup, BootstrapSetup, ClockSetup},
     supervision::ActorError,
-    Actor, ActorContext, Identify, Props, ProviderSelection,
+    Actor, ActorContext, Identify, Props, ProviderSelection, Terminated,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   event::EventClass,
@@ -48,9 +48,13 @@ use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::Clock;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::{AdvancedSettings, AdvancedValues, ArterySettings},
+  envelope::OutboundEnvelope,
   remote_provider::{transport::RemoteTransport, RemoteActorRefProviderFactory, RemoteSettings},
   remote_watcher::{UnwatchRemote, WatchRemote},
+  system_message::SystemMessageEnvelope,
 };
+
+use fraktor_remote_kernel_domain::system_message::SeqNo;
 
 use super::TestTransport;
 use crate::support::{TestBoundary, TestSignals, TestTime};
@@ -58,6 +62,7 @@ use crate::support::{TestBoundary, TestSignals, TestTime};
 const LIMIT: Duration = Duration::from_secs(10);
 pub(crate) const HOST: &str = "127.0.0.1";
 pub(crate) const PORT: u16 = 25520;
+const PEER: &str = "fraktor://peer@127.0.0.1:25521/user/echo";
 
 type Lines = Arc<Mutex<Vec<String>>>;
 
@@ -70,7 +75,7 @@ impl Clock for ManualClock {
   }
 }
 
-/// Does nothing with a message, or notes what the remote watcher is asked for.
+/// Notes who is gone and what the remote watcher is asked for, and does nothing with any other message.
 struct Noting(Lines);
 
 impl Actor for Noting {
@@ -79,6 +84,10 @@ impl Actor for Noting {
       lock(&self.0).push("watcher: WatchRemote".to_owned());
     } else if message.is::<UnwatchRemote>() {
       lock(&self.0).push("watcher: UnwatchRemote".to_owned());
+    } else if let Some(gone) = message.downcast_ref::<Terminated>() {
+      let (existed, address) = (gone.existence_confirmed(), gone.address_terminated());
+      let target = gone.target().path().to_string_without_address();
+      lock(&self.0).push(format!("{target} is gone, confirmed: {existed}, address: {address}"));
     }
     Ok(())
   }
@@ -103,15 +112,22 @@ fn record(system: &WeakActorSystem, lines: &Lines) {
       let message = letter.message().downcast_ref::<String>().cloned();
       let message = message.unwrap_or_else(|| letter.message().display_text());
       format!("dead letter: {message} to {}", letter.recipient().path().to_string_without_address())
+    } else if let Some(letter) = message.downcast_ref::<SuppressedDeadLetter>() {
+      let recipient = letter.recipient().path().to_string_without_address();
+      format!("dead letter: suppressed {} to {recipient}", letter.message().display_text())
     } else {
       return;
     };
     lock(&noted).push(line);
   });
   let events = system.event_stream().expect("the system runs");
-  for class in
-    [EventClass::of::<Error>(), EventClass::of::<Warning>(), EventClass::of::<Info>(), EventClass::of::<DeadLetter>()]
-  {
+  for class in [
+    EventClass::of::<Error>(),
+    EventClass::of::<Warning>(),
+    EventClass::of::<Info>(),
+    EventClass::of::<DeadLetter>(),
+    EventClass::of::<SuppressedDeadLetter>(),
+  ] {
     assert!(events.subscribe(Some(subscriber.clone()), class));
   }
 }
@@ -168,7 +184,8 @@ impl ProviderHost {
       let setup = setup.with_setup(DispatcherPrerequisites::new(Arc::new(TestSignals))).with_setup(dispatchers);
       ActorSystem::try_with_setup("own", Arc::new(TestBoundary::threaded()), setup)?
     };
-    let echo = system.actor_of_named(Props::new(|| Noting(Lines::default())), "echo").expect("a free name");
+    let noted = Arc::clone(&lines);
+    let echo = system.actor_of_named(Props::new(move || Noting(Arc::clone(&noted))), "echo").expect("a free name");
     let (transport, provider) = mem::take(&mut *lock(&made));
     let mut host = Self {
       system,
@@ -192,6 +209,15 @@ impl ProviderHost {
 
   pub(crate) fn transport(&self) -> Arc<TestTransport> {
     self.transport.upgrade().expect("the provider has its transport")
+  }
+
+  /// Does what a transport does with `message` for `PEER` that it took and cannot send: the dead letters get its
+  /// envelopes.
+  pub(crate) fn drop_envelope(&self, message: Message) {
+    let sequenced = Message::new(SystemMessageEnvelope::new(SeqNo::new(1), message));
+    let dead_letters = self.system.dead_letters();
+    let envelope = OutboundEnvelope::new(sequenced).with_recipient(Arc::from(PEER));
+    dead_letters.tell(envelope, dead_letters.no_sender());
   }
 
   /// Takes the lines that were noted since the last call.
