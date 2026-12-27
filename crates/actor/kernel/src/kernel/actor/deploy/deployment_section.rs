@@ -183,7 +183,7 @@ impl DeploymentSection {
     let executor_waits = [&settings, &other_settings].iter().any(|tree| tree.waits(&["pool-dispatcher"], true));
     self.retain_fields(&mut |path, value, is_object| {
       if other_settings.waits(path, is_object) {
-        settings.adopt(path, value.setting());
+        settings.adopt(path, value);
         return false;
       }
       other_settings.yield_to(path, is_object);
@@ -191,7 +191,7 @@ impl DeploymentSection {
     });
     other.retain_fields(&mut |path, value, is_object| {
       if settings.waits(path, true) {
-        other_settings.adopt(path, value.setting());
+        other_settings.adopt(path, value);
         return false;
       }
       !settings.hides(path, is_object)

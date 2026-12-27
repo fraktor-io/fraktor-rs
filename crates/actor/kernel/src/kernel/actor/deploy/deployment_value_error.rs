@@ -18,7 +18,7 @@
 
 use core::{error::Error, fmt};
 
-/// The refusal of [`DeploymentValue::as_text`](super::DeploymentValue::as_text).
+/// The refusal of [`DeploymentValue::as_text`](super::DeploymentValue::as_text) and of the other readers there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DeploymentValueError {
   /// The value holds a substitution, which only resolving the configuration replaces.

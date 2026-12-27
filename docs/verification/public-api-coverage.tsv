@@ -3234,6 +3234,10 @@ pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup(&self, elem
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup_path(&self, path: &str) -> Option<&Deploy>	deployer-look-up
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::empty() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::with_fallback(mut self, mut other: DeploymentSection) -> Self	deploy-setting
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_boolean(&self) -> Result<Option<bool>, DeploymentValueError>	remote-daemon-msg-create
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_double(&self) -> Result<Option<f64>, DeploymentValueError>	remote-daemon-msg-create
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_duration(&self) -> Result<Option<Duration>, DeploymentValueError>	remote-daemon-msg-create
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_int(&self) -> Result<Option<i32>, DeploymentValueError>	remote-daemon-msg-create
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_text(&self) -> Result<Option<&str>, DeploymentValueError>	remote-daemon-msg-create
 pub fn fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection::empty() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection::with_fallback(self, other: OptimalSizeExploringResizerSection) -> Self	deploy-setting

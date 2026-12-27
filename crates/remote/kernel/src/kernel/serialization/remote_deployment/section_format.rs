@@ -46,16 +46,6 @@ impl SectionFormat {
   const POOL_DISPATCHER: &'static str = "pool-dispatcher";
   const RESIZER: &'static str = "resizer";
   const EXPLORING_RESIZER: &'static str = "optimal-size-exploring-resizer";
-  /// The names of `Config.getDuration`, in nanoseconds.
-  const UNITS: [(&'static [&'static str], u128); 7] = [
-    (&["ns", "nano", "nanos", "nanosecond", "nanoseconds"], 1),
-    (&["us", "micro", "micros", "microsecond", "microseconds"], 1_000),
-    (&["", "ms", "milli", "millis", "millisecond", "milliseconds"], 1_000_000),
-    (&["s", "second", "seconds"], 1_000_000_000),
-    (&["m", "minute", "minutes"], 60_000_000_000),
-    (&["h", "hour", "hours"], 3_600_000_000_000),
-    (&["d", "day", "days"], 86_400_000_000_000),
-  ];
 
   /// The configuration with the keys that `section` gives. A value in `settings` that reads as its field
   /// stands for that field, so it leaves as it came (`DaemonMsgCreateSerializer.scala:62-67`).
@@ -352,45 +342,20 @@ impl SectionFormat {
     Self::read(fields, key, |text| T::try_from(Self::parse_integer(text)?).ok())
   }
 
-  /// The number as `Config.getInt` gives it: without its fraction, when the rest fits in 32 bits.
   fn parse_integer(text: &str) -> Option<i32> {
-    let text = text.trim();
-    let whole = text.parse::<i64>().ok().or_else(|| {
-      let number = text.parse::<f64>().ok().filter(|number| number.is_finite())?;
-      Some(number as i64)
-    })?;
-    i32::try_from(whole).ok()
+    DeploymentValue::from(text).as_int().ok().flatten()
   }
 
   fn parse_double(text: &str) -> Option<f64> {
-    text.trim().parse().ok()
+    DeploymentValue::from(text).as_double().ok().flatten()
   }
 
-  /// The names of `Config.getBoolean`, which takes them in lower case only.
   fn parse_flag(text: &str) -> Option<bool> {
-    match text.trim() {
-      | "true" | "yes" | "on" => Some(true),
-      | "false" | "no" | "off" => Some(false),
-      | _ => None,
-    }
+    DeploymentValue::from(text).as_boolean().ok().flatten()
   }
 
-  /// A number and the letters at its end, which name the unit. The letter of an exponent is none of them.
   fn parse_duration(text: &str) -> Option<Duration> {
-    let text = text.trim();
-    let number = text.trim_end_matches(char::is_alphabetic);
-    let unit = &text[number.len()..];
-    let (_, nanos) = Self::UNITS.iter().find(|(names, _)| names.contains(&unit))?;
-    let number = number.trim();
-    let total = match number.parse::<u128>() {
-      | Ok(whole) => whole.checked_mul(*nanos)?,
-      | Err(_) => {
-        let fraction = number.parse::<f64>().ok().filter(|fraction| fraction.is_finite() && *fraction >= 0.0)?;
-        (fraction * *nanos as f64) as u128
-      },
-    };
-    let seconds = u64::try_from(total / 1_000_000_000).ok()?;
-    Some(Duration::new(seconds, (total % 1_000_000_000) as u32))
+    DeploymentValue::from(text).as_duration().ok().flatten()
   }
 
   fn collect_settings(prefix: &str, fields: Fields, settings: &mut BTreeMap<String, DeploymentValue>) {

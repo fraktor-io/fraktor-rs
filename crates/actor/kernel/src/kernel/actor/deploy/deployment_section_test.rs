@@ -197,6 +197,48 @@ fn with_fallback_keeps_a_field_and_the_substitution_at_its_path() {
   assert_eq!(layered, section(&[("within", merge(vec!["5s".into(), b()]))]));
 }
 
+/// A field that was set after its section was read counts, and the value that it was read from does not.
+#[test]
+fn with_fallback_layers_a_changed_field_instead_of_the_value_it_was_read_from() {
+  let b = || DeploymentValue::Substitution("${?missing}".to_string());
+  let merge = DeploymentValue::DelayedMerge;
+  let object = |entries: &[(&str, DeploymentValue)]| DeploymentValue::Object(settings(entries));
+  let read = |path, value| section(&[(path, value)]);
+  let within = |value| DeploymentSection { within: Given(Duration::from_secs(8)), ..read("within", value) };
+  let eight = || DeploymentValue::from("8000000000ns");
+  for stale in ["5s".into(), DeploymentValue::Null, object(&[("a", "x".into())])] {
+    let layered = read("within", b()).with_fallback(within(stale));
+    assert_eq!(layered, read("within", merge(vec![eight(), b()])));
+  }
+
+  let number = |value, written: &str| DeploymentSection {
+    nr_of_instances: Given(NumberOfInstances::Value(value)),
+    ..read("nr-of-instances", DeploymentValue::Number(written.to_string()))
+  };
+  for (value, layer) in [(1, "1.5"), (3, "3")] {
+    let layered = read("nr-of-instances", b()).with_fallback(number(value, "1.5"));
+    assert_eq!(layered, read("nr-of-instances", merge(vec![DeploymentValue::Number(layer.to_string()), b()])));
+  }
+
+  // The keys of an object, on either side of the substitution.
+  let resizer = |path, value| DeploymentSection {
+    resizer: Given(ResizerSection { enabled: Given(false), ..ResizerSection::empty() }),
+    ..read(path, value)
+  };
+  let off = |value| object(&[("enabled", value)]);
+  for (path, stale, kept) in [
+    ("resizer.enabled", "on", DeploymentValue::Boolean(false)),
+    ("resizer.enabled", "off", "off".into()),
+    ("resizer", "off", DeploymentValue::Boolean(false)),
+  ] {
+    let changed = || resizer(path, stale.into());
+    let layered = read("resizer", b()).with_fallback(changed());
+    assert_eq!(layered, read("resizer", merge(vec![off(kept.clone()), b()])), "{path} = {stale}");
+    let layered = changed().with_fallback(read("resizer", b()));
+    assert_eq!(layered, read("resizer", merge(vec![b(), off(kept)])), "{path} = {stale}");
+  }
+}
+
 /// The settings of an executor have no form as a setting, so they stay in their field, and nothing sends them.
 #[test]
 fn with_fallback_keeps_the_executor_beside_the_substitution_at_its_path() {

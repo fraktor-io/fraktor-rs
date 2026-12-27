@@ -17,6 +17,7 @@
 //! A value of a deployment section that no field of the section holds.
 
 use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
+use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::MergeShape;
 
@@ -50,6 +51,17 @@ pub enum DeploymentValue {
 }
 
 impl DeploymentValue {
+  /// The names of `Config.getDuration`, in nanoseconds.
+  const UNITS: [(&'static [&'static str], u128); 7] = [
+    (&["ns", "nano", "nanos", "nanosecond", "nanoseconds"], 1),
+    (&["us", "micro", "micros", "microsecond", "microseconds"], 1_000),
+    (&["", "ms", "milli", "millis", "millisecond", "milliseconds"], 1_000_000),
+    (&["s", "second", "seconds"], 1_000_000_000),
+    (&["m", "minute", "minutes"], 60_000_000_000),
+    (&["h", "hour", "hours"], 3_600_000_000_000),
+    (&["d", "day", "days"], 86_400_000_000_000),
+  ];
+
   /// The value as a text, as `Config.getString` gives it: numbers and booleans too, but no `null`, list, or
   /// object.
   ///
@@ -64,6 +76,70 @@ impl DeploymentValue {
       | Self::Null | Self::List(_) | Self::Object(_) => Ok(None),
       | Self::Substitution(_) | Self::DelayedMerge(_) => Err(DeploymentValueError::NotResolved),
     }
+  }
+
+  /// The number as `Config.getInt` gives it: without its fraction, when the rest fits in 32 bits.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`DeploymentValueError::NotResolved`] when the value waits for a substitution.
+  pub fn as_int(&self) -> Result<Option<i32>, DeploymentValueError> {
+    let whole = self.as_text()?.map(str::trim).and_then(|text| {
+      text.parse::<i64>().ok().or_else(|| {
+        let number = text.parse::<f64>().ok().filter(|number| number.is_finite())?;
+        Some(number as i64)
+      })
+    });
+    Ok(whole.and_then(|whole| i32::try_from(whole).ok()))
+  }
+
+  /// The number as `Config.getDouble` gives it.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`DeploymentValueError::NotResolved`] when the value waits for a substitution.
+  pub fn as_double(&self) -> Result<Option<f64>, DeploymentValueError> {
+    Ok(self.as_text()?.and_then(|text| text.trim().parse().ok()))
+  }
+
+  /// The flag as `Config.getBoolean` gives it, which takes the names in lower case only.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`DeploymentValueError::NotResolved`] when the value waits for a substitution.
+  pub fn as_boolean(&self) -> Result<Option<bool>, DeploymentValueError> {
+    Ok(match self.as_text()?.map(str::trim) {
+      | Some("true" | "yes" | "on") => Some(true),
+      | Some("false" | "no" | "off") => Some(false),
+      | _ => None,
+    })
+  }
+
+  /// The duration as `Config.getDuration` gives it: a number and the letters at its end, which name the unit.
+  /// The letter of an exponent is none of them.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`DeploymentValueError::NotResolved`] when the value waits for a substitution.
+  pub fn as_duration(&self) -> Result<Option<Duration>, DeploymentValueError> {
+    Ok(self.as_text()?.and_then(Self::parse_duration))
+  }
+
+  fn parse_duration(text: &str) -> Option<Duration> {
+    let text = text.trim();
+    let number = text.trim_end_matches(char::is_alphabetic);
+    let unit = &text[number.len()..];
+    let (_, nanos) = Self::UNITS.iter().find(|(names, _)| names.contains(&unit))?;
+    let number = number.trim();
+    let total = match number.parse::<u128>() {
+      | Ok(whole) => whole.checked_mul(*nanos)?,
+      | Err(_) => {
+        let fraction = number.parse::<f64>().ok().filter(|fraction| fraction.is_finite() && *fraction >= 0.0)?;
+        (fraction * *nanos as f64) as u128
+      },
+    };
+    let seconds = u64::try_from(total / 1_000_000_000).ok()?;
+    Some(Duration::new(seconds, (total % 1_000_000_000) as u32))
   }
 
   /// This value over `fallback`, where at least one of them may wait for a substitution. A resolved value that is
