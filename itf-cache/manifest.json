@@ -32439,8 +32439,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "dfb05088e30ab4665c2fc0b2a7e9a6586f13c0db83f70342599e7acc745bc462"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "41f135c9db57266b788a0f91ad0bb4e50a6b3aa02ae0ca0c10281c390db6ff31"
     },
     "thread_names_contract/any_stepWithoutPools_askBugCountsAgain": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32453,8 +32453,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "56485301cca054cfdd153291a19e67a63f46cf178da749b5c6f134cd1126ea08"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "754ef4ab67f6309c27503254267503ab347c35f0b30e1985a06683b2fd034ec3"
     },
     "thread_names_contract/any_stepWithoutPools_askBugNeedsTheSystem": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32467,8 +32467,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "f653253051ec8cdf509776438d5107b1f438dc4de3bc843f5bcdbdcdbc883d8c"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "603129d62a729ddbb6a6984448d11a8d03ba13e33c9628791e165545db781416"
     },
     "thread_names_contract/any_stepWithoutPools_beginBugIgnoresTheNewName": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32481,8 +32481,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "fa838d7378577d1c9a2a69207f59a315ff9fd2842062b35f534f084bfb76b496"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "e1ae354937a978b539468c4c30f2e4425d2bc1c7ef5b387f3c4fafbe7a2aa560"
     },
     "thread_names_contract/any_stepWithoutPools_endBugAsksTheFactory": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32495,8 +32495,22 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "336c1dfadbc8f2d3c03f9a034ef8e11efd518be053f8fe62079295ea0d1011d6"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "defb5a9bb66c34f904b7d0901faee22124449a9ff3c78a0ca06d03f778aab187"
+    },
+    "thread_names_contract/any_stepWithoutPools_poolBugCountsForItself": {
+      "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
+      "trace": "itf-cache/traces/thread_names_contract/any_stepWithoutPools_poolBugCountsForItself.itf.json",
+      "kind": "run",
+      "main": "thread_names",
+      "init": "init",
+      "step": "any { stepWithoutPools, poolBugCountsForItself }",
+      "seed": "0x2399",
+      "max_samples": 30,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "7968c82d716ebef0e9ff430acfbab96bd209d02bad6753f5570415fe50a5625a"
     },
     "thread_names_contract/any_stepWithoutPools_refuseBugGivesTheNumberBack": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32509,8 +32523,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "155d4ba9f1cef2311d16cec5e4f63f50b0f1a225557c42aaff03341ff32369bf"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "ace29de6dd1a99a3e464abd130a672ef0c6fda077096d04aaa8e7a52fb7c0943"
     },
     "thread_names_contract/any_stepWithoutPools_refuseBugIsNotTold": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32523,8 +32537,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "272c40b91552a0ead828be2c2820c804773084ac545984bba186002bd33c3db4"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "9701074909cad8eb86c2d221c8de5d9eaf0ad357e0b9cb96dee7a269127a7cb8"
     },
     "thread_names_contract/any_stepWithoutPools_refuseBugRunsTheTask": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32537,8 +32551,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "2ed5bd5871cca4b738efbe7911a39756037c94d755a8efd71b7e0f8d2178f093"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "cbed832f190366aabbcc241dabb90b1170958271cd228f34c172559f2f56b202"
     },
     "thread_names_contract/any_stepWithoutPools_taskFails_failBugIsLoggedTwice": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32551,8 +32565,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "0a37f67dbf0cb2d7263cdd5543a8bf0ed8af33ffe7bca8ca9e0440c7f0152210"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "dec0788074572f54bced79d603cc414c0c8810c9394c091e66d2f83750ad7676"
     },
     "thread_names_contract/any_stepWithoutPools_taskFails_failBugIsNotLogged": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32565,8 +32579,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "a33617fc8dad1db4cfae8427a2ccd4aa15ff0691f9ef43959607036c004323f6"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "d16450782bdbb48f49530757fc0a69f54c382c89e58d6ab49cbefd212bdbf321"
     },
     "thread_names_contract/any_stepWithoutPools_taskFails_returnBugIsLogged": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32579,22 +32593,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "a58ea8689e688894eaf0e7fcf5fe23e53cd2c1cf72325561f0b5b0d6cd7758ba"
-    },
-    "thread_names_contract/any_stepWithoutPools_taskFails_userTakesTheSchedulersFactory": {
-      "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
-      "trace": "itf-cache/traces/thread_names_contract/any_stepWithoutPools_taskFails_userTakesTheSchedulersFactory.itf.json",
-      "kind": "run",
-      "main": "thread_names",
-      "init": "init",
-      "step": "any { stepWithoutPools, taskFails, userTakesTheSchedulersFactory }",
-      "seed": "0x2399",
-      "max_samples": 450,
-      "max_steps": 30,
-      "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "3c2628e28598279411c5ec971e4947e25e0c71c86b5d9b8327127aaccf44ab82"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "b06201338e2e6179d312b53bd6f8bd43706ee729680b7f4ef9241fde48c4d6a1"
     },
     "thread_names_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32603,11 +32603,11 @@
       "main": "thread_names",
       "init": "init",
       "seed": "0x2879",
-      "max_samples": 5,
-      "max_steps": 15,
+      "max_samples": 450,
+      "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "df1991fcef330fa0ffe23a004278ec8b1d8e9d5ac9454711eefca7ddd70ae512"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "8a7fa4a1b3e0b92ca5806138ddffefa2568c0ca070c614c67f44185e3159875f"
     },
     "thread_names_contract/initBugCountsFromZero": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32619,8 +32619,8 @@
       "max_samples": 10,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "ffa1d923055b61dcddb033decc46d70107366cfa340a5364ad4b438cd965bedf"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "d4e4349a2153c252b170b1dd33a57ff4fa0c2191ba140039879df841ba729184"
     },
     "thread_names_contract/initBugCountsFromZero__stepWithoutPools": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32633,8 +32633,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "5ee80b25df7f641889ffc1e3b15c3826a03ca2ef2c5ef43b9554d983adfe1e1a"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "4f97a57dd469a04a583b563ff088139e032bc4a46765982764a1e2b3228f429f"
     },
     "thread_names_contract/initBugGoesOnWithoutItsScheduler": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32646,8 +32646,8 @@
       "max_samples": 10,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "6f53c6ec1e457513f3ca0201eef153ba0346d3231a5fbdcde8b8763797f4c4b1"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "7d4626aa3c44c335150966cb15d9c59e147d19b1b56cabdbc73b1c88277ebfe6"
     },
     "thread_names_contract/initBugGoesOnWithoutItsScheduler__stepWithoutPools": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32660,8 +32660,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "b11011bdcca4ac7236d471f15280afc8f01f62f1e12b924d1073feb2c602eabd"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "c0ceddb32353023aa6d71ee738987bcccde8304a527882f6750237cf3ed3987d"
     },
     "thread_names_contract/initBugSchedulerHasTheSystemsName": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32673,8 +32673,8 @@
       "max_samples": 10,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "50fea04e7bf4f019da46b3ffbac8e666b4993610dec278452acbdd0fac7ac558"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "80519e3ab10999aea6d02cd7ad451e8c5122e41d31b7a898e23da1887e3ff686"
     },
     "thread_names_contract/initBugSchedulerHasTheSystemsName__stepWithoutPools": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32687,8 +32687,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "e7ae9600923da2058594e19800b4ec261839093a4f562eba004cdde793bc909f"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "e9da4288b22675ab848eedc1e928d0447f6d918d0522d85e59afcc6d29db3564"
     },
     "thread_names_contract/initBugThreadBesideTheUsersScheduler": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32700,8 +32700,8 @@
       "max_samples": 10,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "0b41894b2e3bd052911b68276dbd2f084de6e912d88b5f09a2c108923d4060c8"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "35c45eae635b3d2597f4c14eda60a1118bd53878fd3fd1faa9eb9117fdde24af"
     },
     "thread_names_contract/initBugThreadBesideTheUsersScheduler__stepWithoutPools": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32714,8 +32714,8 @@
       "max_samples": 30,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "0019d52da38d76384c07f8d26690082256b37302432a8b00777a8d8e3588a79d"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "db8c53a7dd4feb5cacc96ef27d883e1f17ab0392f83a696dc17aa4faf81e0493"
     },
     "thread_names_contract/initRefused": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32727,8 +32727,8 @@
       "max_samples": 10,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "cfec8cde2a067a720a582f6288b2b4199d9e993096dcb928670082680a6c45d2"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "981809def3bd95cbf1451bbc75aa377c9881c384313a18e696e399ca7f3a9bce"
     },
     "thread_names_contract/initUp": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32740,8 +32740,8 @@
       "max_samples": 10,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "128a50102bdb2b9c940487de7704ac3dcd1df3c7d569990fd8b31a9d37ebc368"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "0ed68bae7db8bead05d11759119d50f685e2fd6d679113ef2f3834210396ad2a"
     },
     "thread_names_contract/stepWithoutPools": {
       "spec": "crates/actor/kernel/specs/interface/thread_names_contract.qnt",
@@ -32754,8 +32754,8 @@
       "max_samples": 10,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "61776a83fc6dbe09e57a6c1676800b424b0fdb5946b082134da069d27c2a5641",
-      "itf_json_hash": "e327213cf74f9237d37eee9d335d5fcb22ab91993a02bb7eca93ace4630c8ff9"
+      "qnt_closure_hash": "985f07bc34196272ac35eda4f1f7b3d60c6eaefe4b8fd76a796f99a0b15c8cde",
+      "itf_json_hash": "e8f51d3c516f54fd716006cafc4e9e024b4344bfeca4900bccfad58287959add"
     },
     "token_bucket_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/token_bucket_contract.qnt",
@@ -35658,9 +35658,9 @@
     },
     "actor_graph_interpreter_driver_contract/afterDelayTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/afterDelayTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "afterDelayTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35669,9 +35669,9 @@
     },
     "actor_graph_interpreter_driver_contract/missingClockTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/missingClockTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "missingClockTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35680,9 +35680,9 @@
     },
     "actor_graph_interpreter_driver_contract/ownershipRefusedTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/ownershipRefusedTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "ownershipRefusedTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35691,9 +35691,9 @@
     },
     "actor_graph_interpreter_driver_contract/asyncInputPostedTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/asyncInputPostedTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "asyncInputPostedTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35702,9 +35702,9 @@
     },
     "actor_graph_interpreter_driver_contract/asyncCallbackAutoProgressTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/asyncCallbackAutoProgressTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "asyncCallbackAutoProgressTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35713,9 +35713,9 @@
     },
     "actor_graph_interpreter_driver_contract/stageTimerAutoFireTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/stageTimerAutoFireTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "stageTimerAutoFireTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35724,9 +35724,9 @@
     },
     "actor_graph_interpreter_driver_contract/cancelPostedTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/cancelPostedTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "cancelPostedTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35735,9 +35735,9 @@
     },
     "actor_graph_interpreter_driver_contract/boundaryDemandAndCancelTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/boundaryDemandAndCancelTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "boundaryDemandAndCancelTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35746,9 +35746,9 @@
     },
     "actor_graph_interpreter_driver_contract/eachInputHasTheFullLimitTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/eachInputHasTheFullLimitTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "eachInputHasTheFullLimitTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35757,9 +35757,9 @@
     },
     "actor_graph_interpreter_driver_contract/timerSyncLimitResumeTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/timerSyncLimitResumeTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "timerSyncLimitResumeTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35768,9 +35768,9 @@
     },
     "actor_graph_interpreter_driver_contract/cancelQueuedPullTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/cancelQueuedPullTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "cancelQueuedPullTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35779,9 +35779,9 @@
     },
     "actor_graph_interpreter_driver_contract/cancelAsyncPullTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/cancelAsyncPullTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "cancelAsyncPullTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35790,9 +35790,9 @@
     },
     "actor_graph_interpreter_driver_contract/cancelBehindSourceTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/cancelBehindSourceTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "cancelBehindSourceTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35801,9 +35801,9 @@
     },
     "actor_graph_interpreter_driver_contract/cancelBehindSourceWithTimerTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/cancelBehindSourceWithTimerTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "cancelBehindSourceWithTimerTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35812,9 +35812,9 @@
     },
     "actor_graph_interpreter_driver_contract/dueTimerTicksTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/dueTimerTicksTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "dueTimerTicksTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35823,9 +35823,9 @@
     },
     "actor_graph_interpreter_driver_contract/timerDueBehindInputsTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/timerDueBehindInputsTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "timerDueBehindInputsTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35834,9 +35834,9 @@
     },
     "actor_graph_interpreter_driver_contract/dueTimerBeforeBacklogTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/dueTimerBeforeBacklogTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "dueTimerBeforeBacklogTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35845,9 +35845,9 @@
     },
     "actor_graph_interpreter_driver_contract/shortCircuitTimerOnResumeTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/shortCircuitTimerOnResumeTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "shortCircuitTimerOnResumeTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35856,9 +35856,9 @@
     },
     "actor_graph_interpreter_driver_contract/abruptShutdownAbortsLiveGraphTest": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/abruptShutdownAbortsLiveGraphTest.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "abruptShutdownAbortsLiveGraphTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35867,9 +35867,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/UnownedAdmissionMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/UnownedAdmissionMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "ownershipRefusedTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35878,9 +35878,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/ClocklessAdmissionMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/ClocklessAdmissionMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "missingClockTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35889,9 +35889,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/EarlyCancelMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/EarlyCancelMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "afterDelayTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35900,9 +35900,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/LeakedTimerMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/LeakedTimerMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "abruptShutdownAbortsLiveGraphTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35911,9 +35911,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/LiveCompletionMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/LiveCompletionMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "asyncCallbackAutoProgressTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35922,9 +35922,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/LostAsyncWakeMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/LostAsyncWakeMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "asyncInputPostedTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35933,9 +35933,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/DroppedCancelMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/DroppedCancelMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "cancelPostedTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35944,9 +35944,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/LostTimerCancelWakeMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/LostTimerCancelWakeMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "cancelQueuedPullTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35955,9 +35955,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/StaleCancelledPullMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/StaleCancelledPullMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "cancelQueuedPullTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35966,9 +35966,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/StarvedTimerOnResumeMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/StarvedTimerOnResumeMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "dueTimerTicksTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35977,9 +35977,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/StarvedTimerBehindShortCircuitMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/StarvedTimerBehindShortCircuitMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "dueTimerBeforeBacklogTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35988,9 +35988,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/SkippedBacklogAfterTimerMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/SkippedBacklogAfterTimerMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "dueTimerBeforeBacklogTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -35999,9 +35999,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/UnderchargedAsyncBudgetMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/UnderchargedAsyncBudgetMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "eachInputHasTheFullLimitTest",
       "seed": "0x739",
       "max_samples": 1,
@@ -36010,9 +36010,9 @@
     },
     "actor_graph_interpreter_driver_contract/mutant/UnderchargedTimerBudgetMutant": {
       "spec": "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt",
-      "main": "actor_graph_interpreter_driver",
       "trace": "itf-cache/traces/actor_graph_interpreter_driver_contract/mutant/UnderchargedTimerBudgetMutant.itf.json",
       "kind": "test",
+      "main": "actor_graph_interpreter_driver",
       "test": "stageTimerAutoFireTest",
       "seed": "0x739",
       "max_samples": 1,
