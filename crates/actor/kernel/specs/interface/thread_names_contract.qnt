@@ -92,9 +92,10 @@
 // its system. Recorded in docs/pekko-differences/2399-process-ends-with-main.yaml.
 //
 // The replay is crates/actor/bundle/tests/thread_names_mbt_test.rs. It runs the walks on real systems
-// whose platform starts, refuses and holds back each thread as the walk says. It leaves out `poolAsks`,
-// because the pools of fraktor start their threads without that platform.
-// crates/actor/bundle/tests/system_thread_numbers_test.rs checks the numbers of their threads.
+// whose platform starts, refuses and holds back each thread as the walk says. The pools of fraktor start
+// their threads without that platform, so the thread of `poolAsks` starts at once, as it does here. The
+// replay uses one kind of pool. crates/actor/bundle/tests/system_thread_numbers_test.rs checks the numbers
+// of the other kinds.
 
 // The contract as pure functions. This is the module to import.
 module thread_names_rules {
@@ -468,6 +469,19 @@ module thread_names {
     all { mayAsk, go(ask(s, User, factory), withNumber(system, s.asked + 1, number, NoTask)) }
   }
 
+  // A pool numbers its threads with a counter of its own. The guard leaves out the walks in which that
+  // counter happens to agree with the one of the system.
+  action poolBugCountsForItself = {
+    val ofPool = Places.filter(n => n <= s.asked and s.by.get(n) == Pool).size()
+    all {
+      mayAsk, not(system.hasEnded), ofPool < s.asked,
+      go(
+        askAndBegin(s, Pool, { factory: PoolName, number: ofPool + 1 }),
+        withNumber(system, s.asked + 1, ofPool + 1, NoTask),
+      ),
+    }
+  }
+
   pure def abandon(sys: System, n: int): System = { ...sys, abandoned: sys.abandoned.union(Set(n)) }
 
   // The factory refuses by itself and does not ask the platform.
@@ -632,6 +646,10 @@ module thread_names {
       .expect(invariant)
       .then(startOf(2)).then(beginOf(2))
       .expect(namedAfterTheFactory(s) and not(numberedInTurn(s)))
+
+  run poolBugCountsForItselfTest =
+    initWith(DefaultScheduler, 0).then(poolBugCountsForItself)
+      .expect(namedAfterTheFactory(s) and ranAs(2, "sys-pool", 1) and not(numberedInTurn(s)))
 
   run askBugNeedsTheSystemTest =
     initWith(DefaultScheduler, 0).then(userEndsSystem).then(askBugNeedsTheSystem)

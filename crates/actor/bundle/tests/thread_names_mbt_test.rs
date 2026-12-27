@@ -23,8 +23,9 @@
 //! one that ends the process. Nothing holds them back, but a walk may begin with
 //! the refusal of the first, and then the start of the system fails.
 //!
-//! The walks leave out the pools, which start their threads without this platform.
-//! `system_thread_numbers_test.rs` checks the numbers of their threads.
+//! A pool starts its threads without this platform, so the thread of a pool begins
+//! at once. The pool of the walks is the executor of a dispatcher of the system.
+//! `system_thread_numbers_test.rs` checks the numbers of the other kinds of pools.
 
 mod support {
   mod spawner_boundary;
@@ -38,6 +39,7 @@ use std::{
   any::Any,
   cell::Cell,
   collections::{BTreeMap, BTreeSet, VecDeque},
+  num::NonZeroUsize,
   panic::{catch_unwind, AssertUnwindSafe},
   result,
   sync::{Arc, Mutex},
@@ -46,7 +48,9 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_adaptor_std::StdThreadSpawner;
+use fraktor_actor_adaptor_std::{
+  condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory, StdThreadSpawner,
+};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{
@@ -60,7 +64,10 @@ use fraktor_actor_kernel::kernel::{
     scheduler::{Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
     setup::{ActorSystemSetup, SchedulerSetup},
   },
-  dispatch::thread_pool_builder::MonitorableThreadFactory,
+  dispatch::{
+    thread_pool_builder::MonitorableThreadFactory, DispatcherConfig, DispatcherKind, DispatcherPrerequisites,
+    Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+  },
   event::EventClass,
 };
 use fraktor_actor_port::{
@@ -78,6 +85,10 @@ use support::{pick, Board, Compared, Place, Seen, SpawnerBoundary, Trail};
 const SPEC: &str = "../kernel/specs/interface/thread_names_contract.qnt";
 const SEED: &str = "0x2399";
 const STEPS: usize = 30;
+/// The dispatcher whose pool has the name `PoolName` of the model.
+const POOL: &str = "pool";
+/// `MaxRequests` in the model. A pool with so many threads starts one for each task.
+const POOL_THREADS: NonZeroUsize = NonZeroUsize::new(4).unwrap();
 
 type Task = Box<dyn FnOnce() + Send>;
 type Factory = Arc<dyn ThreadFactory>;
@@ -419,10 +430,20 @@ impl Scene {
     let platform = Arc::new(Platform { board: Arc::clone(&board), refuses_the_system: start.is_refused });
     let config = CoordinatedShutdownConfig { exit_process: true, ..CoordinatedShutdownConfig::default() };
     let shutdown = CoordinatedShutdownSettings::try_from(config).expect("the settings of the shutdown");
-    let mut setup = ActorSystemSetup::empty().with_setup(shutdown).with_setup(LoggingFilterSetup::new(move |stream| {
-      stream.subscribe(Some(listener.clone()), EventClass::of::<LogError>());
-      Arc::new(DefaultLoggingFilter::new(stream)) as Arc<dyn LoggingFilter>
-    }));
+    // The actors of the system run on the walk's own thread, so that no other pool
+    // takes a number.
+    let on_the_caller = [DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID]
+      .map(|id| DispatcherConfig { id: id.to_owned(), kind: DispatcherKind::CallingThread });
+    let pool = Arc::new(ThreadPoolExecutorFactory::new(POOL_THREADS));
+    let dispatchers = Dispatchers::new(on_the_caller.to_vec()).with_executor(POOL, pool, Throughput::new(5));
+    let mut setup = ActorSystemSetup::empty()
+      .with_setup(shutdown)
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatchers)
+      .with_setup(LoggingFilterSetup::new(move |stream| {
+        stream.subscribe(Some(listener.clone()), EventClass::of::<LogError>());
+        Arc::new(DefaultLoggingFilter::new(stream)) as Arc<dyn LoggingFilter>
+      }));
     let has_users_scheduler = start.scheduler == "UsersScheduler";
     let captured_factory = Arc::new(Mutex::new(None::<Factory>));
     if has_users_scheduler {
@@ -495,6 +516,25 @@ impl Scene {
     self.wait_for(n, |request| request.has_come || request.has_heard);
   }
 
+  /// The pool of a dispatcher gets a task, for which it starts a thread.
+  fn pool_asks(&mut self) {
+    let system = self.system.as_ref().expect("a system that has not ended");
+    let pool = system.dispatcher_execution_context(POOL).expect("the dispatcher runs tasks");
+    let n = self.board.change(|facts| {
+      let n = facts.add("Pool", &format!("sys-{POOL}"));
+      let started = String::from("Started");
+      let shown = &mut facts.request(n).shown;
+      (shown.platform, shown.answer) = (started.clone(), started);
+      n
+    });
+    let board = Arc::clone(&self.board);
+    pool.execute(Box::new(move || {
+      note_begin(&board, n);
+      board.change(|facts| facts.request(n).has_ended = true);
+    }));
+    self.wait_for(n, |request| request.has_ended);
+  }
+
   fn decide(&mut self, n: usize, starts: bool) {
     self.say(n, |request| request.starts = Some(starts));
     self.wait_for(n, |request| request.shown.platform != "Open");
@@ -522,6 +562,7 @@ impl Scene {
     match step.action_taken() {
       | "userAsks" | "askBugCountsAgain" | "askBugNeedsTheSystem" => self.user_asks(&factory()),
       | "taskAsks" => self.task_asks(n()),
+      | "poolAsks" | "poolBugCountsForItself" => self.pool_asks(),
       | "taskReturns" | "returnBugIsLogged" => {
         self.say(n(), |request| request.orders.push_back(Order::Return));
         self.wait_for(n(), |request| request.has_ended);
@@ -743,7 +784,7 @@ fn follow_walks(init: &str, step: &str, count: usize) -> Trail {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn the_threads_of_a_system_keep_the_contract() {
-  let trail = follow_walks("init", "any { stepWithoutPools, taskFails, userTakesTheSchedulersFactory }", 800);
+  let trail = follow_walks("init", "step", 800);
   trail.assert_replayed_to_the_end();
   let differences = trail.differences();
   assert!(differences.is_empty(), "the system leaves the model: {differences:#?}");
@@ -751,6 +792,7 @@ fn the_threads_of_a_system_keep_the_contract() {
     "initUp",
     "userAsks",
     "taskAsks",
+    "poolAsks",
     "taskReturns",
     "taskFails",
     "userRenames",
@@ -775,7 +817,7 @@ fn the_threads_of_a_system_keep_the_contract() {
 /// A broken version of the contract, and where the system first differs from it.
 type Broken = (&'static str, &'static str, &'static [(&'static str, &'static [&'static str])]);
 
-const BROKEN: [Broken; 15] = [
+const BROKEN: [Broken; 16] = [
   ("initBugCountsFromZero", "stepWithoutPools", &[("initBugCountsFromZero", &["thread"]), ("taskBegins", &["thread"])]),
   (
     "initBugSchedulerHasTheSystemsName",
@@ -785,6 +827,7 @@ const BROKEN: [Broken; 15] = [
   ("initBugThreadBesideTheUsersScheduler", "stepWithoutPools", &[("initBugThreadBesideTheUsersScheduler", &["asked"])]),
   ("initBugGoesOnWithoutItsScheduler", "stepWithoutPools", &[("initBugGoesOnWithoutItsScheduler", &["isUp"])]),
   ("init", "any { stepWithoutPools, askBugCountsAgain }", &[("taskBegins", &["thread"])]),
+  ("init", "any { stepWithoutPools, poolBugCountsForItself }", &[("poolBugCountsForItself", &["thread"])]),
   ("init", "any { stepWithoutPools, askBugNeedsTheSystem }", &[("askBugNeedsTheSystem", &["answer"])]),
   ("init", "any { stepWithoutPools, refuseBugGivesTheNumberBack }", &[("taskBegins", &["thread"])]),
   ("init", "any { stepWithoutPools, refuseBugIsNotTold }", &[("refuseBugIsNotTold", &["answer"])]),
