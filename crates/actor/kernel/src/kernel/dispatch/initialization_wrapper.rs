@@ -17,13 +17,17 @@
 //! The text of the `ActorInitializationException` that wraps a failure to
 //! start an actor.
 
+use alloc::format;
 use alloc::string::{String, ToString};
+use core::iter;
 
 use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::error::ActorInitializationError;
+use crate::kernel::actor::supervision::ActorError;
 
 /// Which `ActorInitializationException` wraps the cause of an
 /// initialization failure, and so the text it carries.
-use alloc::format;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum InitializationWrapper {
   /// The actor's constructor or `pre_start` threw: Pekko's `ActorCell.create`
@@ -34,10 +38,9 @@ pub(crate) enum InitializationWrapper {
   /// `initWithFailure` wraps the cause without its message
   /// (`dungeon/Dispatch.scala:117-125`).
   CellCreation,
-  /// The failure is the exception itself and its message names the actor
-  /// already: the dispatcher gave the actor a queue that it cannot work with
-  /// (`dungeon/Dispatch.scala:92-102`), `Create` carried the exception, or the
-  /// actor raised one with a reference.
+  /// The failure is the exception itself, without a wrapper: the dispatcher gave
+  /// the actor a queue that it cannot work with (`dungeon/Dispatch.scala:92-102`),
+  /// `Create` carried the exception, or the actor raised one with a reference.
   Whole,
   /// `Create` carried the exception, and it names no actor: `getActor` is `null`
   /// and its message has no path (`Actor.scala:198-204`).
@@ -49,18 +52,39 @@ pub(crate) enum InitializationWrapper {
 }
 
 impl InitializationWrapper {
-  /// Returns the wrapper's message for the actor at `origin`, whose cause's
-  /// root message is `message`. The root cause message is `No message
-  /// available` when `getMessage` is `null` (`ActorCell.scala:695`).
-  pub(crate) fn cause_message(self, origin: &ActorPath, message: Option<&str>) -> String {
-    match self {
+  /// The name of the class that every wrapper is.
+  pub(crate) const CAUSE_NAME: &'static str = "ActorInitializationException";
+
+  /// Returns the exception that `actor` fails with when its start threw `thrown`.
+  ///
+  /// `create` wraps whatever was thrown, also an `ActorInitializationException`
+  /// (`ActorCell.scala:694-699`). Only one that `Create` carries stays as it is
+  /// (`:668`).
+  pub(crate) fn wrap(self, actor: &ActorRef, thrown: ActorError) -> ActorInitializationError {
+    let (message, cause) = match self {
       | Self::Creation => {
-        let root = message.unwrap_or("No message available");
-        format!("{origin}: exception during creation, root cause message: [{root}]")
+        // `rootCauseOf` (`ActorCell.scala:704-710`).
+        let root = iter::successors(Some(&thrown), |link| link.cause()).last().and_then(ActorError::text);
+        let root = root.as_deref().unwrap_or("No message available");
+        (format!("exception during creation, root cause message: [{root}]"), Some(thrown))
       },
-      | Self::CellCreation => format!("{origin}: failure while creating ActorCell"),
-      | Self::Whole | Self::Nameless => message.unwrap_or_default().to_string(),
-      | Self::Raised => format!("{origin}: {}", message.unwrap_or_default()),
+      | Self::CellCreation => (String::from("failure while creating ActorCell"), Some(thrown)),
+      | Self::Whole | Self::Nameless | Self::Raised => (thrown.text().unwrap_or_default(), None),
+    };
+    ActorInitializationError::from_parts(Some(actor.clone()), message, cause)
+  }
+
+  /// Returns whether the wrapper was raised around what the start of the actor threw.
+  pub(crate) const fn wraps_start(self) -> bool {
+    matches!(self, Self::Creation | Self::CellCreation)
+  }
+
+  /// Returns the text of a failure with `message` that names the actor at `origin`.
+  pub(crate) fn cause_message(self, origin: &ActorPath, message: Option<&str>) -> String {
+    let message = message.unwrap_or_default();
+    match self {
+      | Self::Raised => format!("{origin}: {message}"),
+      | Self::Creation | Self::CellCreation | Self::Whole | Self::Nameless => message.to_string(),
     }
   }
 }

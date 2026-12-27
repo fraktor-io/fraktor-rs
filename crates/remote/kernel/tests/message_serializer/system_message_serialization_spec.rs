@@ -16,8 +16,15 @@
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/SystemMessageSerializationSpec.scala`.
 
+use std::sync::{Arc, Mutex};
+
 use fraktor_actor_kernel::kernel::{
-  actor::{error::ActorInitializationError, supervision::ActorError},
+  actor::{
+    actor_ref::ActorRef,
+    error::ActorInitializationError,
+    supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
+    Actor, ActorContext, Props,
+  },
   dispatch::{Failure, RestartCause, SystemMessage},
   message::Message,
   serialization::SerializationErrorKind,
@@ -159,6 +166,95 @@ fn serialize_and_deserialize_failed_when_the_exception_is_not_serializable() {
   let failure = round_trip_failure(&mut Fixture::new(), ActorError::custom(TestError("test8")), 1234);
   let known = failure.with_cause_ref(|cause: &ThrowableNotSerializableException| assert_replaced(cause, "test8"));
   assert_eq!(known, Ok(Some(())));
+}
+
+/// Fails to start.
+struct FailingChild;
+
+impl Actor for FailingChild {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    Err(BoundError::new(String::from("test9")).into())
+  }
+}
+
+/// Escalates the failure of its [`FailingChild`], so that its restart shows the `Failed` it was told.
+struct EscalatingParent {
+  told: Arc<Mutex<Vec<Failure>>>,
+}
+
+impl Actor for EscalatingParent {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    context
+      .actor_of(Props::new(|| FailingChild), "child")
+      .map(drop)
+      .map_err(|error| ActorError::message(error.to_string()))
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::one_for_one(1).with_decider(|_: &ActorRef, _: &FailureCause| Directive::Escalate)
+  }
+
+  fn pre_restart(
+    &mut self,
+    _context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    let failure = message.and_then(|message| message.downcast_ref::<Failure>());
+    self.told.lock().expect("no panic").extend(failure.cloned());
+    Ok(())
+  }
+}
+
+struct Grandparent {
+  told: Arc<Mutex<Vec<Failure>>>,
+}
+
+impl Actor for Grandparent {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    let told = Arc::clone(&self.told);
+    let parent = context
+      .actor_of(Props::new(move || EscalatingParent { told: Arc::clone(&told) }), "parent")
+      .map_err(|error| ActorError::message(error.to_string()))?;
+    parent.tell("start", parent.no_sender());
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::one_for_one(1).with_decider(|_: &ActorRef, _: &FailureCause| Directive::Restart)
+  }
+}
+
+/// `ActorCell.scala:694-699`: the `Failed` of an actor that cannot start crosses the wire with the
+/// `ActorInitializationException` of the actor around what the actor threw.
+#[test]
+fn serialize_and_deserialize_failed_of_an_actor_that_cannot_start() {
+  let mut fixture = Fixture::of(start_system_with(failure_setup()));
+  let told = Arc::new(Mutex::new(Vec::new()));
+  let sent = Arc::clone(&told);
+  let top = fixture.system.actor_of(Props::new(move || Grandparent { told: Arc::clone(&sent) }));
+  top.tell("start", top.no_sender());
+  fixture.system.run_until_idle();
+  let told = told.lock().expect("no panic").clone();
+  let [failure] = told.as_slice() else { panic!("the parent is told of one failure: {told:?}") };
+  let child = failure.child().clone();
+
+  let message = SystemMessage::Failed { failure: Box::new(failure.clone()), uid: child.uid() };
+  let SystemMessage::Failed { failure: read, uid } = round_trip(&fixture, message) else { panic!("not a Failed") };
+
+  // The child is gone by now, so its reference is resolved to one of the same path.
+  assert_eq!((read.child().path(), uid), (child.path(), child.uid()));
+  let error = read.with_cause_ref(ActorInitializationError::clone).expect("nobody else reads it");
+  let error = error.expect("an initialization error");
+  let text = format!("{}: exception during creation, root cause message: [test9]", child.path());
+  assert_eq!((error.to_string(), error.actor().map(ActorRef::path)), (text.clone(), Some(child.path())));
+  assert_eq!((read.message(), read.cause_name()), (Some(text.as_str()), "ActorInitializationException"));
+  let cause = error.cause().expect("the cause").downcast_ref::<BoundError>().map(ToString::to_string);
+  assert_eq!(cause.as_deref(), Some("test9"));
 }
 
 /// `SystemMessageFormats.proto`: a message with one number and no data has these two bytes.

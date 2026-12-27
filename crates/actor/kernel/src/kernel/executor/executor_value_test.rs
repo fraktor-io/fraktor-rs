@@ -5768,6 +5768,130 @@ mod stage4a {
     }
   }
 
+  /// How the start of [`FailingStart`] fails.
+  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+  enum StartFailureForm {
+    ConstructorPanics,
+    PreStartReturns,
+    PreStartPanics,
+    PreStartRaisesInitialization,
+  }
+
+  struct FailingStart(StartFailureForm);
+
+  impl FailingStart {
+    fn new(form: StartFailureForm) -> Self {
+      assert!(form != StartFailureForm::ConstructorPanics, "no actor");
+      Self(form)
+    }
+  }
+
+  impl Actor for FailingStart {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+
+    fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      match self.0 {
+        | StartFailureForm::PreStartReturns => {
+          Err(ActorError::message("outer").with_cause(ActorError::message("no actor")))
+        },
+        | StartFailureForm::PreStartRaisesInitialization => {
+          let cause = Some(ActorError::message("no actor"));
+          Err(ActorInitializationError::from_parts(Some(context.self_ref()), String::from("own"), cause).into())
+        },
+        | _ => panic!("no actor"),
+      }
+    }
+  }
+
+  /// `ActorCell.scala:676-701`: whatever the constructor or `preStart` throws reaches the
+  /// parent inside one `ActorInitializationException` of the actor, whose text ends with
+  /// the message of the root cause. `create` does not ask whether the thrown exception is
+  /// an `ActorInitializationException` already (`:694-699`).
+  #[test]
+  fn a_failed_start_tells_the_parent_an_initialization_error_of_the_actor() {
+    use StartFailureForm::{ConstructorPanics, PreStartPanics, PreStartRaisesInitialization, PreStartReturns};
+
+    for all_for_one in [false, true] {
+      for form in [ConstructorPanics, PreStartReturns, PreStartPanics, PreStartRaisesInitialization] {
+        let mut system = with_catcher("FailedStartIsWrapped");
+        let decided = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&decided);
+        let strategy = if all_for_one {
+          SupervisorStrategy::all_for_one(5, RestartWindow::Unbounded)
+        } else {
+          SupervisorStrategy::one_for_one(5)
+        };
+        let strategy = strategy.with_decider(move |_: &ActorRef, cause: &FailureCause| {
+          let value = cause.with_ref(ActorInitializationError::clone).expect("nobody else reads it");
+          seen.lock().unwrap().push((value, cause.message().map(String::from)));
+          Directive::Stop
+        });
+        let parent = system.actor_of(Node::new("parent", &new_log()).supervising_with(strategy).props());
+        system.run_until_idle();
+        arm_observation(system.executor_for_test());
+        let props = Props::new(move || FailingStart::new(form));
+        let child = system.executor_for_test().spawn_named_child(&parent, props, "child").unwrap();
+        observed_run_until_idle(&mut system);
+
+        let text = format!("{}: exception during creation, root cause message: [no actor]", child.path());
+        let decided = decided.lock().unwrap();
+        let [(Some(error), message)] = decided.as_slice() else {
+          panic!("{form:?}: the decider sees one initialization error: {decided:?}");
+        };
+        assert_eq!((error.to_string(), message.as_ref()), (text.clone(), Some(&text)), "{form:?}");
+        assert_eq!(error.actor(), Some(&child), "{form:?}");
+        let thrown = error.cause().expect("the thrown failure is the cause");
+        let own = format!("{}: own", child.path());
+        let expected = match form {
+          | PreStartReturns => "outer",
+          | PreStartRaisesInitialization => own.as_str(),
+          | _ => "no actor",
+        };
+        assert_eq!(thrown.to_string(), expected, "{form:?}");
+        assert_eq!(thrown.is::<ActorInitializationError>(), form == PreStartRaisesInitialization, "{form:?}");
+
+        let trace = take_observation(system.executor_for_test()).unwrap();
+        let carried: Vec<_> = trace
+          .iter()
+          .filter_map(|(target, message)| match message {
+            | SystemMessage::Failed { failure, .. } if target == &parent => {
+              let error = failure.with_cause_ref(ActorInitializationError::clone).expect("nobody else reads it");
+              Some((error, failure.message().map(String::from)))
+            },
+            | _ => None,
+          })
+          .collect();
+        assert_eq!(carried, [(Some(error.clone()), Some(text))], "{form:?}: `Failed` carries the same error");
+      }
+    }
+  }
+
+  /// `ActorCell.scala:668`: `create` throws what `Create` carries as it is, outside the
+  /// `try` that wraps.
+  #[test]
+  fn a_carried_failure_is_not_wrapped_again() {
+    let mut system = with_catcher("CarriedIsNotWrapped");
+    let decided = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&decided);
+    let strategy = SupervisorStrategy::one_for_one(5).with_decider(move |_: &ActorRef, cause: &FailureCause| {
+      seen.lock().unwrap().push(cause.with_ref(ActorInitializationError::clone).expect("nobody else reads it"));
+      Directive::Stop
+    });
+    let parent = system.actor_of(Node::new("parent", &new_log()).supervising_with(strategy).props());
+    system.run_until_idle();
+    let props = Node::new("child", &new_log()).props();
+    let child = system.executor_for_test().spawn_named_child(&parent, props, "child").unwrap();
+    system.run_until_idle();
+    let cause = Some(ActorError::message("no queue"));
+    let failure = ActorInitializationError::from_parts(Some(child.clone()), String::from("carried"), cause);
+    let create = SystemMessage::Create { failure: Some(failure.clone()) };
+    system.executor_for_test().send_system_message(&child, create);
+    system.run_until_idle();
+    assert_eq!(*decided.lock().unwrap(), [Some(failure)]);
+  }
+
   /// A supervision `Error` event captured as `(cause_name, cause_message, message)`.
   type RecordedError = (Option<String>, Option<String>, Option<String>);
 

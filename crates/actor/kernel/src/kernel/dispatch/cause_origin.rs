@@ -17,6 +17,8 @@
 //! The actor a wrapped failure names, with the wrapper that names it.
 
 use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::dispatch::InitializationWrapper;
 
 /// The actor the wrapper of a failure names: the original actor of an
@@ -32,6 +34,15 @@ impl CauseOrigin {
   /// The actor at `path`, named by `wrapper`.
   pub(crate) fn new(path: ActorPath, wrapper: InitializationWrapper) -> Self {
     Self { path, wrapper }
+  }
+
+  /// The actor that `error` names (`getActor`, `Actor.scala:200`), or `raiser`
+  /// with the wrapper `unnamed` when it names none.
+  pub(crate) fn of(error: &ActorInitializationError, raiser: &ActorRef, unnamed: InitializationWrapper) -> Self {
+    match error.actor() {
+      | Some(actor) => Self::new(actor.path(), InitializationWrapper::Whole),
+      | None => Self::new(raiser.path(), unnamed),
+    }
   }
 
   /// Returns the path of the actor.
