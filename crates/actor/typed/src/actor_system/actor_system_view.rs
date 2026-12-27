@@ -34,7 +34,9 @@ use crate::{
 ///
 /// Mirrors the `ActorSystem[Nothing]` handle returned by Pekko's
 /// `ActorContext.system` (`scaladsl/ActorContext.scala:81`), while remaining
-/// `no_std` and object-safe.
+/// `no_std` and object-safe. An actor that runs in a classic system creates the
+/// typed adapter of that system with its first call of `ActorContext::system`,
+/// unless the adapter exists (`ActorContextAdapter.scala:65`).
 pub trait ActorSystemView {
   /// Returns the name of this actor system.
   ///
@@ -62,10 +64,7 @@ pub trait ActorSystemView {
   /// with the same conditions: a classic system that did not select
   /// [`Receptionist::preparation`](crate::receptionist::Receptionist::preparation)
   /// panics on a concurrent first access on an execution host that cannot
-  /// wait, and selecting the preparation avoids it. An actor of a classic system
-  /// that has a [`ReceptionistSetup`](crate::receptionist::ReceptionistSetup) and
-  /// was neither prepared nor converted with `to_typed` panics too, because the
-  /// setup needs the typed system.
+  /// wait, and selecting the preparation avoids it.
   fn receptionist(&self) -> ActorRef<ReceptionistCommand>;
 
   /// Returns the main event stream of this system, which accepts
@@ -98,8 +97,8 @@ pub trait ActorSystemView {
   }
 
   /// Returns a handle to the live typed [`ActorSystem`] backing this view, or
-  /// `None` when backed by a stubbed test system or by a classic system whose
-  /// typed adapter does not exist.
+  /// `None` when backed by a stubbed test system or by a system that has already
+  /// been dropped.
   fn as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>> {
     None
   }

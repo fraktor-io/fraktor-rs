@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown;
 use fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem as ClassicActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
@@ -248,6 +248,14 @@ impl<T: Send + 'static> ActorSystem<T> {
     let scheduler = classic.scheduler().to_typed();
     let logger: Arc<dyn ActorLogger + Send + Sync> = Arc::new(SystemActorLogger::from_classic(&classic));
     Self { classic, guardian, scheduler, logger }
+  }
+
+  /// Returns the typed adapter of `system`, and creates it on the first call.
+  ///
+  /// Mirrors `ActorSystemAdapter.apply` (`ActorSystemAdapter.scala:145-159`), which
+  /// `toTyped` and the context of an actor share.
+  pub(crate) fn adapter_of(system: &WeakActorSystem) -> Result<Arc<ActorSystem<Infallible>>, ExtensionError> {
+    system.cached_adapter(ActorSystem::from_classic)
   }
 
   /// Sends `message` to the user guardian.

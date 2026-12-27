@@ -41,8 +41,9 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  adapter::classic::ClassicActorSystemOps,
+  adapter::{classic::ClassicActorSystemOps, PropsAdapter},
   behavior::Behaviors,
+  props::Props,
   receptionist::{Receptionist, ReceptionistCommand, ReceptionistSetup, ServiceKey},
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
@@ -221,6 +222,8 @@ struct Run {
   extension: Weak<Receptionist>,
   failed: bool,
   registered: usize,
+  /// How many actors have asked for the receptionist.
+  asked: usize,
   answer: Outcome,
 }
 
@@ -256,9 +259,33 @@ impl Run {
     self.subject.as_ref().expect("the system runs").classic()
   }
 
+  /// The first access of an unloaded system comes from an actor that `PropsAdapter` starts alone, so that
+  /// the context of the actor makes the typed adapter (`ActorContextAdapter.scala:65`).
   fn access(&mut self) {
+    let from_actor = matches!(self.subject, Some(Subject::Unloaded(_))).then(|| self.access_from_an_actor());
     let access = access(self.classic());
+    if let Some(from_actor) = from_actor {
+      let outside = access.as_ref().map(|receptionist| receptionist.actor_ref().clone()).map_err(Clone::clone);
+      assert_eq!(from_actor, outside, "the actor and the outside caller get the same answer");
+    }
     self.keep(access);
+  }
+
+  fn access_from_an_actor(&mut self) -> result::Result<ActorRef<ReceptionistCommand>, String> {
+    let (tell, told) = mpsc::channel();
+    let asks = Behaviors::setup(move |context| {
+      let answer = panic::catch_unwind(AssertUnwindSafe(|| context.system().receptionist()));
+      tell.send(answer.map_err(|payload| *payload.downcast::<String>().expect("a text"))).expect("the replay listens");
+      Behaviors::stopped::<()>()
+    });
+    let props = PropsAdapter::props(asks, &Props::empty());
+    let name = format!("asks-{}", self.asked);
+    let Some(Subject::Unloaded(system)) = &mut self.subject else { panic!("only an unloaded system creates late") };
+    let system = Arc::get_mut(system).expect("no caller is left");
+    let _actor = system.actor_of_named(props, name.as_str()).expect("the actor starts");
+    system.run_until_idle();
+    self.asked += 1;
+    told.recv_timeout(TestKitSettings::new().dilated(Duration::from_secs(10))).expect("the actor answers")
   }
 
   fn keep(&mut self, access: Access) {

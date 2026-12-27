@@ -114,6 +114,7 @@ mod pipe_to_self_panic_test;
 mod pool_router_spec;
 mod pool_router_test;
 mod props_adapter_spec;
+mod props_adapter_typed_system_test;
 mod props_spec;
 mod receive_partial_spec;
 mod receptionist_api_spec;

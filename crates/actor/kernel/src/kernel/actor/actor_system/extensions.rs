@@ -34,7 +34,7 @@ use fraktor_actor_port::{execution_host, sync::LockFactory};
 
 use super::extension_reservation::ExtensionReservation;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{CoordinatedShutdown, CoordinatedShutdownId};
-use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::actor_system::{weak_actor_system::WeakActorSystem, ActorSystem};
 use crate::kernel::actor::extension::{
   ExtensionCreationTimeout, ExtensionEntry, ExtensionError, ExtensionId, ExtensionKey, ExtensionRegistrationMode,
   ExtensionStartup, ExtensionWaiter, PendingExtension,
@@ -536,38 +536,17 @@ impl ActorSystem {
   #[doc(hidden)]
   pub fn cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(Self) -> A) -> Result<Arc<A>, ExtensionError> {
     let key = ExtensionKey::of_type::<AdapterKey>();
-    let extensions = match &self.extensions {
-      | ExtensionAccess::Owner(extensions) => extensions,
-      | ExtensionAccess::Adapter { extensions, instance } => {
-        let instance = instance.downcast_ref::<Weak<A>>().expect("the system already has an adapter of another type");
-        if let Some(adapter) = instance.upgrade() {
-          return Ok(adapter);
-        }
-        // `create` is still running, or it panicked, or the system is gone.
-        // The entry tells which.
-        let entry = extensions.upgrade().and_then(|extensions| extensions.get(&key));
-        return entry.map_or_else(|| Err(ExtensionError::system_gone()), Self::adapter_of);
-      },
+    let ExtensionAccess::Adapter { extensions, instance } = &self.extensions else {
+      return self.downgrade().cached_adapter(create);
     };
-    // Several contexts may share the system here, so a caller without a name
-    // must not count as the one that creates the adapter.
-    let caller = ExtensionCaller::Weak(self.executor.effective_context_id());
-    let entry = match extensions.reserve_or_wait(&key, caller, ExtensionRegistrationMode::ClassicDeadline, None)? {
-      | Some(entry) => entry,
-      | None => {
-        let mut reservation = ExtensionReservation::new(&**extensions, &key);
-        let adapter = Arc::new_cyclic(|this| {
-          let access =
-            ExtensionAccess::Adapter { extensions: Arc::downgrade(extensions), instance: Box::new(this.clone()) };
-          create(self.adapter_view(access))
-        });
-        let created = ExtensionEntry::Created(Arc::from(Box::new(adapter) as Box<dyn Any + Send + Sync>));
-        let entry = extensions.publish(&key, &created);
-        reservation.finish();
-        entry
-      },
-    };
-    Self::adapter_of(entry)
+    let instance = instance.downcast_ref::<Weak<A>>().expect("the system already has an adapter of another type");
+    if let Some(adapter) = instance.upgrade() {
+      return Ok(adapter);
+    }
+    // `create` is still running, or it panicked, or the system is gone.
+    // The entry tells which.
+    let entry = extensions.upgrade().and_then(|extensions| extensions.get(&key));
+    entry.map_or_else(|| Err(ExtensionError::system_gone()), Self::adapter_of)
   }
 
   fn adapter_of<A: Any + Send + Sync>(entry: ExtensionEntry) -> Result<Arc<A>, ExtensionError> {
@@ -578,5 +557,51 @@ impl ActorSystem {
       | ExtensionEntry::Failed(error) => Err(error),
       | ExtensionEntry::Creating { .. } => Err(ExtensionError::in_progress()),
     }
+  }
+}
+
+impl WeakActorSystem {
+  /// Gets or installs the typed adapter for this system, as
+  /// [`ActorSystem::cached_adapter`] does, from a handle an actor holds.
+  ///
+  /// Mirrors `ActorSystemAdapter(classicActorContext.system)`
+  /// (`ActorContextAdapter.scala:65`, `ActorSystemAdapter.scala:145-159`).
+  /// The system keeps the adapter, and this handle keeps nothing.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`ActorSystem::cached_adapter`] does, and with an
+  /// `ActorSystemGone` error once the system has been dropped.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the caller uses a different adapter type for the same system.
+  #[doc(hidden)]
+  pub fn cached_adapter<A: Any + Send + Sync>(
+    &self,
+    create: impl FnOnce(ActorSystem) -> A,
+  ) -> Result<Arc<A>, ExtensionError> {
+    let executor = self.executor.upgrade().ok_or_else(ExtensionError::system_gone)?;
+    let extensions = executor.extension_registry().ok_or_else(ExtensionError::system_gone)?;
+    let key = ExtensionKey::of_type::<AdapterKey>();
+    // Several contexts may share the system here, so a caller without a name
+    // must not count as the one that creates the adapter.
+    let caller = ExtensionCaller::Weak(executor.effective_context_id());
+    let entry = match extensions.reserve_or_wait(&key, caller, ExtensionRegistrationMode::ClassicDeadline, None)? {
+      | Some(entry) => entry,
+      | None => {
+        let mut reservation = ExtensionReservation::new(&*extensions, &key);
+        let adapter = Arc::new_cyclic(|this| {
+          let access =
+            ExtensionAccess::Adapter { extensions: Arc::downgrade(&extensions), instance: Box::new(this.clone()) };
+          create(self.adapter_view(&executor, extensions.setup(), access))
+        });
+        let created = ExtensionEntry::Created(Arc::from(Box::new(adapter) as Box<dyn Any + Send + Sync>));
+        let entry = extensions.publish(&key, &created);
+        reservation.finish();
+        entry
+      },
+    };
+    ActorSystem::adapter_of(entry)
   }
 }

@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 
 use crate::{
   actor_ref::ActorRef, actor_system::ActorSystem, adapter::PropsAdapter, behavior::Behavior,
-  extension::TypedExtensionRegistry, internal::adapter::classic::ClassicRef, props::Props,
+  internal::adapter::classic::ClassicRef, props::Props,
 };
 
 /// Adapts a classic actor system and spawns typed actors in it.
@@ -81,9 +81,8 @@ pub trait ClassicActorSystemOps {
   /// created. Pekko does not touch the adapter here
   /// (`ActorRefFactoryAdapter.scala:45-65`): the context of the actor looks it
   /// up when the actor asks for its system (`ActorContextAdapter.scala:65`), so
-  /// the failure shows there. In fraktor
-  /// [`as_typed_system`](crate::actor_system::ActorSystemView::as_typed_system)
-  /// then returns `None`, and [`to_typed`](Self::to_typed) returns the failure.
+  /// [`ActorContext::system`](crate::context::ActorContext::system) panics with
+  /// the failure that [`to_typed`](Self::to_typed) returns.
   ///
   /// # Errors
   ///
@@ -105,17 +104,10 @@ pub trait ClassicActorSystemOps {
 
 impl ClassicActorSystemOps for ClassicActorSystem {
   fn to_typed(&self) -> Result<Arc<ActorSystem<Infallible>>, ExtensionError> {
-    let adapter = self.cached_adapter(ActorSystem::from_classic)?;
-    if let Ok(registry) = TypedExtensionRegistry::try_for_weak(&self.downgrade()) {
-      registry.bind_typed_system(&adapter);
-    }
-    Ok(adapter)
+    self.cached_adapter(ActorSystem::from_classic)
   }
 
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T> {
-    // The context of the actor finds the typed system only after a conversion.
-    // A failure is kept, and shows where the actor asks for that system.
-    drop(self.to_typed());
     let child = self.actor_of(PropsAdapter::props(behavior, props));
     ActorRef::new(Arc::new(ClassicRef::new(child)))
   }
@@ -126,8 +118,6 @@ impl ClassicActorSystemOps for ClassicActorSystem {
     name: &str,
     props: &Props,
   ) -> Result<ActorRef<T>, ActorCreationError> {
-    // As in `spawn_anonymous`.
-    drop(self.to_typed());
     let child = self.try_actor_of(PropsAdapter::props(behavior, props), Some(name))?;
     Ok(ActorRef::new(Arc::new(ClassicRef::new(child))))
   }

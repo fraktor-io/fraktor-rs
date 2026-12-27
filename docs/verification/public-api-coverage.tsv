@@ -3191,6 +3191,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionError
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionError::execution_rejected() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::assert_initialized(&self)	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await_envelope(&self, max: Duration) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(ActorSystem) -> A) -> Result<Arc<A>, ExtensionError>	classic-cached-adapter
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::coordinated_shutdown(&self) -> Option<Arc<CoordinatedShutdown>>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor

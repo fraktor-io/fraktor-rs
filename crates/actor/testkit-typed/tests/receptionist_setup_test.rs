@@ -233,24 +233,27 @@ fn an_unprepared_classic_system_keeps_the_error_of_the_factory() {
   system.close().expect("close");
 }
 
-/// The context of an actor cannot create the typed view of its system, and the factory needs it.
+/// The context of an actor creates the typed adapter that the factory needs (`ActorContextAdapter.scala:65`).
 #[test]
-fn an_access_before_the_conversion_does_not_spoil_a_later_one() {
+fn an_actor_of_props_adapter_reaches_the_supplied_receptionist_without_a_conversion() {
   let (setup, slot, calls) = probe_setup();
   let mut system = classic("ReceptionistSetupUnconverted", setup);
   let (tell, told) = mpsc::channel();
   let asks = Behaviors::setup(move |context| {
-    let access = panic::catch_unwind(AssertUnwindSafe(|| context.system().receptionist()));
-    tell.send(access.is_ok()).expect("the test listens");
+    tell.send(context.system().receptionist()).expect("the test listens");
     Behaviors::empty::<()>()
   });
   let _actor = system.actor_of(PropsAdapter::props(asks, &Props::empty()));
   system.run_until_idle();
   let limit = TestKitSettings::new().dilated(Duration::from_secs(10));
-  assert_eq!((told.recv_timeout(limit), calls.load(Ordering::SeqCst)), (Ok(false), 0));
+  let seen = told.recv_timeout(limit).expect("the actor reaches its receptionist");
+  let probe = slot.take();
+  assert_eq!(&seen, probe.actor_ref());
 
-  let typed: Arc<ActorSystem<Infallible>> = system.to_typed().expect("the conversion succeeds");
-  assert_eq!(&typed.receptionist(), slot.take().actor_ref());
+  let typed: Arc<ActorSystem<Infallible>> = system.to_typed().expect("the adapter exists");
+  assert_eq!(&typed.receptionist(), probe.actor_ref());
+  assert!(!local_receptionist_runs(&system));
+  assert_eq!(calls.load(Ordering::SeqCst), 1);
   drop(typed);
   system.close().expect("close");
 }

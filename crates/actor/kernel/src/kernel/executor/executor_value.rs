@@ -1421,7 +1421,7 @@ impl SharedTables {
   /// Returns a non-owning handle to the system this executor runs.
   pub(crate) fn weak_system(&self) -> WeakActorSystem {
     WeakActorSystem::new(
-      self.root.root().name().to_string(),
+      self.root.root().address().system().to_string(),
       self.self_handle.clone(),
       Arc::downgrade(&self.boundary),
       self.dead_letters_weak(),

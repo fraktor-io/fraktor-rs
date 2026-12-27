@@ -703,7 +703,12 @@ fn a_view_without_an_adapter_tells_why() {
   let view = kept.expect("the creation kept its view");
   assert_eq!(cause(&view), Some("ExtensionCreationPanicked"));
 
+  let weak = system.downgrade();
+  let from_weak = || weak.cached_adapter(Adapter).err().map(|error| error.cause_name());
+  assert_eq!(from_weak(), Some("ExtensionCreationPanicked"));
+
   drop(system);
 
   assert_eq!(cause(&view), Some("ActorSystemGone"));
+  assert_eq!(from_weak(), Some("ActorSystemGone"));
 }

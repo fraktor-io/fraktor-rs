@@ -32,7 +32,6 @@ use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   adapter::{classic::ClassicActorSystemOps, PropsAdapter},
-  extension::TypedExtensionRegistry,
   internal::{adapter::classic::ClassicRef, receptionist::LocalReceptionist},
   props::Props,
   receptionist::{
@@ -84,36 +83,15 @@ impl Receptionist {
   /// its [`ReceptionistSetup`] fails, or when another caller is starting it on a
   /// host that cannot wait for the result.
   pub fn get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self> {
-    let classic = system.classic_system();
-    Self::shared(&classic.downgrade(), || classic.to_typed())
+    Self::for_system(&system.classic_system().downgrade())
   }
 
-  /// Returns the receptionist of the system of an actor, which holds no handle
-  /// that could create the typed view of its system.
-  ///
-  /// A [`ReceptionistSetup`] needs that view. Without it, this panics before the
-  /// creation begins, so that an access after the conversion still succeeds.
+  /// Returns the receptionist of the system of an actor.
   pub(crate) fn for_system(system: &WeakActorSystem) -> Arc<Self> {
-    let typed_system = || {
-      TypedExtensionRegistry::try_for_weak(system)?.typed_system().ok_or_else(|| {
-        ExtensionError::new(
-          "TypedSystemNotCreated",
-          "convert the system with `to_typed` before its actors use a `ReceptionistSetup`",
-        )
-      })
-    };
-    if Self::replacement(system).is_some() {
-      typed_system().map(drop).unwrap_or_else(|error| panic!("{error}"));
-    }
-    Self::shared(system, typed_system)
-  }
-
-  fn shared(
-    system: &WeakActorSystem,
-    typed_system: impl FnOnce() -> Result<Arc<ActorSystem<Infallible>>, ExtensionError>,
-  ) -> Arc<Self> {
     system
-      .register_typed_extension_with(&ReceptionistId, |system| Self::create(system, typed_system))
+      .register_typed_extension_with(&ReceptionistId, |system| {
+        Self::create(system, || ActorSystem::<Infallible>::adapter_of(system))
+      })
       .unwrap_or_else(|error| panic!("{error}"))
   }
 

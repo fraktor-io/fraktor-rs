@@ -509,7 +509,7 @@
       "crates/actor/kernel/specs/interface/adapter_creation_contract.qnt#invariant",
       "crates/actor/typed/specs/interface/classic_actor_system_to_typed_contract.qnt#adaptConcurrently"
     ],
-    "scope": "One context creates the adapter of a system. The others wait for it up to the creation timeout, or get an error at once where the host cannot block them, and a creation that panicked is kept. The adapter-creation MBT replay runs adapter_creation.qnt against ActorSystem::cached_adapter with one thread for each context. classic-actor-system-to-typed checks through to_typed that no later conversion creates another adapter."
+    "scope": "One context creates the adapter of a system. The others wait for it up to the creation timeout, or get an error at once where the host cannot block them, and a creation that panicked is kept. The adapter-creation MBT replay runs adapter_creation.qnt against ActorSystem::cached_adapter with one thread for each context, which runs WeakActorSystem::cached_adapter. classic-actor-system-to-typed checks through to_typed that no later conversion creates another adapter."
   },
   "classic-fsm-construction": {
     "mbt": [

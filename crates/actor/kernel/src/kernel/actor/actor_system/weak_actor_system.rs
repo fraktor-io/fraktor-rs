@@ -29,7 +29,8 @@ use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId,
 };
-use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionError};
+use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
+use crate::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem, RejectedExecutionError};
 use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 use crate::kernel::actor::error::{ActorCreationError, ConfigurationError};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
@@ -100,6 +101,30 @@ impl WeakActorSystem {
 
   pub(super) fn same_system(&self, other: &Self) -> bool {
     Weak::ptr_eq(&self.executor, &other.executor)
+  }
+
+  /// Returns a view of this system for its typed adapter. It shares the
+  /// executor, and `extensions` reaches the registry without owning it.
+  pub(super) fn adapter_view(
+    &self,
+    executor: &Arc<Executor>,
+    setup: &ActorSystemSetup,
+    extensions: ExtensionAccess,
+  ) -> ActorSystem {
+    ActorSystem {
+      name: self.name.clone(),
+      executor: Arc::clone(executor),
+      when_terminated: executor.termination_future(),
+      boundary: self.boundary.clone(),
+      dead_letters: self.dead_letters.clone(),
+      scheduler: executor.system_scheduler(),
+      default_task_executor: executor.default_task_executor(),
+      execution_context: executor.execution_context(),
+      event_stream: executor.event_stream().expect("a system sets its event stream before anyone gets a handle to it"),
+      setup: setup.clone(),
+      extensions,
+      platform: executor.platform().clone(),
+    }
   }
 
   /// Returns the random uid the system drew when it started.
