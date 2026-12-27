@@ -42,7 +42,7 @@ impl SharedTables {
   /// Starts an [`EventStreamUnsubscriber`] actor below `/system` on
   /// `pekko.actor.internal-dispatcher` (`EventStreamUnsubscriber.scala:85-90`).
   pub(crate) fn start_event_stream_unsubscriber(&self, name: &str, bus: EventStreamBusWeak, debug: bool) -> ActorRef {
-    self.assert_running();
+    self.ensure_running().unwrap_or_else(|error| panic!("{error}"));
     assert!(!self.is_system_guardian_down(), "{TERMINATED_MESSAGE}");
     let props =
       Props::new(move || EventStreamUnsubscriber::new(bus.clone(), debug)).with_dispatcher(INTERNAL_DISPATCHER_ID);

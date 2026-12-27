@@ -313,24 +313,23 @@ impl SharedTables {
   /// Drafts the next unnamed child of `parent`, and returns the strategy it is
   /// placed under: `strategy`, or the one of `parent` without it.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `parent` or the system stops.
+  /// Returns [`ActorSpawnError::Terminating`] when `parent` or the system stops
+  /// (`dungeon/Children.scala:313-314`), or the error that refuses the recipe.
   pub(super) fn draft_unnamed_child(
     &self,
     parent: &ActorRef,
     props: Props,
     strategy: Option<SupervisorStrategy>,
   ) -> Result<(Draft, SupervisorStrategy), ActorCreationError> {
-    self.assert_running();
-    assert!(self.owns(parent), "{TERMINATED_MESSAGE}");
-    assert!(!(self.builtin_user_guardian() == Some(parent) && self.is_user_guardian_down()), "{TERMINATED_MESSAGE}");
-    let Some(hub) = parent.children_hub() else {
-      panic!("{TERMINATED_MESSAGE}");
-    };
-    let Some(inherited) = hub.strategy_for_unnamed_child(strategy.is_none()) else {
-      panic!("{TERMINATED_MESSAGE}");
-    };
+    self.ensure_running()?;
+    let is_user_guardian_down = self.builtin_user_guardian() == Some(parent) && self.is_user_guardian_down();
+    if !self.owns(parent) || is_user_guardian_down {
+      return Err(ActorSpawnError::Terminating.into());
+    }
+    let hub = parent.children_hub().ok_or(ActorSpawnError::Terminating)?;
+    let inherited = hub.strategy_for_unnamed_child(strategy.is_none()).ok_or(ActorSpawnError::Terminating)?;
     let path = parent.path().child(hub.next_child_name());
     let strategy = strategy.or(inherited).unwrap_or_else(SupervisorStrategy::default_strategy);
     let draft = self.draft(path, props, Some(parent))?;
@@ -375,7 +374,7 @@ impl SharedTables {
     let created = drafted.and_then(|(draft, strategy)| self.spawn_child_at(parent, draft, strategy, origin, false));
     match created {
       | Ok(child) => child,
-      | Err(ActorCreationError::Configuration(error)) => panic!("{error}"),
+      | Err(error @ (ActorCreationError::Configuration(_) | ActorCreationError::Spawn(_))) => panic!("{error}"),
       | Err(error) => panic!("spawn cannot conflict on child name: {error:?}"),
     }
   }
@@ -384,7 +383,7 @@ impl SharedTables {
     assert!(self.owns(parent), "{TERMINATED_MESSAGE}");
     assert!(!self.is_terminating(parent), "{TERMINATED_MESSAGE}");
     assert!(!(self.builtin_user_guardian() == Some(parent) && self.is_user_guardian_down()), "{TERMINATED_MESSAGE}");
-    self.assert_running();
+    self.ensure_running().unwrap_or_else(|error| panic!("{error}"));
   }
 
   /// Creates the child `draft` describes under `parent`, using the start and

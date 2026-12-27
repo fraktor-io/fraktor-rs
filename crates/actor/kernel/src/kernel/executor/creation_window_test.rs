@@ -887,6 +887,23 @@ fn a_pool_that_fails_partway_through_its_start_leaves_its_routees_running() {
   }
 }
 
+/// The head gets the refusal of the executor as it is, and not as a panic
+/// (`dungeon/Children.scala:349`, `dungeon/Dispatch.scala:130-134`).
+#[test]
+fn a_routee_that_the_executor_refuses_is_refused_to_its_head_without_a_panic() {
+  let pool = HeldPool::default();
+  let locks = Arc::new(StdLockFactory);
+  let executor = pooled_executor("RefusedRoutee", &Arc::new(ChannelBoundary::new()), &pool, locks);
+  let config = RouterConfig::new(PoolKind::RoundRobin, 1);
+  let head = executor.try_spawn_user(Props::empty().with_router(config), Some("pool")).unwrap();
+  while pool.run_next() {}
+  pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
+
+  let refusal = executor.spawn_pool_routee(&head, Props::empty());
+
+  assert!(matches!(refusal, Err(ActorCreationError::RejectedExecution(_))), "{refusal:?}");
+}
+
 /// What a resizer says when it is asked for the change of the pool.
 type ResizeAnswer = fn() -> Result<i32, ActorError>;
 
@@ -972,7 +989,12 @@ fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
     let refusal = executor.spawn_named_child(&parent, Props::empty().with_router(config), "pool");
 
     match refusal {
-      | Err(ActorCreationError::Configuration(_)) if start_fails => {},
+      | Err(ActorCreationError::Configuration(error)) if start_fails => {
+        // `ActorRefProvider.scala:756-761` wraps what `makeChild` throws to the resize.
+        let refused_routee = error.with_cause_ref::<ActorSpawnError, _>(Clone::clone).unwrap();
+        let expected = what.ends_with("one more routee").then_some(ActorSpawnError::Terminating);
+        assert_eq!(refused_routee, expected, "{what}: {error:?}");
+      },
       | Err(ActorCreationError::Spawn(_)) if !start_fails => {},
       | other => panic!("{what}: {other:?}"),
     }

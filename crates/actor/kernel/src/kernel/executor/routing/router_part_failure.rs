@@ -28,6 +28,7 @@ use fraktor_actor_port::PanicPayload;
 
 use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::execution_host::catch_unwind;
 use crate::kernel::executor::spawn::StartFailure;
 
@@ -54,6 +55,18 @@ impl RouterPartFailure {
       | Ok(Err(ActorCreationError::RejectedExecution(rejected))) => Err(Self::Thrown(Box::new(rejected))),
       | Ok(Err(error)) => Err(Self::Refused(error)),
       | Err(payload) => Err(Self::Thrown(payload)),
+    }
+  }
+
+  /// Returns the failure of a routee that the initial resize asked for.
+  ///
+  /// `makeChild` of a head that ends throws, through `resize`, to the start of the
+  /// router (`dungeon/Children.scala:313-314`, `Resizer.scala:317`). There it is the cause of the
+  /// `ConfigurationError` (`ActorRefProvider.scala:756-761`).
+  pub(super) fn thrown_by_resize(self) -> Self {
+    match self {
+      | Self::Refused(ActorCreationError::Spawn(error)) => Self::Thrown(Box::new(ActorError::from(error))),
+      | other => other,
     }
   }
 }

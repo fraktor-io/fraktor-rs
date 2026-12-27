@@ -120,6 +120,53 @@ fn a_parent_that_ends_refuses_every_child() {
   }
 }
 
+fn stopping_pool_head() -> (Executor, ActorRef) {
+  let executor = executor_on(Arc::new(ChannelBoundary::new()));
+  let pool = Props::empty().with_router(RouterConfig::new(PoolKind::RoundRobin, 1));
+  let head = executor.try_spawn_user(pool, Some("pool")).unwrap();
+  executor.run_until_idle();
+  executor.stop(&head);
+  // The head takes its `Terminate` and waits for its routee, which has not run.
+  run_popped_task(&executor, ManualExecutor::pop(&executor.manual).unwrap());
+  assert!(executor.is_terminating(&head) && !executor.is_actor_terminated(&head));
+  (executor, head)
+}
+
+/// `makeChild` throws to the pool that asks for a routee, whose head fails with it
+/// (`dungeon/Children.scala:313-314`, `routing/RouterConfig.scala:212`). A host that
+/// catches no panic gets the refusal as well, so it has to be a value (#3040).
+#[test]
+fn a_head_that_ends_refuses_a_routee_without_a_panic() {
+  let heads: [(&str, MakeParent); 4] = [
+    ("a stopping head", stopping_pool_head),
+    ("a stopping actor", stopping_actor),
+    ("the user guardian that is down", user_guardian_that_is_down),
+    ("an actor of an ended system", actor_of_an_ended_system),
+  ];
+  for (head_name, make_head) in heads {
+    let (executor, head) = make_head();
+    let before = head.children();
+
+    let refused = catch_unwind(std_panic::AssertUnwindSafe(|| executor.spawn_pool_routee(&head, Props::empty())));
+
+    let refusal = refused.unwrap_or_else(|_| panic!("{head_name}: the refusal is a panic"));
+    assert_eq!(refusal, Err(ActorSpawnError::Terminating.into()), "{head_name}");
+    assert_eq!(head.children(), before, "{head_name}: a refused routee is in the tree");
+  }
+}
+
+/// A head of another system is refused as one that has ended.
+#[test]
+fn a_head_of_another_system_refuses_a_routee_without_a_panic() {
+  let (_other, head) = actor_with_a_child();
+  let executor = executor_on(Arc::new(ChannelBoundary::new()));
+
+  let refused = catch_unwind(std_panic::AssertUnwindSafe(|| executor.spawn_pool_routee(&head, Props::empty())));
+
+  let refusal = refused.unwrap_or_else(|_| panic!("the refusal is a panic"));
+  assert_eq!(refusal, Err(ActorSpawnError::Terminating.into()));
+}
+
 /// A guardian of the user is an actor. It takes children until it handles its
 /// `Terminate` (`dungeon/Children.scala:313-314`), however long the system has been ending.
 #[test]
