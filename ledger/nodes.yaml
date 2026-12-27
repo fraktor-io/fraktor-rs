@@ -24151,7 +24151,7 @@ nodes:
     module: persistence-typed-tests
     class: DurableStateBehaviorStashOverflowSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -24162,14 +24162,28 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/state_sourced_effector/pekko_spec.rs
+    tests_not_counted:
+    - test: revision_is_accessible_in_the_handlers
+      kind: auxiliary
+      reason: 'Covers a case of DurableStateRevisionSpec, whose bounded user stash needs the Effect DSL (#948).'
+    - test: revision_is_available_while_unstashing
+      kind: auxiliary
+      reason: 'Covers a case of DurableStateRevisionSpec, whose bounded user stash needs the Effect DSL (#948).'
+    - test: revision_counts_a_write_without_a_callback
+      kind: auxiliary
+      reason: 'Covers a case of DurableStateRevisionSpec, whose bounded user stash needs the Effect DSL (#948).'
+    - test: a_large_read_only_batch_is_unstashed_in_order
+      kind: auxiliary
+      reason: 'Covers a case of DurableStateRevisionSpec, whose bounded user stash needs the Effect DSL (#948).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorTimersSpec.scala
   name: persistence-typed-tests:DurableStateBehaviorTimersSpec
   kind: test

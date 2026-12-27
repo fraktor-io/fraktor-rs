@@ -2667,6 +2667,32 @@
     ],
     "scope": "Verify DurableStateCoordinator over direct (&self / &mut self) and registry (&mut dyn ErasedDurableStateStore) calls (missing (None, 0), tombstone (None, revision), optimistic CAS conflicts, tagged change emission, wake-is-not-success, timeout settlement, incarnation fencing) and AtLeastOnceDelivery (max-unconfirmed cap, idempotent confirmation, redelivery burst/warnings, snapshot/restore continuity, recovery phase that records deliveries and sends the unconfirmed ones at its end)."
   },
+  "persistence-state-sourced-effector": {
+    "lean": [
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#recovery_permit_returned_on_recovery_exit",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#a_recovery_starts_at_the_stored_revision",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#a_permit_is_held_or_goes_back",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#next_revision_is_the_proposal",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#persist_and_delete_propose_strictly_next_revision",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#only_a_confirmed_write_commits_the_proposal",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#cas_conflict_and_write_failure_always_fail_actor",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#poison_pill_defers_while_busy",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#a_deferred_stop_follows_the_last_command",
+      "tools/lean/product/StateSourcedEffector/Proofs.lean#commands_stashed_only_under_capacity"
+    ],
+    "mbt": [
+      "persistence-state-sourced-effector",
+      "persistence-state-sourced-effector-pool",
+      "persistence-state-sourced-effector-time-out"
+    ],
+    "pbt": [
+      "crates/persistence/typed/tests/state_sourced_effector/lifecycle_spec.rs#a_waiting_command_survives_several_restarts"
+    ],
+    "quint": [
+      "crates/persistence/typed/specs/interface/state_sourced_effector_contract.qnt#invariant"
+    ],
+    "scope": "Replay recovery permits, writes, deletions, revision conflicts, restarts, poison pills and waiting commands of a state-sourced aggregate against its real actor and store. Prove the revision, permit and stash decisions for every machine and 64-bit revision. The tests cover the modes, the errors and the remaining settings."
+  },
   "persistence-testkit": {
     "pbt": [
       "crates/persistence/testkit/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",

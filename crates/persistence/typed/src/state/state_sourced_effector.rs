@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The handle through which a state-sourced aggregate reads and stores its state.
+
+use alloc::{
+  boxed::Box,
+  sync::{Arc, Weak},
+};
+use core::num::NonZeroU64;
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed::{
+  behavior::{Behavior, Behaviors},
+  context::ActorContext,
+};
+use fraktor_persistence_domain::state_effector::StateEffectorEvent;
+
+use super::{
+  internal::{begin_write, request_recovery_permit, PendingWrite, StateCell, StateHost},
+  DurableStateStoreError, StateSourcedEffectorConfig,
+};
+use crate::{internal::SharedStash, EffectorError};
+
+/// Stores the state of an aggregate that runs Apache Pekko v2.0.0's durable state behaviors
+/// (`RequestingRecoveryPermit` -> `Recovering` -> `Running`).
+///
+/// `S` is the state and `M` the commands. Both only have to be `Send`: the aggregate keeps the
+/// confirmed state and the one that is being written, and never copies either.
+///
+/// ```
+/// use fraktor_actor_typed::{
+///   behavior::{Behavior, Behaviors},
+///   context::ActorContext,
+/// };
+/// use fraktor_persistence_typed::state::StateSourcedEffector;
+///
+/// struct Balance(u32);
+/// struct Deposit(u32);
+///
+/// fn account(effector: StateSourcedEffector<Balance, Deposit>) -> Behavior<Deposit> {
+///   Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Deposit>, Deposit(amount)| {
+///     let next = effector.with_state(ctx, |balance| Balance(balance.0 + amount))?;
+///     effector.persist_state(ctx, next, |_, _| Ok(Behaviors::same()))
+///   })
+/// }
+/// ```
+pub struct StateSourcedEffector<S, M: 'static> {
+  cell: Weak<StateCell<S, M>>,
+}
+
+impl<S, M> StateSourcedEffector<S, M>
+where
+  S: Send + 'static,
+  M: Send + 'static,
+{
+  /// Returns the behavior of an aggregate that loads its state and then handles commands with the
+  /// behavior that `on_recovered` returns.
+  ///
+  /// Commands that arrive before that wait in a stash. The stash lives outside the supervisor of
+  /// [`StateSourcedEffectorConfig::with_on_persist_failure`], so they also survive its restarts
+  /// (`DurableStateBehaviorImpl.scala:103,124-179`).
+  pub fn behavior<F>(config: StateSourcedEffectorConfig<S>, on_recovered: F) -> Behavior<M>
+  where
+    F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
+  {
+    let config = Arc::new(config);
+    let on_recovered = Arc::new(on_recovered);
+    Behaviors::setup(move |_: &mut dyn ActorContext<M>| {
+      let stash = Arc::new(SharedStash::new(config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get)));
+      let inner_config = Arc::clone(&config);
+      let inner_on_recovered = Arc::clone(&on_recovered);
+      let inner = Behaviors::try_setup(move |ctx: &mut dyn ActorContext<M>| {
+        let cell = Arc::new(StateCell::resolve(ctx, Arc::clone(&inner_config), Arc::clone(&stash))?);
+        request_recovery_permit(&cell);
+        let effector = Self { cell: Arc::downgrade(&cell) };
+        Ok(Behavior::from_extensible(Arc::new(StateHost::new(cell, effector, inner_on_recovered.clone()))))
+      });
+      match &config.on_persist_failure {
+        | Some(strategy) => Behaviors::supervise(inner).on_failure::<DurableStateStoreError>(strategy.clone()),
+        | None => inner,
+      }
+    })
+  }
+
+  /// Lends the state that the store has confirmed last to `read`.
+  ///
+  /// During a write that is the state before it (`Running.scala:288-294`). No lock is held while
+  /// `read` runs. `ctx` shows that the aggregate itself asks, so no other thread can hold the state.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`EffectorError::NotReady`] when the aggregate has stopped, `ctx` belongs to another
+  /// actor, or the state is already lent to a callback that runs. A callback that gets the state as
+  /// an argument reads that one.
+  pub fn with_state<R>(&self, ctx: &dyn ActorContext<M>, read: impl FnOnce(&S) -> R) -> Result<R, EffectorError> {
+    self.cell_of(ctx)?.lend(read).ok_or(EffectorError::NotReady)
+  }
+
+  /// Returns the revision of the open write, or else the one that the store has confirmed last
+  /// (`DurableStateBehavior.lastSequenceNumber`). It is `0` when nothing was ever stored.
+  #[must_use]
+  pub fn last_revision(&self) -> u64 {
+    self.cell.upgrade().map_or(0, |cell| cell.last_revision())
+  }
+
+  /// Stores `new_state` at the next revision, and runs `on_persisted` once the store has confirmed it.
+  ///
+  /// Until then everybody sees the state before, and commands wait in the stash.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`EffectorError::NotReady`] when a write is open or the aggregate does not handle
+  /// commands, and [`DurableStateStoreError`] when no revision is left. A failure of the store arrives
+  /// later and fails the actor with [`DurableStateStoreError`].
+  pub fn persist_state<F>(
+    &self,
+    ctx: &mut dyn ActorContext<M>,
+    new_state: S,
+    on_persisted: F,
+  ) -> Result<Behavior<M>, ActorError>
+  where
+    F: FnOnce(&mut dyn ActorContext<M>, &S) -> Result<Behavior<M>, ActorError> + Send + 'static,
+  {
+    let cell = self.cell_of(ctx)?;
+    cell.ensure_ready()?;
+    let value = cell.config().snapshot_adapter.adapt_to_journal(&new_state);
+    let weak = Weak::clone(&self.cell);
+    let lend_state = move |ctx: &mut dyn ActorContext<M>| {
+      let cell = weak.upgrade().ok_or(EffectorError::NotReady)?;
+      cell.lend(|state| on_persisted(ctx, state)).ok_or(EffectorError::NotReady)?
+    };
+    let write = PendingWrite::new(new_state, Box::new(lend_state));
+    begin_write(ctx, &cell, StateEffectorEvent::BeginPersist, Some(value), write)
+  }
+
+  /// Deletes the stored state at the next revision, and runs `on_deleted` once the store has confirmed
+  /// it. The aggregate goes on with a new initial state (`DurableStateStoreInteractions.scala:69-85`).
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`persist_state`](Self::persist_state) does.
+  pub fn delete_state<F>(&self, ctx: &mut dyn ActorContext<M>, on_deleted: F) -> Result<Behavior<M>, ActorError>
+  where
+    F: FnOnce(&mut dyn ActorContext<M>) -> Result<Behavior<M>, ActorError> + Send + 'static,
+  {
+    let cell = self.cell_of(ctx)?;
+    cell.ensure_ready()?;
+    let write = PendingWrite::new((cell.config().initial_state)(), Box::new(on_deleted));
+    begin_write(ctx, &cell, StateEffectorEvent::BeginDelete, None, write)
+  }
+
+  fn cell_of(&self, ctx: &dyn ActorContext<M>) -> Result<Arc<StateCell<S, M>>, EffectorError> {
+    self.cell.upgrade().filter(|cell| cell.belongs_to(ctx)).ok_or(EffectorError::NotReady)
+  }
+}
+
+impl<S, M: 'static> Clone for StateSourcedEffector<S, M> {
+  fn clone(&self) -> Self {
+    Self { cell: self.cell.clone() }
+  }
+}

@@ -35,6 +35,7 @@ mod journal_failure_error;
 mod recovery_timed_out_error;
 pub mod signal;
 mod snapshot_adapter;
+pub mod state;
 
 pub use effector_error::EffectorError;
 pub use event_adapter::EventAdapter;
