@@ -1,6 +1,7 @@
 category: >-
   API difference (the context of an actor gives a view of its system that does not own the system, and the
-  handle to the typed system is an optional part of that view)
+  handle to the typed system is an optional part of that view). The owner approved the `ReceptionistSetup` case
+  on 2026-12-27 as a temporary difference until #3277
 topic: An actor asks for its typed system after the creation of the typed adapter failed
 pekko_source: >-
   `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:65`
@@ -14,12 +15,14 @@ current_behavior: >-
   With a `ReceptionistSetup` (#2502) the receptionist does need the adapter, because the factory gets the typed
   system: until the classic system has been converted, `receptionist` of that view panics with
   `TypedSystemNotCreated`, calls no factory and keeps no failure, so an access after the conversion succeeds.
+  The `CAUTION` of `crates/actor/typed/specs/interface/receptionist_setup_contract.qnt` states this case.
   `ClassicActorSystemOps::to_typed` returns the kept failure. The adapter only wraps handles that exist, so
   its creation fails only when it panics.
   `conversions_report_an_adapter_in_the_making_and_a_failed_one` in
   `crates/actor/typed/tests/receptionist_initialization_test.rs` tests both calls and the view.
-issue: '#2535'
+issue: '#2535・#3277'
 resolution_plan: >-
-  Kept while `ActorSystemView::as_typed_system` returns an `Option`. The difference ends if it returns the
-  failure of the creation instead.
+  #3277 creates the typed adapter when an actor asks for its system, as `ActorContextAdapter.scala:65` does. That
+  ends the `ReceptionistSetup` case, and the PR of #3277 deletes this entry. Until then the rest is kept while
+  `ActorSystemView::as_typed_system` returns an `Option` and not the failure of the creation.
 status: —

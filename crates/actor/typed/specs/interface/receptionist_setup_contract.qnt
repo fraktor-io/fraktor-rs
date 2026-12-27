@@ -8,7 +8,15 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala:88-139, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/receptionist/ReceptionistImpl.scala:27-51, actor-typed/src/main/scala/org/apache/pekko/actor/typed/receptionist/Receptionist.scala:32-34, actor-typed/src/main/scala/org/apache/pekko/actor/typed/receptionist/Receptionist.scala:465-477, actor-typed/src/main/scala/org/apache/pekko/actor/typed/ActorSystem.scala:199-202, actor-typed/src/main/resources/reference.conf:20-21
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ExtensionsSpec.scala:105-120, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ExtensionsSpec.scala:137-154, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ExtensionsSpec.scala:237-256
-// Differences: none.
+// Differences: an actor in a classic system without a typed adapter cannot reach the setup.
+//
+// CAUTION (2026-12-27, #3277): In a classic system that has a `ReceptionistSetup` and was neither prepared nor
+// converted with `to_typed`, an actor started through `PropsAdapter` alone cannot reach its receptionist:
+// `context.system().receptionist()` panics with `TypedSystemNotCreated`. Pekko creates the typed adapter when the
+// actor asks for its system (`ActorContextAdapter.scala:65`). The factory is not called and no failure is kept,
+// so an access after the conversion succeeds. The owner approved this as a temporary difference until #3277
+// creates the adapter lazily. This model is of a system whose typed adapter exists. Recorded in
+// docs/pekko-differences/2535-actor-without-typed-adapter.yaml.
 //
 // Pekko has no spec for `ReceptionistSetup` itself. The cited cases are the ones of any `ExtensionSetup`.
 //
