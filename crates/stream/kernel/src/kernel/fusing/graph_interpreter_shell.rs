@@ -399,6 +399,12 @@ impl GraphInterpreterShell {
     InterpreterSnapshot::Running { logics, connections, stopped_logics }
   }
 
+  /// Returns whether a `ResumeShell` of this shell waits, in the short-circuit buffer or in the
+  /// mailbox of the actor (`resumeScheduled`, `ActorGraphInterpreter.scala:804-808`).
+  pub(crate) const fn is_resume_scheduled(&self) -> bool {
+    self.resume_scheduled
+  }
+
   pub(crate) fn is_interpreter_done(&self) -> bool {
     self.interpreter.as_ref().is_some_and(|i| i.is_completed() || i.is_finished())
   }
