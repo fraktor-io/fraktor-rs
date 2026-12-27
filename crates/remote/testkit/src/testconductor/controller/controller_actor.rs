@@ -32,10 +32,11 @@ use super::{ClientDisconnected, ControllerBindError, ControllerQuery, NodeInfo};
 use crate::testconductor::{
   barrier::{BarrierCoordinator, BarrierData},
   barrier_domain::{StartupGate, StartupOutcome},
+  conductor::{CreateServerFsm, ServerFsm},
   fault::{
     BarrierEmptyError, BarrierTimeoutError, ClientLostError, DuplicateNodeError, FailedBarrierError, WrongBarrierError,
   },
-  messages::{ClientOp, EnterBarrier, FailBarrier, RemoveClient, RemoveNode, ToClient},
+  messages::{ClientOp, CommandOp, EnterBarrier, FailBarrier, GetAddress, RemoveClient, RemoveNode, ToClient},
   RoleName, TestConductorSettings,
 };
 
@@ -48,6 +49,10 @@ pub struct Controller {
   barrier: ActorRef,
   startup: StartupGate,
   nodes: BTreeMap<RoleName, NodeInfo>,
+  /// Who waits for the address of a node that has not registered.
+  addr_interest: BTreeMap<RoleName, Vec<ActorRef>>,
+  /// How many clients have connected.
+  generation: u64,
   /// The socket of the controller until it stops.
   listener: Option<TcpListener>,
   /// Where the controller listens, or why it does not.
@@ -75,7 +80,16 @@ impl Controller {
     let barrier =
       ctx.actor_of(BarrierCoordinator::props(settings), "barriers").expect("the first child has a free name");
     let startup = StartupGate::new(initial_participants);
-    Self { self_ref: ctx.self_ref(), barrier, startup, nodes: BTreeMap::new(), listener: listener.ok(), bound }
+    Self {
+      self_ref: ctx.self_ref(),
+      barrier,
+      startup,
+      nodes: BTreeMap::new(),
+      addr_interest: BTreeMap::new(),
+      generation: 0,
+      listener: listener.ok(),
+      bound,
+    }
   }
 
   fn on_register(&mut self, ctx: &mut ActorContext<'_>, node: &NodeInfo) {
@@ -101,6 +115,62 @@ impl Controller {
     if outcome == StartupOutcome::ReleaseAll {
       self.tell_all(ctx, &ToClient(ClientOp::Done));
     }
+    for asker in self.addr_interest.remove(&node.name).unwrap_or_default() {
+      ctx.tell(&asker, Self::address_reply(node));
+    }
+  }
+
+  fn address_reply(node: &NodeInfo) -> ToClient {
+    ToClient(ClientOp::AddressReply { node: node.name.clone(), addr: node.addr.clone() })
+  }
+
+  /// `Conductor.scala:475-482`.
+  fn on_connect(&mut self, ctx: &mut ActorContext<'_>, create: &CreateServerFsm) -> Result<(), ActorError> {
+    self.generation += 1;
+    let name = format!("in-memory-server{}", self.generation);
+    ctx.actor_of(ServerFsm::props(ctx.self_ref(), create.client.clone()), &name)?;
+    Ok(())
+  }
+
+  /// `Conductor.scala:510-512`.
+  fn on_get_address(&mut self, ctx: &mut ActorContext<'_>, node: &RoleName) {
+    let sender = ctx.sender();
+    if let Some(node) = self.nodes.get(node) {
+      ctx.tell(&sender, Self::address_reply(node));
+      return;
+    }
+    let askers = self.addr_interest.entry(node.clone()).or_default();
+    if !askers.contains(&sender) {
+      askers.push(sender);
+    }
+  }
+
+  fn registered(&self, node: &RoleName) -> Result<&NodeInfo, ActorError> {
+    self.nodes.get(node).ok_or_else(|| ActorError::message(format!("key not found: {node}")))
+  }
+
+  /// `Conductor.scala:515-526`. A node that has not registered fails the controller, as `nodes(node)` does.
+  fn on_command(&mut self, ctx: &mut ActorContext<'_>, command: CommandOp) -> Result<(), ActorError> {
+    let (node, operation) = match command {
+      | CommandOp::Throttle { node, target, direction, rate_mbit } => {
+        let target = self.registered(&target)?.addr.clone();
+        (node, ClientOp::Throttle { target, direction, rate_mbit })
+      },
+      | CommandOp::Disconnect { node, target, abort } => {
+        let target = self.registered(&target)?.addr.clone();
+        (node, ClientOp::Disconnect { target, abort })
+      },
+      | CommandOp::Terminate { node, termination } => {
+        ctx.tell(&self.barrier, RemoveClient { name: node.clone() });
+        (node, ClientOp::Terminate(termination))
+      },
+    };
+    let is_end = matches!(operation, ClientOp::Terminate(_));
+    self.registered(&node)?.fsm.forward(Message::new(ToClient(operation)), ctx);
+    if is_end {
+      self.nodes.remove(&node);
+    }
+    Ok(())
   }
 
   fn tell_all(&self, ctx: &mut ActorContext<'_>, message: &ToClient) {
@@ -159,6 +229,12 @@ impl Actor for Controller {
       self.barrier.forward(message, ctx);
     } else if let Some(remove) = message.downcast_ref::<RemoveNode>() {
       ctx.tell(&self.barrier, RemoveClient { name: remove.node.clone() });
+    } else if let Some(create) = message.downcast_ref::<CreateServerFsm>() {
+      self.on_connect(ctx, create)?;
+    } else if let Some(get) = message.downcast_ref::<GetAddress>() {
+      self.on_get_address(ctx, &get.node);
+    } else if let Some(command) = message.downcast_ref::<CommandOp>() {
+      self.on_command(ctx, command.clone())?;
     } else if let Some(query) = message.downcast_ref::<ControllerQuery>() {
       self.on_query(ctx, *query);
     } else {

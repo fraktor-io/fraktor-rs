@@ -1,0 +1,38 @@
+{
+  "rust_paths": [
+    "crates/remote/testkit/src/testconductor/throttle_domain.rs",
+    "crates/remote/testkit/src/testconductor/throttle_domain/consumption.rs",
+    "crates/remote/testkit/src/testconductor/throttle_domain/direction.rs",
+    "crates/remote/testkit/src/testconductor/throttle_domain/throttle_mode.rs",
+    "crates/remote/testkit/src/testconductor/throttle_domain/token_bucket.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/RemoteTestConductorThrottle.lean",
+    "tools/lean/product/RemoteTestConductorThrottle/*"
+  ],
+  "axioms_file": "product/RemoteTestConductorThrottle/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/remote/testkit",
+    "start_from": "crate::testconductor::throttle_domain::direction::Direction::includes,crate::testconductor::throttle_domain::throttle_mode::ThrottleMode::from_bits_per_second,crate::testconductor::throttle_domain::throttle_mode::ThrottleMode::try_consume,crate::testconductor::throttle_domain::throttle_mode::ThrottleMode::nanos_to_available",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RemoteTestConductorThrottle.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/RemoteTestConductorThrottle/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/RemoteTestConductorThrottle/Funs.lean"
+      }
+    ]
+  }
+}

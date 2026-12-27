@@ -14,13 +14,49 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::BarrierResult;
+use fraktor_actor_kernel_domain::actor::Address;
 
-/// What the controller side sends to a client.
-#[derive(Clone, Debug, PartialEq, Eq)]
+use super::{BarrierResult, Termination};
+use crate::testconductor::{throttle_domain::Direction, RoleName};
+
+/// What the controller side sends to a client (`ClientOp` in `DataTypes.scala:27`).
+#[derive(Clone, Debug, PartialEq)]
 pub enum ClientOp {
   /// All participants are there, or an operation is complete.
   Done,
   /// The end of a barrier.
   BarrierResult(BarrierResult),
+  /// The address of a node.
+  AddressReply {
+    /// The node.
+    node: RoleName,
+    /// Its address.
+    addr: Address,
+  },
+  /// The client throttles what it exchanges with `target`.
+  Throttle {
+    /// The other node.
+    target: Address,
+    /// What it throttles.
+    direction: Direction,
+    /// The rate in megabits per second.
+    rate_mbit: f32,
+  },
+  /// The client ends its connections to `target`.
+  Disconnect {
+    /// The other node.
+    target: Address,
+    /// Whether it resets them.
+    abort: bool,
+  },
+  /// The client ends.
+  Terminate(Termination),
+}
+
+impl ClientOp {
+  /// Returns whether the client answers with `Done` (`ConfirmedClientOp` in `DataTypes.scala:32`).
+  #[must_use]
+  pub const fn is_confirmed(&self) -> bool {
+    matches!(self, Self::Throttle { .. } | Self::Disconnect { .. } | Self::Terminate(_))
+  }
 }

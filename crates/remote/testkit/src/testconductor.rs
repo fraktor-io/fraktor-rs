@@ -19,11 +19,16 @@
 
 pub mod barrier;
 mod barrier_domain;
+mod conductor;
 pub mod controller;
+pub mod extension;
 pub mod fault;
 pub mod messages;
+pub mod network;
+mod player;
 mod role_name;
 mod test_conductor_settings;
+pub mod throttle_domain;
 
 pub use role_name::RoleName;
 pub use test_conductor_settings::TestConductorSettings;

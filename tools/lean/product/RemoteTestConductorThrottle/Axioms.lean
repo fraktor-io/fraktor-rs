@@ -1,0 +1,19 @@
+import RemoteTestConductorThrottle
+#print axioms RemoteTestConductorThrottle.Proofs.ends
+#print axioms RemoteTestConductorThrottle.Proofs.wide_signed
+#print axioms RemoteTestConductorThrottle.Proofs.wide_unsigned
+#print axioms RemoteTestConductorThrottle.Proofs.wide_nanos
+#print axioms RemoteTestConductorThrottle.Proofs.wide_count
+#print axioms RemoteTestConductorThrottle.Proofs.elapsed
+#print axioms RemoteTestConductorThrottle.Proofs.lack
+#print axioms RemoteTestConductorThrottle.Proofs.generated_tokens
+#print axioms RemoteTestConductorThrottle.Proofs.direction_includes
+#print axioms RemoteTestConductorThrottle.Proofs.rate_chooses_the_mode
+#print axioms RemoteTestConductorThrottle.Proofs.fixed_modes
+#print axioms RemoteTestConductorThrottle.Proofs.availability
+#print axioms RemoteTestConductorThrottle.Proofs.narrowed
+#print axioms RemoteTestConductorThrottle.Proofs.consumption
+#print axioms RemoteTestConductorThrottle.Proofs.bucket_admits_and_pays
+#print axioms RemoteTestConductorThrottle.Proofs.capacity_is_the_limit
+#print axioms RemoteTestConductorThrottle.Proofs.longest
+#print axioms RemoteTestConductorThrottle.Proofs.wait_for_tokens

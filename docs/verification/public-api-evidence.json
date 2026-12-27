@@ -4703,6 +4703,25 @@
     ],
     "scope": "The controller and the barrier coordinator of the multi-node test conductor. A walk registers, removes, and loses clients, enters, gives up, and times out barriers on the real actors, and compares what each client is told and which failure the log names, with a negative control for each of seven rules. A second walk registers and loses the participants of a startup, and compares who is told to start and who is told that the startup has failed, with five negative controls. The 31 cases of BarrierSpec and the 3 cases of ControllerSpec add the queries."
   },
+  "remote-testkit-conductor": {
+    "lean": [
+      "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#availability",
+      "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#bucket_admits_and_pays",
+      "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#capacity_is_the_limit",
+      "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#consumption",
+      "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#direction_includes",
+      "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#fixed_modes",
+      "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#rate_chooses_the_mode",
+      "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#wait_for_tokens"
+    ],
+    "mbt": [
+      "remote-testconductor-fault-injection"
+    ],
+    "quint": [
+      "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt#invariant"
+    ],
+    "scope": "The test conductor, its players, and the simulated network between the nodes. A walk throttles, drops, and passes on what a node sends and receives, ends and opens the connection, and compares what each node hears, whether a write is acknowledged, and how the connection ends, with a negative control for each of seven rules. The commands take the way over the controller and the player of two real actor systems, except for the ends of a connection, which the players ignore as in Pekko and which the network does itself. The proofs cover the token bucket. The other operations of the conductor are covered by test_conductor_spec.rs."
+  },
   "remote-throwable": {
     "mbt": [
       "remote-throwable"

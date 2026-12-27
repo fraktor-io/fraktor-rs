@@ -1576,6 +1576,14 @@ pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	rem
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
 pub const fn fraktor_remote_testkit::testconductor::TestConductorSettings::barrier_timeout(&self) -> Duration	remote-testkit-barrier
 pub const fn fraktor_remote_testkit::testconductor::TestConductorSettings::new(barrier_timeout: Duration) -> Self	remote-testkit-barrier
+pub const fn fraktor_remote_testkit::testconductor::TestConductorSettings::query_timeout(&self) -> Duration	remote-testkit-conductor
+pub const fn fraktor_remote_testkit::testconductor::TestConductorSettings::with_connect(self, connect_timeout: Duration, client_reconnects: u32, backoff: Duration) -> Self	remote-testkit-conductor
+pub const fn fraktor_remote_testkit::testconductor::TestConductorSettings::with_query_timeout(self, query_timeout: Duration) -> Self	remote-testkit-conductor
+pub const fn fraktor_remote_testkit::testconductor::extension::TestConductorSetup::address(&self) -> &Address	remote-testkit-conductor
+pub const fn fraktor_remote_testkit::testconductor::extension::TestConductorSetup::new(address: Address, network: SimulatedNetwork, settings: TestConductorSettings) -> Self	remote-testkit-conductor
+pub const fn fraktor_remote_testkit::testconductor::messages::ClientOp::is_confirmed(&self) -> bool	remote-testkit-conductor
+pub const fn fraktor_remote_testkit::testconductor::throttle_domain::Direction::includes(self, other: Self) -> bool	remote-testkit-conductor
+pub const fn fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::from_bits_per_second(rate: i64) -> Self	remote-testkit-conductor
 pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-std-file-channel
 pub const fn fraktor_stream_kernel::async_time::FlowWithContext::from_tuples(flow: Flow<(In, CtxIn), (Out, CtxOut), Mat>) -> Self	stream-with-context-propagation
 pub const fn fraktor_stream_kernel::async_time::ManualClock::new(start: Duration) -> Self	gap-stream-runtime
@@ -2911,7 +2919,13 @@ pub enum fraktor_remote_port::tcp::ConnectionCloseCommand	remote-stream-connecti
 pub enum fraktor_remote_port::tcp::ConnectionEvent	remote-stream-connection
 pub enum fraktor_remote_port::tls::TlsError	remote-tls-session
 pub enum fraktor_remote_testkit::testconductor::controller::ControllerQuery	remote-testkit-barrier
+pub enum fraktor_remote_testkit::testconductor::extension::TestConductorError	remote-testkit-conductor
 pub enum fraktor_remote_testkit::testconductor::messages::ClientOp	remote-testkit-barrier
+pub enum fraktor_remote_testkit::testconductor::messages::CommandOp	remote-testkit-conductor
+pub enum fraktor_remote_testkit::testconductor::messages::ServerOp	remote-testkit-conductor
+pub enum fraktor_remote_testkit::testconductor::messages::Termination	remote-testkit-conductor
+pub enum fraktor_remote_testkit::testconductor::throttle_domain::Direction	remote-testkit-conductor
+pub enum fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode	remote-testkit-conductor
 pub enum fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder	stream-map-async-partitioned
 pub enum fraktor_stream_kernel::async_time::RetryFlowError	data-value
 pub enum fraktor_stream_kernel::async_time::throttle::ThrottleMode	stream-throttle-token-bucket
@@ -6932,7 +6946,36 @@ pub fn fraktor_remote_testkit::testconductor::RoleName::name(&self) -> &str	remo
 pub fn fraktor_remote_testkit::testconductor::RoleName::new(name: impl Into<String>) -> Self	remote-testkit-barrier
 pub fn fraktor_remote_testkit::testconductor::barrier::BarrierCoordinator::props(settings: TestConductorSettings) -> Props	remote-testkit-barrier
 pub fn fraktor_remote_testkit::testconductor::controller::Controller::props(initial_participants: u32, address: SocketAddr, settings: TestConductorSettings) -> Props	remote-testkit-barrier
+pub fn fraktor_remote_testkit::testconductor::extension::Pending::is_completed(&self) -> bool	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::Pending::wait(self, limit: Duration) -> Result<T, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::abort(&self, node: RoleName, target: RoleName) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::blackhole(&self, node: RoleName, target: RoleName, direction: Direction) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::disconnect(&self, node: RoleName, target: RoleName) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::enter(&self, names: &[& str]) -> Result<(), TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::enter_within(&self, timeout: Duration, names: &[& str]) -> Result<(), TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::exit(&self, node: RoleName, code: i32) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::get_address_for(&self, node: RoleName) -> Result<Pending<Address>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::get_nodes(&self) -> Result<Pending<BTreeSet<RoleName>>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::pass_through(&self, node: RoleName, target: RoleName, direction: Direction) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::remove_node(&self, node: RoleName) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::shutdown(&self, node: RoleName, abort: bool) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::sock_addr(&self) -> Result<Pending<SocketAddr>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::start_client(&self, name: RoleName, controller: SocketAddr) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::start_controller(&self, participants: u32, name: RoleName, address: SocketAddr) -> Result<Pending<SocketAddr>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorExt::throttle(&self, node: RoleName, target: RoleName, direction: Direction, rate_mbit: f32) -> Result<Pending<()>, TestConductorError>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::extension::TestConductorSetup::with_test_transport(self, on: bool) -> Self	remote-testkit-conductor
 pub fn fraktor_remote_testkit::testconductor::messages::ToClient::barrier_result(name: impl Into<String>, success: bool) -> Self	remote-testkit-barrier
+pub fn fraktor_remote_testkit::testconductor::network::NodeKey::new(host: impl Into<String>, port: u16) -> Self	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::NodeKey::of(address: &Address) -> Self	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::abort(&self, node: &NodeKey, peer: &NodeKey)	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::connector(&self, node: NodeKey) -> SimulatedConnector	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::disconnect(&self, node: &NodeKey, peer: &NodeKey)	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::listen(&self, node: NodeKey, acceptor: Box<dyn ConnectionAcceptor>)	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::new(clock: Arc<dyn RemoteClockPort + Send + Sync>) -> Self	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::next_due_nanos(&self) -> Option<u64>	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::run_due(&self)	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::set_throttle(&self, node: &NodeKey, peer: &NodeKey, direction: Direction, mode: ThrottleMode)	remote-testkit-conductor
+pub fn fraktor_remote_testkit::testconductor::network::SimulatedNetwork::unlisten(&self, node: &NodeKey)	remote-testkit-conductor
 pub fn fraktor_stream::MaterializerSettingsConfigExt::from_config(config: &Config) -> Result<Self, StreamError>	stream-stage-error-log
 pub fn fraktor_stream::dsl::Compression::deflate() -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
 pub fn fraktor_stream::dsl::Compression::deflate_with(level: i32, nowrap: bool) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
@@ -10801,6 +10844,12 @@ pub fraktor_remote_testkit::testconductor::controller::ControllerQuery::GetSockA
 pub fraktor_remote_testkit::testconductor::controller::NodeInfo::addr: Address	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::controller::NodeInfo::fsm: ActorRef	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::controller::NodeInfo::name: RoleName	remote-testkit-barrier
+pub fraktor_remote_testkit::testconductor::extension::TestConductorError::Ask(AskError)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::extension::TestConductorError::Creation(ActorCreationError)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::extension::TestConductorError::IllegalState(&'static str)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::extension::TestConductorError::NoTestTransport	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::extension::TestConductorError::Timeout(String)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::extension::TestConductorError::UnexpectedAnswer	remote-testkit-conductor
 pub fraktor_remote_testkit::testconductor::fault::BarrierEmptyError::data: BarrierData	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::fault::BarrierEmptyError::message: String	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::fault::BarrierTimeoutError::data: BarrierData	remote-testkit-barrier
@@ -10814,14 +10863,36 @@ pub fraktor_remote_testkit::testconductor::fault::WrongBarrierError::client: Act
 pub fraktor_remote_testkit::testconductor::fault::WrongBarrierError::data: BarrierData	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::messages::BarrierResult::name: String	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::messages::BarrierResult::success: bool	remote-testkit-barrier
+pub fraktor_remote_testkit::testconductor::messages::ClientOp::AddressReply { node: RoleName, addr: Address }	remote-testkit-conductor
 pub fraktor_remote_testkit::testconductor::messages::ClientOp::BarrierResult(BarrierResult)	remote-testkit-barrier
+pub fraktor_remote_testkit::testconductor::messages::ClientOp::Disconnect { target: Address, abort: bool }	remote-testkit-conductor
 pub fraktor_remote_testkit::testconductor::messages::ClientOp::Done	remote-testkit-barrier
+pub fraktor_remote_testkit::testconductor::messages::ClientOp::Terminate(Termination)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::ClientOp::Throttle { target: Address, direction: Direction, rate_mbit: f32 }	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::CommandOp::Disconnect { node: RoleName, target: RoleName, abort: bool }	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::CommandOp::Terminate { node: RoleName, termination: Termination }	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::CommandOp::Throttle { node: RoleName, target: RoleName, direction: Direction, rate_mbit: f32 }	remote-testkit-conductor
 pub fraktor_remote_testkit::testconductor::messages::EnterBarrier::name: String	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::messages::EnterBarrier::timeout: Option<Duration>	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::messages::FailBarrier::name: String	remote-testkit-barrier
+pub fraktor_remote_testkit::testconductor::messages::GetAddress::node: RoleName	remote-testkit-conductor
 pub fraktor_remote_testkit::testconductor::messages::RemoveClient::name: RoleName	remote-testkit-barrier
 pub fraktor_remote_testkit::testconductor::messages::RemoveNode::node: RoleName	remote-testkit-barrier
+pub fraktor_remote_testkit::testconductor::messages::ServerOp::Done	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::ServerOp::EnterBarrier(EnterBarrier)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::ServerOp::FailBarrier(FailBarrier)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::ServerOp::GetAddress(GetAddress)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::Termination::Abort	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::Termination::Exit(i32)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::messages::Termination::Shutdown	remote-testkit-conductor
 pub fraktor_remote_testkit::testconductor::messages::ToClient::0: ClientOp	remote-testkit-barrier
+pub fraktor_remote_testkit::testconductor::messages::ToServer::0: ServerOp	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::throttle_domain::Direction::Both	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::throttle_domain::Direction::Receive	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::throttle_domain::Direction::Send	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::Blackhole	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::TokenBucket(TokenBucket)	remote-testkit-conductor
+pub fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::Unthrottled	remote-testkit-conductor
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Unordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_time::RetryFlowError::UnexpectedElement	data-value
@@ -11739,8 +11810,11 @@ pub mod fraktor_remote_port::tls	namespace
 pub mod fraktor_remote_testkit::testconductor	remote-testkit-barrier
 pub mod fraktor_remote_testkit::testconductor::barrier	remote-testkit-barrier
 pub mod fraktor_remote_testkit::testconductor::controller	remote-testkit-barrier
+pub mod fraktor_remote_testkit::testconductor::extension	remote-testkit-conductor
 pub mod fraktor_remote_testkit::testconductor::fault	remote-testkit-barrier
 pub mod fraktor_remote_testkit::testconductor::messages	remote-testkit-barrier
+pub mod fraktor_remote_testkit::testconductor::network	remote-testkit-conductor
+pub mod fraktor_remote_testkit::testconductor::throttle_domain	remote-testkit-conductor
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
 pub mod fraktor_stream_kernel::async_map::map_async	namespace
@@ -12811,6 +12885,10 @@ pub struct fraktor_remote_testkit::testconductor::controller::ClientDisconnected
 pub struct fraktor_remote_testkit::testconductor::controller::Controller	remote-testkit-barrier
 pub struct fraktor_remote_testkit::testconductor::controller::ControllerBindError	remote-testkit-barrier
 pub struct fraktor_remote_testkit::testconductor::controller::NodeInfo	remote-testkit-barrier
+pub struct fraktor_remote_testkit::testconductor::extension::Pending<T>	remote-testkit-conductor
+pub struct fraktor_remote_testkit::testconductor::extension::TestConductor	remote-testkit-conductor
+pub struct fraktor_remote_testkit::testconductor::extension::TestConductorExt	remote-testkit-conductor
+pub struct fraktor_remote_testkit::testconductor::extension::TestConductorSetup	remote-testkit-conductor
 pub struct fraktor_remote_testkit::testconductor::fault::BarrierEmptyError	remote-testkit-barrier
 pub struct fraktor_remote_testkit::testconductor::fault::BarrierTimeoutError	remote-testkit-barrier
 pub struct fraktor_remote_testkit::testconductor::fault::ClientLostError	remote-testkit-barrier
@@ -12820,9 +12898,15 @@ pub struct fraktor_remote_testkit::testconductor::fault::WrongBarrierError	remot
 pub struct fraktor_remote_testkit::testconductor::messages::BarrierResult	remote-testkit-barrier
 pub struct fraktor_remote_testkit::testconductor::messages::EnterBarrier	remote-testkit-barrier
 pub struct fraktor_remote_testkit::testconductor::messages::FailBarrier	remote-testkit-barrier
+pub struct fraktor_remote_testkit::testconductor::messages::GetAddress	remote-testkit-conductor
 pub struct fraktor_remote_testkit::testconductor::messages::RemoveClient	remote-testkit-barrier
 pub struct fraktor_remote_testkit::testconductor::messages::RemoveNode	remote-testkit-barrier
 pub struct fraktor_remote_testkit::testconductor::messages::ToClient	remote-testkit-barrier
+pub struct fraktor_remote_testkit::testconductor::messages::ToServer	remote-testkit-conductor
+pub struct fraktor_remote_testkit::testconductor::network::NodeKey	remote-testkit-conductor
+pub struct fraktor_remote_testkit::testconductor::network::SimulatedConnector	remote-testkit-conductor
+pub struct fraktor_remote_testkit::testconductor::network::SimulatedNetwork	remote-testkit-conductor
+pub struct fraktor_remote_testkit::testconductor::throttle_domain::TokenBucket	remote-testkit-conductor
 pub struct fraktor_stream::dsl::Compression	namespace-type
 pub struct fraktor_stream::dsl::FileIO	namespace-type
 pub struct fraktor_stream::dsl::Framing	namespace-type
