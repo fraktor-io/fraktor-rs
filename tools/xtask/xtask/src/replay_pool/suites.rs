@@ -379,6 +379,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "extension_scheduler_mbt_test",
       "--test",
+      "fsm_transition_handler_failure_mbt_test",
+      "--test",
       "module_dispatchers_mbt_test",
       "--test",
       "deploy_fallback_mbt_test",

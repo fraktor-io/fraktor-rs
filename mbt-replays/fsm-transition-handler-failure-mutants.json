@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/fsm_transition_handler_failure_contract.qnt",
+  "source": "crates/actor/bundle/tests/fsm_transition_handler_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "fsm_transition_handler_failure_mbt_test",
+  "test": "fsm_transition_handler_failure_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
