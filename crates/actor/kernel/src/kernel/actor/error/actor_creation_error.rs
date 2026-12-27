@@ -19,8 +19,8 @@
 use core::any::{Any, TypeId};
 use core::fmt;
 
+use super::ActorSpawnError;
 use super::ConfigurationError;
-use super::IllegalStateException;
 use super::InvalidActorNameError;
 use super::UnsupportedOperationError;
 use crate::kernel::actor::actor_system::RejectedExecutionError;
@@ -41,8 +41,8 @@ use core::error;
 pub enum ActorCreationError {
   /// The name failed the name checks.
   InvalidName(InvalidActorNameError),
-  /// The parent or the system is terminating or terminated.
-  IllegalState(IllegalStateException),
+  /// The parent takes no new child, for example because it is terminating.
+  Spawn(ActorSpawnError),
   /// The configuration failed verification.
   Configuration(ConfigurationError),
   /// The system was created with a guardian of its own, which alone creates
@@ -58,7 +58,7 @@ impl ActorCreationError {
   ///
   /// Mirrors Pekko's `e match { case _: T => ... }` for the one error a
   /// combined creation entry returns: a caller that previously narrowed a
-  /// concrete `InvalidActorNameError` or `IllegalStateException` through
+  /// concrete `InvalidActorNameError` or `ActorSpawnError` through
   /// its `is` keeps the same expression on the combined error. The check looks
   /// inside the variant, so a configuration refusal is not mistaken for a name
   /// or state refusal, and the name and state refusals are not mistaken for
@@ -66,7 +66,7 @@ impl ActorCreationError {
   pub fn is<T: Any>(&self) -> bool {
     match self {
       | ActorCreationError::InvalidName(error) => error.is::<T>(),
-      | ActorCreationError::IllegalState(error) => error.is::<T>(),
+      | ActorCreationError::Spawn(_) => TypeId::of::<T>() == TypeId::of::<ActorSpawnError>(),
       | ActorCreationError::Configuration(_) => TypeId::of::<T>() == TypeId::of::<ConfigurationError>(),
       | ActorCreationError::UnsupportedOperation(error) => error.is::<T>(),
       | ActorCreationError::RejectedExecution(_) => TypeId::of::<T>() == TypeId::of::<RejectedExecutionError>(),
@@ -78,7 +78,7 @@ impl fmt::Display for ActorCreationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       | ActorCreationError::InvalidName(error) => write!(formatter, "{error}"),
-      | ActorCreationError::IllegalState(error) => write!(formatter, "{error}"),
+      | ActorCreationError::Spawn(error) => write!(formatter, "{error}"),
       | ActorCreationError::Configuration(error) => write!(formatter, "{error}"),
       | ActorCreationError::UnsupportedOperation(error) => write!(formatter, "{error}"),
       | ActorCreationError::RejectedExecution(error) => write!(formatter, "{error}"),
@@ -90,7 +90,7 @@ impl fmt::Debug for ActorCreationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       | ActorCreationError::InvalidName(error) => write!(formatter, "{error:?}"),
-      | ActorCreationError::IllegalState(error) => write!(formatter, "{error:?}"),
+      | ActorCreationError::Spawn(error) => write!(formatter, "{error:?}"),
       | ActorCreationError::Configuration(error) => write!(formatter, "{error:?}"),
       | ActorCreationError::UnsupportedOperation(error) => write!(formatter, "{error:?}"),
       | ActorCreationError::RejectedExecution(error) => write!(formatter, "{error:?}"),
@@ -102,7 +102,7 @@ impl error::Error for ActorCreationError {
   fn source(&self) -> Option<&(dyn error::Error + 'static)> {
     match self {
       | ActorCreationError::InvalidName(error) => error.source(),
-      | ActorCreationError::IllegalState(error) => error.source(),
+      | ActorCreationError::Spawn(error) => error.source(),
       | ActorCreationError::Configuration(error) => error.source(),
       | ActorCreationError::UnsupportedOperation(error) => error.source(),
       | ActorCreationError::RejectedExecution(error) => error.source(),
@@ -116,9 +116,9 @@ impl From<InvalidActorNameError> for ActorCreationError {
   }
 }
 
-impl From<IllegalStateException> for ActorCreationError {
-  fn from(error: IllegalStateException) -> Self {
-    ActorCreationError::IllegalState(error)
+impl From<ActorSpawnError> for ActorCreationError {
+  fn from(error: ActorSpawnError) -> Self {
+    ActorCreationError::Spawn(error)
   }
 }
 

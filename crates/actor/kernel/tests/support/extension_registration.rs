@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Coo
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
+use fraktor_actor_kernel::kernel::actor::error::ActorSpawnError;
 use fraktor_actor_kernel::kernel::actor::extension::Extension;
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout;
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
@@ -490,7 +490,7 @@ fn extension_prereview_inflight_registration_releases_the_executor_and_registry_
     .register_on_termination(move || {
       let result = stopping.register_extension_with(&Id::default(), |system| {
         let refusal = system.system_actor_of(Props::empty(), "lateExtensionActor").unwrap_err();
-        assert_eq!(refusal, ActorCreationError::IllegalState(IllegalStateException::terminating()));
+        assert_eq!(refusal, ActorCreationError::Spawn(ActorSpawnError::Terminating));
         Err(factory_error())
       });
       drop(on_stop.send(result));

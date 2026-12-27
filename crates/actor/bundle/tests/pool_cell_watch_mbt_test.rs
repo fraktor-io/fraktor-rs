@@ -217,7 +217,7 @@ impl Actor for Parent {
     let Some(command) = message.downcast_ref::<CreatePool>() else { return Ok(()) };
     let pool = match context.actor_of(command.pool.clone(), "pool") {
       | Ok(_) => PoolPhase::Open,
-      | Err(ActorCreationError::Configuration(_) | ActorCreationError::IllegalState(_)) => PoolPhase::Refused,
+      | Err(ActorCreationError::Configuration(_) | ActorCreationError::Spawn(_)) => PoolPhase::Refused,
       | Err(other) => panic!("unexpected refusal: {other:?}"),
     };
     command.created.send(pool).unwrap();

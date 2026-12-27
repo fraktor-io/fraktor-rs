@@ -27,8 +27,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::error::ActorSpawnError;
 use crate::kernel::actor::error::ConfigurationError;
-use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::actor::extension::{Extension, ExtensionEntry, ExtensionError, ExtensionId, ExtensionKey};
 use crate::kernel::actor::Props;
@@ -274,8 +274,8 @@ fn named_actor_on_a_terminated_system_returns_terminating() {
     system.try_actor_of(Props::empty(), Some("late")).expect_err("the system is terminated"),
     system.try_actor_of(Props::empty(), None).expect_err("the system is terminated"),
   ] {
-    assert_eq!(error, ActorCreationError::IllegalState(IllegalStateException::terminating()));
-    assert!(error.is::<IllegalStateException>());
+    assert_eq!(error, ActorCreationError::Spawn(ActorSpawnError::Terminating));
+    assert!(error.is::<ActorSpawnError>());
     assert!(!error.is::<InvalidActorNameError>());
     assert!(!error.is::<ConfigurationError>());
     assert_eq!(error.to_string(), "cannot create children while terminating or terminated");

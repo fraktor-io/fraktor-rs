@@ -152,7 +152,7 @@ impl EventStream {
           let wrapped = match error {
             | ActorCreationError::Configuration(inner) => ConfigurationError::with_source(message, inner),
             | ActorCreationError::InvalidName(inner) => ConfigurationError::with_thrown(message, shared_cause(inner)),
-            | ActorCreationError::IllegalState(inner) => ConfigurationError::with_thrown(message, shared_cause(inner)),
+            | ActorCreationError::Spawn(inner) => ConfigurationError::with_thrown(message, shared_cause(inner)),
             | ActorCreationError::UnsupportedOperation(inner) => {
               ConfigurationError::with_thrown(message, shared_cause(inner))
             },

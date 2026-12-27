@@ -24,14 +24,8 @@ use core::fmt;
 
 /// The error for an operation that cannot run in the actor's state.
 ///
-/// Mirrors `org.apache.pekko.actor.IllegalStateException`. Pekko throws it
-/// from `Children.attachChild` when a parent that is terminating or
-/// terminated is asked for a child; the port returns it from
-/// `ActorContext::actor_of` so a caller can react to it without unwinding.
-/// The state refusal is kept apart from the name checks
-/// ([`InvalidActorNameError`](super::InvalidActorNameError)) and the
-/// configuration checks
-/// ([`ConfigurationError`](super::ConfigurationError)), as in Pekko.
+/// Mirrors Pekko's `IllegalStateException`. A refused child is an
+/// [`ActorSpawnError`](super::ActorSpawnError) instead.
 #[derive(Clone, PartialEq, Eq)]
 pub struct IllegalStateException {
   cause: String,

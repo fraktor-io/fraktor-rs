@@ -33,7 +33,7 @@ use crate::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::{ActorRef, ActorRefKind},
-    error::{ActorCreationError, IllegalStateException},
+    error::{ActorCreationError, ActorSpawnError},
     supervision::SupervisorStrategy,
     test_support::ActorHandle,
     Props,
@@ -130,7 +130,7 @@ impl SharedTables {
       validate_actor_name(name)?;
     }
     if self.is_terminated() {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     let parent = supervisor.cloned().unwrap_or_else(|| self.user_guardian().clone());
     // A provided guardian is a cell, so a test actor below it is an
@@ -139,7 +139,7 @@ impl SharedTables {
     let builtin_parent = self.builtin_user_guardian() == Some(&parent);
     if builtin_parent {
       if self.is_user_guardian_down() {
-        return Err(IllegalStateException::terminating().into());
+        return Err(ActorSpawnError::Terminating.into());
       }
       let guardian_strategy = self.guardian_strategy();
       self.require_restart_clock(&guardian_strategy);

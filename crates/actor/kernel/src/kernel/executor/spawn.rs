@@ -22,7 +22,7 @@
 
 //! Creation of top-level actors and children for [`SharedTables`].
 
-use alloc::{boxed::Box, format, string::ToString};
+use alloc::{boxed::Box, string::ToString};
 
 use fraktor_actor_kernel_domain::supervision::RestartHistory;
 use fraktor_actor_port::PanicPayload;
@@ -44,7 +44,7 @@ use crate::kernel::{
     actor_path::ActorPath,
     actor_ref::{next_actor_id, ActorRef, ActorRefKind},
     actor_system::RejectedExecutionError,
-    error::{ActorCreationError, IllegalStateException, InvalidActorNameError, UnsupportedOperationError},
+    error::{ActorCreationError, ActorSpawnError, InvalidActorNameError, UnsupportedOperationError},
     supervision::SupervisorStrategy,
     Props,
   },
@@ -264,7 +264,7 @@ impl SharedTables {
       validate_actor_name(name)?;
     }
     if self.is_user_guardian_down() {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     let guardian_strategy = self.guardian_strategy();
     self.require_restart_clock(&guardian_strategy);
@@ -281,16 +281,16 @@ impl SharedTables {
   /// about to be created (`dungeon/Children.scala:316`).
   pub(super) fn reserve_child(&self, parent: &ActorRef, path: ActorPath) -> Result<ReservedName, ActorCreationError> {
     if !self.owns(parent) {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     let Some(hub) = parent.children_hub() else {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     };
     hub.reserve_child(path).map_err(|error| match error {
       | ReserveError::NameTaken(path) => InvalidActorNameError::name_taken(path.name()).into(),
       | ReserveError::Terminating => {
         hub.note_hook_child_creation_refused();
-        IllegalStateException::terminating().into()
+        ActorSpawnError::Terminating.into()
       },
     })
   }
@@ -738,7 +738,7 @@ impl SharedTables {
         return Some((error, record));
       }
       if let Some(record) = state.commit_reservation(name_str, record, is_ready) {
-        return Some((IllegalStateException::terminating(), record));
+        return Some((ActorSpawnError::Terminating, record));
       }
       if state.strategy.is_none() {
         state.strategy = Some(strategy.clone());
@@ -813,7 +813,7 @@ impl SharedTables {
     });
     if refused {
       drop(mailbox.close());
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     if let Err(error) = Self::start_installed_actor(&mailbox) {
       self.abort_rejected_router_head(&self_ref, Some(&parent));
@@ -836,26 +836,26 @@ impl SharedTables {
     kind: ActorRefKind,
     origin: SpawnOrigin,
     recheck_parent: bool,
-  ) -> Result<(), IllegalStateException> {
+  ) -> Result<(), ActorSpawnError> {
     if self.is_terminated() || state.is_terminated_final() {
-      return Err(IllegalStateException::terminating());
+      return Err(ActorSpawnError::Terminating);
     }
     if origin.is_deferred() {
       let has_ended = match parent {
         | Some(parent) => parent.mailbox_is_closed(),
         | None => false,
       };
-      return if has_ended { Err(IllegalStateException::terminating()) } else { Ok(()) };
+      return if has_ended { Err(ActorSpawnError::Terminating) } else { Ok(()) };
     }
     if !recheck_parent {
       return Ok(());
     }
     let Some(parent) = parent else {
-      return if self.is_user_guardian_down() { Err(IllegalStateException::terminating()) } else { Ok(()) };
+      return if self.is_user_guardian_down() { Err(ActorSpawnError::Terminating) } else { Ok(()) };
     };
     if state.is_terminating() {
       parent_hub.note_hook_child_creation_refused();
-      return Err(IllegalStateException::terminating());
+      return Err(ActorSpawnError::Terminating);
     }
     if state.strategy.is_some() {
       return Ok(());
@@ -866,7 +866,7 @@ impl SharedTables {
     if kind.is_test_actor() && (parent_is_active || self.is_guardian(parent)) {
       return Ok(());
     }
-    Err(IllegalStateException::terminating())
+    Err(ActorSpawnError::Terminating)
   }
 
   /// Gives `actor` a parent table entry before its first start, so that its
@@ -920,20 +920,20 @@ impl SharedTables {
     if self.builtin_user_guardian() == Some(parent) {
       if self.is_terminated() || self.is_user_guardian_down() {
         self.user_children.note_hook_child_creation_refused();
-        return Err(IllegalStateException::terminating().into());
+        return Err(ActorSpawnError::Terminating.into());
       }
       let guardian_strategy = self.guardian_strategy();
       self.require_restart_clock(&guardian_strategy);
       return self.try_spawn_user(props, Some(name));
     }
     if !self.owns(parent) {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     let Some(hub) = parent.children_hub() else {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     };
     let Some(strategy) = hub.strategy() else {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     };
     self.check_named_child(parent, name, false)?;
     let draft = self.draft(parent.path().with_child(name), props, Some(parent))?;
@@ -949,18 +949,18 @@ impl SharedTables {
     deferred: bool,
   ) -> Result<(), ActorCreationError> {
     if !self.owns(parent) {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     let Some(hub) = parent.children_hub() else {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     };
     let (has_entry, parent_terminating, name_taken_in_parent) = hub.check_named_state(name);
     if !has_entry && !deferred {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     if self.is_terminated() || parent_terminating {
       hub.note_hook_child_creation_refused();
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     if name_taken_in_parent {
       return Err(InvalidActorNameError::name_taken(name).into());
@@ -975,26 +975,24 @@ impl SharedTables {
   /// (`ActorRef.scala:858-862`).
   pub(super) fn check_new_child(&self, parent: &ActorRef) -> Result<(), ActorCreationError> {
     if parent == self.dead_letters.as_ref() && self.root_children.contains_function_ref(parent) {
-      let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
-      return Err(IllegalStateException::new(refusal).into());
+      return Err(ActorSpawnError::NotAnActor { parent: parent.path() }.into());
     }
     if !self.owns(parent) {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     if let Some(hub) = parent.children_hub() {
       if hub.is_terminating() {
-        return Err(IllegalStateException::terminating().into());
+        return Err(ActorSpawnError::Terminating.into());
       }
       if self.is_live(parent) || self.is_guardian(parent) {
         return Ok(());
       }
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     if parent.function_ref_state().is_some_and(|state| state.is_live()) {
-      let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
-      return Err(IllegalStateException::new(refusal).into());
+      return Err(ActorSpawnError::NotAnActor { parent: parent.path() }.into());
     }
-    Err(IllegalStateException::terminating().into())
+    Err(ActorSpawnError::Terminating.into())
   }
 
   /// Starts a child for a caller that only holds a non-owning handle and
@@ -1023,11 +1021,11 @@ impl SharedTables {
       validate_actor_name(name)?;
     }
     if self.is_terminated() {
-      return Err(IllegalStateException::terminating().into());
+      return Err(ActorSpawnError::Terminating.into());
     }
     if self.is_guardian(parent) {
       if self.guardian_is_down(parent) {
-        return Err(IllegalStateException::terminating().into());
+        return Err(ActorSpawnError::Terminating.into());
       }
       if self.builtin_user_guardian() == Some(parent) {
         let guardian_strategy = self.guardian_strategy();
