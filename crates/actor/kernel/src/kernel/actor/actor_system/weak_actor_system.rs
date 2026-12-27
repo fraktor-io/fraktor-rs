@@ -35,7 +35,7 @@ use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 use crate::kernel::actor::error::WatchMessageMismatchError;
 use crate::kernel::actor::error::{ActorCreationError, ConfigurationError};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
-use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
+use crate::kernel::actor::scheduler::{Scheduler, SystemScheduler, TaskExecutor};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
 #[cfg(feature = "test-support")]
@@ -96,8 +96,7 @@ pub struct WeakActorSystem {
   executor: Weak<Executor>,
   boundary: Weak<dyn ShardBoundary>,
   dead_letters: Weak<ActorRef>,
-  scheduler: Weak<LightArrayRevolverScheduler>,
-  custom_scheduler: Option<Weak<dyn Scheduler>>,
+  scheduler: Weak<SystemScheduler>,
   default_task_executor: Weak<dyn TaskExecutor>,
 }
 
@@ -107,15 +106,10 @@ impl WeakActorSystem {
     executor: Weak<Executor>,
     boundary: Weak<dyn ShardBoundary>,
     dead_letters: Weak<ActorRef>,
-    scheduler: Weak<LightArrayRevolverScheduler>,
+    scheduler: Weak<SystemScheduler>,
     default_task_executor: Weak<dyn TaskExecutor>,
   ) -> Self {
-    Self { name, executor, boundary, dead_letters, scheduler, custom_scheduler: None, default_task_executor }
-  }
-
-  pub(crate) fn with_custom_scheduler(mut self, custom_scheduler: Option<Weak<dyn Scheduler>>) -> Self {
-    self.custom_scheduler = custom_scheduler;
-    self
+    Self { name, executor, boundary, dead_letters, scheduler, default_task_executor }
   }
 
   pub(super) fn same_system(&self, other: &Self) -> bool {
@@ -573,11 +567,8 @@ impl WeakActorSystem {
   /// the execution permit and cannot be refused as a concurrent use.
   pub fn scheduler(&self) -> Arc<dyn Scheduler> {
     let _executor = self.upgrade();
-    if let Some(custom) = &self.custom_scheduler {
-      return custom.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name));
-    }
-    let wheel = self.scheduler.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name));
-    LightArrayRevolverScheduler::as_scheduler_arc(&wheel)
+    let scheduler = self.scheduler.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name));
+    scheduler.as_scheduler_arc()
   }
 
   /// Returns the default task executor for scheduled tasks on this system.
@@ -1061,7 +1052,6 @@ impl Clone for WeakActorSystem {
       boundary: self.boundary.clone(),
       dead_letters: self.dead_letters.clone(),
       scheduler: self.scheduler.clone(),
-      custom_scheduler: self.custom_scheduler.clone(),
       default_task_executor: self.default_task_executor.clone(),
     }
   }

@@ -25,8 +25,10 @@ use crate::kernel::executor::{Executor, SharedTables};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 
-fn note(shared: &SharedTables, at: Duration) -> LookRequest {
-  let noted = shared.inner.with(|state| state.request_look(Duration::ZERO, at, &shared.scheduler));
+fn note(shared: &SharedTables, at: Duration) -> LookRequest<'_> {
+  let noted = shared
+    .inner
+    .with(|state| state.request_look(Duration::ZERO, at, shared.scheduler.wheel().expect("the system has a wheel")));
   noted.expect("no booked look comes by then")
 }
 

@@ -96,7 +96,7 @@ pub(super) struct DueReceiveTimeout {
 impl SharedTables {
   /// Panics when a finite receive timeout cannot be timed.
   pub(crate) fn require_receive_timeout_clock(&self) {
-    if self.custom_scheduler.is_some() {
+    if self.scheduler.supplied().is_some() {
       return;
     }
     assert!(self.now_opt().is_some(), "a finite receive timeout needs a monotonic clock, but this system has none");
@@ -246,7 +246,7 @@ impl SharedTables {
           None
         },
       };
-      if self.custom_scheduler.is_none() {
+      if self.scheduler.supplied().is_none() {
         s.sync_receive_timeout_index(key);
       }
       displaced
@@ -277,7 +277,7 @@ impl SharedTables {
         },
         | None => 0,
       };
-      if self.custom_scheduler.is_none() {
+      if self.scheduler.supplied().is_none() {
         s.sync_receive_timeout_index(key);
       }
       (version, cancelled)
@@ -314,7 +314,7 @@ impl SharedTables {
 
   /// Runs `checkReceiveTimeout` for `key`'s actor.
   fn check_receive_timeout(&self, key: ActorKey, reschedule: bool) -> Result<(), ScheduleError> {
-    if let Some(scheduler) = &self.custom_scheduler {
+    if let Some(scheduler) = self.scheduler.supplied() {
       return self.check_receive_timeout_with_custom_scheduler(key, reschedule, scheduler);
     }
     let (zero_timeout, finite) = self.inner.with(|s| {
@@ -372,7 +372,7 @@ impl SharedTables {
         return Err(rejection);
       }
       let deadline = scheduled_timeout.and_then(|timeout| {
-        let origin = self.scheduler.wheel_origin_nanos(now);
+        let origin = self.scheduler.wheel()?.wheel_origin_nanos(now);
         wheel_deadline_rounded(origin, now, timeout, tick_duration)
       });
       if let Some((state, _, _)) = s.receive_timeouts.get_mut(&key) {
@@ -409,7 +409,7 @@ impl SharedTables {
     let key = cell.key();
     let (removed, cancelled) = self.inner.with(|s| {
       let removed = s.receive_timeouts.remove(&key);
-      if self.custom_scheduler.is_none() {
+      if self.scheduler.supplied().is_none() {
         s.sync_receive_timeout_index(key);
       }
       (removed, s.receive_timeout_tasks.remove(&key))

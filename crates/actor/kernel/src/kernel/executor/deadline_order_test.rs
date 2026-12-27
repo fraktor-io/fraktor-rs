@@ -228,7 +228,7 @@ fn a_receive_timeout_on_a_pool_waits_for_no_drive() {
   let other = Props::new(|| Counter(Arc::new(AtomicUsize::new(0))));
   let other = executor.try_spawn_user(other, None).expect("spawn an actor");
   while pool.run_next() {}
-  note_after(executor.revolver_scheduler().as_ref(), 5, &ran);
+  note_after(executor.scheduler.wheel().expect("the system has a wheel").as_ref(), 5, &ran);
   clock.advance(10);
   assert!(executor.scheduler.needs_drive(), "the task waits for a drive");
 

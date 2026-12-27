@@ -73,7 +73,7 @@
   - シングルスレッドの手動ディスパッチャでは、`when_terminated().is_completed()`（`termination_future.rs:118-120`）が `true` になるまでホストが `run_one()` を有界に駆動する。
   - **`ActorSystem::terminate_and_run()` の注意点**: `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` は無界の `drain_end_until_idle()` を呼び、`while ... { hint::spin_loop(); }`（`terminate_and_run.rs:35-37`）で待つ。[#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480) からは、ほかのスレッドの処理が続いている間は待機シグナルで眠り、空回りするのはシグナルの無いホスト（ブラウザなど）だけである。ドレインが無界である点は変わらない。ブラウザ・ホストでは `terminate_and_run()` を使わず、`terminate()` と有界の `run_one()` を使う。
 - **カーネル終了時に閉じられる資源**:
-  - 最終クローズ（`executor_value.rs:7930-7961`）で、`custom_scheduler` と `self.scheduler` のクローズ（`LightArrayRevolverScheduler::close()` は `runs_on_close` でない保留タスクを破棄、`light_array_revolver_scheduler.rs:418-444`）、function-ref 境界のクローズ、全メールボックスのクローズ、`ManualExecutor` のクローズ（`manual.close()` は以後の投入を拒否、`manual_executor.rs:616-618`）、および内部テーブルの解放を行う。
+  - 最終クローズ（`executor_value.rs:7930-7961`）で、システムが持つただ 1 つのスケジューラのクローズ（`SystemScheduler::close()`。`LightArrayRevolverScheduler::close()` は `runs_on_close` でない保留タスクを破棄、`light_array_revolver_scheduler.rs:418-444`）、function-ref 境界のクローズ、全メールボックスのクローズ、`ManualExecutor` のクローズ（`manual.close()` は以後の投入を拒否、`manual_executor.rs:616-618`）、および内部テーブルの解放を行う。
   - `Executor::close` が閉じるのは function-ref 境界（`executor_value.rs:7934-7938`）である。システム自身の `ShardBoundary` はホスト側が所有するため、古い外部ポストが溜まらないよう、終了完了時にホスト側からも明示的に `close()` して切り離す必要がある。
 - **`ActorSystem` の破棄**:
   - `Drop for ActorSystem`（`actor_system_value.rs:657-681`）は `terminate()`、`final_terminate()` を呼び、保留中の内部タスクを消去して `run_end_until_idle()` を実行する。終了済みの `ActorSystem` の破棄は高速でブロックしない。
