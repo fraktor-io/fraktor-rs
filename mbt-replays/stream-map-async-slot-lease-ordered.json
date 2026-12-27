@@ -9,7 +9,7 @@
     "stream-map-async-slot-lease-ordered-mutant"
   ],
   "package": "fraktor-stream-kernel",
-  "target": "lib",
+  "target": "fraktor_stream_kernel",
   "job": "quint",
   "step": "Stream kernel slot lease MBT",
   "test": "async_map::map_async::map_async_stage::tests::ordered_slot_lease_follows_the_run"
