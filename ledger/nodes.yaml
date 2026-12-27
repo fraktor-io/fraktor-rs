@@ -25600,6 +25600,9 @@ nodes:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/artery_message_serializer_spec.rs
     tests_not_counted:
+    - test: borrows_static_manifests
+      kind: auxiliary
+      reason: 'Auxiliary Rust test added in #3172 verifying ArteryMessageSerializer returns borrowed Cow::Borrowed static manifests without heap allocation.'
     - test: local_actor_ref_advertisement_includes_host_address_and_uid_on_the_wire
       kind: auxiliary
       reason: 'Regression test verifying local ActorRef compression advertisements include the configured system host address and incarnation UID (#2043).'
@@ -25814,6 +25817,10 @@ nodes:
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/compression_table_spec.rs
+    tests_not_counted:
+    - test: compressed_hits_share_the_table_entry
+      kind: auxiliary
+      reason: 'Auxiliary Rust test added in #3172 verifying InboundCompression<Arc<str>> decompress shares the table entry via Arc::ptr_eq without heap allocation.'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/serialization/DaemonMsgCreateSerializerAllowJavaSerializationSpec.scala
@@ -26012,6 +26019,10 @@ nodes:
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/envelope_buffer_spec.rs
+    tests_not_counted:
+    - test: decoded_literals_share_storage_and_preserve_signed_bytes
+      kind: auxiliary
+      reason: 'Auxiliary Rust test added in #3172 verifying EnvelopeHeader::decode shares Arc<str> literal storage and preserves Pekko signed-byte widening.'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
@@ -26642,6 +26653,9 @@ nodes:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs
     tests_not_counted:
+    - test: borrows_static_manifests
+      kind: auxiliary
+      reason: 'Auxiliary Rust test added in #3172 verifying MiscMessageSerializer returns borrowed Cow::Borrowed static manifests without heap allocation.'
     - test: identify_and_actor_identity
       kind: auxiliary
       reason: 'Scenarios of lines 100-104 (#2803).'
