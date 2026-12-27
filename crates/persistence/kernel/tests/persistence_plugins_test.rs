@@ -640,7 +640,37 @@ fn shutdown_drains_both_requests_queued_in_a_full_plugin_mailbox() {
       assert_eq!(world.complete(id), id);
     }
     assert!(world.terminated(), "lost shutdown marker for snapshot={snapshot}");
-    assert!(world.overflow_retained());
+    assert!(world.evidence_retained());
+  }
+}
+
+#[test]
+fn a_marker_that_overtakes_queued_requests_does_not_close_admission() {
+  for snapshot in [false, true] {
+    let mut world = FullMailbox::prioritized(snapshot);
+    world.fill();
+    world.begin_shutdown();
+    world.start();
+    assert_eq!(world.next_entry(), 1);
+    assert_eq!(world.next_entry(), 2);
+    for id in [2, 1] {
+      world.expect_pending();
+      assert_eq!(world.complete(id), id);
+    }
+    assert!(world.terminated(), "deferred shutdown marker was lost for snapshot={snapshot}");
+  }
+}
+
+#[test]
+fn a_priority_mailbox_does_not_pin_a_failed_or_panicking_plugin() {
+  for snapshot in [false, true] {
+    for outcome in [FactoryResult::Fail, FactoryResult::Panic] {
+      let mut world = FullMailbox::prioritized(snapshot);
+      world.fill();
+      world.begin_shutdown();
+      world.fail(outcome);
+      assert!(world.terminated(), "dead plugin held the termination hook");
+    }
   }
 }
 
@@ -653,7 +683,7 @@ fn a_full_mailbox_does_not_pin_a_failed_or_panicking_plugin() {
       world.begin_shutdown();
       world.fail(outcome);
       assert!(world.terminated(), "dead plugin held the termination hook");
-      assert!(world.overflow_retained());
+      assert!(world.evidence_retained());
     }
   }
 }

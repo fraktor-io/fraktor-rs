@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Put a shutdown marker behind the last user request in each plugin mailbox.
+//! Send each plugin a shutdown marker, and close its admission once the marker finds its mailbox empty.
 
 mod accepted_call_guard;
 mod call_drain_tracker;

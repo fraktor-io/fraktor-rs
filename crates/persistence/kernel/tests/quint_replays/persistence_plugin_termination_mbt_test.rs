@@ -62,6 +62,8 @@ enum Phase {
   Running,
   MailboxFull,
   WaitingForSpace,
+  PriorityMailbox,
+  MarkerAhead,
   StartingPlugin,
   WaitingForFactory,
   StoppingUser,
@@ -412,6 +414,17 @@ impl BoundedReplay {
   fn new(snapshot: bool) -> Self {
     Self { world: FullMailbox::new(snapshot), seen: Observed::default() }
   }
+
+  fn prioritized(snapshot: bool) -> Self {
+    Self { world: FullMailbox::prioritized(snapshot), seen: Observed::default() }
+  }
+
+  fn fill(&mut self, phase: Phase) {
+    self.world.fill();
+    self.seen.phase = phase;
+    self.seen.submitted_order = vec![1, 2];
+    self.seen.calls.values_mut().for_each(|status| *status = Status::Queued);
+  }
 }
 
 impl ReplayDriver for BoundedReplay {
@@ -424,17 +437,17 @@ impl ReplayDriver for BoundedReplay {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
       | "Init" => {},
-      | "FillMailbox" => {
-        self.world.fill();
-        self.seen.phase = Phase::MailboxFull;
-        self.seen.submitted_order = vec![1, 2];
-        self.seen.calls.values_mut().for_each(|status| *status = Status::Queued);
+      | "FillMailbox" => self.fill(Phase::MailboxFull),
+      | "FillPriorityMailbox" => self.fill(Phase::PriorityMailbox),
+      | "StopWithPriorityMailbox" => {
+        self.world.begin_shutdown();
+        self.seen.phase = Phase::MarkerAhead;
       },
       | "StopWithFullMailbox" => {
         self.world.begin_shutdown();
         self.seen.phase = Phase::WaitingForSpace;
       },
-      | "DispatchQueued" => {
+      | "DispatchQueued" | "DispatchPastMarker" => {
         self.world.start();
         for _ in 0..2 {
           let id = self.world.next_entry();
@@ -458,7 +471,7 @@ impl ReplayDriver for BoundedReplay {
         if self.world.terminated() {
           self.seen.phase = Phase::Terminated;
         }
-        assert!(self.world.overflow_retained(), "the overflow evidence must outlive shutdown");
+        assert!(self.world.evidence_retained(), "the overflow evidence must outlive shutdown");
       },
       | other => panic!("unexpected {other}"),
     }
@@ -590,6 +603,11 @@ fn termination_matches_quint() {
       &[("fullMailboxDrainTest", 7), ("fullMailboxFailedStartTest", 4), ("fullMailboxPanicTest", 4)],
       || BoundedReplay::new(snapshot),
     );
+    replay_mbt(
+      SPEC,
+      &[("priorityMailboxDrainTest", 7), ("priorityMailboxFailedStartTest", 4), ("priorityMailboxPanicTest", 4)],
+      || BoundedReplay::prioritized(snapshot),
+    );
     for startup in [Startup::InFactory, Startup::BeforeFactory] {
       replay_mbt(SPEC, &[("pendingStartTest", 6), ("failedStartTest", 4), ("panickingStartTest", 4)], || {
         Shutdown::build(snapshot, startup)
@@ -648,6 +666,11 @@ fn termination_rejects_mutants() {
       r#"step 6 FinishSystemTerminate.phase: expected {"tag":"DrainingPlugins"}, got {"tag":"Terminated"}"#,
     )];
     assert_rejects_run_mutants(SPEC, &lost_marker, || BoundedReplay::new(snapshot));
+    let overtaken = [(
+      "overtakenRequestsTest",
+      r#"step 3 DispatchPastMarker.calls: expected {"1":{"tag":"Queued"},"2":{"tag":"Queued"}}, got {"1":{"tag":"Started"},"2":{"tag":"Started"}}"#,
+    )];
+    assert_rejects_run_mutants(SPEC, &overtaken, || BoundedReplay::prioritized(snapshot));
     assert_rejects_run_mutants(SPEC, &startup, || Shutdown::build(snapshot, Startup::InFactory));
     assert_rejects_run_mutants(SPEC, &cases, || Shutdown::new(snapshot));
   }
