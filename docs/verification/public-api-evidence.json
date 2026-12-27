@@ -2832,7 +2832,11 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_upper_bound_completes_even_when_live",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_inclusive_range",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_uuid_version",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_exclusive_resume"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_exclusive_resume",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_emits_iff_fresh",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_drained_iff_catalogue_read",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_restarts_once_at_the_end",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_next_has_a_position"
     ],
     "mbt": [
       "persistence-query-cursor"
@@ -2840,7 +2844,7 @@
     "quint": [
       "crates/persistence/query/specs/interface/persistence_query_cursor_contract.qnt#invariant"
     ],
-    "scope": "Both read journal dispatch routes materialize demand-driven sources. The cursor proofs cover bounded pulls, delivery, stale replies, inclusive bounds and empty results. The stream replay observes cancellation, asynchronous wakeups and refresh timers."
+    "scope": "Both read journal dispatch routes materialize demand-driven sources. The cursor proofs cover bounded pulls, delivery, stale replies, inclusive bounds and empty results. The identifier scan proofs cover names created below the last delivered one. The stream replay observes cancellation, asynchronous wakeups and refresh timers."
   },
   "persistence-read-journal-port": {
     "mbt": [

@@ -21,6 +21,7 @@
 
 extern crate alloc;
 
+mod delivered_ids;
 mod event_envelope;
 mod offset;
 mod persistence_id;
@@ -29,6 +30,7 @@ mod port_read_journal;
 mod query_cursor_stage;
 mod read_journal;
 mod read_journal_settings;
+mod resume;
 
 pub use event_envelope::EventEnvelope;
 pub use offset::Offset;

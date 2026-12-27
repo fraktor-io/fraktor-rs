@@ -39,11 +39,12 @@ use fraktor_stream_kernel::{
   },
 };
 
-use crate::ReadJournalSettings;
+use crate::{resume::Resume, ReadJournalSettings};
 
 const OUT: OutletId = OutletId::new(0);
 
-pub(crate) type Page<T, C> = Result<VecDeque<(T, C, bool)>, ReadJournalError>;
+/// Each row carries its resume token and whether it is the last one of the query.
+pub(crate) type Page<T, K> = Result<VecDeque<(T, K, bool)>, ReadJournalError>;
 
 struct QueryCursorStage<T, C, F> {
   start: C,
@@ -61,8 +62,8 @@ pub(crate) fn source<T, C, F>(
 ) -> Source<T>
 where
   T: Send + 'static,
-  C: Clone + Send + Sync + 'static,
-  F: Future<Output = Page<T, C>> + Send + 'static,
+  C: Resume,
+  F: Future<Output = Page<T, C::Token>> + Send + 'static,
 {
   let stage = QueryCursorStage { start, live, settings, read: Arc::new(read), output: PhantomData };
   Source::from_graph(GraphFragment::from_stage::<QueryCursorStage<T, C, F>>(stage))
@@ -76,7 +77,7 @@ impl Wake for PageWake {
   }
 }
 
-struct Driver<T, C, F> {
+struct Driver<T, C: Resume, F> {
   read: Arc<dyn Fn(C, usize) -> F + Send + Sync>,
   settings: ReadJournalSettings,
   live: bool,
@@ -84,7 +85,7 @@ struct Driver<T, C, F> {
   cursor: C,
   delivered: u64,
   generation: u64,
-  rows: VecDeque<(T, C, bool)>,
+  rows: VecDeque<(T, C::Token, bool)>,
   pending: Option<(Pin<Box<F>>, Waker)>,
   timers: Option<StageTimers>,
 }
@@ -92,8 +93,8 @@ struct Driver<T, C, F> {
 impl<T, C, F> Driver<T, C, F>
 where
   T: Send + 'static,
-  C: Clone,
-  F: Future<Output = Page<T, C>>,
+  C: Resume,
+  F: Future<Output = Page<T, C::Token>>,
 {
   fn pull(&mut self, cx: &mut StageContext<'_>, callback: &AsyncCallback<u64>) -> Result<(), StreamError> {
     if !cx.is_available_out(OUT) || self.pending.is_some() {
@@ -139,9 +140,9 @@ where
   }
 
   fn emit(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if let Some((element, next, upper)) = self.rows.pop_front() {
+    if let Some((element, token, upper)) = self.rows.pop_front() {
       cx.push(OUT, element).map_err(StreamError::from_protocol)?;
-      self.cursor = next;
+      self.cursor.commit(token);
       (self.phase, self.delivered) = self.phase.on_deliver(self.delivered, upper);
       if self.phase == QueryCursor::Completed {
         cx.complete_stage();
@@ -166,8 +167,8 @@ fn drive<D>(slot: &LockCell<Option<D>>, f: impl FnOnce(&mut D) -> Result<(), Str
 impl<T, C, F> OutHandler for Handler<Driver<T, C, F>>
 where
   T: Send + 'static,
-  C: Clone + Send + Sync,
-  F: Future<Output = Page<T, C>> + Send,
+  C: Resume,
+  F: Future<Output = Page<T, C::Token>> + Send,
 {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     drive(&self.0, |d| d.pull(cx, &self.1))
@@ -195,8 +196,8 @@ where
 impl<T, C, F> GraphStage for QueryCursorStage<T, C, F>
 where
   T: Send + 'static,
-  C: Clone + Send + Sync + 'static,
-  F: Future<Output = Page<T, C>> + Send + 'static,
+  C: Resume,
+  F: Future<Output = Page<T, C::Token>> + Send + 'static,
 {
   type Shape = Outlet<T>;
   type Mat = NotUsed;

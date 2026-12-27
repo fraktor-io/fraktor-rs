@@ -198,6 +198,16 @@ structure journal.replay_session.ReplaySession where
 structure journal.response_order.ResponseOrder where
   delivered : Std.U64
 
+/-- [fraktor_persistence_domain::persistence_id_scan::PersistenceIdScan]
+    Source: 'crates/persistence/domain/src/persistence_id_scan.rs', lines 22:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive persistence_id_scan.PersistenceIdScan where
+| Emit : persistence_id_scan.PersistenceIdScan
+| Next : persistence_id_scan.PersistenceIdScan
+| Restart : persistence_id_scan.PersistenceIdScan
+| Drained : persistence_id_scan.PersistenceIdScan
+
 /-- [fraktor_persistence_domain::persistence_mode::PersistenceMode]
     Source: 'crates/persistence/domain/src/persistence_mode.rs', lines 26:0-33:1
     Visibility: public -/

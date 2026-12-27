@@ -1054,6 +1054,32 @@ def journal.response_order.ResponseOrder.deliver
     then ok (some { delivered := number })
     else ok none
 
+/-- [fraktor_persistence_domain::persistence_id_scan::{fraktor_persistence_domain::persistence_id_scan::PersistenceIdScan}::after_page]:
+    Source: 'crates/persistence/domain/src/persistence_id_scan.rs', lines 38:2-48:3
+    Visibility: public -/
+def persistence_id_scan.PersistenceIdScan.after_page
+  (rows : Std.Usize) (fresh : Std.Usize) (wrapped : Bool) (passed : Bool) :
+  Result persistence_id_scan.PersistenceIdScan
+  := do
+  if fresh != 0#usize
+  then ok persistence_id_scan.PersistenceIdScan.Emit
+  else
+    if wrapped
+    then
+      if rows = 0#usize
+      then ok persistence_id_scan.PersistenceIdScan.Drained
+      else
+        if passed
+        then ok persistence_id_scan.PersistenceIdScan.Drained
+        else
+          if rows = 0#usize
+          then ok persistence_id_scan.PersistenceIdScan.Restart
+          else ok persistence_id_scan.PersistenceIdScan.Next
+    else
+      if rows = 0#usize
+      then ok persistence_id_scan.PersistenceIdScan.Restart
+      else ok persistence_id_scan.PersistenceIdScan.Next
+
 /-- [fraktor_persistence_domain::persistence_mode::{fraktor_persistence_domain::persistence_mode::PersistenceMode}::writes_journal]:
     Source: 'crates/persistence/domain/src/persistence_mode.rs', lines 38:2-40:3
     Visibility: public -/

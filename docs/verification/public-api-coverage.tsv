@@ -772,6 +772,7 @@ pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, pro
 pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::PersistenceIdScan::after_page(rows: usize, fresh: usize, wrapped: bool, passed: bool) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
@@ -2686,6 +2687,7 @@ pub enum fraktor_edge_kernel::message::EdgeTellOutcome	edge-message
 pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
 pub enum fraktor_persistence::config::PersistenceConfigError	persistence-hocon-config
+pub enum fraktor_persistence_domain::PersistenceIdScan	persistence-query-cursor
 pub enum fraktor_persistence_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_domain::QueryCursor	persistence-query-cursor
 pub enum fraktor_persistence_domain::durable_state::CommandDisposition	persistence-durable-state-behavior
@@ -9684,6 +9686,10 @@ pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::persistence_i
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::remaining_attempts: usize	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::sequence_nr: u64	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::timestamp_millis: u64	persistence-adaptor-std-storage
+pub fraktor_persistence_domain::PersistenceIdScan::Drained	persistence-query-cursor
+pub fraktor_persistence_domain::PersistenceIdScan::Emit	persistence-query-cursor
+pub fraktor_persistence_domain::PersistenceIdScan::Next	persistence-query-cursor
+pub fraktor_persistence_domain::PersistenceIdScan::Restart	persistence-query-cursor
 pub fraktor_persistence_domain::PersistenceMode::Deferred	data-value
 pub fraktor_persistence_domain::PersistenceMode::Ephemeral	data-value
 pub fraktor_persistence_domain::PersistenceMode::Persisted	data-value

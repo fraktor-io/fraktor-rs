@@ -16,14 +16,19 @@
 
 //! Optional query capabilities of a read journal.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{collections::VecDeque, string::String, vec::Vec};
 use core::future::Future;
 
-use fraktor_persistence_domain::QueryCursor;
+use fraktor_persistence_domain::{PersistenceIdScan, QueryCursor};
 use fraktor_persistence_port::read_journal::{ReadJournalEnvelope, ReadJournalError, ReadJournalOffset};
 use fraktor_stream_kernel::kernel::dsl::Source;
 
-use crate::{query_cursor_stage::source, EventEnvelope, Offset, PersistenceId, ReadJournalSettings};
+use crate::{
+  delivered_ids::DeliveredIds,
+  query_cursor_stage::{source, Page},
+  resume::Resume,
+  EventEnvelope, Offset, PersistenceId, ReadJournalSettings,
+};
 
 /// Marker for a plugin implementing any subset of the query capabilities.
 pub trait ReadJournal {}
@@ -46,6 +51,21 @@ pub(crate) trait Pages: ReadJournal + Clone + Send + Sync + 'static {
 fn invalid() -> ReadJournalError {
   ReadJournalError::InvalidOffset("read journal returned a non-advancing or out-of-range row".into())
 }
+
+/// Queries whose rows arrive in cursor order resume after the last delivered one.
+macro_rules! resume_after {
+  ($($cursor:ty),*) => {$(
+    impl Resume for $cursor {
+      type Token = Self;
+
+      fn commit(&mut self, token: Self) {
+        *self = token;
+      }
+    }
+  )*};
+}
+
+resume_after!(u64, Offset, Option<PersistenceId>);
 
 fn by_id<P: Pages>(port: P, live: bool, id: PersistenceId, from: u64, to: u64) -> Source<EventEnvelope> {
   if !QueryCursor::in_range(from, to, to) {
@@ -99,8 +119,10 @@ fn by_tag<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<
   })
 }
 
-fn ids<P: Pages>(port: P, live: bool) -> Source<PersistenceId> {
-  source(None::<PersistenceId>, live, port.settings(), move |mut cursor, limit| {
+/// Lexical pagination, for the finite query only. A live query must also find a name
+/// created below the last one.
+fn current_ids<P: Pages>(port: P) -> Source<PersistenceId> {
+  source(None::<PersistenceId>, false, port.settings(), move |mut cursor, limit| {
     let p = port.clone();
     async move {
       let rows = p.ids(cursor.as_ref().map(PersistenceId::as_str), limit).await?;
@@ -119,9 +141,45 @@ fn ids<P: Pages>(port: P, live: bool) -> Source<PersistenceId> {
   })
 }
 
+/// Follows names in whatever order they are created.
+fn live_ids<P: Pages>(port: P) -> Source<PersistenceId> {
+  let settings = port.settings();
+  source(DeliveredIds::default(), true, settings, move |delivered, limit| discover(port.clone(), delivered, limit))
+}
+
+/// Reads from the last delivered name to the end and then from the first one, a page
+/// at a time, until a page holds an undelivered name or the whole catalogue is read.
+async fn discover<P: Pages>(port: P, delivered: DeliveredIds, limit: usize) -> Page<PersistenceId, PersistenceId> {
+  let DeliveredIds { last: origin, seen } = delivered;
+  let mut wrapped = origin.is_none();
+  let mut scan = origin.clone();
+  loop {
+    let names = port.ids(scan.as_ref().map(PersistenceId::as_str), limit).await?;
+    let rows = names.len();
+    let mut fresh = VecDeque::new();
+    for name in names {
+      let id = PersistenceId::new(name).ok_or_else(invalid)?;
+      if !QueryCursor::advances(scan.is_none(), true, scan.as_ref().is_some_and(|prev| prev < &id), false) {
+        return Err(invalid());
+      }
+      scan = Some(id.clone());
+      // The stage must see every row of an oversized page to reject it.
+      if rows > limit || !seen.contains(&id) {
+        fresh.push_back((id.clone(), id, false));
+      }
+    }
+    let passed = origin.is_some() && scan >= origin;
+    match PersistenceIdScan::after_page(rows, fresh.len(), wrapped, passed) {
+      | PersistenceIdScan::Emit | PersistenceIdScan::Drained => return Ok(fresh),
+      | PersistenceIdScan::Next => {},
+      | PersistenceIdScan::Restart => (scan, wrapped) = (None, true),
+    }
+  }
+}
+
 // The finite and live capabilities are independent, with identical input and output types.
 macro_rules! query {
-  ($capability:ident, $method:ident, $read:ident, $live:literal, $out:ty, $doc:literal $(, $arg:ident: $ty:ty)*) => {
+  ($capability:ident, $method:ident, $read:ident $(($live:literal))?, $out:ty, $doc:literal $(, $arg:ident: $ty:ty)*) => {
     #[doc = $doc]
     pub trait $capability: ReadJournal {
       #[doc = $doc]
@@ -129,26 +187,31 @@ macro_rules! query {
     }
     impl<P: Pages> $capability for P {
       fn $method(&self, $($arg: $ty),*) -> Source<$out> {
-        $read(self.clone(), $live, $($arg),*)
+        $read(self.clone(), $($live,)? $($arg),*)
       }
     }
   };
 }
 
-query!(EventsByPersistenceIdQuery, events_by_persistence_id, by_id, true, EventEnvelope,
+query!(EventsByPersistenceIdQuery, events_by_persistence_id, by_id(true), EventEnvelope,
   "Follow an inclusive sequence range until its upper bound.", id: PersistenceId, from: u64, to: u64);
-query!(CurrentEventsByPersistenceIdQuery, current_events_by_persistence_id, by_id, false, EventEnvelope,
+query!(CurrentEventsByPersistenceIdQuery, current_events_by_persistence_id, by_id(false), EventEnvelope,
   "Read the current inclusive sequence range.", id: PersistenceId, from: u64, to: u64);
-query!(EventsByTagQuery, events_by_tag, by_tag, true, EventEnvelope,
+query!(EventsByTagQuery, events_by_tag, by_tag(true), EventEnvelope,
   "Follow tagged events after the supplied offset.", tag: String, offset: Offset);
-query!(CurrentEventsByTagQuery, current_events_by_tag, by_tag, false, EventEnvelope,
+query!(CurrentEventsByTagQuery, current_events_by_tag, by_tag(false), EventEnvelope,
   "Read current tagged events after the supplied offset.", tag: String, offset: Offset);
-query!(PersistenceIdsQuery, persistence_ids, ids, true, PersistenceId, "Follow distinct persistence identifiers.");
+query!(
+  PersistenceIdsQuery,
+  persistence_ids,
+  live_ids,
+  PersistenceId,
+  "Follow distinct persistence identifiers in any creation order. Each subscription keeps the names it has delivered."
+);
 query!(
   CurrentPersistenceIdsQuery,
   current_persistence_ids,
-  ids,
-  false,
+  current_ids,
   PersistenceId,
   "Read current persistence identifiers."
 );

@@ -76,3 +76,7 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.query_inclusive_range
 #print axioms PersistenceDomain.Proofs.query_uuid_version
 #print axioms PersistenceDomain.Proofs.query_exclusive_resume
+#print axioms PersistenceDomain.Proofs.id_scan_emits_iff_fresh
+#print axioms PersistenceDomain.Proofs.id_scan_drained_iff_catalogue_read
+#print axioms PersistenceDomain.Proofs.id_scan_restarts_once_at_the_end
+#print axioms PersistenceDomain.Proofs.id_scan_next_has_a_position

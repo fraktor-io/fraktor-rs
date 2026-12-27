@@ -17,6 +17,7 @@
 //! Materialized read-journal queries under controlled storage completions.
 
 use std::{
+  collections::BTreeSet,
   future::{ready, Future, Ready},
   num::NonZeroUsize,
   path::Path,
@@ -96,6 +97,7 @@ struct Port {
   calls: AtomicUsize,
   gate: Mutex<Option<Sender<Option<Waker>>>>,
   released: AtomicBool,
+  ids: Mutex<BTreeSet<&'static str>>,
 }
 
 struct Pending<'a>(&'a Port);
@@ -155,7 +157,9 @@ impl ReadJournalPort for Port {
   }
 
   fn persistence_ids(&self, cursor: Option<&str>, limit: usize) -> Self::IdsFuture<'_> {
-    ready(Ok(["a", "b", "c"].into_iter().filter(|id| Some(*id) > cursor).take(limit).map(String::from).collect()))
+    let ids = self.ids.lock().unwrap();
+    let limit = if ids.contains("oversize") { usize::MAX } else { limit };
+    ready(Ok(ids.iter().filter(|id| Some(**id) > cursor).take(limit).map(|id| String::from(*id)).collect()))
   }
 
   fn durable_state_changes(&self, _: &str, _: &ReadJournalOffset, _: usize) -> Self::ChangesFuture<'_> {
@@ -205,6 +209,7 @@ fn timeout() -> Duration {
 fn paging_and_bounds() {
   let (mut system, mat) = host();
   let port = Arc::new(Port::default());
+  port.ids.lock().unwrap().extend(["a", "b", "c"]);
   let extension = PersistenceQuery::new(port, settings()).get(&mut system).unwrap();
   assert!(extension.read_journal_for(&PersistencePluginId::new("missing").unwrap()).is_none());
   let j = extension.read_journal_for(&PersistencePluginId::new("journal").unwrap()).unwrap();
@@ -232,6 +237,35 @@ fn paging_and_bounds() {
   }
 }
 
+#[test]
+fn live_ids_find_names_below_the_last_one() {
+  let (_system, mat) = host();
+  let port = Arc::new(Port::default());
+  port.ids.lock().unwrap().extend(["b", "c", "d", "z"]);
+  let source = PortReadJournal::new(port.clone(), settings()).persistence_ids();
+  let id = |name: &str| PersistenceId::new(name).unwrap();
+  let probe = source.run_with(&TestSink::probe(), &mat).unwrap();
+  probe.request(20);
+  for name in ["b", "c", "d", "z"] {
+    probe.expect_next(id(name));
+  }
+  for name in ["a", "m", "zz", "aa"] {
+    port.ids.lock().unwrap().insert(name);
+    probe.expect_next(id(name));
+  }
+  probe.expect_no_message();
+  // Each materialization has its own history.
+  let second = source.run_with(&TestSink::probe(), &mat).unwrap();
+  second.request(20);
+  for name in ["a", "aa", "b", "c", "d", "m", "z", "zz"] {
+    second.expect_next(id(name));
+  }
+  second.expect_no_message();
+  second.cancel();
+  port.ids.lock().unwrap().insert("oversize");
+  assert!(probe.expect_error().to_string().contains("page size"));
+}
+
 fn query(
   j: &(impl EventsByTagQuery + CurrentEventsByTagQuery + EventsByPersistenceIdQuery),
   action: &str,
@@ -253,6 +287,7 @@ struct Observed {
   phase: Phase,
   emitted: u64,
   cursor: u64,
+  ids: Vec<String>,
   #[serde(skip)]
   record: Option<Record>,
 }
@@ -264,12 +299,17 @@ impl PartialEq for Observed {
     let (actual, expected, record) = match (&self.record, &other.record) {
       | (Some(r), None) => (self, other, r),
       | (None, Some(r)) => (other, self, r),
-      | _ => return (&self.phase, self.cursor, self.emitted) == (&other.phase, other.cursor, other.emitted),
+      | _ => {
+        return (&self.phase, self.cursor, self.emitted, &self.ids)
+          == (&other.phase, other.cursor, other.emitted, &other.ids)
+      },
     };
     let difference = if expected.cursor != actual.cursor {
       format!("cursor {} {}", expected.cursor, actual.cursor)
     } else if expected.emitted != actual.emitted {
       format!("emitted {} {}", expected.emitted, actual.emitted)
+    } else if expected.ids != actual.ids {
+      format!("ids {} {}", expected.ids.join(","), actual.ids.join(","))
     } else if expected.phase != actual.phase {
       format!("phase {} {}", expected.phase.tag, actual.phase.tag)
     } else {
@@ -282,7 +322,7 @@ impl PartialEq for Observed {
 
 impl Observed {
   fn empty() -> Self {
-    Self { phase: Phase { tag: "Idle".into() }, emitted: 0, cursor: 0, record: None }
+    Self { phase: Phase { tag: "Idle".into() }, emitted: 0, cursor: 0, ids: vec![], record: None }
   }
 }
 
@@ -292,6 +332,7 @@ struct World {
   port: Arc<Port>,
   registered: bool,
   probe: Option<Arc<TestSubscriber<EventEnvelope>>>,
+  ids: Option<Arc<TestSubscriber<PersistenceId>>>,
   pending: Option<(Waker, Receiver<Option<Waker>>)>,
   state: Observed,
   mutant: &'static str,
@@ -346,6 +387,29 @@ impl World {
     .into();
   }
 
+  fn follow_ids(&mut self) {
+    self.port = Arc::new(Port::default());
+    self.port.ids.lock().unwrap().insert("z");
+    let source = if self.registered {
+      let ext = PersistenceQuery::new(self.port.clone(), settings());
+      ext.read_journal_for(&PersistencePluginId::new("journal").unwrap()).unwrap().persistence_ids()
+    } else {
+      PortReadJournal::new(self.port.clone(), settings()).persistence_ids()
+    };
+    let probe = source.run_with(&TestSink::probe(), &self.mat).unwrap();
+    probe.request(10);
+    self.ids = Some(probe);
+    self.receive_id();
+  }
+
+  /// Demand stays open, so a name delivered twice breaks the silence that follows.
+  fn receive_id(&mut self) {
+    let probe = self.ids.as_ref().unwrap();
+    self.state.ids.push(probe.expect_next_pf(|id| Some(id.as_str().to_owned())));
+    probe.expect_no_message();
+    self.state.phase.tag = "Polling".into();
+  }
+
   fn consume(&mut self) -> &'static str {
     let probe = self.probe.as_ref().unwrap();
     self.state.cursor = probe.expect_next_pf(|e| match e.offset {
@@ -368,11 +432,25 @@ impl World {
         self.state = Observed::empty();
         self.pending = None;
         self.probe = None;
+        self.ids = None;
       },
       | "Second" => {
         self.probe.as_ref().unwrap().request(1);
         self.state.phase.tag = self.consume().into();
       },
+      | "FollowIds" => self.follow_ids(),
+      | "CreateBelow" | "CreateBetween" => {
+        self.port.ids.lock().unwrap().insert(if action == "CreateBelow" { "a" } else { "m" });
+        self.receive_id();
+      },
+      | "Cancel" if self.ids.is_some() => {
+        let probe = self.ids.as_ref().unwrap();
+        StreamTestKit::assert_all_stages_stopped(&self.mat, || {
+          probe.cancel();
+        });
+        self.state.phase.tag = "Cancelled".into();
+      },
+      | "Late" if self.ids.is_some() => self.ids.as_ref().unwrap().expect_no_message(),
       | "Cancel" => {
         StreamTestKit::assert_all_stages_stopped(&self.mat, || {
           self.probe.as_ref().unwrap().cancel();
@@ -413,7 +491,11 @@ impl ReplayDriver for World {
       | "mutantEmitLateAfterCancel" if action == "Late" && self.state.emitted == 0 => self.state.emitted += 1,
       | "mutantCompleteLiveOnEmpty" if action == "Live" => self.state.phase.tag = "Completed".into(),
       | "mutantPollFiniteOnEmpty" if action == "Finite" => self.state.phase.tag = "Polling".into(),
+      | "mutantSkipIdsBelowLast" if action == "CreateBelow" => self.state.ids.retain(|id| id != "a"),
+      | "mutantRepeatIdsOnRescan" if action == "CreateBelow" => self.state.ids.push("z".into()),
       | ""
+      | "mutantSkipIdsBelowLast"
+      | "mutantRepeatIdsOnRescan"
       | "mutantAdvanceBeyondDemand"
       | "mutantEmitLateAfterCancel"
       | "mutantCompleteLiveOnEmpty"
@@ -454,6 +536,7 @@ fn replay(registered: bool, mutant: &'static str) -> (QuintResult, String) {
     port: Arc::default(),
     registered,
     probe: None,
+    ids: None,
     pending: None,
     state: Observed::empty(),
     mutant,
@@ -489,7 +572,7 @@ fn cursor_matches_quint() {
   for registered in [false, true] {
     let (result, last) = replay(registered, "");
     result.unwrap();
-    assert_eq!(last, "Error");
+    assert_eq!(last, "Late");
   }
 }
 
@@ -501,6 +584,8 @@ fn cursor_rejects_mutants() {
     ("mutantEmitLateAfterCancel", "Late", "emitted", "0", "1"),
     ("mutantCompleteLiveOnEmpty", "Live", "phase", "Polling", "Completed"),
     ("mutantPollFiniteOnEmpty", "Finite", "phase", "Completed", "Polling"),
+    ("mutantSkipIdsBelowLast", "CreateBelow", "ids", "z,a", "z"),
+    ("mutantRepeatIdsOnRescan", "CreateBelow", "ids", "z,a", "z,a,z"),
   ] {
     let (result, last) = replay(true, mutant);
     assert_eq!(last, format!("{action} {field} {expected} {actual}"), "{mutant}: {result:?}");

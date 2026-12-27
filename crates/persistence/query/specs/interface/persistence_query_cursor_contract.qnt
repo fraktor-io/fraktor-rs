@@ -3,11 +3,13 @@
 // spec-version: 0.2.0
 //
 // A subscriber requests one tagged event at a time. The journal has a two-row
-// page, an empty result, or an outstanding read. Both lookup routes run each trace.
+// page, an empty result, or an outstanding read. A live identifier subscription
+// follows names in the order they are created, whatever their lexical order.
+// Both lookup routes run each trace.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByTagQuery.scala:24-56, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentEventsByTagQuery.scala:24-34, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByPersistenceIdQuery.scala:24-44, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentEventsByPersistenceIdQuery.scala:24-35, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/PersistenceIdsQuery.scala:23-34, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentPersistenceIdsQuery.scala:23-30
-// spec: persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagSpec.scala:137-170, persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByPersistenceIdSpec.scala:175-206
+// impl: persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByTagQuery.scala:24-56, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentEventsByTagQuery.scala:24-34, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByPersistenceIdQuery.scala:24-44, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentEventsByPersistenceIdQuery.scala:24-35, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/PersistenceIdsQuery.scala:23-34, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentPersistenceIdsQuery.scala:23-30, persistence-query/src/main/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsStage.scala:55-79
+// spec: persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagSpec.scala:137-170, persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByPersistenceIdSpec.scala:175-206, persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsSpec.scala:65-87
 // Differences: none.
 module persistence_query_cursor_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagSpec.scala:148-169
@@ -15,16 +17,20 @@ module persistence_query_cursor_contract {
 
   // fraktor-added: subscription stimuli recorded for replay.
   type Action = Init | First | Second | Finite | Live | Pending | Cancel | Late | Error | Upper | End | Resume
+    | FollowIds | CreateBelow | CreateBetween
 
   // fraktor-added: the last request and the subscriber's observations.
-  type State = { actionName: Action, phase: Phase, emitted: int, cursor: int }
+  type State = { actionName: Action, phase: Phase, emitted: int, cursor: int, ids: List[str] }
 
   // fraktor-added: one stream per run.
   var state: State
 
   // fraktor-added: record the delivered offset, never an unconsumed page tail.
   pure def observe(name: Action, phase: Phase, n: int): State =
-    { actionName: name, phase: phase, emitted: n, cursor: n }
+    { actionName: name, phase: phase, emitted: n, cursor: n, ids: [] }
+
+  // fraktor-added: the names one live identifier subscription has received, in order.
+  pure def observeIds(name: Action, ids: List[str]): State = { ...observe(name, Polling, 0), ids: ids }
 
   // fraktor-added: start at NoOffset.
   action init: bool = state' = observe(Init, Idle, 0)
@@ -47,14 +53,14 @@ module persistence_query_cursor_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagSpec.scala:211-223
   action cancel = all {
     Set(Reading, Drained, Buffered, Polling).contains(state.phase),
-    state' = observe(Cancel, Cancelled, state.emitted),
+    state' = { ...state, actionName: Cancel, phase: Cancelled },
   }
 
   // fraktor-added: a pending future wakes and satisfies the outstanding pull.
   action resume = all { state.phase == Reading, state' = observe(Resume, Buffered, 1) }
 
   // fraktor-added: a cancelled subscription cannot receive a late response.
-  action late = all { state.phase == Cancelled, state' = observe(Late, Cancelled, state.emitted) }
+  action late = all { state.phase == Cancelled, state' = { ...state, actionName: Late } }
 
   // fraktor-added: a rejected page fails its stream.
   action error = all { state.phase == Idle, state' = observe(Error, Failed, 0) }
@@ -62,16 +68,31 @@ module persistence_query_cursor_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByPersistenceIdSpec.scala:186-196
   action upper = all { state.phase == Idle, state' = observe(Upper, Completed, 1) }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsSpec.scala:70-73
+  action followIds = all { state.phase == Idle, state' = observeIds(FollowIds, ["z"]) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/main/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsStage.scala:65-69
+  action createBelow = all {
+    state.phase == Polling, state.ids == ["z"], state' = observeIds(CreateBelow, state.ids.append("a")),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/main/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsStage.scala:65-69
+  action createBetween = all {
+    state.phase == Polling, state.ids == ["z", "a"], state' = observeIds(CreateBetween, state.ids.append("m")),
+  }
+
   // fraktor-added: closed streams stutter.
   action step: bool = any {
     first, second, resume, pending, finite, live, cancel, late, error, upper,
+    followIds, createBelow, createBetween,
     all { Set(Completed, Failed).contains(state.phase), state' = observe(End, state.phase, state.emitted) },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagSpec.scala:137-170
   val invariant: bool = state.cursor == state.emitted and state.emitted <= 2 and
     (state.phase == Buffered implies state.cursor == 1) and
-    (state.phase == Polling implies state.emitted == 0)
+    (state.phase == Polling implies state.emitted == 0) and
+    state.ids.indices().forall(i => state.ids.indices().forall(j => i != j implies state.ids[i] != state.ids[j]))
 
   // fraktor-added: independent subscriptions under the same lookup route.
   run cursorTest = init.then(first).then(cancel).then(late).expect(state.cursor == 1)
@@ -82,4 +103,6 @@ module persistence_query_cursor_contract {
     .then(init).then(pending).then(resume).then(cancel)
     .then(init).then(upper).expect(state.phase == Completed)
     .then(init).then(error).expect(state.phase == Failed)
+    .then(init).then(followIds).then(createBelow).then(createBetween).expect(state.ids == ["z", "a", "m"])
+    .then(cancel).then(late)
 }
