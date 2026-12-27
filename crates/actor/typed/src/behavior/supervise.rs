@@ -42,7 +42,8 @@ impl<T: Send + 'static> Supervise<T> {
   ///
   /// # Panics
   ///
-  /// Panics if the wrapped behavior is `same` or `unhandled`.
+  /// Panics for `same`, `unhandled`, or a mutable behavior supplied directly.
+  /// Construct mutable state inside [`Behaviors::setup`] so each restart gets a fresh instance.
   #[must_use]
   pub fn on_failure<E: Any + Send + Sync + 'static>(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T> {
     self.apply_matcher(FailureMatcher::of::<E>(), strategy.into())
@@ -53,7 +54,8 @@ impl<T: Send + 'static> Supervise<T> {
   ///
   /// # Panics
   ///
-  /// Panics if the wrapped behavior is `same` or `unhandled`.
+  /// Panics for `same`, `unhandled`, or a mutable behavior supplied directly.
+  /// Construct mutable state inside [`Behaviors::setup`] so each restart gets a fresh instance.
   #[must_use]
   pub fn on_failure_any(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T> {
     self.apply_matcher(FailureMatcher::any(), strategy.into())
@@ -61,6 +63,10 @@ impl<T: Send + 'static> Supervise<T> {
 
   fn apply_matcher(self, matcher: FailureMatcher, strategy: SupervisorStrategy) -> Behavior<T> {
     let wrapped = self.wrapped.validate_as_initial();
+    assert!(
+      !wrapped.is_stateful(),
+      "Construct a mutable behavior inside Behaviors::setup so that a restart creates a fresh instance"
+    );
     match strategy.into_kind() {
       | StrategyKind::Stop { logging_enabled, log_level } => {
         Behaviors::intercept(move || StopSupervisor::new(matcher, logging_enabled, log_level), wrapped)

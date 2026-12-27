@@ -30,6 +30,7 @@ mod partial_receive;
 pub mod poison_pill;
 mod pre_start_target;
 mod receive_target;
+mod reentrant_behavior_borrow_error;
 mod restart_supervisor_strategy;
 mod signal;
 mod signal_target;
@@ -50,6 +51,7 @@ pub use message_transformer::MessageTransformer;
 pub use partial_receive::PartialReceive;
 pub use pre_start_target::PreStartTarget;
 pub use receive_target::ReceiveTarget;
+pub use reentrant_behavior_borrow_error::ReentrantBehaviorBorrowError;
 pub use restart_supervisor_strategy::RestartSupervisorStrategy;
 pub use signal::Signal;
 pub use signal_target::SignalTarget;
@@ -66,7 +68,10 @@ use fraktor_actor_typed_domain::behavior::{BehaviorTag, CanonicalStep};
 use crate::{
   context::ActorContext,
   internal::{
-    behavior::{ErasedInterceptorBehavior, PartialAnyReceive, ReceiveBehavior, TransformMessagesInterceptor},
+    behavior::{
+      ErasedInterceptorBehavior, ErasedStatefulBehavior, PartialAnyReceive, ReceiveBehavior,
+      TransformMessagesInterceptor,
+    },
     supervision::SupervisorSignal,
   },
 };
@@ -96,6 +101,7 @@ pub struct Behavior<T: 'static> {
 enum Kind<T: 'static> {
   Extensible(Arc<dyn ExtensibleBehavior<T>>),
   Receive(Arc<ReceiveBehavior<T>>),
+  Stateful(Arc<dyn ErasedStatefulBehavior<T>>),
   Intercepted(Arc<dyn ErasedInterceptorBehavior<T>>),
   Deferred(Factory<T>),
   Empty,
@@ -121,6 +127,14 @@ impl<T: 'static> Behavior<T> {
   /// Mirrors extending `ExtensibleBehavior`.
   pub fn from_extensible(behavior: Arc<dyn ExtensibleBehavior<T>>) -> Self {
     Self { kind: Kind::Extensible(behavior) }
+  }
+
+  pub(crate) fn stateful(behavior: Arc<dyn ErasedStatefulBehavior<T>>) -> Self {
+    Self { kind: Kind::Stateful(behavior) }
+  }
+
+  pub(crate) const fn is_stateful(&self) -> bool {
+    matches!(self.kind, Kind::Stateful(_))
   }
 
   pub(crate) fn receive(behavior: ReceiveBehavior<T>) -> Self {
@@ -207,7 +221,7 @@ impl<T: 'static> Behavior<T> {
   /// Mirrors `Behavior._tag`.
   pub(crate) fn tag(&self) -> BehaviorTag {
     match &self.kind {
-      | Kind::Extensible(_) | Kind::Receive(_) => BehaviorTag::Extensible,
+      | Kind::Extensible(_) | Kind::Receive(_) | Kind::Stateful(_) => BehaviorTag::Extensible,
       | Kind::Intercepted(_) => BehaviorTag::Intercepted,
       | Kind::Deferred(_) => BehaviorTag::Deferred,
       | Kind::Empty => BehaviorTag::Empty,
@@ -393,6 +407,7 @@ impl<T: 'static> Behavior<T> {
   ) -> Result<Behavior<T>, ActorError> {
     let next = match &self.kind {
       | Kind::Empty => return Ok(Behavior::unhandled()),
+      | Kind::Stateful(behavior) => behavior.receive_in_place(ctx, slot)?,
       | Kind::Receive(behavior) => behavior.receive_in_place(ctx, slot)?,
       | Kind::Intercepted(behavior) => behavior.receive_in_place(ctx, slot)?,
       | _ => {
@@ -451,7 +466,7 @@ impl<T: 'static> Behavior<T> {
         let next = behavior.receive_supervisor_signal(ctx, signal)?;
         next.start(ctx)
       },
-      | Kind::Extensible(_) | Kind::Receive(_) | Kind::Empty | Kind::Ignore => {
+      | Kind::Extensible(_) | Kind::Receive(_) | Kind::Stateful(_) | Kind::Empty | Kind::Ignore => {
         self.interpret_signal(ctx, &Signal::Supervisor(signal))
       },
       | _ => Ok(Behavior::same()),
@@ -474,6 +489,13 @@ impl<T: 'static> Behavior<T> {
       | Kind::Extensible(behavior) => {
         let next = match input {
           | Input::Message(message) => behavior.receive(ctx, message)?,
+          | Input::Signal(signal) => behavior.receive_signal(ctx, signal)?,
+        };
+        next.start(ctx)
+      },
+      | Kind::Stateful(behavior) => {
+        let next = match input {
+          | Input::Message(message) => behavior.receive_in_place(ctx, &mut Some(message))?,
           | Input::Signal(signal) => behavior.receive_signal(ctx, signal)?,
         };
         next.start(ctx)
@@ -538,6 +560,7 @@ impl<T: 'static> Behavior<T> {
       | Kind::Stopped(_) | Kind::Failed(_) => return Ok(PartialAnyReceive::Handled(self.clone())),
       | Kind::Empty => return Ok(PartialAnyReceive::Unhandled(message)),
       | Kind::Extensible(behavior) => PartialReceive::Handled(behavior.receive_any(ctx, message)?),
+      | Kind::Stateful(behavior) => PartialReceive::Handled(behavior.receive_any(ctx, message)?),
       | Kind::Receive(behavior) => behavior.receive_any_partial(ctx, message)?,
       | Kind::Intercepted(behavior) => behavior.receive_any(ctx, message)?,
     };
@@ -623,6 +646,7 @@ impl<T: 'static> Behavior<T> {
   pub(crate) fn is_instance(&self, other: &Behavior<T>) -> bool {
     match (&self.kind, &other.kind) {
       | (Kind::Extensible(left), Kind::Extensible(right)) => Arc::ptr_eq(left, right),
+      | (Kind::Stateful(left), Kind::Stateful(right)) => Arc::ptr_eq(left, right),
       | (Kind::Receive(left), Kind::Receive(right)) => Arc::ptr_eq(left, right),
       | (Kind::Intercepted(left), Kind::Intercepted(right)) => Arc::ptr_eq(left, right),
       | (Kind::Deferred(left), Kind::Deferred(right)) => Arc::ptr_eq(left, right),
@@ -641,6 +665,7 @@ impl<T: 'static> Clone for Behavior<T> {
   fn clone(&self) -> Self {
     let kind = match &self.kind {
       | Kind::Extensible(behavior) => Kind::Extensible(behavior.clone()),
+      | Kind::Stateful(behavior) => Kind::Stateful(behavior.clone()),
       | Kind::Receive(behavior) => Kind::Receive(behavior.clone()),
       | Kind::Intercepted(behavior) => Kind::Intercepted(behavior.clone()),
       | Kind::Deferred(factory) => Kind::Deferred(factory.clone()),
@@ -658,7 +683,7 @@ impl<T: 'static> Clone for Behavior<T> {
 impl<T: 'static> fmt::Debug for Behavior<T> {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match &self.kind {
-      | Kind::Extensible(_) | Kind::Receive(_) => formatter.write_str("Extensible"),
+      | Kind::Extensible(_) | Kind::Receive(_) | Kind::Stateful(_) => formatter.write_str("Extensible"),
       | Kind::Intercepted(behavior) => behavior.fmt_debug(formatter),
       | Kind::Deferred(_) => formatter.write_str("Deferred"),
       | Kind::Empty => formatter.write_str("Empty"),

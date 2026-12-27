@@ -25,4 +25,5 @@ mod lifecycle_test;
 mod message_test;
 mod repeating_task_test;
 mod routing_test;
+mod stateful_behavior_test;
 mod typed_message_test;

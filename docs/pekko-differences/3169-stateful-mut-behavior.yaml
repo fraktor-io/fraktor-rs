@@ -1,0 +1,16 @@
+category: Environment (Rust exclusive references and lifetimes, approved by the owner on 2026-12-27)
+topic: Stateful mutable behavior and synchronous re-entry in `Behaviors::receive_mut*`
+pekko_source: >-
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/AbstractBehavior.scala:46-105`,
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:48-54`.
+  AbstractBehavior stores and checks its context. A nested call may access the same mutable instance.
+current_behavior: >-
+  Rust lends the context on each call and offers fallible handlers returning ActorError without unwinding.
+  Only one handler can hold a mutable reference to the instance. Synchronous re-entry or concurrent
+  access through a clone fails with ReentrantBehaviorBorrowError. A deferred setup can replay stashed
+  messages after the outer borrow ends. See `crates/actor/typed/specs/interface/typed_stateful_behavior_contract.qnt`.
+issue: '#3169'
+resolution_plan: >-
+  Lasting difference approved on 2026-12-27 (#3169). Revisit if Rust can safely express overlapping
+  mutable access to the same handler state.
+status: —
