@@ -95,7 +95,7 @@ enum Status {
   SecondBatch,
   ReplayFailed,
   ReplayCancelled,
-  ProgressRefused,
+  DeliveryRefused,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -631,6 +631,11 @@ impl ReplayInBatches {
     Self::with(BatchedReplay::manual())
   }
 
+  /// The mailbox of this relay can be full. A batch of three events is the whole replay.
+  fn small_relay(batch_size: u64) -> Self {
+    Self::with(BatchedReplay::small_relay(ReplayFilterMode::RepairByDiscardOld, batch_size))
+  }
+
   /// The mailbox of this journal can be full.
   fn bounded() -> Self {
     Self::with(BatchedReplay::bounded(ReplayFilterMode::RepairByDiscardOld))
@@ -715,13 +720,18 @@ impl ReplayDriver for ReplayInBatches {
         self.world.await_requester_end();
         self.seen.calls.insert(1, Status::ReplayCancelled);
       },
-      | "RefuseProgress" => {
+      | "RefuseDelivery" => {
+        assert_eq!(pick::<bool>(step, "byRelay"), self.world.has_small_relay(), "the run fits the mailboxes");
         // The mailbox stays full until the system ends, so that nothing but the refusal is seen.
         self.world.hold_full();
         self.held = true;
-        self.end_open(true);
+        if self.open.is_some() {
+          self.end_open(true);
+        } else {
+          self.world.acknowledge();
+        }
         self.world.await_refusal();
-        self.seen.calls.insert(1, Status::ProgressRefused);
+        self.seen.calls.insert(1, Status::DeliveryRefused);
       },
       | "LookupTimeout" => {
         self.world.time_out();
@@ -794,7 +804,14 @@ fn termination_matches_quint() {
     ],
     ReplayInBatches::new,
   );
-  replay_mbt(SPEC, &[("refusedLookupDrainTest", 6), ("refusedBatchDrainTest", 7)], ReplayInBatches::bounded);
+  replay_mbt(
+    SPEC,
+    &[("refusedLookupDrainTest", 6), ("refusedBatchDrainTest", 7), ("refusedAckDrainTest", 8)],
+    ReplayInBatches::bounded,
+  );
+  for batch_size in [2, 3] {
+    replay_mbt(SPEC, &[("refusedRelayDrainTest", 7)], || ReplayInBatches::small_relay(batch_size));
+  }
   replay_mbt(SPEC, &[("restartedStoreCleanupTest", 7)], DeadLetterReplay::restarting);
   replay_mbt(SPEC, &[("fullMailboxCleanupTest", 6)], DeadLetterReplay::bounded);
   replay_mbt(SPEC, &[("discardQueuedFailureTest", 6), ("discardLateFailureTest", 6)], DeadLetterReplay::new);
@@ -842,6 +859,13 @@ fn termination_rejects_mutants() {
     r#"step 5 FinishSystemTerminate.phase: expected {"tag":"DrainingPlugins"}, got {"tag":"Terminated"}"#,
   )];
   assert_rejects_run_mutants(SPEC, &retained, ReplayInBatches::bounded);
+  let retained = [(
+    "retainedRelayTest",
+    r#"step 6 FinishSystemTerminate.phase: expected {"tag":"DrainingPlugins"}, got {"tag":"Terminated"}"#,
+  )];
+  for batch_size in [2, 3] {
+    assert_rejects_run_mutants(SPEC, &retained, || ReplayInBatches::small_relay(batch_size));
+  }
   let lost_failure = [(
     "lostRestartFailureTest",
     r#"step 4 FailAfterRestart.calls: expected {"1":{"tag":"Completed"},"2":{"tag":"Idle"}}, got {"1":{"tag":"Cleaning"},"2":{"tag":"Idle"}}"#,

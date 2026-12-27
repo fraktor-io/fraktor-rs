@@ -25,6 +25,8 @@ use std::{
     mpsc::channel,
     Arc,
   },
+  thread,
+  time::Duration,
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -46,7 +48,7 @@ use fraktor_persistence_kernel::{
   replay::ReplayFilterMode,
   snapshot::SnapshotStore,
 };
-use fraktor_testkit::test_kit::TestProbe;
+use fraktor_testkit::{test_kit::TestProbe, test_kit_extension::TestTimeFactor};
 
 use super::{
   batched_replay::{BatchedReplay, FIRST_BATCH, LOOKUP, SECOND_BATCH},
@@ -187,6 +189,106 @@ fn a_replay_without_admission_starts_nothing_and_ends_cleanly() {
     world.begin_shutdown();
     assert!(world.terminated());
   }
+}
+
+/// Runs `world` up to the end of the call `lost`, whose outcome a full mailbox refuses on its way to the requester.
+fn lose_response(mut world: BatchedReplay, lost: u64, succeeds: bool) {
+  world.request();
+  for call in LOOKUP..=lost {
+    assert_eq!(world.next_call(), Some(call), "the replay goes on");
+    if call == lost {
+      world.hold_full();
+    }
+    world.end_call(call, call != lost || succeeds);
+    if call == FIRST_BATCH && lost != FIRST_BATCH {
+      world.batch_end();
+      world.acknowledge();
+    }
+  }
+  world.await_refusal();
+  world.go_on();
+  world.begin_shutdown();
+  assert!(world.terminated(), "the lost response of call {lost} held the system");
+}
+
+#[test]
+fn a_relay_that_refuses_the_last_response_does_not_hold_the_system() {
+  for filter in [ReplayFilterMode::Off, ReplayFilterMode::RepairByDiscardOld] {
+    lose_response(BatchedReplay::small_relay(filter, 3), FIRST_BATCH, true);
+    lose_response(BatchedReplay::small_relay(filter, 2), SECOND_BATCH, true);
+    for lost in [LOOKUP, FIRST_BATCH, SECOND_BATCH] {
+      lose_response(BatchedReplay::small_relay(filter, 2), lost, false);
+    }
+  }
+}
+
+#[test]
+fn a_relay_that_refuses_the_failure_of_the_filter_does_not_hold_the_system() {
+  lose_response(BatchedReplay::small_failing_relay(), SECOND_BATCH, true);
+}
+
+#[test]
+fn a_refused_batch_end_does_not_hold_the_system() {
+  for filter in [ReplayFilterMode::Off, ReplayFilterMode::RepairByDiscardOld] {
+    lose_response(BatchedReplay::small_relay(filter, 2), FIRST_BATCH, true);
+  }
+  lose_response(BatchedReplay::small_requester(), FIRST_BATCH, true);
+}
+
+/// Goes to the end of the first batch, which waits for its acknowledgement.
+fn await_acknowledgement(filter: ReplayFilterMode) -> BatchedReplay {
+  let mut world = BatchedReplay::bounded(filter);
+  world.request();
+  for call in [LOOKUP, FIRST_BATCH] {
+    assert_eq!(world.next_call(), Some(call));
+    world.end_call(call, true);
+  }
+  world.batch_end();
+  world
+}
+
+#[test]
+fn a_refused_word_of_the_requester_does_not_hold_the_system() {
+  for filter in [ReplayFilterMode::Off, ReplayFilterMode::RepairByDiscardOld] {
+    for word in [BatchedReplay::acknowledge, BatchedReplay::cancel, BatchedReplay::ask_again] {
+      let mut world = await_acknowledgement(filter);
+      world.hold_full();
+      word(&mut world);
+      world.await_refusal();
+      world.go_on();
+      world.begin_shutdown();
+      assert!(world.terminated(), "the journal never heard the requester");
+      assert!(!world.has_open_call(), "nobody asked for another batch");
+    }
+  }
+}
+
+#[test]
+fn a_refused_notice_of_an_end_does_not_hold_the_system() {
+  let mut world = await_acknowledgement(ReplayFilterMode::Off);
+  world.hold_full();
+  world.await_requester_end();
+  world.go_on();
+  world.begin_shutdown();
+  assert!(world.terminated(), "the journal never heard of the end of the requester");
+
+  // The relay ends while the journal cannot take the notice of that.
+  let pause = TestTimeFactor::from_env().dilated(Duration::from_millis(100));
+  let mut world = await_acknowledgement(ReplayFilterMode::Off);
+  let relay = world.pause_at_last_event();
+  world.acknowledge();
+  assert_eq!(world.next_call(), Some(SECOND_BATCH));
+  world.end_call(SECOND_BATCH, true);
+  thread::sleep(pause);
+  world.hold_full();
+  relay.send(()).expect("the relay waits");
+  let (events, answer) = world.next_answer();
+  assert_eq!(events, [3]);
+  assert!(matches!(answer, ReplayResponse::RecoverySuccess { .. }), "the replay succeeds");
+  thread::sleep(pause);
+  world.go_on();
+  world.begin_shutdown();
+  assert!(world.terminated(), "the journal never heard of the end of the relay");
 }
 
 #[test]

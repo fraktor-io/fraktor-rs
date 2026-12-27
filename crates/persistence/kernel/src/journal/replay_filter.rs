@@ -37,6 +37,7 @@ use fraktor_persistence_domain::journal::ReplayFilterBounds;
 
 use super::{
   protocol::{ReplayControl, ReplayResponse},
+  replay::ReplayEnd,
   ReplayFilterError, ReplayFilterSettings,
 };
 use crate::{
@@ -56,11 +57,17 @@ pub(super) struct ReplayFilter {
   buffer: VecDeque<Arc<PersistentRepr>>,
   history: WriterHistory,
   failed: bool,
+  /// Only a replay in batches has one.
+  end: Option<ReplayEnd>,
 }
 
 impl ReplayFilter {
   /// Returns the recipe of a filter in front of `persistent_actor`.
-  pub(super) fn props(persistent_actor: ActorRef, settings: ReplayFilterSettings) -> Result<Props, ActorError> {
+  pub(super) fn props(
+    persistent_actor: ActorRef,
+    settings: ReplayFilterSettings,
+    end: Option<ReplayEnd>,
+  ) -> Result<Props, ActorError> {
     ReplayFilterBounds::new(
       u64::try_from(settings.window_size()).unwrap_or(u64::MAX),
       u64::try_from(settings.max_old_writers()).unwrap_or(u64::MAX),
@@ -75,6 +82,7 @@ impl ReplayFilter {
       buffer: VecDeque::new(),
       history: WriterHistory::new(settings.max_old_writers()),
       failed: false,
+      end: end.clone(),
     }))
   }
 
@@ -169,7 +177,11 @@ impl ReplayFilter {
     self.buffer.clear();
     self.failed = true;
     let cause = ReplayFilterError::InvalidEvent { issue }.into();
-    self.send(ReplayResponse::ReplayMessagesFailure { cause });
+    let failure = Message::new(ReplayResponse::ReplayMessagesFailure { cause });
+    if let Some(end) = &self.end {
+      end.is(&failure);
+    }
+    self.send(failure);
   }
 
   /// Ends the replay that has failed here as soon as the journal says something
@@ -183,22 +195,23 @@ impl ReplayFilter {
     }
   }
 
-  fn finish(&mut self, context: &mut ActorContext<'_>, end: &ReplayResponse, text: &str) {
+  fn finish(&mut self, context: &mut ActorContext<'_>, end: Message, text: &str) {
     if self.settings.debug() {
       self.write_log(LogLevel::Debug, &format!("Replay completed: {text}"));
     }
     while let Some(event) = self.buffer.pop_front() {
       self.send_event(event);
     }
-    self.send(end.clone());
+    // The journal knows the end by this very message, so it goes on as it came.
+    self.send(end);
     context.stop(&context.self_ref());
   }
 
   fn send_event(&self, event: Arc<PersistentRepr>) {
-    self.send(ReplayResponse::ReplayedMessage(event));
+    self.send(Message::new(ReplayResponse::ReplayedMessage(event)));
   }
 
-  fn send(&self, response: ReplayResponse) {
+  fn send(&self, response: Message) {
     self.persistent_actor.tell(response, self.persistent_actor.no_sender());
   }
 
@@ -223,13 +236,13 @@ impl Actor for ReplayFilter {
         if self.settings.debug() {
           self.write_log(LogLevel::Debug, &format!("Replay batch completed: ReplayBatchReady({replay_id})"));
         }
-        self.send(response.clone());
+        self.send(message.clone());
       },
       | ReplayResponse::RecoverySuccess { highest_sequence_nr } => {
-        self.finish(context, response, &format!("RecoverySuccess({highest_sequence_nr})"));
+        self.finish(context, message.clone(), &format!("RecoverySuccess({highest_sequence_nr})"));
       },
       | ReplayResponse::ReplayMessagesFailure { cause } => {
-        self.finish(context, response, &format!("ReplayMessagesFailure({cause})"));
+        self.finish(context, message.clone(), &format!("ReplayMessagesFailure({cause})"));
       },
     }
     Ok(())

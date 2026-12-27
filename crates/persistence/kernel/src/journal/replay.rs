@@ -18,14 +18,16 @@
 
 mod admissions;
 mod event_reader;
+mod open_replays;
 mod progress;
 mod recovered;
+mod replay_end;
 mod session;
 
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::sync::atomic::Ordering;
 
-use crate::extension::termination_drain::{AcceptedCallGuard, CallDrainTracker};
+use crate::extension::termination_drain::CallDrainTracker;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError, ActorContext, Terminated},
   event::EventStream,
@@ -47,7 +49,9 @@ use crate::replay::ReplayFilterMode;
 use admissions::Admissions;
 use event_reader::EventRange;
 pub(super) use event_reader::EventReader;
+use open_replays::Admission;
 use progress::Progress;
+pub(super) use replay_end::ReplayEnd;
 use session::Session;
 
 /// The number of the last replay in batches of all journals. An actor that
@@ -65,8 +69,6 @@ pub(super) struct Replays {
   batching_requesters: Vec<(ActorRef, i32)>,
   sessions: BTreeMap<u64, Session>,
   admissions: Admissions,
-  /// The admissions of replays whose last response is still on its way through the relay.
-  ending: Vec<(ActorRef, Arc<AcceptedCallGuard>)>,
 }
 
 impl Replays {
@@ -87,7 +89,6 @@ impl Replays {
       batching_requesters: Vec::new(),
       sessions: BTreeMap::new(),
       admissions: Admissions::new(context),
-      ending: Vec::new(),
     }
   }
 
@@ -96,7 +97,6 @@ impl Replays {
   pub(super) fn stop(&mut self) {
     self.sessions.clear();
     self.admissions.release_all();
-    self.ending.clear();
   }
 
   pub(super) fn stop_listening(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
@@ -123,7 +123,7 @@ impl Replays {
   fn gone(&mut self, context: &mut ActorContext<'_>, actor: &ActorRef) {
     self.take_requester(actor);
     self.cancel_all_of(context, actor);
-    self.ending.retain(|(relay, _)| relay != actor);
+    self.admissions.release_relay(actor);
   }
 
   fn control(&mut self, context: &mut ActorContext<'_>, control: ReplayControl) -> Result<(), ActorError> {
@@ -168,7 +168,7 @@ impl Replays {
   /// journal.
   fn start_at_once(&self, context: &mut ActorContext<'_>, request: &ReplayMessages) -> Result<(), ActorError> {
     let Some(guard) = self.drain.accept() else { return Ok(()) };
-    let reply_to = self.filtered(context, request.persistent_actor.clone())?;
+    let reply_to = self.filtered(context, request.persistent_actor.clone(), None)?;
     let (dispatcher, journal) = (context.dispatcher(), context.self_ref());
     let highest =
       protected(Arc::clone(&guard), &self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
@@ -210,9 +210,10 @@ impl Replays {
     let replay_id = LAST_REPLAY_ID.fetch_add(1, Ordering::Relaxed) + 1;
     let persistent_actor = request.persistent_actor.clone();
     let relay = context.actor_of_anonymous(ReplayForwarder::props(persistent_actor.clone(), actor_instance_id));
-    let reply_to = self.filtered(context, relay.clone())?;
+    let reply_to = self.filtered(context, relay.clone(), Some(self.admissions.end_of(replay_id)))?;
+    let admission = Admission::new(Arc::clone(&guard), persistent_actor.clone(), reply_to.clone(), relay.clone());
+    self.admissions.insert(replay_id, admission);
     self.sessions.insert(replay_id, Session::new(request.clone(), reply_to, relay));
-    self.admissions.insert(replay_id, Arc::clone(&guard));
     context.watch(&persistent_actor)?;
     let dispatcher = context.dispatcher();
     let highest = protected(guard, &self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
@@ -256,8 +257,8 @@ impl Replays {
     else {
       return;
     };
-    // The replay was accepted once. Admission may have closed since. A replay whose progress
-    // was refused has given its own back, and nobody would wait for another batch.
+    // The replay was accepted once. Admission may have closed since. A replay that lost
+    // a message has given its own back, and nobody would wait for another batch.
     let Some(guard) = self.admissions.share(replay_id) else { return };
     let batch_size = self.settings.replay_batch_size();
     let to_sequence_nr = events.batch_end(batch_size);
@@ -300,13 +301,12 @@ impl Replays {
   /// Tells the end of a replay. Its admission lasts until the relay has handed that on
   /// and has stopped, because the end of the system stops the relay as well.
   fn finish(&mut self, context: &mut ActorContext<'_>, replay_id: u64, response: ReplayResponse) {
-    let admission = self.admissions.take(replay_id);
     if let Some(session) = self.remove(context, replay_id) {
+      let response = Message::new(response);
+      self.admissions.end_of(replay_id).is(&response);
       session.reply_to.tell(response, context.self_ref());
-      if let Some(guard) = admission {
-        if context.watch(&session.relay).is_ok() {
-          self.ending.push((session.relay, guard));
-        }
+      if context.watch(&session.relay).is_err() {
+        self.admissions.release(replay_id);
       }
       self.publish(session.request);
     }
@@ -318,7 +318,7 @@ impl Replays {
         context.stop(&session.reply_to);
       }
       context.stop(&session.relay);
-      drop(self.admissions.take(replay_id));
+      self.admissions.release(replay_id);
       self.publish(session.request);
     }
   }
@@ -350,12 +350,18 @@ impl Replays {
   }
 
   /// Returns who gets the responses for `receiver`: a new filter, unless that is off.
-  fn filtered(&self, context: &mut ActorContext<'_>, receiver: ActorRef) -> Result<ActorRef, ActorError> {
+  /// A replay in batches has an `end`, which the filter can send as well.
+  fn filtered(
+    &self,
+    context: &mut ActorContext<'_>,
+    receiver: ActorRef,
+    end: Option<ReplayEnd>,
+  ) -> Result<ActorRef, ActorError> {
     let settings = self.settings.replay_filter();
     if settings.mode() == ReplayFilterMode::Off {
       return Ok(receiver);
     }
-    Ok(context.actor_of_anonymous(ReplayFilter::props(receiver, settings)?))
+    Ok(context.actor_of_anonymous(ReplayFilter::props(receiver, settings, end)?))
   }
 
   fn publish(&self, request: ReplayMessages) {

@@ -89,7 +89,7 @@ impl Spec {
       .with_window_size(window_size)
       .with_max_old_writers(10)
       .with_debug(true);
-    let props = ReplayFilter::props(spec.test_actor(), settings).expect("the recipe of the filter");
+    let props = ReplayFilter::props(spec.test_actor(), settings, None).expect("the recipe of the filter");
     let filter = spec.system_mut().actor_of(props);
     Self { spec, filter }
   }
@@ -296,7 +296,7 @@ fn a_filter_without_a_window_or_old_writers_or_a_mode_cannot_start() {
   ];
   let spec = FraktorSpec::new("ReplayFilterSpec");
   for (settings, expected) in refused {
-    let error = ReplayFilter::props(spec.test_actor(), settings).err().expect("the settings are refused");
+    let error = ReplayFilter::props(spec.test_actor(), settings, None).err().expect("the settings are refused");
     assert_eq!(error.downcast_ref::<ReplayFilterConfigError>(), expected.downcast_ref());
     assert_eq!(error.downcast_ref::<ReplayFilterError>(), expected.downcast_ref());
   }
