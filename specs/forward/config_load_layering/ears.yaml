@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_load_layering
+domain_code: CLOD
+requirements:
+  - id: EARS-CLOD-001
+    parent: SRS-CLOD-003
+    pattern: event_driven
+    text: When a variable name starts with CONFIG_FORCE_, the config factory shall remove the prefix and turn each run of one, two, or three underscores into a dot, a dash, or an underscore.
+    status: forward-draft
+    sources: [README.md#optional-system-or-env-variable-overrides@v1.4.9, ConfigTest.scala::testEnvVariablesNameMangling@v1.4.9]
+  - id: EARS-CLOD-002
+    parent: SRS-CLOD-003
+    pattern: unwanted
+    text: If a variable name does not start with CONFIG_FORCE_, then the config factory shall derive no path from it.
+    status: forward-draft
+    sources: [README.md#optional-system-or-env-variable-overrides@v1.4.9]
+  - id: EARS-CLOD-003
+    parent: SRS-CLOD-003
+    pattern: unwanted
+    text: If four or more underscores follow each other after the prefix, then the config factory shall report an error.
+    status: forward-draft
+    sources: [ConfigTest.scala::testEnvVariablesNameMangling@v1.4.9]

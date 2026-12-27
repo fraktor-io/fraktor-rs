@@ -665,6 +665,10 @@ pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::new
 pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::remember_entities(&self) -> bool	stored-value
 pub const fn fraktor_cluster_sharding_domain::coordinator::RegionShards::region(&self) -> &R	stored-value
 pub const fn fraktor_cluster_sharding_domain::entity::AckTargets::new() -> Self	data-value
+pub const fn fraktor_config_domain::env::ListIndexProbe::count(self) -> u64	config-env-domain
+pub const fn fraktor_config_domain::env::ListIndexProbe::index(self) -> Option<u64>	config-env-domain
+pub const fn fraktor_config_domain::env::ListIndexProbe::new() -> Self	config-env-domain
+pub const fn fraktor_config_domain::env::ListIndexProbe::record(&mut self, present: bool)	config-env-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
@@ -2750,6 +2754,7 @@ pub enum fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError<R, 
 pub enum fraktor_cluster_sharding_domain::entity::EntityState<A>	data-value
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
+pub enum fraktor_config_domain::env::MangleError	config-env-domain
 pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
 pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
@@ -5604,6 +5609,7 @@ pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, r
 pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::value(self) -> u64	config-concat-domain
+pub fn fraktor_config_domain::env::ForceKeyMangling::mangle(name: &[u8], key: &mut [u8]) -> Result<Option<usize>, MangleError>	config-env-domain
 pub fn fraktor_config_domain::include::UrlRule::judge(input: &[u8]) -> UrlVerdict	config-include-domain
 pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
 pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
@@ -9802,6 +9808,8 @@ pub fraktor_config_domain::concat::ConcatKind::IndexedObject	config-concat-domai
 pub fraktor_config_domain::concat::ConcatKind::List	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
+pub fraktor_config_domain::env::MangleError::BufferTooSmall	config-env-domain
+pub fraktor_config_domain::env::MangleError::LongUnderscoreRun	config-env-domain
 pub fraktor_config_domain::include::UrlVerdict::Accepted	config-include-domain
 pub fraktor_config_domain::include::UrlVerdict::Refused	config-include-domain
 pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
@@ -11885,6 +11893,7 @@ pub mod fraktor_cluster_sharding_domain::allocation	namespace
 pub mod fraktor_cluster_sharding_domain::coordinator	namespace
 pub mod fraktor_cluster_sharding_domain::entity	namespace
 pub mod fraktor_config_domain::concat	namespace
+pub mod fraktor_config_domain::env	namespace
 pub mod fraktor_config_domain::include	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::merge	namespace
@@ -12666,6 +12675,8 @@ pub struct fraktor_cluster_sharding_domain::coordinator::RegionShards<R, S>	data
 pub struct fraktor_cluster_sharding_domain::entity::AckTargets<A>	data-value
 pub struct fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError<A>	data-value
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
+pub struct fraktor_config_domain::env::ForceKeyMangling	config-env-domain
+pub struct fraktor_config_domain::env::ListIndexProbe	config-env-domain
 pub struct fraktor_config_domain::include::UrlRule	config-include-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::resolve::CycleCut	config-resolve-domain

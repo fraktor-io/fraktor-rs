@@ -934,6 +934,21 @@
     ],
     "scope": "HOCON 1.0 value concatenation kinds and decisions, and list index keys (#1009)."
   },
+  "config-env-domain": {
+    "lean": [
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_meets_spec",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_requires_prefix",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_triple_to_underscore",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_double_to_dash",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_single_to_dot",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_long_run_rejected",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_len_le_input",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_deterministic",
+      "tools/lean/product/ConfigEnv/Proofs.lean#probe_stops_at_first_gap",
+      "tools/lean/product/ConfigEnv/Proofs.lean#probe_count_eq_gap_index"
+    ],
+    "scope": "The configuration keys of `CONFIG_FORCE_` names, and the indices that `${NAME[]}` reads up to the first gap (#1017)."
+  },
   "config-include-domain": {
     "lean": [
       "tools/lean/product/ConfigInclude/Proofs.lean#url_judge_meets_spec",
