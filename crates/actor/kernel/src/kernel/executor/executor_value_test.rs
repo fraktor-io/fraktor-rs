@@ -29,7 +29,7 @@ use crate::kernel::actor::dispatch_settings::{
   MailboxKind, MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
 };
 use crate::kernel::actor::error::{
-  ActorCreationError, ForeignFunctionRefError, InvalidActorNameError, StashOverflowError,
+  ActorCreationError, ForeignFunctionRefError, FunctionRefError, InvalidActorNameError, StashOverflowError,
 };
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::setup::ClockSetup;
@@ -936,8 +936,22 @@ fn refused_function_registration_leaves_no_name_counter_for_a_finished_parent() 
   assert!(parent.is_terminated());
 
   let result = system.downgrade().try_add_function_ref(&parent, "refused", |_, _| {});
-  assert!(result.is_none());
+  assert_eq!(result, Err(FunctionRefError::Ended { parent: parent.path() }));
   assert!(parent.children_hub().is_some_and(|hub| !hub.has_strategy()));
+}
+
+/// An actor that is made from outside its parent has an `UnstartedCell` until the parent has
+/// handled its `Supervise`, and only an `ActorCell` has `addFunctionRef`
+/// (`RepointableActorRef.scala:94-104,112-136`, `dungeon/Children.scala:81-95`).
+#[test]
+fn an_actor_takes_a_function_reference_once_it_has_its_cell() {
+  let mut system = ActorSystem::new("FunctionRefNeedsACell", Arc::new(ChannelBoundary::new()));
+  let actor = system.actor_of(Props::empty());
+  let weak = system.downgrade();
+  let refused = weak.try_add_function_ref(&actor, "early", |_, _| {});
+  assert_eq!(refused, Err(FunctionRefError::NoCell { parent: actor.path() }));
+  system.run_until_idle();
+  assert!(weak.try_add_function_ref(&actor, "later", |_, _| {}).is_ok(), "an actor with its cell takes one");
 }
 
 #[test]
@@ -3451,6 +3465,7 @@ mod stage4a {
   use crate::kernel::actor::error::ActorCreationError;
   use crate::kernel::actor::error::ActorInitializationError;
   use crate::kernel::actor::error::ActorSpawnError;
+  use crate::kernel::actor::error::FunctionRefError;
   use crate::kernel::actor::error::InvalidActorNameError;
   use crate::kernel::actor::supervision::Directive;
   use crate::kernel::actor::supervision::RestartLimit;
@@ -5139,7 +5154,8 @@ mod stage4a {
       let panicked = std_panic::AssertUnwindSafe(|| weak.spawn_child(&parent, kid(), name, strategy()));
       let payload = std_panic::catch_unwind(panicked).unwrap_err();
       assert_eq!(payload.downcast_ref::<String>(), Some(&refusal));
-      assert!(weak.try_add_function_ref(&parent, "", |_, _| {}).is_none(), "{} owns no reference", parent.path());
+      let refused = weak.try_add_function_ref(&parent, "", |_, _| {});
+      assert_eq!(refused, Err(FunctionRefError::NotAnActor { parent: parent.path() }));
     }
     system.run_until_idle();
     assert_eq!(entries(&log), [""; 0], "no child has started");

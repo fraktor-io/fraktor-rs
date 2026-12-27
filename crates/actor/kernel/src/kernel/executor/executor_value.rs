@@ -4318,6 +4318,23 @@ impl SharedTables {
     }
   }
 
+  /// Runs what [`drain_manual_system_work`](Self::drain_manual_system_work) runs until
+  /// `actor` has its cell, for a caller that needs the cell and may be the only one that
+  /// drives the system (#2773). Returns whether it has one.
+  pub(crate) fn run_system_work_until_started(&self, actor: &ActorRef, max_runs: usize) -> bool {
+    let has_started = || actor.mailbox_endpoint().is_some_and(|mailbox| mailbox.is_started());
+    for _ in 0..max_runs {
+      if has_started() {
+        break;
+      }
+      let Some(task) = ManualExecutor::pop_system_work(&self.manual) else {
+        break;
+      };
+      self.run_task(task, Some(Throughput::new(1)));
+    }
+    has_started()
+  }
+
   fn run_one_ready(&self) -> bool {
     while let Some(task) = ManualExecutor::pop(&self.manual) {
       if self.run_task(task, Some(Throughput::new(1))) {

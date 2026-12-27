@@ -457,6 +457,10 @@ name = "supplied_scheduler_mbt_test"
 path = "tests/supplied_scheduler_mbt_test.rs"
 
 [[test]]
+name = "function_ref_cell_mbt_test"
+path = "tests/function_ref_cell_mbt_test.rs"
+
+[[test]]
 name = "system_clock_requirement_mbt_test"
 path = "tests/system_clock_requirement_mbt_test.rs"
 

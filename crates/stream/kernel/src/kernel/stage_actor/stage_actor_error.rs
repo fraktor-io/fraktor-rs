@@ -16,7 +16,7 @@
 
 //! The refusal of a stage actor.
 
-use core::{error::Error, fmt};
+use core::{error::Error, fmt, time::Duration};
 
 /// Why a stage gets no stage actor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,14 +25,22 @@ pub enum StageActorError {
   NoSupervisor,
   /// The interpreter of the stage does not run yet (`GraphStage.scala:618-621,1589-1599`).
   NoInterpreter,
+  /// The stream supervisor has no cell, because its parent has not started it, and nobody can wait
+  /// for it any longer. Pekko throws an `IllegalStateException` (`GraphStage.scala:325-331`).
+  SupervisorNotStarted,
+  /// The stream supervisor did not start within `pekko.actor.creation-timeout`, which this holds
+  /// (`GraphStage.scala:322-324`).
+  SupervisorTimedOut(Duration),
 }
 
 impl fmt::Display for StageActorError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str(match self {
-      | Self::NoSupervisor => "a stage actor needs a stream supervisor (Materializer.supervisor)",
-      | Self::NoInterpreter => "a lazy stage actor needs a running interpreter",
-    })
+    match self {
+      | Self::NoSupervisor => f.write_str("a stage actor needs a stream supervisor (Materializer.supervisor)"),
+      | Self::NoInterpreter => f.write_str("a lazy stage actor needs a running interpreter"),
+      | Self::SupervisorNotStarted => f.write_str("Stream supervisor must be a local actor, was not started"),
+      | Self::SupervisorTimedOut(timeout) => write!(f, "Stream supervisor did not start within {timeout:?}"),
+    }
   }
 }
 

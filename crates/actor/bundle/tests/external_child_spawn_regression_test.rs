@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   CapacityLimit, DispatchSettings, MailboxDefinition, PushTimeout,
 };
-use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::error::{ActorCreationError, FunctionRefError};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, SupervisorStrategy};
@@ -218,12 +218,11 @@ fn parent_terminate_before_supervise_aborts_unstarted_child_without_deadlock() {
   assert_eq!(*drained.lock().unwrap(), vec![child], "the child's buffered termination notice must be drained once");
 }
 
-/// A child that its parent never supervises may own a function reference
-/// already, as an actor of a stream does. The reference ends with the child
-/// (Pekko's `stopFunctionRefs` in `finishTerminate`, `FaultHandling.scala:247-260`),
-/// so nothing holds up the end of the system.
+/// A child that its parent never supervises never has its cell, and only a cell takes a function
+/// reference (`Children.scala:81-95`, `RepointableActorRef.scala:94-136`, #2773). So nothing that
+/// it owns holds up the end of the system.
 #[test]
-fn a_function_ref_of_a_child_that_never_starts_ends_with_it() {
+fn a_child_that_never_starts_takes_no_function_ref() {
   let mut system = new_system("issue-483-function-ref-of-an-unstarted-child");
   let log = Log::default();
   let grandparent = system.actor_of_named(Props::empty(), "grandparent").expect("grandparent spawns");
@@ -237,12 +236,14 @@ fn a_function_ref_of_a_child_that_never_starts_ends_with_it() {
   system.stop(&parent);
   let child = weak.try_spawn_child(&parent, RecordingActor::props("child", &log), Some("child"), strategy);
   let child = child.expect("the parent still takes a child");
-  let reference = weak.try_add_function_ref(&child, "", |_, _| {}).expect("the child takes a function reference");
+  let path = child.path().clone();
+  let refused = weak.try_add_function_ref(&child, "", |_, _| {}).map(|reference| reference.as_actor_ref());
+  assert_eq!(refused, Err(FunctionRefError::NoCell { parent: path.clone() }));
   system.run_until_idle();
 
   assert!(system.is_actor_terminated(&child));
-  let reference = reference.as_actor_ref();
-  assert_ne!(system.resolve_actor_ref(&reference.path()), reference, "the reference has ended");
+  let refused = weak.try_add_function_ref(&child, "", |_, _| {}).map(|reference| reference.as_actor_ref());
+  assert_eq!(refused, Err(FunctionRefError::Ended { parent: path }));
   assert!(system.terminate_and_run().is_completed(), "the system has ended");
   assert_eq!(log.entries(), Vec::<String>::new());
 }

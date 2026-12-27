@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/function_ref_cell_contract.qnt",
+  "main": "function_ref_cell_contract",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

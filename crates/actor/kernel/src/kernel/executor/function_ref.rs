@@ -31,7 +31,7 @@ use super::{
 use crate::kernel::{
   actor::{
     actor_ref::{next_actor_ref, next_actor_uid, ActorRef, ActorRefKind},
-    error::ForeignFunctionRefError,
+    error::{ForeignFunctionRefError, FunctionRefError},
     FunctionRef,
   },
   message::Message,
@@ -109,45 +109,55 @@ impl SharedTables {
   ///
   /// # Panics
   ///
-  /// Panics when `parent` is not an actor of this system or has ended. Only
-  /// `ActorCell` has Pekko's `addFunctionRef` (`dungeon/Children.scala:81-95`).
+  /// Panics when `parent` is not an actor of this system, has no cell yet or
+  /// has ended. Only `ActorCell` has Pekko's `addFunctionRef`
+  /// (`dungeon/Children.scala:81-95`).
   pub(crate) fn add_function_ref_with_name<H>(&self, parent: &ActorRef, name_suffix: &str, handler: H) -> FunctionRef
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
   {
     self.assert_running();
-    self
-      .try_add_function_ref(parent, name_suffix, handler)
-      .unwrap_or_else(|| panic!("{} takes no function reference: it is not an actor, or it has ended", parent.path()))
+    self.try_add_function_ref(parent, name_suffix, handler).unwrap_or_else(|refused| panic!("{refused}"))
   }
 
-  /// Publishes a function reference if its owning cell still accepts registrations.
+  /// Publishes a function reference if `parent` has its cell and that cell
+  /// still accepts registrations.
+  ///
+  /// An actor that is made from outside its parent has its cell once the parent
+  /// has started it, as `point` puts it in the place of the `UnstartedCell`
+  /// (`RepointableActorRef.scala:112-136`).
   ///
   /// A cell accepts them until its `finishTerminate` closes the table after
   /// `postStop`, which includes the wait for its children to stop. Refusing
   /// a registration after that point is this port's contract: Pekko's
   /// `addFunctionRef` adds to a cell that has already stopped its function
   /// references, and that reference is never stopped.
-  pub(crate) fn try_add_function_ref<H>(&self, parent: &ActorRef, name_suffix: &str, handler: H) -> Option<FunctionRef>
+  pub(crate) fn try_add_function_ref<H>(
+    &self,
+    parent: &ActorRef,
+    name_suffix: &str,
+    handler: H,
+  ) -> Result<FunctionRef, FunctionRefError>
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
   {
-    if !self.owns(parent) || self.is_terminated() {
-      return None;
+    let (true, Some(node), Some(mailbox)) = (self.owns(parent), parent.actor_node(), parent.mailbox_endpoint()) else {
+      return Err(FunctionRefError::NotAnActor { parent: parent.path() });
+    };
+    let ended = || FunctionRefError::Ended { parent: parent.path() };
+    if self.is_terminated() || !node.is_active() || node.children().is_function_ref_registration_closed() {
+      return Err(ended());
     }
-    let node = parent.actor_node()?;
-    if !node.is_active() || node.children().is_function_ref_registration_closed() {
-      return None;
+    if !mailbox.is_started() {
+      return Err(FunctionRefError::NoCell { parent: parent.path() });
     }
     let base = node.children().next_function_ref_name();
     let reference = self.prepare_function_ref(parent, base, name_suffix, handler);
-    match node.children().add_function_ref(reference.clone()) {
-      | Ok(()) => Some(FunctionRef::new(reference)),
-      | Err(refused) => {
-        drop(refused);
-        None
-      },
-    }
+    node.children().add_function_ref(reference.clone()).map_err(|refused| {
+      drop(refused);
+      ended()
+    })?;
+    Ok(FunctionRef::new(reference))
   }
 
   fn prepare_function_ref<H>(&self, parent: &ActorRef, base: String, name_suffix: &str, handler: H) -> ActorRef

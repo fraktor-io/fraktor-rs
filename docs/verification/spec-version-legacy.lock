@@ -98,7 +98,6 @@ crates/actor/kernel/specs/impl/fatal_run_end_impl.qnt
 crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt
 crates/actor/kernel/specs/impl/frequency_sketch_test_impl.qnt
 crates/actor/kernel/specs/impl/fsm_handle_reentry_impl.qnt
-crates/actor/kernel/specs/impl/function_ref_end_impl.qnt
 crates/actor/kernel/specs/impl/function_ref_watch_impl.qnt
 crates/actor/kernel/specs/impl/index_reentry_impl.qnt
 crates/actor/kernel/specs/impl/lend_cell_impl.qnt

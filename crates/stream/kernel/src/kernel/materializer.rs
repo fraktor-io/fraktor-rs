@@ -40,7 +40,7 @@ pub(crate) use flow_names::FlowNames;
 pub use interpreter_snapshot::InterpreterSnapshot;
 pub use logic_snapshot::LogicSnapshot;
 use materializer_guardian::MaterializerGuardian;
-use materializer_promise::MaterializerPromise;
+pub(crate) use materializer_promise::MaterializerPromise;
 pub use materializer_settings::MaterializerSettings;
 use materializer_started::MaterializerStarted;
 pub use materializer_state::MaterializerState;
