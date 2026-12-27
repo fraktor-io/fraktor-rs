@@ -305,7 +305,6 @@ crates/remote/kernel/specs/interface/remote_framing_contract.qnt  # moved from c
 crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt  # moved from crates/remote/kernel/specs/remote_heavy_hitters.qnt
 crates/remote/kernel/specs/interface/remote_inbound_connection_contract.qnt  # moved from crates/remote/kernel/specs/remote_inbound_connection.qnt
 crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt  # moved from crates/remote/kernel/specs/remote_inbound_deserialization.qnt
-crates/remote/kernel/specs/interface/remote_instruments_contract.qnt  # moved from crates/remote/kernel/specs/remote_instruments.qnt
 crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt  # moved from crates/remote/kernel/specs/remote_outbound_framing.qnt
 crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt  # moved from crates/remote/kernel/specs/remote_quarantine_notice.qnt
 crates/remote/kernel/specs/interface/remote_subscriptions_contract.qnt  # moved from crates/remote/kernel/specs/remote_subscriptions.qnt
