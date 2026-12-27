@@ -4,13 +4,132 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from check_crate_dependencies import CLUSTER_ALLOWED, KERNEL_TEST_ALLOWED, violations  # noqa: E402
+from check_crate_dependencies import (  # noqa: E402
+    KERNEL_TEST_ALLOWED,
+    ClusterVerdictError,
+    all_violations,
+    cluster_violations,
+    judge_cluster,
+    violations,
+)
+
+KINDS = (None, "dev", "build")
+ACTOR_KERNEL_LAYER = {"fraktor-actor-port", "fraktor-actor-kernel-domain", "fraktor-actor-kernel"}
+# docs/design/cluster-port-plan.md section 2, written out by hand.
+CLUSTER_DIRECTIONS = {
+    "fraktor-coordination": ACTOR_KERNEL_LAYER,
+    "fraktor-cluster-domain": set(),
+    "fraktor-cluster-kernel": {
+        *ACTOR_KERNEL_LAYER,
+        "fraktor-cluster-domain",
+        "fraktor-coordination",
+        "fraktor-remote-kernel",
+        "fraktor-config-kernel",
+    },
+    "fraktor-cluster": {
+        "fraktor-cluster-kernel",
+        "fraktor-coordination",
+        "fraktor-actor-kernel",
+        "fraktor-actor",
+        "fraktor-remote-kernel",
+        "fraktor-remote",
+        "fraktor-config-kernel",
+    },
+    "fraktor-cluster-tools": {
+        *ACTOR_KERNEL_LAYER,
+        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel",
+        "fraktor-coordination",
+        "fraktor-remote-kernel",
+    },
+    "fraktor-distributed-data-domain": set(),
+    "fraktor-distributed-data-port": set(),
+    "fraktor-distributed-data-kernel": {
+        *ACTOR_KERNEL_LAYER,
+        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel",
+        "fraktor-remote-kernel",
+        "fraktor-distributed-data-domain",
+        "fraktor-distributed-data-port",
+    },
+    "fraktor-distributed-data-adaptor-lmdb": {"fraktor-distributed-data-port"},
+    "fraktor-distributed-data": {
+        "fraktor-distributed-data-kernel",
+        "fraktor-distributed-data-port",
+        "fraktor-distributed-data-adaptor-lmdb",
+        "fraktor-cluster-kernel",
+        "fraktor-cluster",
+        "fraktor-actor-kernel",
+        "fraktor-config-kernel",
+    },
+    "fraktor-cluster-typed": {
+        *ACTOR_KERNEL_LAYER,
+        "fraktor-actor-typed",
+        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel",
+        "fraktor-cluster-tools",
+        "fraktor-coordination",
+        "fraktor-remote-kernel",
+        "fraktor-distributed-data-domain",
+        "fraktor-distributed-data-kernel",
+    },
+    "fraktor-cluster-sharding-domain": set(),
+    "fraktor-cluster-sharding-kernel": {
+        *ACTOR_KERNEL_LAYER,
+        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel",
+        "fraktor-cluster-tools",
+        "fraktor-coordination",
+        "fraktor-remote-kernel",
+        "fraktor-distributed-data-domain",
+        "fraktor-distributed-data-kernel",
+        "fraktor-cluster-sharding-domain",
+    },
+    "fraktor-cluster-sharding": {
+        "fraktor-cluster-sharding-kernel",
+        "fraktor-cluster-tools",
+        "fraktor-cluster-kernel",
+        "fraktor-cluster",
+        "fraktor-distributed-data-kernel",
+        "fraktor-distributed-data",
+        "fraktor-actor-kernel",
+        "fraktor-config-kernel",
+    },
+    "fraktor-cluster-sharding-typed": {
+        *ACTOR_KERNEL_LAYER,
+        "fraktor-actor-typed",
+        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel",
+        "fraktor-cluster-tools",
+        "fraktor-cluster-typed",
+        "fraktor-distributed-data-domain",
+        "fraktor-distributed-data-kernel",
+        "fraktor-cluster-sharding-domain",
+        "fraktor-cluster-sharding-kernel",
+    },
+}
+# Crates outside the family, among them some that no cluster crate may use.
+CLUSTER_NEIGHBOURS = (
+    *sorted(ACTOR_KERNEL_LAYER),
+    "fraktor-actor",
+    "fraktor-actor-typed",
+    "fraktor-config",
+    "fraktor-config-kernel",
+    "fraktor-persistence-kernel",
+    "fraktor-remote",
+    "fraktor-remote-kernel",
+    "fraktor-remote-kernel-domain",
+    "fraktor-stream-kernel",
+    "parking_lot",
+)
 
 
 def package(name: str, *dependencies: tuple[str, str | None]) -> dict:
@@ -347,63 +466,95 @@ class CrateDependenciesTest(unittest.TestCase):
                     metadata["packages"].append(package(source, (target, kind)))
                     self.assertEqual(violations(metadata), [f"{source} depends on {target} ({kind or 'normal'})"])
 
-    def test_cluster_crates_can_arrive_one_by_one(self) -> None:
-        for name, dependencies in CLUSTER_ALLOWED.items():
-            with self.subTest(name=name):
-                metadata = workspace(package("fraktor-actor-adaptor-std"))
-                metadata["packages"].append(package(name, *((target, None) for target in sorted(dependencies))))
-                self.assertEqual(violations(metadata), [])
+    def test_every_edge_of_a_cluster_crate_has_the_direction_of_the_plan(self) -> None:
+        packages = []
+        expected = []
+        targets = (*CLUSTER_DIRECTIONS, *CLUSTER_NEIGHBOURS)
+        for name, directions in CLUSTER_DIRECTIONS.items():
+            for kind in KINDS:
+                packages.append(package(name, *((target, kind) for target in targets)))
+                expected += [f"{name} depends on {t} ({kind or 'normal'})" for t in targets if t not in directions]
+        self.assertEqual(cluster_violations({"packages": packages}), (expected, set(CLUSTER_DIRECTIONS)))
 
-    def test_only_the_cluster_kernel_and_the_bundles_may_use_the_config_kernel(self) -> None:
-        self.assertEqual(
-            {name for name, dependencies in CLUSTER_ALLOWED.items() if "fraktor-config-kernel" in dependencies},
-            {"fraktor-cluster-kernel", "fraktor-cluster", "fraktor-distributed-data", "fraktor-cluster-sharding"},
-        )
+    def test_a_workspace_with_all_cluster_crates_passes(self) -> None:
+        metadata = workspace(package("fraktor-actor-adaptor-std"))
+        existing = len(metadata["packages"])
+        metadata["packages"] += [
+            package(name, *((target, None) for target in directions)) for name, directions in CLUSTER_DIRECTIONS.items()
+        ]
+        self.assertEqual(all_violations(metadata), ([], existing + len(CLUSTER_DIRECTIONS)))
 
-    def test_cluster_forbidden_edges_fail_in_every_kind(self) -> None:
-        cases = (
-            ("fraktor-cluster-domain", "spin"),
-            ("fraktor-cluster-domain", "fraktor-actor-kernel-domain"),
-            ("fraktor-cluster-domain", "fraktor-config-kernel"),
-            ("fraktor-distributed-data-domain", "spin"),
-            ("fraktor-distributed-data-port", "fraktor-actor-port"),
-            ("fraktor-cluster-sharding-domain", "fraktor-cluster-domain"),
-            ("fraktor-coordination", "fraktor-cluster-kernel"),
-            ("fraktor-cluster-kernel", "fraktor-cluster"),
-            ("fraktor-cluster-kernel", "fraktor-config"),
-            ("fraktor-cluster-kernel", "fraktor-remote"),
-            ("fraktor-cluster-kernel", "fraktor-remote-kernel-domain"),
-            ("fraktor-cluster-kernel", "fraktor-cluster-tools"),
-            ("fraktor-cluster-kernel", "parking_lot"),
-            ("fraktor-cluster-tools", "fraktor-distributed-data-kernel"),
-            ("fraktor-distributed-data-kernel", "fraktor-cluster-tools"),
-            ("fraktor-distributed-data-adaptor-lmdb", "fraktor-distributed-data-kernel"),
-            ("fraktor-cluster-sharding-kernel", "fraktor-persistence-kernel"),
-            ("fraktor-cluster-sharding-kernel", "fraktor-cluster-typed"),
+    def test_edges_into_the_cluster_fail_in_every_kind(self) -> None:
+        edges = (
             ("fraktor-remote-kernel", "fraktor-cluster-kernel"),
             ("fraktor-persistence-kernel", "fraktor-cluster-kernel"),
+            ("fraktor-persistence", "fraktor-coordination"),
             ("unlisted-tool", "fraktor-cluster-domain"),
+            ("unlisted-tool", "fraktor-distributed-data-domain"),
+            ("unlisted-tool", "fraktor-cluster-sharding-domain"),
         )
-        for name, target in cases:
-            for kind in (None, "dev", "build"):
-                with self.subTest(name=name, target=target, kind=kind):
-                    metadata = workspace(package("fraktor-actor-adaptor-std"))
-                    metadata["packages"].append(package(name, (target, kind)))
-                    self.assertEqual(violations(metadata), [f"{name} depends on {target} ({kind or 'normal'})"])
+        metadata = workspace(package("fraktor-actor-adaptor-std"))
+        metadata["packages"] += [package(name, (target, kind)) for name, target in edges for kind in KINDS]
+        metadata["packages"].append(package("unlisted-tool", ("fraktor-cluster", None)))
+        expected = sorted(
+            f"{name} depends on {target} ({kind or 'normal'})" for name, target in edges for kind in KINDS
+        )
+        self.assertEqual(all_violations(metadata)[0], expected)
 
     def test_a_cluster_crate_must_be_registered(self) -> None:
-        for name in ("fraktor-cluster-port", "fraktor-distributed-data-typed", "fraktor-coordination-kernel"):
-            with self.subTest(name=name):
-                metadata = workspace(package("fraktor-actor-adaptor-std"))
-                metadata["packages"].append(package(name))
-                self.assertEqual(violations(metadata), [f"{name} is not a registered crate of the cluster family"])
+        names = ("fraktor-cluster-port", "fraktor-coordination-kernel", "fraktor-distributed-data-typed")
+        metadata = workspace(package("fraktor-actor-adaptor-std"))
+        metadata["packages"] += [package(name, ("fraktor-actor-kernel-domain", None)) for name in names]
+        self.assertEqual(
+            all_violations(metadata)[0],
+            [
+                line
+                for name in names
+                for line in (
+                    f"{name} depends on fraktor-actor-kernel-domain (normal)",
+                    f"{name} is not a registered crate of the cluster family",
+                )
+            ],
+        )
 
-    def test_the_cluster_kernels_cannot_use_a_logging_facade(self) -> None:
-        for name in ("fraktor-coordination", "fraktor-cluster-kernel", "fraktor-cluster-sharding-kernel"):
-            with self.subTest(name=name):
-                metadata = workspace(package("fraktor-actor-adaptor-std"))
-                metadata["packages"].append(package(name, ("tracing", None)))
-                self.assertEqual(violations(metadata), [f"{name} depends on the logging facade tracing (normal)"])
+    def test_external_crates_of_the_cluster_crates(self) -> None:
+        adaptor = "fraktor-distributed-data-adaptor-lmdb"
+        cases = {
+            ("fraktor-cluster-domain", "spin", "dev"): "depends on spin (dev)",
+            ("fraktor-distributed-data-port", "tracing", None): "depends on tracing (normal)",
+            ("fraktor-cluster-kernel", "tracing", "dev"): "depends on the logging facade tracing (dev)",
+            ("fraktor-cluster-kernel", "spin", None): None,
+            ("fraktor-cluster-sharding-typed", "log", None): "depends on the logging facade log (normal)",
+            ("fraktor-cluster", "tracing", None): None,
+            ("fraktor-cluster", "parking_lot", None): "depends on parking_lot (normal)",
+            (adaptor, "heed", None): "depends on the external crate heed (normal)",
+            (adaptor, "heed", "build"): "depends on the external crate heed (build)",
+            (adaptor, "heed", "dev"): None,
+        }
+        packages = [package(name, (target, kind)) for name, target, kind in cases]
+        expected = [f"{name} {text}" for (name, _, _), text in cases.items() if text]
+        self.assertEqual(cluster_violations({"packages": packages})[0], expected)
+
+    def test_a_cluster_finding_names_the_platform(self) -> None:
+        kernel = package("fraktor-cluster-kernel", ("tracing", None))
+        kernel["dependencies"][0].update(optional=True, rename="logger", target="cfg(unix)")
+        self.assertEqual(
+            cluster_violations({"packages": [kernel]})[0],
+            ["fraktor-cluster-kernel depends on the logging facade tracing (normal) for cfg(unix)"],
+        )
+
+    def test_a_missing_cluster_verdict_fails(self) -> None:
+        unknown_kind = [package("fraktor-cluster-kernel", ("spin", "unknown"))]
+        with self.assertRaisesRegex(ClusterVerdictError, "unknown dependency kind"):
+            judge_cluster(unknown_kind)
+        for stdout in ("", "{}", "[]"):
+            completed = subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
+            with (
+                self.subTest(stdout=stdout),
+                unittest.mock.patch("check_crate_dependencies.subprocess.run", return_value=completed),
+                self.assertRaises(ClusterVerdictError),
+            ):
+                judge_cluster([package("fraktor-cluster-kernel")])
 
     def test_remote_kernel_cannot_use_a_logging_facade(self) -> None:
         metadata = workspace(package("fraktor-actor-adaptor-std"))

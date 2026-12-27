@@ -159,7 +159,7 @@ flowchart TD
 Two checks enforce this. They know the crates before they exist, so the first pull request with one of them is already checked:
 
 - **Config boundary.** `xtask crate-boundary` (`tools/xtask/xtask/src/crate_boundary.rs`) lists the bundles of cluster, distributed data and sharding, which may use the config crates behind their `config` feature. Of the kernels of the cluster family, only `fraktor-cluster-kernel` may depend on a config crate, and only on `fraktor-config-kernel` as a normal dependency (Q3). The rule is proven in Lean and replayed against `tools/xtask/specs/crate_boundary.qnt`.
-- **Direction.** `CLUSTER_ALLOWED` in `scripts/check_crate_dependencies.py` lists what each crate may depend on. A crate whose name belongs to the family but is not in the list, such as `fraktor-cluster-port`, fails. The crates of management and of discovery are registered when they are added.
+- **Direction.** `tools/xtask/crate-boundary-domain/src/cluster_family.rs` decides which crates are registered and what each of them may depend on. `scripts/check_crate_dependencies.py` asks it through `xtask cluster-boundary`. `tools/lean/tooling/CrateBoundary/ClusterFamily.lean` proves that a dependency passes exactly when the diagram above, completed with the edges of the bundles, has a path to it, except for the paths that `Withheld` names there. A crate whose name belongs to the family but is not registered, such as `fraktor-cluster-port`, fails. The crates of management and of discovery are registered when they are added.
 
 ## 3. State owners
 

@@ -141,6 +141,10 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask mbt-replay-policy [ROOT | --root DIR] [--base GIT_REF] [--no-base] [--write-lock]`: 新規 `mbt-replays/*.json` の `mode: "quint-connect"` 標準化、厳密非増加の既存凍結ロック `mbt-replays/frozen-fixtures.lock`（陳腐化行の排除、`--base` / merge-base に対する変更時移行検査、および残件 0 で削除されるまで毎回の実行で出力する `warning[legacy-fixture-compat]`・`warning[empty-legacy-compat-lock]`・GitHub Actions `::warning::` の継続警告を含む）、および承認済み例外（`fixture_exception_kind` は `simulation`・`cli-replay`・`negative-control` のみ、非空 `fixture_exception_reason`、実在する `generator`）と [docs/verification/mbt-fixture-exceptions.ja.md](../../docs/verification/mbt-fixture-exceptions.ja.md)（機械照合対象の英語版 `docs/verification/mbt-fixture-exceptions.md`）の 1 対 1 同期を検査します（#2158）。`scripts/check_fast_gates.sh` が毎回の差分で実行し、負の対照は `tools/xtask/tests/replay_policy.rs` にあります。
 
+## クラスタの crate の境界
+
+- `xtask cluster-boundary`: クラスタの crate から出る依存と、クラスタの crate に入る依存を、`scripts/check_crate_dependencies.py` のために判定します（#884）。標準入力から `cargo metadata` のパッケージの JSON 配列を読み、パッケージごとに 1 つの JSON オブジェクトを出力します。中身は `family`（`registered`、`unregistered`、この系の名前でなければ null）と、`findings`（許されない依存の位置と理由）です。パッケージの形式が正しくなければ終了コード 1 で終わります。規則は `crate-boundary-domain::cluster_family` にあり、`tools/lean/tooling/CrateBoundary/ClusterFamily.lean` で証明しています。依存の向きは計画の[第 2 節](../../docs/design/cluster-port-plan.ja.md)にあります。
+
 ## MBT の証明の部分
 
 - `xtask mbt-proof-part`: `proof_part_of` を持つ仕様を、`scripts/check_mbt_gate.py` のために判定します（#3212）。標準入力から仕様ごとの事実を並べた JSON 配列を読み、仕様ごとに 1 つの JSON オブジェクトを出力します。中身は `exempt`、`findings`、独自の状態を持ち込む import の位置です。事実の形式が正しくなければ終了コード 1 で終わります。規則は `check-domain::proof_part` にあり、`tools/lean/tooling/ProofPart.lean` で証明しています。条件は設計書の[第 4.3 節](../../docs/design/mbt-definition-and-gate.ja.md)にあります。

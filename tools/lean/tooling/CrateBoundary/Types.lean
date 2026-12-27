@@ -20,6 +20,83 @@ set_option maxRecDepth 2048
 
 namespace crate_boundary_domain
 
+/-- [crate_boundary_domain::cluster_crate::ClusterCrate]
+    Source: 'crate-boundary-domain/src/cluster_crate.rs', lines 4:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cluster_crate.ClusterCrate where
+| Coordination : cluster_crate.ClusterCrate
+| ClusterDomain : cluster_crate.ClusterCrate
+| ClusterKernel : cluster_crate.ClusterCrate
+| ClusterBundle : cluster_crate.ClusterCrate
+| ClusterTools : cluster_crate.ClusterCrate
+| ClusterTyped : cluster_crate.ClusterCrate
+| DdataDomain : cluster_crate.ClusterCrate
+| DdataPort : cluster_crate.ClusterCrate
+| DdataKernel : cluster_crate.ClusterCrate
+| DdataAdaptorLmdb : cluster_crate.ClusterCrate
+| DdataBundle : cluster_crate.ClusterCrate
+| ShardingDomain : cluster_crate.ClusterCrate
+| ShardingKernel : cluster_crate.ClusterCrate
+| ShardingBundle : cluster_crate.ClusterCrate
+| ShardingTyped : cluster_crate.ClusterCrate
+
+/-- [crate_boundary_domain::cluster_source::ClusterSource]
+    Source: 'crate-boundary-domain/src/cluster_source.rs', lines 6:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cluster_source.ClusterSource where
+| Registered : cluster_crate.ClusterCrate → cluster_source.ClusterSource
+| Unregistered : cluster_source.ClusterSource
+| Persistence : cluster_source.ClusterSource
+| Outside : cluster_source.ClusterSource
+
+/-- [crate_boundary_domain::cluster_name::ClusterName]
+    Source: 'crate-boundary-domain/src/cluster_name.rs', lines 6:0-13:1
+    Visibility: public -/
+structure cluster_name.ClusterName where
+  registered : Option cluster_crate.ClusterCrate
+  in_family : Bool
+  in_persistence : Bool
+
+/-- [crate_boundary_domain::dependency_kind::DependencyKind]
+    Source: 'crate-boundary-domain/src/dependency_kind.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dependency_kind.DependencyKind where
+| Normal : dependency_kind.DependencyKind
+| Build : dependency_kind.DependencyKind
+| Dev : dependency_kind.DependencyKind
+
+/-- [crate_boundary_domain::cluster_verdict::ClusterVerdict]
+    Source: 'crate-boundary-domain/src/cluster_verdict.rs', lines 4:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cluster_verdict.ClusterVerdict where
+| Allowed : cluster_verdict.ClusterVerdict
+| WrongDirection : cluster_verdict.ClusterVerdict
+| FacadeInKernel : cluster_verdict.ClusterVerdict
+| UnapprovedExternal : cluster_verdict.ClusterVerdict
+
+/-- [crate_boundary_domain::cluster_target::ClusterTarget]
+    Source: 'crate-boundary-domain/src/cluster_target.rs', lines 6:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cluster_target.ClusterTarget where
+| Cluster : cluster_crate.ClusterCrate → cluster_target.ClusterTarget
+| ActorPort : cluster_target.ClusterTarget
+| ActorKernelDomain : cluster_target.ClusterTarget
+| ActorKernel : cluster_target.ClusterTarget
+| ActorBundle : cluster_target.ClusterTarget
+| ActorTyped : cluster_target.ClusterTarget
+| RemoteKernel : cluster_target.ClusterTarget
+| RemoteBundle : cluster_target.ClusterTarget
+| ConfigKernel : cluster_target.ClusterTarget
+| OtherLocal : cluster_target.ClusterTarget
+| LoggingFacade : cluster_target.ClusterTarget
+| ParkingLot : cluster_target.ClusterTarget
+| OtherExternal : cluster_target.ClusterTarget
+
 /-- [crate_boundary_domain::dependency_family::DependencyFamily]
     Source: 'crate-boundary-domain/src/dependency_family.rs', lines 4:0-15:1
     Visibility: public -/
@@ -30,15 +107,6 @@ inductive dependency_family.DependencyFamily where
 | ConfigInner : dependency_family.DependencyFamily
 | Fraktor : dependency_family.DependencyFamily
 | External : dependency_family.DependencyFamily
-
-/-- [crate_boundary_domain::dependency_kind::DependencyKind]
-    Source: 'crate-boundary-domain/src/dependency_kind.rs', lines 4:0-8:1
-    Visibility: public -/
-@[discriminant isize]
-inductive dependency_kind.DependencyKind where
-| Normal : dependency_kind.DependencyKind
-| Build : dependency_kind.DependencyKind
-| Dev : dependency_kind.DependencyKind
 
 /-- [crate_boundary_domain::verdict::Verdict]
     Source: 'crate-boundary-domain/src/verdict.rs', lines 4:0-16:1

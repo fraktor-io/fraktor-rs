@@ -21,8 +21,1062 @@ set_option maxRecDepth 2048
 
 namespace crate_boundary_domain
 
+/-- [crate_boundary_domain::cluster_family::source_of]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 7:0-14:1
+    Visibility: public -/
+def cluster_family.source_of
+  (facts : cluster_name.ClusterName) :
+  Result cluster_source.ClusterSource
+  := do
+  match facts.registered with
+  | none =>
+    if facts.in_family
+    then ok cluster_source.ClusterSource.Unregistered
+    else
+      if facts.in_persistence
+      then ok cluster_source.ClusterSource.Persistence
+      else ok cluster_source.ClusterSource.Outside
+  | some krate => ok (cluster_source.ClusterSource.Registered krate)
+
+/-- [crate_boundary_domain::cluster_family::sharding_bundle_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 192:0-206:1 -/
+def cluster_family.sharding_bundle_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination => ok false
+    | cluster_crate.ClusterCrate.ClusterDomain => ok false
+    | cluster_crate.ClusterCrate.ClusterKernel => ok true
+    | cluster_crate.ClusterCrate.ClusterBundle => ok true
+    | cluster_crate.ClusterCrate.ClusterTools => ok true
+    | cluster_crate.ClusterCrate.ClusterTyped => ok false
+    | cluster_crate.ClusterCrate.DdataDomain => ok false
+    | cluster_crate.ClusterCrate.DdataPort => ok false
+    | cluster_crate.ClusterCrate.DdataKernel => ok true
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb => ok false
+    | cluster_crate.ClusterCrate.DdataBundle => ok true
+    | cluster_crate.ClusterCrate.ShardingDomain => ok false
+    | cluster_crate.ClusterCrate.ShardingKernel => ok true
+    | cluster_crate.ClusterCrate.ShardingBundle => ok false
+    | cluster_crate.ClusterCrate.ShardingTyped => ok false
+  | cluster_target.ClusterTarget.ActorPort => ok false
+  | cluster_target.ClusterTarget.ActorKernelDomain => ok false
+  | cluster_target.ClusterTarget.ActorKernel => ok true
+  | cluster_target.ClusterTarget.ActorBundle => ok false
+  | cluster_target.ClusterTarget.ActorTyped => ok false
+  | cluster_target.ClusterTarget.RemoteKernel => ok false
+  | cluster_target.ClusterTarget.RemoteBundle => ok false
+  | cluster_target.ClusterTarget.ConfigKernel => ok true
+  | cluster_target.ClusterTarget.OtherLocal => ok false
+  | cluster_target.ClusterTarget.LoggingFacade => ok false
+  | cluster_target.ClusterTarget.ParkingLot => ok false
+  | cluster_target.ClusterTarget.OtherExternal => ok false
+
+/-- [crate_boundary_domain::cluster_family::ddata_bundle_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 177:0-190:1 -/
+def cluster_family.ddata_bundle_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination => ok false
+    | cluster_crate.ClusterCrate.ClusterDomain => ok false
+    | cluster_crate.ClusterCrate.ClusterKernel => ok true
+    | cluster_crate.ClusterCrate.ClusterBundle => ok true
+    | cluster_crate.ClusterCrate.ClusterTools => ok false
+    | cluster_crate.ClusterCrate.ClusterTyped => ok false
+    | cluster_crate.ClusterCrate.DdataDomain => ok false
+    | cluster_crate.ClusterCrate.DdataPort => ok true
+    | cluster_crate.ClusterCrate.DdataKernel => ok true
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb => ok true
+    | cluster_crate.ClusterCrate.DdataBundle => ok false
+    | cluster_crate.ClusterCrate.ShardingDomain => ok false
+    | cluster_crate.ClusterCrate.ShardingKernel => ok false
+    | cluster_crate.ClusterCrate.ShardingBundle => ok false
+    | cluster_crate.ClusterCrate.ShardingTyped => ok false
+  | cluster_target.ClusterTarget.ActorPort => ok false
+  | cluster_target.ClusterTarget.ActorKernelDomain => ok false
+  | cluster_target.ClusterTarget.ActorKernel => ok true
+  | cluster_target.ClusterTarget.ActorBundle => ok false
+  | cluster_target.ClusterTarget.ActorTyped => ok false
+  | cluster_target.ClusterTarget.RemoteKernel => ok false
+  | cluster_target.ClusterTarget.RemoteBundle => ok false
+  | cluster_target.ClusterTarget.ConfigKernel => ok true
+  | cluster_target.ClusterTarget.OtherLocal => ok false
+  | cluster_target.ClusterTarget.LoggingFacade => ok false
+  | cluster_target.ClusterTarget.ParkingLot => ok false
+  | cluster_target.ClusterTarget.OtherExternal => ok false
+
+/-- [crate_boundary_domain::cluster_family::cluster_bundle_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 165:0-175:1 -/
+def cluster_family.cluster_bundle_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.ClusterDomain => ok false
+    | cluster_crate.ClusterCrate.ClusterKernel => ok true
+    | cluster_crate.ClusterCrate.ClusterBundle => ok false
+    | cluster_crate.ClusterCrate.ClusterTools => ok false
+    | cluster_crate.ClusterCrate.ClusterTyped => ok false
+    | cluster_crate.ClusterCrate.DdataDomain => ok false
+    | cluster_crate.ClusterCrate.DdataPort => ok false
+    | cluster_crate.ClusterCrate.DdataKernel => ok false
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb => ok false
+    | cluster_crate.ClusterCrate.DdataBundle => ok false
+    | cluster_crate.ClusterCrate.ShardingDomain => ok false
+    | cluster_crate.ClusterCrate.ShardingKernel => ok false
+    | cluster_crate.ClusterCrate.ShardingBundle => ok false
+    | cluster_crate.ClusterCrate.ShardingTyped => ok false
+  | cluster_target.ClusterTarget.ActorPort => ok false
+  | cluster_target.ClusterTarget.ActorKernelDomain => ok false
+  | cluster_target.ClusterTarget.ActorKernel => ok true
+  | cluster_target.ClusterTarget.ActorBundle => ok true
+  | cluster_target.ClusterTarget.ActorTyped => ok false
+  | cluster_target.ClusterTarget.RemoteKernel => ok true
+  | cluster_target.ClusterTarget.RemoteBundle => ok true
+  | cluster_target.ClusterTarget.ConfigKernel => ok true
+  | cluster_target.ClusterTarget.OtherLocal => ok false
+  | cluster_target.ClusterTarget.LoggingFacade => ok false
+  | cluster_target.ClusterTarget.ParkingLot => ok false
+  | cluster_target.ClusterTarget.OtherExternal => ok false
+
+/-- [crate_boundary_domain::cluster_family::is_actor_kernel_layer]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 83:0-85:1 -/
+def cluster_family.is_actor_kernel_layer
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster _ => ok false
+  | cluster_target.ClusterTarget.ActorPort => ok true
+  | cluster_target.ClusterTarget.ActorKernelDomain => ok true
+  | cluster_target.ClusterTarget.ActorKernel => ok true
+  | cluster_target.ClusterTarget.ActorBundle => ok false
+  | cluster_target.ClusterTarget.ActorTyped => ok false
+  | cluster_target.ClusterTarget.RemoteKernel => ok false
+  | cluster_target.ClusterTarget.RemoteBundle => ok false
+  | cluster_target.ClusterTarget.ConfigKernel => ok false
+  | cluster_target.ClusterTarget.OtherLocal => ok false
+  | cluster_target.ClusterTarget.LoggingFacade => ok false
+  | cluster_target.ClusterTarget.ParkingLot => ok false
+  | cluster_target.ClusterTarget.OtherExternal => ok false
+
+/-- [crate_boundary_domain::cluster_family::sharding_typed_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 148:0-163:1 -/
+def cluster_family.sharding_typed_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterDomain => ok true
+    | cluster_crate.ClusterCrate.ClusterKernel => ok true
+    | cluster_crate.ClusterCrate.ClusterBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTools => ok true
+    | cluster_crate.ClusterCrate.ClusterTyped => ok true
+    | cluster_crate.ClusterCrate.DdataDomain => ok true
+    | cluster_crate.ClusterCrate.DdataPort =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataKernel => ok true
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingDomain => ok true
+    | cluster_crate.ClusterCrate.ShardingKernel => ok true
+    | cluster_crate.ClusterCrate.ShardingBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingTyped =>
+      cluster_family.is_actor_kernel_layer target
+  | cluster_target.ClusterTarget.ActorPort =>
+    cluster_family.is_actor_kernel_layer cluster_target.ClusterTarget.ActorPort
+  | cluster_target.ClusterTarget.ActorKernelDomain =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernelDomain
+  | cluster_target.ClusterTarget.ActorKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernel
+  | cluster_target.ClusterTarget.ActorBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorBundle
+  | cluster_target.ClusterTarget.ActorTyped => ok true
+  | cluster_target.ClusterTarget.RemoteKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteKernel
+  | cluster_target.ClusterTarget.RemoteBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteBundle
+  | cluster_target.ClusterTarget.ConfigKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ConfigKernel
+  | cluster_target.ClusterTarget.OtherLocal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherLocal
+  | cluster_target.ClusterTarget.LoggingFacade =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.LoggingFacade
+  | cluster_target.ClusterTarget.ParkingLot =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ParkingLot
+  | cluster_target.ClusterTarget.OtherExternal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherExternal
+
+/-- [crate_boundary_domain::cluster_family::sharding_kernel_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 132:0-146:1 -/
+def cluster_family.sharding_kernel_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.ClusterDomain => ok true
+    | cluster_crate.ClusterCrate.ClusterKernel => ok true
+    | cluster_crate.ClusterCrate.ClusterBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTools => ok true
+    | cluster_crate.ClusterCrate.ClusterTyped =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataDomain => ok true
+    | cluster_crate.ClusterCrate.DdataPort =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataKernel => ok true
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingDomain => ok true
+    | cluster_crate.ClusterCrate.ShardingKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingTyped =>
+      cluster_family.is_actor_kernel_layer target
+  | cluster_target.ClusterTarget.ActorPort =>
+    cluster_family.is_actor_kernel_layer cluster_target.ClusterTarget.ActorPort
+  | cluster_target.ClusterTarget.ActorKernelDomain =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernelDomain
+  | cluster_target.ClusterTarget.ActorKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernel
+  | cluster_target.ClusterTarget.ActorBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorBundle
+  | cluster_target.ClusterTarget.ActorTyped =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorTyped
+  | cluster_target.ClusterTarget.RemoteKernel => ok true
+  | cluster_target.ClusterTarget.RemoteBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteBundle
+  | cluster_target.ClusterTarget.ConfigKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ConfigKernel
+  | cluster_target.ClusterTarget.OtherLocal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherLocal
+  | cluster_target.ClusterTarget.LoggingFacade =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.LoggingFacade
+  | cluster_target.ClusterTarget.ParkingLot =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ParkingLot
+  | cluster_target.ClusterTarget.OtherExternal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherExternal
+
+/-- [crate_boundary_domain::cluster_family::cluster_typed_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 116:0-129:1 -/
+def cluster_family.cluster_typed_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.ClusterDomain => ok true
+    | cluster_crate.ClusterCrate.ClusterKernel => ok true
+    | cluster_crate.ClusterCrate.ClusterBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTools => ok true
+    | cluster_crate.ClusterCrate.ClusterTyped =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataDomain => ok true
+    | cluster_crate.ClusterCrate.DdataPort =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataKernel => ok true
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingTyped =>
+      cluster_family.is_actor_kernel_layer target
+  | cluster_target.ClusterTarget.ActorPort =>
+    cluster_family.is_actor_kernel_layer cluster_target.ClusterTarget.ActorPort
+  | cluster_target.ClusterTarget.ActorKernelDomain =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernelDomain
+  | cluster_target.ClusterTarget.ActorKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernel
+  | cluster_target.ClusterTarget.ActorBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorBundle
+  | cluster_target.ClusterTarget.ActorTyped => ok true
+  | cluster_target.ClusterTarget.RemoteKernel => ok true
+  | cluster_target.ClusterTarget.RemoteBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteBundle
+  | cluster_target.ClusterTarget.ConfigKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ConfigKernel
+  | cluster_target.ClusterTarget.OtherLocal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherLocal
+  | cluster_target.ClusterTarget.LoggingFacade =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.LoggingFacade
+  | cluster_target.ClusterTarget.ParkingLot =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ParkingLot
+  | cluster_target.ClusterTarget.OtherExternal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherExternal
+
+/-- [crate_boundary_domain::cluster_family::ddata_kernel_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 106:0-114:1 -/
+def cluster_family.ddata_kernel_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterDomain => ok true
+    | cluster_crate.ClusterCrate.ClusterKernel => ok true
+    | cluster_crate.ClusterCrate.ClusterBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTools =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTyped =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataDomain => ok true
+    | cluster_crate.ClusterCrate.DdataPort => ok true
+    | cluster_crate.ClusterCrate.DdataKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingTyped =>
+      cluster_family.is_actor_kernel_layer target
+  | cluster_target.ClusterTarget.ActorPort =>
+    cluster_family.is_actor_kernel_layer cluster_target.ClusterTarget.ActorPort
+  | cluster_target.ClusterTarget.ActorKernelDomain =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernelDomain
+  | cluster_target.ClusterTarget.ActorKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernel
+  | cluster_target.ClusterTarget.ActorBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorBundle
+  | cluster_target.ClusterTarget.ActorTyped =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorTyped
+  | cluster_target.ClusterTarget.RemoteKernel => ok true
+  | cluster_target.ClusterTarget.RemoteBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteBundle
+  | cluster_target.ClusterTarget.ConfigKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ConfigKernel
+  | cluster_target.ClusterTarget.OtherLocal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherLocal
+  | cluster_target.ClusterTarget.LoggingFacade =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.LoggingFacade
+  | cluster_target.ClusterTarget.ParkingLot =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ParkingLot
+  | cluster_target.ClusterTarget.OtherExternal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherExternal
+
+/-- [crate_boundary_domain::cluster_family::cluster_tools_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 96:0-104:1 -/
+def cluster_family.cluster_tools_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.ClusterDomain => ok true
+    | cluster_crate.ClusterCrate.ClusterKernel => ok true
+    | cluster_crate.ClusterCrate.ClusterBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTools =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTyped =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataPort =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingTyped =>
+      cluster_family.is_actor_kernel_layer target
+  | cluster_target.ClusterTarget.ActorPort =>
+    cluster_family.is_actor_kernel_layer cluster_target.ClusterTarget.ActorPort
+  | cluster_target.ClusterTarget.ActorKernelDomain =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernelDomain
+  | cluster_target.ClusterTarget.ActorKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernel
+  | cluster_target.ClusterTarget.ActorBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorBundle
+  | cluster_target.ClusterTarget.ActorTyped =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorTyped
+  | cluster_target.ClusterTarget.RemoteKernel => ok true
+  | cluster_target.ClusterTarget.RemoteBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteBundle
+  | cluster_target.ClusterTarget.ConfigKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ConfigKernel
+  | cluster_target.ClusterTarget.OtherLocal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherLocal
+  | cluster_target.ClusterTarget.LoggingFacade =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.LoggingFacade
+  | cluster_target.ClusterTarget.ParkingLot =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ParkingLot
+  | cluster_target.ClusterTarget.OtherExternal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherExternal
+
+/-- [crate_boundary_domain::cluster_family::cluster_kernel_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 88:0-94:1 -/
+def cluster_family.cluster_kernel_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.ClusterDomain => ok true
+    | cluster_crate.ClusterCrate.ClusterKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTools =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTyped =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataPort =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingTyped =>
+      cluster_family.is_actor_kernel_layer target
+  | cluster_target.ClusterTarget.ActorPort =>
+    cluster_family.is_actor_kernel_layer cluster_target.ClusterTarget.ActorPort
+  | cluster_target.ClusterTarget.ActorKernelDomain =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernelDomain
+  | cluster_target.ClusterTarget.ActorKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernel
+  | cluster_target.ClusterTarget.ActorBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorBundle
+  | cluster_target.ClusterTarget.ActorTyped =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorTyped
+  | cluster_target.ClusterTarget.RemoteKernel => ok true
+  | cluster_target.ClusterTarget.RemoteBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteBundle
+  | cluster_target.ClusterTarget.ConfigKernel => ok true
+  | cluster_target.ClusterTarget.OtherLocal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherLocal
+  | cluster_target.ClusterTarget.LoggingFacade =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.LoggingFacade
+  | cluster_target.ClusterTarget.ParkingLot =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ParkingLot
+  | cluster_target.ClusterTarget.OtherExternal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherExternal
+
+/-- [crate_boundary_domain::cluster_family::directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 63:0-81:1 -/
+def cluster_family.directs_to
+  (krate : cluster_crate.ClusterCrate) (target : cluster_target.ClusterTarget)
+  :
+  Result Bool
+  := do
+  match krate with
+  | cluster_crate.ClusterCrate.Coordination =>
+    cluster_family.is_actor_kernel_layer target
+  | cluster_crate.ClusterCrate.ClusterDomain => ok false
+  | cluster_crate.ClusterCrate.ClusterKernel =>
+    cluster_family.cluster_kernel_directs_to target
+  | cluster_crate.ClusterCrate.ClusterBundle =>
+    cluster_family.cluster_bundle_directs_to target
+  | cluster_crate.ClusterCrate.ClusterTools =>
+    cluster_family.cluster_tools_directs_to target
+  | cluster_crate.ClusterCrate.ClusterTyped =>
+    cluster_family.cluster_typed_directs_to target
+  | cluster_crate.ClusterCrate.DdataDomain => ok false
+  | cluster_crate.ClusterCrate.DdataPort => ok false
+  | cluster_crate.ClusterCrate.DdataKernel =>
+    cluster_family.ddata_kernel_directs_to target
+  | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster cc =>
+      match cc with
+      | cluster_crate.ClusterCrate.Coordination => ok false
+      | cluster_crate.ClusterCrate.ClusterDomain => ok false
+      | cluster_crate.ClusterCrate.ClusterKernel => ok false
+      | cluster_crate.ClusterCrate.ClusterBundle => ok false
+      | cluster_crate.ClusterCrate.ClusterTools => ok false
+      | cluster_crate.ClusterCrate.ClusterTyped => ok false
+      | cluster_crate.ClusterCrate.DdataDomain => ok false
+      | cluster_crate.ClusterCrate.DdataPort => ok true
+      | cluster_crate.ClusterCrate.DdataKernel => ok false
+      | cluster_crate.ClusterCrate.DdataAdaptorLmdb => ok false
+      | cluster_crate.ClusterCrate.DdataBundle => ok false
+      | cluster_crate.ClusterCrate.ShardingDomain => ok false
+      | cluster_crate.ClusterCrate.ShardingKernel => ok false
+      | cluster_crate.ClusterCrate.ShardingBundle => ok false
+      | cluster_crate.ClusterCrate.ShardingTyped => ok false
+    | cluster_target.ClusterTarget.ActorPort => ok false
+    | cluster_target.ClusterTarget.ActorKernelDomain => ok false
+    | cluster_target.ClusterTarget.ActorKernel => ok false
+    | cluster_target.ClusterTarget.ActorBundle => ok false
+    | cluster_target.ClusterTarget.ActorTyped => ok false
+    | cluster_target.ClusterTarget.RemoteKernel => ok false
+    | cluster_target.ClusterTarget.RemoteBundle => ok false
+    | cluster_target.ClusterTarget.ConfigKernel => ok false
+    | cluster_target.ClusterTarget.OtherLocal => ok false
+    | cluster_target.ClusterTarget.LoggingFacade => ok false
+    | cluster_target.ClusterTarget.ParkingLot => ok false
+    | cluster_target.ClusterTarget.OtherExternal => ok false
+  | cluster_crate.ClusterCrate.DdataBundle =>
+    cluster_family.ddata_bundle_directs_to target
+  | cluster_crate.ClusterCrate.ShardingDomain => ok false
+  | cluster_crate.ClusterCrate.ShardingKernel =>
+    cluster_family.sharding_kernel_directs_to target
+  | cluster_crate.ClusterCrate.ShardingBundle =>
+    cluster_family.sharding_bundle_directs_to target
+  | cluster_crate.ClusterCrate.ShardingTyped =>
+    cluster_family.sharding_typed_directs_to target
+
+/-- [crate_boundary_domain::cluster_family::external_verdict]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 44:0-60:1 -/
+def cluster_family.external_verdict
+  (krate : cluster_crate.ClusterCrate) (target : cluster_target.ClusterTarget)
+  (kind : dependency_kind.DependencyKind) :
+  Result cluster_verdict.ClusterVerdict
+  := do
+  match krate with
+  | cluster_crate.ClusterCrate.Coordination =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster _ =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.FacadeInKernel
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.ClusterDomain =>
+    ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_crate.ClusterCrate.ClusterKernel =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster _ =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.FacadeInKernel
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.ClusterBundle =>
+    ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.ClusterTools =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster _ =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.FacadeInKernel
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.ClusterTyped =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster _ =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.FacadeInKernel
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.DdataDomain =>
+    ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_crate.ClusterCrate.DdataPort =>
+    ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_crate.ClusterCrate.DdataKernel =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster _ =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.FacadeInKernel
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+    match kind with
+    | dependency_kind.DependencyKind.Normal =>
+      ok cluster_verdict.ClusterVerdict.UnapprovedExternal
+    | dependency_kind.DependencyKind.Build =>
+      ok cluster_verdict.ClusterVerdict.UnapprovedExternal
+    | dependency_kind.DependencyKind.Dev =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.DdataBundle =>
+    ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.ShardingDomain =>
+    ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_crate.ClusterCrate.ShardingKernel =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster _ =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.FacadeInKernel
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.ShardingBundle =>
+    ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.ShardingTyped =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster _ =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.FacadeInKernel
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+
+/-- [crate_boundary_domain::cluster_family::outbound_verdict]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 33:0-40:1 -/
+def cluster_family.outbound_verdict
+  (krate : cluster_crate.ClusterCrate) (target : cluster_target.ClusterTarget)
+  (kind : dependency_kind.DependencyKind) :
+  Result cluster_verdict.ClusterVerdict
+  := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster _ =>
+    let b ← cluster_family.directs_to krate target
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.ActorPort =>
+    let b ←
+      cluster_family.directs_to krate cluster_target.ClusterTarget.ActorPort
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.ActorKernelDomain =>
+    let b ←
+      cluster_family.directs_to krate
+        cluster_target.ClusterTarget.ActorKernelDomain
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.ActorKernel =>
+    let b ←
+      cluster_family.directs_to krate cluster_target.ClusterTarget.ActorKernel
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.ActorBundle =>
+    let b ←
+      cluster_family.directs_to krate cluster_target.ClusterTarget.ActorBundle
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.ActorTyped =>
+    let b ←
+      cluster_family.directs_to krate cluster_target.ClusterTarget.ActorTyped
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.RemoteKernel =>
+    let b ←
+      cluster_family.directs_to krate cluster_target.ClusterTarget.RemoteKernel
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.RemoteBundle =>
+    let b ←
+      cluster_family.directs_to krate cluster_target.ClusterTarget.RemoteBundle
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.ConfigKernel =>
+    let b ←
+      cluster_family.directs_to krate cluster_target.ClusterTarget.ConfigKernel
+    if b
+    then ok cluster_verdict.ClusterVerdict.Allowed
+    else ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.OtherLocal =>
+    ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.LoggingFacade =>
+    cluster_family.external_verdict krate
+      cluster_target.ClusterTarget.LoggingFacade kind
+  | cluster_target.ClusterTarget.ParkingLot =>
+    ok cluster_verdict.ClusterVerdict.WrongDirection
+  | cluster_target.ClusterTarget.OtherExternal =>
+    cluster_family.external_verdict krate
+      cluster_target.ClusterTarget.OtherExternal kind
+
+/-- [crate_boundary_domain::cluster_family::edge_verdict]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 17:0-31:1
+    Visibility: public -/
+def cluster_family.edge_verdict
+  (source : cluster_source.ClusterSource)
+  (target : cluster_target.ClusterTarget)
+  (kind : dependency_kind.DependencyKind) :
+  Result cluster_verdict.ClusterVerdict
+  := do
+  match source with
+  | cluster_source.ClusterSource.Registered krate =>
+    cluster_family.outbound_verdict krate target kind
+  | cluster_source.ClusterSource.Unregistered =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster cc =>
+      match cc with
+      | cluster_crate.ClusterCrate.Coordination =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ClusterDomain =>
+        ok cluster_verdict.ClusterVerdict.WrongDirection
+      | cluster_crate.ClusterCrate.ClusterKernel =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ClusterBundle =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ClusterTools =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ClusterTyped =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.DdataDomain =>
+        ok cluster_verdict.ClusterVerdict.WrongDirection
+      | cluster_crate.ClusterCrate.DdataPort =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.DdataKernel =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.DdataBundle =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ShardingDomain =>
+        ok cluster_verdict.ClusterVerdict.WrongDirection
+      | cluster_crate.ClusterCrate.ShardingKernel =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ShardingBundle =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ShardingTyped =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_source.ClusterSource.Persistence =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster _ =>
+      ok cluster_verdict.ClusterVerdict.WrongDirection
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_source.ClusterSource.Outside =>
+    match target with
+    | cluster_target.ClusterTarget.Cluster cc =>
+      match cc with
+      | cluster_crate.ClusterCrate.Coordination =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ClusterDomain =>
+        ok cluster_verdict.ClusterVerdict.WrongDirection
+      | cluster_crate.ClusterCrate.ClusterKernel =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ClusterBundle =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ClusterTools =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ClusterTyped =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.DdataDomain =>
+        ok cluster_verdict.ClusterVerdict.WrongDirection
+      | cluster_crate.ClusterCrate.DdataPort =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.DdataKernel =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.DdataBundle =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ShardingDomain =>
+        ok cluster_verdict.ClusterVerdict.WrongDirection
+      | cluster_crate.ClusterCrate.ShardingKernel =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ShardingBundle =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.ShardingTyped =>
+        ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorPort =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernelDomain =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ActorTyped =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.RemoteBundle =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ConfigKernel =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherLocal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.LoggingFacade =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.ParkingLot =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+    | cluster_target.ClusterTarget.OtherExternal =>
+      ok cluster_verdict.ClusterVerdict.Allowed
+
 /-- [crate_boundary_domain::boundary_verdict]:
-    Source: 'crate-boundary-domain/src/lib.rs', lines 23:0-46:1
+    Source: 'crate-boundary-domain/src/lib.rs', lines 36:0-59:1
     Visibility: public -/
 def boundary_verdict
   (package : package_family.PackageFamily)

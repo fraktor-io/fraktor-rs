@@ -159,7 +159,7 @@ flowchart TD
 次の 2 つの検査で守る。検査は、crate ができる前からその名前を知っている。そのため、最初の crate を足す pull request から検査が効く。
 
 - **config との境界。** `xtask crate-boundary`（`tools/xtask/xtask/src/crate_boundary.rs`）が、クラスタ、分散データ、シャーディングのバンドルを挙げている。バンドルは、`config` feature の後ろで config の crate を使ってよい。クラスタの系の kernel のうち、config の crate に依存してよいのは `fraktor-cluster-kernel` だけで、相手は `fraktor-config-kernel`、種類は normal だけである（Q3）。この規則は Lean で証明し、`tools/xtask/specs/crate_boundary.qnt` で再生する。
-- **依存の向き。** `scripts/check_crate_dependencies.py` の `CLUSTER_ALLOWED` が、各 crate が依存してよい相手を挙げている。名前がこの系のものなのに一覧に無い crate は、失敗になる。たとえば `fraktor-cluster-port` である。管理と discovery の crate は、足すときに登録する。
+- **依存の向き。** `tools/xtask/crate-boundary-domain/src/cluster_family.rs` が、どの crate が登録済みかと、各 crate が依存してよい相手を決める。`scripts/check_crate_dependencies.py` は、`xtask cluster-boundary` を通してその判定を受け取る。依存が通るのは、上の図にバンドルの辺を加えたものに、相手までの経路があるときだけである。ただし `Withheld` が挙げる経路は通らない。これは `tools/lean/tooling/CrateBoundary/ClusterFamily.lean` で証明している。名前がこの系のものなのに登録されていない crate は、失敗になる。たとえば `fraktor-cluster-port` である。管理と discovery の crate は、足すときに登録する。
 
 ## 3. 状態の持ち主
 
