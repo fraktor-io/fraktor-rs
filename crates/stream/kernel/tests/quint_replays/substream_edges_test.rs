@@ -16,6 +16,8 @@
 
 //! Edges of `GroupByStage` and `SplitStage` that `specs/substream_groupby_split.qnt` leaves out.
 
+use std::time::Duration;
+
 use fraktor_stream_kernel::kernel::substream::{SplitDecision, SplitStage, SubstreamEvent, TooManySubstreamsOpenError};
 
 use crate::substream_probe::{Item, Stage, SubstreamProbe};
@@ -182,4 +184,32 @@ fn a_forgotten_substream_acts_on_the_newer_one_of_its_key() {
   probe.complete_in();
   assert!(probe.observe().stage_completed, "the newer substream left the map");
   assert!(newer.is_closed());
+}
+
+/// A new timer has the lowest free number, and a key that still has a timer keeps its number.
+#[test]
+fn group_by_books_the_lowest_free_timer_number() {
+  let mut probe = SubstreamProbe::new(Stage::GroupBy { recreation: true });
+  let _first = probe.push_open(Item::Key(1));
+  probe.advance(Duration::from_millis(1));
+  let _second = probe.push_open(Item::Key(2));
+  assert_eq!(probe.booked_numbers(), [0, 1]);
+  probe.time_out();
+  assert_eq!(probe.booked_numbers(), [1]);
+  probe.time_out();
+  assert_eq!(probe.booked(), 0);
+
+  let third = probe.push_open(Item::Key(3));
+  assert_eq!(probe.booked_numbers(), [0], "the lowest of two free numbers");
+  let fourth = probe.push_open(Item::Key(4));
+  assert_eq!(probe.booked_numbers(), [0, 1]);
+  // A cancelled substream leaves its timer booked until its key opens another one.
+  probe.cancel(&third);
+  probe.cancel(&fourth);
+  let _fifth = probe.push_open(Item::Key(5));
+  assert_eq!(probe.booked_numbers(), [0, 1, 2]);
+  let again = probe.push_open(Item::Key(4));
+  assert_eq!(probe.booked_numbers(), [0, 1, 2], "the key replaces its own timer");
+  probe.pull(&again);
+  assert_eq!(probe.booked_numbers(), [0, 2]);
 }

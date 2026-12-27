@@ -35,10 +35,10 @@ use crate::{
 };
 use alloc::{
   boxed::Box,
-  collections::{BTreeMap, BTreeSet},
+  collections::{btree_map::Entry, BTreeMap, BTreeSet, BinaryHeap},
   vec,
 };
-use core::{mem, num::NonZeroUsize, time::Duration};
+use core::{cmp::Reverse, mem, num::NonZeroUsize, time::Duration};
 use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -102,19 +102,31 @@ struct Core<T, K> {
   next_id: u64,
   /// The booked subscription timer of each key. A timer has the lowest free number.
   booked: BTreeMap<K, TimerKey>,
+  /// The numbers that were given back, lowest first. With those in `booked` they are the numbers
+  /// from zero on without a gap, so when none is free the next number is `booked.len()`.
+  free_timers: BinaryHeap<Reverse<TimerKey>>,
 }
 impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
   /// `scheduleOnce(key, timeout)`: replaces a timer that the key still has.
   fn book_timeout(&mut self, key: K) {
-    let numbers: BTreeSet<TimerKey> = self.booked.values().copied().collect();
-    let free = (0..).map(TimerKey::new).find(|number| !numbers.contains(number));
-    if let Some(timer) = self.booked.get(&key).copied().or(free) {
-      self.booked.insert(key, timer);
-      self.timers.schedule_once(timer, self.subscription_timeout);
-    }
+    let next = u32::try_from(self.booked.len()).ok().map(TimerKey::new);
+    let timer = match self.booked.entry(key) {
+      | Entry::Occupied(booked) => *booked.get(),
+      | Entry::Vacant(unbooked) => {
+        let Some(timer) = self.free_timers.pop().map(|Reverse(timer)| timer).or(next) else { return };
+        *unbooked.insert(timer)
+      },
+    };
+    self.timers.schedule_once(timer, self.subscription_timeout);
+  }
+  /// Takes the timer of `key` off the map and gives its number back.
+  fn unbook(&mut self, key: &K) -> Option<TimerKey> {
+    let timer = self.booked.remove(key)?;
+    self.free_timers.push(Reverse(timer));
+    Some(timer)
   }
   fn cancel_timeout(&mut self, key: &K) {
-    if let Some(timer) = self.booked.remove(key) {
+    if let Some(timer) = self.unbook(key) {
       self.timers.cancel(timer);
     }
   }
@@ -229,7 +241,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> Core<T, K> {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, timer: TimerKey) {
     let late = self.booked.iter().find_map(|(key, booked)| (*booked == timer).then(|| key.clone()));
     let Some(key) = late else { return };
-    self.booked.remove(&key);
+    self.unbook(&key);
     if self.active.contains_key(&key) {
       self.forget(&key);
       if cx.is_closed_in(IN) {
@@ -384,6 +396,7 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> GroupByStage<T, K> {
         just_started: BTreeSet::new(),
         next_id: 0,
         booked: BTreeMap::new(),
+        free_timers: BinaryHeap::new(),
       },
       "groupBy",
     );
