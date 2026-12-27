@@ -63,6 +63,8 @@ pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::with_config(config: ThreadPoolConfig) -> Self	std-thread-pool-factory
+pub const fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::with_runs_per_yield(mut self, runs: NonZeroU32) -> Self	tokio-dispatcher
+pub const fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::with_workers(mut self, workers: NonZeroUsize) -> Self	tokio-dispatcher
 pub const fn fraktor_actor_kernel::kernel::actor::Identify::from_message(message_id: Message) -> Self	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::actor::Props::actor_kind(&self) -> ActorKind	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut self, actor_kind: ActorKind) -> Self	actor-adapter-supervision
@@ -2883,6 +2885,7 @@ pub fn fraktor_actor_adaptor_tokio::TokioSignal::new() -> Self	tokio-signal
 pub fn fraktor_actor_adaptor_tokio::TokioSpawner::new(handle: &Handle) -> Self	tokio-spawner
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::close(&self)	tokio-tick-driver
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::start<S: SchedulerTick + 'static>(handle: &Handle, scheduler: Arc<S>) -> Self	tokio-tick-driver
+pub fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::new(handle: &Handle) -> Self	tokio-dispatcher
 pub fn fraktor_actor_adaptor_wasm::Driver::pump(&mut self) -> Poll<Terminated>	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::Driver::start(system: ActorSystem, control: Arc<DriveControl<HostWakeSignal>>, host: Arc<dyn Host>) -> Self	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::Host::clear_timer(&self, token: u32)	wasm-browser-host-signal
@@ -10639,6 +10642,7 @@ pub mod fraktor_actor_adaptor_std::id	namespace
 pub mod fraktor_actor_adaptor_std::shutdown_hooks	namespace
 pub mod fraktor_actor_adaptor_std::thread_pool	namespace
 pub mod fraktor_actor_adaptor_std::tracing_callsites	namespace
+pub mod fraktor_actor_adaptor_tokio::dispatcher	namespace
 pub mod fraktor_actor_kernel::kernel	namespace
 pub mod fraktor_actor_kernel::kernel::actor	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_path	namespace
@@ -11050,6 +11054,7 @@ pub struct fraktor_actor_adaptor_tokio::TokioClock	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSignal	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSpawner	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioTickDriver	gap-host-sync
+pub struct fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory	tokio-dispatcher
 pub struct fraktor_actor_adaptor_wasm::Driver	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostBoundary	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostTaskSpawner	wasm-browser-host-adapter

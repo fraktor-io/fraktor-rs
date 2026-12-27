@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A long-lived worker that runs the tasks of a queue.
+
+use core::{
+  future::poll_fn,
+  mem,
+  num::NonZeroU32,
+  pin::Pin,
+  task::{Context, Poll},
+};
+use std::{
+  any::Any,
+  panic::{self, AssertUnwindSafe},
+  sync::Arc,
+};
+
+use fraktor_actor_port::Runnable;
+use tokio::sync::futures::OwnedNotified;
+
+use super::run_queue::{Next, RunQueue};
+
+/// What a worker does next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Phase {
+  /// It takes the next task and runs it.
+  Looking,
+  /// It has found the queue empty and looks once more before it rests.
+  Idle,
+  /// It waits for a ring.
+  Resting,
+  /// It lets the other tasks of its thread go first.
+  Yielding,
+  /// It has found a closed and empty queue.
+  Done,
+}
+
+/// Runs the tasks of a [`RunQueue`] one after the other, and leaves the queue
+/// when it is dropped, whether or not it has ever been polled.
+pub(super) struct Worker {
+  pub(super) queue: Arc<RunQueue>,
+  pub(super) call: Pin<Box<OwnedNotified>>,
+  pub(super) phase: Phase,
+  /// Whether the queue still counts the last run.
+  has_run: bool,
+  runs: u32,
+  runs_per_yield: NonZeroU32,
+}
+
+impl Worker {
+  pub(super) fn new(queue: Arc<RunQueue>, runs_per_yield: NonZeroU32) -> Self {
+    let call = Box::pin(queue.call());
+    Self { queue, call, phase: Phase::Looking, has_run: false, runs: 0, runs_per_yield }
+  }
+
+  /// Runs tasks until the queue is closed and empty.
+  pub(super) async fn work(mut self) {
+    while self.phase != Phase::Done {
+      self.step().await;
+    }
+  }
+
+  /// Takes one step and returns what the worker does next.
+  pub(super) async fn step(&mut self) -> Phase {
+    self.phase = match self.phase {
+      | Phase::Looking => self.look(),
+      | Phase::Idle if self.queue.rest(self.call.as_mut()) => Phase::Resting,
+      | Phase::Idle => Phase::Looking,
+      | Phase::Resting => {
+        self.call.as_mut().await;
+        self.call.set(self.queue.call());
+        Phase::Looking
+      },
+      | Phase::Yielding => {
+        yield_to_others().await;
+        Phase::Looking
+      },
+      | Phase::Done => Phase::Done,
+    };
+    self.phase
+  }
+
+  fn look(&mut self) -> Phase {
+    match self.queue.next(mem::take(&mut self.has_run)) {
+      | Next::Run(task) => run(task),
+      | Next::Rest => return Phase::Idle,
+      | Next::Leave => return Phase::Done,
+    }
+    self.has_run = true;
+    self.runs += 1;
+    if self.runs < self.runs_per_yield.get() {
+      return Phase::Looking;
+    }
+    self.runs = 0;
+    Phase::Yielding
+  }
+}
+
+impl Drop for Worker {
+  fn drop(&mut self) {
+    self.queue.leave();
+  }
+}
+
+/// Runs `task`. A panic ends the task and not the worker, as Pekko's pool puts
+/// another thread in the place of one that a task has ended.
+fn run(task: Runnable) {
+  if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| task.run())) {
+    discard(payload);
+  }
+}
+
+/// The payload may panic again when it is dropped.
+fn discard(payload: Box<dyn Any + Send>) {
+  drop(panic::catch_unwind(AssertUnwindSafe(|| drop(payload))));
+}
+
+/// Goes behind the tasks that wait for this thread.
+///
+/// `tokio::task::yield_now` keeps the waker with the thread until that thread
+/// runs out of work. The worker would then wait for an actor that blocks there.
+/// A task that wakes itself goes to the end of the queue at once, where other
+/// threads can take it.
+async fn yield_to_others() {
+  let mut yielded = false;
+  poll_fn(|context: &mut Context<'_>| {
+    if yielded {
+      return Poll::Ready(());
+    }
+    yielded = true;
+    context.waker().wake_by_ref();
+    Poll::Pending
+  })
+  .await;
+}
