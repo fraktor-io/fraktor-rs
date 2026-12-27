@@ -14,11 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What follows the end of an outbound stream (`Association.scala:965-1082`).
+//! When the outbound streams stop, and what follows (`Association.scala:687-747`, `965-1082`).
 
+mod idle_action;
+mod idle_association;
 mod outbound_restart;
 mod outbound_stream_end;
 
+pub use idle_action::IdleAction;
+pub use idle_association::IdleAssociation;
 pub use outbound_restart::OutboundRestart;
 pub use outbound_stream_end::OutboundStreamEnd;
 

@@ -2715,6 +2715,80 @@ def instrument_metadata.metadata_entry.MetadataEntry.data_end
     else ok none
   else ok none
 
+/-- [fraktor_remote_kernel_domain::outbound_stream::idle_association::{fraktor_remote_kernel_domain::outbound_stream::idle_association::IdleAssociation}::at]:
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/idle_association.rs', lines 32:2-34:3
+    Visibility: public -/
+def outbound_stream.idle_association.IdleAssociation.at
+  (now_nanos : Std.U64) (last_used_nanos : Std.U64)
+  (uid_state : association_state.remote_uid_state.RemoteUidState) :
+  Result outbound_stream.idle_association.IdleAssociation
+  := do
+  let i ← lift (core.num.U64.saturating_sub now_nanos last_used_nanos)
+  ok { idle_nanos := i, uid_state }
+
+/-- [fraktor_remote_kernel_domain::outbound_stream::idle_association::{fraktor_remote_kernel_domain::outbound_stream::idle_association::IdleAssociation}::on_tick]:
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/idle_association.rs', lines 38:2-47:3
+    Visibility: public -/
+def outbound_stream.idle_association.IdleAssociation.on_tick
+  (self : outbound_stream.idle_association.IdleAssociation)
+  (stop_after_nanos : Std.U64) (quarantine_after_nanos : Std.U64) :
+  Result outbound_stream.idle_action.IdleAction
+  := do
+  let is_quarantined ←
+    match self.uid_state with
+    | association_state.remote_uid_state.RemoteUidState.UidUnknown => ok false
+    | association_state.remote_uid_state.RemoteUidState.UidKnown => ok false
+    | association_state.remote_uid_state.RemoteUidState.UidQuarantined =>
+      ok true
+  if self.idle_nanos >= quarantine_after_nanos
+  then
+    if is_quarantined
+    then
+      if self.idle_nanos >= stop_after_nanos
+      then ok outbound_stream.idle_action.IdleAction.StopStreams
+      else ok outbound_stream.idle_action.IdleAction.Nothing
+    else ok outbound_stream.idle_action.IdleAction.Quarantine
+  else
+    if self.idle_nanos >= stop_after_nanos
+    then ok outbound_stream.idle_action.IdleAction.StopStreams
+    else ok outbound_stream.idle_action.IdleAction.Nothing
+
+/-- [fraktor_remote_kernel_domain::outbound_stream::idle_association::{fraktor_remote_kernel_domain::outbound_stream::idle_association::IdleAssociation}::stops_without_uid]:
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/idle_association.rs', lines 52:2-54:3
+    Visibility: public -/
+def outbound_stream.idle_association.IdleAssociation.stops_without_uid
+  (self : outbound_stream.idle_association.IdleAssociation)
+  (quarantine_after_nanos : Std.U64) :
+  Result Bool
+  := do
+  let b ←
+    match self.uid_state with
+    | association_state.remote_uid_state.RemoteUidState.UidUnknown => ok true
+    | association_state.remote_uid_state.RemoteUidState.UidKnown => ok false
+    | association_state.remote_uid_state.RemoteUidState.UidQuarantined =>
+      ok false
+  if b
+  then ok (self.idle_nanos >= quarantine_after_nanos)
+  else ok false
+
+/-- [fraktor_remote_kernel_domain::outbound_stream::idle_association::{fraktor_remote_kernel_domain::outbound_stream::idle_association::IdleAssociation}::is_removable]:
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/idle_association.rs', lines 58:2-60:3
+    Visibility: public -/
+def outbound_stream.idle_association.IdleAssociation.is_removable
+  (self : outbound_stream.idle_association.IdleAssociation)
+  (remove_after_nanos : Std.U64) :
+  Result Bool
+  := do
+  let b ←
+    match self.uid_state with
+    | association_state.remote_uid_state.RemoteUidState.UidUnknown => ok false
+    | association_state.remote_uid_state.RemoteUidState.UidKnown => ok true
+    | association_state.remote_uid_state.RemoteUidState.UidQuarantined =>
+      ok false
+  if b
+  then ok false
+  else ok (self.idle_nanos >= remove_after_nanos)
+
 /-- [fraktor_remote_kernel_domain::outbound_stream::outbound_stream_end::{fraktor_remote_kernel_domain::outbound_stream::outbound_stream_end::OutboundStreamEnd}::restart]:
     Source: 'crates/remote/kernel-domain/src/outbound_stream/outbound_stream_end.rs', lines 42:2-51:3
     Visibility: public -/
