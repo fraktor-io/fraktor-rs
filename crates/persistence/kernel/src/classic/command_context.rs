@@ -25,9 +25,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 
-use super::{
-  pending_handler_invocation::PersistCallback, runtime_state::RuntimeState, EventsourcedError, PersistentActorBehavior,
-};
+use super::{runtime_state::RuntimeState, EventsourcedError, PersistentActorBehavior};
 use crate::delivery::{DeliveryError, DeliverySnapshot};
 
 /// Mutable context for a classic persistent actor while handling commands or persist callbacks.
@@ -103,25 +101,25 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
     self.state.enqueue_persist(sender, event, true, Box::new(handler))
   }
 
-  /// Persists `events` atomically and stashes incoming commands until all handlers finish
-  /// (`Eventsourced.scala:423-447`).
+  /// Persists `events` atomically and stashes incoming commands until the shared `handler`
+  /// finishes running for every persisted event in order (`Eventsourced.scala:423-447`).
+  ///
+  /// The single `handler` instance is invoked sequentially once per persisted event, preserving
+  /// any mutable captured state across the batch (`PersistentActorJournalProtocolSpec.scala:73-86`).
+  /// When `events` is empty (after recovery), `handler` is dropped without being invoked and no
+  /// write is sent to the journal (`PersistentActorSpec.scala:366-380,1322-1333`).
   ///
   /// # Errors
   ///
-  /// Returns an error if called during replay or if sequence numbers overflow.
+  /// Returns [`EventsourcedError::PersistDuringReplay`] if called during replay (even when
+  /// `events` is empty) or [`EventsourcedError::SequenceNrOverflow`] if assigning sequence numbers
+  /// for the batch would overflow `u64`.
   pub fn persist_all<F>(&mut self, events: Vec<Message>, handler: F) -> Result<(), ActorError>
   where
-    F: FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + Clone + 'static,
+    F: FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    let handlers = (0..events.len())
-      .map(|_| {
-        let mut cloned = handler.clone();
-        Box::new(move |b: &mut B, ctx: &mut CommandContext<'_, '_, B>, msg: Message| cloned(b, ctx, msg))
-          as PersistCallback<B>
-      })
-      .collect();
-    self.state.enqueue_persist_all(sender, events, true, handlers)
+    self.state.enqueue_persist_all(sender, events, true, handler)
   }
 
   /// Persists one `event` asynchronously without stashing incoming commands
@@ -138,25 +136,21 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
     self.state.enqueue_persist(sender, event, false, Box::new(handler))
   }
 
-  /// Persists `events` atomically without stashing incoming commands
-  /// (`Eventsourced.scala:471-489`).
+  /// Persists `events` atomically without stashing incoming commands, invoking the shared
+  /// `handler` sequentially once per persisted event in order (`Eventsourced.scala:471-489`).
+  /// An empty batch after recovery drops the handler without writing to the journal.
   ///
   /// # Errors
   ///
-  /// Returns an error if called during replay or if sequence numbers overflow.
+  /// Returns [`EventsourcedError::PersistDuringReplay`] if called during replay (even when
+  /// `events` is empty) or [`EventsourcedError::SequenceNrOverflow`] if assigning sequence numbers
+  /// for the batch would overflow `u64`.
   pub fn persist_all_async<F>(&mut self, events: Vec<Message>, handler: F) -> Result<(), ActorError>
   where
-    F: FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + Clone + 'static,
+    F: FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    let handlers = (0..events.len())
-      .map(|_| {
-        let mut cloned = handler.clone();
-        Box::new(move |b: &mut B, ctx: &mut CommandContext<'_, '_, B>, msg: Message| cloned(b, ctx, msg))
-          as PersistCallback<B>
-      })
-      .collect();
-    self.state.enqueue_persist_all(sender, events, false, handlers)
+    self.state.enqueue_persist_all(sender, events, false, handler)
   }
 
   /// Defers `handler` until all prior persist/defer callbacks complete, stashing incoming commands

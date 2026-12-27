@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pending user callback queued for `persist`, `persistAsync`, `defer`, or `deferAsync`
+//! Pending callbacks for persistent events and deferred messages
 //! (`Eventsourced.scala:38-51`).
 
 use alloc::boxed::Box;
@@ -26,28 +26,54 @@ use super::{CommandContext, PersistentActorBehavior};
 pub(super) type PersistCallback<B> =
   Box<dyn FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static>;
 
-/// Queued callback awaiting journal confirmation or loop-back (`Eventsourced.scala:38-51`).
-///
-/// The invocation stays at the front of the queue while its handler runs, as `peekApplyHandler`
-/// peeks and `onWriteMessageComplete` pops (`Eventsourced.scala:855-857,962,980`). Only the handler
-/// is taken out to be called.
+pub(super) type PersistAllCallback<B> =
+  Box<dyn FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static>;
+
+enum HandlerSlot<B: PersistentActorBehavior> {
+  Once(Option<PersistCallback<B>>),
+  Shared(Option<PersistAllCallback<B>>),
+}
+
+pub(super) enum ActiveHandler<B: PersistentActorBehavior> {
+  Once(PersistCallback<B>),
+  Shared(PersistAllCallback<B>),
+}
+
+/// A batch keeps one handler at the front until every event has a journal response.
+/// Nested defers must see this entry even during the final call (Eventsourced.scala:855-857).
 pub(super) struct PendingHandlerInvocation<B: PersistentActorBehavior> {
   stashing: bool,
-  handler: Option<PersistCallback<B>>,
+  remaining: usize,
+  handler: HandlerSlot<B>,
 }
 
 impl<B: PersistentActorBehavior> PendingHandlerInvocation<B> {
-  /// `stashing` forces the actor to stash commands until handled (`persist`, `persistAll`,
-  /// `defer`); otherwise it handles them meanwhile (`persistAsync`, `persistAllAsync`, `deferAsync`).
-  pub(super) const fn new(stashing: bool, handler: PersistCallback<B>) -> Self {
-    Self { stashing, handler: Some(handler) }
+  pub(super) const fn new_once(stashing: bool, handler: PersistCallback<B>) -> Self {
+    Self { stashing, remaining: 1, handler: HandlerSlot::Once(Some(handler)) }
+  }
+
+  pub(super) fn new_shared(stashing: bool, count: usize, handler: PersistAllCallback<B>) -> Self {
+    debug_assert!(count > 0);
+    Self { stashing, remaining: count, handler: HandlerSlot::Shared(Some(handler)) }
   }
 
   pub(super) const fn is_stashing(&self) -> bool {
     self.stashing
   }
 
-  pub(super) const fn take_handler(&mut self) -> Option<PersistCallback<B>> {
-    self.handler.take()
+  pub(super) fn take_handler(&mut self) -> Option<ActiveHandler<B>> {
+    match &mut self.handler {
+      | HandlerSlot::Once(slot) => slot.take().map(ActiveHandler::Once),
+      | HandlerSlot::Shared(slot) => slot.take().map(ActiveHandler::Shared),
+    }
+  }
+
+  pub(super) fn restore_shared(&mut self, handler: PersistAllCallback<B>) {
+    self.handler = HandlerSlot::Shared(Some(handler));
+  }
+
+  pub(super) const fn complete_one(&mut self) -> bool {
+    self.remaining = self.remaining.saturating_sub(1);
+    self.remaining == 0
   }
 }

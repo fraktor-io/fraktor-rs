@@ -18,6 +18,7 @@
 //! [`CommandContext`](super::CommandContext), and [`RecoveryContext`](super::RecoveryContext).
 
 use alloc::{
+  boxed::Box,
   collections::VecDeque,
   format,
   string::{String, ToString},
@@ -45,8 +46,8 @@ use fraktor_persistence_domain::{
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use super::{
-  pending_handler_invocation::{PendingHandlerInvocation, PersistCallback},
-  AtLeastOnceDeliveryConfig, EventsourcedError, InternalStashOverflowStrategy, PersistentActorBehavior,
+  pending_handler_invocation::{PendingHandlerInvocation, PersistAllCallback, PersistCallback},
+  AtLeastOnceDeliveryConfig, CommandContext, EventsourcedError, InternalStashOverflowStrategy, PersistentActorBehavior,
   UnconfirmedWarning,
 };
 use crate::{
@@ -165,7 +166,32 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     if stashing {
       self.pending_stashing_persist_invocations = self.pending_stashing_persist_invocations.saturating_add(1);
     }
-    self.pending_invocations.push_back(PendingHandlerInvocation::new(stashing, handler));
+    self.pending_invocations.push_back(PendingHandlerInvocation::new_once(stashing, handler));
+  }
+
+  fn push_shared_invocation(&mut self, stashing: bool, count: usize, handler: PersistAllCallback<B>) {
+    if stashing {
+      self.pending_stashing_persist_invocations =
+        self.pending_stashing_persist_invocations.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+    }
+    self.pending_invocations.push_back(PendingHandlerInvocation::new_shared(stashing, count, handler));
+  }
+
+  /// Completes one event, including rejected events that skipped the handler.
+  pub(super) fn complete_front_invocation(&mut self) -> bool {
+    let Some(front) = self.pending_invocations.front_mut() else {
+      return false;
+    };
+    let stashing = front.is_stashing();
+    if front.complete_one() {
+      self.pending_invocations.pop_front();
+    }
+    stashing
+  }
+
+  pub(super) fn clear_pending_invocations(&mut self) {
+    self.pending_invocations.clear();
+    self.pending_stashing_persist_invocations = 0;
   }
 
   pub(super) fn enqueue_persist(
@@ -196,24 +222,31 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     Ok(())
   }
 
-  pub(super) fn enqueue_persist_all(
+  pub(super) fn enqueue_persist_all<F>(
     &mut self,
     sender: Option<ActorRef>,
     events: Vec<Message>,
     stashing: bool,
-    handlers: Vec<PersistCallback<B>>,
-  ) -> Result<(), ActorError> {
+    handler: F,
+  ) -> Result<(), ActorError>
+  where
+    F: FnMut(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
+  {
     if !self.mode.can_persist() {
       return Err(EventsourcedError::PersistDuringReplay.into());
     }
     if events.is_empty() {
+      drop(handler);
       return Ok(());
     }
+    let count = events.len();
+    let count_u64 = u64::try_from(count).map_err(|_| ActorError::from(EventsourcedError::SequenceNrOverflow))?;
+    let Some(final_seq_nr) = self.sequence_nr.checked_add(count_u64) else {
+      return Err(EventsourcedError::SequenceNrOverflow.into());
+    };
     let timestamp_millis = Self::now_wall_clock_millis();
-    let mut reprs = Vec::with_capacity(events.len());
-    for (event, handler) in events.into_iter().zip(handlers) {
-      let seq_nr = self.next_sequence_nr()?;
-      self.push_invocation(stashing, handler);
+    let mut reprs = Vec::with_capacity(count);
+    for (seq_nr, event) in (self.sequence_nr + 1..=final_seq_nr).zip(events) {
       reprs.push(Arc::new(PersistentRepr {
         persistence_id: self.persistence_id.clone(),
         sequence_nr: seq_nr,
@@ -227,6 +260,8 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       }));
     }
     let atomic = AtomicWrite::new(reprs)?;
+    self.sequence_nr = final_seq_nr;
+    self.push_shared_invocation(stashing, count, Box::new(handler));
     self.event_batch.push(PersistentEnvelope::Atomic(atomic));
     Ok(())
   }
