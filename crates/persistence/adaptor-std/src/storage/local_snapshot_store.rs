@@ -28,7 +28,12 @@ use std::{
   },
 };
 
-use fraktor_actor_kernel::kernel::actor::{extension::ExtensionError, scheduler::TaskExecutor};
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::WeakActorSystem,
+  extension::ExtensionError,
+  logging::{LogClass, LogPublisher},
+  scheduler::TaskExecutor,
+};
 use fraktor_persistence_kernel::{
   extension::{PersistenceDispatchers, PluginSettings},
   snapshot::SnapshotStore,
@@ -148,6 +153,9 @@ impl LocalSnapshotStore {
   /// [`PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID`] (`reference.conf:280-282`). The
   /// [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup) that holds the plugin
   /// defines both.
+  ///
+  /// Each snapshot that a load cannot read is an error in the log of the actor system
+  /// (`LocalSnapshotStore.scala:121`).
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
     Self::plugin_settings_with(root, PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID)
@@ -160,10 +168,11 @@ impl LocalSnapshotStore {
   pub fn plugin_settings_with(root: impl Into<PathBuf>, stream_dispatcher: &str) -> PluginSettings {
     let root = root.into();
     let stream_dispatcher = stream_dispatcher.to_owned();
-    PluginSettings::new_with_system(move |system, _, _| {
+    PluginSettings::new_with_system(move |system, _, config_path| {
       let stream_dispatcher = dispatcher_of(system, &stream_dispatcher)?;
-      let store =
-        Self::open(&root, stream_dispatcher).map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
+      let on_load_failure = write_to_log(system, config_path);
+      let store = Self::open_with(&root, stream_dispatcher, Self::DEFAULT_MAX_LOAD_ATTEMPTS, on_load_failure)
+        .map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
       Ok(SnapshotStore::props(move || store.share()))
     })
     .with_dispatcher(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)
@@ -351,6 +360,23 @@ impl SnapshotStorePort for LocalSnapshotStore {
       move || core.delete_matching(&pid, |s, t| criteria.matches(s, t)),
       |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
     )
+  }
+}
+
+/// Logs each failure with the path of the plugin actor as its source, as the `log` of Pekko's
+/// `ActorLogging` does (`LocalSnapshotStore.scala:40,121`).
+///
+/// The system owns the plugin actor, and that one the store, so the store must not own the system. A
+/// load that still runs when the system is gone writes to standard error.
+fn write_to_log(system: &WeakActorSystem, config_path: &str) -> impl Fn(&SnapshotLoadFailure<'_>) + use<> {
+  let source = format!("{}system/{config_path}", system.dead_letters().path().root());
+  let system = system.clone();
+  move |failure| match system.event_stream() {
+    | Some(stream) => {
+      let log = LogPublisher::new(&stream, &source, LogClass::new(0));
+      log.error(Arc::new(failure.owned_error()), "{}", &[failure.summary()]);
+    },
+    | None => write_to_standard_error(failure),
   }
 }
 
