@@ -35594,7 +35594,7 @@
       "test": "badTimesTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "16802dddf0e005c63f8aa94c4eaf7887d49231538588f9e3c11421497810a4d7"
     },
     "shard_allocation_contract/deprecatedLimitTest": {
@@ -35605,7 +35605,7 @@
       "test": "deprecatedLimitTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "c8062259c030bc0575df34cb0ba331e5aa7211ae252a0ba87737433200f5298b"
     },
     "shard_allocation_contract/deprecatedThresholdTest": {
@@ -35616,7 +35616,7 @@
       "test": "deprecatedThresholdTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "193cfba9ede10aad4003e85f596f0c6773048420ad3dfd24e23d21b8d47f96af"
     },
     "shard_allocation_contract/inconsistentOrderTest": {
@@ -35627,7 +35627,7 @@
       "test": "inconsistentOrderTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "144fb34a0d0c7748ab64cb63cbf6b7bbee125b90766c93cb10517a9fa6933234"
     },
     "shard_allocation_contract/leastShardsTest": {
@@ -35638,7 +35638,7 @@
       "test": "leastShardsTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "2d9d53bc3e1b20d8871e9238cc25ee7eabd7d7e0b6bf66db14c888c5a8ddd80c"
     },
     "shard_allocation_contract/limitsTest": {
@@ -35649,7 +35649,7 @@
       "test": "limitsTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "32e1af0bd6ad386ae1a774fdca7c3e36f7abe7a342cba38660b90e0de1939240"
     },
     "shard_allocation_contract/mutantAllocateToLeavingTest": {
@@ -35660,7 +35660,7 @@
       "test": "mutantAllocateToLeavingTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "38ec95752635566b64fb83e13dc6155f3c50cd72c9a2cc087be7104ff03f2682"
     },
     "shard_allocation_contract/mutantAllocateToOldVersionTest": {
@@ -35671,7 +35671,7 @@
       "test": "mutantAllocateToOldVersionTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "0a70698965d324ad1e4ad4f59f29e22c31166c704068a39bb7e5bf06afa3fa7c"
     },
     "shard_allocation_contract/mutantDeprecatedAtThresholdTest": {
@@ -35682,7 +35682,7 @@
       "test": "mutantDeprecatedAtThresholdTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "ee98fdb78e4ab5035f3a2e7605a66cfe023c9bbfe1afbf8a116222d429bef10e"
     },
     "shard_allocation_contract/mutantRebalanceAgainstUnreachableTest": {
@@ -35693,7 +35693,7 @@
       "test": "mutantRebalanceAgainstUnreachableTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "39679af39aba6919da15980330cf690b352b719db0914bf54491fcb6b06eeca7"
     },
     "shard_allocation_contract/mutantRebalanceDuringUpdateTest": {
@@ -35704,7 +35704,7 @@
       "test": "mutantRebalanceDuringUpdateTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "204b042a65ee0f491ec42aedbd2c0f0d7291dfba6e770e5569acae3078edd075"
     },
     "shard_allocation_contract/mutantRebalanceTwiceTest": {
@@ -35715,7 +35715,7 @@
       "test": "mutantRebalanceTwiceTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "12e8f66b30e9eb53a1a29ec7eb2bcb9b1aa7f80fc4979aa55fa4f48ed311fbb8"
     },
     "shard_allocation_contract/mutantRebalanceWithoutLimitTest": {
@@ -35726,7 +35726,7 @@
       "test": "mutantRebalanceWithoutLimitTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "bf9f4d8a43127991dff89b1d2da4873e69ea8f0f01a60b912ee319ea49d7548f"
     },
     "shard_allocation_contract/secondPhaseTest": {
@@ -35737,7 +35737,7 @@
       "test": "secondPhaseTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "527f0d797ad9bbf278c5ac7aeb66aafad0c28c7f86a4453645dd99ec3a277626"
     },
     "shard_allocation_contract/start": {
@@ -35751,7 +35751,7 @@
       "max_samples": 40,
       "max_steps": 16,
       "mbt": true,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "38adfe973a6857b9ff7a97545e796ed3b49bc84e66e91a4a6372ce1ee03903eb"
     },
     "shard_allocation_contract/start__stepOfRounds": {
@@ -35765,7 +35765,7 @@
       "max_samples": 40,
       "max_steps": 16,
       "mbt": true,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "a3a93e677d4731d3921abca5c93a6ddb83b065be7c42aa960316ebfb71010cc6"
     },
     "shard_allocation_contract/suitabilityTest": {
@@ -35776,7 +35776,7 @@
       "test": "suitabilityTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "6002987a2173bce6d06c2fef54c576ed867561a70998776a05e625f6e31aa329"
     },
     "shard_allocation_contract/wrappingVersionTest": {
@@ -35787,7 +35787,7 @@
       "test": "wrappingVersionTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "qnt_closure_hash": "e0abb4bb9173c8b215f70d18932ca3d8ecb23b4ba9a65892b5ed11c356ad8156",
       "itf_json_hash": "bcb171ad0f0f15df912a60282c2735d6ad1e6f7854bb7d0f30315eba932fde12"
     },
     "single_consumer_mailbox_boundary/boundedTest": {

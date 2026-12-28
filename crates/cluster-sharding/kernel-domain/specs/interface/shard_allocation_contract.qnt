@@ -12,15 +12,18 @@
 // at every use, and the nested ones did not end in 120 s. The shards of an answer are picked out of `SHARDS`, so they
 // stay six constants.
 //
-// Three regions with different statuses may have no consistent order, and Pekko then moves what the sort of the JVM
-// library puts first. `orderOf` inserts from the left instead. The owner approved this for the time until #3399 is
-// done (2026-12-28, #3399): docs/pekko-differences/3399-region-order-of-mixed-statuses.yaml. It does not stay, so it is
-// no difference in the sense of the next paragraph.
+// CAUTION (2026-12-28, #3399): the comparison of the regions is not transitive when their statuses differ
+// (ClusterShardAllocationMixin.scala:50-54,60). With one version and the shards in brackets, Leaving(4) == Exiting(0)
+// and Exiting(0) == Leaving(3), but Leaving(3) < Leaving(4). Pekko then takes the order that the sort of the JVM library
+// gives (LeastShardAllocationStrategy.scala:109, ShardCoordinator.scala:343), which no permitted source defines. fraktor
+// and `orderOf` take the order of a stable insertion sort, so a round may move shards of another region than Pekko does.
+// Regions that have a consistent order are sorted as in Pekko.
+// Recorded in docs/pekko-differences/3399-region-order-of-mixed-statuses.yaml.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:41-62, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:77-97, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:57-132, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/AbstractLeastShardAllocationStrategy.scala:80-84, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/ShardCoordinator.scala:335-363, actor/src/main/scala/org/apache/pekko/util/Version.scala:153-159
 // spec: cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:123-325, cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/DeprecatedLeastShardAllocationStrategySpec.scala:58-271
-// Differences: none.
+// Differences: see docs/pekko-differences/3399-region-order-of-mixed-statuses.yaml.
 module shard_allocation_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:81-87
   pure val REGIONS = 0.to(2)
