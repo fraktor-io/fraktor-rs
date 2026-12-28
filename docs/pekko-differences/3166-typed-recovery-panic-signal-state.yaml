@@ -9,7 +9,7 @@ current_behavior: >-
   and subsequent signals including PostStop or PreRestart see a freshly constructed initial
   state, even after a snapshot or successful events. If construction also panics, default
   logging replaces user signal delivery and the original recovery failure still propagates.
-  See `crates/persistence/typed/specs/interface/persistence_typed_recovery_state_contract.qnt`.
+  See `crates/persistence-typed/kernel/specs/interface/persistence_typed_recovery_state_contract.qnt`.
 issue: '#3166'
 resolution_plan: >-
   Approved by the owner on 2026-12-27 (#3166). Remove when a borrowing handler or

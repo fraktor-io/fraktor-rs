@@ -1,6 +1,6 @@
 /-
 What an effect of a durable state command handler does, translated from
-`crates/persistence/typed/specs/interface/durable_state_behavior_contract.qnt` (#950):
+`crates/persistence-typed/kernel/specs/interface/durable_state_behavior_contract.qnt` (#950):
 
 | `.qnt` | here |
 |---|---|

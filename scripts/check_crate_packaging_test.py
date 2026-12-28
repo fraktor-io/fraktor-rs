@@ -525,9 +525,7 @@ class RepositoryLayoutTests(unittest.TestCase):
         self.assertEqual(check_crate_packaging.layout_report(check_crate_packaging.ROOT).violations, [])
 
     def test_freeze_of_roles_never_grows(self) -> None:
-        self.assertLessEqual(
-            set(check_crate_packaging.LEGACY_ROLE_CRATES), {"crates/persistence/query", "crates/persistence/typed"}
-        )
+        self.assertLessEqual(set(check_crate_packaging.LEGACY_ROLE_CRATES), {"crates/persistence/query"})
 
     def test_every_temporary_package_name_is_pinned(self) -> None:
         pinned = set(check_crate_packaging.PINNED_PACKAGE_NAMES)
