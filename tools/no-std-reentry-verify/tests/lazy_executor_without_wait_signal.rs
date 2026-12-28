@@ -159,12 +159,16 @@ fn a_task_submitted_while_the_executor_is_made_runs_on_the_executor_installed_fi
   let first_context = Arc::clone(&context);
   let first_ran = events_tx.clone();
   let first = thread::spawn(move || {
-    first_context.execute(Box::new(move || first_ran.send((usize::MAX, "first")).unwrap()));
+    first_context
+      .execute(Box::new(move || first_ran.send((usize::MAX, "first")).unwrap()))
+      .expect("the executor takes the first task");
   });
   entered.recv_timeout(dilated(LIMIT)).expect("the first task makes the executor");
 
   let second = catch_unwind(AssertUnwindSafe(|| {
-    context.execute(Box::new(move || events_tx.send((usize::MAX, "second")).unwrap()));
+    context
+      .execute(Box::new(move || events_tx.send((usize::MAX, "second")).unwrap()))
+      .expect("the executor takes the second task");
   }));
   release.send(()).unwrap();
   let deadline = Instant::now() + dilated(LIMIT);
