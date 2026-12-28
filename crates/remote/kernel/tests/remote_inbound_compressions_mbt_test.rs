@@ -57,11 +57,22 @@ impl Replayed for TwoPeerDecoder {
   }
 
   fn observe(&self) -> Value {
-    let sent = |of: TableKind| -> Vec<Value> {
-      let offers = self.sent().into_iter().filter(|(kind, ..)| *kind == of);
-      offers.map(|(_, peer, version, entries)| json!({"peer": peer, "version": version, "entries": entries})).collect()
+    let sent = self.sent();
+    let offer = |of: TableKind, to: u64| {
+      let mut offers = sent.iter().filter(|(kind, peer, ..)| (*kind, *peer) == (of, to));
+      let offer = offers.next();
+      assert_eq!(offers.next(), None, "one step offers peer {to} one table of {of:?}");
+      offer.map_or(json!({"sent": false, "version": 0, "own": false, "foreign": false}), |(_, _, version, names)| {
+        let (own, foreign) = (names.contains(&to), names.iter().any(|name| *name != to));
+        json!({"sent": true, "version": version, "own": own, "foreign": foreign})
+      })
     };
-    json!({"state": {"refs": sent(TableKind::ActorRef), "manifests": sent(TableKind::Manifest)}})
+    json!({"state": {
+      "refs10": offer(TableKind::ActorRef, 10),
+      "refs20": offer(TableKind::ActorRef, 20),
+      "manifests10": offer(TableKind::Manifest, 10),
+      "manifests20": offer(TableKind::Manifest, 20),
+    }})
   }
 }
 
@@ -118,7 +129,7 @@ fn remote_inbound_compressions_match_quint_spec() {
 #[test]
 #[ignore = "requires the Quint runner or cached trace bundle"]
 fn remote_inbound_compressions_reject_each_mutant() {
-  let sent = ["state.refs", "state.manifests"];
+  let sent = ["state.refs10", "state.refs20", "state.manifests10", "state.manifests20"];
   for (init, step) in [
     ("initResendsForever", Some("silentStep")),
     ("initKeepsTables", Some("churnStep")),
