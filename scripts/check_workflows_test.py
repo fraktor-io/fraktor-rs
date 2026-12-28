@@ -460,9 +460,7 @@ class CheckPrTest(unittest.TestCase):
         self.assertFalse(
             [call for call in calls if "fraktor-actor-kernel " in call or "no-test-support" in call], calls
         )
-        self.assertIn(
-            "cargo check -p fraktor-actor-typed* --no-default-features --target thumbv7em-none-eabihf", calls
-        )
+        self.assertIn("cargo check -p fraktor-actor-typed* --no-default-features --target thumbv7em-none-eabihf", calls)
         self.assertNotIn(EXAMPLES_NO_STD, calls)
 
     def test_the_examples_without_std_build_for_thumbv7em_when_the_examples_are_in_the_scope(self):
