@@ -17,6 +17,8 @@
 //! Where a handle sends its messages.
 
 use crate::kernel::actor::actor_ref::{ActorRef, RemoteRefEndpoint, WeakActorRef};
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 use crate::kernel::dispatch::{mailbox::Mailbox, SystemMessage};
 use crate::kernel::executor::function_ref::FunctionRefState;
 use crate::kernel::executor::ActorCell;
@@ -141,6 +143,64 @@ impl Endpoint {
         | (Some(mine), Some(theirs)) => Arc::ptr_eq(mine, theirs),
         | _ => false,
       },
+    }
+  }
+
+  /// Returns the dead letters of the system this endpoint sends into.
+  pub(crate) fn provider_dead_letters(&self, self_ref: &ActorRef) -> Option<ActorRef> {
+    match self {
+      | Self::Mailbox(mailbox) => mailbox.executor().and_then(|executor| executor.dead_letters()),
+      | Self::Routed(routed) => routed.head_mailbox().executor().and_then(|executor| executor.dead_letters()),
+      | Self::DeadLetters(_) => Some(self_ref.clone()),
+      | Self::GatedBoundary(gated) => gated.gate.dead_letters(),
+      | Self::RoutedBoundary(routed) => routed.gate.as_ref().and_then(BoundaryGate::dead_letters),
+      | Self::Remote(remote) => remote.owner.upgrade().map(|tables| tables.dead_letters()),
+      | Self::Boundary(_) => None,
+    }
+  }
+
+  /// Returns the tables of the system this endpoint sends into, while it exists.
+  pub(crate) fn system_tables(&self) -> Option<Arc<SharedTables>> {
+    match self {
+      | Self::Mailbox(mailbox) => mailbox.executor()?.system_tables(),
+      | Self::GatedBoundary(gated) => gated.gate.system_tables(),
+      | Self::RoutedBoundary(routed) => match &routed.gate {
+        | Some(gate) => gate.system_tables(),
+        | None => routed.owner.as_ref()?.upgrade(),
+      },
+      | Self::DeadLetters(dead_letters) => dead_letters.owner.get()?.upgrade(),
+      | Self::Routed(routed) => routed.head_mailbox().executor()?.system_tables(),
+      | Self::Remote(remote) => remote.owner.upgrade(),
+      | Self::Boundary(_) => None,
+    }
+  }
+
+  /// Returns the blocking wait drivers of the system this endpoint sends into.
+  #[cfg(feature = "blocking-api")]
+  pub(crate) fn wait_drivers(&self) -> Option<Arc<WaitDrivers>> {
+    match self {
+      | Self::Mailbox(mailbox) => mailbox.executor().and_then(|executor| executor.wait_drivers()),
+      | Self::GatedBoundary(gated) => gated.gate.wait_drivers(),
+      | Self::RoutedBoundary(routed) => routed.gate.as_ref().and_then(BoundaryGate::wait_drivers),
+      | Self::DeadLetters(dead_letters) => {
+        dead_letters.owner.get().and_then(Weak::upgrade).map(|tables| tables.wait_drivers())
+      },
+      | Self::Routed(routed) => routed.head_mailbox().executor().and_then(|executor| executor.wait_drivers()),
+      | Self::Remote(remote) => remote.owner.upgrade().map(|tables| tables.wait_drivers()),
+      | Self::Boundary(_) => None,
+    }
+  }
+
+  /// Returns the shard key of the system this endpoint sends into.
+  pub(crate) fn system_key(&self) -> usize {
+    match self {
+      | Self::Mailbox(mailbox) => mailbox.executor().map_or(0, |executor| executor.key()),
+      | Self::Boundary(boundary) => Arc::as_ptr(boundary) as *const () as usize,
+      | Self::GatedBoundary(gated) => Arc::as_ptr(&gated.boundary) as *const () as usize,
+      | Self::RoutedBoundary(routed) => Arc::as_ptr(&routed.boundary) as *const () as usize,
+      | Self::DeadLetters(dead_letters) => Arc::as_ptr(&dead_letters.boundary) as *const () as usize,
+      | Self::Routed(routed) => routed.head_mailbox().executor().map_or(0, |executor| executor.key()),
+      | Self::Remote(remote) => Arc::as_ptr(remote) as usize,
     }
   }
 }
