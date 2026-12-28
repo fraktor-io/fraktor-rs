@@ -131,9 +131,13 @@ impl<N: Ord + Clone> VersionVector<N> {
   ///
   /// Pekko starts with the vector that has more than one node and adds what is above 0 in the other one. So
   /// a version of 0 or less, which no counter hands out before it wraps, is lost if only the other vector has
-  /// that node.
+  /// that node. A vector with one node starts with an empty `that` in the same way
+  /// (`VersionVector.scala:312-317`), while a larger one stays as it is (`:371`).
   pub fn merge(&mut self, that: &Self) -> bool {
     let (mine, theirs) = (self.versions.len(), that.versions.len());
+    if theirs == 0 {
+      return mine == 1 && self.versions.forget_unknown(&that.versions, Version::ZERO);
+    }
     if theirs == 1 && mine > 1 && that.versions.is_unknown(0, &self.versions, Version::ZERO) {
       return false;
     }

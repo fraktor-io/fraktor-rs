@@ -109,7 +109,7 @@ module version_vector_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:307-390
   pure def merged(mine: Versions, theirs: Versions): Versions =
-    if (theirs.keys() == Set()) mine
+    if (theirs.keys() == Set()) { if (mine.keys().size() == 1) added(theirs, mine) else mine }
     else if (mine.keys() == Set()) theirs
     else if (theirs.keys().size() > 1) added(theirs, mine)
     else if (mine.keys().size() > 1) added(mine, theirs)
@@ -158,11 +158,10 @@ module version_vector_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:307-390
-  pure def keeps(now: Versions, versions: Versions, others: Versions): bool = NODES.forall(node =>
-    (known(versions, node) and not(known(now, node) and now.get(node) >= versions.get(node))) implies and {
-      versions.get(node) <= ZERO and not(known(now, node)) and not(known(others, node)),
-      others.keys().size() > 1,
-    })
+  pure def keeps(now: Versions, versions: Versions, others: Versions, drops: bool): bool = NODES.forall(node =>
+    known(versions, node) implies
+      if (drops and versions.get(node) <= ZERO and not(known(others, node))) not(known(now, node))
+      else known(now, node) and now.get(node) >= versions.get(node))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:263-266
   pure def mergeHolds(s: State, side: Side): bool = {
@@ -174,8 +173,10 @@ module version_vector_contract {
             known(change.was, node) and pair.mine.get(node) == change.was.get(node),
             known(pair.theirs, node) and pair.mine.get(node) == pair.theirs.get(node),
           }),
-          keeps(pair.mine, change.was, pair.theirs),
-          keeps(pair.mine, pair.theirs, change.was),
+          keeps(pair.mine, change.was, pair.theirs,
+            pair.theirs.keys().size() > 1 or (pair.theirs.keys() == Set() and change.was.keys().size() == 1)),
+          keeps(pair.mine, pair.theirs, change.was,
+            pair.theirs.keys().size() == 1 and change.was.keys().size() > 1),
         }
       | _ => false
     }
@@ -308,7 +309,7 @@ module version_vector_contract {
     }
   }
 
-  // fraktor-added: negative control, a merge that keeps a version of 0 which only one of two larger vectors has.
+  // fraktor-added: negative control, a merge that keeps every version of 0 which only one vector has.
   action mutantZeroIsKept(side: Side): bool = {
     val mine = vectorAt(state, side)
     val theirs = vectorAt(state, opposite(side))
@@ -441,6 +442,11 @@ module version_vector_contract {
     .then(create(Right, Map(1 -> 0))).then(merge(Left)).expect(state.left == Map(1 -> 0, 2 -> 0) and invariant)
     .then(create(Right, Map(3 -> 0))).then(compare(Left)).expect(state.answer == Compared(Concurrent) and invariant)
     .then(increment(Right, 1)).then(merge(Left)).expect(state.left == Map(1 -> 1, 3 -> 0) and invariant)
+    .then(create(Right, EMPTY)).then(create(Left, Map(1 -> 0)))
+    .then(merge(Left)).expect(state.left == EMPTY and invariant)
+    .then(create(Left, Map(1 -> 0))).then(merge(Right)).expect(state.right == Map(1 -> 0) and invariant)
+    .then(create(Right, EMPTY)).then(create(Left, Map(1 -> -1, 2 -> 0)))
+    .then(merge(Left)).expect(state.left == Map(1 -> -1, 2 -> 0) and invariant)
 
   // fraktor-added: this negative control breaks the contract.
   run mutantLowerVersionWinsTest = start.then(increment(Left, 1)).then(adopt(Right)).then(increment(Left, 1))
@@ -461,4 +467,8 @@ module version_vector_contract {
   // fraktor-added: this negative control breaks the contract.
   run mutantZeroIsKeptTest = start.then(create(Left, Map(1 -> -1, 2 -> 0))).then(create(Right, Map(1 -> 0, 3 -> -1)))
     .then(mutantZeroIsKept(Left)).expect(not(answerHolds))
+
+  // fraktor-added: this negative control breaks the contract.
+  run mutantZeroOutlivesEmptyTest = start.then(create(Left, Map(1 -> 0))).then(mutantZeroIsKept(Left))
+    .expect(not(answerHolds))
 }

@@ -67,9 +67,11 @@ def added (versions others : N → WithBot I64) : N → WithBot I64 := fun node 
   | (time : I64) => if time > orZero (versions node) then (time : WithBot I64) else versions node
 
 /- `VersionVector.merge` of two vectors with `size1` and `size2` nodes (`VersionVector.scala:307-319`,
-`:370-390`). Two vectors with one node each keep both nodes without a look at their versions (`:309-311`). -/
+`:370-390`). Two vectors with one node each keep both nodes without a look at their versions (`:309-311`).
+A vector with one node looks at an empty one like at a larger one (`:312-317`), and a larger vector does not
+(`:371`). -/
 def mergeVersions (size1 size2 : Nat) (c1 c2 : N → WithBot I64) : N → WithBot I64 :=
-  if size2 = 0 then c1
+  if size2 = 0 then (if size1 = 1 then added c2 c1 else c1)
   else if size1 = 0 then c2
   else if size2 > 1 then added c2 c1
   else if size1 > 1 then added c1 c2
