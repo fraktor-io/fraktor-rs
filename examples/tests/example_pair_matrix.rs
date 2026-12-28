@@ -20,12 +20,14 @@ const FOLDERS: [&str; 9] = [
 ];
 
 /// Pairs whose names differ only in the `classic_` or `typed_` prefix.
-const SAME_NAME: [&str; 16] = [
+const SAME_NAME: [&str; 18] = [
   "aggregator",
+  "consistent_hashing_router",
   "coordinated_shutdown",
   "dispatcher_selection",
   "fsm_buncher",
   "graceful_stop",
+  "hotswap_become",
   "iot_tutorial",
   "logging",
   "mailbox_selection",
@@ -56,11 +58,9 @@ const DIFFERENT_NAME: [(&str, &str); 9] = [
 const DIFFERENT_MECHANISM: [(&str, &str); 2] =
   [("classic_03_selection_identify", "typed_receptionist"), ("classic_event_bus", "typed_pubsub_topic")];
 
-const CLASSIC_ONLY: [&str; 14] = [
-  "classic_consistent_hashing_router",
+const CLASSIC_ONLY: [&str; 12] = [
   "classic_custom_routing_logic",
   "classic_fault_handling_sample",
-  "classic_hotswap_become",
   "classic_worker_pool",
   "stream_custom_graph_stage_sample",
   "stream_graph_dsl",

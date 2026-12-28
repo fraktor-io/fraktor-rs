@@ -77,11 +77,15 @@ pub mod typed_adapted_response;
 #[cfg(feature = "std")]
 pub mod typed_aggregator;
 #[cfg(feature = "std")]
+pub mod typed_consistent_hashing_router;
+#[cfg(feature = "std")]
 pub mod typed_coordinated_shutdown;
 #[cfg(feature = "std")]
 pub mod typed_event_stream;
 #[cfg(feature = "std")]
 pub mod typed_graceful_stop;
+#[cfg(feature = "std")]
+pub mod typed_hotswap_become;
 #[cfg(feature = "std")]
 pub mod typed_iot_tutorial;
 #[cfg(feature = "std")]

@@ -296,6 +296,10 @@ name = "typed_behavior_interceptor"
 path = "examples/actor/typed/typed_behavior_interceptor.rs"
 
 [[example]]
+name = "typed_consistent_hashing_router"
+path = "examples/actor/typed/typed_consistent_hashing_router.rs"
+
+[[example]]
 name = "typed_coordinated_shutdown"
 path = "examples/actor/typed/typed_coordinated_shutdown.rs"
 
@@ -314,6 +318,10 @@ path = "examples/actor/typed/typed_fsm_buncher.rs"
 [[example]]
 name = "typed_graceful_stop"
 path = "examples/actor/typed/typed_graceful_stop.rs"
+
+[[example]]
+name = "typed_hotswap_become"
+path = "examples/actor/typed/typed_hotswap_become.rs"
 
 [[example]]
 name = "typed_intro_hello_world"

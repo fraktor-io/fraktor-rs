@@ -1,0 +1,7 @@
+get hello: Some("HELLO")
+get hi: Some("HI")
+get hi after evict: None
+get hello after evict: Some("HELLO")
+found 37 of 37 keys
+each key stays on its routee: true
+keys are split over several routees: true
