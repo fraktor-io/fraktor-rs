@@ -36,8 +36,8 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::task::TaskRegistry
 use crate::kernel::actor::actor_system::coordinated_shutdown::task::TerminationWatcher;
 use crate::kernel::actor::actor_system::coordinated_shutdown::task::{TaskFactory, TaskFuture};
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
-  CoordinatedShutdownError, CoordinatedShutdownFuture, CoordinatedShutdownSettings, JvmExitReason, Reason,
-  ShutdownPhase,
+  settings::CoordinatedShutdownSettings, CoordinatedShutdown, CoordinatedShutdownError, CoordinatedShutdownFuture,
+  JvmExitReason, Reason, ShutdownPhase,
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
 use crate::kernel::actor::actor_system::{termination::TerminationFuture, WeakActorSystem};
@@ -81,32 +81,6 @@ pub(super) const PHASE_ACTOR_SYSTEM_TERMINATE: &str = "actor-system-terminate";
 /// Minimum wait bound for the system JVM shutdown hook
 /// (`CoordinatedShutdown.scala:289`).
 const MIN_JVM_HOOK_TIMEOUT: Duration = Duration::from_secs(3);
-
-/// Runs the tasks registered in the phases of a shutdown, phase by phase.
-///
-/// Mirrors `org.apache.pekko.actor.CoordinatedShutdown`
-/// (`actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:385-959`)
-/// for the registration of tasks and the run of the phases. The extension
-/// [`CoordinatedShutdownId`](super::CoordinatedShutdownId) creates it from the
-/// [`CoordinatedShutdownSettings`] of the system's setup.
-///
-/// A task is a function that returns a future. The tasks of a phase start
-/// when the phase starts, and the next phase starts when all of them have
-/// ended, or when the phase times out. A task that captures the coordinated
-/// shutdown to add or cancel tasks should hold a [`Weak`](alloc::sync::Weak) reference: the
-/// shutdown owns its tasks until they start.
-///
-/// A wake of a task's future queues its poll and dispatches the drive on
-/// the shutdown's executor (the system's internal dispatcher), so a waker
-/// never polls the future synchronously on the waking thread. A panic
-/// in a task's function or future is the failure of the task, as an
-/// exception is in the original, when the execution host catches panics (a
-/// host on the standard library does). On a host that catches nothing, the
-/// panic unwinds to the caller that drove the run, the task never ends, and
-/// its phase ends at its timeout.
-pub struct CoordinatedShutdown {
-  shared: Arc<Shared>,
-}
 
 impl Extension for CoordinatedShutdown {}
 

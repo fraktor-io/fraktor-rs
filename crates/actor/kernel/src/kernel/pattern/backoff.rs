@@ -21,39 +21,32 @@
 //! actor with an exponentially growing delay.
 
 mod backoff_core;
+mod backoff_opts;
+mod backoff_supervisor;
 mod current_child;
 mod get_current_child;
 mod get_restart_count;
 mod handling_while_stopped;
-mod on_failure_options;
 mod on_restart_supervisor;
-mod on_stop_options;
 mod on_stop_supervisor;
-mod options;
-mod options_error;
-mod opts;
+pub mod options;
 mod reset;
 mod reset_restart_count;
 mod restart_bridge;
 mod restart_count;
 mod start_child;
-mod supervisor;
 
 pub(crate) use backoff_core::BackoffCore;
+pub use backoff_opts::BackoffOpts;
+pub use backoff_supervisor::BackoffSupervisor;
 pub use current_child::CurrentChild;
 pub use get_current_child::GetCurrentChild;
 pub use get_restart_count::GetRestartCount;
 pub(crate) use handling_while_stopped::HandlingWhileStopped;
-pub use on_failure_options::BackoffOnFailureOptions;
 pub(crate) use on_restart_supervisor::BackoffOnRestartSupervisor;
-pub use on_stop_options::BackoffOnStopOptions;
 pub(crate) use on_stop_supervisor::{BackoffOnStopSupervisor, FinalStopPredicate};
-pub use options::BackoffOptions;
-pub use options_error::BackoffOptionsError;
-pub use opts::BackoffOpts;
 pub use reset::Reset;
 pub(crate) use reset_restart_count::ResetRestartCount;
 pub(crate) use restart_bridge::BackoffRestartBridge;
 pub use restart_count::RestartCount;
 pub(crate) use start_child::StartChild;
-pub use supervisor::BackoffSupervisor;

@@ -32,7 +32,7 @@ use std::{
 
 use crate::kernel::{
   actor::actor_ref::ActorRef,
-  actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings,
+  actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings,
   actor::actor_system::ActorSystem,
   actor::setup::ActorSystemSetup,
   actor::{

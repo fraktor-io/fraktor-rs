@@ -86,7 +86,7 @@ use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
-use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
+use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::actor_system::SystemParts;

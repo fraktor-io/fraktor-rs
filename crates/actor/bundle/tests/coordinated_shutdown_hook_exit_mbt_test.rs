@@ -35,7 +35,8 @@ use std::sync::{Arc, Once};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
-  CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings,
+  settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+  CoordinatedShutdownId,
 };
 use fraktor_actor_kernel::kernel::actor::actor_system::{configuration::ShutdownHooksSettings, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;

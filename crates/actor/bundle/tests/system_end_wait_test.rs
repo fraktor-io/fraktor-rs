@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory};
-use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::{
   CoordinatedShutdownConfig, CoordinatedShutdownSettings,
 };
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;

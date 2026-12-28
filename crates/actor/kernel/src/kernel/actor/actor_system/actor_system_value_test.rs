@@ -43,7 +43,8 @@ use crate::kernel::message::Message;
 
 use super::ActorSystem;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
-  ActorSystemTerminateReason, CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings,
+  settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+  ActorSystemTerminateReason, CoordinatedShutdownId,
 };
 use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::actor::supervision::FailureCause;

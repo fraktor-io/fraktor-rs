@@ -32,8 +32,8 @@ use std::time::{Duration, Instant};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
-  CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings, Reason, ShutdownPhaseConfig,
-  UnknownReason,
+  settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+  CoordinatedShutdownId, Reason, ShutdownPhaseConfig, UnknownReason,
 };
 use fraktor_actor_kernel::kernel::actor::actor_system::{
   configuration::ShutdownHooksSettings, termination::TerminationFuture, ActorSystem,

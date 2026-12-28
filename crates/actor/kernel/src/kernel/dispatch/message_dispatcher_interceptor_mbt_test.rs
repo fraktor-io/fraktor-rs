@@ -38,7 +38,7 @@ use crate::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
-    actor_system::coordinated_shutdown::CoordinatedShutdownSettings,
+    actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings,
     actor_system::ActorSystem,
     logging::{LoggerSpec, LoggersSetup},
     scheduler::WeakScheduler,

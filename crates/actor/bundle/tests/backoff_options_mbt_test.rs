@@ -46,8 +46,8 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
   pattern::backoff::{
-    BackoffOptionsError, BackoffOpts, BackoffSupervisor, CurrentChild, GetCurrentChild, GetRestartCount, Reset,
-    RestartCount,
+    options::BackoffOptionsError, BackoffOpts, BackoffSupervisor, CurrentChild, GetCurrentChild, GetRestartCount,
+    Reset, RestartCount,
   },
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};

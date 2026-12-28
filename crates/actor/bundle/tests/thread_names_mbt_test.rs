@@ -54,7 +54,7 @@ use fraktor_actor_adaptor_std::{
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{
-      coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+      coordinated_shutdown::settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
       ActorSystem,
     },
     logging::{

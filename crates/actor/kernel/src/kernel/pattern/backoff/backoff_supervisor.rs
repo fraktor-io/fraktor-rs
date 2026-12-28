@@ -17,7 +17,7 @@
 //! Entry point for creating a backoff supervisor actor.
 
 use crate::kernel::actor::Props;
-use crate::kernel::pattern::backoff::{BackoffOptions, BackoffOptionsError};
+use crate::kernel::pattern::backoff::options::{BackoffOptions, BackoffOptionsError};
 use crate::kernel::pattern::{backoff::GetCurrentChild, backoff::GetRestartCount, backoff::Reset};
 
 /// Constructs [`Props`] for backoff supervisor actors and exposes command
@@ -28,8 +28,8 @@ pub struct BackoffSupervisor;
 
 impl BackoffSupervisor {
   /// Creates [`Props`] for a backoff supervisor from either
-  /// [`BackoffOnStopOptions`](super::BackoffOnStopOptions) or
-  /// [`BackoffOnFailureOptions`](super::BackoffOnFailureOptions).
+  /// [`BackoffOnStopOptions`](super::options::BackoffOnStopOptions) or
+  /// [`BackoffOnFailureOptions`](super::options::BackoffOnFailureOptions).
   ///
   /// # Errors
   ///

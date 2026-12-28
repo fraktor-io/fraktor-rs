@@ -31,7 +31,7 @@ use spin::Mutex;
 
 use super::{ExecutionContextExecutor, Handing};
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::actor_system::coordinated_shutdown::{
+use crate::kernel::actor::actor_system::coordinated_shutdown::settings::{
   CoordinatedShutdownConfig, CoordinatedShutdownSettings,
 };
 use crate::kernel::actor::actor_system::ActorSystem;

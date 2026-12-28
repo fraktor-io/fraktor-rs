@@ -20,7 +20,8 @@ use core::time::Duration;
 use loom::sync::Mutex;
 
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
-  CoordinatedShutdown, CoordinatedShutdownConfig, CoordinatedShutdownSettings, ShutdownPhaseConfig, UnknownReason,
+  settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+  CoordinatedShutdown, ShutdownPhaseConfig, UnknownReason,
 };
 use crate::kernel::actor::actor_system::{SystemPlatform, WeakActorSystem};
 use crate::kernel::actor::logging::LogLevel;

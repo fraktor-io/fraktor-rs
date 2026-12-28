@@ -33,7 +33,7 @@ use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+    actor_system::coordinated_shutdown::settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
     actor_system::ActorSystem,
     dispatch_settings::DispatchSettings,
     logging::{LoggerSpec, LoggersSetup},

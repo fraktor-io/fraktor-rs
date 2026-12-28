@@ -1365,6 +1365,13 @@
     ],
     "scope": "StdProcessExit::exit terminates a child process with the requested exit status code across representative codes (#549)."
   },
+  "coordinated-shutdown-settings": {
+    "mbt": [
+      "coordinated-shutdown-dag",
+      "coordinated-shutdown-system"
+    ],
+    "scope": "CoordinatedShutdownSettings orders the phases and applies the phase defaults of a CoordinatedShutdownConfig, and resolves the exit code with the default override of ClusterDowningReason (coordinated-shutdown-dag). The replayed system reads terminate_actor_system and exit_process without a reason (coordinated-shutdown-system)."
+  },
   "critical-u64": {
     "pbt": [
       "crates/actor/kernel/src/kernel/sync/critical_u64_test.rs#every_call_answers_as_a_64_bit_atomic"

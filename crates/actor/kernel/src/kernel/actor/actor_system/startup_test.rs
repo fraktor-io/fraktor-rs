@@ -39,7 +39,7 @@ use crate::kernel::{
     actor_context::ActorContext,
     actor_system::{
       configuration::SchedulerSettings,
-      coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+      coordinated_shutdown::settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
       ActorSystem,
     },
     deploy::{Deployer, DeploymentSection},

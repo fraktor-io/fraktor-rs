@@ -35,7 +35,7 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+    actor_system::coordinated_shutdown::settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
     actor_system::ActorSystem,
     dispatch_settings::DispatchSettings,
     logging::{LoggerSpec, LoggersSetup},

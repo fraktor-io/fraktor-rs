@@ -30,7 +30,7 @@ use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{coordinated_shutdown::CoordinatedShutdownSettings, ActorSystem},
+    actor_system::{coordinated_shutdown::settings::CoordinatedShutdownSettings, ActorSystem},
     dead_letter::DeadLetter,
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     setup::ActorSystemSetup,
