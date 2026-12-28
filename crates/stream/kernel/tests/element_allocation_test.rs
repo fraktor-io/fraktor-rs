@@ -80,11 +80,15 @@ fn allocations(work: impl FnOnce()) -> usize {
   ALLOCATIONS.get() - before
 }
 
-/// Pushes the numbers below `end`, then completes.
+/// Which numbers the source pushes in a box, as `emit_multiple` does behind its first element.
+type InBox = fn(u64) -> bool;
+
+/// Pushes the numbers up to `end`, then completes.
 #[derive(Clone)]
 struct Numbers {
   next: u64,
   end: u64,
+  in_box: InBox,
 }
 
 impl OutHandler for Numbers {
@@ -94,7 +98,9 @@ impl OutHandler for Numbers {
       return Ok(());
     }
     self.next += 1;
-    cx.push(OUT, (self.next, ())).map_err(StreamError::from_protocol)
+    let element: Number = (self.next, ());
+    if (self.in_box)(self.next) { cx.push_any(OUT, Box::new(element)) } else { cx.push(OUT, element) }
+      .map_err(StreamError::from_protocol)
   }
 }
 
@@ -185,9 +191,14 @@ fn grab_erased(cx: &mut StageContext<'_>) -> Result<(), StreamError> {
 }
 
 /// `numbers ~> flow ~> drain`, with an island boundary behind the source if `crosses`.
-fn graph<T: Send + 'static>(flow: &Flow<Number, T, NotUsed>, end: u64, take: Take, crosses: bool) -> IslandGraph {
+fn graph<T: Send + 'static>(
+  flow: &Flow<Number, T, NotUsed>,
+  numbers: Numbers,
+  take: Take,
+  crosses: bool,
+) -> IslandGraph {
   let mut dsl = GraphDsl::new();
-  let source = GraphFragment::from_stage(Numbers { next: 0, end });
+  let source = GraphFragment::from_stage(numbers);
   let source = if crosses { source.async_boundary() } else { source };
   let (from, _) = source.add_to(&mut dsl).expect("the source");
   let (through, _) = flow.graph().add_to(&mut dsl).expect("the flow");
@@ -201,9 +212,18 @@ fn graph<T: Send + 'static>(flow: &Flow<Number, T, NotUsed>, end: u64, take: Tak
 
 /// Returns what `ELEMENTS` more elements add to the allocations of a whole run.
 fn added_by_elements<T: Send + 'static>(flow: &Flow<Number, T, NotUsed>, take: Take, crosses: bool) -> usize {
+  added_by_some_in_boxes(flow, take, crosses, |_| false)
+}
+
+fn added_by_some_in_boxes<T: Send + 'static>(
+  flow: &Flow<Number, T, NotUsed>,
+  take: Take,
+  crosses: bool,
+  in_box: InBox,
+) -> usize {
   let run = |end| {
     allocations(|| {
-      let mut graph = graph(flow, end, take, crosses);
+      let mut graph = graph(flow, Numbers { next: 0, end, in_box }, take, crosses);
       graph.init();
       while !graph.is_completed() {
         assert!(graph.execute(EVENTS, EVENTS) > 0, "the graph goes on until it completes");
@@ -244,6 +264,23 @@ fn an_element_that_crosses_an_island_costs_no_allocation() {
   let requests = ELEMENTS as usize / 8;
   let added = added_by_elements(&doubled(), grab_typed::<u64>, true);
   assert_eq!(added, 4 * requests);
+}
+
+/// The downstream island takes a whole batch before its sink pulls again, so both batches hold typed elements and boxes
+/// at once. A batch allocates one block more for its boxes, and the input buffer uses its own again.
+#[test]
+fn a_box_among_typed_elements_costs_only_itself() {
+  let requests = ELEMENTS as usize / 8;
+  let mixes: [(InBox, usize); 4] = [
+    (|number| number % 8 == 0, 1),
+    (|number| number % 8 == 1, 1),
+    (|number| number % 8 != 1, 7),
+    (|number| number % 2 == 0, 4),
+  ];
+  for (in_box, boxes) in mixes {
+    let added = added_by_some_in_boxes(&doubled(), grab_typed::<u64>, true, in_box);
+    assert_eq!(added, (4 + 1 + boxes) * requests, "{boxes} of 8 elements are in a box");
+  }
 }
 
 #[test]

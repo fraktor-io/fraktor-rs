@@ -27,7 +27,7 @@ use core::ptr::from_ref;
 use std::panic;
 
 use super::{ElementBatch, ElementCell, ElementPayload};
-use crate::kernel::interpreter::typed_cell::TypedCell;
+use crate::kernel::interpreter::{typed_cell::TypedCell, typed_run::TypedRun};
 
 const CAPACITY: usize = 4;
 
@@ -134,6 +134,25 @@ fn a_boxed_element_keeps_its_box() {
   to.push_first_of(&mut from);
   let Some(ElementPayload::Boxed(element)) = to.pop(&mut None) else { panic!("the element is in its box") };
   assert_eq!(from_ref(element.downcast_ref::<[u64; 9]>().unwrap()).addr(), address);
+}
+
+/// Returns where the first element of the run lies.
+fn run_address(batch: &mut ElementBatch) -> usize {
+  let run = TypedRun::<u32>::open(&mut batch.run, CAPACITY).expect("a run of numbers");
+  from_ref(run.front().expect("an element")).addr()
+}
+
+#[test]
+fn an_element_beside_the_run_does_not_move_it() {
+  for other in [|| boxed(9_u32), || typed("9")] {
+    let mut batch = ElementBatch::new(CAPACITY);
+    drop(batch.push(typed(0_u32)));
+    let address = run_address(&mut batch);
+    assert!(batch.push(other()).is_none(), "the element keeps its box or cell");
+    assert!(batch.push(typed(1_u32)).is_some(), "the run goes on behind it");
+    assert_eq!(run_address(&mut batch), address);
+    assert_eq!(drained(batch), ["0", "9", "1"]);
+  }
 }
 
 #[test]

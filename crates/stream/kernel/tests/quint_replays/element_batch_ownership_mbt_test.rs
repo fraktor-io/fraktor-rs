@@ -54,9 +54,11 @@ const DEMAND: u32 = 8;
 
 const RUNS: &[(&str, usize)] = &[
   ("elementsOfOneTypeShareARunTest", 12),
-  ("anotherTypeMakesTheBatchMixedTest", 12),
+  ("anotherTypeKeepsItsCellTest", 12),
+  ("aBoxLeavesTheRunWholeTest", 12),
+  ("aRunGoesOnBehindABoxTest", 12),
   ("aBoxKeepsItsPlaceTest", 12),
-  ("aBufferThatWasMixedTakesARunTest", 12),
+  ("aBoxInFrontOfARunTest", 12),
   ("aSingleElementLeavesTheRunBehindTest", 8),
   ("aCompletionWaitsForTheBufferTest", 10),
   ("aFailureDropsTheBufferTest", 9),
@@ -69,8 +71,10 @@ const RUNS: &[(&str, usize)] = &[
 /// Each broken step, and where the replay notices it.
 const MUTANTS: &[(&str, &str)] = &[
   ("mutantPushLeavesTheElementInItsCellTest", "step 1 Push.held: expected 2, got 1"),
-  ("mutantConversionLosesAnElementTest", "step 2 Push.held: expected 1, got 2"),
-  ("mutantConversionDoublesAnElementTest", "step 2 Push.held: expected 3, got 2"),
+  ("mutantOtherElementGetsLostTest", "step 2 Push.held: expected 1, got 2"),
+  ("mutantOtherElementIsDoubledTest", "step 2 Push.held: expected 3, got 2"),
+  ("mutantBoxBreaksUpTheRunTest", "step 3 Push.kept: expected 5, got 3"),
+  ("mutantReceiveBreaksUpTheRunTest", "step 5 Receive.kept: expected 5, got 3"),
   ("mutantReceiveTakesTheLastTest", "step 6 Grab.got: expected 2, got 1"),
   ("mutantPullLosesAnElementTest", "step 5 Pull.held: expected 1, got 2"),
   ("mutantCompletionDropsTheBufferTest", "step 5 Hear.held: expected 0, got 2"),
