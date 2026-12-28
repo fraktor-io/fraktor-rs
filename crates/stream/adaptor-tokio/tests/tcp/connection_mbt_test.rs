@@ -167,11 +167,16 @@ impl Stage {
 
 /// The state of the specification, or the stage that has to reach it.
 #[derive(Deserialize)]
+#[serde(from = "Outside")]
 struct Observation {
-  #[serde(flatten)]
   outside: Outside,
-  #[serde(skip)]
   stage: Option<Rc<RefCell<Stage>>>,
+}
+
+impl From<Outside> for Observation {
+  fn from(outside: Outside) -> Self {
+    Self { outside, stage: None }
+  }
 }
 
 impl fmt::Debug for Observation {
