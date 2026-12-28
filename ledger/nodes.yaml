@@ -34139,10 +34139,10 @@ nodes:
     module: stream-tests
     class: FlowWithContextSpec
     test_cases_approx: 11
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で asFlowWithContext・mapError・追加の絞り込み演算子・unsafeDataVia・unsafeOptionalDataVia の 5 件を flow_with_context_spec.rs に移植し通過。alsoTo・alsoToContext・wireTap・wireTapContext の 4 件は側の Sink グラフ（Broadcast、#1891）、truncating の 1 件は takeWithin と dropWithin、mapMaterializedValue の 1 件は文脈フローの materialized value を待ち、Refs #1893 で次段へ引き継ぐ。"
+    reason: "全 11 件（L30・L47・L62・L84・L128・L176・L200・L221・L241・L261・L278）を flow_with_context_spec.rs に移植し通過（#1893）。"
   needs:
     testkit: ['extends-stream-spec', 'within', 'stream-testkit']
     premise_flags: []
@@ -34151,13 +34151,14 @@ nodes:
     coverage: approx
   cases:
     total: 11
-    ported: 5
-    passing: 5
+    ported: 11
+    passing: 11
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/flow_with_context_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FlowWithContextTest.java
   name: stream-tests:FlowWithContextTest
   kind: test
@@ -37361,7 +37362,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で 11 件を source_with_context_spec.rs に移植し通過。Java DSL のモジュール数の 1 件は Java DSL が無いため、truncating の 1 件は takeWithin と dropWithin、alsoTo 系 4 件は側の Sink グラフ（Broadcast、#1891）、mapMaterializedValue の 1 件は materialized value を待ち、Refs #1893 で次段へ引き継ぐ。"
+    reason: "18 件中 17 件を source_with_context_spec.rs に移植し通過（#1893）。残りは Java DSL のモジュール数を比べる 1 件（L69）だけで、Rust には Java DSL が無いため移植できない。扱いはオーナーの判断を待つ。"
   needs:
     testkit: ['extends-stream-spec', 'within', 'stream-testkit']
     premise_flags: []
@@ -37370,8 +37371,8 @@ nodes:
     coverage: approx
   cases:
     total: 18
-    ported: 11
-    passing: 11
+    ported: 17
+    passing: 17
     excluded: []
   rust:
     crate: fraktor-stream-testkit
