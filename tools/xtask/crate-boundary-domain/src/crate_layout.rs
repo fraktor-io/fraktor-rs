@@ -17,9 +17,10 @@ const SLASH: u8 = b'/';
 const CRATES: [u8; 7] = *b"crates/";
 const BUNDLE: [u8; 6] = *b"bundle";
 const DOMAIN: [u8; 6] = *b"domain";
-const DOMAIN_SUFFIX: [u8; 7] = *b"-domain";
-const KERNEL_DOMAIN: [u8; 13] = *b"kernel-domain";
-const TYPED_DOMAIN: [u8; 12] = *b"typed-domain";
+const KERNEL: [u8; 6] = *b"kernel";
+const PORT: [u8; 4] = *b"port";
+const TESTKIT: [u8; 7] = *b"testkit";
+const ADAPTOR_PREFIX: [u8; 8] = *b"adaptor-";
 const NAME_PREFIX: [u8; 8] = *b"fraktor-";
 const HYPHEN: [u8; 1] = *b"-";
 
@@ -34,8 +35,8 @@ pub fn judge_crate<'a>(
   let Some((group, role)) = placement(path) else {
     return LayoutVerdict::WrongDepth;
   };
-  if is_misplaced_domain(group, role) && !lists(frozen, path) {
-    return LayoutVerdict::WrongDomainRole;
+  if !follows_roles(group, role) && !lists(frozen, path) {
+    return LayoutVerdict::WrongRole;
   }
   let expected = expected_name(group, role, pinned_name(pinned, path));
   match name {
@@ -82,17 +83,48 @@ fn placement(path: &[u8]) -> Option<(&[u8], &[u8])> {
   }
 }
 
-/// Whether the path puts a pure domain crate anywhere but at the role `kernel-domain` or `typed-domain`.
-fn is_misplaced_domain(group: &[u8], role: &[u8]) -> bool {
-  ends_with(group, &DOMAIN_SUFFIX) || (is_domain_role(role) && !is_allowed_domain_role(role))
+/// Whether the last directory is a role, and no other part of the path is one: neither the group
+/// nor the name of an adaptor may end in a role.
+fn follows_roles(group: &[u8], role: &[u8]) -> bool {
+  is_role(role) && !ends_in_role(role) && !ends_in_role(group)
 }
 
-fn is_domain_role(role: &[u8]) -> bool {
-  equal(role, &DOMAIN) || ends_with(role, &DOMAIN_SUFFIX)
+/// The closed list of roles.
+fn is_role(directory: &[u8]) -> bool {
+  equal(directory, &DOMAIN)
+    || equal(directory, &KERNEL)
+    || equal(directory, &PORT)
+    || equal(directory, &TESTKIT)
+    || equal(directory, &BUNDLE)
+    || is_adaptor(directory)
 }
 
-fn is_allowed_domain_role(role: &[u8]) -> bool {
-  equal(role, &KERNEL_DOMAIN) || equal(role, &TYPED_DOMAIN)
+fn is_adaptor(directory: &[u8]) -> bool {
+  match strip_prefix(directory, &ADAPTOR_PREFIX) {
+    | Some(adaptor) => !adaptor.is_empty(),
+    | None => false,
+  }
+}
+
+/// Whether `directory` is `<something>-<role>`.
+fn ends_in_role(directory: &[u8]) -> bool {
+  let mut index = 0;
+  while index < directory.len() {
+    let (_, end) = directory.split_at(index);
+    if is_role_suffix(end) {
+      return true;
+    }
+    index += 1;
+  }
+  false
+}
+
+/// Whether `text` is `-<role>`.
+fn is_role_suffix(text: &[u8]) -> bool {
+  match strip_prefix(text, &HYPHEN) {
+    | Some(directory) => is_role(directory),
+    | None => false,
+  }
 }
 
 fn expected_name<'a>(group: &'a [u8], role: &'a [u8], pinned: Option<&'a [u8]>) -> ExpectedName<'a> {
@@ -184,14 +216,6 @@ fn strip_prefix<'a>(text: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
   } else {
     None
   }
-}
-
-fn ends_with(text: &[u8], suffix: &[u8]) -> bool {
-  if suffix.len() > text.len() {
-    return false;
-  }
-  let (_, end) = text.split_at(text.len() - suffix.len());
-  equal(end, suffix)
 }
 
 fn equal(left: &[u8], right: &[u8]) -> bool {

@@ -7,8 +7,8 @@ pub enum LayoutVerdict<'a> {
   Accepted,
   /// The path is not `crates/<group>/<role>`.
   WrongDepth,
-  /// The group ends in `-domain`, or the role is a domain role other than `kernel-domain` and
-  /// `typed-domain`. The crate is not frozen.
-  WrongDomainRole,
+  /// The role is not in the closed list, or the group or the name of an adaptor ends in a role. The
+  /// crate is not frozen.
+  WrongRole,
   WrongName(ExpectedName<'a>),
 }
