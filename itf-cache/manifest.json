@@ -34851,9 +34851,9 @@
       "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
       "itf_json_hash": "38adfe973a6857b9ff7a97545e796ed3b49bc84e66e91a4a6372ce1ee03903eb"
     },
-    "shard_allocation_contract/stepOfRounds": {
+    "shard_allocation_contract/start__stepOfRounds": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
-      "trace": "itf-cache/traces/shard_allocation_contract/stepOfRounds.itf.json",
+      "trace": "itf-cache/traces/shard_allocation_contract/start__stepOfRounds.itf.json",
       "kind": "run",
       "main": "shard_allocation_contract",
       "init": "start",
