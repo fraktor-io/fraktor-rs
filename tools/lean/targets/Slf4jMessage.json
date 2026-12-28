@@ -1,9 +1,9 @@
 {
   "rust_paths": [
     "crates/actor/bundle/src/adaptor/tracing_logger.rs",
-    "crates/actor/testkit-typed/src/logging_test_kit/logging_event.rs",
-    "crates/actor/testkit-typed/src/logging_test_kit.rs",
-    "crates/actor/testkit-typed/src/logging_test_kit/logging_test_kit_impl.rs"
+    "crates/actor-typed/testkit/src/logging_test_kit/logging_event.rs",
+    "crates/actor-typed/testkit/src/logging_test_kit.rs",
+    "crates/actor-typed/testkit/src/logging_test_kit/logging_test_kit_impl.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

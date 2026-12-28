@@ -91,7 +91,7 @@ fraktor-remote-testkit = { path = "../crates/remote/testkit" }
 fraktor-stream-kernel = { path = "../crates/stream/kernel" }
 fraktor-testkit = { path = "../crates/actor/testkit" }
 fraktor-testkit-itf = { path = "../tools/fraktor-testkit-itf" }
-fraktor-testkit-typed = { path = "../crates/actor/testkit-typed" }
+fraktor-testkit-typed = { path = "../crates/actor-typed/testkit" }
 quint-connect = "0.1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

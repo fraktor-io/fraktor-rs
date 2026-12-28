@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt",
-  "source": "crates/actor/testkit-typed/tests/quint_replays/timer_start_refusal_mbt_test.rs",
+  "source": "crates/actor-typed/testkit/tests/quint_replays/timer_start_refusal_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",

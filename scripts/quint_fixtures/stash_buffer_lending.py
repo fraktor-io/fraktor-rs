@@ -20,7 +20,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt",
-    out="crates/actor/testkit-typed/tests/stash_buffer_lending_traces.json",
+    out="crates/actor-typed/testkit/tests/stash_buffer_lending_traces.json",
     runs=("takeLentHeadTest", "lendAgainTest", "nestedReadsTest", "clearWhileLentTest", "takeHeadWhileLaterLentTest"),
     fields=("entries", "loans", "delivered", "failures"),
     project=project,

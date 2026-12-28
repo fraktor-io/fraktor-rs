@@ -207,10 +207,9 @@ fn config_crate_selection_parity_between_python_and_xtask() {
 
 fn target_grouped_dir(pkg: &str) -> String {
   let rest = pkg.strip_prefix("fraktor-").unwrap_or(pkg);
-  if matches!(rest, "testkit" | "testkit-typed") {
-    return format!("crates/actor/{rest}");
-  }
   match rest.split_once('-') {
+    | None if rest == "testkit" => "crates/actor/testkit".to_owned(),
+    | Some(("testkit", "typed")) => "crates/actor-typed/testkit".to_owned(),
     | Some((group, role)) => format!("crates/{group}/{role}"),
     | None => format!("crates/{rest}/bundle"),
   }

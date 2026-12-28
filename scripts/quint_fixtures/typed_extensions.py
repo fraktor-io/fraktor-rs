@@ -7,7 +7,7 @@ from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/typed_extensions_contract.qnt",
-    out="crates/actor/testkit-typed/tests/typed_extensions_traces.json",
+    out="crates/actor-typed/testkit/tests/typed_extensions_traces.json",
     runs=("idempotentRegisterTest", "overrideSetupTest", "failedCreationNoRetryTest", "startupMissingTest"),
     fields=("status", "createCount", "source", "startupFailed", "lastOutcome"),
     mutants=(

@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/typed/specs/interface/behavior_or_else_contract.qnt",
-  "source": "crates/actor/testkit-typed/tests/behavior_or_else_mbt_test.rs",
+  "source": "crates/actor-typed/testkit/tests/behavior_or_else_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
@@ -16,12 +16,12 @@
   "job": "check",
   "step": "cargo test",
   "fixtures": [
-    "crates/actor/testkit-typed/tests/behavior_or_else_continue_after_first_match_traces.json",
-    "crates/actor/testkit-typed/tests/behavior_or_else_reverse_handler_priority_traces.json",
-    "crates/actor/testkit-typed/tests/behavior_or_else_discard_matched_next_state_traces.json",
-    "crates/actor/testkit-typed/tests/behavior_or_else_rewind_other_handler_state_traces.json",
-    "crates/actor/testkit-typed/tests/behavior_or_else_ignore_stop_from_handler_traces.json",
-    "crates/actor/testkit-typed/tests/behavior_or_else_commit_on_handler_error_traces.json"
+    "crates/actor-typed/testkit/tests/behavior_or_else_continue_after_first_match_traces.json",
+    "crates/actor-typed/testkit/tests/behavior_or_else_reverse_handler_priority_traces.json",
+    "crates/actor-typed/testkit/tests/behavior_or_else_discard_matched_next_state_traces.json",
+    "crates/actor-typed/testkit/tests/behavior_or_else_rewind_other_handler_state_traces.json",
+    "crates/actor-typed/testkit/tests/behavior_or_else_ignore_stop_from_handler_traces.json",
+    "crates/actor-typed/testkit/tests/behavior_or_else_commit_on_handler_error_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }

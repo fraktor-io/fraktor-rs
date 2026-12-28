@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt",
+  "spec": "crates/actor-typed/testkit/specs/interface/failure_description_contract.qnt",
   "main": "failure_description",
   "invariant": "invariant",
   "max_steps": 6,

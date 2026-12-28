@@ -2,7 +2,7 @@
 
 English | [日本語](./actor-typed-plan.ja.md)
 
-Status: Option B (standalone crates `crates/actor/typed` and `crates/actor/testkit-typed`) is adopted, and implementation and spec porting are in progress. The parent issue is #1177. The rest of this document records the boundary survey and the porting plan for groups T0 through T9 and H as of the start baseline (`20fd58ffd545`).
+Status: Option B (standalone crates `crates/actor/typed` and `crates/actor-typed/testkit`) is adopted, and implementation and spec porting are in progress. The parent issue is #1177. The rest of this document records the boundary survey and the porting plan for groups T0 through T9 and H as of the start baseline (`20fd58ffd545`).
 
 Pinned revisions: fraktor-rs main `20fd58ffd545`, Pekko v2.0.0 `9fbd2283b1cf`, and the legacy implementation `j5ik2o/fraktor-rs` main `e4c0651b0e9b`.
 
@@ -143,9 +143,9 @@ Reference value (Jev `jev-latest`, advisory): Option A 0.00, Option B 0.96, Opti
 
 We do not split `scaladsl` and `javadsl`. Rust provides one DSL.
 
-**`crates/actor/testkit-typed` (`std`).** Corresponds to upstream `actor-testkit-typed`. Dependencies are `fraktor-actor-typed`, `fraktor-actor-kernel`, `fraktor-actor-port`, the `fraktor-actor` bundle to assemble a `std` system (using the `adaptor` module defined by the bundle, not a re-export), and `fraktor-testkit`. Modules are `behavior_test_kit` (`BehaviorTestKit`, `TestInbox`, `Effect`, stub context and system), `actor_test_kit`, `test_probe`, `manual_time`, and `logging_test_kit`.
+**`crates/actor-typed/testkit` (`std`).** Corresponds to upstream `actor-testkit-typed`. Dependencies are `fraktor-actor-typed`, `fraktor-actor-kernel`, `fraktor-actor-port`, the `fraktor-actor` bundle to assemble a `std` system (using the `adaptor` module defined by the bundle, not a re-export), and `fraktor-testkit`. Modules are `behavior_test_kit` (`BehaviorTestKit`, `TestInbox`, `Effect`, stub context and system), `actor_test_kit`, `test_probe`, `manual_time`, and `logging_test_kit`.
 
-**Test location.** All 120 nodes from upstream `actor-typed-tests` and 26 nodes from `actor-testkit-typed` live directly under `crates/actor/testkit-typed/tests/`, where Cargo discovers them automatically (flattened in #1830 to avoid manual `[[test]]` conflicts in `Cargo.toml`). `fraktor-actor-typed` does not add dev-dependencies back on testkit or the bundle (the same rule as kernel in #931).
+**Test location.** All 120 nodes from upstream `actor-typed-tests` and 26 nodes from `actor-testkit-typed` live directly under `crates/actor-typed/testkit/tests/`, where Cargo discovers them automatically (flattened in #1830 to avoid manual `[[test]]` conflicts in `Cargo.toml`). `fraktor-actor-typed` does not add dev-dependencies back on testkit or the bundle (the same rule as kernel in #931).
 
 **Lessons from the legacy implementation (`modules/actor-core-typed` in `j5ik2o/fraktor-rs`).** Files reviewed: `Cargo.toml`, `src/` layout, `src/actor/typed_actor.rs`, `src/dsl/supervise.rs`, and `docs/rfc/0008-actor-typed-layer.md`.
 

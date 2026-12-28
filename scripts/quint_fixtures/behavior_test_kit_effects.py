@@ -1,12 +1,12 @@
-"""The fixture of crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt (#1301)."""
+"""The fixture of crates/actor-typed/testkit/specs/interface/behavior_test_kit_effects_contract.qnt (#1301)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt",
-    out="crates/actor/testkit-typed/tests/behavior_test_kit_effects_traces.json",
+    spec="crates/actor-typed/testkit/specs/interface/behavior_test_kit_effects_contract.qnt",
+    out="crates/actor-typed/testkit/tests/behavior_test_kit_effects_traces.json",
     runs=("childEffectsTest", "receiveTimeoutAndScheduleTest", "timerRestartAndCancelTest", "cancelAllTimersTest"),
     fields=("emitted", "lastKind", "lastName", "overriding"),
     project=project_stream_value,

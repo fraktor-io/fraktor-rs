@@ -20,7 +20,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/spawn_protocol_contract.qnt",
-    out="crates/actor/testkit-typed/tests/spawn_protocol_traces.json",
+    out="crates/actor-typed/testkit/tests/spawn_protocol_traces.json",
     runs=("uniqueNameCollisionAndSkipTest", "anonymousAndNamedSpawnTest", "stopChildFreesNameForReuseTest"),
     fields=("children", "anonSeq", "lastReplyName", "lastSpawnKind", "spawnCount"),
     project=project,

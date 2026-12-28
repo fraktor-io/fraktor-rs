@@ -4133,7 +4133,7 @@ LABELER_GLOBS = {
         "crates/actor/adaptor-*/**",
         "crates/actor/testkit/**",
     ],
-    "area:actor-typed": ["crates/actor/typed/**", "crates/actor-typed/domain/**", "crates/actor/testkit-typed/**"],
+    "area:actor-typed": ["crates/actor/typed/**", "crates/actor-typed/domain/**", "crates/actor-typed/testkit/**"],
     "area:stream": ["crates/stream/**", "crates/stream-typed/**"],
     "area:remote": ["crates/remote/**"],
     "area:examples": ["examples/**"],

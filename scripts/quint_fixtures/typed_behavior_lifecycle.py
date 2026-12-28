@@ -21,7 +21,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/typed_behavior_lifecycle_contract.qnt",
-    out="crates/actor/testkit-typed/tests/typed_behavior_lifecycle_traces.json",
+    out="crates/actor-typed/testkit/tests/typed_behavior_lifecycle_traces.json",
     runs=(
         "nestedSetupStartsOnceTest",
         "initialSameRejectedTest",

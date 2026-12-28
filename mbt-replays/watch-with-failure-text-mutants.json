@@ -1,6 +1,6 @@
 {
-  "spec": "crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt",
-  "source": "crates/actor/testkit-typed/tests/quint_replays/watch_with_failure_text_mbt_test.rs",
+  "spec": "crates/actor-typed/testkit/specs/interface/watch_with_failure_text_contract.qnt",
+  "source": "crates/actor-typed/testkit/tests/quint_replays/watch_with_failure_text_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
