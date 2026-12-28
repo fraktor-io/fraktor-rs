@@ -64,6 +64,21 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     Self { graph }
   }
 
+  /// Creates a flow that sends its input to `sink` and takes its output from `source`, which stay
+  /// independent of each other (`Flow.fromSinkAndSourceMat`, `Flow.scala:584-588`).
+  #[must_use]
+  pub fn from_sink_and_source_mat<Mat1: Send + 'static, Mat2: Send + 'static>(
+    sink: Sink<In, Mat1>,
+    source: Source<Out, Mat2>,
+    combine: impl Fn(Mat1, Mat2) -> Mat + Send + Sync + 'static,
+  ) -> Self {
+    Self::from_graph(GraphFragment::new(move |builder| {
+      let (inlet, left) = sink.graph().add_to(builder)?;
+      let (outlet, right) = source.graph().add_to(builder)?;
+      Ok((FlowShape::new(inlet, outlet), builder.combine(left, right, combine)?))
+    }))
+  }
+
   /// Defers flow creation until the stream starts, exposing the materializer and the
   /// [`Attributes`] of this flow (`Flow.fromMaterializer`, `Flow.scala:529`).
   ///

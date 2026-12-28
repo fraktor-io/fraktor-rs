@@ -6501,7 +6501,7 @@
   },
   "stream-graph-fragment-composition": {
     "exclude": "pending-issue:#74",
-    "reason": "The topology and attribute replays omit reversed bidirectional flows, fragment naming, PortOps::via and reverse connections through flows and fan-out stages."
+    "reason": "The topology and attribute replays omit reversed bidirectional flows, fragment naming, PortOps::via, reverse connections through flows and fan-out stages, and flows made of an uncoupled sink and source."
   },
   "stream-graph-interpreter-abort": {
     "mbt": [
@@ -6753,6 +6753,10 @@
       "crates/stream/kernel/specs/interface/map_async_partitioned_contract.qnt#silentAfterCancel"
     ],
     "scope": "MapAsyncPartitionedStage::new holds each key until emission. PartitionOrder::Ordered waits for the input head, while PartitionOrder::Unordered emits a ready key on demand. Cancellation prevents late output and queued starts."
+  },
+  "stream-materialized-value-outlet": {
+    "exclude": "pending-issue:#112",
+    "reason": "GraphMatValueSpec runs GraphDsl::materialized_value and Source::maybe on the actor-hosted materializer. No replay drives the two methods: basic_sources_sinks_contract.qnt covers only the MaybeSource stage they add."
   },
   "stream-materializer-default-attributes": {
     "mbt": [

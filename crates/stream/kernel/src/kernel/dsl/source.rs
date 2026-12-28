@@ -34,7 +34,9 @@ use crate::kernel::{
   graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{
-    basic_sources_sinks::SinkValue, recover::RecoverSource, LogStage, LogWithMarkerStage, SourceStage, TypedFlowStage,
+    basic_sources_sinks::{MaybePromise, MaybeSource, SinkValue},
+    recover::RecoverSource,
+    LogStage, LogWithMarkerStage, SourceStage, TypedFlowStage,
   },
   shape::{FlowShape, Outlet},
   substream::{sink::SubSink, source::SubSource},
@@ -110,6 +112,15 @@ impl<Out: Send + 'static> Source<Out> {
   pub fn from_publisher(publisher: Arc<dyn Publisher<Out>>) -> Self {
     let module = SourceModule::new(move |_| Ok((publisher.clone(), NotUsed)));
     Self { graph: GraphFragment::new(move |builder| Ok(builder.add_source_module(module))) }
+  }
+}
+
+impl<Out: Send + 'static> Source<Out, MaybePromise<Out>> {
+  /// Creates a source that emits the element its materialized promise is completed with, or
+  /// completes empty for `None` (`Source.maybe`, `Source.scala:595`).
+  #[must_use]
+  pub fn maybe() -> Self {
+    Self::from_stage("maybeSource", MaybeSource::new())
   }
 }
 
