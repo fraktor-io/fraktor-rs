@@ -40,11 +40,14 @@ use crate::storage::{
 const SPEC: &str = "specs/impl/file_state_change_order_impl.qnt";
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Observed {
-  files: BTreeMap<String, u64>,
+  file_a: u64,
+  file_b: u64,
   highest: u64,
   cursor: u64,
-  got: BTreeMap<String, u64>,
+  got_a: u64,
+  got_b: u64,
 }
 
 struct Scene {
@@ -134,12 +137,14 @@ impl ReplayDriver for Scene {
   }
 
   fn observe_state(&self) -> ReplayResult<Observed> {
-    let file = |id: &String| (id.clone(), self.store().core.load_slot(id).expect("slot").offset);
+    let file = |id| self.store().core.load_slot(id).expect("slot").offset;
     Ok(Observed {
-      files: self.got.keys().map(file).collect(),
+      file_a: file("a"),
+      file_b: file("b"),
       highest: position(&self.page(0).highest),
       cursor: self.cursor,
-      got: self.got.clone(),
+      got_a: self.got["a"],
+      got_b: self.got["b"],
     })
   }
 }
@@ -160,8 +165,8 @@ fn file_state_change_order_rejects_mutants() {
   assert_eq!(
     divergences,
     [
-      "mutantFollowUnsynced cursor: model 3, storage 0",
-      "mutantFlushForgets highest: model 2, storage 3",
+      "mutantFollowUnsynced cursor: model 3, storage 2",
+      "mutantFlushForgets highest: model 5, storage 6",
       "mutantPublishUnsynced highest: model 3, storage 2",
     ]
   );
