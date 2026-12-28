@@ -10,7 +10,8 @@ the other way round. Only that crate may use `fraktor-actor-typed-domain` of the
 
 The classic persistence crates never use the typed ones (#3410): an `EventSourcedBehavior` is built on the classic
 journal and snapshot store, never the other way round. Only `fraktor-persistence-typed-kernel` may use
-`fraktor-persistence-typed-domain`. Likewise, no crate of `crates/stream/` uses one of `crates/stream-typed/` (#3426).
+`fraktor-persistence-typed-domain`. The test kit may use the typed kernel, and the typed domain in its tests alone.
+Likewise, no crate of `crates/stream/` uses one of `crates/stream-typed/` (#3426).
 
 The stream kernel and its std adaptor take no new external crate, the compression codecs live in their own adaptor
 crates with only their approved codec crate (#1900, owner approval), and no stream crate uses `parking_lot`. The
@@ -171,17 +172,12 @@ ALLOWED = {
     # Both crates implement `TaskExecutor`, whose `execute` returns the `ExecutionFailure` of the port (#3040).
     PERSISTENCE_ADAPTOR_STD: {PORT, KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_DOMAIN},
     # The conformance suites of the plugins start an actor system (`JournalSpec.scala:60`).
-    PERSISTENCE_TESTKIT: {PORT, KERNEL, ADAPTOR_STD, BUNDLE, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_DOMAIN},
+    # `persistence-testkit` depends on `persistenceTyped`, `testkit` and `actorTestkitTyped` (`build.sbt:348-353`).
+    PERSISTENCE_TESTKIT: {PORT, KERNEL, ADAPTOR_STD, BUNDLE, TYPED, TESTKIT_TYPED}
+    | {PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_DOMAIN, PERSISTENCE_TYPED},
     PERSISTENCE_TYPED_DOMAIN: set(),
-    PERSISTENCE_TYPED: {
-        PORT,
-        KERNEL,
-        TYPED,
-        PERSISTENCE_PORT,
-        PERSISTENCE_KERNEL,
-        PERSISTENCE_DOMAIN,
-        PERSISTENCE_TYPED_DOMAIN,
-    },
+    PERSISTENCE_TYPED: {PORT, KERNEL, TYPED, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_DOMAIN}
+    | {PERSISTENCE_TYPED_DOMAIN},
     # The bundle takes the storage plugins from the classic bundle and never names a domain crate (#3427).
     PERSISTENCE_TYPED_BUNDLE: {PERSISTENCE_BUNDLE, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_TYPED},
     **REMOTE_ALLOWED,
@@ -229,7 +225,7 @@ DEV_ONLY = {
     # The projection tests of the file read journal run the public queries as streams (#952).
     PERSISTENCE_ADAPTOR_STD: {BUNDLE, ADAPTOR_STD, PERSISTENCE_TESTKIT, TESTKIT, TESTKIT_ITF}
     | {PERSISTENCE_QUERY, STREAM_KERNEL, STREAM_TESTKIT},
-    PERSISTENCE_TESTKIT: {TESTKIT},
+    PERSISTENCE_TESTKIT: {TESTKIT, PERSISTENCE_TYPED_DOMAIN},
     PERSISTENCE_TYPED: {BUNDLE, PERSISTENCE_TESTKIT, TESTKIT_TYPED, TESTKIT_ITF},
     PERSISTENCE_TYPED_BUNDLE: {BUNDLE, ADAPTOR_STD, KERNEL, TYPED, PERSISTENCE_TESTKIT, TESTKIT_TYPED},
 }
