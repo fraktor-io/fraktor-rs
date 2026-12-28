@@ -37622,10 +37622,10 @@ nodes:
     module: stream-tests
     class: StreamDispatcherSpec
     test_cases_approx: 2
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "1 件を移植・緑化済み（#1888）。残りは非推奨の別名 pekko.stream.default-blocking-io-dispatcher（stream の reference.conf:204）の lookup（:34-40）。actor kernel の DispatchSettings にこの別名が無く、lookup は not configured になる。"
+    reason: "原典の 2 件（StreamDispatcherSpec.scala:24-29, 34-40）を移植し通過（#1888、#2790）。非推奨の別名 pekko.stream.default-blocking-io-dispatcher（stream の reference.conf:204）は actor kernel の DispatchSettings が既定で解決する。"
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -37634,8 +37634,8 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 1
-    passing: 1
+    ported: 2
+    passing: 2
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -37645,6 +37645,7 @@ nodes:
       kind: auxiliary
       reason: "#1888 で追加した、DispatcherAttribute の定数と materializer の既定値を確かめる補助試験。原典のケースではない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
   name: stream-tests:StreamRefsSpec
   kind: test
