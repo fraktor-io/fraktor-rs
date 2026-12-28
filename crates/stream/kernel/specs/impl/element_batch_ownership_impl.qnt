@@ -45,8 +45,8 @@ module element_batch_ownership_impl {
   // fraktor-added: how a stage pushes an element.
   type Form = Small | Other | InBox
 
-  // fraktor-added: the memory for the elements of one type, side by side.
-  type Run = NoRun | RunOf(Form)
+  // fraktor-added: the memory for the elements of one type, side by side. No box is ever in a run.
+  type Run = NoRun | RunSmall | RunOther
 
   // fraktor-added: how many elements a batch holds, and how many of them are in its run.
   type Store = { count: int, inRun: int, memory: Run }
@@ -130,14 +130,17 @@ module element_batch_ownership_impl {
     else if (element == 2) { ...alone, second: is }
     else { ...alone, third: is }
 
+  // fraktor-added: the run for elements of `form`, which is not `InBox`.
+  pure def runOf(form: Form): Run = if (form == Small) RunSmall else RunOther
+
   // fraktor-added: an element goes into the run of its type, whatever lies beside that. An empty run makes way for it.
   pure def joinsRun(store: Store, form: Form): bool =
-    form != InBox and (store.inRun == 0 or store.memory == RunOf(form))
+    form != InBox and (store.inRun == 0 or store.memory == runOf(form))
 
   // An element moves to the end of `store`, into the run or beside it. The run stays as it is in both cases.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:463-485
   pure def appended(store: Store, form: Form, isInRun: bool): Store =
-    if (isInRun) { count: store.count + 1, inRun: store.inRun + 1, memory: RunOf(form) }
+    if (isInRun) { count: store.count + 1, inRun: store.inRun + 1, memory: runOf(form) }
     else { ...store, count: store.count + 1 }
 
   // The first element leaves `store`.
@@ -307,18 +310,26 @@ module element_batch_ownership_impl {
     lastAction' = Release,
   }
 
-  // fraktor-added: next-state relation of the model.
-  action step: bool = any {
-    push(Small), push(Other), push(InBox),
-    flush(Running), flush(Completing), flush(Failing),
-    receive, hear, pull, grab, cancel, abort, release,
+  // fraktor-added: a push of any form.
+  action pushAny: bool = {
+    nondet form = Set(Small, Other, InBox).oneOf()
+    push(form)
   }
+
+  // fraktor-added: a flush with any end.
+  action flushAny: bool = {
+    nondet end = Set(Running, Completing, Failing).oneOf()
+    flush(end)
+  }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any { pushAny, flushAny, receive, hear, pull, grab, cancel, abort, release }
 
   // fraktor-added: negative control, the element is in its batch and still in its cell.
   action mutantPushLeavesTheElementInItsCell: bool = all {
     state.phase == Filling, state.outgoing.count == 0,
     state' = {
-      ...state, outgoing: { count: 1, inRun: 1, memory: RunOf(Small) }, hasUpCell: true, held: 2, kept: 2,
+      ...state, outgoing: { count: 1, inRun: 1, memory: RunSmall }, hasUpCell: true, held: 2, kept: 2,
       seen: contract::pushes(state.seen),
     },
     lastAction' = Push({ form: Small }),
@@ -326,7 +337,7 @@ module element_batch_ownership_impl {
 
   // fraktor-added: negative control, with an element of another type the batch has `count` elements.
   action mutantOtherElement(count: int): bool = all {
-    state.phase == Filling, state.outgoing == { count: 1, inRun: 1, memory: RunOf(Small) },
+    state.phase == Filling, state.outgoing == { count: 1, inRun: 1, memory: RunSmall },
     state' = counted({
       ...state, forms: withForm(state.forms, 2, Other), alone: withAlone(state.alone, 2, true), hasUpCell: false,
       outgoing: { ...state.outgoing, count: count }, seen: contract::pushes(state.seen),
@@ -483,7 +494,7 @@ module element_batch_ownership_impl {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:498
   run aSingleElementLeavesTheRunBehindTest = init
-    .then(push(Other)).then(flush(Running)).expect(state.outgoing.memory == RunOf(Other) and state.kept == 3 and invariant)
+    .then(push(Other)).then(flush(Running)).expect(state.outgoing.memory == RunOther and state.kept == 3 and invariant)
     .then(receive).then(pull).then(grab).expect(state.got == 1 and state.held == 0 and invariant)
     .then(abort).expect(state.kept == 1 and invariant)
     .then(release).expect(state.kept == 0 and invariant)

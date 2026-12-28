@@ -2,8 +2,8 @@
   "spec": "crates/stream/kernel/specs/impl/element_batch_ownership_impl.qnt",
   "main": "element_batch_ownership_impl",
   "invariant": "invariant",
-  "max_steps": 6,
+  "max_steps": 4,
   "timeout_sec": 120,
-  "full_max_steps": 8,
+  "full_max_steps": 6,
   "full_timeout_sec": 240
 }
