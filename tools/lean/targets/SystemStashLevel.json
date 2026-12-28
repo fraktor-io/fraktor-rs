@@ -1,0 +1,34 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs",
+    "crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/SystemStashLevel.lean",
+    "tools/lean/product/SystemStashLevel/*"
+  ],
+  "axioms_file": "product/SystemStashLevel/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::dispatch::mailbox::system_stash_level::SystemStashLevel::new,crate::dispatch::mailbox::system_stash_level::SystemStashLevel::can_stash,crate::dispatch::mailbox::system_stash_level::SystemStashLevel::should_stash,crate::dispatch::mailbox::system_stash_level::SystemStashLevel::is_below",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "SystemStashLevel.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/SystemStashLevel/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/SystemStashLevel/Funs.lean"
+      }
+    ]
+  }
+}

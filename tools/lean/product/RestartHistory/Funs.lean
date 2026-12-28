@@ -6463,6 +6463,231 @@ impl_def dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpEq
     dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}::clone]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 27:9-27:14
+    Visibility: public -/
+def
+  dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.system_stash_level.SystemStashLevel) :
+  Result dispatch.mailbox.system_stash_level.SystemStashLevel
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 27:9-27:14 -/
+@[reducible]
+def dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCloneClone :
+  core.clone.Clone dispatch.mailbox.system_stash_level.SystemStashLevel := {
+  clone :=
+    dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 27:16-27:20 -/
+@[reducible]
+def dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreMarkerCopy :
+  core.marker.Copy dispatch.mailbox.system_stash_level.SystemStashLevel := {
+  cloneInst :=
+    dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel> for fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 27:22-27:31
+    Visibility: public -/
+def
+  dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCmpPartialEqSystemStashLevel.eq
+  (self : dispatch.mailbox.system_stash_level.SystemStashLevel)
+  (other : dispatch.mailbox.system_stash_level.SystemStashLevel) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel> for fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 27:22-27:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCmpPartialEqSystemStashLevel
+  : core.cmp.PartialEq dispatch.mailbox.system_stash_level.SystemStashLevel
+  dispatch.mailbox.system_stash_level.SystemStashLevel := {
+  eq :=
+    dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCmpPartialEqSystemStashLevel.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCmpPartialEqSystemStashLevel
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 27:22-27:31 -/
+@[reducible]
+def
+  dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.system_stash_level.SystemStashLevel := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 27:33-27:35 -/
+@[reducible]
+impl_def dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCmpEq :
+  core.cmp.Eq dispatch.mailbox.system_stash_level.SystemStashLevel := {
+  partialEqInst :=
+    dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCmpPartialEqSystemStashLevel
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.system_stash_level.SystemStashLevel.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}::new]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 46:2-54:3
+    Visibility: public -/
+def dispatch.mailbox.system_stash_level.SystemStashLevel.new
+  (waits_for_children : Bool) (mailbox_suspended : Bool) :
+  Result dispatch.mailbox.system_stash_level.SystemStashLevel
+  := do
+  if waits_for_children
+  then
+    ok dispatch.mailbox.system_stash_level.SystemStashLevel.WaitingForChildren
+  else
+    if mailbox_suspended
+    then ok dispatch.mailbox.system_stash_level.SystemStashLevel.Suspended
+    else ok dispatch.mailbox.system_stash_level.SystemStashLevel.Default
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}::should_stash]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 71:2-83:3
+    Visibility: public -/
+def dispatch.mailbox.system_stash_level.SystemStashLevel.should_stash
+  (self : dispatch.mailbox.system_stash_level.SystemStashLevel)
+  (kind : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  :
+  Result Bool
+  := do
+  match self with
+  | dispatch.mailbox.system_stash_level.SystemStashLevel.Default => ok false
+  | dispatch.mailbox.system_stash_level.SystemStashLevel.Suspended =>
+    match kind with
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Create
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Suspend
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Resume
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Recreate
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Failed
+      =>
+      ok true
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Terminate
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Supervise
+      =>
+      ok false
+    | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Watch
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Unwatch
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.DeathWatchNotification
+      =>
+      ok false
+  | dispatch.mailbox.system_stash_level.SystemStashLevel.WaitingForChildren =>
+    match kind with
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Create
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Suspend
+      =>
+      ok true
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Resume
+      =>
+      ok true
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Recreate
+      =>
+      ok true
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Failed
+      =>
+      ok true
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Terminate
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Supervise
+      =>
+      ok false
+    | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Watch
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Unwatch
+      =>
+      ok false
+    |
+      dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.DeathWatchNotification
+      =>
+      ok false
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}::can_stash]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 60:2-62:3
+    Visibility: public -/
+def dispatch.mailbox.system_stash_level.SystemStashLevel.can_stash
+  (kind : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  :
+  Result Bool
+  := do
+  dispatch.mailbox.system_stash_level.SystemStashLevel.should_stash
+    dispatch.mailbox.system_stash_level.SystemStashLevel.WaitingForChildren
+    kind
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::{fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel}::is_below]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 89:2-95:3
+    Visibility: public -/
+def dispatch.mailbox.system_stash_level.SystemStashLevel.is_below
+  (self : dispatch.mailbox.system_stash_level.SystemStashLevel)
+  (before : dispatch.mailbox.system_stash_level.SystemStashLevel) :
+  Result Bool
+  := do
+  match self with
+  | dispatch.mailbox.system_stash_level.SystemStashLevel.Default =>
+    let b ←
+      match before with
+      | dispatch.mailbox.system_stash_level.SystemStashLevel.Default => ok true
+      | dispatch.mailbox.system_stash_level.SystemStashLevel.Suspended =>
+        ok false
+      | dispatch.mailbox.system_stash_level.SystemStashLevel.WaitingForChildren
+        =>
+        ok false
+    ok (¬ b)
+  | dispatch.mailbox.system_stash_level.SystemStashLevel.Suspended =>
+    match before with
+    | dispatch.mailbox.system_stash_level.SystemStashLevel.Default => ok false
+    | dispatch.mailbox.system_stash_level.SystemStashLevel.Suspended =>
+      ok false
+    | dispatch.mailbox.system_stash_level.SystemStashLevel.WaitingForChildren
+      =>
+      ok true
+  | dispatch.mailbox.system_stash_level.SystemStashLevel.WaitingForChildren =>
+    ok false
+
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:9-34:14
     Visibility: public -/
