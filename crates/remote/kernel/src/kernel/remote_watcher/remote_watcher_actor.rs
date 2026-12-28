@@ -19,6 +19,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -32,7 +33,6 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::remote_watcher::RemoteWatchEligibility;
 
 use super::{

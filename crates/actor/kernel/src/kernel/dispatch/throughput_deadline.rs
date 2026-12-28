@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy;
+use fraktor_actor_domain::dispatch::DefaultDispatcherPolicy;
 
 /// The time after which a run takes no further message.
 ///

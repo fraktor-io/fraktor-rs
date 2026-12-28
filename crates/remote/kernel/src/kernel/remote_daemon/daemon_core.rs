@@ -23,6 +23,7 @@ use alloc::{
 };
 use core::{fmt::Display, mem};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
@@ -37,7 +38,6 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   sync::{switch::Switch, Arc, SpinLockFactory},
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::remote_daemon::{ChildMatch, CreateRequest, CreateVerdict, HookProgress, SupervisorWatch};
 

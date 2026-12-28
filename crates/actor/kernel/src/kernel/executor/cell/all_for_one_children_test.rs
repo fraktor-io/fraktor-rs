@@ -28,7 +28,7 @@ use crate::kernel::{
   dispatch::{RestartCause, SystemMessage},
   executor::NoOpBoundary,
 };
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 fn child(name: &str) -> ActorRef {
   let parent = ActorPath::from_root(RootActorPath::new(Address::new("fraktor", "all-for-one"))).with_child("parent");

@@ -18,11 +18,11 @@
 
 use alloc::{format, string::String, sync::Arc};
 
+use fraktor_actor_domain::actor::{ActorPathUid, Address};
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem,
   address::AddressDisplay, extension::Extension, logging::Debug, ClassicActorSystemProvider,
 };
-use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
 
 use crate::{
   actor_ref::{resolver_id::ActorRefResolverId, ActorRef},

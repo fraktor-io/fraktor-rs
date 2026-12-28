@@ -30,7 +30,7 @@ use std::{
   sync::Arc,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   internal::routing::{ConsistentHashingLogic, RandomLogic, RoundRobinLogic, RoutingLogic},

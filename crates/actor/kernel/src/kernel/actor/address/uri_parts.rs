@@ -20,7 +20,7 @@
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::text::decode_utf8;
 

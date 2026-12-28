@@ -19,7 +19,7 @@
 use core::any::Any;
 use core::mem;
 
-use fraktor_actor_kernel_domain::extension::ExtensionCaller;
+use fraktor_actor_domain::extension::ExtensionCaller;
 
 use crate::kernel::actor::extension::{ExtensionError, PendingExtension};
 use crate::kernel::sync::Arc;

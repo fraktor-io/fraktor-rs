@@ -19,6 +19,7 @@
 
 use alloc::{boxed::Box, vec, vec::Vec};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -41,7 +42,6 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
   Done,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{
   actor_ref_resolve_caches::ActorRefResolveCachesId,

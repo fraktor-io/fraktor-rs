@@ -29,7 +29,7 @@ use alloc::{
 };
 use core::{any::Any, mem, time::Duration};
 
-use fraktor_actor_kernel_domain::extension::ExtensionCaller;
+use fraktor_actor_domain::extension::ExtensionCaller;
 use fraktor_actor_port::{execution_host, sync::LockFactory};
 
 use super::extension_reservation::ExtensionReservation;

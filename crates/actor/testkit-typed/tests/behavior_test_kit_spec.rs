@@ -27,8 +27,8 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, Terminated},

@@ -4,7 +4,7 @@
 // and ExtensionSpec.scala:71-110,123-162. Typed ExtensionsImpl.scala:88-137
 // describes the same publication and wake protocol. The classic latch and
 // CreationTimeout come from ActorSystem.scala:1208-1222. Fraktor's separate
-// re-entry check follows crates/actor/kernel-domain/src/extension/extension_caller.rs:28-39.
+// re-entry check follows crates/actor/domain/src/extension/extension_caller.rs:28-39.
 // Typed loads the receptionist eagerly as a library extension (actor-typed
 // reference.conf:20-21, ActorSystemAdapter.scala:173-185); #2598 prepares it
 // only for systems whose typed use is fixed at creation.

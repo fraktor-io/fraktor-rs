@@ -24,7 +24,7 @@ use crate::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
 };
 use crate::kernel::tests::{CondvarSignal, StdLockFactory};
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::DispatcherExecutorFactory;
 use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
 use std::panic::{self, AssertUnwindSafe};

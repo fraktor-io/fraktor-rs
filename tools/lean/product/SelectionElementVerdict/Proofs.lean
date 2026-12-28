@@ -1,7 +1,7 @@
 import RestartHistory.Funs
 
 /-! Proofs about `SelectionElementVerdict`
-(`crates/actor/kernel-domain/src/actor/selection_element_verdict.rs`, #3040) against the Spec
+(`crates/actor/domain/src/actor/selection_element_verdict.rs`, #3040) against the Spec
 translated from `crates/actor/kernel/specs/interface/malformed_selection_contract.qnt`:
 
 | `malformed_selection_contract.qnt` | theorem |
@@ -62,7 +62,7 @@ end SelectionElementVerdict.Spec
 
 namespace SelectionElementVerdict.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain SelectionElementVerdict.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain SelectionElementVerdict.Spec
 
 abbrev RustVerdict := actor.selection_element_verdict.SelectionElementVerdict
 

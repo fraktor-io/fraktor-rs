@@ -19,7 +19,7 @@
 use alloc::{borrow::Cow, vec::Vec};
 use core::num::NonZeroU32;
 
-use fraktor_actor_kernel_domain::routing::ConsistentHashRing;
+use fraktor_actor_domain::routing::ConsistentHashRing;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::{ConsistentHashKey, ConsistentHashMapping, ConsistentHashableEnvelope, ConsistentRoutee};

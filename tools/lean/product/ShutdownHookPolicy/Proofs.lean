@@ -3,7 +3,7 @@ import ShutdownHookPolicy.Spec
 
 /-! Proofs of `ShutdownHookPolicy::{should_register_system_hook, should_admit_user_hook,
 should_cleanup_system_hook}` in
-`crates/actor/kernel-domain/src/actor/shutdown_hook_policy.rs` (#390).
+`crates/actor/domain/src/actor/shutdown_hook_policy.rs` (#390).
 
 Source of specification (Quint master):
 `crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt`:
@@ -26,7 +26,7 @@ Informal argument:
 
 namespace ShutdownHookPolicy.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain ShutdownHookPolicy.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain ShutdownHookPolicy.Spec
 open actor.shutdown_hook_policy
 
 /-- Exact correspondence between Rust `ShutdownHookPolicy::should_register_system_hook` and

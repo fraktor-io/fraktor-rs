@@ -16,7 +16,7 @@
 
 use alloc::{vec, vec::Vec};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::association_state::OutboundMessageKind;
 
 use super::{RemoteAssociation, DEFAULT_CONTROL_BUFFER_SIZE, DEFAULT_SYS_MSG_QUEUE_CAPACITY};

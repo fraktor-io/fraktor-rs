@@ -23,7 +23,7 @@ std = []
 
 [dependencies]
 fraktor-actor-kernel = { workspace = true }
-fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
 fraktor-config-kernel = { workspace = true }
 fraktor-remote-domain = { workspace = true }

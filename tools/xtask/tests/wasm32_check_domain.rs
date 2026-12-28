@@ -53,7 +53,7 @@ fn reads_the_role_of_every_workspace_name_shape() {
     ("fraktor-actor", Some(Role::Bundle)),
     ("fraktor-examples", Some(Role::Bundle)),
     ("fraktor-actor-kernel", Some(Role::Layer)),
-    ("fraktor-actor-kernel-domain", Some(Role::Layer)),
+    ("fraktor-actor-domain", Some(Role::Layer)),
     ("fraktor-actor-typed-domain", Some(Role::Layer)),
     ("fraktor-actor-port", Some(Role::Layer)),
     ("fraktor-persistence-domain", Some(Role::Layer)),

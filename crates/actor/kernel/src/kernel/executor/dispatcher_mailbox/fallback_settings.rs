@@ -22,7 +22,7 @@
 
 //! The settings that a configured dispatcher takes from the default dispatcher.
 
-use fraktor_actor_kernel_domain::dispatch::{DispatcherLookupVerdict, DispatcherRef};
+use fraktor_actor_domain::dispatch::{DispatcherLookupVerdict, DispatcherRef};
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{

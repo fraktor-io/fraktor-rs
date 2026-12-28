@@ -1,6 +1,6 @@
 /-
 Proofs about `RunPhase::{on_wake, on_poll_begins, on_poll_pends, on_turn_lost, on_release}`
-(`crates/actor/kernel-domain/src/pattern/detached/run_phase.rs`, #2684), against
+(`crates/actor/domain/src/pattern/detached/run_phase.rs`, #2684), against
 `DetachedRunPhase.Spec` translated from `crates/actor/kernel/specs/impl/detached_future_impl.qnt`:
 
 | Spec property / step       | theorem                              |
@@ -23,7 +23,7 @@ import DetachedRunPhase.Spec
 
 namespace DetachedRunPhase.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustPhase := pattern.detached.run_phase.RunPhase
 abbrev RustEnd := pattern.detached.poll_end.PollEnd

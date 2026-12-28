@@ -63,7 +63,7 @@ use alloc::{
   vec::Vec,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::remote_watcher::WatchedNodeState;
 
 use crate::kernel::failure_detector::{FailureDetector, FailureDetectorRegistry};

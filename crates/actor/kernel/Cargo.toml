@@ -34,7 +34,7 @@ test-support = []
 # The kernel depends on the port alone among the fraktor crates, in every kind
 # of dependency (design §9.4, scripts/check_crate_dependencies.py).
 [dependencies]
-fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
 # Collects the extensions libraries register at link time (#277).
 # `library_extension!` expands to the macro linkme writes for the slice and

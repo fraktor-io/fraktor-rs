@@ -60,7 +60,7 @@ module optimal_size_exploring_resizer {
   pure val downsizeAfter = 10
   pure val maxClock = 40
 
-  // Pure domain judgments mirrored in fraktor-actor-kernel-domain and Lean 4.
+  // Pure domain judgments mirrored in fraktor-actor-domain and Lean 4.
   pure def isTimeForResize(hasCheckTime: bool, checkTime: int, now: int): bool =
     if (not(hasCheckTime)) true
     else (now > checkTime and now - checkTime > actionInterval)

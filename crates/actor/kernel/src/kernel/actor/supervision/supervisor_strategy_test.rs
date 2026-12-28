@@ -33,7 +33,7 @@ use crate::kernel::actor::supervision::RestartWindow;
 use crate::kernel::actor::supervision::SupervisionContext;
 use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::tests::ChannelBoundary;
-use fraktor_actor_kernel_domain::supervision::RestartHistory;
+use fraktor_actor_domain::supervision::RestartHistory;
 
 impl SupervisorStrategy {
   fn decide_for_child(&self, child: &ActorRef, cause: &FailureCause) -> Directive {

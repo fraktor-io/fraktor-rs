@@ -24,7 +24,7 @@
 
 use alloc::{boxed::Box, string::ToString};
 
-use fraktor_actor_kernel_domain::supervision::RestartHistory;
+use fraktor_actor_domain::supervision::RestartHistory;
 use fraktor_actor_port::PanicPayload;
 #[cfg(feature = "test-support")]
 use portable_atomic::Ordering;

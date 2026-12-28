@@ -10,7 +10,7 @@ theorems support `inspectionMatches`, the authority cases support
 
 namespace Address.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustAddress := actor.address.Address
 

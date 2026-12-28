@@ -16,7 +16,7 @@
 
 //! The kind of a dispatcher.
 
-use fraktor_actor_kernel_domain::dispatch::DispatcherKindTag;
+use fraktor_actor_domain::dispatch::DispatcherKindTag;
 
 /// The kind of a dispatcher.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

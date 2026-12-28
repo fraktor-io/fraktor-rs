@@ -25,7 +25,7 @@ use std::{
   rc::Rc,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   envelope_header::FixedHeader,
   framing::{FrameLength, FrameLimits, StreamId, TcpMagic},

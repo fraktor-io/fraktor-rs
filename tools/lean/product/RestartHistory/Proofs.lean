@@ -1,6 +1,6 @@
 /-
 Proofs about `RestartHistory::request_permission`
-(`crates/actor/kernel-domain/src/supervision/restart_history.rs`, #1687), against the
+(`crates/actor/domain/src/supervision/restart_history.rs`, #1687), against the
 Spec translated from `crates/actor/kernel/specs/interface/restart_permission_contract.qnt`:
 
 | `restart_permission.qnt`                 | theorem                           |
@@ -25,7 +25,7 @@ import RestartHistory.Spec
 
 namespace RestartHistory.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 /-! ## The `Duration` models in nanoseconds -/
 

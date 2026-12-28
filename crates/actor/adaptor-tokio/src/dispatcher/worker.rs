@@ -30,7 +30,7 @@ use std::{
   thread::Builder,
 };
 
-use fraktor_actor_kernel_domain::executor::RunsBeforeYield;
+use fraktor_actor_domain::executor::RunsBeforeYield;
 use fraktor_actor_port::Runnable;
 use tokio::{runtime::Handle, sync::futures::OwnedNotified};
 

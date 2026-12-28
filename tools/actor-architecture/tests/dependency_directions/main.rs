@@ -13,7 +13,7 @@ mod test_modules;
 
 const PORT: &str = "fraktor-actor-port";
 const KERNEL: &str = "fraktor-actor-kernel";
-const KERNEL_DOMAIN: &str = "fraktor-actor-kernel-domain";
+const KERNEL_DOMAIN: &str = "fraktor-actor-domain";
 const EMBASSY: &str = "fraktor-actor-adaptor-embassy";
 const STD: &str = "fraktor-actor-adaptor-std";
 const TOKIO: &str = "fraktor-actor-adaptor-tokio";
@@ -158,7 +158,7 @@ fn crosses_kernel_value_object_boundary(reference: &DependencyReference) -> bool
   let mut segments = reference.referenced_path().trim_start_matches("::").split("::");
   let root = segments.next();
   let direct = matches!(reference.kind(), ImportKind::Use | ImportKind::PubUse | ImportKind::ExternCrate)
-    || root == Some("fraktor_actor_kernel_domain");
+    || root == Some("fraktor_actor_domain");
   direct && segments.next() != Some("actor")
 }
 

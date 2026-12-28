@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-`crates/actor/kernel-domain/src/fsm/` の純粋判定（`FsmTerminationDecision::decide`・`FsmTransitionDecision::decide`・`FsmMachineState::terminate`・`FsmMachineState::make_transition`）が、Quint 模型 `crates/actor/kernel/specs/interface/fsm_termination_contract.qnt`（不変条件 5 件・遷移 6 件）と `crates/actor/kernel/specs/interface/fsm_transition_contract.qnt`（分類 P の不変条件 4 件・遷移 4 件）を満たすことを Lean 4 で証明する。
+`crates/actor/domain/src/fsm/` の純粋判定（`FsmTerminationDecision::decide`・`FsmTransitionDecision::decide`・`FsmMachineState::terminate`・`FsmMachineState::make_transition`）が、Quint 模型 `crates/actor/kernel/specs/interface/fsm_termination_contract.qnt`（不変条件 5 件・遷移 6 件）と `crates/actor/kernel/specs/interface/fsm_transition_contract.qnt`（分類 P の不変条件 4 件・遷移 4 件）を満たすことを Lean 4 で証明する。
 
 停止リスナへの非同期 `Terminated` 通知競合（分類 M）は Quint と MBT の受け持ちであり、ここでは扱わない。
 
@@ -11,7 +11,7 @@
 | ファイル | 中身 |
 |---|---|
 | `Spec.lean` | `fsm_termination.qnt` と `fsm_transition.qnt`（分類 P）から翻訳した仕様と不変条件 |
-| `Proofs.lean` | Aeneas が `fraktor-actor-kernel-domain` から抽出した `RestartHistory.Funs` に対する精緻化・不変条件保存証明（冒頭に Quint 項目との対応表） |
+| `Proofs.lean` | Aeneas が `fraktor-actor-domain` から抽出した `RestartHistory.Funs` に対する精緻化・不変条件保存証明（冒頭に Quint 項目との対応表） |
 | `Axioms.lean` | 全定理の公理検査（`propext`・`Classical.choice`・`Quot.sound` のみ） |
 | `mutants.py` | Rust 判定・Spec を 1 箇所ずつ壊して証明が落ちることを確かめる負の対照 |
 

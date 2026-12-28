@@ -16,7 +16,7 @@
 
 //! The maximum number of restart requests a child may receive.
 
-use fraktor_actor_kernel_domain::supervision::RetryLimit;
+use fraktor_actor_domain::supervision::RetryLimit;
 
 use core::fmt;
 

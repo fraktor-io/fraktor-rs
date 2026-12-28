@@ -1,8 +1,8 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/*",
-    "crates/actor/kernel-domain/src/supervision/restart_history.rs",
-    "crates/actor/kernel-domain/src/supervision/retry_limit.rs"
+    "crates/actor/domain/*",
+    "crates/actor/domain/src/supervision/restart_history.rs",
+    "crates/actor/domain/src/supervision/retry_limit.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "product/RestartHistory/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": null,
     "rustc_cap_lints": true,
     "cargo_args": [

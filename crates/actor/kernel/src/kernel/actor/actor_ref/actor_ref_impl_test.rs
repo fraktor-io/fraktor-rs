@@ -22,7 +22,7 @@ use core::hash::{Hash, Hasher};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::sync::Weak;
 use core::time::Duration;

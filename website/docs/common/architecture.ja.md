@@ -9,7 +9,7 @@
 | 層 | 代表クレート | 依存先 | 実行環境 |
 |:---|:---|:---|:---|
 | **ポート（`*-port`）** | `fraktor-actor-port`, `fraktor-stream-port`, `fraktor-remote-port`, `fraktor-persistence-port`, `fraktor-edge-port` | ワークスペース内・外部ともに依存なし | `no_std` |
-| **ドメイン（`*-domain`）** | `fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-domain`, `fraktor-remote-domain`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-config-domain`, `fraktor-edge-domain` | ワークスペース内・外部ともに依存なし | `no_std` |
+| **ドメイン（`*-domain`）** | `fraktor-actor-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-domain`, `fraktor-remote-domain`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-config-domain`, `fraktor-edge-domain` | ワークスペース内・外部ともに依存なし | `no_std` |
 | **カーネル（`*-kernel`, `*-typed`）** | `fraktor-actor-kernel`, `fraktor-actor-typed`, `fraktor-stream-kernel`, `fraktor-stream-typed`, `fraktor-remote-kernel`, `fraktor-persistence-kernel`, `fraktor-config-kernel`, `fraktor-edge-kernel` | 対応する `*-port`・`*-domain` と下位のカーネル（`fraktor-actor-typed`、`fraktor-stream-kernel`、`fraktor-remote-kernel`、`fraktor-persistence-kernel` は `fraktor-actor-kernel` の上に、`fraktor-stream-typed` はアクターカーネル・型付き・ストリームカーネルの上に載る）、必要に応じて最小限の `no_std` 同期クレート | `no_std` + `alloc` |
 | **アダプター（`*-adaptor-*`）** | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`, `fraktor-actor-adaptor-wasm`, `fraktor-actor-adaptor-embassy`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-deflate`, `fraktor-stream-adaptor-zstd`, `fraktor-remote-adaptor-std`, `fraktor-remote-adaptor-tokio`, `fraktor-persistence-adaptor-std`, `fraktor-persistence-adaptor-tokio` | 対応する `*-port` と対象ランタイムまたはコーデッククレート。`wasm`・`embassy`・永続化のアダプターは対応するカーネルにも依存 | `std`（`deflate` と `embassy` は `no_std` + `alloc`） |
 | **公開ファサード / バンドル** | `fraktor-actor`, `fraktor-stream`, `fraktor-remote`, `fraktor-persistence`, `fraktor-edge` | カーネルとポートに、feature で選ぶアクター・リモート・永続化のアダプター、または全ストリームアダプターを接続。`fraktor-edge` にアダプターはない | アクター・リモート・永続化では `std` は任意、ストリームでは必須、エッジは `no_std` |
@@ -63,10 +63,10 @@
 
 サブシステム間の依存も同じ規則に従います。
 
-- `fraktor-actor-typed` は Pekko の typed 層が classic 層の上に載るのと同様に、`fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-actor-typed-domain`、および公開値オブジェクト用の `fraktor-actor-kernel-domain` に依存します。
+- `fraktor-actor-typed` は Pekko の typed 層が classic 層の上に載るのと同様に、`fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-actor-typed-domain`、および公開値オブジェクト用の `fraktor-actor-domain` に依存します。
 - `fraktor-stream-kernel` は `fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-stream-port`、`fraktor-stream-domain` に依存します。
 - `fraktor-stream-typed` は `fraktor-actor-kernel`、`fraktor-actor-typed`、`fraktor-stream-kernel` に依存し、型付きアクターとストリームのステージをつなぎます。
-- `fraktor-remote-kernel` は `fraktor-remote-port`、`fraktor-remote-domain`、`fraktor-actor-kernel`、`fraktor-actor-kernel-domain`、`fraktor-actor-port` に依存し、リモートプロトコルを sans-IO に保ちます。
+- `fraktor-remote-kernel` は `fraktor-remote-port`、`fraktor-remote-domain`、`fraktor-actor-kernel`、`fraktor-actor-domain`、`fraktor-actor-port` に依存し、リモートプロトコルを sans-IO に保ちます。
 - `fraktor-persistence-kernel` は `fraktor-persistence-port`、`fraktor-persistence-domain`、`fraktor-actor-kernel`、`fraktor-actor-port` に依存します。
 - `fraktor-persistence-typed` は `fraktor-persistence-kernel`、`fraktor-persistence-port`、`fraktor-persistence-domain`、`fraktor-persistence-typed-domain`、`fraktor-actor-typed`、`fraktor-actor-kernel`、`fraktor-actor-port` の上に載ります。classic 側の永続化クレートは `fraktor-persistence-typed-domain` に依存しません。
 - `fraktor-config-*` と `fraktor-edge*` のクレートは、同じグループのクレートだけに依存します。

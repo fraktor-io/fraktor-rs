@@ -1,4 +1,4 @@
-"""Break AskLifecycle (crate fraktor-actor-kernel-domain) or the translated Spec one way at a time
+"""Break AskLifecycle (crate fraktor-actor-domain) or the translated Spec one way at a time
 and check that the proofs no longer build (#1703).
 
 usage: python3 mutants.py [name ...]   (run from tools/lean/product/AskPipeTimeout; it takes the
@@ -20,7 +20,7 @@ while not os.path.isfile(os.path.join(LEAN, "lakefile.lean")):
 SRC_DIR = os.path.relpath(os.path.dirname(HERE), LEAN)
 ERROR = f"error: {os.path.relpath(HERE, LEAN)}/"
 REPO = os.path.dirname(os.path.dirname(LEAN))
-DOMAIN_CRATE = "crates/actor/kernel-domain"
+DOMAIN_CRATE = "crates/actor/domain"
 LIFECYCLE = "src/pattern/ask_lifecycle.rs"
 SPEC = "Spec"
 

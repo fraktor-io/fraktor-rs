@@ -22,8 +22,8 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use std::io;
 
-use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_kernel_domain::supervision::RestartHistory;
+use fraktor_actor_domain::actor::Address;
+use fraktor_actor_domain::supervision::RestartHistory;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config as DriverConfig, Driver, Result as ReplayResult, State, Step};
 use serde::Deserialize;

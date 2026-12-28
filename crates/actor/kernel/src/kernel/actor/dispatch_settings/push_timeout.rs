@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::dispatch::PushTimeout as DomainPushTimeout;
+use fraktor_actor_domain::dispatch::PushTimeout as DomainPushTimeout;
 
 /// How long a sender waits when enqueueing into a full bounded mailbox.
 ///

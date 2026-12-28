@@ -23,7 +23,7 @@ use alloc::{
 };
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::dispatch::{
+use fraktor_actor_domain::dispatch::{
   ApplicationClaim, DefaultDispatcherPolicy, DispatcherRef, ModuleDispatcherPolicy,
 };
 use fraktor_actor_port::{

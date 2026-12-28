@@ -16,11 +16,11 @@
 
 //! The handle of the remote daemon.
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::WeakActorSystem},
   sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{daemon_core::DaemonCore, RemoteDaemonHost};
 use crate::kernel::serialization::remote_deployment::RemoteDeploymentAllowList;

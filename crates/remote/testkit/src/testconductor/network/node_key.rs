@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 /// The host and the port of a node, by which the network knows it
 /// (`nakedAddress` in `ThrottlerTransportAdapter.scala:292`).

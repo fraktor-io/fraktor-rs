@@ -39,8 +39,8 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, supervision::ActorError};
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::association_state::OutboundMessageKind;
 use fraktor_remote_kernel::kernel::{
   association::{AssociationRegistry, RoutedSend, RoutedSendOutcome},

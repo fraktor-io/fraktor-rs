@@ -92,7 +92,7 @@ use crate::kernel::{
   sync::{Arc, SpinLockFactory, Weak},
   tests::{assert_rejects_mutants_with_start, finishes_within, pick_value, run_mbt, TraceMutant},
 };
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use alloc::boxed;
 use alloc::vec;

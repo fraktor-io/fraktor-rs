@@ -13,7 +13,7 @@
 
 | `layer` 値 | 対象クレート | Lean 4 定理証明 | Quint `.qnt` ＋ MBT | 備考 |
 |---|---|---|---|---|
-| `domain` | `fraktor-actor-kernel-domain`（および将来の `*-domain`） | **必須** | 任意（状態遷移を持つモデルのみ併用可） | 状態遷移のない値オブジェクトには MBT を強制しない |
+| `domain` | `fraktor-actor-domain`（および将来の `*-domain`） | **必須** | 任意（状態遷移を持つモデルのみ併用可） | 状態遷移のない値オブジェクトには MBT を強制しない |
 | `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | 純粋判定は切り出して必須 | **必須** | ランタイム挙動・並行・再入・ライフサイクルの主対象 |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | 純粋計算のみ対象 | **必須**（状態・並行プリミティブを持つ全ファイル） | 自由記述の除外表を置かず、ソース構造で機械判定する（第 4 節） |
 
@@ -80,7 +80,7 @@
 
 ### `layer` と `target_crate` の整合規則
 
-- `layer == "domain"`: `target_crate` は `fraktor-actor-*-domain`（例: `fraktor-actor-kernel-domain`）でなければならない。
+- `layer == "domain"`: `target_crate` は `fraktor-actor-*-domain`（例: `fraktor-actor-domain`）でなければならない。
 - `layer == "io-adaptor"`: `target_crate` は `fraktor-actor-adaptor-*`（例: `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`）でなければならない。
 - `layer == "runtime"`: `target_crate` は上記 `domain`・`io-adaptor` に該当しない実在クレートまたは `tools/*` パッケージでなければならない。
 

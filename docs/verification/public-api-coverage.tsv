@@ -65,6 +65,237 @@ pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::with_config(config: ThreadPoolConfig) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::with_runs_per_yield(mut self, runs: NonZeroU32) -> Self	tokio-dispatcher
 pub const fn fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory::with_workers(mut self, workers: NonZeroUsize) -> Self	tokio-dispatcher
+pub const fn fraktor_actor_domain::actor::ActorPathUid::get(self) -> i32	actor-address
+pub const fn fraktor_actor_domain::actor::ActorPathUid::is_defined(self) -> bool	actor-address
+pub const fn fraktor_actor_domain::actor::ActorPathUid::new(value: i32) -> Self	actor-address
+pub const fn fraktor_actor_domain::actor::CatchUpTickBudget::max_ticks(&self) -> u64	stored-value
+pub const fn fraktor_actor_domain::actor::CatchUpTickBudget::new(max_ticks: u64) -> Option<Self>	scheduler-catch-up-budget
+pub const fn fraktor_actor_domain::actor::CatchUpTickBudget::turn(&self, behind: u64) -> CatchUpTurn	scheduler-catch-up-budget
+pub const fn fraktor_actor_domain::actor::CatchUpTurn::more_remains(&self) -> bool	stored-value
+pub const fn fraktor_actor_domain::actor::CatchUpTurn::ticks(&self) -> u64	stored-value
+pub const fn fraktor_actor_domain::actor::ClockVerdict::decide(has_boundary_clock: bool, has_clock_setup: bool, has_scheduler_setup: bool) -> Self	system-clock-requirement
+pub const fn fraktor_actor_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
+pub const fn fraktor_actor_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
+pub const fn fraktor_actor_domain::actor::MergeShape::hides_fallback(self, lowest: Option<Self>) -> bool	deploy-delayed-merge
+pub const fn fraktor_actor_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
+pub const fn fraktor_actor_domain::actor::SelectionAnchor::for_relative(has_elements: bool, head_is_empty: bool) -> Self	selection-anchor
+pub const fn fraktor_actor_domain::actor::SelectionAnchor::for_unparseable() -> Self	selection-anchor
+pub const fn fraktor_actor_domain::actor::SelectionElementVerdict::for_lookup(uid_is_readable: bool) -> Self	malformed-selection
+pub const fn fraktor_actor_domain::actor::SelectionElementVerdict::for_received_path(uid_is_readable: bool, has_separator: bool) -> Self	malformed-selection
+pub const fn fraktor_actor_domain::actor::SelectionElementVerdict::for_told_path(has_separator: bool) -> Self	malformed-selection
+pub const fn fraktor_actor_domain::actor::SettingRetention::decide(written: Option<MergeShape>, reads_as_field: bool) -> Self	deploy-setting-retention
+pub const fn fraktor_actor_domain::actor::SettingShadowing::decide(preferred: Option<SettingShape>, fallback: SettingShape) -> Self	deploy-setting-shadowing
+pub const fn fraktor_actor_domain::actor::SettingShape::on_path(is_last_key: bool, is_object: bool) -> Self	deploy-setting-shadowing
+pub const fn fraktor_actor_domain::actor::ShutdownHookPolicy::should_admit_user_hook(shutdown_started: bool, has_shutdown_hooks: bool) -> bool	coordinated-shutdown-hook-policy
+pub const fn fraktor_actor_domain::actor::ShutdownHookPolicy::should_cleanup_system_hook(running_jvm_hook: bool, has_system_hook: bool) -> bool	coordinated-shutdown-hook-policy
+pub const fn fraktor_actor_domain::actor::ShutdownHookPolicy::should_register_system_hook(jvm_shutdown_hooks: bool, run_by_shutdown_hook: bool) -> bool	coordinated-shutdown-hook-policy
+pub const fn fraktor_actor_domain::actor::SystemTerminateDecision::decide(terminate_actor_system: bool, exit_process: bool, running_shutdown_hook: bool) -> Self	coordinated-shutdown-process-exit
+pub const fn fraktor_actor_domain::actor::SystemTerminateDecision::runs_shutdown(run_by_terminate: bool, aborting: bool) -> bool	actor-system-abort
+pub const fn fraktor_actor_domain::actor::SystemTerminateDecision::should_exit_now(exit_process: bool, running_shutdown_hook: bool) -> bool	coordinated-shutdown-process-exit
+pub const fn fraktor_actor_domain::actor::WheelSlot::bucket(&self) -> usize	stored-value
+pub const fn fraktor_actor_domain::actor::WheelSlot::bucket_of(tick: i32, wheel_mask: usize) -> usize	scheduler-clock-read
+pub const fn fraktor_actor_domain::actor::WheelSlot::for_task(elapsed_nanos: i64, tick_nanos: i64, delay_ticks: i32, wheel_tick: i32, wheel_mask: usize) -> Self	scheduler-clock-read
+pub const fn fraktor_actor_domain::actor::WheelSlot::is_passed(&self) -> bool	scheduler-clock-read
+pub const fn fraktor_actor_domain::actor::WheelSlot::offset(&self) -> i32	stored-value
+pub const fn fraktor_actor_domain::actor::WheelSlot::reaches(behind: u64, delay_ticks: i32) -> bool	scheduler-clock-read
+pub const fn fraktor_actor_domain::actor::WheelTurn::admits(&self, context: usize) -> bool	scheduler-wheel-turn
+pub const fn fraktor_actor_domain::actor::WheelTurn::after_turning_away(self) -> Self	scheduler-wheel-turn
+pub const fn fraktor_actor_domain::actor::WheelTurn::free() -> Self	scheduler-wheel-turn
+pub const fn fraktor_actor_domain::actor::WheelTurn::goes_on(&self) -> bool	scheduler-wheel-turn
+pub const fn fraktor_actor_domain::actor::WheelTurn::is_free(&self) -> bool	scheduler-wheel-turn
+pub const fn fraktor_actor_domain::actor::WheelTurn::taken_by(self, context: usize) -> Self	scheduler-wheel-turn
+pub const fn fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::is_walking(self) -> bool	bubble-walker
+pub const fn fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::receive(self, kind: ClosedSystemMessageKind) -> (Self, BubbleWalkerAction)	bubble-walker
+pub const fn fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction)	system-guardian-hooks
+pub const fn fraktor_actor_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
+pub const fn fraktor_actor_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
+pub const fn fraktor_actor_domain::bytes::NumericReadVerdict::decide(len: usize, offset: usize, size: usize) -> Self	numeric-read-bounds
+pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
+pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::kind_after_registration(is_default_id: bool, existing: Option<DispatcherKindTag>, pinned: bool) -> DispatcherKindTag	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::resolve_fallback_throughput(own: Option<u32>, builtin: Option<u32>, default_own: Option<u32>, default_registered: Option<u32>, manual_default: u32) -> u32	dispatcher-fallback-executor
+pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::resolve_kind(is_default_id: bool, is_builtin_non_default: bool, configured: Option<DispatcherKindTag>) -> Option<DispatcherKindTag>	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::resolve_throughput_deadline(own: Option<Duration>, default_own: Option<Duration>) -> Option<Duration>	dispatcher-throughput-deadline
+pub const fn fraktor_actor_domain::dispatch::DispatcherLifecycle::inhabitants(&self) -> u64	dispatcher-lifecycle
+pub const fn fraktor_actor_domain::dispatch::DispatcherLifecycle::is_live(&self) -> bool	dispatcher-lifecycle
+pub const fn fraktor_actor_domain::dispatch::DispatcherLifecycle::new() -> Self	dispatcher-lifecycle
+pub const fn fraktor_actor_domain::dispatch::DispatcherLifecycle::schedule(&self) -> ShutdownSchedule	dispatcher-lifecycle
+pub const fn fraktor_actor_domain::dispatch::DispatcherLookupVerdict::follows_builtin_blocking_io_alias(is_stream_blocking_io: bool, has_configured_alias: bool, is_registered: bool, is_target_known: bool) -> bool	stream-blocking-io-dispatcher
+pub const fn fraktor_actor_domain::dispatch::DispatcherLookupVerdict::is_builtin(dispatcher: DispatcherRef) -> bool	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DispatcherLookupVerdict::resolve_inherited_ref(selection: DispatcherSelection, deploy: DispatcherRef, props: DispatcherRef, parent: DispatcherRef) -> DispatcherRef	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DispatcherLookupVerdict::verify(dispatcher: DispatcherRef, is_registered_custom: bool) -> Self	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DispatcherSelection::resolve_for_actor(has_deploy: bool, deploy: DispatcherRef, props: DispatcherRef) -> Self	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DispatcherSelection::resolve_for_user_guardian(props: DispatcherRef) -> Self	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::FifoPolicy::accepts_unbounded(self) -> bool	single-consumer-mailbox
+pub const fn fraktor_actor_domain::dispatch::FifoPolicy::is_bounded(self) -> bool	single-consumer-mailbox
+pub const fn fraktor_actor_domain::dispatch::FifoPolicy::supports_multiple_consumers(self) -> bool	single-consumer-mailbox
+pub const fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::is_kind_open(own: ApplicationClaim, is_module_open: bool) -> bool	setup-default-dispatchers
+pub const fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::keeps_module_executor(own: ApplicationClaim) -> bool	setup-default-dispatchers
+pub const fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::merged_kind(is_default_id: bool, own: ApplicationClaim, module: DispatcherKindTag, module_pinned: Option<bool>) -> DispatcherKindTag	setup-default-dispatchers
+pub const fn fraktor_actor_domain::dispatch::ObserverLifecycle::begin_register(self) -> Option<Self>	dispatcher-interceptor
+pub const fn fraktor_actor_domain::dispatch::ObserverLifecycle::finish_register(self) -> (Self, bool)	dispatcher-interceptor
+pub const fn fraktor_actor_domain::dispatch::ObserverLifecycle::from_u8(raw: u8) -> Self	dispatcher-interceptor
+pub const fn fraktor_actor_domain::dispatch::ObserverLifecycle::request_unregister(self) -> (Self, bool)	dispatcher-interceptor
+pub const fn fraktor_actor_domain::dispatch::ObserverLifecycle::to_u8(self) -> u8	dispatcher-interceptor
+pub const fn fraktor_actor_domain::dispatch::PushTimeout::from_duration(duration: Duration) -> Self	push-timeout
+pub const fn fraktor_actor_domain::dispatch::PushTimeout::from_signed_nanos(nanos: i64) -> Self	push-timeout
+pub const fn fraktor_actor_domain::dispatch::PushTimeout::is_immediate(self) -> bool	push-timeout
+pub const fn fraktor_actor_domain::dispatch::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	push-timeout
+pub const fn fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute::decide(kind: ClosedSystemMessageKind, watch_involves_dead_letters: bool) -> Self	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute::is_suppressed_system_dead_letter(kind: ClosedSystemMessageKind) -> bool	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::EmptyReferenceRoute::decide(in_dead_letter: bool, carriage: SelectionCarriage, payload: EnvelopePayloadClass) -> Self	empty-reference-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::EmptyReferenceSystemRoute::decide(kind: ClosedSystemMessageKind, is_watchee: bool, is_watcher: bool) -> Self	empty-reference-system-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::EmptyReferenceSystemRoute::decide_at_dead_letters(kind: ClosedSystemMessageKind, is_watchee: bool, is_watcher: bool) -> Self	empty-reference-system-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::become_closed_won(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::can_be_scheduled(self, has_messages: bool, has_system_messages: bool) -> bool	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::from_raw(word: u32) -> Self	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::is_closed(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::is_scheduled(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::is_suspended(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::new() -> Self	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::raw(self) -> u32	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::resume_step(self) -> Option<(Self, bool)>	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::set_as_scheduled_won(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::should_process_message(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::suspend_count(self) -> u32	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::suspend_step(self) -> Option<(Self, bool)>	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::with_closed(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::with_scheduled(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::without_scheduled(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::can_stash(kind: ClosedSystemMessageKind) -> bool	system-stash-level
+pub const fn fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::is_below(self, before: Self) -> bool	system-stash-level
+pub const fn fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::new(waits_for_children: bool, mailbox_suspended: bool) -> Self	system-stash-level
+pub const fn fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::should_stash(self, kind: ClosedSystemMessageKind) -> bool	system-stash-level
+pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::enter_table(self) -> Self	waiting-run
+pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::from_raw(word: u32) -> Self	waiting-run
+pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::is_in_table(self) -> bool	waiting-run
+pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::is_waiting(self) -> bool	waiting-run
+pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::left(self) -> Self	waiting-run
+pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::new() -> Self	waiting-run
+pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::raw(self) -> u32	waiting-run
+pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::taken(self) -> Self	waiting-run
+pub const fn fraktor_actor_domain::event::CauseClass::is_no_stack_trace(self) -> bool	stack-trace-decision
+pub const fn fraktor_actor_domain::event::CauseClass::name(self) -> &'static str	stack-trace-decision
+pub const fn fraktor_actor_domain::event::CauseClass::of_failure(kind: SupervisionFailureKind, payload: CausePayload) -> Option<Self>	stack-trace-decision
+pub const fn fraktor_actor_domain::event::EventFilterDecision::cause_name_matches(has_filter_cause: bool, filter_is_no_cause: bool, is_instance: bool) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::EventFilterDecision::is_fast_throw(message_missing: bool, cause_message_missing: bool, is_no_stack_trace: bool) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::EventFilterDecision::matches_event(level_matches: bool, is_error_filter: bool, cause_matches: bool, fast_throw: bool, source_and_text_match: bool) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::EventFilterDecision::text_matches(is_error_filter: bool, message_matches: bool, cause_message_matches: bool) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::EventFilterSource::accepts_filter(self, armed: Self) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::EventFilterSource::counts_for(self, armed: Self) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::EventFilterSource::for_registry(spec_stream: Option<i64>) -> Self	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::EventFilterSource::handles_routed_dead_letters(spec_stream: Option<i64>) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::EventFilterSource::owns_stream_dead_letter_output(spec_stream: Option<i64>, system_uid: i64) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_domain::event::LoggerInitVerdict::decide(reply: LoggerInitReply) -> Self	gap-actor-domain
+pub const fn fraktor_actor_domain::event::LoggerInitVerdict::should_start(self) -> bool	gap-actor-domain
+pub const fn fraktor_actor_domain::event::LoggerInitVerdict::should_warn(self) -> bool	gap-actor-domain
+pub const fn fraktor_actor_domain::event::NotificationSequence::after_dissociation(self, removed_classifier: bool) -> Self	actor-event-bus-notifications
+pub const fn fraktor_actor_domain::event::NotificationSequence::emits_unregister_debug(self, debug_enabled: bool) -> bool	actor-event-bus-notifications
+pub const fn fraktor_actor_domain::event::NotificationSequence::processes_notifications(self) -> bool	actor-event-bus-notifications
+pub const fn fraktor_actor_domain::event::StackTraceDecision::leaves_out(kind: SupervisionFailureKind, payload: CausePayload) -> bool	stack-trace-decision
+pub const fn fraktor_actor_domain::event::UtcTimeOfDay::from_epoch_millis(timestamp: i64) -> Self	utc-from-epoch
+pub const fn fraktor_actor_domain::event::UtcTimeOfDay::hours(&self) -> i64	stored-value
+pub const fn fraktor_actor_domain::event::UtcTimeOfDay::millis(&self) -> i64	stored-value
+pub const fn fraktor_actor_domain::event::UtcTimeOfDay::minutes(&self) -> i64	stored-value
+pub const fn fraktor_actor_domain::event::UtcTimeOfDay::seconds(&self) -> i64	stored-value
+pub const fn fraktor_actor_domain::executor::CallingThreadLockDecision::decide(is_held_by_current: bool, is_free: bool, has_work: bool) -> Self	calling-thread-lock
+pub const fn fraktor_actor_domain::executor::CallingThreadQueueVisits::enter(self, number: u64) -> Self	calling-thread-queue-visits
+pub const fn fraktor_actor_domain::executor::CallingThreadQueueVisits::leave(self) -> Self	calling-thread-queue-visits
+pub const fn fraktor_actor_domain::executor::CallingThreadQueueVisits::may_forget(self, noted: Self, is_live: Option<bool>, is_drained: bool) -> bool	calling-thread-queue-visits
+pub const fn fraktor_actor_domain::executor::CallingThreadQueueVisits::may_sweep(self, is_live: Option<bool>) -> bool	calling-thread-queue-visits
+pub const fn fraktor_actor_domain::executor::CallingThreadQueueVisits::number_after(latest: u64) -> u64	calling-thread-queue-visits
+pub const fn fraktor_actor_domain::executor::CallingThreadQueueVisits::starts_sweep(registered: usize, new_queues: usize) -> bool	calling-thread-queue-visits
+pub const fn fraktor_actor_domain::executor::DefaultDispatcherDecision::decide(workers: usize) -> Self	default-dispatcher-choice
+pub const fn fraktor_actor_domain::executor::FatalDeliveryState::begin_handling(self) -> (Self, bool)	fatal-begin-handling
+pub const fn fraktor_actor_domain::executor::FatalDeliveryState::begin_shutdown(self) -> (Self, bool)	fatal-begin-shutdown
+pub const fn fraktor_actor_domain::executor::FatalDeliveryState::finish(self) -> (Self, bool)	fatal-finish
+pub const fn fraktor_actor_domain::executor::FatalDeliveryState::is_shutdown_requested(self) -> bool	fatal-is-shutdown-requested
+pub const fn fraktor_actor_domain::executor::FatalDeliveryState::record_escape(self) -> (Self, bool)	fatal-record-escape
+pub const fn fraktor_actor_domain::executor::FatalDeliveryState::request_shutdown(self) -> (Self, bool)	fatal-request-shutdown
+pub const fn fraktor_actor_domain::executor::LookoutRound::millis(self, holders: usize) -> u64	lookout-round
+pub const fn fraktor_actor_domain::executor::LookoutRound::new(base_millis: u64) -> Self	lookout-round
+pub const fn fraktor_actor_domain::executor::PermitAcquireDecision::decide(same_context_holds: bool, permit_free: bool, system_waits: bool, caller_can_wait: bool, may_defer: bool) -> Self	gap-actor-domain
+pub const fn fraktor_actor_domain::executor::PoolDrainDecision::decide(input: PoolDrainInput) -> Self	pool-drain
+pub const fn fraktor_actor_domain::executor::RunsBeforeYield::end_run(&mut self) -> bool	runs-before-yield
+pub const fn fraktor_actor_domain::executor::RunsBeforeYield::new(runs_per_yield: u32) -> Self	runs-before-yield
+pub const fn fraktor_actor_domain::executor::TerminationSettleDecision::decide(input: TerminationSettleInput) -> Self	termination-settle
+pub const fn fraktor_actor_domain::executor::WorkerCountDecision::decide(input: WorkerCountInput) -> Self	worker-count
+pub const fn fraktor_actor_domain::executor::is_served_before(candidate: (u64, Option<usize>), chosen: (u64, Option<usize>), served: usize) -> bool	fork-join-queue-choice
+pub const fn fraktor_actor_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
+pub const fn fraktor_actor_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
+pub const fn fraktor_actor_domain::extension::SchedulerChoice::decide(max_frequency: u64, needed_frequency: u64) -> Self	extension-scheduler-choice
+pub const fn fraktor_actor_domain::pattern::BackoffFactor::from_bits(bits: u64) -> Self	backoff-factor-range
+pub const fn fraktor_actor_domain::pattern::BackoffFactor::is_exponential_backoff_factor(self) -> bool	backoff-factor-range
+pub const fn fraktor_actor_domain::pattern::BackoffFactor::is_random_factor(self) -> bool	backoff-factor-range
+pub const fn fraktor_actor_domain::pattern::CircuitBreakerFailureClass::allowlist_class(self) -> Option<&'a str>	circuit-breaker-registry-allowlist
+pub const fn fraktor_actor_domain::pattern::CircuitBreakerMachine::failure_count(&self) -> u32	data-value
+pub const fn fraktor_actor_domain::pattern::CircuitBreakerMachine::max_failures(&self) -> u32	data-value
+pub const fn fraktor_actor_domain::pattern::CircuitBreakerMachine::new(max_failures: u32) -> Self	circuit-breaker-machine
+pub const fn fraktor_actor_domain::pattern::CircuitBreakerMachine::phase(&self) -> CircuitBreakerPhase	data-value
+pub const fn fraktor_actor_domain::pattern::CircuitBreakerMachine::probe_available(&self) -> bool	data-value
+pub const fn fraktor_actor_domain::pattern::CircuitBreakerMachine::trips_at(count: u32, max_failures: u32) -> bool	circuit-breaker-machine
+pub const fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::current(&self) -> Duration	circuit-breaker-backoff
+pub const fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::max_reset_timeout(&self) -> Duration	circuit-breaker-backoff
+pub const fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::new(reset_timeout: Duration, max_reset_timeout: Duration) -> Self	circuit-breaker-backoff
+pub const fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::reset_timeout(&self) -> Duration	circuit-breaker-backoff
+pub const fn fraktor_actor_domain::pattern::circuit_breaker_duration_millis(nanos: u128) -> Option<u64>	circuit-breaker-registry-duration
+pub const fn fraktor_actor_domain::pattern::detached::RunPhase::on_poll_begins(self) -> (Self, bool)	detached-future
+pub const fn fraktor_actor_domain::pattern::detached::RunPhase::on_poll_pends(self) -> (Self, PollEnd)	detached-future
+pub const fn fraktor_actor_domain::pattern::detached::RunPhase::on_release(self) -> (Self, bool)	detached-future
+pub const fn fraktor_actor_domain::pattern::detached::RunPhase::on_turn_lost(self) -> Self	detached-future
+pub const fn fraktor_actor_domain::pattern::detached::RunPhase::on_wake(self) -> (Self, bool)	detached-future
+pub const fn fraktor_actor_domain::routing::ConsistentHashRing::default_virtual_nodes_factor(&self) -> u32	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::ConsistentHashRing::new(default_virtual_nodes_factor: u32) -> Self	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::MailboxDepth::score(self) -> i64	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::MailboxReading::counts_messages(self, deep: bool) -> bool	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::MailboxReading::load(self, deep: bool, count: i64) -> RouteeMailboxLoad	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::MailboxReading::new(closed: bool, suspended: bool, processing: bool, has_messages: bool) -> Self	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::OptimalResizerPolicy::action_interval_nanos(&self) -> u64	data-value
+pub const fn fraktor_actor_domain::routing::OptimalResizerPolicy::downsize_after_nanos(&self) -> u64	data-value
+pub const fn fraktor_actor_domain::routing::OptimalResizerPolicy::lower_bound(&self) -> u32	data-value
+pub const fn fraktor_actor_domain::routing::OptimalResizerPolicy::new(lower_bound: u32, upper_bound: u32, action_interval_nanos: u64, downsize_after_nanos: u64) -> Self	data-value
+pub const fn fraktor_actor_domain::routing::OptimalResizerPolicy::upper_bound(&self) -> u32	data-value
+pub const fn fraktor_actor_domain::routing::ResizerBounds::lower_bound(&self) -> u32	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::ResizerBounds::messages_per_resize(&self) -> u32	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::ResizerBounds::new(lower_bound: u32, upper_bound: u32, messages_per_resize: u32) -> Self	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::ResizerBounds::upper_bound(&self) -> u32	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::RouteeMailboxLoad::score(self) -> i64	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::RouterFallback::decide(preferred: RouterFamily, fallback: RouterFamily) -> Self	router-fallback
+pub const fn fraktor_actor_domain::routing::RouterFamily::is_pool(self) -> bool	router-fallback
+pub const fn fraktor_actor_domain::routing::SelectedRouteeVerdict::classify(shape: SelectedRouteeShape) -> Self	router-selection
+pub const fn fraktor_actor_domain::routing::SelectedRouteeVerdict::is_no_routee(self) -> bool	router-selection
+pub const fn fraktor_actor_domain::routing::SmallestMailboxScan::new() -> Self	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::SmallestMailboxScan::offer(&mut self, index: usize, load: RouteeMailboxLoad) -> bool	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::SmallestMailboxScan::proposal(&self) -> Option<usize>	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::SmallestMailboxScan::settle(&self, proposal_terminated: bool) -> SmallestMailboxChoice	smallest-mailbox-routing
+pub const fn fraktor_actor_domain::routing::TailChoppingSchedule::is_completed(&self) -> bool	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::TailChoppingSchedule::new(routee_count: usize) -> Self	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::TailChoppingSchedule::next_index(&self) -> usize	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::TailChoppingSchedule::routee_count(&self) -> usize	gap-actor-domain
+pub const fn fraktor_actor_domain::routing::UnderutilizationSnapshot::highest_utilization(&self) -> u32	data-value
+pub const fn fraktor_actor_domain::routing::UnderutilizationSnapshot::new(start_nanos: u64, highest_utilization: u32) -> Self	data-value
+pub const fn fraktor_actor_domain::routing::UnderutilizationSnapshot::start_nanos(&self) -> u64	data-value
+pub const fn fraktor_actor_domain::routing::effective_pool_size_change(current_size: i32, change: i32) -> i32	router-pool-size-change
+pub const fn fraktor_actor_domain::serialization::SerializerIdVerdict::decide(same_instance: Option<bool>) -> Self	serialization-id-claim
+pub const fn fraktor_actor_domain::supervision::HookOutcomeResolution::is_failed(self) -> bool	hook-failed
+pub const fn fraktor_actor_domain::supervision::HookOutcomeResolution::resolve(caught_panic: bool, returned_error: bool, has_death_pact: bool) -> Self	hook-outcome
+pub const fn fraktor_actor_domain::supervision::InitializationWrapperKind::wraps_start(self) -> bool	supervision-decision
+pub const fn fraktor_actor_domain::supervision::LoggedCause::of_message(kind: SupervisionFailureKind, has_underlying: bool) -> Self	supervision-decision
+pub const fn fraktor_actor_domain::supervision::LoggedCause::of_value(kind: SupervisionFailureKind, wrapper: InitializationWrapperKind, has_underlying_value: bool) -> Self	supervision-decision
+pub const fn fraktor_actor_domain::supervision::StrategySelection::select(input: StrategySelectionInput) -> Self	supervision-decision
+pub const fn fraktor_actor_domain::supervision::StrategySelection::uses_spawn_strategy(self) -> bool	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionDirective::consumes_restart_budget(self) -> bool	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionDirective::is_error_log(self) -> bool	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionDirective::is_warning_log(self) -> bool	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionDirective::publishes_local_log(self) -> bool	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionDirective::resolve_with_permission(self, restart_permitted: bool) -> Self	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionFailureKind::is_initialization(self) -> bool	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionFailureKind::is_post_restart(self) -> bool	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionPolicy::decide(self, failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
+pub const fn fraktor_actor_domain::supervision::SupervisionPolicy::default_directive(failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
 pub const fn fraktor_actor_kernel::kernel::actor::Identify::from_message(message_id: Message) -> Self	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::actor::Props::actor_kind(&self) -> ActorKind	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut self, actor_kind: ActorKind) -> Self	actor-adapter-supervision
@@ -265,237 +496,6 @@ pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(se
 pub const fn fraktor_actor_kernel::kernel::sync::CriticalU64::new(initial: u64) -> Self	critical-u64
 pub const fn fraktor_actor_kernel::kernel::sync::LendCell::empty() -> Self	lend-cell
 pub const fn fraktor_actor_kernel::kernel::sync::LendCell::new(value: T) -> Self	lend-cell
-pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::get(self) -> i32	actor-address
-pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::is_defined(self) -> bool	actor-address
-pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::new(value: i32) -> Self	actor-address
-pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::max_ticks(&self) -> u64	stored-value
-pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::new(max_ticks: u64) -> Option<Self>	scheduler-catch-up-budget
-pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::turn(&self, behind: u64) -> CatchUpTurn	scheduler-catch-up-budget
-pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::more_remains(&self) -> bool	stored-value
-pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::ticks(&self) -> u64	stored-value
-pub const fn fraktor_actor_kernel_domain::actor::ClockVerdict::decide(has_boundary_clock: bool, has_clock_setup: bool, has_scheduler_setup: bool) -> Self	system-clock-requirement
-pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
-pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
-pub const fn fraktor_actor_kernel_domain::actor::MergeShape::hides_fallback(self, lowest: Option<Self>) -> bool	deploy-delayed-merge
-pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
-pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_relative(has_elements: bool, head_is_empty: bool) -> Self	selection-anchor
-pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_unparseable() -> Self	selection-anchor
-pub const fn fraktor_actor_kernel_domain::actor::SelectionElementVerdict::for_lookup(uid_is_readable: bool) -> Self	malformed-selection
-pub const fn fraktor_actor_kernel_domain::actor::SelectionElementVerdict::for_received_path(uid_is_readable: bool, has_separator: bool) -> Self	malformed-selection
-pub const fn fraktor_actor_kernel_domain::actor::SelectionElementVerdict::for_told_path(has_separator: bool) -> Self	malformed-selection
-pub const fn fraktor_actor_kernel_domain::actor::SettingRetention::decide(written: Option<MergeShape>, reads_as_field: bool) -> Self	deploy-setting-retention
-pub const fn fraktor_actor_kernel_domain::actor::SettingShadowing::decide(preferred: Option<SettingShape>, fallback: SettingShape) -> Self	deploy-setting-shadowing
-pub const fn fraktor_actor_kernel_domain::actor::SettingShape::on_path(is_last_key: bool, is_object: bool) -> Self	deploy-setting-shadowing
-pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_admit_user_hook(shutdown_started: bool, has_shutdown_hooks: bool) -> bool	coordinated-shutdown-hook-policy
-pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_cleanup_system_hook(running_jvm_hook: bool, has_system_hook: bool) -> bool	coordinated-shutdown-hook-policy
-pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_register_system_hook(jvm_shutdown_hooks: bool, run_by_shutdown_hook: bool) -> bool	coordinated-shutdown-hook-policy
-pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::decide(terminate_actor_system: bool, exit_process: bool, running_shutdown_hook: bool) -> Self	coordinated-shutdown-process-exit
-pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::runs_shutdown(run_by_terminate: bool, aborting: bool) -> bool	actor-system-abort
-pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::should_exit_now(exit_process: bool, running_shutdown_hook: bool) -> bool	coordinated-shutdown-process-exit
-pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket(&self) -> usize	stored-value
-pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket_of(tick: i32, wheel_mask: usize) -> usize	scheduler-clock-read
-pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::for_task(elapsed_nanos: i64, tick_nanos: i64, delay_ticks: i32, wheel_tick: i32, wheel_mask: usize) -> Self	scheduler-clock-read
-pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::is_passed(&self) -> bool	scheduler-clock-read
-pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::offset(&self) -> i32	stored-value
-pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::reaches(behind: u64, delay_ticks: i32) -> bool	scheduler-clock-read
-pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::admits(&self, context: usize) -> bool	scheduler-wheel-turn
-pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::after_turning_away(self) -> Self	scheduler-wheel-turn
-pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::free() -> Self	scheduler-wheel-turn
-pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::goes_on(&self) -> bool	scheduler-wheel-turn
-pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::is_free(&self) -> bool	scheduler-wheel-turn
-pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::taken_by(self, context: usize) -> Self	scheduler-wheel-turn
-pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::is_walking(self) -> bool	bubble-walker
-pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::receive(self, kind: ClosedSystemMessageKind) -> (Self, BubbleWalkerAction)	bubble-walker
-pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction)	system-guardian-hooks
-pub const fn fraktor_actor_kernel_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
-pub const fn fraktor_actor_kernel_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
-pub const fn fraktor_actor_kernel_domain::bytes::NumericReadVerdict::decide(len: usize, offset: usize, size: usize) -> Self	numeric-read-bounds
-pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
-pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::kind_after_registration(is_default_id: bool, existing: Option<DispatcherKindTag>, pinned: bool) -> DispatcherKindTag	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::resolve_fallback_throughput(own: Option<u32>, builtin: Option<u32>, default_own: Option<u32>, default_registered: Option<u32>, manual_default: u32) -> u32	dispatcher-fallback-executor
-pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::resolve_kind(is_default_id: bool, is_builtin_non_default: bool, configured: Option<DispatcherKindTag>) -> Option<DispatcherKindTag>	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::resolve_throughput_deadline(own: Option<Duration>, default_own: Option<Duration>) -> Option<Duration>	dispatcher-throughput-deadline
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::inhabitants(&self) -> u64	dispatcher-lifecycle
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::is_live(&self) -> bool	dispatcher-lifecycle
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::new() -> Self	dispatcher-lifecycle
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::schedule(&self) -> ShutdownSchedule	dispatcher-lifecycle
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::follows_builtin_blocking_io_alias(is_stream_blocking_io: bool, has_configured_alias: bool, is_registered: bool, is_target_known: bool) -> bool	stream-blocking-io-dispatcher
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::is_builtin(dispatcher: DispatcherRef) -> bool	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::resolve_inherited_ref(selection: DispatcherSelection, deploy: DispatcherRef, props: DispatcherRef, parent: DispatcherRef) -> DispatcherRef	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::verify(dispatcher: DispatcherRef, is_registered_custom: bool) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherSelection::resolve_for_actor(has_deploy: bool, deploy: DispatcherRef, props: DispatcherRef) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherSelection::resolve_for_user_guardian(props: DispatcherRef) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::accepts_unbounded(self) -> bool	single-consumer-mailbox
-pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::is_bounded(self) -> bool	single-consumer-mailbox
-pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::supports_multiple_consumers(self) -> bool	single-consumer-mailbox
-pub const fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::is_kind_open(own: ApplicationClaim, is_module_open: bool) -> bool	setup-default-dispatchers
-pub const fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::keeps_module_executor(own: ApplicationClaim) -> bool	setup-default-dispatchers
-pub const fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::merged_kind(is_default_id: bool, own: ApplicationClaim, module: DispatcherKindTag, module_pinned: Option<bool>) -> DispatcherKindTag	setup-default-dispatchers
-pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::begin_register(self) -> Option<Self>	dispatcher-interceptor
-pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::finish_register(self) -> (Self, bool)	dispatcher-interceptor
-pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::from_u8(raw: u8) -> Self	dispatcher-interceptor
-pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::request_unregister(self) -> (Self, bool)	dispatcher-interceptor
-pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::to_u8(self) -> u8	dispatcher-interceptor
-pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::from_duration(duration: Duration) -> Self	push-timeout
-pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::from_signed_nanos(nanos: i64) -> Self	push-timeout
-pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::is_immediate(self) -> bool	push-timeout
-pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	push-timeout
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::decide(kind: ClosedSystemMessageKind, watch_involves_dead_letters: bool) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::is_suppressed_system_dead_letter(kind: ClosedSystemMessageKind) -> bool	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::decide(in_dead_letter: bool, carriage: SelectionCarriage, payload: EnvelopePayloadClass) -> Self	empty-reference-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute::decide(kind: ClosedSystemMessageKind, is_watchee: bool, is_watcher: bool) -> Self	empty-reference-system-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute::decide_at_dead_letters(kind: ClosedSystemMessageKind, is_watchee: bool, is_watcher: bool) -> Self	empty-reference-system-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::become_closed_won(self) -> bool	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::can_be_scheduled(self, has_messages: bool, has_system_messages: bool) -> bool	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::from_raw(word: u32) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_closed(self) -> bool	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_scheduled(self) -> bool	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_suspended(self) -> bool	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::new() -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::raw(self) -> u32	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::resume_step(self) -> Option<(Self, bool)>	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::set_as_scheduled_won(self) -> bool	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::should_process_message(self) -> bool	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::suspend_count(self) -> u32	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::suspend_step(self) -> Option<(Self, bool)>	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::with_closed(self) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::with_scheduled(self) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_scheduled(self) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::can_stash(kind: ClosedSystemMessageKind) -> bool	system-stash-level
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::is_below(self, before: Self) -> bool	system-stash-level
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::new(waits_for_children: bool, mailbox_suspended: bool) -> Self	system-stash-level
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::should_stash(self, kind: ClosedSystemMessageKind) -> bool	system-stash-level
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::enter_table(self) -> Self	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::from_raw(word: u32) -> Self	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::is_in_table(self) -> bool	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::is_waiting(self) -> bool	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::left(self) -> Self	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::new() -> Self	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::raw(self) -> u32	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::taken(self) -> Self	waiting-run
-pub const fn fraktor_actor_kernel_domain::event::CauseClass::is_no_stack_trace(self) -> bool	stack-trace-decision
-pub const fn fraktor_actor_kernel_domain::event::CauseClass::name(self) -> &'static str	stack-trace-decision
-pub const fn fraktor_actor_kernel_domain::event::CauseClass::of_failure(kind: SupervisionFailureKind, payload: CausePayload) -> Option<Self>	stack-trace-decision
-pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::cause_name_matches(has_filter_cause: bool, filter_is_no_cause: bool, is_instance: bool) -> bool	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::is_fast_throw(message_missing: bool, cause_message_missing: bool, is_no_stack_trace: bool) -> bool	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::matches_event(level_matches: bool, is_error_filter: bool, cause_matches: bool, fast_throw: bool, source_and_text_match: bool) -> bool	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::text_matches(is_error_filter: bool, message_matches: bool, cause_message_matches: bool) -> bool	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::accepts_filter(self, armed: Self) -> bool	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::counts_for(self, armed: Self) -> bool	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::for_registry(spec_stream: Option<i64>) -> Self	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::handles_routed_dead_letters(spec_stream: Option<i64>) -> bool	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::owns_stream_dead_letter_output(spec_stream: Option<i64>, system_uid: i64) -> bool	dead-letter-warning-subscription
-pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::decide(reply: LoggerInitReply) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_start(self) -> bool	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_warn(self) -> bool	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::after_dissociation(self, removed_classifier: bool) -> Self	actor-event-bus-notifications
-pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::emits_unregister_debug(self, debug_enabled: bool) -> bool	actor-event-bus-notifications
-pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::processes_notifications(self) -> bool	actor-event-bus-notifications
-pub const fn fraktor_actor_kernel_domain::event::StackTraceDecision::leaves_out(kind: SupervisionFailureKind, payload: CausePayload) -> bool	stack-trace-decision
-pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::from_epoch_millis(timestamp: i64) -> Self	utc-from-epoch
-pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::hours(&self) -> i64	stored-value
-pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::millis(&self) -> i64	stored-value
-pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::minutes(&self) -> i64	stored-value
-pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::seconds(&self) -> i64	stored-value
-pub const fn fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::decide(is_held_by_current: bool, is_free: bool, has_work: bool) -> Self	calling-thread-lock
-pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::enter(self, number: u64) -> Self	calling-thread-queue-visits
-pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::leave(self) -> Self	calling-thread-queue-visits
-pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::may_forget(self, noted: Self, is_live: Option<bool>, is_drained: bool) -> bool	calling-thread-queue-visits
-pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::may_sweep(self, is_live: Option<bool>) -> bool	calling-thread-queue-visits
-pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::number_after(latest: u64) -> u64	calling-thread-queue-visits
-pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::starts_sweep(registered: usize, new_queues: usize) -> bool	calling-thread-queue-visits
-pub const fn fraktor_actor_kernel_domain::executor::DefaultDispatcherDecision::decide(workers: usize) -> Self	default-dispatcher-choice
-pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::begin_handling(self) -> (Self, bool)	fatal-begin-handling
-pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::begin_shutdown(self) -> (Self, bool)	fatal-begin-shutdown
-pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::finish(self) -> (Self, bool)	fatal-finish
-pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::is_shutdown_requested(self) -> bool	fatal-is-shutdown-requested
-pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::record_escape(self) -> (Self, bool)	fatal-record-escape
-pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::request_shutdown(self) -> (Self, bool)	fatal-request-shutdown
-pub const fn fraktor_actor_kernel_domain::executor::LookoutRound::millis(self, holders: usize) -> u64	lookout-round
-pub const fn fraktor_actor_kernel_domain::executor::LookoutRound::new(base_millis: u64) -> Self	lookout-round
-pub const fn fraktor_actor_kernel_domain::executor::PermitAcquireDecision::decide(same_context_holds: bool, permit_free: bool, system_waits: bool, caller_can_wait: bool, may_defer: bool) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide(input: PoolDrainInput) -> Self	pool-drain
-pub const fn fraktor_actor_kernel_domain::executor::RunsBeforeYield::end_run(&mut self) -> bool	runs-before-yield
-pub const fn fraktor_actor_kernel_domain::executor::RunsBeforeYield::new(runs_per_yield: u32) -> Self	runs-before-yield
-pub const fn fraktor_actor_kernel_domain::executor::TerminationSettleDecision::decide(input: TerminationSettleInput) -> Self	termination-settle
-pub const fn fraktor_actor_kernel_domain::executor::WorkerCountDecision::decide(input: WorkerCountInput) -> Self	worker-count
-pub const fn fraktor_actor_kernel_domain::executor::is_served_before(candidate: (u64, Option<usize>), chosen: (u64, Option<usize>), served: usize) -> bool	fork-join-queue-choice
-pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
-pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
-pub const fn fraktor_actor_kernel_domain::extension::SchedulerChoice::decide(max_frequency: u64, needed_frequency: u64) -> Self	extension-scheduler-choice
-pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::from_bits(bits: u64) -> Self	backoff-factor-range
-pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::is_exponential_backoff_factor(self) -> bool	backoff-factor-range
-pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::is_random_factor(self) -> bool	backoff-factor-range
-pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass::allowlist_class(self) -> Option<&'a str>	circuit-breaker-registry-allowlist
-pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::failure_count(&self) -> u32	data-value
-pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::max_failures(&self) -> u32	data-value
-pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::new(max_failures: u32) -> Self	circuit-breaker-machine
-pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::phase(&self) -> CircuitBreakerPhase	data-value
-pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::probe_available(&self) -> bool	data-value
-pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::trips_at(count: u32, max_failures: u32) -> bool	circuit-breaker-machine
-pub const fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::current(&self) -> Duration	circuit-breaker-backoff
-pub const fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::max_reset_timeout(&self) -> Duration	circuit-breaker-backoff
-pub const fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::new(reset_timeout: Duration, max_reset_timeout: Duration) -> Self	circuit-breaker-backoff
-pub const fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::reset_timeout(&self) -> Duration	circuit-breaker-backoff
-pub const fn fraktor_actor_kernel_domain::pattern::circuit_breaker_duration_millis(nanos: u128) -> Option<u64>	circuit-breaker-registry-duration
-pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_poll_begins(self) -> (Self, bool)	detached-future
-pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_poll_pends(self) -> (Self, PollEnd)	detached-future
-pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_release(self) -> (Self, bool)	detached-future
-pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_turn_lost(self) -> Self	detached-future
-pub const fn fraktor_actor_kernel_domain::pattern::detached::RunPhase::on_wake(self) -> (Self, bool)	detached-future
-pub const fn fraktor_actor_kernel_domain::routing::ConsistentHashRing::default_virtual_nodes_factor(&self) -> u32	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::ConsistentHashRing::new(default_virtual_nodes_factor: u32) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::MailboxDepth::score(self) -> i64	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::MailboxReading::counts_messages(self, deep: bool) -> bool	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::MailboxReading::load(self, deep: bool, count: i64) -> RouteeMailboxLoad	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::MailboxReading::new(closed: bool, suspended: bool, processing: bool, has_messages: bool) -> Self	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::action_interval_nanos(&self) -> u64	data-value
-pub const fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::downsize_after_nanos(&self) -> u64	data-value
-pub const fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::lower_bound(&self) -> u32	data-value
-pub const fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::new(lower_bound: u32, upper_bound: u32, action_interval_nanos: u64, downsize_after_nanos: u64) -> Self	data-value
-pub const fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::upper_bound(&self) -> u32	data-value
-pub const fn fraktor_actor_kernel_domain::routing::ResizerBounds::lower_bound(&self) -> u32	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::ResizerBounds::messages_per_resize(&self) -> u32	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::ResizerBounds::new(lower_bound: u32, upper_bound: u32, messages_per_resize: u32) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::ResizerBounds::upper_bound(&self) -> u32	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::RouteeMailboxLoad::score(self) -> i64	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::RouterFallback::decide(preferred: RouterFamily, fallback: RouterFamily) -> Self	router-fallback
-pub const fn fraktor_actor_kernel_domain::routing::RouterFamily::is_pool(self) -> bool	router-fallback
-pub const fn fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::classify(shape: SelectedRouteeShape) -> Self	router-selection
-pub const fn fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::is_no_routee(self) -> bool	router-selection
-pub const fn fraktor_actor_kernel_domain::routing::SmallestMailboxScan::new() -> Self	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::SmallestMailboxScan::offer(&mut self, index: usize, load: RouteeMailboxLoad) -> bool	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::SmallestMailboxScan::proposal(&self) -> Option<usize>	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::SmallestMailboxScan::settle(&self, proposal_terminated: bool) -> SmallestMailboxChoice	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::is_completed(&self) -> bool	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::new(routee_count: usize) -> Self	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::next_index(&self) -> usize	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::routee_count(&self) -> usize	gap-actor-domain
-pub const fn fraktor_actor_kernel_domain::routing::UnderutilizationSnapshot::highest_utilization(&self) -> u32	data-value
-pub const fn fraktor_actor_kernel_domain::routing::UnderutilizationSnapshot::new(start_nanos: u64, highest_utilization: u32) -> Self	data-value
-pub const fn fraktor_actor_kernel_domain::routing::UnderutilizationSnapshot::start_nanos(&self) -> u64	data-value
-pub const fn fraktor_actor_kernel_domain::routing::effective_pool_size_change(current_size: i32, change: i32) -> i32	router-pool-size-change
-pub const fn fraktor_actor_kernel_domain::serialization::SerializerIdVerdict::decide(same_instance: Option<bool>) -> Self	serialization-id-claim
-pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::is_failed(self) -> bool	hook-failed
-pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::resolve(caught_panic: bool, returned_error: bool, has_death_pact: bool) -> Self	hook-outcome
-pub const fn fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::wraps_start(self) -> bool	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::LoggedCause::of_message(kind: SupervisionFailureKind, has_underlying: bool) -> Self	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::LoggedCause::of_value(kind: SupervisionFailureKind, wrapper: InitializationWrapperKind, has_underlying_value: bool) -> Self	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::StrategySelection::select(input: StrategySelectionInput) -> Self	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::StrategySelection::uses_spawn_strategy(self) -> bool	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionDirective::consumes_restart_budget(self) -> bool	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionDirective::is_error_log(self) -> bool	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionDirective::is_warning_log(self) -> bool	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionDirective::publishes_local_log(self) -> bool	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionDirective::resolve_with_permission(self, restart_permitted: bool) -> Self	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionFailureKind::is_initialization(self) -> bool	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionFailureKind::is_post_restart(self) -> bool	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionPolicy::decide(self, failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
-pub const fn fraktor_actor_kernel_domain::supervision::SupervisionPolicy::default_directive(failure: SupervisionFailureKind) -> SupervisionDirective	supervision-decision
 pub const fn fraktor_actor_port::ConditionTicket::new(value: u64) -> Self	gap-ports
 pub const fn fraktor_actor_port::ConditionTicket::value(self) -> u64	gap-ports
 pub const fn fraktor_actor_port::Runnable::affinity_key(&self) -> Option<usize>	runnable
@@ -2273,6 +2273,19 @@ pub const fn fraktor_testkit_typed::logging_test_kit::LoggingEvent::with_time_st
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingTestKit::check_excess(&self) -> bool	gap-testkit-state
 pub const fn fraktor_testkit_typed::logging_test_kit::LoggingTestKit::occurrences(&self) -> usize	gap-testkit-state
 pub const fraktor_actor_adaptor_std::tracing_callsites::FALLBACK_FIELDS: [& str; 3]	data-value
+pub const fraktor_actor_domain::actor::ActorPathUid::UNDEFINED: Self	actor-address
+pub const fraktor_actor_domain::dispatch::PushTimeout::DEFAULT: Self	push-timeout
+pub const fraktor_actor_domain::dispatch::PushTimeout::INFINITE: Self	push-timeout
+pub const fraktor_actor_domain::dispatch::PushTimeout::ZERO: Self	push-timeout
+pub const fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::CLOSED: u32	mailbox-routing
+pub const fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::SCHEDULED: u32	mailbox-routing
+pub const fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::SHOULD_NOT_PROCESS: u32	mailbox-routing
+pub const fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::SUSPEND_UNIT: u32	mailbox-routing
+pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u32	waiting-run
+pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	waiting-run
+pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::NONE: Self	calling-thread-queue-visits
+pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::SWEEP_FROM: usize	calling-thread-queue-visits
+pub const fraktor_actor_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
 pub const fraktor_actor_kernel::kernel::actor::CLUSTER_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::LOCAL_PROVIDER_FQCN: &str	gap-actor-executor
 pub const fraktor_actor_kernel::kernel::actor::REMOTE_PROVIDER_FQCN: &str	gap-actor-executor
@@ -2345,19 +2358,6 @@ pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_B
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_INT: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_LONG: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_STRING: Self	data-value
-pub const fraktor_actor_kernel_domain::actor::ActorPathUid::UNDEFINED: Self	actor-address
-pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::DEFAULT: Self	push-timeout
-pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::INFINITE: Self	push-timeout
-pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::ZERO: Self	push-timeout
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::CLOSED: u32	mailbox-routing
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SCHEDULED: u32	mailbox-routing
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SHOULD_NOT_PROCESS: u32	mailbox-routing
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SUSPEND_UNIT: u32	mailbox-routing
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u32	waiting-run
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	waiting-run
-pub const fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::NONE: Self	calling-thread-queue-visits
-pub const fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::SWEEP_FROM: usize	calling-thread-queue-visits
-pub const fraktor_actor_kernel_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
 pub const fraktor_actor_typed::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
 pub const fraktor_actor_typed::props::MailboxSelector::DEFAULT_MAILBOX_ID: &'static str	typed-default-mailbox
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-value
@@ -2543,6 +2543,88 @@ pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-te
 pub const fraktor_testkit_typed::logging_test_kit::LoggingTestKit::UNLIMITED_OCCURRENCES: usize	gap-testkit-state
 pub enum fraktor_actor_adaptor_embassy::EmbassyTaskJoin<T>	embassy-task-spawner
 pub enum fraktor_actor_adaptor_wasm::HostTaskJoin<T>	wasm-browser-host-adapter
+pub enum fraktor_actor_domain::actor::ClockVerdict	system-clock-requirement
+pub enum fraktor_actor_domain::actor::DeploySetting<T>	deploy-setting
+pub enum fraktor_actor_domain::actor::MergeShape	deploy-delayed-merge
+pub enum fraktor_actor_domain::actor::SelectionAnchor	selection-anchor
+pub enum fraktor_actor_domain::actor::SelectionElementVerdict	malformed-selection
+pub enum fraktor_actor_domain::actor::SettingRetention	deploy-setting-retention
+pub enum fraktor_actor_domain::actor::SettingShadowing	deploy-setting-shadowing
+pub enum fraktor_actor_domain::actor::SettingShape	deploy-setting-shadowing
+pub enum fraktor_actor_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
+pub enum fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction	bubble-walker
+pub enum fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState	bubble-walker
+pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction	system-guardian-hooks
+pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent	system-guardian-hooks
+pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase	system-guardian-hooks
+pub enum fraktor_actor_domain::bytes::NumericReadVerdict	numeric-read-bounds
+pub enum fraktor_actor_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
+pub enum fraktor_actor_domain::dispatch::ApplicationClaim	setup-default-dispatchers
+pub enum fraktor_actor_domain::dispatch::CreationJoin	dispatcher-creation-join
+pub enum fraktor_actor_domain::dispatch::DispatcherKindTag	gap-actor-domain
+pub enum fraktor_actor_domain::dispatch::DispatcherLookupVerdict	gap-actor-domain
+pub enum fraktor_actor_domain::dispatch::DispatcherRef	gap-actor-domain
+pub enum fraktor_actor_domain::dispatch::DispatcherSelection	gap-actor-domain
+pub enum fraktor_actor_domain::dispatch::ExecutionContextTarget	named-execution-context
+pub enum fraktor_actor_domain::dispatch::FifoPolicy	single-consumer-mailbox
+pub enum fraktor_actor_domain::dispatch::LifecycleStep	dispatcher-lifecycle
+pub enum fraktor_actor_domain::dispatch::ObserverLifecycle	dispatcher-interceptor
+pub enum fraktor_actor_domain::dispatch::PushTimeout	push-timeout
+pub enum fraktor_actor_domain::dispatch::ShutdownSchedule	dispatcher-lifecycle
+pub enum fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind	mailbox-routing
+pub enum fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute	mailbox-routing
+pub enum fraktor_actor_domain::dispatch::mailbox::EmptyReferenceRoute	empty-reference-routing
+pub enum fraktor_actor_domain::dispatch::mailbox::EmptyReferenceSystemRoute	empty-reference-system-routing
+pub enum fraktor_actor_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
+pub enum fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
+pub enum fraktor_actor_domain::dispatch::mailbox::SelectionCarriage	empty-reference-routing
+pub enum fraktor_actor_domain::dispatch::mailbox::SystemStashLevel	system-stash-level
+pub enum fraktor_actor_domain::event::CauseClass	stack-trace-decision
+pub enum fraktor_actor_domain::event::CausePayload	stack-trace-decision
+pub enum fraktor_actor_domain::event::EventFilterSource	dead-letter-warning-subscription
+pub enum fraktor_actor_domain::event::LoggerInitReply	gap-actor-domain
+pub enum fraktor_actor_domain::event::LoggerInitVerdict	gap-actor-domain
+pub enum fraktor_actor_domain::event::NotificationSequence	actor-event-bus-notifications
+pub enum fraktor_actor_domain::executor::CallingThreadLockDecision	gap-actor-domain
+pub enum fraktor_actor_domain::executor::DefaultDispatcherDecision	default-dispatcher-choice
+pub enum fraktor_actor_domain::executor::FatalDeliveryState	gap-actor-domain
+pub enum fraktor_actor_domain::executor::PermitAcquireDecision	gap-actor-domain
+pub enum fraktor_actor_domain::executor::PoolDrainDecision	gap-actor-domain
+pub enum fraktor_actor_domain::executor::TerminationSettleDecision	gap-actor-domain
+pub enum fraktor_actor_domain::executor::WorkerCountDecision	worker-count
+pub enum fraktor_actor_domain::extension::ExtensionCaller	extension-reentry
+pub enum fraktor_actor_domain::extension::SchedulerChoice	extension-scheduler-choice
+pub enum fraktor_actor_domain::fsm::FsmStopKind	fsm-transition
+pub enum fraktor_actor_domain::pattern::AskAwaiter<W>	data-value
+pub enum fraktor_actor_domain::pattern::AskCompletionAction	ask-lifecycle
+pub enum fraktor_actor_domain::pattern::AskOutcomeKind	ask-lifecycle
+pub enum fraktor_actor_domain::pattern::AskPipeDelivery	ask-lifecycle-pipe
+pub enum fraktor_actor_domain::pattern::AwaiterPoll<W>	data-value
+pub enum fraktor_actor_domain::pattern::BackoffOptionsRejection	backoff-options
+pub enum fraktor_actor_domain::pattern::BackoffResetPolicy	backoff-options
+pub enum fraktor_actor_domain::pattern::CircuitBreakerFailureClass<'a>	circuit-breaker-registry-allowlist
+pub enum fraktor_actor_domain::pattern::CircuitBreakerPhase	data-value
+pub enum fraktor_actor_domain::pattern::detached::PollEnd	detached-future
+pub enum fraktor_actor_domain::pattern::detached::RunPhase	detached-future
+pub enum fraktor_actor_domain::receive_timeout::ReceiveTimeoutSetting	gap-actor-domain
+pub enum fraktor_actor_domain::receive_timeout::ReceiveTimeoutTask	gap-actor-domain
+pub enum fraktor_actor_domain::routing::MailboxDepth	smallest-mailbox-routing
+pub enum fraktor_actor_domain::routing::OptimalResizerAction	data-value
+pub enum fraktor_actor_domain::routing::RouteeMailboxLoad	smallest-mailbox-routing
+pub enum fraktor_actor_domain::routing::RouterFallback	router-fallback
+pub enum fraktor_actor_domain::routing::RouterFamily	router-fallback
+pub enum fraktor_actor_domain::routing::SelectedRouteeShape	router-selection
+pub enum fraktor_actor_domain::routing::SelectedRouteeVerdict	router-selection
+pub enum fraktor_actor_domain::routing::SmallestMailboxChoice	smallest-mailbox-routing
+pub enum fraktor_actor_domain::routing::TailChoppingStep	gap-actor-domain
+pub enum fraktor_actor_domain::serialization::SerializerIdVerdict	serialization-id-claim
+pub enum fraktor_actor_domain::supervision::HookOutcomeResolution	gap-actor-domain
+pub enum fraktor_actor_domain::supervision::InitializationWrapperKind	supervision-decision
+pub enum fraktor_actor_domain::supervision::LoggedCause	supervision-decision
+pub enum fraktor_actor_domain::supervision::StrategySelection	supervision-decision
+pub enum fraktor_actor_domain::supervision::SupervisionDirective	supervision-decision
+pub enum fraktor_actor_domain::supervision::SupervisionFailureKind	supervision-decision
+pub enum fraktor_actor_domain::supervision::SupervisionPolicy	supervision-decision
 pub enum fraktor_actor_kernel::kernel::actor::ProviderSelection	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::actor_selection::InvalidSelectionElementError	malformed-selection
 pub enum fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError	data-value
@@ -2621,88 +2703,6 @@ pub enum fraktor_actor_kernel::kernel::serialization::SerializationErrorKind	ser
 pub enum fraktor_actor_kernel::kernel::text::version::VersionParseError	gap-collections
 pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError	data-value
-pub enum fraktor_actor_kernel_domain::actor::ClockVerdict	system-clock-requirement
-pub enum fraktor_actor_kernel_domain::actor::DeploySetting<T>	deploy-setting
-pub enum fraktor_actor_kernel_domain::actor::MergeShape	deploy-delayed-merge
-pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
-pub enum fraktor_actor_kernel_domain::actor::SelectionElementVerdict	malformed-selection
-pub enum fraktor_actor_kernel_domain::actor::SettingRetention	deploy-setting-retention
-pub enum fraktor_actor_kernel_domain::actor::SettingShadowing	deploy-setting-shadowing
-pub enum fraktor_actor_kernel_domain::actor::SettingShape	deploy-setting-shadowing
-pub enum fraktor_actor_kernel_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
-pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction	bubble-walker
-pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState	bubble-walker
-pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction	system-guardian-hooks
-pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent	system-guardian-hooks
-pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase	system-guardian-hooks
-pub enum fraktor_actor_kernel_domain::bytes::NumericReadVerdict	numeric-read-bounds
-pub enum fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::dispatch::ApplicationClaim	setup-default-dispatchers
-pub enum fraktor_actor_kernel_domain::dispatch::CreationJoin	dispatcher-creation-join
-pub enum fraktor_actor_kernel_domain::dispatch::DispatcherKindTag	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::dispatch::DispatcherRef	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::dispatch::DispatcherSelection	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget	named-execution-context
-pub enum fraktor_actor_kernel_domain::dispatch::FifoPolicy	single-consumer-mailbox
-pub enum fraktor_actor_kernel_domain::dispatch::LifecycleStep	dispatcher-lifecycle
-pub enum fraktor_actor_kernel_domain::dispatch::ObserverLifecycle	dispatcher-interceptor
-pub enum fraktor_actor_kernel_domain::dispatch::PushTimeout	push-timeout
-pub enum fraktor_actor_kernel_domain::dispatch::ShutdownSchedule	dispatcher-lifecycle
-pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind	mailbox-routing
-pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute	mailbox-routing
-pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute	empty-reference-routing
-pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute	empty-reference-system-routing
-pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
-pub enum fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
-pub enum fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage	empty-reference-routing
-pub enum fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel	system-stash-level
-pub enum fraktor_actor_kernel_domain::event::CauseClass	stack-trace-decision
-pub enum fraktor_actor_kernel_domain::event::CausePayload	stack-trace-decision
-pub enum fraktor_actor_kernel_domain::event::EventFilterSource	dead-letter-warning-subscription
-pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::event::NotificationSequence	actor-event-bus-notifications
-pub enum fraktor_actor_kernel_domain::executor::CallingThreadLockDecision	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::executor::DefaultDispatcherDecision	default-dispatcher-choice
-pub enum fraktor_actor_kernel_domain::executor::FatalDeliveryState	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::executor::PermitAcquireDecision	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::executor::PoolDrainDecision	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::executor::TerminationSettleDecision	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::executor::WorkerCountDecision	worker-count
-pub enum fraktor_actor_kernel_domain::extension::ExtensionCaller	extension-reentry
-pub enum fraktor_actor_kernel_domain::extension::SchedulerChoice	extension-scheduler-choice
-pub enum fraktor_actor_kernel_domain::fsm::FsmStopKind	fsm-transition
-pub enum fraktor_actor_kernel_domain::pattern::AskAwaiter<W>	data-value
-pub enum fraktor_actor_kernel_domain::pattern::AskCompletionAction	ask-lifecycle
-pub enum fraktor_actor_kernel_domain::pattern::AskOutcomeKind	ask-lifecycle
-pub enum fraktor_actor_kernel_domain::pattern::AskPipeDelivery	ask-lifecycle-pipe
-pub enum fraktor_actor_kernel_domain::pattern::AwaiterPoll<W>	data-value
-pub enum fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection	backoff-options
-pub enum fraktor_actor_kernel_domain::pattern::BackoffResetPolicy	backoff-options
-pub enum fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass<'a>	circuit-breaker-registry-allowlist
-pub enum fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase	data-value
-pub enum fraktor_actor_kernel_domain::pattern::detached::PollEnd	detached-future
-pub enum fraktor_actor_kernel_domain::pattern::detached::RunPhase	detached-future
-pub enum fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutTask	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::routing::MailboxDepth	smallest-mailbox-routing
-pub enum fraktor_actor_kernel_domain::routing::OptimalResizerAction	data-value
-pub enum fraktor_actor_kernel_domain::routing::RouteeMailboxLoad	smallest-mailbox-routing
-pub enum fraktor_actor_kernel_domain::routing::RouterFallback	router-fallback
-pub enum fraktor_actor_kernel_domain::routing::RouterFamily	router-fallback
-pub enum fraktor_actor_kernel_domain::routing::SelectedRouteeShape	router-selection
-pub enum fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict	router-selection
-pub enum fraktor_actor_kernel_domain::routing::SmallestMailboxChoice	smallest-mailbox-routing
-pub enum fraktor_actor_kernel_domain::routing::TailChoppingStep	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::serialization::SerializerIdVerdict	serialization-id-claim
-pub enum fraktor_actor_kernel_domain::supervision::HookOutcomeResolution	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::supervision::InitializationWrapperKind	supervision-decision
-pub enum fraktor_actor_kernel_domain::supervision::LoggedCause	supervision-decision
-pub enum fraktor_actor_kernel_domain::supervision::StrategySelection	supervision-decision
-pub enum fraktor_actor_kernel_domain::supervision::SupervisionDirective	supervision-decision
-pub enum fraktor_actor_kernel_domain::supervision::SupervisionFailureKind	supervision-decision
-pub enum fraktor_actor_kernel_domain::supervision::SupervisionPolicy	supervision-decision
 pub enum fraktor_actor_port::ExecutionFailure	data-value
 pub enum fraktor_actor_port::dns::NameserverAddressError	gap-ports
 pub enum fraktor_actor_port::dns::resolv_conf::ResolvConfParseError	data-value
@@ -3219,6 +3219,109 @@ pub fn fraktor_actor_adaptor_wasm::Host::set_timer(&self, token: u32, after: Dur
 pub fn fraktor_actor_adaptor_wasm::HostBoundary::new(host: Arc<dyn Host>, signal: Arc<HostWakeSignal>) -> Self	wasm-browser-host-adapter
 pub fn fraktor_actor_adaptor_wasm::HostWakeSignal::new(host: Arc<dyn Host>) -> Self	wasm-browser-host-signal
 pub fn fraktor_actor_adaptor_wasm::HostWakeSignal::on_timer(&self, token: u32) -> bool	wasm-browser-host-signal
+pub fn fraktor_actor_domain::actor::ActorPathUid::parse(text: &str) -> Option<Self>	actor-address
+pub fn fraktor_actor_domain::actor::ActorPathUid::parse_bytes(bytes: &[u8]) -> Option<Self>	actor-address
+pub fn fraktor_actor_domain::actor::Address::check_host_characters(&self)	actor-address
+pub fn fraktor_actor_domain::actor::Address::from_authority(protocol: &str, host: &str, user_info: Option<&str>, port: Option<u16>) -> Option<Self>	actor-address
+pub fn fraktor_actor_domain::actor::Address::has_global_scope(&self) -> bool	actor-address
+pub fn fraktor_actor_domain::actor::Address::has_invalid_host_characters(&self) -> bool	actor-address
+pub fn fraktor_actor_domain::actor::Address::has_local_scope(&self) -> bool	actor-address
+pub fn fraktor_actor_domain::actor::Address::host(&self) -> Option<&str>	actor-address
+pub fn fraktor_actor_domain::actor::Address::new(protocol: &str, system: &str) -> Self	actor-address
+pub fn fraktor_actor_domain::actor::Address::port(&self) -> Option<u16>	actor-address
+pub fn fraktor_actor_domain::actor::Address::protocol(&self) -> &str	actor-address
+pub fn fraktor_actor_domain::actor::Address::system(&self) -> &str	actor-address
+pub fn fraktor_actor_domain::actor::Address::with_host_port(protocol: &str, system: &str, host: &str, port: u16) -> Self	actor-address
+pub fn fraktor_actor_domain::actor::Address::with_optional_host_port(protocol: &str, system: &str, host: Option<&str>, port: Option<u16>) -> Self	actor-address
+pub fn fraktor_actor_domain::actor::DeploySetting::name(self) -> Self	deploy-setting
+pub fn fraktor_actor_domain::actor::DeploySetting::with_fallback(self, fallback: Self) -> Self	deploy-setting
+pub fn fraktor_actor_domain::actor::DeploySetting::with_fallback_nested(self, fallback: Self, layer: impl FnOnce(T, T) -> T) -> Self	deploy-setting
+pub fn fraktor_actor_domain::dispatch::CreationJoin::of(owner: Option<usize>, caller: Option<usize>, can_block: bool) -> Self	dispatcher-creation-join
+pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::attach(&mut self)	dispatcher-lifecycle
+pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::detach(&mut self) -> LifecycleStep	dispatcher-lifecycle
+pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::ensure_executor(&mut self) -> LifecycleStep	dispatcher-lifecycle
+pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::schedule_refused(&mut self) -> LifecycleStep	dispatcher-lifecycle
+pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::shutdown_timer_fired(&mut self) -> LifecycleStep	dispatcher-lifecycle
+pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::terminate(&mut self) -> LifecycleStep	dispatcher-lifecycle
+pub fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::first_given<T: Copy>(own: Option<T>, module: Option<T>) -> Option<T>	setup-default-dispatchers
+pub fn fraktor_actor_domain::event::StackTraceDecision::is_no_stack_trace(name: &[u8]) -> bool	stack-trace-decision
+pub fn fraktor_actor_domain::extension::PreparationOrder::new(extension_id: K, step: S) -> Self	extension-preparation-order
+pub fn fraktor_actor_domain::extension::PreparationOrder::prepares(&self, extension_id: K) -> bool	extension-preparation-order
+pub fn fraktor_actor_domain::extension::PreparationOrder::prepend_to(self, selected: Option<&Self>) -> Self	extension-preparation-order
+pub fn fraktor_actor_domain::extension::PreparationOrder::steps(&self) -> &[(K, S)]	extension-preparation-order
+pub fn fraktor_actor_domain::extension::PreparationOrder::then(mut self, later: &Self) -> Self	extension-preparation-order
+pub fn fraktor_actor_domain::fsm::FsmMachineState::make_transition(&mut self, target: Option<u32>, data: Option<u32>, target_exists: bool) -> FsmTransitionDecision	fsm-transition
+pub fn fraktor_actor_domain::fsm::FsmMachineState::new(initial_state: u32, initial_data: u32) -> Self	fsm-transition
+pub fn fraktor_actor_domain::fsm::FsmMachineState::terminate(&mut self, reason: FsmStopKind, target: Option<u32>, data: Option<u32>, keeps_running: bool) -> FsmTerminationDecision	fsm-transition
+pub fn fraktor_actor_domain::fsm::FsmTerminationDecision::decide(stop_reason_recorded: bool, has_current: bool, has_target: bool, has_data: bool) -> Self	fsm-transition
+pub fn fraktor_actor_domain::fsm::FsmTransitionDecision::decide(has_current: bool, is_goto: bool, target_exists: bool, state_changed: bool) -> Self	fsm-transition
+pub fn fraktor_actor_domain::pattern::AskAwaiter::poll(self, waker: W) -> (Self, AwaiterPoll<W>)	ask-awaiter
+pub fn fraktor_actor_domain::pattern::AskAwaiter::release(self) -> (Self, Option<W>)	ask-awaiter
+pub fn fraktor_actor_domain::pattern::AskAwaiter::settle(self) -> (Self, Option<W>)	ask-awaiter
+pub fn fraktor_actor_domain::pattern::AskLifecycle::can_expire(self) -> bool	ask-lifecycle
+pub fn fraktor_actor_domain::pattern::AskLifecycle::expire(&mut self) -> AskCompletionAction	ask-lifecycle
+pub fn fraktor_actor_domain::pattern::AskLifecycle::fail_reply(&mut self) -> AskCompletionAction	ask-lifecycle
+pub fn fraktor_actor_domain::pattern::AskLifecycle::is_completed(self) -> bool	ask-lifecycle
+pub fn fraktor_actor_domain::pattern::AskLifecycle::new() -> Self	ask-lifecycle
+pub fn fraktor_actor_domain::pattern::AskLifecycle::pipe(self) -> AskPipeDelivery	ask-lifecycle-pipe
+pub fn fraktor_actor_domain::pattern::AskLifecycle::reply(&mut self) -> AskCompletionAction	ask-lifecycle
+pub fn fraktor_actor_domain::pattern::AskLifecycle::settled(outcome: AskOutcomeKind) -> Self	ask-lifecycle-settled
+pub fn fraktor_actor_domain::pattern::AskLifecycle::terminate_system(&mut self) -> bool	ask-lifecycle
+pub fn fraktor_actor_domain::pattern::BackoffResetPolicy::resolve(configured: Option<Self>, min_backoff: Duration, max_backoff: Duration, random_factor: BackoffFactor) -> Result<Self, BackoffOptionsRejection>	backoff-options
+pub fn fraktor_actor_domain::pattern::CircuitBreakerMachine::admit(&mut self) -> bool	circuit-breaker-machine
+pub fn fraktor_actor_domain::pattern::CircuitBreakerMachine::call_failed(&mut self, origin: CircuitBreakerPhase) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
+pub fn fraktor_actor_domain::pattern::CircuitBreakerMachine::call_succeeded(&mut self, origin: CircuitBreakerPhase) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
+pub fn fraktor_actor_domain::pattern::CircuitBreakerMachine::reset_timeout_elapsed(&mut self) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
+pub fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::advance(&mut self, candidate: Duration)	circuit-breaker-backoff
+pub fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::remaining(&self, elapsed: Duration) -> Duration	circuit-breaker-backoff
+pub fn fraktor_actor_domain::pattern::ResetTimeoutBackoff::reset(&mut self)	circuit-breaker-backoff
+pub fn fraktor_actor_domain::pattern::resolve_circuit_breaker_setting<T>(named: Option<T>, default: Option<T>, reference: T) -> T	circuit-breaker-registry-configuration
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::cancel_task(&mut self)	timeout-cancel-task
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::check(&mut self, reschedule: bool, deadline: Option<Duration>)	timeout-check
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::check_zero_timeout(&mut self, reschedule: bool) -> bool	timeout-check-zero-timeout
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::clear_scheduled(&mut self)	timeout-clear-scheduled
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::mark_fired(&mut self)	timeout-mark-fired
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::move_deadline(&mut self, deadline: Duration)	timeout-move-deadline
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::needs_schedule(&self, reschedule: bool) -> bool	timeout-needs-schedule
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::new(timeout: ReceiveTimeoutSetting) -> Self	timeout-new
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::scheduled(&self) -> Option<(Duration, Duration)>	timeout-scheduled
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::set_receive_timeout(&mut self, timeout: ReceiveTimeoutSetting)	timeout-set-receive-timeout
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::setting(&self) -> ReceiveTimeoutSetting	timeout-setting
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::task(&self) -> ReceiveTimeoutTask	gap-actor-domain
+pub fn fraktor_actor_domain::receive_timeout::ReceiveTimeoutState::version(&self) -> u32	timeout-version
+pub fn fraktor_actor_domain::routing::ConsistentHashRing::clockwise_index(ring_len: usize, search_pos: usize) -> Option<usize>	gap-actor-domain
+pub fn fraktor_actor_domain::routing::ConsistentHashRing::effective_virtual_nodes_factor(&self, configured: u32) -> u32	gap-actor-domain
+pub fn fraktor_actor_domain::routing::ConsistentHashRing::is_valid_virtual_nodes_factor(virtual_nodes_factor: u32) -> bool	gap-actor-domain
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::clamp_delta(&self, current_size: i32, proposed_delta: i32) -> i32	optimal-resizer-clamp
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::clamp_size(&self, proposed_size: i32) -> i32	optimal-resizer-clamp
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::downsize_delta(current_size: i32, downsize_to: i32) -> i32	optimal-resizer-downsize
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::explore_delta(sampled_step: i32, scale_down: bool) -> i32	optimal-resizer-explore
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::is_time_for_resize(&self, check_time_nanos: Option<u64>, now_nanos: u64) -> bool	optimal-resizer-time
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::next_underutilization_streak(prev: Option<UnderutilizationSnapshot>, now_nanos: u64, utilized: u32, current_size: u32) -> Option<UnderutilizationSnapshot>	optimal-resizer-streak
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::optimize_movement(current_size: i32, optimal_size: i32) -> i32	optimal-resizer-optimize
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::processed_messages(prev_message_count: u64, message_counter: u64, prev_total_queue: u64, total_queue: u64) -> Option<u64>	optimal-resizer-message-count
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::select_action(&self, streak: Option<UnderutilizationSnapshot>, now_nanos: u64, perf_log_empty: bool, stop_exploring: bool, choose_explore: bool) -> OptimalResizerAction	optimal-resizer-action
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::should_downsize(&self, streak: Option<UnderutilizationSnapshot>, now_nanos: u64) -> bool	optimal-resizer-downsize
+pub fn fraktor_actor_domain::routing::OptimalResizerPolicy::should_record_performance(fully_utilized: bool, had_underutilization_streak: bool, has_check_time: bool, processed: Option<u64>) -> bool	optimal-resizer-sampling
+pub fn fraktor_actor_domain::routing::ResizerBounds::clamp_delta(&self, current_size: i32, delta: i32) -> i32	gap-actor-domain
+pub fn fraktor_actor_domain::routing::ResizerBounds::clamp_size(&self, proposed_size: i32) -> i32	gap-actor-domain
+pub fn fraktor_actor_domain::routing::ResizerBounds::is_time_for_resize(&self, message_counter: u64) -> bool	gap-actor-domain
+pub fn fraktor_actor_domain::routing::TailChoppingSchedule::complete(&mut self) -> bool	gap-actor-domain
+pub fn fraktor_actor_domain::routing::TailChoppingSchedule::is_positive_duration(nanos: u64) -> bool	gap-actor-domain
+pub fn fraktor_actor_domain::routing::TailChoppingSchedule::next_candidate(&mut self) -> TailChoppingStep	gap-actor-domain
+pub fn fraktor_actor_domain::routing::TailChoppingSchedule::should_arm_next_interval(&self) -> bool	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RestartHistory::count(&self) -> u32	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RestartHistory::new() -> Self	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RestartHistory::record_plain(&mut self)	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RestartHistory::request_permission(&mut self, limit: RetryLimit, window: Option<Duration>, now: Duration) -> bool	restart-permission
+pub fn fraktor_actor_domain::supervision::RestartHistory::window_start(&self) -> Option<Duration>	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RetryLimit::for_window(self) -> Self	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RetryLimit::forbids_restart(self) -> bool	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RetryLimit::is_unlimited(self) -> bool	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RetryLimit::maximum(self) -> Option<u32>	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RetryLimit::new(maximum: u32) -> Self	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RetryLimit::permits(self, requests: u32) -> bool	gap-actor-domain
+pub fn fraktor_actor_domain::supervision::RetryLimit::unlimited() -> Self	gap-actor-domain
 pub fn fraktor_actor_kernel::kernel::actor::Actor::enter_delivery(&mut self, _context: &mut ActorContext<'_>, _message: &Message, _token: DeliveryToken) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::initialize_before_install(&mut self, _context: &mut ActorContext<'_>, _token: BeforeInstallToken) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::leave_delivery(&mut self, _token: DeliveryToken)	gap-actor-executor
@@ -4795,109 +4898,6 @@ pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::init(&mu
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::nanos_between_tokens(&self) -> i64	stored-value
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::new(capacity: i64, nanos_between_tokens: i64, clock: C) -> Result<Self, TokenBucketError>	token-bucket-init
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::offer(&mut self, cost: i64) -> Result<i64, TokenBucketError>	token-bucket-offer
-pub fn fraktor_actor_kernel_domain::actor::ActorPathUid::parse(text: &str) -> Option<Self>	actor-address
-pub fn fraktor_actor_kernel_domain::actor::ActorPathUid::parse_bytes(bytes: &[u8]) -> Option<Self>	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::check_host_characters(&self)	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::from_authority(protocol: &str, host: &str, user_info: Option<&str>, port: Option<u16>) -> Option<Self>	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::has_global_scope(&self) -> bool	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::has_invalid_host_characters(&self) -> bool	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::has_local_scope(&self) -> bool	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::host(&self) -> Option<&str>	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::new(protocol: &str, system: &str) -> Self	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::port(&self) -> Option<u16>	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::protocol(&self) -> &str	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::system(&self) -> &str	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::with_host_port(protocol: &str, system: &str, host: &str, port: u16) -> Self	actor-address
-pub fn fraktor_actor_kernel_domain::actor::Address::with_optional_host_port(protocol: &str, system: &str, host: Option<&str>, port: Option<u16>) -> Self	actor-address
-pub fn fraktor_actor_kernel_domain::actor::DeploySetting::name(self) -> Self	deploy-setting
-pub fn fraktor_actor_kernel_domain::actor::DeploySetting::with_fallback(self, fallback: Self) -> Self	deploy-setting
-pub fn fraktor_actor_kernel_domain::actor::DeploySetting::with_fallback_nested(self, fallback: Self, layer: impl FnOnce(T, T) -> T) -> Self	deploy-setting
-pub fn fraktor_actor_kernel_domain::dispatch::CreationJoin::of(owner: Option<usize>, caller: Option<usize>, can_block: bool) -> Self	dispatcher-creation-join
-pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::attach(&mut self)	dispatcher-lifecycle
-pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::detach(&mut self) -> LifecycleStep	dispatcher-lifecycle
-pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::ensure_executor(&mut self) -> LifecycleStep	dispatcher-lifecycle
-pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::schedule_refused(&mut self) -> LifecycleStep	dispatcher-lifecycle
-pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::shutdown_timer_fired(&mut self) -> LifecycleStep	dispatcher-lifecycle
-pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::terminate(&mut self) -> LifecycleStep	dispatcher-lifecycle
-pub fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::first_given<T: Copy>(own: Option<T>, module: Option<T>) -> Option<T>	setup-default-dispatchers
-pub fn fraktor_actor_kernel_domain::event::StackTraceDecision::is_no_stack_trace(name: &[u8]) -> bool	stack-trace-decision
-pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::new(extension_id: K, step: S) -> Self	extension-preparation-order
-pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepares(&self, extension_id: K) -> bool	extension-preparation-order
-pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepend_to(self, selected: Option<&Self>) -> Self	extension-preparation-order
-pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::steps(&self) -> &[(K, S)]	extension-preparation-order
-pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::then(mut self, later: &Self) -> Self	extension-preparation-order
-pub fn fraktor_actor_kernel_domain::fsm::FsmMachineState::make_transition(&mut self, target: Option<u32>, data: Option<u32>, target_exists: bool) -> FsmTransitionDecision	fsm-transition
-pub fn fraktor_actor_kernel_domain::fsm::FsmMachineState::new(initial_state: u32, initial_data: u32) -> Self	fsm-transition
-pub fn fraktor_actor_kernel_domain::fsm::FsmMachineState::terminate(&mut self, reason: FsmStopKind, target: Option<u32>, data: Option<u32>, keeps_running: bool) -> FsmTerminationDecision	fsm-transition
-pub fn fraktor_actor_kernel_domain::fsm::FsmTerminationDecision::decide(stop_reason_recorded: bool, has_current: bool, has_target: bool, has_data: bool) -> Self	fsm-transition
-pub fn fraktor_actor_kernel_domain::fsm::FsmTransitionDecision::decide(has_current: bool, is_goto: bool, target_exists: bool, state_changed: bool) -> Self	fsm-transition
-pub fn fraktor_actor_kernel_domain::pattern::AskAwaiter::poll(self, waker: W) -> (Self, AwaiterPoll<W>)	ask-awaiter
-pub fn fraktor_actor_kernel_domain::pattern::AskAwaiter::release(self) -> (Self, Option<W>)	ask-awaiter
-pub fn fraktor_actor_kernel_domain::pattern::AskAwaiter::settle(self) -> (Self, Option<W>)	ask-awaiter
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::can_expire(self) -> bool	ask-lifecycle
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::expire(&mut self) -> AskCompletionAction	ask-lifecycle
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::fail_reply(&mut self) -> AskCompletionAction	ask-lifecycle
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::is_completed(self) -> bool	ask-lifecycle
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::new() -> Self	ask-lifecycle
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::pipe(self) -> AskPipeDelivery	ask-lifecycle-pipe
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::reply(&mut self) -> AskCompletionAction	ask-lifecycle
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::settled(outcome: AskOutcomeKind) -> Self	ask-lifecycle-settled
-pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::terminate_system(&mut self) -> bool	ask-lifecycle
-pub fn fraktor_actor_kernel_domain::pattern::BackoffResetPolicy::resolve(configured: Option<Self>, min_backoff: Duration, max_backoff: Duration, random_factor: BackoffFactor) -> Result<Self, BackoffOptionsRejection>	backoff-options
-pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::admit(&mut self) -> bool	circuit-breaker-machine
-pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::call_failed(&mut self, origin: CircuitBreakerPhase) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
-pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::call_succeeded(&mut self, origin: CircuitBreakerPhase) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
-pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::reset_timeout_elapsed(&mut self) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
-pub fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::advance(&mut self, candidate: Duration)	circuit-breaker-backoff
-pub fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::remaining(&self, elapsed: Duration) -> Duration	circuit-breaker-backoff
-pub fn fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff::reset(&mut self)	circuit-breaker-backoff
-pub fn fraktor_actor_kernel_domain::pattern::resolve_circuit_breaker_setting<T>(named: Option<T>, default: Option<T>, reference: T) -> T	circuit-breaker-registry-configuration
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::cancel_task(&mut self)	timeout-cancel-task
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::check(&mut self, reschedule: bool, deadline: Option<Duration>)	timeout-check
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::check_zero_timeout(&mut self, reschedule: bool) -> bool	timeout-check-zero-timeout
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::clear_scheduled(&mut self)	timeout-clear-scheduled
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::mark_fired(&mut self)	timeout-mark-fired
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::move_deadline(&mut self, deadline: Duration)	timeout-move-deadline
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::needs_schedule(&self, reschedule: bool) -> bool	timeout-needs-schedule
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::new(timeout: ReceiveTimeoutSetting) -> Self	timeout-new
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::scheduled(&self) -> Option<(Duration, Duration)>	timeout-scheduled
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::set_receive_timeout(&mut self, timeout: ReceiveTimeoutSetting)	timeout-set-receive-timeout
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::setting(&self) -> ReceiveTimeoutSetting	timeout-setting
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::task(&self) -> ReceiveTimeoutTask	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState::version(&self) -> u32	timeout-version
-pub fn fraktor_actor_kernel_domain::routing::ConsistentHashRing::clockwise_index(ring_len: usize, search_pos: usize) -> Option<usize>	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::ConsistentHashRing::effective_virtual_nodes_factor(&self, configured: u32) -> u32	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::ConsistentHashRing::is_valid_virtual_nodes_factor(virtual_nodes_factor: u32) -> bool	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::clamp_delta(&self, current_size: i32, proposed_delta: i32) -> i32	optimal-resizer-clamp
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::clamp_size(&self, proposed_size: i32) -> i32	optimal-resizer-clamp
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::downsize_delta(current_size: i32, downsize_to: i32) -> i32	optimal-resizer-downsize
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::explore_delta(sampled_step: i32, scale_down: bool) -> i32	optimal-resizer-explore
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::is_time_for_resize(&self, check_time_nanos: Option<u64>, now_nanos: u64) -> bool	optimal-resizer-time
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::next_underutilization_streak(prev: Option<UnderutilizationSnapshot>, now_nanos: u64, utilized: u32, current_size: u32) -> Option<UnderutilizationSnapshot>	optimal-resizer-streak
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::optimize_movement(current_size: i32, optimal_size: i32) -> i32	optimal-resizer-optimize
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::processed_messages(prev_message_count: u64, message_counter: u64, prev_total_queue: u64, total_queue: u64) -> Option<u64>	optimal-resizer-message-count
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::select_action(&self, streak: Option<UnderutilizationSnapshot>, now_nanos: u64, perf_log_empty: bool, stop_exploring: bool, choose_explore: bool) -> OptimalResizerAction	optimal-resizer-action
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::should_downsize(&self, streak: Option<UnderutilizationSnapshot>, now_nanos: u64) -> bool	optimal-resizer-downsize
-pub fn fraktor_actor_kernel_domain::routing::OptimalResizerPolicy::should_record_performance(fully_utilized: bool, had_underutilization_streak: bool, has_check_time: bool, processed: Option<u64>) -> bool	optimal-resizer-sampling
-pub fn fraktor_actor_kernel_domain::routing::ResizerBounds::clamp_delta(&self, current_size: i32, delta: i32) -> i32	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::ResizerBounds::clamp_size(&self, proposed_size: i32) -> i32	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::ResizerBounds::is_time_for_resize(&self, message_counter: u64) -> bool	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::complete(&mut self) -> bool	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::is_positive_duration(nanos: u64) -> bool	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::next_candidate(&mut self) -> TailChoppingStep	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::should_arm_next_interval(&self) -> bool	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RestartHistory::count(&self) -> u32	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RestartHistory::new() -> Self	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RestartHistory::record_plain(&mut self)	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RestartHistory::request_permission(&mut self, limit: RetryLimit, window: Option<Duration>, now: Duration) -> bool	restart-permission
-pub fn fraktor_actor_kernel_domain::supervision::RestartHistory::window_start(&self) -> Option<Duration>	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RetryLimit::for_window(self) -> Self	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RetryLimit::forbids_restart(self) -> bool	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RetryLimit::is_unlimited(self) -> bool	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RetryLimit::maximum(self) -> Option<u32>	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RetryLimit::new(maximum: u32) -> Self	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RetryLimit::permits(self, requests: u32) -> bool	gap-actor-domain
-pub fn fraktor_actor_kernel_domain::supervision::RetryLimit::unlimited() -> Self	gap-actor-domain
 pub fn fraktor_actor_port::AsyncWakeSignal::wait_async(&self, limit: Option<Duration>) -> impl Future<Output = ()> + Send	gap-ports
 pub fn fraktor_actor_port::Clock::monotonic(&self) -> Duration	gap-ports
 pub fn fraktor_actor_port::CompletionSignal::notify(&self)	typed-extension-initialization
@@ -8808,6 +8808,368 @@ pub fraktor_actor_adaptor_embassy::EmbassyTaskJoin::Done { output: Option<T>, yi
 pub fraktor_actor_adaptor_embassy::EmbassyTaskJoin::Task(Pin<Box<dyn Future<Output = T> + Send>>)	embassy-task-spawner
 pub fraktor_actor_adaptor_wasm::HostTaskJoin::Done { output: Option<T>, yielded: bool }	wasm-browser-host-adapter
 pub fraktor_actor_adaptor_wasm::HostTaskJoin::Task(Pin<Box<dyn Future<Output = T> + Send>>)	wasm-browser-host-adapter
+pub fraktor_actor_domain::actor::ClockVerdict::Accept	system-clock-requirement
+pub fraktor_actor_domain::actor::ClockVerdict::Refuse	system-clock-requirement
+pub fraktor_actor_domain::actor::DeploySetting::Given(T)	data-value
+pub fraktor_actor_domain::actor::DeploySetting::NotGiven	data-value
+pub fraktor_actor_domain::actor::MergeShape::DelayedMerge	deploy-delayed-merge
+pub fraktor_actor_domain::actor::MergeShape::Object	deploy-delayed-merge
+pub fraktor_actor_domain::actor::MergeShape::Scalar	deploy-delayed-merge
+pub fraktor_actor_domain::actor::MergeShape::Substitution	deploy-delayed-merge
+pub fraktor_actor_domain::actor::SelectionAnchor::DeadLetters	selection-anchor
+pub fraktor_actor_domain::actor::SelectionAnchor::LookupRoot	selection-anchor
+pub fraktor_actor_domain::actor::SelectionAnchor::RootGuardian	selection-anchor
+pub fraktor_actor_domain::actor::SelectionElementVerdict::InvalidUid	malformed-selection
+pub fraktor_actor_domain::actor::SelectionElementVerdict::Name	malformed-selection
+pub fraktor_actor_domain::actor::SelectionElementVerdict::PathSeparator	malformed-selection
+pub fraktor_actor_domain::actor::SettingRetention::Kept	deploy-setting-retention
+pub fraktor_actor_domain::actor::SettingRetention::Replaced	deploy-setting-retention
+pub fraktor_actor_domain::actor::SettingShadowing::Hidden	deploy-setting-shadowing
+pub fraktor_actor_domain::actor::SettingShadowing::Merged	deploy-setting-shadowing
+pub fraktor_actor_domain::actor::SettingShadowing::Visible	deploy-setting-shadowing
+pub fraktor_actor_domain::actor::SettingShape::Object	deploy-setting-shadowing
+pub fraktor_actor_domain::actor::SettingShape::Value	deploy-setting-shadowing
+pub fraktor_actor_domain::actor::SystemTerminateDecision::DoNothing	coordinated-shutdown-process-exit
+pub fraktor_actor_domain::actor::SystemTerminateDecision::ExitImmediately	coordinated-shutdown-process-exit
+pub fraktor_actor_domain::actor::SystemTerminateDecision::TerminateAndExit	coordinated-shutdown-process-exit
+pub fraktor_actor_domain::actor::SystemTerminateDecision::TerminateOnly	coordinated-shutdown-process-exit
+pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction::CompleteTermination	bubble-walker
+pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction::Ignore	bubble-walker
+pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction::ReportUnexpected	bubble-walker
+pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerAction::StopRoot	bubble-walker
+pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::Ended	bubble-walker
+pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::Failed	bubble-walker
+pub fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState::Walking	bubble-walker
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction::Ignore	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction::NotifyHooks	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction::RegisterAndWatchHook	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction::RemoveHook	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction::StopChild	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction::StopLoggersAndSelf	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction::Unhandled	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::HookDone { remaining_hooks_after_removal: usize }	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::HookTerminated { remaining_hooks_after_removal: usize }	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::Other	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::RegisterHook { from_dead_letters: bool }	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::StopChild	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::UserTerminated { has_hooks: bool }	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Running	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Stopped	system-guardian-hooks
+pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Terminating	system-guardian-hooks
+pub fraktor_actor_domain::bytes::NumericReadVerdict::OutOfBounds	numeric-read-bounds
+pub fraktor_actor_domain::bytes::NumericReadVerdict::Readable	numeric-read-bounds
+pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
+pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
+pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
+pub fraktor_actor_domain::dispatch::ApplicationClaim::Named(DispatcherKindTag)	setup-default-dispatchers
+pub fraktor_actor_domain::dispatch::ApplicationClaim::Registered(DispatcherKindTag)	setup-default-dispatchers
+pub fraktor_actor_domain::dispatch::ApplicationClaim::Unnamed	setup-default-dispatchers
+pub fraktor_actor_domain::dispatch::CreationJoin::Race	dispatcher-creation-join
+pub fraktor_actor_domain::dispatch::CreationJoin::Refuse	dispatcher-creation-join
+pub fraktor_actor_domain::dispatch::CreationJoin::Wait	dispatcher-creation-join
+pub fraktor_actor_domain::dispatch::DispatcherKindTag::Balancing	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherKindTag::CallingThread	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherKindTag::Default	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherKindTag::ForkJoin	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherKindTag::Manual	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherKindTag::Pinned	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherLookupVerdict::Configured(u32)	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherLookupVerdict::NotConfigured	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherRef::BlockingIo	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherRef::Custom	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherRef::Default	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherRef::Internal	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherRef::NotGiven	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherRef::SameAsParent	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherSelection::FromDeploy	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherSelection::FromParent	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherSelection::FromProps	gap-actor-domain
+pub fraktor_actor_domain::dispatch::DispatcherSelection::UseDefault	gap-actor-domain
+pub fraktor_actor_domain::dispatch::ExecutionContextTarget::BuiltinFallbackSlot	named-execution-context
+pub fraktor_actor_domain::dispatch::ExecutionContextTarget::CallingThread	named-execution-context
+pub fraktor_actor_domain::dispatch::ExecutionContextTarget::DefaultContext	named-execution-context
+pub fraktor_actor_domain::dispatch::ExecutionContextTarget::DefaultFallbackSlot	named-execution-context
+pub fraktor_actor_domain::dispatch::ExecutionContextTarget::ExistingSlot	named-execution-context
+pub fraktor_actor_domain::dispatch::ExecutionContextTarget::NoExecutor	named-execution-context
+pub fraktor_actor_domain::dispatch::ExecutionContextTarget::PinnedDedicated	named-execution-context
+pub fraktor_actor_domain::dispatch::FifoPolicy::Bounded	single-consumer-mailbox
+pub fraktor_actor_domain::dispatch::FifoPolicy::SingleConsumerUnbounded	single-consumer-mailbox
+pub fraktor_actor_domain::dispatch::LifecycleStep::CreateExecutor	dispatcher-lifecycle
+pub fraktor_actor_domain::dispatch::LifecycleStep::Nothing	dispatcher-lifecycle
+pub fraktor_actor_domain::dispatch::LifecycleStep::ScheduleShutdown	dispatcher-lifecycle
+pub fraktor_actor_domain::dispatch::LifecycleStep::ShutdownExecutor	dispatcher-lifecycle
+pub fraktor_actor_domain::dispatch::ObserverLifecycle::ClosedBeforeRegister	dispatcher-interceptor
+pub fraktor_actor_domain::dispatch::ObserverLifecycle::Done	dispatcher-interceptor
+pub fraktor_actor_domain::dispatch::ObserverLifecycle::Pending	dispatcher-interceptor
+pub fraktor_actor_domain::dispatch::ObserverLifecycle::Registered	dispatcher-interceptor
+pub fraktor_actor_domain::dispatch::ObserverLifecycle::Registering	dispatcher-interceptor
+pub fraktor_actor_domain::dispatch::ObserverLifecycle::UnregisterPending	dispatcher-interceptor
+pub fraktor_actor_domain::dispatch::PushTimeout::Finite(Duration)	push-timeout
+pub fraktor_actor_domain::dispatch::PushTimeout::Immediate	push-timeout
+pub fraktor_actor_domain::dispatch::PushTimeout::Infinite	push-timeout
+pub fraktor_actor_domain::dispatch::ShutdownSchedule::Rescheduled	dispatcher-lifecycle
+pub fraktor_actor_domain::dispatch::ShutdownSchedule::Scheduled	dispatcher-lifecycle
+pub fraktor_actor_domain::dispatch::ShutdownSchedule::Unscheduled	dispatcher-lifecycle
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Create	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::DeathWatchNotification	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Failed	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Recreate	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Resume	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Supervise	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Suspend	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Terminate	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Unwatch	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind::Watch	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute::Ignore	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishPlainDeadLetter	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishSuppressedDeadLetter	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageRoute::ReplyDeathWatchNotification { existence_confirmed: bool, address_terminated: bool }	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::EmptyReferenceRoute::Ignore	empty-reference-routing
+pub fraktor_actor_domain::dispatch::mailbox::EmptyReferenceRoute::PublishPlainDeadLetter	empty-reference-routing
+pub fraktor_actor_domain::dispatch::mailbox::EmptyReferenceRoute::PublishSuppressedDeadLetter	empty-reference-routing
+pub fraktor_actor_domain::dispatch::mailbox::EmptyReferenceRoute::ReplyEmptyIdentity	empty-reference-routing
+pub fraktor_actor_domain::dispatch::mailbox::EmptyReferenceSystemRoute::Ignore	empty-reference-system-routing
+pub fraktor_actor_domain::dispatch::mailbox::EmptyReferenceSystemRoute::PublishSuppressedDeadLetter	empty-reference-system-routing
+pub fraktor_actor_domain::dispatch::mailbox::EmptyReferenceSystemRoute::ReplyDeathWatchNotification	empty-reference-system-routing
+pub fraktor_actor_domain::dispatch::mailbox::EnvelopePayloadClass::DeadLetter	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::EnvelopePayloadClass::Identify	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::EnvelopePayloadClass::Plain	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::EnvelopePayloadClass::Suppressed	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::EnvelopePayloadClass::SuppressedDeadLetter	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::Drop	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishPlainDeadLetter	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishSuppressedDeadLetter	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::ReplyEmptyIdentity	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapInPlainDeadLetter	mailbox-routing
+pub fraktor_actor_domain::dispatch::mailbox::SelectionCarriage::Direct	empty-reference-routing
+pub fraktor_actor_domain::dispatch::mailbox::SelectionCarriage::FannedOut	empty-reference-routing
+pub fraktor_actor_domain::dispatch::mailbox::SelectionCarriage::Selected	empty-reference-routing
+pub fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::Default	system-stash-level
+pub fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::Suspended	system-stash-level
+pub fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::WaitingForChildren	system-stash-level
+pub fraktor_actor_domain::event::CauseClass::ActorInitialization	stack-trace-decision
+pub fraktor_actor_domain::event::CauseClass::ActorKilled	stack-trace-decision
+pub fraktor_actor_domain::event::CauseClass::AskTimeout	stack-trace-decision
+pub fraktor_actor_domain::event::CauseClass::DeathPact	stack-trace-decision
+pub fraktor_actor_domain::event::CauseClass::PostRestart	stack-trace-decision
+pub fraktor_actor_domain::event::CausePayload::ActorKilled	stack-trace-decision
+pub fraktor_actor_domain::event::CausePayload::AskTimeout	stack-trace-decision
+pub fraktor_actor_domain::event::CausePayload::DeathPact	stack-trace-decision
+pub fraktor_actor_domain::event::CausePayload::Other	stack-trace-decision
+pub fraktor_actor_domain::event::EventFilterSource::EventStream(i64)	dead-letter-warning-subscription
+pub fraktor_actor_domain::event::EventFilterSource::Sink	dead-letter-warning-subscription
+pub fraktor_actor_domain::event::LoggerInitReply::AskFailed	gap-actor-domain
+pub fraktor_actor_domain::event::LoggerInitReply::LoggerInitialized	gap-actor-domain
+pub fraktor_actor_domain::event::LoggerInitReply::TimedOut	gap-actor-domain
+pub fraktor_actor_domain::event::LoggerInitReply::Unexpected	gap-actor-domain
+pub fraktor_actor_domain::event::LoggerInitVerdict::FailAsk	gap-actor-domain
+pub fraktor_actor_domain::event::LoggerInitVerdict::FailUnexpected	gap-actor-domain
+pub fraktor_actor_domain::event::LoggerInitVerdict::FailWithWarning	gap-actor-domain
+pub fraktor_actor_domain::event::LoggerInitVerdict::Start	gap-actor-domain
+pub fraktor_actor_domain::event::NotificationSequence::Blocked	actor-event-bus-notifications
+pub fraktor_actor_domain::event::NotificationSequence::InOrder	actor-event-bus-notifications
+pub fraktor_actor_domain::executor::CallingThreadLockDecision::AcquireAndProcess	gap-actor-domain
+pub fraktor_actor_domain::executor::CallingThreadLockDecision::Done	gap-actor-domain
+pub fraktor_actor_domain::executor::CallingThreadLockDecision::EnqueueOnly	gap-actor-domain
+pub fraktor_actor_domain::executor::CallingThreadLockDecision::WaitAndRetry	gap-actor-domain
+pub fraktor_actor_domain::executor::DefaultDispatcherDecision::DriveOnBlockingThreads	default-dispatcher-choice
+pub fraktor_actor_domain::executor::DefaultDispatcherDecision::RunOnWorkers	default-dispatcher-choice
+pub fraktor_actor_domain::executor::FatalDeliveryState::Escaped	gap-actor-domain
+pub fraktor_actor_domain::executor::FatalDeliveryState::Handling	gap-actor-domain
+pub fraktor_actor_domain::executor::FatalDeliveryState::Idle	gap-actor-domain
+pub fraktor_actor_domain::executor::FatalDeliveryState::ShutdownRequested	gap-actor-domain
+pub fraktor_actor_domain::executor::PermitAcquireDecision::Defer	gap-actor-domain
+pub fraktor_actor_domain::executor::PermitAcquireDecision::Refuse	gap-actor-domain
+pub fraktor_actor_domain::executor::PermitAcquireDecision::Reuse	gap-actor-domain
+pub fraktor_actor_domain::executor::PermitAcquireDecision::Take	gap-actor-domain
+pub fraktor_actor_domain::executor::PermitAcquireDecision::Wait	gap-actor-domain
+pub fraktor_actor_domain::executor::PoolDrainDecision::DrainQueued	gap-actor-domain
+pub fraktor_actor_domain::executor::PoolDrainDecision::Idle	gap-actor-domain
+pub fraktor_actor_domain::executor::PoolDrainDecision::Redrive	gap-actor-domain
+pub fraktor_actor_domain::executor::PoolDrainDecision::WaitForWorkers	gap-actor-domain
+pub fraktor_actor_domain::executor::PoolDrainInput::completed_since_drive: bool	pool-drain
+pub fraktor_actor_domain::executor::PoolDrainInput::deferred_completions: usize	pool-drain
+pub fraktor_actor_domain::executor::PoolDrainInput::end_due: bool	pool-drain
+pub fraktor_actor_domain::executor::PoolDrainInput::end_held: bool	pool-drain
+pub fraktor_actor_domain::executor::PoolDrainInput::end_left: bool	pool-drain
+pub fraktor_actor_domain::executor::PoolDrainInput::in_flight_workers: usize	pool-drain
+pub fraktor_actor_domain::executor::PoolDrainInput::inside_own_work: bool	pool-drain
+pub fraktor_actor_domain::executor::PoolDrainInput::live_work: usize	pool-drain
+pub fraktor_actor_domain::executor::PoolDrainInput::work_waits: bool	pool-drain
+pub fraktor_actor_domain::executor::TerminationSettleDecision::AdvanceEnd	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleDecision::DriveFatalShutdown	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleDecision::FinishSystem	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleDecision::Idle	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleInput::active_runs: usize	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleInput::driving_callbacks: bool	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleInput::end_requested: bool	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleInput::fatal_shutdown_requested: bool	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleInput::finish_ready: bool	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleInput::is_terminating: bool	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleInput::manual_empty: bool	gap-actor-domain
+pub fraktor_actor_domain::executor::TerminationSettleInput::reserved: bool	gap-actor-domain
+pub fraktor_actor_domain::executor::WorkerCountDecision::Refuse	worker-count
+pub fraktor_actor_domain::executor::WorkerCountDecision::Start(usize)	worker-count
+pub fraktor_actor_domain::executor::WorkerCountInput::core_pool_size: Option<usize>	worker-count
+pub fraktor_actor_domain::executor::WorkerCountInput::limit: usize	worker-count
+pub fraktor_actor_domain::executor::WorkerCountInput::max_pool_size: Option<usize>	worker-count
+pub fraktor_actor_domain::executor::WorkerCountInput::parallelism: Option<usize>	worker-count
+pub fraktor_actor_domain::extension::ExtensionCaller::Classic(Option<usize>)	extension-reentry
+pub fraktor_actor_domain::extension::ExtensionCaller::Weak(Option<usize>)	extension-reentry
+pub fraktor_actor_domain::extension::SchedulerChoice::Dedicated	extension-scheduler-choice
+pub fraktor_actor_domain::extension::SchedulerChoice::System	extension-scheduler-choice
+pub fraktor_actor_domain::fsm::FsmMachineState::alive: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::data: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::handler_calls: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::last_from: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::last_handler_data: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::last_handler_reason: Option<FsmStopKind>	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::last_handler_state: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::last_stop_arg_data: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::last_stop_arg_reason: Option<FsmStopKind>	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::last_stop_arg_state: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::last_to: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::next_state_data: Option<u32>	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::notified_on_last_step: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::since_clear: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::state: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::stayed_on_last_step: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::stop_reason: Option<FsmStopKind>	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::transition_next_data: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmMachineState::transition_prev_data: u32	fsm-transition
+pub fraktor_actor_domain::fsm::FsmStopKind::Failure	fsm-transition
+pub fraktor_actor_domain::fsm::FsmStopKind::Normal	fsm-transition
+pub fraktor_actor_domain::fsm::FsmStopKind::Shutdown	fsm-transition
+pub fraktor_actor_domain::fsm::FsmTerminationDecision::invoke_handler: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmTerminationDecision::proceed: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmTerminationDecision::use_new_data: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmTerminationDecision::use_target_state: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmTransitionDecision::clears_next_state_data: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmTransitionDecision::clears_stop_reason: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmTransitionDecision::moved: bool	fsm-transition
+pub fraktor_actor_domain::fsm::FsmTransitionDecision::reported: bool	fsm-transition
+pub fraktor_actor_domain::pattern::AskAwaiter::Idle	data-value
+pub fraktor_actor_domain::pattern::AskAwaiter::Settled	data-value
+pub fraktor_actor_domain::pattern::AskAwaiter::Waiting(W)	data-value
+pub fraktor_actor_domain::pattern::AskCompletionAction::FlushFailure	ask-lifecycle
+pub fraktor_actor_domain::pattern::AskCompletionAction::FlushReply	ask-lifecycle
+pub fraktor_actor_domain::pattern::AskCompletionAction::FlushTimeout	ask-lifecycle
+pub fraktor_actor_domain::pattern::AskCompletionAction::Ignored	ask-lifecycle
+pub fraktor_actor_domain::pattern::AskOutcomeKind::Failed	ask-lifecycle
+pub fraktor_actor_domain::pattern::AskOutcomeKind::Pending	ask-lifecycle
+pub fraktor_actor_domain::pattern::AskOutcomeKind::Replied	ask-lifecycle
+pub fraktor_actor_domain::pattern::AskOutcomeKind::TimedOut	ask-lifecycle
+pub fraktor_actor_domain::pattern::AskPipeDelivery::DeliverFailure	ask-lifecycle-pipe
+pub fraktor_actor_domain::pattern::AskPipeDelivery::DeliverReply	ask-lifecycle-pipe
+pub fraktor_actor_domain::pattern::AskPipeDelivery::DeliverTimeout	ask-lifecycle-pipe
+pub fraktor_actor_domain::pattern::AskPipeDelivery::Queue	ask-lifecycle-pipe
+pub fraktor_actor_domain::pattern::AwaiterPoll::Pending(Option<W>)	data-value
+pub fraktor_actor_domain::pattern::AwaiterPoll::Ready(W)	data-value
+pub fraktor_actor_domain::pattern::BackoffOptionsRejection::MaxBackoffBelowMin	backoff-options
+pub fraktor_actor_domain::pattern::BackoffOptionsRejection::RandomFactorOutOfRange	backoff-options
+pub fraktor_actor_domain::pattern::BackoffOptionsRejection::ResetBackoffOutOfRange(Duration)	backoff-options
+pub fraktor_actor_domain::pattern::BackoffOptionsRejection::ZeroMinBackoff	backoff-options
+pub fraktor_actor_domain::pattern::BackoffResetPolicy::Auto(Duration)	backoff-options
+pub fraktor_actor_domain::pattern::BackoffResetPolicy::Manual	backoff-options
+pub fraktor_actor_domain::pattern::CircuitBreakerFailureClass::Completion(Option<&'a str>)	circuit-breaker-registry-allowlist
+pub fraktor_actor_domain::pattern::CircuitBreakerFailureClass::Direct(&'a str)	circuit-breaker-registry-allowlist
+pub fraktor_actor_domain::pattern::CircuitBreakerPhase::Closed	data-value
+pub fraktor_actor_domain::pattern::CircuitBreakerPhase::HalfOpen	data-value
+pub fraktor_actor_domain::pattern::CircuitBreakerPhase::Open	data-value
+pub fraktor_actor_domain::pattern::detached::PollEnd::Again	detached-future
+pub fraktor_actor_domain::pattern::detached::PollEnd::Release	detached-future
+pub fraktor_actor_domain::pattern::detached::PollEnd::Wait	detached-future
+pub fraktor_actor_domain::pattern::detached::RunPhase::Ended	detached-future
+pub fraktor_actor_domain::pattern::detached::RunPhase::Polling	detached-future
+pub fraktor_actor_domain::pattern::detached::RunPhase::Scheduled	detached-future
+pub fraktor_actor_domain::pattern::detached::RunPhase::Waiting	detached-future
+pub fraktor_actor_domain::pattern::detached::RunPhase::Woken	detached-future
+pub fraktor_actor_domain::receive_timeout::ReceiveTimeoutSetting::Finite(Duration)	gap-actor-domain
+pub fraktor_actor_domain::receive_timeout::ReceiveTimeoutSetting::Infinite	gap-actor-domain
+pub fraktor_actor_domain::receive_timeout::ReceiveTimeoutSetting::Undefined	gap-actor-domain
+pub fraktor_actor_domain::receive_timeout::ReceiveTimeoutTask::Empty	gap-actor-domain
+pub fraktor_actor_domain::receive_timeout::ReceiveTimeoutTask::Fired	gap-actor-domain
+pub fraktor_actor_domain::receive_timeout::ReceiveTimeoutTask::Scheduled { deadline: Duration, timeout: Duration }	gap-actor-domain
+pub fraktor_actor_domain::routing::MailboxDepth::Counted(i64)	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::MailboxDepth::Empty	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::MailboxDepth::Uncounted	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::OptimalResizerAction::Downsize	data-value
+pub fraktor_actor_domain::routing::OptimalResizerAction::Explore	data-value
+pub fraktor_actor_domain::routing::OptimalResizerAction::NoChange	data-value
+pub fraktor_actor_domain::routing::OptimalResizerAction::Optimize	data-value
+pub fraktor_actor_domain::routing::RouteeMailboxLoad::Closed	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::RouteeMailboxLoad::Open { processing: bool, depth: MailboxDepth }	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::RouteeMailboxLoad::Suspended	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::RouterFallback::FillUnset { resizer: bool, hash_mapping: bool }	data-value
+pub fraktor_actor_domain::routing::RouterFallback::KeepPreferred	data-value
+pub fraktor_actor_domain::routing::RouterFallback::Refuse	data-value
+pub fraktor_actor_domain::routing::RouterFallback::TakeFallback	data-value
+pub fraktor_actor_domain::routing::RouterFallback::TakeHashMapping	data-value
+pub fraktor_actor_domain::routing::RouterFamily::BalancingPool	data-value
+pub fraktor_actor_domain::routing::RouterFamily::ConsistentHashingGroup	data-value
+pub fraktor_actor_domain::routing::RouterFamily::ConsistentHashingPool	data-value
+pub fraktor_actor_domain::routing::RouterFamily::Custom	data-value
+pub fraktor_actor_domain::routing::RouterFamily::FromConfig	data-value
+pub fraktor_actor_domain::routing::RouterFamily::Group	data-value
+pub fraktor_actor_domain::routing::RouterFamily::NoRouter	data-value
+pub fraktor_actor_domain::routing::RouterFamily::Pool	data-value
+pub fraktor_actor_domain::routing::SelectedRouteeShape::Absent	router-selection
+pub fraktor_actor_domain::routing::SelectedRouteeShape::Borrowed { is_no_routee: bool }	router-selection
+pub fraktor_actor_domain::routing::SelectedRouteeShape::Owned { is_no_routee: bool }	router-selection
+pub fraktor_actor_domain::routing::SelectedRouteeShape::Several { len: usize }	router-selection
+pub fraktor_actor_domain::routing::SelectedRouteeVerdict::DeadLetters	router-selection
+pub fraktor_actor_domain::routing::SelectedRouteeVerdict::Deliver	router-selection
+pub fraktor_actor_domain::routing::SelectedRouteeVerdict::DropEmptyGroup	router-selection
+pub fraktor_actor_domain::routing::SmallestMailboxChoice::AnyRoutee	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::SmallestMailboxChoice::NoRoutee	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::SmallestMailboxChoice::Routee(usize)	smallest-mailbox-routing
+pub fraktor_actor_domain::routing::TailChoppingStep::AlreadyCompleted	gap-actor-domain
+pub fraktor_actor_domain::routing::TailChoppingStep::Exhausted	gap-actor-domain
+pub fraktor_actor_domain::routing::TailChoppingStep::SendTo(usize)	gap-actor-domain
+pub fraktor_actor_domain::serialization::SerializerIdVerdict::AlreadySame	serialization-id-claim
+pub fraktor_actor_domain::serialization::SerializerIdVerdict::Conflict	serialization-id-claim
+pub fraktor_actor_domain::serialization::SerializerIdVerdict::Insert	serialization-id-claim
+pub fraktor_actor_domain::supervision::HookOutcomeResolution::ActorError	gap-actor-domain
+pub fraktor_actor_domain::supervision::HookOutcomeResolution::Completed	gap-actor-domain
+pub fraktor_actor_domain::supervision::HookOutcomeResolution::DeathPact	gap-actor-domain
+pub fraktor_actor_domain::supervision::HookOutcomeResolution::Panic	gap-actor-domain
+pub fraktor_actor_domain::supervision::InitializationWrapperKind::CellCreation	supervision-decision
+pub fraktor_actor_domain::supervision::InitializationWrapperKind::Creation	supervision-decision
+pub fraktor_actor_domain::supervision::InitializationWrapperKind::Nameless	supervision-decision
+pub fraktor_actor_domain::supervision::InitializationWrapperKind::Raised	supervision-decision
+pub fraktor_actor_domain::supervision::InitializationWrapperKind::Whole	supervision-decision
+pub fraktor_actor_domain::supervision::LoggedCause::Failure	supervision-decision
+pub fraktor_actor_domain::supervision::LoggedCause::Underlying	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelection::DefaultPolicy	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelection::GoverningDeciderAllForOne	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelection::GoverningDeciderOneForOne	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelection::GoverningPolicy	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelection::SpawnDeciderAllForOne	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelection::SpawnDeciderOneForOne	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelection::SpawnPolicy	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::escalation: bool	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::failure_kind: SupervisionFailureKind	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::governing_has_custom_decider: bool	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::governing_is_all_for_one: bool	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::has_governing: bool	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::has_spawn: bool	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::parent_not_top: bool	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::spawn_has_custom_decider: bool	supervision-decision
+pub fraktor_actor_domain::supervision::StrategySelectionInput::spawn_is_all_for_one: bool	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionDirective::Escalate	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionDirective::Restart	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionDirective::Resume	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionDirective::Stop	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionFailureKind::DeathPact	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionFailureKind::Initialization	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionFailureKind::Killed	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionFailureKind::MessageHandling	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionFailureKind::NonException	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionFailureKind::PostRestart	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionPolicy::AllForOne	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionPolicy::Default	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionPolicy::OneForOne { restart_initialization_failures: bool }	supervision-decision
+pub fraktor_actor_domain::supervision::SupervisionPolicy::StopAlways	supervision-decision
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Cluster	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Custom(String)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Local	gap-actor-executor
@@ -9198,368 +9560,6 @@ pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::
 pub fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError::NegativeCapacity(i64)	data-value
 pub fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError::NegativeCost(i64)	data-value
 pub fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError::NonPositivePeriod(i64)	data-value
-pub fraktor_actor_kernel_domain::actor::ClockVerdict::Accept	system-clock-requirement
-pub fraktor_actor_kernel_domain::actor::ClockVerdict::Refuse	system-clock-requirement
-pub fraktor_actor_kernel_domain::actor::DeploySetting::Given(T)	data-value
-pub fraktor_actor_kernel_domain::actor::DeploySetting::NotGiven	data-value
-pub fraktor_actor_kernel_domain::actor::MergeShape::DelayedMerge	deploy-delayed-merge
-pub fraktor_actor_kernel_domain::actor::MergeShape::Object	deploy-delayed-merge
-pub fraktor_actor_kernel_domain::actor::MergeShape::Scalar	deploy-delayed-merge
-pub fraktor_actor_kernel_domain::actor::MergeShape::Substitution	deploy-delayed-merge
-pub fraktor_actor_kernel_domain::actor::SelectionAnchor::DeadLetters	selection-anchor
-pub fraktor_actor_kernel_domain::actor::SelectionAnchor::LookupRoot	selection-anchor
-pub fraktor_actor_kernel_domain::actor::SelectionAnchor::RootGuardian	selection-anchor
-pub fraktor_actor_kernel_domain::actor::SelectionElementVerdict::InvalidUid	malformed-selection
-pub fraktor_actor_kernel_domain::actor::SelectionElementVerdict::Name	malformed-selection
-pub fraktor_actor_kernel_domain::actor::SelectionElementVerdict::PathSeparator	malformed-selection
-pub fraktor_actor_kernel_domain::actor::SettingRetention::Kept	deploy-setting-retention
-pub fraktor_actor_kernel_domain::actor::SettingRetention::Replaced	deploy-setting-retention
-pub fraktor_actor_kernel_domain::actor::SettingShadowing::Hidden	deploy-setting-shadowing
-pub fraktor_actor_kernel_domain::actor::SettingShadowing::Merged	deploy-setting-shadowing
-pub fraktor_actor_kernel_domain::actor::SettingShadowing::Visible	deploy-setting-shadowing
-pub fraktor_actor_kernel_domain::actor::SettingShape::Object	deploy-setting-shadowing
-pub fraktor_actor_kernel_domain::actor::SettingShape::Value	deploy-setting-shadowing
-pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::DoNothing	coordinated-shutdown-process-exit
-pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::ExitImmediately	coordinated-shutdown-process-exit
-pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateAndExit	coordinated-shutdown-process-exit
-pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateOnly	coordinated-shutdown-process-exit
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::CompleteTermination	bubble-walker
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::Ignore	bubble-walker
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::ReportUnexpected	bubble-walker
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::StopRoot	bubble-walker
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Ended	bubble-walker
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Failed	bubble-walker
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Walking	bubble-walker
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::Ignore	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::NotifyHooks	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::RegisterAndWatchHook	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::RemoveHook	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::StopChild	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::StopLoggersAndSelf	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::Unhandled	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::HookDone { remaining_hooks_after_removal: usize }	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::HookTerminated { remaining_hooks_after_removal: usize }	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::Other	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::RegisterHook { from_dead_letters: bool }	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::StopChild	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::UserTerminated { has_hooks: bool }	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Running	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Stopped	system-guardian-hooks
-pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Terminating	system-guardian-hooks
-pub fraktor_actor_kernel_domain::bytes::NumericReadVerdict::OutOfBounds	numeric-read-bounds
-pub fraktor_actor_kernel_domain::bytes::NumericReadVerdict::Readable	numeric-read-bounds
-pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::ApplicationClaim::Named(DispatcherKindTag)	setup-default-dispatchers
-pub fraktor_actor_kernel_domain::dispatch::ApplicationClaim::Registered(DispatcherKindTag)	setup-default-dispatchers
-pub fraktor_actor_kernel_domain::dispatch::ApplicationClaim::Unnamed	setup-default-dispatchers
-pub fraktor_actor_kernel_domain::dispatch::CreationJoin::Race	dispatcher-creation-join
-pub fraktor_actor_kernel_domain::dispatch::CreationJoin::Refuse	dispatcher-creation-join
-pub fraktor_actor_kernel_domain::dispatch::CreationJoin::Wait	dispatcher-creation-join
-pub fraktor_actor_kernel_domain::dispatch::DispatcherKindTag::Balancing	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherKindTag::CallingThread	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherKindTag::Default	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherKindTag::ForkJoin	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherKindTag::Manual	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherKindTag::Pinned	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::Configured(u32)	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::NotConfigured	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherRef::BlockingIo	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherRef::Custom	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherRef::Default	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherRef::Internal	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherRef::NotGiven	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherRef::SameAsParent	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherSelection::FromDeploy	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherSelection::FromParent	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherSelection::FromProps	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::DispatcherSelection::UseDefault	gap-actor-domain
-pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::BuiltinFallbackSlot	named-execution-context
-pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::CallingThread	named-execution-context
-pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::DefaultContext	named-execution-context
-pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::DefaultFallbackSlot	named-execution-context
-pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::ExistingSlot	named-execution-context
-pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::NoExecutor	named-execution-context
-pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::PinnedDedicated	named-execution-context
-pub fraktor_actor_kernel_domain::dispatch::FifoPolicy::Bounded	single-consumer-mailbox
-pub fraktor_actor_kernel_domain::dispatch::FifoPolicy::SingleConsumerUnbounded	single-consumer-mailbox
-pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::CreateExecutor	dispatcher-lifecycle
-pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::Nothing	dispatcher-lifecycle
-pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::ScheduleShutdown	dispatcher-lifecycle
-pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::ShutdownExecutor	dispatcher-lifecycle
-pub fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::ClosedBeforeRegister	dispatcher-interceptor
-pub fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::Done	dispatcher-interceptor
-pub fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::Pending	dispatcher-interceptor
-pub fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::Registered	dispatcher-interceptor
-pub fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::Registering	dispatcher-interceptor
-pub fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::UnregisterPending	dispatcher-interceptor
-pub fraktor_actor_kernel_domain::dispatch::PushTimeout::Finite(Duration)	push-timeout
-pub fraktor_actor_kernel_domain::dispatch::PushTimeout::Immediate	push-timeout
-pub fraktor_actor_kernel_domain::dispatch::PushTimeout::Infinite	push-timeout
-pub fraktor_actor_kernel_domain::dispatch::ShutdownSchedule::Rescheduled	dispatcher-lifecycle
-pub fraktor_actor_kernel_domain::dispatch::ShutdownSchedule::Scheduled	dispatcher-lifecycle
-pub fraktor_actor_kernel_domain::dispatch::ShutdownSchedule::Unscheduled	dispatcher-lifecycle
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Create	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::DeathWatchNotification	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Failed	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Recreate	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Resume	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Supervise	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Suspend	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Terminate	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Unwatch	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Watch	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::Ignore	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishPlainDeadLetter	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishSuppressedDeadLetter	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::ReplyDeathWatchNotification { existence_confirmed: bool, address_terminated: bool }	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::Ignore	empty-reference-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::PublishPlainDeadLetter	empty-reference-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::PublishSuppressedDeadLetter	empty-reference-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::ReplyEmptyIdentity	empty-reference-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute::Ignore	empty-reference-system-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute::PublishSuppressedDeadLetter	empty-reference-system-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute::ReplyDeathWatchNotification	empty-reference-system-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::DeadLetter	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Identify	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Plain	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Suppressed	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::SuppressedDeadLetter	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::Drop	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishPlainDeadLetter	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishSuppressedDeadLetter	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::ReplyEmptyIdentity	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapInPlainDeadLetter	mailbox-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Direct	empty-reference-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::FannedOut	empty-reference-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Selected	empty-reference-routing
-pub fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::Default	system-stash-level
-pub fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::Suspended	system-stash-level
-pub fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::WaitingForChildren	system-stash-level
-pub fraktor_actor_kernel_domain::event::CauseClass::ActorInitialization	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::CauseClass::ActorKilled	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::CauseClass::AskTimeout	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::CauseClass::DeathPact	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::CauseClass::PostRestart	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::CausePayload::ActorKilled	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::CausePayload::AskTimeout	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::CausePayload::DeathPact	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::CausePayload::Other	stack-trace-decision
-pub fraktor_actor_kernel_domain::event::EventFilterSource::EventStream(i64)	dead-letter-warning-subscription
-pub fraktor_actor_kernel_domain::event::EventFilterSource::Sink	dead-letter-warning-subscription
-pub fraktor_actor_kernel_domain::event::LoggerInitReply::AskFailed	gap-actor-domain
-pub fraktor_actor_kernel_domain::event::LoggerInitReply::LoggerInitialized	gap-actor-domain
-pub fraktor_actor_kernel_domain::event::LoggerInitReply::TimedOut	gap-actor-domain
-pub fraktor_actor_kernel_domain::event::LoggerInitReply::Unexpected	gap-actor-domain
-pub fraktor_actor_kernel_domain::event::LoggerInitVerdict::FailAsk	gap-actor-domain
-pub fraktor_actor_kernel_domain::event::LoggerInitVerdict::FailUnexpected	gap-actor-domain
-pub fraktor_actor_kernel_domain::event::LoggerInitVerdict::FailWithWarning	gap-actor-domain
-pub fraktor_actor_kernel_domain::event::LoggerInitVerdict::Start	gap-actor-domain
-pub fraktor_actor_kernel_domain::event::NotificationSequence::Blocked	actor-event-bus-notifications
-pub fraktor_actor_kernel_domain::event::NotificationSequence::InOrder	actor-event-bus-notifications
-pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::AcquireAndProcess	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::Done	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::EnqueueOnly	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::WaitAndRetry	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::DefaultDispatcherDecision::DriveOnBlockingThreads	default-dispatcher-choice
-pub fraktor_actor_kernel_domain::executor::DefaultDispatcherDecision::RunOnWorkers	default-dispatcher-choice
-pub fraktor_actor_kernel_domain::executor::FatalDeliveryState::Escaped	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::FatalDeliveryState::Handling	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::FatalDeliveryState::Idle	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::FatalDeliveryState::ShutdownRequested	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PermitAcquireDecision::Defer	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PermitAcquireDecision::Refuse	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PermitAcquireDecision::Reuse	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PermitAcquireDecision::Take	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PermitAcquireDecision::Wait	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PoolDrainDecision::DrainQueued	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PoolDrainDecision::Idle	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PoolDrainDecision::Redrive	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PoolDrainDecision::WaitForWorkers	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::completed_since_drive: bool	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::deferred_completions: usize	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::end_due: bool	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::end_held: bool	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::end_left: bool	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::in_flight_workers: usize	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::inside_own_work: bool	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::live_work: usize	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolDrainInput::work_waits: bool	pool-drain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::AdvanceEnd	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::DriveFatalShutdown	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::FinishSystem	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::Idle	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::active_runs: usize	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::driving_callbacks: bool	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::end_requested: bool	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::fatal_shutdown_requested: bool	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::finish_ready: bool	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::is_terminating: bool	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::manual_empty: bool	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::reserved: bool	gap-actor-domain
-pub fraktor_actor_kernel_domain::executor::WorkerCountDecision::Refuse	worker-count
-pub fraktor_actor_kernel_domain::executor::WorkerCountDecision::Start(usize)	worker-count
-pub fraktor_actor_kernel_domain::executor::WorkerCountInput::core_pool_size: Option<usize>	worker-count
-pub fraktor_actor_kernel_domain::executor::WorkerCountInput::limit: usize	worker-count
-pub fraktor_actor_kernel_domain::executor::WorkerCountInput::max_pool_size: Option<usize>	worker-count
-pub fraktor_actor_kernel_domain::executor::WorkerCountInput::parallelism: Option<usize>	worker-count
-pub fraktor_actor_kernel_domain::extension::ExtensionCaller::Classic(Option<usize>)	extension-reentry
-pub fraktor_actor_kernel_domain::extension::ExtensionCaller::Weak(Option<usize>)	extension-reentry
-pub fraktor_actor_kernel_domain::extension::SchedulerChoice::Dedicated	extension-scheduler-choice
-pub fraktor_actor_kernel_domain::extension::SchedulerChoice::System	extension-scheduler-choice
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::alive: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::data: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::handler_calls: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::last_from: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::last_handler_data: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::last_handler_reason: Option<FsmStopKind>	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::last_handler_state: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::last_stop_arg_data: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::last_stop_arg_reason: Option<FsmStopKind>	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::last_stop_arg_state: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::last_to: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::next_state_data: Option<u32>	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::notified_on_last_step: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::since_clear: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::state: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::stayed_on_last_step: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::stop_reason: Option<FsmStopKind>	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::transition_next_data: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmMachineState::transition_prev_data: u32	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmStopKind::Failure	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmStopKind::Normal	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmStopKind::Shutdown	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmTerminationDecision::invoke_handler: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmTerminationDecision::proceed: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmTerminationDecision::use_new_data: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmTerminationDecision::use_target_state: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmTransitionDecision::clears_next_state_data: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmTransitionDecision::clears_stop_reason: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmTransitionDecision::moved: bool	fsm-transition
-pub fraktor_actor_kernel_domain::fsm::FsmTransitionDecision::reported: bool	fsm-transition
-pub fraktor_actor_kernel_domain::pattern::AskAwaiter::Idle	data-value
-pub fraktor_actor_kernel_domain::pattern::AskAwaiter::Settled	data-value
-pub fraktor_actor_kernel_domain::pattern::AskAwaiter::Waiting(W)	data-value
-pub fraktor_actor_kernel_domain::pattern::AskCompletionAction::FlushFailure	ask-lifecycle
-pub fraktor_actor_kernel_domain::pattern::AskCompletionAction::FlushReply	ask-lifecycle
-pub fraktor_actor_kernel_domain::pattern::AskCompletionAction::FlushTimeout	ask-lifecycle
-pub fraktor_actor_kernel_domain::pattern::AskCompletionAction::Ignored	ask-lifecycle
-pub fraktor_actor_kernel_domain::pattern::AskOutcomeKind::Failed	ask-lifecycle
-pub fraktor_actor_kernel_domain::pattern::AskOutcomeKind::Pending	ask-lifecycle
-pub fraktor_actor_kernel_domain::pattern::AskOutcomeKind::Replied	ask-lifecycle
-pub fraktor_actor_kernel_domain::pattern::AskOutcomeKind::TimedOut	ask-lifecycle
-pub fraktor_actor_kernel_domain::pattern::AskPipeDelivery::DeliverFailure	ask-lifecycle-pipe
-pub fraktor_actor_kernel_domain::pattern::AskPipeDelivery::DeliverReply	ask-lifecycle-pipe
-pub fraktor_actor_kernel_domain::pattern::AskPipeDelivery::DeliverTimeout	ask-lifecycle-pipe
-pub fraktor_actor_kernel_domain::pattern::AskPipeDelivery::Queue	ask-lifecycle-pipe
-pub fraktor_actor_kernel_domain::pattern::AwaiterPoll::Pending(Option<W>)	data-value
-pub fraktor_actor_kernel_domain::pattern::AwaiterPoll::Ready(W)	data-value
-pub fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection::MaxBackoffBelowMin	backoff-options
-pub fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection::RandomFactorOutOfRange	backoff-options
-pub fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection::ResetBackoffOutOfRange(Duration)	backoff-options
-pub fraktor_actor_kernel_domain::pattern::BackoffOptionsRejection::ZeroMinBackoff	backoff-options
-pub fraktor_actor_kernel_domain::pattern::BackoffResetPolicy::Auto(Duration)	backoff-options
-pub fraktor_actor_kernel_domain::pattern::BackoffResetPolicy::Manual	backoff-options
-pub fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass::Completion(Option<&'a str>)	circuit-breaker-registry-allowlist
-pub fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass::Direct(&'a str)	circuit-breaker-registry-allowlist
-pub fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase::Closed	data-value
-pub fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase::HalfOpen	data-value
-pub fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase::Open	data-value
-pub fraktor_actor_kernel_domain::pattern::detached::PollEnd::Again	detached-future
-pub fraktor_actor_kernel_domain::pattern::detached::PollEnd::Release	detached-future
-pub fraktor_actor_kernel_domain::pattern::detached::PollEnd::Wait	detached-future
-pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Ended	detached-future
-pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Polling	detached-future
-pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Scheduled	detached-future
-pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Waiting	detached-future
-pub fraktor_actor_kernel_domain::pattern::detached::RunPhase::Woken	detached-future
-pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting::Finite(Duration)	gap-actor-domain
-pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting::Infinite	gap-actor-domain
-pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutSetting::Undefined	gap-actor-domain
-pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutTask::Empty	gap-actor-domain
-pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutTask::Fired	gap-actor-domain
-pub fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutTask::Scheduled { deadline: Duration, timeout: Duration }	gap-actor-domain
-pub fraktor_actor_kernel_domain::routing::MailboxDepth::Counted(i64)	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::MailboxDepth::Empty	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::MailboxDepth::Uncounted	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::OptimalResizerAction::Downsize	data-value
-pub fraktor_actor_kernel_domain::routing::OptimalResizerAction::Explore	data-value
-pub fraktor_actor_kernel_domain::routing::OptimalResizerAction::NoChange	data-value
-pub fraktor_actor_kernel_domain::routing::OptimalResizerAction::Optimize	data-value
-pub fraktor_actor_kernel_domain::routing::RouteeMailboxLoad::Closed	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::RouteeMailboxLoad::Open { processing: bool, depth: MailboxDepth }	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::RouteeMailboxLoad::Suspended	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::RouterFallback::FillUnset { resizer: bool, hash_mapping: bool }	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFallback::KeepPreferred	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFallback::Refuse	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFallback::TakeFallback	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFallback::TakeHashMapping	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFamily::BalancingPool	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFamily::ConsistentHashingGroup	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFamily::ConsistentHashingPool	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFamily::Custom	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFamily::FromConfig	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFamily::Group	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFamily::NoRouter	data-value
-pub fraktor_actor_kernel_domain::routing::RouterFamily::Pool	data-value
-pub fraktor_actor_kernel_domain::routing::SelectedRouteeShape::Absent	router-selection
-pub fraktor_actor_kernel_domain::routing::SelectedRouteeShape::Borrowed { is_no_routee: bool }	router-selection
-pub fraktor_actor_kernel_domain::routing::SelectedRouteeShape::Owned { is_no_routee: bool }	router-selection
-pub fraktor_actor_kernel_domain::routing::SelectedRouteeShape::Several { len: usize }	router-selection
-pub fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::DeadLetters	router-selection
-pub fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::Deliver	router-selection
-pub fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict::DropEmptyGroup	router-selection
-pub fraktor_actor_kernel_domain::routing::SmallestMailboxChoice::AnyRoutee	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::SmallestMailboxChoice::NoRoutee	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::SmallestMailboxChoice::Routee(usize)	smallest-mailbox-routing
-pub fraktor_actor_kernel_domain::routing::TailChoppingStep::AlreadyCompleted	gap-actor-domain
-pub fraktor_actor_kernel_domain::routing::TailChoppingStep::Exhausted	gap-actor-domain
-pub fraktor_actor_kernel_domain::routing::TailChoppingStep::SendTo(usize)	gap-actor-domain
-pub fraktor_actor_kernel_domain::serialization::SerializerIdVerdict::AlreadySame	serialization-id-claim
-pub fraktor_actor_kernel_domain::serialization::SerializerIdVerdict::Conflict	serialization-id-claim
-pub fraktor_actor_kernel_domain::serialization::SerializerIdVerdict::Insert	serialization-id-claim
-pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::ActorError	gap-actor-domain
-pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::Completed	gap-actor-domain
-pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::DeathPact	gap-actor-domain
-pub fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::Panic	gap-actor-domain
-pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::CellCreation	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::Creation	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::Nameless	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::Raised	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::InitializationWrapperKind::Whole	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::LoggedCause::Failure	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::LoggedCause::Underlying	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelection::DefaultPolicy	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelection::GoverningDeciderAllForOne	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelection::GoverningDeciderOneForOne	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelection::GoverningPolicy	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelection::SpawnDeciderAllForOne	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelection::SpawnDeciderOneForOne	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelection::SpawnPolicy	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::escalation: bool	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::failure_kind: SupervisionFailureKind	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::governing_has_custom_decider: bool	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::governing_is_all_for_one: bool	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::has_governing: bool	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::has_spawn: bool	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::parent_not_top: bool	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::spawn_has_custom_decider: bool	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::StrategySelectionInput::spawn_is_all_for_one: bool	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionDirective::Escalate	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionDirective::Restart	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionDirective::Resume	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionDirective::Stop	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionFailureKind::DeathPact	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionFailureKind::Initialization	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionFailureKind::Killed	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionFailureKind::MessageHandling	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionFailureKind::NonException	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionFailureKind::PostRestart	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionPolicy::AllForOne	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionPolicy::Default	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionPolicy::OneForOne { restart_initialization_failures: bool }	supervision-decision
-pub fraktor_actor_kernel_domain::supervision::SupervisionPolicy::StopAlways	supervision-decision
 pub fraktor_actor_port::ExecutionFailure::NoThread(NoThread)	data-value
 pub fraktor_actor_port::ExecutionFailure::Rejected(RejectedExecution)	data-value
 pub fraktor_actor_port::RunnableVTable::drop: unsafe fn (* const ())	runnable
@@ -11726,6 +11726,21 @@ pub mod fraktor_actor_adaptor_std::shutdown_hooks	namespace
 pub mod fraktor_actor_adaptor_std::thread_pool	namespace
 pub mod fraktor_actor_adaptor_std::tracing_callsites	namespace
 pub mod fraktor_actor_adaptor_tokio::dispatcher	namespace
+pub mod fraktor_actor_domain::actor	namespace
+pub mod fraktor_actor_domain::actor::actor_ref_provider	namespace
+pub mod fraktor_actor_domain::bytes	numeric-read-bounds
+pub mod fraktor_actor_domain::dispatch	namespace
+pub mod fraktor_actor_domain::dispatch::mailbox	mailbox-routing
+pub mod fraktor_actor_domain::event	namespace
+pub mod fraktor_actor_domain::executor	namespace
+pub mod fraktor_actor_domain::extension	extension-reentry
+pub mod fraktor_actor_domain::fsm	namespace
+pub mod fraktor_actor_domain::pattern	namespace
+pub mod fraktor_actor_domain::pattern::detached	namespace
+pub mod fraktor_actor_domain::receive_timeout	namespace
+pub mod fraktor_actor_domain::routing	namespace
+pub mod fraktor_actor_domain::serialization	namespace
+pub mod fraktor_actor_domain::supervision	namespace
 pub mod fraktor_actor_kernel::kernel	namespace
 pub mod fraktor_actor_kernel::kernel::actor	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_path	namespace
@@ -11808,21 +11823,6 @@ pub mod fraktor_actor_kernel::kernel::timing	namespace
 pub mod fraktor_actor_kernel::kernel::timing::pretty_duration	namespace
 pub mod fraktor_actor_kernel::kernel::timing::timeout	namespace
 pub mod fraktor_actor_kernel::kernel::timing::token_bucket	namespace
-pub mod fraktor_actor_kernel_domain::actor	namespace
-pub mod fraktor_actor_kernel_domain::actor::actor_ref_provider	namespace
-pub mod fraktor_actor_kernel_domain::bytes	numeric-read-bounds
-pub mod fraktor_actor_kernel_domain::dispatch	namespace
-pub mod fraktor_actor_kernel_domain::dispatch::mailbox	mailbox-routing
-pub mod fraktor_actor_kernel_domain::event	namespace
-pub mod fraktor_actor_kernel_domain::executor	namespace
-pub mod fraktor_actor_kernel_domain::extension	extension-reentry
-pub mod fraktor_actor_kernel_domain::fsm	namespace
-pub mod fraktor_actor_kernel_domain::pattern	namespace
-pub mod fraktor_actor_kernel_domain::pattern::detached	namespace
-pub mod fraktor_actor_kernel_domain::receive_timeout	namespace
-pub mod fraktor_actor_kernel_domain::routing	namespace
-pub mod fraktor_actor_kernel_domain::serialization	namespace
-pub mod fraktor_actor_kernel_domain::supervision	namespace
 pub mod fraktor_actor_port::dns	namespace
 pub mod fraktor_actor_port::dns::resolv_conf	namespace
 pub mod fraktor_actor_port::executor	namespace
@@ -12194,6 +12194,46 @@ pub struct fraktor_actor_adaptor_wasm::HostBoundary	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostTaskSpawner	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostWakeSignal	wasm-browser-host-signal
 pub struct fraktor_actor_adaptor_wasm::WasmExecutionHost	wasm-browser-host-adapter
+pub struct fraktor_actor_domain::actor::ActorPathUid	actor-address
+pub struct fraktor_actor_domain::actor::Address	actor-address
+pub struct fraktor_actor_domain::actor::CatchUpTickBudget	scheduler-catch-up-budget
+pub struct fraktor_actor_domain::actor::CatchUpTurn	scheduler-catch-up-budget
+pub struct fraktor_actor_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
+pub struct fraktor_actor_domain::actor::WheelSlot	scheduler-clock-read
+pub struct fraktor_actor_domain::actor::WheelTurn	scheduler-wheel-turn
+pub struct fraktor_actor_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
+pub struct fraktor_actor_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
+pub struct fraktor_actor_domain::dispatch::ModuleDispatcherPolicy	setup-default-dispatchers
+pub struct fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
+pub struct fraktor_actor_domain::dispatch::mailbox::WaitingRunWord	waiting-run
+pub struct fraktor_actor_domain::event::EventFilterDecision	dead-letter-warning-subscription
+pub struct fraktor_actor_domain::event::StackTraceDecision	stack-trace-decision
+pub struct fraktor_actor_domain::event::UtcTimeOfDay	gap-actor-domain
+pub struct fraktor_actor_domain::executor::CallingThreadQueueVisits	calling-thread-queue-visits
+pub struct fraktor_actor_domain::executor::LookoutRound	lookout-round
+pub struct fraktor_actor_domain::executor::PoolDrainInput	pool-drain
+pub struct fraktor_actor_domain::executor::RunsBeforeYield	runs-before-yield
+pub struct fraktor_actor_domain::executor::TerminationSettleInput	gap-actor-domain
+pub struct fraktor_actor_domain::executor::WorkerCountInput	worker-count
+pub struct fraktor_actor_domain::extension::PreparationOrder<K, S>	extension-preparation-order
+pub struct fraktor_actor_domain::fsm::FsmMachineState	fsm-transition
+pub struct fraktor_actor_domain::fsm::FsmTerminationDecision	fsm-transition
+pub struct fraktor_actor_domain::fsm::FsmTransitionDecision	fsm-transition
+pub struct fraktor_actor_domain::pattern::AskLifecycle	ask-lifecycle
+pub struct fraktor_actor_domain::pattern::BackoffFactor	backoff-factor-range
+pub struct fraktor_actor_domain::pattern::CircuitBreakerMachine	circuit-breaker-machine
+pub struct fraktor_actor_domain::pattern::ResetTimeoutBackoff	circuit-breaker-backoff
+pub struct fraktor_actor_domain::receive_timeout::ReceiveTimeoutState	gap-actor-domain
+pub struct fraktor_actor_domain::routing::ConsistentHashRing	gap-actor-domain
+pub struct fraktor_actor_domain::routing::MailboxReading	smallest-mailbox-routing
+pub struct fraktor_actor_domain::routing::OptimalResizerPolicy	data-value
+pub struct fraktor_actor_domain::routing::ResizerBounds	gap-actor-domain
+pub struct fraktor_actor_domain::routing::SmallestMailboxScan	smallest-mailbox-routing
+pub struct fraktor_actor_domain::routing::TailChoppingSchedule	gap-actor-domain
+pub struct fraktor_actor_domain::routing::UnderutilizationSnapshot	data-value
+pub struct fraktor_actor_domain::supervision::RestartHistory	gap-actor-domain
+pub struct fraktor_actor_domain::supervision::RetryLimit	gap-actor-domain
+pub struct fraktor_actor_domain::supervision::StrategySelectionInput	supervision-decision
 pub struct fraktor_actor_kernel::kernel::Done	remote-throwable
 pub struct fraktor_actor_kernel::kernel::actor::ActorContext<'a>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorIdentity	gap-actor-executor
@@ -12495,46 +12535,6 @@ pub struct fraktor_actor_kernel::kernel::text::version::UnsupportedFraktorVersio
 pub struct fraktor_actor_kernel::kernel::text::version::Version	gap-collections
 pub struct fraktor_actor_kernel::kernel::timing::timeout::Timeout	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket<C>	gap-actor-time
-pub struct fraktor_actor_kernel_domain::actor::ActorPathUid	actor-address
-pub struct fraktor_actor_kernel_domain::actor::Address	actor-address
-pub struct fraktor_actor_kernel_domain::actor::CatchUpTickBudget	scheduler-catch-up-budget
-pub struct fraktor_actor_kernel_domain::actor::CatchUpTurn	scheduler-catch-up-budget
-pub struct fraktor_actor_kernel_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
-pub struct fraktor_actor_kernel_domain::actor::WheelSlot	scheduler-clock-read
-pub struct fraktor_actor_kernel_domain::actor::WheelTurn	scheduler-wheel-turn
-pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
-pub struct fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy	setup-default-dispatchers
-pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
-pub struct fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord	waiting-run
-pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-warning-subscription
-pub struct fraktor_actor_kernel_domain::event::StackTraceDecision	stack-trace-decision
-pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits	calling-thread-queue-visits
-pub struct fraktor_actor_kernel_domain::executor::LookoutRound	lookout-round
-pub struct fraktor_actor_kernel_domain::executor::PoolDrainInput	pool-drain
-pub struct fraktor_actor_kernel_domain::executor::RunsBeforeYield	runs-before-yield
-pub struct fraktor_actor_kernel_domain::executor::TerminationSettleInput	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::executor::WorkerCountInput	worker-count
-pub struct fraktor_actor_kernel_domain::extension::PreparationOrder<K, S>	extension-preparation-order
-pub struct fraktor_actor_kernel_domain::fsm::FsmMachineState	fsm-transition
-pub struct fraktor_actor_kernel_domain::fsm::FsmTerminationDecision	fsm-transition
-pub struct fraktor_actor_kernel_domain::fsm::FsmTransitionDecision	fsm-transition
-pub struct fraktor_actor_kernel_domain::pattern::AskLifecycle	ask-lifecycle
-pub struct fraktor_actor_kernel_domain::pattern::BackoffFactor	backoff-factor-range
-pub struct fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine	circuit-breaker-machine
-pub struct fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff	circuit-breaker-backoff
-pub struct fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::routing::ConsistentHashRing	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::routing::MailboxReading	smallest-mailbox-routing
-pub struct fraktor_actor_kernel_domain::routing::OptimalResizerPolicy	data-value
-pub struct fraktor_actor_kernel_domain::routing::ResizerBounds	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::routing::SmallestMailboxScan	smallest-mailbox-routing
-pub struct fraktor_actor_kernel_domain::routing::TailChoppingSchedule	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::routing::UnderutilizationSnapshot	data-value
-pub struct fraktor_actor_kernel_domain::supervision::RestartHistory	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::supervision::RetryLimit	gap-actor-domain
-pub struct fraktor_actor_kernel_domain::supervision::StrategySelectionInput	supervision-decision
 pub struct fraktor_actor_port::ConditionTicket	gap-ports
 pub struct fraktor_actor_port::RejectedExecution	runnable
 pub struct fraktor_actor_port::Runnable	runnable

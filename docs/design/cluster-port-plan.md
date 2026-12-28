@@ -368,7 +368,7 @@ impl<N: NodeKey> Member<N> { // `NodeKey: Ord + Clone`, plus the address order.
 pub fn leader_of<N: NodeKey>(members: &Members<N>, reachability: &Reachability<N>, self_node: &N, dc: &DataCenter) -> Option<N>;
 ```
 
-Pekko's member order compares host and port only and assumes that protocol and system name are equal (`Member.scala:132-138`). The order of fraktor's `Address` compares protocol, system, host and port (`crates/actor/kernel-domain/src/actor/address.rs:134-147`). The kernel key must define the Pekko order and not derive it.
+Pekko's member order compares host and port only and assumes that protocol and system name are equal (`Member.scala:132-138`). The order of fraktor's `Address` compares protocol, system, host and port (`crates/actor/domain/src/actor/address.rs:134-147`). The kernel key must define the Pekko order and not derive it.
 
 `uid` is `u64` in fraktor's remote layer and a signed `Long` in Pekko. The remote layer keeps its type. The node key of the cluster compares the uid as a signed 64-bit value, so the order is Pekko's (`Member.scala:352-356`) and the ported `MemberOrderingSpec.scala:93-101` holds without change. The same order decides which value `LWWRegister` keeps when two timestamps are equal (`ddata/LWWRegister.scala:174-178`).
 

@@ -22,8 +22,8 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::handshake::{
   CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
 };

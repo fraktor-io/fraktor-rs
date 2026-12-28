@@ -27,6 +27,7 @@ pub use settings::Settings;
 use alloc::{boxed::Box, sync::Arc, vec};
 use core::{any::Any, convert::Infallible, error::Error};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError;
@@ -44,7 +45,6 @@ use fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup;
 use fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails;
 use fraktor_actor_kernel::kernel::serialization::Serializer;
 use fraktor_actor_kernel::kernel::sync::Arc as KernelArc;
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::thread::ThreadFactory;
 
 use crate::{

@@ -21,6 +21,7 @@ use alloc::{
   string::{String, ToString},
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -33,7 +34,6 @@ use fraktor_actor_kernel::kernel::{
   },
   sync::Arc as SharedArc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::remote_provider::UnsafeUseNotice;
 
 use super::{

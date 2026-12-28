@@ -6,13 +6,13 @@ import Address.Proofs
 Algebraic Trait Laws (reflexivity, antisymmetry, transitivity, totality, and
 `Ord` / `PartialOrd`-to-`Eq` coherence) for the hand-written `PartialOrd` / `Ord`
 and derived `PartialEq` / `Eq` implementations of
-`crates/actor/kernel-domain/src/actor/address.rs`, refining
+`crates/actor/domain/src/actor/address.rs`, refining
 `compareAddresses` in `crates/actor/kernel/specs/interface/actor_address_contract.qnt`.
 -/
 
 namespace Address.TraitLaws
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustAddress := actor.address.Address
 

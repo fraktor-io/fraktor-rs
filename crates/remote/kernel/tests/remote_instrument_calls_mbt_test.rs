@@ -31,7 +31,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   compression_table::TableVersion,
   envelope_header::{ControlManifest, FixedHeader},

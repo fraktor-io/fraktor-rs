@@ -4,8 +4,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs",
-    "crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs"
+    "crates/actor/domain/src/pattern/backoff_options_rejection.rs",
+    "crates/actor/domain/src/pattern/backoff_reset_policy.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::routing::{TailChoppingSchedule, TailChoppingStep};
+use fraktor_actor_domain::routing::{TailChoppingSchedule, TailChoppingStep};
 
 use super::{TailChoppingReply, TailChoppingRequest};
 use crate::kernel::actor::actor_ref::ActorRef;

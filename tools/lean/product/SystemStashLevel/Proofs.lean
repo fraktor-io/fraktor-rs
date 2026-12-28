@@ -1,6 +1,6 @@
 /-
 Proofs about `SystemStashLevel`
-(`crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs`, #115), against the Spec
+(`crates/actor/domain/src/dispatch/mailbox/system_stash_level.rs`, #115), against the Spec
 translated from `stateOf` and `shouldStash` of
 `crates/actor/kernel/specs/impl/actor_termination_impl.qnt`:
 
@@ -23,7 +23,7 @@ import SystemStashLevel.Spec
 
 namespace SystemStashLevel.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain SystemStashLevel.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain SystemStashLevel.Spec
 
 abbrev Level := dispatch.mailbox.system_stash_level.SystemStashLevel
 abbrev RustKind := dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind

@@ -42,7 +42,7 @@ use crate::kernel::{
   sync::{LockCell, Weak},
   tests::finishes_within,
 };
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::actor::dispatch_settings::PushTimeout;
 use crate::kernel::actor::supervision::{FailureKind, RestartWindow};

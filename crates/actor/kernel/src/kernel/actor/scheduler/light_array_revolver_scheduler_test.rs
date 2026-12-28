@@ -45,7 +45,7 @@ use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal, UnwindCatcher};
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{scheduler::TickOutcome, ExecutionFailure, RejectedExecution, Runnable};

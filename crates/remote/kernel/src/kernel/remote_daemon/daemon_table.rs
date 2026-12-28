@@ -22,11 +22,11 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::{ActorRef, WeakActorRef},
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::remote_daemon::SupervisorWatch;
 
 use super::{child_record::ChildRecord, supervisor_record::SupervisorRecord};

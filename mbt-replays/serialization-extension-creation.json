@@ -22,6 +22,6 @@
     "crates/actor/kernel/src/kernel/serialization/serialization_extension.rs",
     "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
     "crates/actor/kernel/src/kernel/serialization/serializer_registry.rs",
-    "crates/actor/kernel-domain/src/serialization/serializer_id_verdict.rs"
+    "crates/actor/domain/src/serialization/serializer_id_verdict.rs"
   ]
 }

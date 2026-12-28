@@ -3,7 +3,7 @@ import Mathlib.Tactic.Positivity
 import RestartHistory.Funs
 import BackoffFactorRange.Spec
 
-/-! Proofs about `BackoffFactor` (`crates/actor/kernel-domain/src/pattern/backoff_factor.rs`, #3040),
+/-! Proofs about `BackoffFactor` (`crates/actor/domain/src/pattern/backoff_factor.rs`, #3040),
 against the Spec translated from two contracts of `crates/actor/kernel/specs/interface/`:
 
 | `backoff_options_contract.qnt` | theorem |
@@ -31,7 +31,7 @@ A factor is any 64 bits, NaN and the infinities among them, so no theorem leaves
 
 namespace BackoffFactorRange.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain BackoffFactorRange.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain BackoffFactorRange.Spec
 open pattern.backoff_factor
 
 /-! ## The size of a number and its bits -/

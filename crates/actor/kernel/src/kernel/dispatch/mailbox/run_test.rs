@@ -47,7 +47,7 @@ use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::Clock;
 
 use core::mem;
@@ -396,7 +396,7 @@ mod unwind {
   use crate::kernel::message::Message;
   use crate::kernel::sync::Arc;
   use crate::kernel::sync::SpinLockFactory;
-  use fraktor_actor_kernel_domain::actor::Address;
+  use fraktor_actor_domain::actor::Address;
 
   // Panics on the message 13 and on a Create, and records the rest.
   struct Fragile {
@@ -1125,7 +1125,7 @@ mod std_locks {
     use crate::kernel::message::Envelope;
     use crate::kernel::message::Message;
     use crate::kernel::tests::StdLockFactory;
-    use fraktor_actor_kernel_domain::actor::Address;
+    use fraktor_actor_domain::actor::Address;
 
     struct Counter {
       seen: Arc<Mutex<vec::Vec<u32>>>,

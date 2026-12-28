@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/executor.rs",
-    "crates/actor/kernel-domain/src/executor/calling_thread_lock_decision.rs"
+    "crates/actor/domain/src/executor.rs",
+    "crates/actor/domain/src/executor/calling_thread_lock_decision.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -15,7 +15,7 @@
   ],
   "axioms_file": "product/CallingThreadLock/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::executor::calling_thread_lock_decision::CallingThreadLockDecision::decide",
     "rustc_cap_lints": true,
     "cargo_args": [

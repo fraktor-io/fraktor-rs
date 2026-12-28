@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/routing/resizer_bounds.rs"
+    "crates/actor/domain/src/routing/resizer_bounds.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

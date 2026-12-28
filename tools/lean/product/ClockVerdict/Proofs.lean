@@ -1,7 +1,7 @@
 import RestartHistory.Funs
 import ClockVerdict.Spec
 
-/-! Proofs about `ClockVerdict::decide` (`crates/actor/kernel-domain/src/actor/clock_verdict.rs`, #3053),
+/-! Proofs about `ClockVerdict::decide` (`crates/actor/domain/src/actor/clock_verdict.rs`, #3053),
 against the Spec translated from `crates/actor/kernel/specs/impl/system_clock_requirement_impl.qnt`:
 
 | `system_clock_requirement_impl.qnt` | theorem |
@@ -15,7 +15,7 @@ against the Spec translated from `crates/actor/kernel/specs/impl/system_clock_re
 
 namespace ClockVerdict.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain ClockVerdict.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain ClockVerdict.Spec
 
 /-- `ClockVerdict::decide` on the presence of each source. -/
 def decideOn (isThere : Source → Bool) : Result actor.clock_verdict.ClockVerdict :=

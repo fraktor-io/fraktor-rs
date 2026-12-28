@@ -37,6 +37,7 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{StdThreadSpawner, SystemClock};
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -51,7 +52,6 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

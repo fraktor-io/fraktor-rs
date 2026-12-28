@@ -40,7 +40,7 @@ use core::ops::ControlFlow;
 use core::task::{Poll, Waker};
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::{
+use fraktor_actor_domain::pattern::{
   AskAwaiter, AskCompletionAction, AskLifecycle, AskOutcomeKind, AskPipeDelivery, AwaiterPoll,
 };
 #[cfg(feature = "blocking-api")]

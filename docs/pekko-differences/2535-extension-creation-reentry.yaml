@@ -10,7 +10,7 @@ current_behavior: >-
   Both report a failure to the inner call. When the execution host names its contexts, fraktor returns the
   in-progress `ExtensionError` at once instead of after `creation-timeout`. The rule is the same for
   `ActorSystem::cached_adapter` and `ActorSystem::register_extension` (`ExtensionCaller` in
-  `fraktor-actor-kernel-domain`). When neither the host nor the boundary names the context, the call to
+  `fraktor-actor-domain`). When neither the host nor the boundary names the context, the call to
   `cached_adapter` waits for `creation-timeout`, as in Pekko, or gets the in-progress error at once if the
   host cannot wait either. `askAgain` in `crates/actor/kernel/specs/interface/adapter_creation_contract.qnt` models the call, and
   `a_call_from_inside_returns_where_the_host_neither_names_nor_blocks` in

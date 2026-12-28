@@ -246,7 +246,7 @@ workspace = true
 [dependencies]
 fraktor-actor = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
-fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
 fraktor-actor-typed = { workspace = true, features = ["blocking-api"] }
 fraktor-testkit = { workspace = true }

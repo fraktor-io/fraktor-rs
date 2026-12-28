@@ -42,7 +42,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::system_message::ReplyKind::{Ack, Nack};
 use fraktor_remote_kernel::kernel::{
   artery::control_stages::{

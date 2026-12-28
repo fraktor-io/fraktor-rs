@@ -24,8 +24,8 @@ use alloc::{
 };
 use core::num::NonZeroU32;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::routing::ConsistentHash;
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed_domain::routing::HashRingUpdate;
 
 use crate::{actor_ref::ActorRef, internal::routing::RoutingLogic};

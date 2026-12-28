@@ -28,7 +28,7 @@ use crate::kernel::{
   dispatch::{RestartCause, SystemMessage},
   executor::NoOpBoundary,
 };
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use core::slice;
 fn child(name: &str) -> ActorRef {

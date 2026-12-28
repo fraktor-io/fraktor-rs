@@ -3,9 +3,9 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/executor.rs",
-    "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs",
-    "crates/actor/kernel-domain/src/executor/pool_drain_input.rs"
+    "crates/actor/domain/src/executor.rs",
+    "crates/actor/domain/src/executor/pool_drain_decision.rs",
+    "crates/actor/domain/src/executor/pool_drain_input.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -16,7 +16,7 @@
   ],
   "axioms_file": "product/PoolDrain/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::executor::pool_drain_decision::PoolDrainDecision::decide",
     "rustc_cap_lints": true,
     "cargo_args": [

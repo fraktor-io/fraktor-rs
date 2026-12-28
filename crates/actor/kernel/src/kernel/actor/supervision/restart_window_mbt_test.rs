@@ -40,7 +40,7 @@ use core::time::Duration;
 
 use serde::Deserialize;
 
-use fraktor_actor_kernel_domain::supervision::RestartHistory;
+use fraktor_actor_domain::supervision::RestartHistory;
 
 use crate::kernel::{
   actor::{

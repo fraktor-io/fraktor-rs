@@ -3,7 +3,7 @@
     "BackoffFactorRange"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/extension/scheduler_choice.rs"
+    "crates/actor/domain/src/extension/scheduler_choice.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "product/ExtensionSchedulerChoice/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::extension::scheduler_choice::SchedulerChoice::decide",
     "rustc_cap_lints": true,
     "cargo_args": [

@@ -21,8 +21,8 @@ use super::{
   flush_serializer::FlushSerializer,
   serializing_system,
 };
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   artery::codec_stages::EncoderStage,
   control::UniqueAddress,

@@ -18,7 +18,7 @@
 
 use alloc::string::String;
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_domain::actor::CatchUpTickBudget;
 
 #[cfg(test)]
 #[path = "scheduler_settings_test.rs"]

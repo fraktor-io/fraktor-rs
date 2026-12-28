@@ -29,6 +29,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath, actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup,
@@ -40,7 +41,6 @@ use fraktor_actor_kernel::kernel::{
     Serialization, SerializationErrorKind, SerializationExtension, Serializer, SerializerWithStringManifest,
   },
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::{
   compression_table::TableVersion,
   envelope_header::{Varint, WireType},

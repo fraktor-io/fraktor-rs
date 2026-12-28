@@ -18,11 +18,11 @@
 
 use alloc::{format, string::String, vec::Vec};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem, address::AddressDisplay},
   serialization::SerializationError,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{actor_ref_resolve_caches::ActorRefResolveCaches, wire_fields::WireFields};
 use crate::kernel::control::{ControlPayload, ProtoWriter};

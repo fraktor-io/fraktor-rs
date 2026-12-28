@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use fraktor_actor_kernel_domain::extension::ExtensionCaller;
+use fraktor_actor_domain::extension::ExtensionCaller;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::{ExtensionEntry, ExtensionWaiter};

@@ -19,7 +19,7 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits;
+use fraktor_actor_domain::executor::CallingThreadQueueVisits;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::QueueVisit;

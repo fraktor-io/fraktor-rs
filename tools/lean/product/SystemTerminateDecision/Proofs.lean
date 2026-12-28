@@ -1,7 +1,7 @@
 import RestartHistory.Funs
 
 /-! Proofs about `SystemTerminateDecision`
-(`crates/actor/kernel-domain/src/actor/system_terminate_decision.rs`, #144)
+(`crates/actor/domain/src/actor/system_terminate_decision.rs`, #144)
 against the Spec translated from `crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt`:
 
 | `coordinated_shutdown_system.qnt` | theorem |
@@ -57,7 +57,7 @@ end SystemTerminateDecision.Spec
 
 namespace SystemTerminateDecision.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain SystemTerminateDecision.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain SystemTerminateDecision.Spec
 
 abbrev RustDecision := actor.system_terminate_decision.SystemTerminateDecision
 

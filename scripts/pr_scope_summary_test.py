@@ -145,19 +145,15 @@ class PrScopeSummaryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             _init_repo(
-                repo,
-                (
-                    ("fraktor-actor-kernel", "crates/actor/kernel"),
-                    ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
-                ),
+                repo, (("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-actor-domain", "crates/actor/domain"))
             )
             (repo / "crates/actor/kernel/src/lib.rs").write_text("pub fn a() {}\n", encoding="utf-8")
-            (repo / "crates/actor/kernel-domain/src/lib.rs").write_text("pub fn b() {}\n", encoding="utf-8")
+            (repo / "crates/actor/domain/src/lib.rs").write_text("pub fn b() {}\n", encoding="utf-8")
             _commit(repo, "two-level cross-crate change")
             base = pr_scope_summary.detect_base_ref(repo, "origin/main")
             assert base is not None
             report = pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
-            self.assertEqual(report.touched_crates, ("fraktor-actor-kernel", "fraktor-actor-kernel-domain"))
+            self.assertEqual(report.touched_crates, ("fraktor-actor-kernel", "fraktor-actor-domain"))
             self.assertEqual(report.layers, ("domain-lean", "runtime"))
 
     def test_zero_crates_or_hidden_crate_fails(self) -> None:

@@ -16,7 +16,7 @@
 
 //! The interceptor of a mailbox's dispatcher, with the actor it reports.
 
-use fraktor_actor_kernel_domain::dispatch::ObserverLifecycle;
+use fraktor_actor_domain::dispatch::ObserverLifecycle;
 use portable_atomic::{AtomicU8, Ordering};
 
 use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};

@@ -145,7 +145,7 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 本リポジトリのブランチ保護は `strict: false`（`docs/design/merge-queue-heavy-jobs.md:136`）であり、PR 側の緑は古い `main` 上の検証結果にすぎない。`merge_group` を省略すると次の 2 PR 合流破損が `main` へ素通りする。
 
 - **Quint 合流破損**：PR1 が共通 `.qnt`（import 元）を変更し、PR2 がそれを import する `.qnt` を追加・変更した場合、単体では両方緑でも合流後に型エラーまたは不変条件破綻が起きる（現に `function_ref.qnt` で 9 連続失敗した前例あり）。なお `quint-verify.yml` は既に `pull_request` と `merge_group` の両方で差分実行＋`Quint Verify Gate` 必須化済み。
-- **Lean / Aeneas 合流破損**：PR1 が `crates/actor/kernel-domain/**` 等の証明対象 Rust 関数を変更し、PR2 が `tools/lean/**` の証明や補題を変更した場合、2 PR 合流時に Charon/Aeneas 再生成差分または `lake build` 証明破綻が起き、`main` が赤になる。
+- **Lean / Aeneas 合流破損**：PR1 が `crates/actor/domain/**` 等の証明対象 Rust 関数を変更し、PR2 が `tools/lean/**` の証明や補題を変更した場合、2 PR 合流時に Charon/Aeneas 再生成差分または `lake build` 証明破綻が起き、`main` が赤になる。
 
 #### (2) `merge_group` 差分実行のコストと自前 Linux ARM64 実行可否（一次調査結果）
 

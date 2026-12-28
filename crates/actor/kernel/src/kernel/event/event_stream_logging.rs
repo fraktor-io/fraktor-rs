@@ -30,7 +30,7 @@ use alloc::{
 use core::{any::Any, mem, time::Duration};
 use portable_atomic::Ordering;
 
-use fraktor_actor_kernel_domain::event::{LoggerInitReply, LoggerInitVerdict};
+use fraktor_actor_domain::event::{LoggerInitReply, LoggerInitVerdict};
 use fraktor_actor_port::sync::LockFactory;
 
 use super::event_stream::{decode_log_level, encode_log_level, EventStream, DEBUG_LOG_CLASS, LOG_SOURCE};

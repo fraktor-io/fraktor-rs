@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase;
+use fraktor_actor_domain::pattern::CircuitBreakerPhase;
 
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::sync::Arc;

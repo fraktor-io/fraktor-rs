@@ -35,7 +35,7 @@ use std::cell::Cell;
 use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result as MbtResult, State, Step};

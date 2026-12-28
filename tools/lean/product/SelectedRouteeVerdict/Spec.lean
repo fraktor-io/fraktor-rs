@@ -1,6 +1,6 @@
 /-
 Independent specification of `SelectedRoutee` fallback classification
-(`crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs`),
+(`crates/actor/domain/src/routing/selected_routee_verdict.rs`),
 translates the per-message delivery and dead-letter counts from
 `crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt:14-22,67-115`
 (`route(false)`, `routeNoRoutee`, `broadcast`). Group size ranges over all

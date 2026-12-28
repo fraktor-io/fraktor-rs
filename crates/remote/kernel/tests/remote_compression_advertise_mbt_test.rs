@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use std::result::Result as PortResult;
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result, sync::Arc};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   compression_table::TableVersion,
   envelope_header::FixedHeader,

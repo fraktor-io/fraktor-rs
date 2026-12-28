@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 use core::mem;
 use std::sync::{Mutex, OnceLock};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;

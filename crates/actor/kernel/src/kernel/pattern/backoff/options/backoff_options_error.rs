@@ -20,7 +20,7 @@ use core::error::Error;
 use core::fmt;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::{BackoffFactor, BackoffOptionsRejection, BackoffResetPolicy};
+use fraktor_actor_domain::pattern::{BackoffFactor, BackoffOptionsRejection, BackoffResetPolicy};
 
 /// The options of a backoff supervisor break one of its preconditions.
 ///

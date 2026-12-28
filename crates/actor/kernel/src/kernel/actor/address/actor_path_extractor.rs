@@ -21,7 +21,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use crate::kernel::actor::address::UriParts;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 /// Entry point for splitting an absolute actor path into its address and its
 /// name elements.

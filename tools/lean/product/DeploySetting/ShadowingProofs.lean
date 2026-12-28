@@ -2,7 +2,7 @@ import RestartHistory.Funs
 import DeploySetting.ShadowingSpec
 
 /-! Proofs about `SettingShape::on_path` and `SettingShadowing::decide`
-(`crates/actor/kernel-domain/src/actor/setting_shape.rs` and `setting_shadowing.rs`, #2931), by which
+(`crates/actor/domain/src/actor/setting_shape.rs` and `setting_shadowing.rs`, #2931), by which
 `SettingTree::{hides, yield_to}` of the actor kernel choose what survives
 `DeploymentSection::with_fallback` (`Deployer.scala:112`). The inputs are not restricted: every tree,
 every path (the empty one too), and both kinds of setting.
@@ -12,7 +12,7 @@ decisions. `walk_hides_iff` compares it with `Hides`, which speaks about whole p
 
 namespace DeploySetting.ShadowingProofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain DeploySetting.ShadowingSpec
+open Aeneas Aeneas.Std Result fraktor_actor_domain DeploySetting.ShadowingSpec
 
 abbrev Shape := actor.setting_shape.SettingShape
 abbrev Shadowing := actor.setting_shadowing.SettingShadowing

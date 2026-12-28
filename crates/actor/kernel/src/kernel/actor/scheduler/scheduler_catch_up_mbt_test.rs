@@ -37,7 +37,7 @@ use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, TaskExecutor,
 };
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::Clock;
 
 const TICK: Duration = Duration::from_millis(10);

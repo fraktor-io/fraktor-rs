@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/actor/selection_anchor.rs"
+    "crates/actor/domain/src/actor/selection_anchor.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

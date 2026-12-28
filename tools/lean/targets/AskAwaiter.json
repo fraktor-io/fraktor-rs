@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/pattern/ask_awaiter.rs",
-    "crates/actor/kernel-domain/src/pattern/awaiter_poll.rs"
+    "crates/actor/domain/src/pattern/ask_awaiter.rs",
+    "crates/actor/domain/src/pattern/awaiter_poll.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

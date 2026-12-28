@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs",
-    "crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs"
+    "crates/actor/domain/src/dispatch/mailbox/closed_system_message_kind.rs",
+    "crates/actor/domain/src/dispatch/mailbox/system_stash_level.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "product/SystemStashLevel/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::dispatch::mailbox::system_stash_level::SystemStashLevel::new,crate::dispatch::mailbox::system_stash_level::SystemStashLevel::can_stash,crate::dispatch::mailbox::system_stash_level::SystemStashLevel::should_stash,crate::dispatch::mailbox::system_stash_level::SystemStashLevel::is_below",
     "rustc_cap_lints": true,
     "cargo_args": [

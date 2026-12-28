@@ -1,6 +1,6 @@
 /-
 Proofs about `ClosedSystemMessageRoute`, `RejectedEnvelopeRoute`, and `MailboxStatusWord`
-(`crates/actor/kernel-domain/src/dispatch/mailbox/`, Issue #57), against the Spec
+(`crates/actor/domain/src/dispatch/mailbox/`, Issue #57), against the Spec
 translated from `crates/actor/kernel/specs/interface/closed_mailbox_routing_contract.qnt` and
 `crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt`. `WaitingRun.lean` has the proofs
 about `WaitingRunWord`, and `StatusWord.lean` the refinement of every query and step of
@@ -33,7 +33,7 @@ import MailboxRouting.Spec
 
 namespace MailboxRouting.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open MailboxRouting.Spec
 
 abbrev RustSystemKind := dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind

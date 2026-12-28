@@ -19,6 +19,7 @@ use std::{
   sync::{atomic::AtomicU32, Arc},
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -27,7 +28,6 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{ClientData, ClientState, Connected, ConnectionFailure, PlayerHandler};
 use crate::testconductor::{

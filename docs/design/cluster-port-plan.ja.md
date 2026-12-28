@@ -368,7 +368,7 @@ impl<N: NodeKey> Member<N> { // `NodeKey: Ord + Clone`, plus the address order.
 pub fn leader_of<N: NodeKey>(members: &Members<N>, reachability: &Reachability<N>, self_node: &N, dc: &DataCenter) -> Option<N>;
 ```
 
-Pekko のメンバーの順序は、host と port だけを比べ、protocol とシステム名は等しいと見なす（`Member.scala:132-138`）。fraktor の `Address` の順序は、protocol、システム名、host、port を比べる（`crates/actor/kernel-domain/src/actor/address.rs:134-147`）。kernel のキーは Pekko の順序を自分で定義し、derive で得てはならない。
+Pekko のメンバーの順序は、host と port だけを比べ、protocol とシステム名は等しいと見なす（`Member.scala:132-138`）。fraktor の `Address` の順序は、protocol、システム名、host、port を比べる（`crates/actor/domain/src/actor/address.rs:134-147`）。kernel のキーは Pekko の順序を自分で定義し、derive で得てはならない。
 
 `uid` は、fraktor の remote の層では `u64`、Pekko では符号付きの `Long` である。remote の層の型は変えない。クラスタのノードのキーは、uid を符号付き 64 ビットの値として比べる。これで順序は Pekko と同じになり（`Member.scala:352-356`）、移植する `MemberOrderingSpec.scala:93-101` は変えずに通る。同じ順序が、2 つのタイムスタンプが等しいときに `LWWRegister` がどちらの値を残すかも決める（`ddata/LWWRegister.scala:174-178`）。
 

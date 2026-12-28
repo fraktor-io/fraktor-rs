@@ -21,7 +21,7 @@ use alloc::{
   string::{String, ToString},
 };
 
-use fraktor_actor_kernel_domain::dispatch::DispatcherRef;
+use fraktor_actor_domain::dispatch::DispatcherRef;
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutorFactory, PanicPayload};
 
 use super::{

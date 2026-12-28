@@ -21,7 +21,7 @@ use alloc::{
   vec::Vec,
 };
 use core::any::TypeId;
-use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_domain::actor::DeploySetting;
 
 use fraktor_actor_port::sync::LockFactory;
 use serde::Deserialize;

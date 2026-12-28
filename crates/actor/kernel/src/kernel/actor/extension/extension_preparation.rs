@@ -18,7 +18,7 @@
 
 use core::{any::TypeId, fmt};
 
-use fraktor_actor_kernel_domain::extension::PreparationOrder;
+use fraktor_actor_domain::extension::PreparationOrder;
 
 use super::{ExtensionError, ExtensionId};
 use crate::kernel::actor::{

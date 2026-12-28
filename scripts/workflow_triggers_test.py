@@ -4128,7 +4128,7 @@ LABELER_GLOBS = {
     "area:actor-classic": [
         "crates/actor/bundle/**",
         "crates/actor/kernel/**",
-        "crates/actor/kernel-domain/**",
+        "crates/actor/domain/**",
         "crates/actor/port/**",
         "crates/actor/adaptor-*/**",
         "crates/actor/testkit/**",

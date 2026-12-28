@@ -15,7 +15,7 @@ fn repo_rules() -> Vec<LabelRule> {
       globs: vec![
         "crates/actor/bundle/**".to_string(),
         "crates/actor/kernel/**".to_string(),
-        "crates/actor/kernel-domain/**".to_string(),
+        "crates/actor/domain/**".to_string(),
         "crates/actor/port/**".to_string(),
         "crates/actor/adaptor-*/**".to_string(),
         "crates/actor/testkit/**".to_string(),

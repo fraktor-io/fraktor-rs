@@ -16,7 +16,7 @@
 
 //! Destinations borrowed or owned by a routing decision.
 
-use fraktor_actor_kernel_domain::routing::{SelectedRouteeShape, SelectedRouteeVerdict};
+use fraktor_actor_domain::routing::{SelectedRouteeShape, SelectedRouteeVerdict};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;

@@ -16,9 +16,7 @@
 
 //! Routing logic that prefers the routee with the fewest queued messages.
 
-use fraktor_actor_kernel_domain::routing::{
-  MailboxReading, RouteeMailboxLoad, SmallestMailboxChoice, SmallestMailboxScan,
-};
+use fraktor_actor_domain::routing::{MailboxReading, RouteeMailboxLoad, SmallestMailboxChoice, SmallestMailboxScan};
 
 use crate::kernel::message::Message;
 use crate::kernel::routing::selection::SelectedRoutee;

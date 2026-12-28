@@ -1,14 +1,14 @@
 import RestartHistory.Funs
 import DeploySetting.RetentionSpec
 
-/-! Proofs about `SettingRetention::decide` (`crates/actor/kernel-domain/src/actor/setting_retention.rs`,
+/-! Proofs about `SettingRetention::decide` (`crates/actor/domain/src/actor/setting_retention.rs`,
 #3128), by which `SettingTree::adopt` of the actor kernel chooses the value that enters a merge that waits for
 a substitution (`Deployer.scala:112`). The inputs are not restricted: no setting and each of the four shapes,
 with every answer of the comparison, also for a setting that waits. -/
 
 namespace DeploySetting.RetentionProofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain DeploySetting.RetentionSpec
+open Aeneas Aeneas.Std Result fraktor_actor_domain DeploySetting.RetentionSpec
 
 abbrev Shape := actor.merge_shape.MergeShape
 abbrev Retention := actor.setting_retention.SettingRetention

@@ -16,7 +16,7 @@
 
 use alloc::format;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::{RemoteActorRefId, RemoteWatcher};
 use crate::kernel::failure_detector::{FailureDetector, FailureDetectorRegistry};

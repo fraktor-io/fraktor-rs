@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/actor/clock_verdict.rs"
+    "crates/actor/domain/src/actor/clock_verdict.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

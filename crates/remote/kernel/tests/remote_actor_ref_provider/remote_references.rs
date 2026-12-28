@@ -18,6 +18,7 @@
 
 use std::time::Duration;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef},
@@ -25,7 +26,6 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
   timing::timeout::Timeout,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::system_message::SeqNo;
 use fraktor_remote_kernel::kernel::{envelope::OutboundEnvelope, system_message::SystemMessageEnvelope};
 

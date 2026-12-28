@@ -1,5 +1,5 @@
 /-
-Proofs about `AskLifecycle` (`crates/actor/kernel-domain/src/pattern/ask_lifecycle.rs`,
+Proofs about `AskLifecycle` (`crates/actor/domain/src/pattern/ask_lifecycle.rs`,
 #1703, #164) against the Spec translated from `crates/actor/bundle/specs/ask_pipe_timeout.qnt`:
 
 | `ask_pipe_timeout.qnt`     | theorem |
@@ -21,7 +21,7 @@ import AskPipeTimeout.Spec
 
 namespace AskPipeTimeout.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open pattern.ask_lifecycle pattern.ask_outcome_kind pattern.ask_pipe_delivery pattern.ask_completion_action
 
 /-! ## Abstraction from Rust `AskLifecycle` to `AskPipeTimeout.Spec` -/

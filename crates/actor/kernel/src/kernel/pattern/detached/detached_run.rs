@@ -21,7 +21,7 @@ use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 
-use fraktor_actor_kernel_domain::pattern::detached::{PollEnd, RunPhase};
+use fraktor_actor_domain::pattern::detached::{PollEnd, RunPhase};
 use fraktor_actor_port::sync::LockFactory;
 
 use super::detached_outcome::DetachedOutcome;

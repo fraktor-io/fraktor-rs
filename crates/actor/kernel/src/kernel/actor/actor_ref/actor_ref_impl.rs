@@ -24,7 +24,7 @@ use core::{
   hash::{Hash, Hasher},
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::AtomicU64;

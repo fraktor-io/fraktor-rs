@@ -43,7 +43,7 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::atomic_list::ListNode;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 // The wait of a sender on a full bounded queue, and the replay of
 // specs/bounded_push_wait.qnt (#1223).

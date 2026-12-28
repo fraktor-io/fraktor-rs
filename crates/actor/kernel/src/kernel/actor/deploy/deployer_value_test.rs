@@ -24,7 +24,7 @@ use alloc::{
   vec::Vec,
 };
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_domain::actor::DeploySetting;
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::split_deployment_path;

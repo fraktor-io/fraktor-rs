@@ -18,7 +18,7 @@
 
 use std::{collections::BTreeMap, fmt::Debug, time::Duration};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   failure_detector::{
     phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},

@@ -21,7 +21,7 @@ extern crate fraktor_remote_testkit;
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::framing::StreamId;
 use fraktor_remote_kernel::kernel::{
   compression::CompressionMessage,

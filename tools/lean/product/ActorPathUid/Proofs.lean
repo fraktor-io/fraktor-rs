@@ -11,7 +11,7 @@ Path-level URI extraction, missing-fragment handling, and serialization
 
 namespace ActorPathUid.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustUid := actor.actor_path_uid.ActorPathUid
 

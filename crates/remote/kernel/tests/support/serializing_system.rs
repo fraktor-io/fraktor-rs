@@ -24,13 +24,13 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   executor::ShardBoundary,
   message::Envelope,
   serialization::setup::SerializationSetup,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup;
 
 #[derive(Default)]

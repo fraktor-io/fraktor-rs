@@ -6,7 +6,7 @@ English | [日本語](stream-port-plan.ja.md)
 - Pinned versions: Upstream Apache Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`), `fraktor-rs` `main` `185e492f4`. Upstream sources were read with `git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`. Upstream `file:line` references below are relative to `stream/src/main/scala/org/apache/pekko/stream/` (other modules use full paths).
 - Inputs:
   - Inventory: [stream-inventory-v2.0.0.md](stream-inventory-v2.0.0.md) (script `ledger/tools/stream_inventory.py`; ledger sync merged to `main` in #1915). Referred to below as "Inventory".
-  - Actor crate layout: `docs/design/issue-931-crate-split.md`, `docs/design/issue-930-actor-dependency-directions.md`, #1760 (`fraktor-actor-kernel-domain`).
+  - Actor crate layout: `docs/design/issue-931-crate-split.md`, `docs/design/issue-930-actor-dependency-directions.md`, #1760 (`fraktor-actor-domain`).
   - Verification chain pilot: #1826 (`docs/design/srs-ears-gherkin-pilot.md` and `specs/requirements/death_watch/` on branch `j5ik2o/gulper-2`; not yet on `main`).
   - Prototype: §6. Written and run locally in the working tree only; not committed.
 
@@ -81,7 +81,7 @@ Placement is decided per spec in each phase issue and recorded in `rust.test_fil
 
 ### 1.2 Domain Crate (Decision 1: Option A)
 
-`fraktor-stream-domain` follows `fraktor-actor-kernel-domain` (#1760): `no_std`, `publish = false`, zero dependencies, and not exposed to end users. The kernel is a shell invoking domain decisions, keeping locks, time-dependent state, concurrency, and I/O inside the kernel.
+`fraktor-stream-domain` follows `fraktor-actor-domain` (#1760): `no_std`, `publish = false`, zero dependencies, and not exposed to end users. The kernel is a shell invoking domain decisions, keeping locks, time-dependent state, concurrency, and I/O inside the kernel.
 
 | Decisions and Values Placed in `domain` | Upstream Reference | Prototype |
 |:---|:---|:---|

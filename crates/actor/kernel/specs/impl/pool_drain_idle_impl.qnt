@@ -10,7 +10,7 @@
 // permit (#2242).
 //
 // In fixed mode (`init`), `decidePoolDrain` matches
-// `fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide` for a
+// `fraktor_actor_domain::executor::PoolDrainDecision::decide` for a
 // caller outside the system's own work, while no run is live and no unwound
 // call has left the end behind. `system_end_waits.qnt` has the whole decision
 // and the sleep of the caller. Draining returns `Idle` only when the internal

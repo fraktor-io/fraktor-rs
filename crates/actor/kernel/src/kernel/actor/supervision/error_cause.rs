@@ -22,7 +22,7 @@ use core::{
   fmt,
 };
 
-use fraktor_actor_kernel_domain::event::CausePayload;
+use fraktor_actor_domain::event::CausePayload;
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::{

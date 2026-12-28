@@ -25,7 +25,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
-use fraktor_actor_kernel_domain::actor::ClockVerdict;
+use fraktor_actor_domain::actor::ClockVerdict;
 use fraktor_actor_port::thread::ThreadFactory;
 use fraktor_actor_port::{supervision::FailureCatcher, DeadLetterTrampoline};
 
@@ -72,7 +72,7 @@ use crate::kernel::dispatch::INTERNAL_DISPATCHER_ID;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 #[cfg(test)]
 #[path = "startup_test.rs"]

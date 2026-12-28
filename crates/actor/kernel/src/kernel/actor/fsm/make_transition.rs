@@ -21,8 +21,8 @@
 
 use alloc::boxed::Box;
 
-use fraktor_actor_kernel_domain::fsm::FsmTerminationDecision;
-use fraktor_actor_kernel_domain::fsm::FsmTransitionDecision;
+use fraktor_actor_domain::fsm::FsmTerminationDecision;
+use fraktor_actor_domain::fsm::FsmTransitionDecision;
 
 use super::fsm_value::Fsm;
 use super::fsm_value::TransitionHandler;

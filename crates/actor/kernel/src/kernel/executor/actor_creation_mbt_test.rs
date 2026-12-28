@@ -49,7 +49,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::thread_local;
 
-use fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord;
+use fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};

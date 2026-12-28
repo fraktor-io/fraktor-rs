@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/routing/selected_routee_shape.rs",
-    "crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs"
+    "crates/actor/domain/src/routing/selected_routee_shape.rs",
+    "crates/actor/domain/src/routing/selected_routee_verdict.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "product/SelectedRouteeVerdict/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::routing::selected_routee_verdict::SelectedRouteeVerdict::classify,crate::routing::selected_routee_verdict::SelectedRouteeVerdict::is_no_routee",
     "rustc_cap_lints": true,
     "cargo_args": [

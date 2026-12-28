@@ -29,7 +29,7 @@ use std::{
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   association_state::{OutboundMessageKind, UidRegistrationDecision},
   framing::StreamId,

@@ -3,7 +3,7 @@ import WheelFiling.Funs
 /-! Proofs of the decisions of the scheduler on a time read before the wheel lock (#2276): those of a
 step and of a call, `WheelSlot::for_task`, `WheelSlot::is_passed` and `WheelSlot::reaches`, and that
 of a scheduling call alone (`SchedulerInner::file_queue`), `tasks_to_file`
-(`crates/actor/kernel-domain/src/actor/`), extracted by Aeneas into `WheelFiling.Funs`, against
+(`crates/actor/domain/src/actor/`), extracted by Aeneas into `WheelFiling.Funs`, against
 the rules of `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt`:
 
 | `scheduler_clock_read_impl.qnt` | theorem |
@@ -57,7 +57,7 @@ end WheelFiling.Spec
 
 namespace WheelFiling.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain WheelFiling.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain WheelFiling.Spec
 
 abbrev Slot := actor.wheel_slot.WheelSlot
 

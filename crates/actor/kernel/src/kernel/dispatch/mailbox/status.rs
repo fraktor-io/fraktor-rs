@@ -16,7 +16,7 @@
 
 //! The status word of a mailbox.
 
-use fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord;
+use fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord;
 use portable_atomic::{AtomicU32, Ordering};
 
 #[cfg(test)]

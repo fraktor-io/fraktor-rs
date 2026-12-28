@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/executor/worker_count_decision.rs",
-    "crates/actor/kernel-domain/src/executor/worker_count_input.rs"
+    "crates/actor/domain/src/executor/worker_count_decision.rs",
+    "crates/actor/domain/src/executor/worker_count_input.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "product/WorkerCount/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::executor::worker_count_decision::WorkerCountDecision::decide",
     "rustc_cap_lints": true,
     "cargo_args": [

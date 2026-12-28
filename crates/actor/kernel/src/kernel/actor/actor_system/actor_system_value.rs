@@ -30,7 +30,7 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::{Clock, DeadLetterTrampoline};

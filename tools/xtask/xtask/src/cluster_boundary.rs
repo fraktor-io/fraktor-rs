@@ -81,7 +81,7 @@ fn cluster_target(dependency: &Dependency) -> ClusterTarget {
   }
   match dependency.name.as_str() {
     | "fraktor-actor-port" => ClusterTarget::ActorPort,
-    | "fraktor-actor-kernel-domain" => ClusterTarget::ActorKernelDomain,
+    | "fraktor-actor-domain" => ClusterTarget::ActorKernelDomain,
     | "fraktor-actor-kernel" => ClusterTarget::ActorKernel,
     | "fraktor-actor" => ClusterTarget::ActorBundle,
     | "fraktor-actor-typed" => ClusterTarget::ActorTyped,

@@ -37,7 +37,7 @@ use crate::kernel::{
 };
 use alloc::{collections::BTreeSet, vec, vec::Vec};
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 use portable_atomic::{AtomicUsize, Ordering};
 use std::thread;

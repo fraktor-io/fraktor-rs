@@ -66,7 +66,7 @@ To keep concurrency and state-machine invariants sound across refactors, the pro
 
 - **Quint specifications** model actor lifecycle, supervision, timers, routing, and stream protocols as state machines.
 - **Model-based testing (MBT)** replays Quint traces directly against the Rust runtime implementation.
-- **Lean 4 proofs via Aeneas** verify pure decision logic extracted into zero-dependency domain crates (`fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-domain`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-remote-domain`, `fraktor-config-domain`, and `fraktor-edge-domain`).
+- **Lean 4 proofs via Aeneas** verify pure decision logic extracted into zero-dependency domain crates (`fraktor-actor-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-domain`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-remote-domain`, `fraktor-config-domain`, and `fraktor-edge-domain`).
 
 ## Related pages
 

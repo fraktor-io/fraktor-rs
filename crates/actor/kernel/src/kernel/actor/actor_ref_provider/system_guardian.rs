@@ -19,9 +19,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_actor_kernel_domain::actor::actor_ref_provider::{
-  SystemGuardianAction, SystemGuardianEvent, SystemGuardianPhase,
-};
+use fraktor_actor_domain::actor::actor_ref_provider::{SystemGuardianAction, SystemGuardianEvent, SystemGuardianPhase};
 
 use super::StopChild;
 use crate::kernel::actor::actor_ref::ActorRef;

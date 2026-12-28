@@ -25,7 +25,7 @@ use std::{
   sync::atomic::{AtomicU64, Ordering},
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_testkit_pbt::{
   boundary::address::{AddressAuthorityGenerator, AddressAuthorityInput},
   corpus::FailureRecord,

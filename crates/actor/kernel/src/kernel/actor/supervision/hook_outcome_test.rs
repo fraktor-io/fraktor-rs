@@ -17,7 +17,7 @@
 use alloc::{boxed::Box, string::String};
 use core::{error::Error, fmt};
 
-use fraktor_actor_kernel_domain::supervision::HookOutcomeResolution;
+use fraktor_actor_domain::supervision::HookOutcomeResolution;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 
 use crate::kernel::{

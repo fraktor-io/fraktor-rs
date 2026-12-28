@@ -26,7 +26,7 @@ mod support {
 
 use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   failure_detector::{FailureDetector, FailureDetectorRegistry},
   remote_watcher::{DeathWatchEvent, RemoteActorRefId, RemoteDeathWatch, WatcherEffect},

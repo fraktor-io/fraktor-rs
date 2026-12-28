@@ -16,7 +16,7 @@
 
 //! The resizer part of a deployment section.
 
-use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_domain::actor::DeploySetting;
 
 use super::typed_setting::TypedSetting;
 

@@ -28,7 +28,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   envelope_header::{ControlManifest, EnvelopeHeaderError, FixedHeader},
   framing::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic},

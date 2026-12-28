@@ -19,7 +19,7 @@
 use alloc::{collections::BTreeMap, format};
 use core::{fmt, mem, time::Duration};
 
-use fraktor_actor_kernel_domain::routing::{OptimalResizerAction, OptimalResizerPolicy};
+use fraktor_actor_domain::routing::{OptimalResizerAction, OptimalResizerPolicy};
 use fraktor_actor_port::{sync::LockFactory, Clock};
 
 use super::{OptimalSizeExploringResizer, ResizeRecord, Resizer, Routee, UnderUtilizationStreak};

@@ -1,6 +1,6 @@
 /-
 Proofs about `LoggerInitVerdict::{decide, should_start, should_warn}`
-(`crates/actor/kernel-domain/src/event/logger_init_verdict.rs`, #1925), against the
+(`crates/actor/domain/src/event/logger_init_verdict.rs`, #1925), against the
 Spec translated from `crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt`:
 
 | `event_stream_subscriptions.qnt` | theorem                            |
@@ -15,7 +15,7 @@ import LoggerInit.Spec
 
 namespace LoggerInit.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustReply := event.logger_init_reply.LoggerInitReply
 abbrev RustVerdict := event.logger_init_verdict.LoggerInitVerdict

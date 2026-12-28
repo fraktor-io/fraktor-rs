@@ -1,6 +1,6 @@
 /-
 Proofs about `FatalDeliveryState`
-(`crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs`, #1224, #2179),
+(`crates/actor/domain/src/executor/fatal_delivery_state.rs`, #1224, #2179),
 against the Spec translated from `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`:
 
 | `parallel_executor_lifecycle.qnt` | theorem |
@@ -18,7 +18,7 @@ import FatalDelivery.Spec
 
 namespace FatalDelivery.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustState := executor.fatal_delivery_state.FatalDeliveryState
 

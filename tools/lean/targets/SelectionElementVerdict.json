@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/actor/selection_element_verdict.rs"
+    "crates/actor/domain/src/actor/selection_element_verdict.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

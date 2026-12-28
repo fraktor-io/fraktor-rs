@@ -16,13 +16,13 @@
 
 //! Where the messages to a remote reference go (`RemoteActorRefProvider.scala:766-813`).
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::{ActorRef, RemoteRefEndpoint},
   dispatch::SystemMessage,
   message::Message,
   sync::Weak,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::remote_provider::WatchRoute;
 
 use super::{provider_internals::ProviderInternals, transport::RemoteTransportError, RemoteActorRef};

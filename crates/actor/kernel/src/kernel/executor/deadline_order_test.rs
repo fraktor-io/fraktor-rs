@@ -24,7 +24,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::Clock;
 use portable_atomic::{AtomicU32, AtomicUsize, Ordering};
 use spin::Mutex;

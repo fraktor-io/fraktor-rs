@@ -9,11 +9,11 @@
 
 ## 結論
 
-1. **新しい crate は作らない。** 直列化の本体は `fraktor-actor-kernel` の `kernel::serialization` に置き、判定だけを `fraktor-actor-kernel-domain` の `serialization` に切り出して Lean 4 にかける。`fraktor-actor-port` に足すのは gzip の展開の口 1 つだけで、その段（W7）まで足さない。`fraktor-actor-adaptor-tokio` には何も足さない。非同期の直列化器は `core::future::Future` を返すだけで、実行の口を要らない（§1）。
+1. **新しい crate は作らない。** 直列化の本体は `fraktor-actor-kernel` の `kernel::serialization` に置き、判定だけを `fraktor-actor-domain` の `serialization` に切り出して Lean 4 にかける。`fraktor-actor-port` に足すのは gzip の展開の口 1 つだけで、その段（W7）まで足さない。`fraktor-actor-adaptor-tokio` には何も足さない。非同期の直列化器は `core::future::Future` を返すだけで、実行の口を要らない（§1）。
 2. **型の割り当ては、名前つきの型の表と、宣言した親子の関係で解く（案 B2）。** 型は `TypeId` と安定した名前（`SerializableType`）で表の中に登録し、親子は `EventStream::declare_subclass`（`crates/actor/kernel/src/kernel/event/event_stream.rs:286`）と同じ形で宣言する。原典の `isAssignableFrom` を使う規則（もっとも狭い型を先にする並べ替え、`unique`、Java の直列化器を後回しにすること、競合の警告）を、この宣言した関係の上でそのまま写す。`linkme` の新しい使い方も、`core::any::type_name` に頼る照合も入れない（§2）。
 3. **`reference.conf` の文字列の割り当ては、型つきの設定 `SerializationSettings` に写す。** fraktor には HOCON の読み手が無い（§0 の食い違い2）。`serializers`（別名から直列化器）と `serialization-bindings`（型の名前から別名）は 2 段の文字列の表として残し、`none` による無効化、未知の別名による起動の失敗も原典どおりにする（§2.4）。
 4. **逆直列化の入れ子の深さは、スレッドローカルではなく引数で運ぶ。** `deserialize_binary` に `&mut DeserializeContext` を渡し、入れ子の逆直列化はその文脈を通す。`no_std` にスレッドローカルが無いことと、パニックで減算が抜ける穴の両方が、構造で消える（§3.2）。
-5. **Lean 4 にかけるのは、スカラーと列挙だけを受ける 8 個の判定である。** 割り当ての選び方、識別子の重複、manifest の扱い、入れ子の深さ、展開の上限とその設定の読み方、`serialize-messages` の検査を飛ばすか、Java の直列化器の警告を出すか。`fraktor-actor-kernel-domain` は今 `alloc` を使っておらず（`crates/actor/kernel-domain/src/lib.rs`）、crate 全体を 1 本で抽出している（`tools/lean/targets/RestartHistory.json`）。だから並べ替えのような列の処理は kernel に残し、Quint と MBT で見る（§4）。
+5. **Lean 4 にかけるのは、スカラーと列挙だけを受ける 8 個の判定である。** 割り当ての選び方、識別子の重複、manifest の扱い、入れ子の深さ、展開の上限とその設定の読み方、`serialize-messages` の検査を飛ばすか、Java の直列化器の警告を出すか。`fraktor-actor-domain` は今 `alloc` を使っておらず（`crates/actor/domain/src/lib.rs`）、crate 全体を 1 本で抽出している（`tools/lean/targets/RestartHistory.json`）。だから並べ替えのような列の処理は kernel に残し、Quint と MBT で見る（§4）。
 6. **Quint の仕様は 6 本で、どれも 1 本の MBT の再生と 1 対 1 で結ぶ。** 拡張の生成と再入、割り当ての解決とキャッシュの競合、manifest の扱いと入れ子の深さ、`serialize-messages` の検査とログの再入（Ticket 3165）、展開の上限、非同期の直列化器の同期の呼び出し（§5）。
 7. **ケースの数。** 8 Spec の原典のケースは、書かれた `in` の数で 100 件、`foreach` を展開すると 169 件ある。関連の 3 issue が 9 件で、合わせて 178 件である。`WireConfigSpec` の 7 件は HOCON の読み手の判断待ちにする。残る 171 件のうち、132 件はそのまま写し、25 件は目的を保った代わりの試験で写す。14 件は、オーナーの承認が要る除外か `not_built` の候補として §6.4 に並べる（§6）。
 8. **段は W1〜W8 の 8 段に分ける。** kernel-domain を触る段（W1・W2・W4・W5・W7）は、抽出のやり直しで生成物がぶつかるので、この順に1本ずつ進める。触らない段（W3・W3b・W6）は並べてよい。W7（展開）と W8（WireConfig）は、オーナーの判断が出てから始める（§7）。
@@ -46,7 +46,7 @@
 依存の向きは変えない（`scripts/check_crate_dependencies.py:43-64`）。
 
 ```text
-fraktor-actor (バンドル) ──┬──> fraktor-actor-kernel ──┬──> fraktor-actor-kernel-domain   （判定だけ。依存なし、alloc なし）
+fraktor-actor (バンドル) ──┬──> fraktor-actor-kernel ──┬──> fraktor-actor-domain   （判定だけ。依存なし、alloc なし）
                            │                          └──> fraktor-actor-port            （W7 で展開の口を足す）
                            ├──> fraktor-actor-adaptor-std ──> fraktor-actor-port       （W7 で gzip の展開を足す）
                            └──> fraktor-actor-adaptor-tokio                             （足すものなし）
@@ -65,7 +65,7 @@ fraktor-actor (バンドル) ──┬──> fraktor-actor-kernel ──┬─�
 
 スレッドローカルの口は足さない（§3.2）。非同期の実行の口も足さない（§3.3）。
 
-### 1.3 `fraktor-actor-kernel-domain`
+### 1.3 `fraktor-actor-domain`
 
 `src/serialization.rs` と `src/serialization/` を足す。どの型も `no_std`、`alloc` なし、外の crate なし、`Copy` の値とスカラーだけを受ける。中身と定理は §4 に書く。
 
@@ -331,7 +331,7 @@ fraktor での置き場：
 
 ### 4.1 形の決まり
 
-- `fraktor-actor-kernel-domain` は今 `alloc` を使っていない。抽出に通っている関数は、スカラーと列挙と `Copy` の構造体だけを受ける（例：`DispatcherLookupVerdict::resolve_inherited_ref`、`crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs`）。スライスを受ける関数の抽出の実績は、この crate にはまだ無い（`grep -rn '&\[' crates/actor/kernel-domain/src` で試験の外は 0 件）。だから直列化の判定も、列を受けずにスカラーで受ける形にする。列の処理（並べ替え、候補の集め方）は kernel に残し、Quint と MBT で見る。
+- `fraktor-actor-domain` は今 `alloc` を使っていない。抽出に通っている関数は、スカラーと列挙と `Copy` の構造体だけを受ける（例：`DispatcherLookupVerdict::resolve_inherited_ref`、`crates/actor/domain/src/dispatch/dispatcher_lookup_verdict.rs`）。スライスを受ける関数の抽出の実績は、この crate にはまだ無い（`grep -rn '&\[' crates/actor/domain/src` で試験の外は 0 件）。だから直列化の判定も、列を受けずにスカラーで受ける形にする。列の処理（並べ替え、候補の集め方）は kernel に残し、Quint と MBT で見る。
 - crate 全体が 1 本で抽出される（`tools/lean/targets/RestartHistory.json`、`start_from: null`、生成物は `tools/lean/product/RestartHistory/Types.lean`・`Funs.lean`）。domain を触る PR は、生成物をすべて作り直す。だから domain を触る段は並べられない（§7）。新しい証明は `DispatcherResolution`（`tools/lean/targets/DispatcherResolution.json`、`depends_on: ["RestartHistory"]`）と同じく、生成物に依存する別のターゲット `SerializationVerdicts` として置く。
 - Lean の定理の文は、Quint Verify が通った `.qnt` の不変条件と action から翻訳する（`docs/guides/lean-aeneas.md` §2）。だから各判定の段では、`.qnt` を先に書き、Verify を通してから定理を書く。
 
@@ -599,7 +599,7 @@ fraktor での置き場：
 
 ### 7.2 並べ方の決まり
 
-- **domain を触る段は1本ずつ。** W1 → W2 → W4 → W5 → W7 の順に進める。どれも `fraktor-actor-kernel-domain` を触り、生成物（`tools/lean/product/RestartHistory/Types.lean`・`Funs.lean`）を作り直すので、並べるとぶつかる。
+- **domain を触る段は1本ずつ。** W1 → W2 → W4 → W5 → W7 の順に進める。どれも `fraktor-actor-domain` を触り、生成物（`tools/lean/product/RestartHistory/Types.lean`・`Funs.lean`）を作り直すので、並べるとぶつかる。
 - **domain を触らない段は並べてよい。** W3・W3b・W6 は kernel だけを触る。ぶつかるのは `src/kernel/serialization.rs` の `mod` の行の足し合わせだけである。
 - **各段は単独で通る。** どの段も、その段で移す原典のケースが全部通り、`bash scripts/check_pr.sh` と `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf` が通った状態で終わる。
 - **始める前の判断。** W1 の前に判断 J5（拡張の登録の仕方）と J6（識別子の予約）、W5 の前に判断 J4、W7 の前に判断 J7、W8 の前に判断 J8 が要る。判断 J2 と J3 は、その違いを記録する段（W4・W6・W2）の前に要る。

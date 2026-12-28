@@ -26,12 +26,12 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError, ActorIdentity, Identify},
   dispatch::INTERNAL_DISPATCHER_ID,
   timing::timeout::Timeout,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   control::UniqueAddress,
   flush::{FlushCompletion, FlushOnShutdown, FlushedAssociation},

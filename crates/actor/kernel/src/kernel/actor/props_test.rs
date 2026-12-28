@@ -19,7 +19,7 @@
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_domain::actor::DeploySetting;
 
 use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
 

@@ -1,10 +1,10 @@
-# `fraktor-actor-kernel-domain` の責務境界（DDD のドメイン層）と kernel の全量棚卸し（#2163 段 1）
+# `fraktor-actor-domain` の責務境界（DDD のドメイン層）と kernel の全量棚卸し（#2163 段 1）
 
 [English](./kernel-domain-ddd-boundary.md) | 日本語
 
-`fraktor-actor-kernel-domain` は、Lean の検証のために判定を抜き出して置く場所ではない。DDD のドメイン層であり、そこに置くドメインオブジェクトを Lean の検証にも使う（オーナー 2026-12-09）。この文書は次の3つを決める。
+`fraktor-actor-domain` は、Lean の検証のために判定を抜き出して置く場所ではない。DDD のドメイン層であり、そこに置くドメインオブジェクトを Lean の検証にも使う（オーナー 2026-12-09）。この文書は次の3つを決める。
 
-1. どの型を `fraktor-actor-kernel-domain` に置き、どの型を `fraktor-actor-kernel` に残すかの基準。
+1. どの型を `fraktor-actor-domain` に置き、どの型を `fraktor-actor-kernel` に残すかの基準。
 2. `crates/actor/kernel/src/` の全ファイルを、この基準で分けた棚卸し。
 3. 移設を小さな PR に分けた順序（Wave）と、各 Wave で一緒に作る Lean 4 の証明。
 
@@ -31,7 +31,7 @@
 - 不変条件か判定（条件分岐・状態遷移・優先順位・数値の境界）を1つ以上持ち、それを Lean 4 で定理にできる。
 - `no_std` で、依存する crate が無い（`scripts/check_crate_dependencies.py` の `KERNEL_DOMAIN: set()`）。使えるのは `core` だけで、今は `alloc` も使わない（`alloc` を使ってよいかは 7 節の判断 B）。
 - 内部可変性（`Cell`・`RefCell`・`spin::Once`・ロック・アトミック）、共有所有（`Arc`・`Weak`）、トレイトオブジェクト、閉包、`Future`・`Waker`、`TypeId` を持たない。
-- 依存の向きは `fraktor-actor-kernel -> fraktor-actor-kernel-domain` の一方向だけにする。domain は kernel の型を名指ししない。
+- 依存の向きは `fraktor-actor-kernel -> fraktor-actor-domain` の一方向だけにする。domain は kernel の型を名指ししない。
 
 ### 2.2 kernel に残すもの
 
@@ -62,13 +62,13 @@
 ### 2.5 Lean 4 の証明は必須（#2164）
 
 - domain へ移すファイルには、同じ PR で Lean 4 の証明を付ける。証明は `sorry` を使わない。
-- 証明は、Charon と Aeneas で domain の Rust から作った Lean（`tools/lean/targets/<Name>.json` の `extract.crate_dir = crates/actor/kernel-domain`）に対して書く。手で書いた模型だけの証明では足りない。
+- 証明は、Charon と Aeneas で domain の Rust から作った Lean（`tools/lean/targets/<Name>.json` の `extract.crate_dir = crates/actor/domain`）に対して書く。手で書いた模型だけの証明では足りない。
 - 判定を持たない型を移して、中身の無い定理を作らない（2.7 節）。
 - コミットメッセージに、足した定理ごとに `Lean #<issue>：<定理名>` の行を書く（`lean-lines-howto.md` の 2 節）。
 
 ### 2.6 crate をまたぐ再エクスポートは禁止
 
-- kernel と試験と `tools` の crate は、domain の型を定義の元のパス（`fraktor_actor_kernel_domain::<module>::<Type>`）で名指しする。kernel が domain の型を `pub use` で出し直すことはしない（CLAUDE.md の module-wiring の行）。
+- kernel と試験と `tools` の crate は、domain の型を定義の元のパス（`fraktor_actor_domain::<module>::<Type>`）で名指しする。kernel が domain の型を `pub use` で出し直すことはしない（CLAUDE.md の module-wiring の行）。
 - domain の中の配線は、末端のモジュールの直属の親が `mod x; pub use x::X;` で出す形だけにする。domain のモジュールはフラットにせず、kernel と同じ境界の階層（`actor_ref`・`supervision`・`dispatch`・`executor` など）に分ける。
 
 ### 2.7 移し方の2つの形
@@ -82,7 +82,7 @@ kernel-domain の `lib.rs` は「利用者はこの crate を名指ししない�
 
 核の切り出しは、同じ形の型が2つできる。公開型を domain へ丸ごと移し、利用者向けの再エクスポートで出す道もあるが、再エクスポートの定義はオーナーが後で決めることになっている。どちらにするかは 7 節の判断 A に挙げた。判断が出るまでは、核の切り出しで進める。
 
-Address の段では、オーナー裁定 に従い、値と判定を kernel-domain へ移し、URI の分解と整形を kernel に置く。移設が承認された公開値オブジェクトは `fraktor_actor_kernel_domain::actor` が定義し、typed と typed testkit はそれを直接参照する。
+Address の段では、オーナー裁定 に従い、値と判定を kernel-domain へ移し、URI の分解と整形を kernel に置く。移設が承認された公開値オブジェクトは `fraktor_actor_domain::actor` が定義し、typed と typed testkit はそれを直接参照する。
 
 判定を持たない VO（列挙だけ、包みだけ）は単独では移さない。それを使う判定を切り出す Wave で一緒に移す。
 
@@ -152,7 +152,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
   - 核の切り出しでは、domain のファイルは git の移動ではなく新しいファイルになる。そのため、切り出し元の kernel のファイルのヘッダにある著作権・帰属の表示を、切り出し先の domain のファイルのヘッダへ原文どおり写す（`docs/design/issue-206-license-policy.md:104-106`、Apache-2.0 第 4 条 (c)）。たとえば W1 の `push_timeout.rs` から切り出すなら、ASF の表示、`This file is part of the Apache Pekko project, which was derived from Akka.`、`Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>`、`This file has been modified from the Apache Pekko original.` の各行を、元の順のまま写す。切り出し元に第三者の著作権表示（一覧の `第三者の表示` の列に出ているもの）があれば、それも原文どおり写す。
 - 試験（`*_test.rs`）を型と一緒に domain へ移す。kernel の呼び出し側は定義の元のパスで import する。
 - `tools/lean/targets/<Name>.json` の該当ターゲットの `rust_paths` と `extract`（`crate_dir`・`start_from`・`cargo_args`）を domain に向け、Charon と Aeneas で生成物を作り直す。手元の Lean は `heavy-queue run --kind lean` で包む。
-- RestartHistory のターゲットは `start_from` を持たず、kernel-domain の crate 全体（`rust_paths: crates/actor/kernel-domain/*`）を抽出する。domain にファイルを足すと、どの Wave でも `tools/lean/product/RestartHistory/Types.lean`・`Funs.lean` などの生成物が変わる。そのため Wave は1本ずつ順にマージし、並べて開かない。
+- RestartHistory のターゲットは `start_from` を持たず、kernel-domain の crate 全体（`rust_paths: crates/actor/domain/*`）を抽出する。domain にファイルを足すと、どの Wave でも `tools/lean/product/RestartHistory/Types.lean`・`Funs.lean` などの生成物が変わる。そのため Wave は1本ずつ順にマージし、並べて開かない。
 - 振る舞いは変えないので、既存の `.qnt` と MBT は、Rust のパスの書き換えだけで通るはずである。通らなければ、その Wave で直す。
 
 下の表の「名前が出るファイル」は、移す型の名前が `grep -rlw` で現れるファイルの数で、`470039464` で数えた。kernel の外の crate は公開型の名前の一致で、核の切り出しでは書き換えない。
@@ -171,14 +171,14 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 ### W1：押し込みの時間切れ（PushTimeout）
 
-- `actor/dispatch_settings/push_timeout.rs:34` の `PushTimeout` の核を `fraktor_actor_kernel_domain::dispatch::push_timeout` に置く。`from_signed_nanos`・`resolve`・`is_immediate` は `PushTimeout` 自身のメソッドなので、ドメインサービスではない。
+- `actor/dispatch_settings/push_timeout.rs:34` の `PushTimeout` の核を `fraktor_actor_domain::dispatch::push_timeout` に置く。`from_signed_nanos`・`resolve`・`is_immediate` は `PushTimeout` 自身のメソッドなので、ドメインサービスではない。
 - BoundedPushWait は今、手書きの模型を証明している（`rust_paths` が空）。W1 では domain から作った Lean を足し、`PushTimeout` の6定理（`negative_nanos_is_infinite`・`zero_nanos_is_immediate`・`positive_nanos_is_finite`・`bounded_capacity_id_always_immediate`・`explicit_setting_wins`・`unset_falls_back_to_default`）を生成された関数について証明し直す。`decide` の7定理は W1b まで模型のまま残す。
 - 抽出に切り替えられることは確かめていない。`PushTimeout::Finite` は `core::time::Duration` を持ち、Aeneas が扱う形は RoundUp の `CoreTime.lean` にある。W1 の着手のときに、まず抽出が通ることを確かめる。
 - 最初の Wave に選んだ理由は2つある。模型の定理が既にそろっていること、#1512（`470039464`）で入ったばかりで、ほかの作業と競合しにくいことである。
 
 ### W3：監督の既定の判定
 
-- `Directive`（`actor/supervision/directive.rs:32`）、`FailureKind`（`failure_kind.rs:27`）、`RestartWindow`（`restart_window.rs:30`）の核を `fraktor_actor_kernel_domain::supervision` に置く。
+- `Directive`（`actor/supervision/directive.rs:32`）、`FailureKind`（`failure_kind.rs:27`）、`RestartWindow`（`restart_window.rs:30`）の核を `fraktor_actor_domain::supervision` に置く。
 - `supervisor_strategy.rs:69` の `default_directive` を `FailureKind::default_directive` に、`:61` の `restart_on_exception` のうち `FailureKind` から `Directive` を決める部分を `FailureKind::exception_directive` にする。`FailureCause` を読む部分は kernel に残す。どちらも `FailureKind` のメソッドなので、ドメインサービスではない。
 - `Directive` は判定を持たないが、`FailureKind` のメソッドの結果の値なので一緒に移す（2.7 節）。`Directive` だけの定理は作らない。
 - `RestartWindow::duration`（ミリ秒への切り捨てと `i32::MAX` ミリ秒の上限）は、domain の `RestartHistory::request_permission` に渡す窓を作る判定なので、RestartHistory のターゲットに定理を足す。
@@ -199,19 +199,19 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 ### W5：ディスパッチと配置の設定の VO
 
-- `CapacityLimit`（`from_count`・`bound`・`allows`）、`Throughput`（0 を 1 に直す `new`）、`ThroughputDeadline`（1ms 未満を退ける `new`、飽和する `from`）の核を `fraktor_actor_kernel_domain::dispatch` に、`Scope::with_fallback` の核を `fraktor_actor_kernel_domain::deploy` に置く。
+- `CapacityLimit`（`from_count`・`bound`・`allows`）、`Throughput`（0 を 1 に直す `new`）、`ThroughputDeadline`（1ms 未満を退ける `new`、飽和する `from`）の核を `fraktor_actor_domain::dispatch` に、`Scope::with_fallback` の核を `fraktor_actor_domain::deploy` に置く。
 - 定理案：`from_count_zero_is_unlimited`・`bound_of_from_count_positive`・`allows_iff_below_bound`・`unlimited_allows_all`・`new_zero_is_one`・`messages_is_positive`・`new_rejects_below_one_milli`・`new_accepts_from_one_milli`・`from_saturates`・`with_fallback_local_keeps`・`no_scope_given_defers`。
 - `MailboxDefinition` はコンストラクタだけで判定を持たないので移さない。同じ形の `MessagePriority`（`i32` の包み）も移さない。
 
 ### W1b・W2：6.2 の承認の後
 
 - W1b は `PushWaitDecision` を丸ごと移し、BoundedPushWait の `decide` の7定理を抽出に切り替える。`decide` は `Duration::as_nanos`（`u128`）で比べるので、抽出が通るかは着手のときに確かめる。
-- W2 は `actor/actor_ref/` の4ファイルを `fraktor_actor_kernel_domain::actor_ref` に丸ごと移し、ChildSelection の抽出元を domain に向ける。ChildSelection の 14 定理は4ファイルを1つのターゲットで抽出しているので、`SingleChild` だけを残して3ファイルを先に移すことはしない。
+- W2 は `actor/actor_ref/` の4ファイルを `fraktor_actor_domain::actor_ref` に丸ごと移し、ChildSelection の抽出元を domain に向ける。ChildSelection の 14 定理は4ファイルを1つのターゲットで抽出しているので、`SingleChild` だけを残して3ファイルを先に移すことはしない。
 
 ### W6：トークンバケット（判断 D の後）
 
 - `TokenBucket` は、残りのトークンと最後の時刻を持つエンティティである。今は `fraktor-actor-port` の `Clock` トレイトを型引数に取るので、domain に移せない。
-- 判断 D で「時刻を `now: i64` の引数で受ける形にする」が認められたら、核を `fraktor_actor_kernel_domain::timing::token_bucket` に置き、TokenBucket の既存の定理（`offer_step`・`offer_qnt_invariants` など）を domain から作った Lean で通す。`new` の検査（`token_bucket_value.rs` の負の容量と 0 以下の周期を退ける分岐）に `new_rejects_negative_capacity`・`new_rejects_non_positive_period` を足す。
+- 判断 D で「時刻を `now: i64` の引数で受ける形にする」が認められたら、核を `fraktor_actor_domain::timing::token_bucket` に置き、TokenBucket の既存の定理（`offer_step`・`offer_qnt_invariants` など）を domain から作った Lean で通す。`new` の検査（`token_bucket_value.rs` の負の容量と 0 以下の周期を退ける分岐）に `new_rejects_negative_capacity`・`new_rejects_non_positive_period` を足す。
 
 ### Wave の外に残るもの
 
@@ -225,7 +225,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 - `round_up`・`wheel_deadline_for_ticks`・`wheel_deadline_rounded` は、どの型にも属さない自由関数で、ティックの長さと遅延の2つの値にまたがる。2.4 節の定義ではドメインサービスに当たる。RoundUp のターゲットで抽出の証明が済んでいる。
 - 案は2つある。
   - 案1（推奨）：ティックの長さを VO（たとえば `TickDuration`）にし、3つの関数をそのメソッドにする。ドメインサービスを作らずに済む。
-  - 案2：`fraktor_actor_kernel_domain::scheduler` にドメインサービスとして置く。
+  - 案2：`fraktor_actor_domain::scheduler` にドメインサービスとして置く。
 - どちらも承認が出るまで移さない。
 
 ### 6.2 複数の入力から結果の値を決める関数（`decide`・`pick_from`）
@@ -395,12 +395,12 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs:61` | `ActorRefKind` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs:26` | `ActorUid` | VO | 要オーナー判断 6.2（W2） | `fraktor_actor_kernel_domain::actor_ref::actor_uid` | fraktor-actor-kernel、tools/lean | ChildSelection（抽出元を kernel-domain へ）：`get_eq`・`admits_eq`・`one_incarnation` | 丸ごと（crate 内）。ChildSelection は4ファイルを1つのターゲットで抽出するので、`SingleChild` と一緒に 6.2 を待つ |
+| `crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs:26` | `ActorUid` | VO | 要オーナー判断 6.2（W2） | `fraktor_actor_domain::actor_ref::actor_uid` | fraktor-actor-kernel、tools/lean | ChildSelection（抽出元を kernel-domain へ）：`get_eq`・`admits_eq`・`one_incarnation` | 丸ごと（crate 内）。ChildSelection は4ファイルを1つのターゲットで抽出するので、`SingleChild` と一緒に 6.2 を待つ |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/creator_key.rs:25` | `CreatorKey` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/endpoint.rs:31` | `SystemRoute`、`RoutedBoundary`、`GatedBoundary`、`DeadLettersEndpoint`、`Endpoint`、`WeakEndpoint` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/actor/actor_ref/parent_cell.rs:27` | `ParentCell` | VO | 要オーナー判断 6.2（W2） | `fraktor_actor_kernel_domain::actor_ref::parent_cell` | fraktor-actor-kernel、tools/lean | ChildSelection：`from_current_eq`・`sees_children_eq`・`from_current_sees` | 丸ごと（crate 内）。`SingleChild` と一緒に 6.2 を待つ |
-| `crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs:27` | `SingleChild` | ドメインサービス候補 | 要オーナー判断 6.2（W2） | `fraktor_actor_kernel_domain::actor_ref::single_child` | fraktor-actor-kernel、tools/lean | ChildSelection：`pick_eq`・`pick_any_eq`・`pick_from_eq`・`other_uid_reaches_nobody`・`terminated_reaches_nobody` | 4 つの入力にまたがる `pick_from`（6.2 節） |
-| `crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs:29` | `UidSelector` | VO | 要オーナー判断 6.2（W2） | `fraktor_actor_kernel_domain::actor_ref::uid_selector` | fraktor-actor-kernel、tools/lean | ChildSelection：`from_raw_eq`・`any_eq`・`hash_zero_is_any` | 丸ごと（crate 内）。`SingleChild` と一緒に 6.2 を待つ |
+| `crates/actor/kernel/src/kernel/actor/actor_ref/parent_cell.rs:27` | `ParentCell` | VO | 要オーナー判断 6.2（W2） | `fraktor_actor_domain::actor_ref::parent_cell` | fraktor-actor-kernel、tools/lean | ChildSelection：`from_current_eq`・`sees_children_eq`・`from_current_sees` | 丸ごと（crate 内）。`SingleChild` と一緒に 6.2 を待つ |
+| `crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs:27` | `SingleChild` | ドメインサービス候補 | 要オーナー判断 6.2（W2） | `fraktor_actor_domain::actor_ref::single_child` | fraktor-actor-kernel、tools/lean | ChildSelection：`pick_eq`・`pick_any_eq`・`pick_from_eq`・`other_uid_reaches_nobody`・`terminated_reaches_nobody` | 4 つの入力にまたがる `pick_from`（6.2 節） |
+| `crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs:29` | `UidSelector` | VO | 要オーナー判断 6.2（W2） | `fraktor_actor_domain::actor_ref::uid_selector` | fraktor-actor-kernel、tools/lean | ChildSelection：`from_raw_eq`・`any_eq`・`hash_zero_is_any` | 丸ごと（crate 内）。`SingleChild` と一緒に 6.2 を待つ |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs:37` | `WeakActorRef` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`endpoint` |
 
 ### 8.5 `kernel/actor/actor_system`（46 ファイル）
@@ -479,20 +479,20 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/deploy/number_of_instances.rs:30` | `NumberOfInstances` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/actor/kernel/src/kernel/actor/deploy/resizer_section.rs:23` | `ResizerSection` | VO（判定なし） | kernel 残置 | — | — | — | 設定の欄を並べた値で判定を持たない。判定は既存の domain `ResizerBounds` にある。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/actor/deploy/router_selection.rs:63` | `RouterSelection` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
-| `crates/actor/kernel/src/kernel/actor/deploy/scope.rs:24` | `Scope` | VO | 移設対象 W5 | `fraktor_actor_kernel_domain::deploy::scope` | fraktor-actor-kernel、fraktor-actor、tools/syn-check | 新規 Deploy：`with_fallback_local_keeps`・`no_scope_given_defers` | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/actor/deploy/scope.rs:24` | `Scope` | VO | 移設対象 W5 | `fraktor_actor_domain::deploy::scope` | fraktor-actor-kernel、fraktor-actor、tools/syn-check | 新規 Deploy：`with_fallback_local_keeps`・`no_scope_given_defers` | 核の切り出し（公開型） |
 
 ### 8.8 `kernel/actor/dispatch_settings`（8 ファイル）
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/actor/dispatch_settings/capacity_limit.rs:28` | `CapacityLimit` | VO | 移設対象 W5 | `fraktor_actor_kernel_domain::dispatch::capacity_limit` | fraktor-actor-kernel、fraktor-actor | 新規 DispatchSettings：`from_count_zero_is_unlimited`・`bound_of_from_count_positive`・`allows_iff_below_bound`・`unlimited_allows_all` | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/actor/dispatch_settings/capacity_limit.rs:28` | `CapacityLimit` | VO | 移設対象 W5 | `fraktor_actor_domain::dispatch::capacity_limit` | fraktor-actor-kernel、fraktor-actor | 新規 DispatchSettings：`from_count_zero_is_unlimited`・`bound_of_from_count_positive`・`allows_iff_below_bound`・`unlimited_allows_all` | 核の切り出し（公開型） |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/dispatch_resolution_error.rs:29` | `DispatchResolutionError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/dispatch_settings_value.rs:77` | `DispatchSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`mailbox_kind`、`setup_trait` |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_definition.rs:30` | `MailboxDefinition` | VO（判定なし） | kernel 残置 | — | — | — | コンストラクタだけで判定を持たない。容量の判定は `CapacityLimit` にある。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_kind.rs:31` | `MailboxKind` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_requirement.rs:26` | `MailboxRequirement` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。要求と提供の照合の判定を持つ。判断 B が通れば `MailboxSemantics` と一緒に候補 |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_semantics.rs:29` | `MailboxSemantics` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。要求と提供の照合の判定を持つ。判断 B が通れば `MailboxRequirement` と一緒に候補 |
-| `crates/actor/kernel/src/kernel/actor/dispatch_settings/push_timeout.rs:34` | `PushTimeout` | VO | 移設対象 W1 | `fraktor_actor_kernel_domain::dispatch::push_timeout` | fraktor-actor-kernel、fraktor-actor、tools/lean | BoundedPushWait に抽出を足す：`negative_nanos_is_infinite`・`zero_nanos_is_immediate`・`positive_nanos_is_finite`・`bounded_capacity_id_always_immediate`・`explicit_setting_wins`・`unset_falls_back_to_default`（`from_signed_nanos`・`resolve` の6定理を生成された関数で証明し直す） | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/actor/dispatch_settings/push_timeout.rs:34` | `PushTimeout` | VO | 移設対象 W1 | `fraktor_actor_domain::dispatch::push_timeout` | fraktor-actor-kernel、fraktor-actor、tools/lean | BoundedPushWait に抽出を足す：`negative_nanos_is_infinite`・`zero_nanos_is_immediate`・`positive_nanos_is_finite`・`bounded_capacity_id_always_immediate`・`explicit_setting_wins`・`unset_falls_back_to_default`（`from_signed_nanos`・`resolve` の6定理を生成された関数で証明し直す） | 核の切り出し（公開型） |
 
 ### 8.9 `kernel/actor/extension`（6 ファイル）
 
@@ -549,7 +549,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/scheduler/not_cancellable.rs:27` | `NotCancellable` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`cancellable` |
 | `crates/actor/kernel/src/kernel/actor/scheduler/repeat_control.rs:25` | `RepeatControl` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/repeating_message_task.rs:26` | `RepeatingMessageTask` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value`、`scheduler_task` |
-| `crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs:1` | 関数のみ | ドメインサービス候補 | 要オーナー判断 E | `fraktor_actor_kernel_domain::scheduler::tick_duration（VO 化した場合）` | fraktor-actor-kernel | RoundUp（抽出元を kernel-domain へ）：`round_up_spec`・`ceil_bounds` | どの型にも属さない自由関数（6.1 節） |
+| `crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs:1` | 関数のみ | ドメインサービス候補 | 要オーナー判断 E | `fraktor_actor_domain::scheduler::tick_duration（VO 化した場合）` | fraktor-actor-kernel | RoundUp（抽出元を kernel-domain へ）：`round_up_spec`・`ceil_bounds` | どの型にも属さない自由関数（6.1 節） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/schedule_error.rs:28` | `ScheduleError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_task.rs:27` | `SchedulerTask` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs:35` | `Scheduler` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
@@ -572,15 +572,15 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/supervision/actor_error.rs:29` | `ErrorVTable`、`MessageError`、`PanicPayloadHolder`、`BoxedActorError`、`ActorError` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/supervision/cause_read_busy.rs:33` | `CauseReadBusy` | ランタイム機構 | kernel 残置 | — | — | — | 借用中を表す失敗の標識。ランタイムの借用の仕組みに属する |
 | `crates/actor/kernel/src/kernel/actor/supervision/describing_catcher.rs:35` | `DescribingCatcher` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/actor/supervision/directive.rs:32` | `Directive` | VO | 移設対象 W3 | `fraktor_actor_kernel_domain::supervision::directive` | fraktor-actor-kernel、fraktor-actor、fraktor-actor-typed、fraktor-testkit、tools/no-std-reentry-verify | 判定なし。`FailureKind` の定理が結果の値として使う（単独の定理は作らない） | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/actor/supervision/directive.rs:32` | `Directive` | VO | 移設対象 W3 | `fraktor_actor_domain::supervision::directive` | fraktor-actor-kernel、fraktor-actor、fraktor-actor-typed、fraktor-testkit、tools/no-std-reentry-verify | 判定なし。`FailureKind` の定理が結果の値として使う（単独の定理は作らない） | 核の切り出し（公開型） |
 | `crates/actor/kernel/src/kernel/actor/supervision/error_cause.rs:33` | `Payload`、`ErrorCause`、`CauseLoan` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/supervision/failure_cause.rs:62` | `FailureCause`、`CauseLink` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/actor/supervision/failure_descriptions.rs:44` | `FailureDescriptions` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/supervision/failure_kind.rs:27` | `FailureKind` | VO | 移設対象 W3 | `fraktor_actor_kernel_domain::supervision::failure_kind` | fraktor-actor-kernel、fraktor-actor | 新規 DefaultDecider：`default_directive_message_handling_restarts`・`default_directive_stops_lifecycle_failures`・`default_directive_non_exception_escalates`・`exception_directive_restarts_every_exception`（`supervisor_strategy.rs:61`・`:69` の判定を `FailureKind` のメソッドにする） | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/actor/supervision/failure_kind.rs:27` | `FailureKind` | VO | 移設対象 W3 | `fraktor_actor_domain::supervision::failure_kind` | fraktor-actor-kernel、fraktor-actor | 新規 DefaultDecider：`default_directive_message_handling_restarts`・`default_directive_stops_lifecycle_failures`・`default_directive_non_exception_escalates`・`exception_directive_restarts_every_exception`（`supervisor_strategy.rs:61`・`:69` の判定を `FailureKind` のメソッドにする） | 核の切り出し（公開型） |
 | `crates/actor/kernel/src/kernel/actor/supervision/guardian_supervisor_strategy.rs:32` | `GuardianSupervisorStrategy` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/supervision/hook_outcome.rs:37` | `HookOutcome` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/supervision/restart_limit.rs:33` | `RestartLimit` | kernel 側アダプタ | kernel 残置 | — | — | — | 既存の domain `RetryLimit` を公開型として包む。判定は domain 側（RestartHistory） |
-| `crates/actor/kernel/src/kernel/actor/supervision/restart_window.rs:30` | `RestartWindow` | VO | 移設対象 W3 | `fraktor_actor_kernel_domain::supervision::restart_window` | fraktor-actor-kernel、fraktor-actor、fraktor-testkit | RestartHistory に追加：`window_truncated_to_millis`・`window_capped_at_i32_max_millis`・`unbounded_has_no_window` | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/actor/supervision/restart_window.rs:30` | `RestartWindow` | VO | 移設対象 W3 | `fraktor_actor_domain::supervision::restart_window` | fraktor-actor-kernel、fraktor-actor、fraktor-testkit | RestartHistory に追加：`window_truncated_to_millis`・`window_capped_at_i32_max_millis`・`unbounded_has_no_window` | 核の切り出し（公開型） |
 | `crates/actor/kernel/src/kernel/actor/supervision/supervisor_strategy.rs:45` | `Decider`、`ChildTerminated`、`SupervisorStrategy`、`Policy` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持。ただし `:61` の `restart_on_exception` と `:69` の `default_directive` は純粋な判定で、W3 で `FailureKind` のメソッドとして domain へ移す |
 
 ### 8.14 `kernel/actor/test_support`（7 ファイル）
@@ -698,15 +698,15 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/dispatch/message_queue_factory.rs:31` | `MessageQueueFactory` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/dispatch/next.rs:22` | `Next` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/actor/kernel/src/kernel/dispatch/priority_queue.rs:44` | `PriorityQueue`、`Heap`、`Entry` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/dispatch/push_wait_decision.rs:31` | `PushWaitDecision` | ドメインサービス候補 | 要オーナー判断 6.2（W1b） | `fraktor_actor_kernel_domain::dispatch::push_wait_decision` | fraktor-actor-kernel、tools/lean | BoundedPushWait（承認後に抽出へ）：`zero_capacity_always_gives_up`・`room_precedes_timeout`・`immediate_never_sleeps`・`infinite_never_gives_up_when_host_can_wait`・`non_waiting_host_always_gives_up_when_full`・`finite_expired_gives_up_when_full`・`finite_sleep_clamped_by_remaining_and_cap` | 6 つの入力にまたがる `decide`（6.2 節） |
+| `crates/actor/kernel/src/kernel/dispatch/push_wait_decision.rs:31` | `PushWaitDecision` | ドメインサービス候補 | 要オーナー判断 6.2（W1b） | `fraktor_actor_domain::dispatch::push_wait_decision` | fraktor-actor-kernel、tools/lean | BoundedPushWait（承認後に抽出へ）：`zero_capacity_always_gives_up`・`room_precedes_timeout`・`immediate_never_sleeps`・`infinite_never_gives_up_when_host_can_wait`・`non_waiting_host_always_gives_up_when_full`・`finite_expired_gives_up_when_full`・`finite_sleep_clamped_by_remaining_and_cap` | 6 つの入力にまたがる `decide`（6.2 節） |
 | `crates/actor/kernel/src/kernel/dispatch/reservation_tracker.rs:41` | `ReservationTracker` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック |
 | `crates/actor/kernel/src/kernel/dispatch/run_limits.rs:33` | `RunLimits` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/dispatch/run_outcome.rs:22` | `RunOutcome` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`mailbox_run` |
 | `crates/actor/kernel/src/kernel/dispatch/run_report.rs:22` | `RunReport` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`run_outcome` |
 | `crates/actor/kernel/src/kernel/dispatch/system_batch.rs:26` | `SystemBatch` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`system_message` |
 | `crates/actor/kernel/src/kernel/dispatch/system_message.rs:39` | `Failure`、`RestartCause`、`CauseMessage`、`ActorInitializationException`、`SystemMessage` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
-| `crates/actor/kernel/src/kernel/dispatch/throughput.rs:26` | `Throughput` | VO | 移設対象 W5 | `fraktor_actor_kernel_domain::dispatch::throughput` | fraktor-actor-kernel、fraktor-actor、fraktor-testkit、tools/kernel-loom-tests | 新規 DispatchSettings：`new_zero_is_one`・`new_positive_keeps_messages`・`messages_is_positive` | 核の切り出し（公開型） |
-| `crates/actor/kernel/src/kernel/dispatch/throughput_deadline.rs:28` | `ThroughputDeadline` | VO | 移設対象 W5 | `fraktor_actor_kernel_domain::dispatch::throughput_deadline` | fraktor-actor-kernel | 新規 DispatchSettings：`new_rejects_below_one_milli`・`new_accepts_from_one_milli`・`from_saturates` | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/dispatch/throughput.rs:26` | `Throughput` | VO | 移設対象 W5 | `fraktor_actor_domain::dispatch::throughput` | fraktor-actor-kernel、fraktor-actor、fraktor-testkit、tools/kernel-loom-tests | 新規 DispatchSettings：`new_zero_is_one`・`new_positive_keeps_messages`・`messages_is_positive` | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/dispatch/throughput_deadline.rs:28` | `ThroughputDeadline` | VO | 移設対象 W5 | `fraktor_actor_domain::dispatch::throughput_deadline` | fraktor-actor-kernel | 新規 DispatchSettings：`new_rejects_below_one_milli`・`new_accepts_from_one_milli`・`from_saturates` | 核の切り出し（公開型） |
 | `crates/actor/kernel/src/kernel/dispatch/unbounded_queue.rs:31` | `UnboundedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/dispatch/unstarted_queue.rs:42` | `UnstartedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 
@@ -737,7 +737,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/executor/dispatcher_execution_context.rs:50` | `BoundaryExecutorState`、`ResolvedExecutor`、`LookupState`、`DispatcherExecutionContext` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs:58` | `SelectedMailbox`、`DispatcherLookup`、`BuiltMailbox`、`DefaultExecutorFallback`、`MadePool`、`PoolPlace` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/dispatcher_task_executor.rs:44` | `DispatcherTaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/executor/end_stage.rs:21` | `SystemDown`、`EndStage` | VO | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::end_stage` | fraktor-actor-kernel | 新規 SystemLifecycle：`end_stage_reaches_finish`（どちらの順序でも `first` から高々6回の `next` で `Finish`、その次は `None`）・`user_first_runs_hooks_before_system_branch`・`system_first_never_runs_hooks` | 丸ごと（crate 内） |
+| `crates/actor/kernel/src/kernel/executor/end_stage.rs:21` | `SystemDown`、`EndStage` | VO | 移設対象 W4 | `fraktor_actor_domain::executor::end_stage` | fraktor-actor-kernel | 新規 SystemLifecycle：`end_stage_reaches_finish`（どちらの順序でも `first` から高々6回の `next` で `Finish`、その次は `None`）・`user_first_runs_hooks_before_system_branch`・`system_first_never_runs_hooks` | 丸ごと（crate 内） |
 | `crates/actor/kernel/src/kernel/executor/executor_id.rs:28` | `ExecutorId` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
 | `crates/actor/kernel/src/kernel/executor/executor_value.rs` の `ActorKey` | `ActorKey`、`ActorEntry`、`WaitReason`、`ParentEntry`、`DecisionInputs`、`AllForOne`、`Decision`、`GuardianReceipt`、`FailurePayload`、`HookFailure`、`DeciderFailure`、`LocalDirective`、`TerminationFunction`、`TerminationCallback`、`SystemTerminationCallback`、`SystemTerminationCallbacks`、`StopChild`、`DeadLetterListenerActor`、`NonCellWatch`、`UnsubscriberFollowUp`、`DebugRecipients`、`DebugLane`、`UnsubscriberDeaths`、`PendingUnsubscriberDebug`、`PublicationGuard`、`CtdLockGuard`、`SyncFrameEntry`、`ExecutorState`、`ExecutorTimer`、`SharedTables`、`Executor`、`TerminationCallbackDriver`、`ForgetFailureOnUnwind`、`TerminationCallbackFailureOnUnwind`、`TerminationCallbackLoan`、`DeathReleaseGuard`、`InRunGuard`、`FrameGuard`、`SyncFrameGuard`、`CompleteOnUnwind`、`FatalOnUnwind`、`FinishOnDrop` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/executor/failed_message.rs:30` | `FailedMessage` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
@@ -754,9 +754,9 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/executor/spawn.rs:63` | `SpawnOrigin` | VO（判定なし） | kernel 残置 | — | — | — | 親の `Supervise` を待って始まるかどうかの区別で、アクターを作る実行機構だけが読む |
 | `crates/actor/kernel/src/kernel/executor/cell/supervision_sends.rs:31` | `SupervisionSends` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`system_message` |
 | `crates/actor/kernel/src/kernel/executor/timing/system_bound_deadline.rs:26` | `SystemBoundDeadline` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
-| `crates/actor/kernel/src/kernel/executor/guardian/system_lifecycle.rs:23` | `Guardian`、`SystemGuardianPhase`、`EndProgress`、`TerminationOrder`、`SystemLifecycle` | エンティティ | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::system_lifecycle` | fraktor-actor-kernel | 新規 SystemLifecycle：`mark_told_returns_previous`・`begin_stopping_user_guardian_once`・`begin_stopping_system_guardian_once_and_marks_down`・`take_deferred_completion_once`・`claim_boundary_close_once`・`clear_reservation_clears_end_request` | 丸ごと（crate 内） |
+| `crates/actor/kernel/src/kernel/executor/guardian/system_lifecycle.rs:23` | `Guardian`、`SystemGuardianPhase`、`EndProgress`、`TerminationOrder`、`SystemLifecycle` | エンティティ | 移設対象 W4 | `fraktor_actor_domain::executor::system_lifecycle` | fraktor-actor-kernel | 新規 SystemLifecycle：`mark_told_returns_previous`・`begin_stopping_user_guardian_once`・`begin_stopping_system_guardian_once_and_marks_down`・`take_deferred_completion_once`・`claim_boundary_close_once`・`clear_reservation_clears_end_request` | 丸ごと（crate 内） |
 | `crates/actor/kernel/src/kernel/executor/guardian/temp_actor_registration.rs:37` | `TempActorRegistration` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
-| `crates/actor/kernel/src/kernel/executor/guardian/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | 移設対象 W4 | `fraktor_actor_kernel_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | 新規 SystemLifecycle：`advanced_generation_does_not_match`（`u64::MAX` 未満の世代について） | 丸ごと（crate 内） |
+| `crates/actor/kernel/src/kernel/executor/guardian/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | 移設対象 W4 | `fraktor_actor_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | 新規 SystemLifecycle：`advanced_generation_does_not_match`（`u64::MAX` 未満の世代について） | 丸ごと（crate 内） |
 | `crates/actor/kernel/src/kernel/executor/guardian/user_guardian_watch_delivery.rs:20` | `UserGuardianWatchDelivery` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`terminated` |
 
 ### 8.20 `kernel/io`（23 ファイル）
@@ -893,7 +893,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/timing/timeout.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/timing/timeout/timeout_value.rs:31` | `Timeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の包みで判定を持たない。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/timing/token_bucket.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | エンティティ | 要オーナー判断 D（W6） | `fraktor_actor_kernel_domain::timing::token_bucket` | fraktor-actor-kernel、fraktor-actor、tools/lean | TokenBucket（抽出元を kernel-domain へ）：`offer_negative`・`offer_keeps_state`・`offer_step`・`offer_qnt_invariants`。`Clock` トレイト（port）を外し、`now: i64` を引数で受ける形に直す | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | エンティティ | 要オーナー判断 D（W6） | `fraktor_actor_domain::timing::token_bucket` | fraktor-actor-kernel、fraktor-actor、tools/lean | TokenBucket（抽出元を kernel-domain へ）：`offer_negative`・`offer_keeps_state`・`offer_step`・`offer_qnt_invariants`。`Clock` トレイト（port）を外し、`now: i64` を引数で受ける形に直す | 核の切り出し（公開型） |
 
 ## 9. この文書の範囲外
 

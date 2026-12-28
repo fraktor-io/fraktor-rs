@@ -27,7 +27,7 @@
 use alloc::{boxed::Box, format, string::String};
 use core::{error::Error, fmt};
 
-use fraktor_actor_kernel_domain::supervision::HookOutcomeResolution;
+use fraktor_actor_domain::supervision::HookOutcomeResolution;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};

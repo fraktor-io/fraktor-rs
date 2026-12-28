@@ -31,7 +31,7 @@ use alloc::{
   vec::Vec,
 };
 
-use fraktor_actor_kernel_domain::routing::effective_pool_size_change;
+use fraktor_actor_domain::routing::effective_pool_size_change;
 
 use super::{
   child_names::ChildNames,

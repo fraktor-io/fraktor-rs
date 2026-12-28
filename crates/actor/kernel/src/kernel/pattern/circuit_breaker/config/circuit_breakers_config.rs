@@ -20,7 +20,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::{circuit_breaker_duration_millis, resolve_circuit_breaker_setting};
+use fraktor_actor_domain::pattern::{circuit_breaker_duration_millis, resolve_circuit_breaker_setting};
 
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::pattern::circuit_breaker::{

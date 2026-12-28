@@ -1,6 +1,6 @@
 /-
 Proofs about `effective_pool_size_change`
-(`crates/actor/kernel-domain/src/routing/effective_pool_size_change.rs`, #145), against
+(`crates/actor/domain/src/routing/effective_pool_size_change.rs`, #145), against
 the Spec translated from `crates/actor/kernel/specs/interface/router_management_contract.qnt`:
 
 | `router_management.qnt`                          | theorem                                         |
@@ -14,7 +14,7 @@ import RouterManagement.Spec
 
 namespace RouterManagement.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 /-! ## Helper lemmas on `I32` wrapping arithmetic -/
 

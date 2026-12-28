@@ -3,7 +3,7 @@ import DispatcherResolution.Spec
 
 /-! Proofs about `DispatcherSelection::{resolve_for_actor, resolve_for_user_guardian}` and
 `DispatcherLookupVerdict::{is_builtin, resolve_inherited_ref, verify}`
-(`crates/actor/kernel-domain/src/dispatch/`, Issue #1511), against the Spec
+(`crates/actor/domain/src/dispatch/`, Issue #1511), against the Spec
 translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_contract.qnt`:
 
 | `dispatcher_inheritance.qnt`         | theorem                                        |
@@ -70,7 +70,7 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 
 namespace DispatcherResolution.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain DispatcherResolution.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain DispatcherResolution.Spec
 
 abbrev RustRef := dispatch.dispatcher_ref.DispatcherRef
 abbrev RustSel := dispatch.dispatcher_selection.DispatcherSelection

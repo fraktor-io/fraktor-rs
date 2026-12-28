@@ -1,4 +1,4 @@
-"""Break the pure FSM termination/transition judgments (crate fraktor-actor-kernel-domain)
+"""Break the pure FSM termination/transition judgments (crate fraktor-actor-domain)
 or the translated Spec one way at a time and check that the proofs no longer build (#1705).
 
 usage: python3 mutants.py [name ...]   (run from tools/lean/product/FsmTransition; it takes the
@@ -24,7 +24,7 @@ while not os.path.isfile(os.path.join(LEAN, "lakefile.lean")):
 SRC_DIR = os.path.relpath(os.path.dirname(HERE), LEAN)
 ERROR = f"error: {os.path.relpath(HERE, LEAN)}/"
 REPO = os.path.dirname(os.path.dirname(LEAN))
-DOMAIN_CRATE = "crates/actor/kernel-domain"
+DOMAIN_CRATE = "crates/actor/domain"
 FSM = os.path.join(DOMAIN_CRATE, "src", "fsm")
 TERM_DECISION = os.path.join(FSM, "fsm_termination_decision.rs")
 TRANS_DECISION = os.path.join(FSM, "fsm_transition_decision.rs")

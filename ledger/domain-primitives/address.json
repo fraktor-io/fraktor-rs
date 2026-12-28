@@ -1,8 +1,8 @@
 {
   "name": "Address",
   "rust": {
-    "file": "crates/actor/kernel-domain/src/actor/address.rs",
-    "type": "fraktor_actor_kernel_domain::actor::Address"
+    "file": "crates/actor/domain/src/actor/address.rs",
+    "type": "fraktor_actor_domain::actor::Address"
   },
   "constraint": "Actor system address with protocol, system name, and optional host/port pair; when host is present its final dot-separated label must not contain '_'.",
   "lean_predicate": {

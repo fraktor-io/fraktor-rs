@@ -26,7 +26,7 @@ use core::num::NonZeroUsize;
 use super::{ByteStringBuilder, ByteStringInputStream, IndexOutOfBoundsError};
 use crate::kernel::bytes::byte_iterator::ByteIterator;
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::bytes::NumericReadVerdict;
+use fraktor_actor_domain::bytes::NumericReadVerdict;
 
 #[cfg(test)]
 #[path = "byte_string_value_test.rs"]

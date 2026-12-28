@@ -18,7 +18,7 @@
 
 use std::{sync::Arc, thread::Builder, time::Duration};
 
-use fraktor_actor_kernel_domain::executor::LookoutRound;
+use fraktor_actor_domain::executor::LookoutRound;
 use tokio::runtime::Handle;
 
 use super::run_queue::{RunQueue, Sight};

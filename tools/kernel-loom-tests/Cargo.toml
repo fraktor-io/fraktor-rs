@@ -27,7 +27,7 @@ blocking-api = []
 test-support = []
 
 [dependencies]
-fraktor-actor-kernel-domain = { path = "../../crates/actor/kernel-domain" }
+fraktor-actor-domain = { path = "../../crates/actor/domain" }
 fraktor-actor-port = { path = "../../crates/actor/port" }
 linkme = "=0.3.38"
 loom = "0.7"

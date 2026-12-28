@@ -18,7 +18,7 @@
 
 use alloc::format;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::{is_uric, RelativeUriParts, UriParts};
 

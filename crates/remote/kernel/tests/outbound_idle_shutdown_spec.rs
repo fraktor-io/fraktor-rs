@@ -31,7 +31,7 @@ use core::{cell::RefCell, mem::take, time::Duration};
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::{
   compression::InboundSampling,

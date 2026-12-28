@@ -50,7 +50,7 @@ module cluster_family_rules {
   // fraktor-added: the height of a crate in the diagram. Every drawn edge goes down.
   pure val HEIGHTS: str -> int = Map(
     "fraktor-actor-port" -> 0,
-    "fraktor-actor-kernel-domain" -> 0,
+    "fraktor-actor-domain" -> 0,
     "fraktor-config-kernel" -> 0,
     "fraktor-coordination-domain" -> 0,
     "fraktor-cluster-domain" -> 0,
@@ -154,7 +154,7 @@ module cluster_family_boundary {
   import cluster_family_rules.*
 
   // fraktor-added: the layers of the actor kernel, which come as one.
-  pure val ACTOR_LAYERS = Set("fraktor-actor-port", "fraktor-actor-kernel-domain", "fraktor-actor-kernel")
+  pure val ACTOR_LAYERS = Set("fraktor-actor-port", "fraktor-actor-domain", "fraktor-actor-kernel")
 
   // fraktor-added: the classic crates that the typed crates and sharding build on.
   pure val CLASSIC = Set("fraktor-cluster-domain", "fraktor-cluster-kernel", "fraktor-cluster-tools",

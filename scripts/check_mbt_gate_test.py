@@ -97,7 +97,7 @@ def build_valid_repo(root: Path) -> None:
     members = (
         ("fraktor-actor", "crates/actor/bundle"),
         ("fraktor-actor-kernel", "crates/actor/kernel"),
-        ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
+        ("fraktor-actor-domain", "crates/actor/domain"),
         ("fraktor-actor-adaptor-std", "crates/actor/adaptor-std"),
         ("fraktor-actor-adaptor-tokio", "crates/actor/adaptor-tokio"),
     )
@@ -190,9 +190,7 @@ def build_valid_repo(root: Path) -> None:
         {**io_base, "role": "negative", "test": "channel_rejects_mutant"},
     )
     write_json(root, "quint-verify/sample.json", {"spec": "crates/actor/bundle/specs/sample.qnt"})
-    write_json(
-        root, "quint-verify/tokio_channel.json", {"spec": "crates/actor/adaptor-tokio/specs/tokio_channel.qnt"}
-    )
+    write_json(root, "quint-verify/tokio_channel.json", {"spec": "crates/actor/adaptor-tokio/specs/tokio_channel.qnt"})
     write_json(
         root,
         "ledger/mbt-targets/sample-target.json",
@@ -316,7 +314,10 @@ class MbtGateTests(unittest.TestCase):
         )
         violations = gate.check_repository(self.root)
         self.assertFalse(
-            any(v.code == "STRAY_QNT_LOCATION" and v.path.startswith("tools/xtask/itf-cache-domain/specs/") for v in violations),
+            any(
+                v.code == "STRAY_QNT_LOCATION" and v.path.startswith("tools/xtask/itf-cache-domain/specs/")
+                for v in violations
+            ),
             violations,
         )
 
@@ -1252,9 +1253,7 @@ fn sample_rejects_mutant() {
             with self.subTest(mode=extra):
                 rc, err = run_cli(self.root, *extra)
                 self.assertEqual(rc, 1)
-                self.assertIn(
-                    "[SPEC_WITHOUT_POSITIVE_REPLAY] crates/actor/adaptor-tokio/specs/tokio_channel.qnt", err
-                )
+                self.assertIn("[SPEC_WITHOUT_POSITIVE_REPLAY] crates/actor/adaptor-tokio/specs/tokio_channel.qnt", err)
 
     def test_io_adaptor_and_trace_rules_modes_are_exclusive(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -1770,7 +1769,9 @@ class TestTwoLevelAndHiddenCrates(unittest.TestCase):
             "mbt-replays/sample.json",
             {**base, "role": "positive", "negative_controls": ["sample-mutants"], "test": "sample_replays_positive"},
         )
-        write_json(root, "mbt-replays/sample-mutants.json", {**base, "role": "negative", "test": "sample_rejects_mutant"})
+        write_json(
+            root, "mbt-replays/sample-mutants.json", {**base, "role": "negative", "test": "sample_rejects_mutant"}
+        )
         io_base = {
             "spec": "crates/actor/adaptor-tokio/specs/tokio_channel.qnt",
             "source": "crates/actor/adaptor-tokio/tests/channel_mbt_test.rs",
@@ -1787,7 +1788,12 @@ class TestTwoLevelAndHiddenCrates(unittest.TestCase):
         write_json(
             root,
             "mbt-replays/io-channel.json",
-            {**io_base, "role": "positive", "negative_controls": ["io-channel-mut"], "test": "channel_replays_positive"},
+            {
+                **io_base,
+                "role": "positive",
+                "negative_controls": ["io-channel-mut"],
+                "test": "channel_replays_positive",
+            },
         )
         write_json(
             root, "mbt-replays/io-channel-mut.json", {**io_base, "role": "negative", "test": "channel_rejects_mutant"}
@@ -1818,7 +1824,10 @@ class TestTwoLevelAndHiddenCrates(unittest.TestCase):
             write_text(root, "crates/stream/kernel/src/lib.rs", "")
             violations = gate.check_repository(root)
             self.assertTrue(
-                any(v.code == "WORKSPACE_CRATES_ERROR" and "crates/stream/kernel/Cargo.toml" in v.detail for v in violations),
+                any(
+                    v.code == "WORKSPACE_CRATES_ERROR" and "crates/stream/kernel/Cargo.toml" in v.detail
+                    for v in violations
+                ),
                 violations,
             )
 

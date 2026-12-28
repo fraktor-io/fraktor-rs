@@ -1,5 +1,5 @@
 /-
-Proofs about `WaitingRunWord` (`crates/actor/kernel-domain/src/dispatch/mailbox/`, Issue #105), against
+Proofs about `WaitingRunWord` (`crates/actor/domain/src/dispatch/mailbox/`, Issue #105), against
 the Spec translated from `crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt`:
 
 | Quint spec | item | theorem |
@@ -22,7 +22,7 @@ import MailboxRouting.Spec
 
 namespace MailboxRouting.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open MailboxRouting.Spec
 
 abbrev RustWaitingRunWord := dispatch.mailbox.waiting_run_word.WaitingRunWord

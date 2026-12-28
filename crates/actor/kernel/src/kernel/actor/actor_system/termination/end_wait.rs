@@ -19,7 +19,7 @@
 use core::hint;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::executor::PoolDrainDecision;
+use fraktor_actor_domain::executor::PoolDrainDecision;
 use fraktor_actor_port::{execution_host, WakeSignal};
 
 use crate::kernel::actor::actor_system::ActorSystem;

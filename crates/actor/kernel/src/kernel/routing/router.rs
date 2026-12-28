@@ -18,7 +18,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict;
+use fraktor_actor_domain::routing::SelectedRouteeVerdict;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;

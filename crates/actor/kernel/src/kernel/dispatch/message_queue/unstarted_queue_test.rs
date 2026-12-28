@@ -41,7 +41,7 @@ use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{dilated, finishes_within, on_a_host_that_answers_usize_max, SectionLocks};
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 // Replays the sends beside a move on a host that answers `Some(usize::MAX)` (#2456).
 mod unstarted_queue_sentinel_mbt_test;

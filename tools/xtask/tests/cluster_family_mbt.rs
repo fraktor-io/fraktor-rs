@@ -39,7 +39,7 @@ const CALLS: usize = 22 * 3;
 /// repository.
 const DEPENDENCIES: [&str; 33] = [
   "fraktor-actor-port",
-  "fraktor-actor-kernel-domain",
+  "fraktor-actor-domain",
   "fraktor-actor-kernel",
   "fraktor-actor",
   "fraktor-actor-typed",

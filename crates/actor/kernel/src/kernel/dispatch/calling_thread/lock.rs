@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 use core::{hint, mem};
 
-use fraktor_actor_kernel_domain::executor::CallingThreadLockDecision;
+use fraktor_actor_domain::executor::CallingThreadLockDecision;
 use fraktor_actor_port::{execution_host, CompletionSignal};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 

@@ -1,6 +1,6 @@
 /-
 Proofs about `DispatcherLifecycle`
-(`crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs`, #1513), against the
+(`crates/actor/domain/src/dispatch/dispatcher_lifecycle.rs`, #1513), against the
 Spec translated from `crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt`:
 
 | `dispatcher_lifecycle.qnt` | theorem |
@@ -26,7 +26,7 @@ import DispatcherLifecycle.Spec
 
 namespace DispatcherLifecycle.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open DispatcherLifecycle.Spec
 
 abbrev RustLifecycle := dispatch.dispatcher_lifecycle.DispatcherLifecycle

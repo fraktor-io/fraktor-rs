@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::{BarrierResult, Termination};
 use crate::testconductor::{throttle_domain::Direction, RoleName};

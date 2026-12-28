@@ -1,6 +1,6 @@
 /-
 Proofs about `PoolDrainDecision::decide`
-(`crates/actor/kernel-domain/src/executor/pool_drain_decision.rs`, #2242, #2480, #2486),
+(`crates/actor/domain/src/executor/pool_drain_decision.rs`, #2242, #2480, #2486),
 against the Spec translated from `crates/actor/kernel/specs/impl/system_end_waits_impl.qnt` and
 `crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt`:
 
@@ -22,7 +22,7 @@ import PoolDrain.Spec
 
 namespace PoolDrain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open PoolDrain.Spec (Look)
 
 abbrev RustInput := executor.pool_drain_input.PoolDrainInput

@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/pattern/backoff_factor.rs"
+    "crates/actor/domain/src/pattern/backoff_factor.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

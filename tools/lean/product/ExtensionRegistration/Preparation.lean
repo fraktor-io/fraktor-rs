@@ -4,7 +4,7 @@ import ExtensionRegistration.Spec
 /-!
 Refinement of `prepares`, `keepFirst` and `joinPreparations` in
 `crates/actor/kernel/specs/interface/extension_registry_contract.qnt` by the preparation order of
-`crates/actor/kernel-domain/src/extension/preparation_order.rs`, which
+`crates/actor/domain/src/extension/preparation_order.rs`, which
 `bootJoined` joins with `then` and `prepend_to`, and the properties
 `joinedRunsFirstPreparations` relies on: the left order stays in front, each
 extension keeps its first preparation itself, the selection order is kept, and
@@ -13,7 +13,7 @@ no extension is prepared twice.
 
 namespace ExtensionRegistration.Preparation
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open ExtensionRegistration.Spec
 
 section Model

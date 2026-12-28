@@ -1,6 +1,6 @@
 /-
 Proofs about `PermitAcquireDecision::decide`
-(`crates/actor/kernel-domain/src/executor/permit_acquire_decision.rs`, #1630),
+(`crates/actor/domain/src/executor/permit_acquire_decision.rs`, #1630),
 against the Spec translated from `crates/actor/bundle/specs/inline_ticket_permit.qnt`:
 
 | `inline_ticket_permit.qnt`    | theorem                             |
@@ -17,7 +17,7 @@ import PermitAcquire.Spec
 
 namespace PermitAcquire.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 /-- Abstraction map from the Aeneas-extracted Rust enum `PermitAcquireDecision` to the
 Quint-translated `Spec.Decision`. -/

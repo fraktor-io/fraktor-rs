@@ -44,7 +44,7 @@ use crate::kernel::event::EventStreamBusWeak;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::backoff::{ResetRestartCount, StartChild};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
-use fraktor_actor_kernel_domain::dispatch::mailbox::{
+use fraktor_actor_domain::dispatch::mailbox::{
   ClosedSystemMessageRoute, EmptyReferenceRoute, EmptyReferenceSystemRoute, EnvelopePayloadClass,
   RejectedEnvelopeRoute, SelectionCarriage,
 };

@@ -60,7 +60,7 @@ use crate::kernel::{
     Arc, SetOnce, Weak,
   },
 };
-use fraktor_actor_kernel_domain::executor::CallingThreadLockDecision;
+use fraktor_actor_domain::executor::CallingThreadLockDecision;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::PanicPayload;
 

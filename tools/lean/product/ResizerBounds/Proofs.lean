@@ -1,6 +1,6 @@
 /-
 Proofs about `ResizerBounds`
-(`crates/actor/kernel-domain/src/routing/resizer_bounds.rs`, #1771), against the
+(`crates/actor/domain/src/routing/resizer_bounds.rs`, #1771), against the
 Spec translated from `crates/actor/kernel/specs/interface/resizable_pool_contract.qnt`:
 
 | `resizable_pool.qnt`               | theorem                                   |
@@ -19,7 +19,7 @@ import ResizerBounds.Spec
 
 namespace ResizerBounds.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 /-! ## Helper lemmas on `bound_as_int` and `I32` wrapping arithmetic -/
 

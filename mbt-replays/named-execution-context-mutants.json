@@ -7,7 +7,7 @@
     "crates/actor/kernel/src/kernel/dispatch/pool/lazy_dispatcher_executor.rs",
     "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs",
     "crates/actor/kernel/src/kernel/actor/actor_system/dispatchers.rs",
-    "crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs"
+    "crates/actor/domain/src/dispatch/default_dispatcher_policy.rs"
   ],
   "role": "negative",
   "mode": "quint-connect",

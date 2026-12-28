@@ -18,6 +18,7 @@
 
 use alloc::{format, string::String, vec::Vec};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -27,7 +28,6 @@ use fraktor_actor_kernel::kernel::{
   },
   sync::SpinLockFactory,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::actor_ref_resolve_cache::ActorRefResolveCache;

@@ -1,6 +1,6 @@
 /-
 Proofs about `ReceiveTimeoutState`
-(`crates/actor/kernel-domain/src/receive_timeout/receive_timeout_state.rs`, #1704),
+(`crates/actor/domain/src/receive_timeout/receive_timeout_state.rs`, #1704),
 against the Spec translated from `crates/actor/kernel/specs/impl/receive_timeout_impl.qnt`:
 
 | `receive_timeout.qnt`           | theorem                                          |
@@ -38,7 +38,7 @@ import ReceiveTimeout.Spec
 
 namespace ReceiveTimeout.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open receive_timeout.receive_timeout_setting
 open receive_timeout.receive_timeout_task
 open receive_timeout.receive_timeout_state

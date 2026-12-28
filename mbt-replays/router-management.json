@@ -19,7 +19,7 @@
   "fixture": "crates/actor/bundle/tests/router_management_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "target_files": [
-    "crates/actor/kernel-domain/src/routing/effective_pool_size_change.rs",
+    "crates/actor/domain/src/routing/effective_pool_size_change.rs",
     "crates/actor/kernel/src/kernel/executor/routing.rs",
     "crates/actor/kernel/src/kernel/routing/routed_endpoint.rs"
   ]

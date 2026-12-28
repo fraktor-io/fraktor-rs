@@ -1,6 +1,6 @@
 /-
 Proofs about `WorkerCountDecision::decide`
-(`crates/actor/kernel-domain/src/executor/worker_count_decision.rs`, #2298) against the Spec
+(`crates/actor/domain/src/executor/worker_count_decision.rs`, #2298) against the Spec
 translated from
 `crates/actor/adaptor-std/specs/interface/std_thread_pool_factory_contract.qnt`:
 
@@ -20,7 +20,7 @@ import WorkerCount.Spec
 
 namespace WorkerCount.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain WorkerCount.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain WorkerCount.Spec
 
 abbrev Input := executor.worker_count_input.WorkerCountInput
 abbrev Decision := executor.worker_count_decision.WorkerCountDecision

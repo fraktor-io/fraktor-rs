@@ -37,7 +37,7 @@ use std::{
   time::Instant,
 };
 
-use fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits;
+use fraktor_actor_domain::executor::CallingThreadQueueVisits;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::CallingThreadQueue;
@@ -1739,7 +1739,7 @@ fn deferred_admitted_system_send_does_not_deadlock_with_queued_resume() {
 fn send_during_start_after_gather_preserves_sender_fifo_order() {
   use alloc::vec;
 
-  use fraktor_actor_kernel_domain::actor::Address;
+  use fraktor_actor_domain::actor::Address;
   use fraktor_actor_port::execution_context_id;
 
   use crate::kernel::{

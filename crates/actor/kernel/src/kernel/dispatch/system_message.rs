@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::{any, fmt};
 
-use fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind;
+use fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::error::ActorInitializationError;

@@ -43,7 +43,7 @@ use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::Clock;
 
 use crate::kernel::actor::actor_path::ActorPath;

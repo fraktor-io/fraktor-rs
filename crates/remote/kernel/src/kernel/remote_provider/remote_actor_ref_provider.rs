@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, string::String};
 use core::fmt;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::ActorPath,
   actor_ref::ActorRef,
@@ -26,7 +27,6 @@ use fraktor_actor_kernel::kernel::actor::{
   actor_system::ActorSystem,
   error::{ActorCreationError, ConfigurationError},
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::remote_provider::{ActorOfRoute, MergedScope};
 
 use super::{

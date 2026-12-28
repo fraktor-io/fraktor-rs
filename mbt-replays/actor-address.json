@@ -19,8 +19,8 @@
   ],
   "fixture": "crates/actor/kernel/src/kernel/actor/address/actor_address_traces.json",
   "target_files": [
-    "crates/actor/kernel-domain/src/actor/actor_path_uid.rs",
-    "crates/actor/kernel-domain/src/actor/address.rs",
+    "crates/actor/domain/src/actor/actor_path_uid.rs",
+    "crates/actor/domain/src/actor/address.rs",
     "crates/actor/kernel/src/kernel/actor/actor_path.rs",
     "crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs",
     "crates/actor/kernel/src/kernel/actor/address/address_from_uri_string.rs",

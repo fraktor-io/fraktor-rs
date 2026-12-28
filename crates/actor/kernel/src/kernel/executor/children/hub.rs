@@ -21,7 +21,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::supervision::RetryLimit;
+use fraktor_actor_domain::supervision::RetryLimit;
 use fraktor_actor_port::sync::LockFactory;
 use portable_atomic::{AtomicBool, Ordering};
 

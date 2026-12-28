@@ -23,7 +23,7 @@ use alloc::{
 };
 use core::{fmt::Display, num::NonZeroU32};
 
-use fraktor_actor_kernel_domain::routing::ConsistentHashRing;
+use fraktor_actor_domain::routing::ConsistentHashRing;
 
 use crate::kernel::routing::consistent_hashing::ConsistentHashKey;
 use crate::kernel::routing::MurmurHash;

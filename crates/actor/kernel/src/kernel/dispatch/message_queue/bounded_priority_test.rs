@@ -28,7 +28,7 @@ use crate::kernel::{
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory},
 };
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 // Conditions for a queue whose test never waits.
 struct NeverWaits;

@@ -25,6 +25,7 @@ use core::{
   str::{from_utf8, Utf8Error},
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -38,7 +39,6 @@ use fraktor_actor_kernel::kernel::{
     setup::SerializationSetup, SerializationError, SerializationErrorKind, SerializationSettings, SerializerId,
   },
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   control::{ControlPayload, ProtoWriter},
   serialization::{

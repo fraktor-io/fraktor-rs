@@ -23,7 +23,7 @@ use alloc::{
   vec::Vec,
 };
 
-use fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict;
+use fraktor_actor_domain::dispatch::DispatcherLookupVerdict;
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{

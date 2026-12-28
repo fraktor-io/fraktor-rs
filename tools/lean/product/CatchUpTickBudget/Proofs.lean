@@ -1,7 +1,7 @@
 import CatchUpTickBudget.Funs
 
 /-! Proofs of `CatchUpTickBudget::{new, turn}`
-(`crates/actor/kernel-domain/src/actor/`, #1710), extracted by Aeneas into
+(`crates/actor/domain/src/actor/`, #1710), extracted by Aeneas into
 `CatchUpTickBudget.Funs`, against the Spec translated from
 `crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt`:
 
@@ -45,7 +45,7 @@ end CatchUpTickBudget.Spec
 
 namespace CatchUpTickBudget.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain CatchUpTickBudget.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain CatchUpTickBudget.Spec
 
 /-- `CatchUpTickBudget::new` answers a budget exactly for a positive tick count. -/
 theorem new_is_some_iff_positive (max_ticks : Std.U64) :

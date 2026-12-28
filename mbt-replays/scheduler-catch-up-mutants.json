@@ -6,7 +6,7 @@
   "target_files": [
     "crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs",
     "crates/actor/kernel/src/kernel/actor/scheduler/wheel_state.rs",
-    "crates/actor/kernel-domain/src/actor/catch_up_tick_budget.rs"
+    "crates/actor/domain/src/actor/catch_up_tick_budget.rs"
   ],
   "role": "negative",
   "mode": "fixture",

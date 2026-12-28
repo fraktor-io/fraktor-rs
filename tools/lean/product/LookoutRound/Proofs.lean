@@ -1,5 +1,5 @@
 /-
-Proofs about `LookoutRound` (`crates/actor/kernel-domain/src/executor/lookout_round.rs`, #3321).
+Proofs about `LookoutRound` (`crates/actor/domain/src/executor/lookout_round.rs`, #3321).
 
 | what a round promises | theorem |
 |---|---|
@@ -19,7 +19,7 @@ import LookoutRound.Spec
 
 namespace LookoutRound.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain LookoutRound.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain LookoutRound.Spec
 
 abbrev Round := executor.lookout_round.LookoutRound
 

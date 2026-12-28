@@ -19,6 +19,7 @@
 
 use alloc::{borrow::Cow, format, string::String, vec::Vec};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::WeakActorSystem},
   message::Message,
@@ -28,7 +29,6 @@ use fraktor_actor_kernel::kernel::{
   },
   sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::{
   envelope_header::{ControlManifest, Varint, WireType},
   wire_codec::CompressionTableVersion,

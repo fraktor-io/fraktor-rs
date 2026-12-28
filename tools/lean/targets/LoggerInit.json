@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/event/logger_init_reply.rs",
-    "crates/actor/kernel-domain/src/event/logger_init_verdict.rs"
+    "crates/actor/domain/src/event/logger_init_reply.rs",
+    "crates/actor/domain/src/event/logger_init_verdict.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

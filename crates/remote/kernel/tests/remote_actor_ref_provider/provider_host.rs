@@ -26,6 +26,7 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -44,7 +45,6 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   timing::timeout::Timeout,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::Clock;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::{AdvancedSettings, AdvancedValues, ArterySettings},

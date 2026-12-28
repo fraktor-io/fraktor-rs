@@ -221,7 +221,7 @@ checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 name = "fraktor-actor-adaptor-std"
 version = "0.0.0"
 dependencies = [
- "fraktor-actor-kernel-domain",
+ "fraktor-actor-domain",
  "fraktor-actor-port",
  "getrandom",
  "jiff 1.1.0",
@@ -230,21 +230,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-actor-domain"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-actor-kernel"
 version = "0.0.0"
 dependencies = [
  "critical-section",
- "fraktor-actor-kernel-domain",
+ "fraktor-actor-domain",
  "fraktor-actor-port",
  "linkme",
  "portable-atomic",
  "portable-atomic-util",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-actor-kernel-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-actor-port"
@@ -254,8 +254,8 @@ version = "0.2.0"
 name = "fraktor-actor-typed"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor-domain",
  "fraktor-actor-kernel",
- "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "fraktor-actor-typed-domain",
  "spin",

@@ -24,8 +24,8 @@ use alloc::{
 };
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::actor::actor_ref_provider::{BubbleWalkerAction, BubbleWalkerState};
-use fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind;
+use fraktor_actor_domain::actor::actor_ref_provider::{BubbleWalkerAction, BubbleWalkerState};
+use fraktor_actor_domain::dispatch::mailbox::ClosedSystemMessageKind;
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::actor::actor_path::ActorPath;

@@ -16,7 +16,7 @@
 
 //! Sans-IO outbound effects produced by [`super::RemoteWatcher`] (`RemoteWatcher.scala:152-342`).
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::RemoteActorRefId;
 

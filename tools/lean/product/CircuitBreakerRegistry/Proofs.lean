@@ -7,7 +7,7 @@ allowlistClass, and millisRepresentable bounds wholeMillis. The refinement theor
 namespace CircuitBreakerRegistry.Proofs
 
 open CircuitBreakerRegistry.Spec
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open pattern.circuit_breaker_duration_millis pattern.circuit_breaker_failure_class
 open pattern.resolve_circuit_breaker_setting
 

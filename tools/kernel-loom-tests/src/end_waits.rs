@@ -20,7 +20,7 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::WakeSignal;
 use loom::thread;
 

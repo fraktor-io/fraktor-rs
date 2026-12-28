@@ -223,7 +223,7 @@ def asymmetricParityIR : DocumentPairIR := {
       evidence := {
         file := "website/docs/common/architecture.md"
         line := 7
-        quote := "`fraktor-actor-kernel-domain` enforces Pekko v2.0.0 semantics."
+        quote := "`fraktor-actor-domain` enforces Pekko v2.0.0 semantics."
       }
     }
   ]

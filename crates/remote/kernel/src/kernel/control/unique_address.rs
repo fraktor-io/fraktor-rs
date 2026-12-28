@@ -18,7 +18,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::{ControlPayload, ProtoWriter};
 use crate::kernel::envelope::EnvelopeError;

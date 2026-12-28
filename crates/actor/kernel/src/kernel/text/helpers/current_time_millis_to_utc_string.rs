@@ -29,7 +29,7 @@
 use alloc::string::String;
 
 use alloc::format;
-use fraktor_actor_kernel_domain::event::UtcTimeOfDay;
+use fraktor_actor_domain::event::UtcTimeOfDay;
 
 /// Formats `timestamp`, milliseconds since the Unix epoch, as the UTC time
 /// of day `HH:mm:ss.SSSUTC`.

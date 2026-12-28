@@ -19,11 +19,11 @@
 use alloc::boxed::Box;
 use core::time::Duration;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
   sync::{Arc, SpinLockFactory},
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::compression_table::HitSampler;
 use fraktor_stream_kernel::{

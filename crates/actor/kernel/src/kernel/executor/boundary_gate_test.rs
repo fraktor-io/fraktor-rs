@@ -19,7 +19,7 @@
 
 use std::{boxed::Box, format, mem, slice, string::String, sync::Mutex, vec, vec::Vec};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::{
   actor::{

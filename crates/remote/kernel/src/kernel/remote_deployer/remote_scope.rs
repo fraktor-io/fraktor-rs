@@ -18,8 +18,8 @@
 
 use alloc::boxed::Box;
 
+use fraktor_actor_domain::actor::{Address, DeploySetting};
 use fraktor_actor_kernel::kernel::{actor::deploy::Scope, message::Message, sync::Arc};
-use fraktor_actor_kernel_domain::actor::{Address, DeploySetting};
 
 /// The actors live on the node with this address.
 ///

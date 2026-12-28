@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::fmt;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 /// Formats a borrowed address as `protocol://system[@host][:port]`.
 pub struct AddressDisplay<'a> {

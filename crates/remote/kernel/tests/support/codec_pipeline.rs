@@ -17,6 +17,7 @@
 //! A graph interpreter for each boundary, including an independent deserializer per lane.
 
 use super::{flush_serializer::FlushSerializer, serializing_system};
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -29,7 +30,6 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   serialization::{SerializationSettings, SerializerId},
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::{artery_codec_stage::partition_inbound_lane, instrument_metadata::InstrumentId};
 use fraktor_remote_kernel::kernel::{
   artery::{

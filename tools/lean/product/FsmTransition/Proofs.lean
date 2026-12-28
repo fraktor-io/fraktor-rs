@@ -1,6 +1,6 @@
 /-
 Proofs of the pure FSM termination and transition judgments in
-`crates/actor/kernel-domain/src/fsm/` (`FsmTerminationDecision::decide`,
+`crates/actor/domain/src/fsm/` (`FsmTerminationDecision::decide`,
 `FsmTransitionDecision::decide`, `FsmMachineState::new`,
 `FsmMachineState::terminate`, `FsmMachineState::make_transition`), against the
 specification translated from:
@@ -42,7 +42,7 @@ import FsmTransition.Spec
 
 namespace FsmTransition.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open fsm.fsm_stop_kind fsm.fsm_termination_decision fsm.fsm_transition_decision
 open fsm.fsm_machine_state
 open FsmTransition.Spec

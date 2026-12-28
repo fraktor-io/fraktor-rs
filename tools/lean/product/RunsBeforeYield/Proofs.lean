@@ -1,6 +1,6 @@
 /-
 Proofs about `RunsBeforeYield`
-(`crates/actor/kernel-domain/src/executor/runs_before_yield.rs`, #2298) against the Spec translated
+(`crates/actor/domain/src/executor/runs_before_yield.rs`, #2298) against the Spec translated
 from `crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_impl.qnt`:
 
 | `.qnt` | theorem |
@@ -20,7 +20,7 @@ import RunsBeforeYield.Spec
 
 namespace RunsBeforeYield.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain RunsBeforeYield.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain RunsBeforeYield.Spec
 
 abbrev Runs := executor.runs_before_yield.RunsBeforeYield
 

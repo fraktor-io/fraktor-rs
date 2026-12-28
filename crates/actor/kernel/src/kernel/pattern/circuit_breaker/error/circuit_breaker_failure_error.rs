@@ -21,7 +21,7 @@ use core::any::type_name;
 use core::error::Error;
 use core::fmt;
 
-use fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass;
+use fraktor_actor_domain::pattern::CircuitBreakerFailureClass;
 
 const COMPLETION_EXCEPTION: &str = "java.util.concurrent.CompletionException";
 

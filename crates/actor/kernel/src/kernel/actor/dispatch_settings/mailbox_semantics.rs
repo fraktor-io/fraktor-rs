@@ -17,7 +17,7 @@
 //! The message-queue semantics a mailbox produces.
 
 use alloc::borrow::Cow;
-use fraktor_actor_kernel_domain::dispatch::FifoPolicy;
+use fraktor_actor_domain::dispatch::FifoPolicy;
 
 use super::MailboxRequirement;
 

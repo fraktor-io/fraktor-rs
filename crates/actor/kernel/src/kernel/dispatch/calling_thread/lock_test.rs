@@ -22,7 +22,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel_domain::executor::CallingThreadLockDecision;
+use fraktor_actor_domain::executor::CallingThreadLockDecision;
 use portable_atomic::Ordering;
 
 use super::CallingThreadLock;

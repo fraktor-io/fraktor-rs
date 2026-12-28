@@ -1,6 +1,6 @@
 /-
 Proofs about `AskAwaiter::poll`, `settle` and `release`
-(`crates/actor/kernel-domain/src/pattern/ask_awaiter.rs`, #2449), against the Spec
+(`crates/actor/domain/src/pattern/ask_awaiter.rs`, #2449), against the Spec
 translated from `crates/actor/bundle/specs/ask_await.qnt`:
 
 | `ask_await.qnt`   | theorem                        |
@@ -19,7 +19,7 @@ import AskAwaiter.Spec
 
 namespace AskAwaiter.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open AskAwaiter.Spec
 
 variable {W : Type}

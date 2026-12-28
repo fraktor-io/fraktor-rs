@@ -1,7 +1,7 @@
 import BoundedPushWait.Funs
 
 open Aeneas Aeneas.Std Result
-open fraktor_actor_kernel_domain.dispatch.push_timeout (PushTimeout)
+open fraktor_actor_domain.dispatch.push_timeout (PushTimeout)
 
 /-! The `fromSignedNanos`, `resolvePushTimeout`, `fromDuration`, `isImmediate`,
 `zeroPushTimeout`, and `infinitePushTimeout` rules in

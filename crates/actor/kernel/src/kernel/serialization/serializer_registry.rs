@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, collections::BTreeMap, string::String};
 
-use fraktor_actor_kernel_domain::serialization::SerializerIdVerdict;
+use fraktor_actor_domain::serialization::SerializerIdVerdict;
 
 use crate::kernel::sync::Arc;
 

@@ -19,6 +19,7 @@
 
 use std::time::Duration;
 
+use fraktor_actor_domain::actor::DeploySetting::{Given, NotGiven};
 use fraktor_actor_kernel::kernel::{
   actor::deploy::{
     Deploy, DeploymentSection, DeploymentValue, DeploymentValueError, NumberOfInstances,
@@ -27,7 +28,6 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{SerializationError, SerializationErrorKind, SerializerId},
 };
-use fraktor_actor_kernel_domain::actor::DeploySetting::{Given, NotGiven};
 use fraktor_remote_kernel::kernel::{
   control::{ControlPayload, ProtoWriter},
   serialization::remote_deployment::{DaemonMsgCreate, RemoteDeploymentAllowList},

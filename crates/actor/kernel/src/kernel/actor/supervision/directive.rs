@@ -16,7 +16,7 @@
 
 //! What a supervisor decides for a failed child.
 
-use fraktor_actor_kernel_domain::supervision::SupervisionDirective;
+use fraktor_actor_domain::supervision::SupervisionDirective;
 
 /// The action a supervisor takes for a child that threw while handling a
 /// message.

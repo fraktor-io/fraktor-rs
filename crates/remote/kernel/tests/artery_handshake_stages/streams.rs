@@ -17,11 +17,11 @@
 //! Interpreters for the outbound lanes and the two inbound paths of one peer.
 
 use crate::support::TestNode;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::Clock;
 use fraktor_remote_kernel::kernel::{
   artery::handshake_stages::{

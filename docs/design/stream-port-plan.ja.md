@@ -6,7 +6,7 @@
 - 固定の版：原典 Apache Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）、fraktor-rs main `185e492f4`。原典は `git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>` で読んだ。以下の原典の `file:line` は、`stream/src/main/scala/org/apache/pekko/stream/` からの相対で書く（別のモジュールはパスを全部書く）。
 - 材料：
   - 棚卸し：[stream-inventory-v2.0.0.ja.md](stream-inventory-v2.0.0.ja.md)（台本 `ledger/tools/stream_inventory.py`、台帳同期は #1915 で main へ取り込み済み）。以下「棚卸し」。
-  - actor の分け方：`docs/design/issue-931-crate-split.md`、`docs/design/issue-930-actor-dependency-directions.md`、#1760（`fraktor-actor-kernel-domain`）。
+  - actor の分け方：`docs/design/issue-931-crate-split.md`、`docs/design/issue-930-actor-dependency-directions.md`、#1760（`fraktor-actor-domain`）。
   - 検証の鎖の試行：#1826（ブランチ `j5ik2o/gulper-2` の `docs/design/srs-ears-gherkin-pilot.md` と `specs/requirements/death_watch/`。main にはまだ無い）。
   - 試作：§6。作業ツリーの中だけで書いて流し、コミットしていない。
 
@@ -81,7 +81,7 @@ fraktor-stream-typed ──> fraktor-stream-kernel, fraktor-actor-typed
 
 ### 1.2 domain の crate（判断1：案A）
 
-`fraktor-stream-domain` は `fraktor-actor-kernel-domain`（#1760）と同じ作りにする。no_std、`publish = false`、依存なし、利用者に見せない。kernel は判定を呼ぶ殻で、ロック・時間で変わる状態・並行・入出力は kernel に残す。
+`fraktor-stream-domain` は `fraktor-actor-domain`（#1760）と同じ作りにする。no_std、`publish = false`、依存なし、利用者に見せない。kernel は判定を呼ぶ殻で、ロック・時間で変わる状態・並行・入出力は kernel に残す。
 
 | domain に入れる判定と値 | 原典 | 試作 |
 |:---|:---|:---|

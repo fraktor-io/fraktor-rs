@@ -1,6 +1,6 @@
 /-
 Proofs about `MailboxStatusWord`
-(`crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs`, #2439), against the Spec
+(`crates/actor/domain/src/dispatch/mailbox/mailbox_status_word.rs`, #2439), against the Spec
 translated from `crates/actor/bundle/specs/mailbox_scheduling.qnt`:
 
 | Quint spec | item | theorem |
@@ -30,7 +30,7 @@ import MailboxRouting.WaitingRun
 
 namespace MailboxRouting.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open MailboxRouting.Spec
 
 abbrev StatusWord := dispatch.mailbox.mailbox_status_word.MailboxStatusWord

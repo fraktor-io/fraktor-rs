@@ -21,12 +21,12 @@ use std::sync::{
   Arc,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::{ActorPath, RootActorPath},
   scheduler::TaskExecutor,
   setup::ActorProtocol,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef, actor_system::ActorSystemView, eventstream::EventStreamCommand,
   receptionist::ReceptionistCommand,

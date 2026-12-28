@@ -20,7 +20,7 @@ use alloc::{string::String, vec::Vec};
 use core::any::{self, Any, TypeId};
 use core::fmt;
 
-use fraktor_actor_kernel_domain::event::{CauseClass, CausePayload, StackTraceDecision};
+use fraktor_actor_domain::event::{CauseClass, CausePayload, StackTraceDecision};
 
 use crate::kernel::{
   actor::actor_path::ActorPath,

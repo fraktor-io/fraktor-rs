@@ -120,10 +120,10 @@ fn typed_and_remote_crates_can_use_public_kernel_domain_values() {
     "pub struct Value;\nimpl Value { pub const fn new() -> Self { Self } }\n",
   );
   fixture.write(KERNEL_DOMAIN, "src/executor.rs", "pub struct Decision;\n");
-  let use_decision = "pub fn use_decision(_: fraktor_actor_kernel_domain::executor::Decision) {}\n";
+  let use_decision = "pub fn use_decision(_: fraktor_actor_domain::executor::Decision) {}\n";
   fixture.manifest(KERNEL, &[PORT, KERNEL_DOMAIN]);
   fixture.write(KERNEL, "src/lib.rs", use_decision);
-  let use_value = "pub fn use_value(_: fraktor_actor_kernel_domain::actor::Value) {}\n";
+  let use_value = "pub fn use_value(_: fraktor_actor_domain::actor::Value) {}\n";
   fixture.manifest(TYPED, &[KERNEL_DOMAIN]);
   fixture.write(TYPED, "src/lib.rs", use_value);
   fixture.manifest(REMOTE_KERNEL, &[KERNEL_DOMAIN]);
@@ -132,7 +132,7 @@ fn typed_and_remote_crates_can_use_public_kernel_domain_values() {
   fixture.write(
     TESTKIT_TYPED,
     "src/lib.rs",
-    "use fraktor_actor_kernel_domain::actor::Value as PublicValue;\npub fn value() -> PublicValue { PublicValue::new() }\n",
+    "use fraktor_actor_domain::actor::Value as PublicValue;\npub fn value() -> PublicValue { PublicValue::new() }\n",
   );
   assert!(fixture.violations().is_empty());
 
@@ -142,10 +142,10 @@ fn typed_and_remote_crates_can_use_public_kernel_domain_values() {
     fixture.write(package, "src/lib.rs", use_decision);
   }
   assert_eq!(fixture.violations(), [
-    "crates/actor/bundle/src/lib.rs:1: fraktor_actor_kernel_domain::actor::Value (forbidden actor crate dependency)",
-    "crates/actor/testkit-typed/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
-    "crates/actor/typed/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
-    "crates/remote/kernel/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (remote kernel may only use public kernel domain value objects)",
+    "crates/actor/bundle/src/lib.rs:1: fraktor_actor_domain::actor::Value (forbidden actor crate dependency)",
+    "crates/actor/testkit-typed/src/lib.rs:1: fraktor_actor_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
+    "crates/actor/typed/src/lib.rs:1: fraktor_actor_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
+    "crates/remote/kernel/src/lib.rs:1: fraktor_actor_domain::executor::Decision (remote kernel may only use public kernel domain value objects)",
   ]);
 }
 
@@ -414,8 +414,7 @@ fn flat_and_two_level_layouts_report_identical_violations() {
     fixture.write(BUNDLE, "src/lib.rs", "pub mod adaptor;\n");
     fixture.write(BUNDLE, "src/adaptor.rs", "mod channel_boundary;\npub fn start() {}\n");
     fixture.write(BUNDLE, "src/adaptor/channel_boundary.rs", "pub fn callback() { crate::adaptor::start(); }\n");
-    // Prefix-sharing pair (`crates/actor/kernel` vs `crates/actor/kernel-domain`):
-    // `kernel-domain` may not depend on `port`, whereas `kernel` may.
+    // `domain` may not depend on `port`, whereas `kernel` may.
     fixture.manifest(KERNEL_DOMAIN, &[PORT]);
     fixture.write(KERNEL_DOMAIN, "src/lib.rs", "pub fn bad(_: &dyn fraktor_actor_port::WakeSignal) {}\n");
   }
@@ -424,7 +423,6 @@ fn flat_and_two_level_layouts_report_identical_violations() {
       .into_iter()
       .map(|entry| {
         let mut s = entry;
-        // Replace longer directory names first so `kernel-domain` is not partially replaced by `kernel`.
         for pkg in [KERNEL_DOMAIN, PORT, KERNEL, STD, TOKIO, BUNDLE] {
           s = s.replace(&fixture.crate_rel_dir(pkg), pkg);
         }
@@ -523,7 +521,7 @@ impl Fixture {
     match package {
       | PORT => "crates/actor/port".to_owned(),
       | KERNEL => "crates/actor/kernel".to_owned(),
-      | KERNEL_DOMAIN => "crates/actor/kernel-domain".to_owned(),
+      | KERNEL_DOMAIN => "crates/actor/domain".to_owned(),
       | STD => "crates/actor/adaptor-std".to_owned(),
       | TOKIO => "crates/actor/adaptor-tokio".to_owned(),
       | BUNDLE => "crates/actor/bundle".to_owned(),

@@ -16,8 +16,8 @@
 
 //! The recipient of a message to another system (`RemoteActorRefProvider.scala:716-830`).
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel_domain::actor::Address;
 
 /// What a transport is told of the reference it sends to.
 ///

@@ -25,7 +25,7 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   framing::{FrameLength, StreamId},
   quarantine::QuarantineStreamState,

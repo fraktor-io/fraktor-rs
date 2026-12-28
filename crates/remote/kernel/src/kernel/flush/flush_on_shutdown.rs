@@ -19,6 +19,7 @@
 use alloc::{collections::BTreeMap, format, vec::Vec};
 use core::time::Duration;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     logging::{LogLevel, LogPublisher},
@@ -29,7 +30,6 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::flush::OwedAcks;
 
 use super::{FlushCompletion, FlushOnShutdownError, FlushedAssociation};

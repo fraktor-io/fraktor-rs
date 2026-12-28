@@ -18,11 +18,11 @@
 
 use alloc::string::String;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
   sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::{PathHash, ResolvedReference};
 
 use super::actor_ref_format::ActorRefFormat;

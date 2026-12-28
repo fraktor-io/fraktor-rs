@@ -46,7 +46,7 @@ use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{dilated, ChannelBoundary};
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::Clock;
 use fraktor_actor_port::{scheduler::TickOutcome, ExecutionFailure};
 

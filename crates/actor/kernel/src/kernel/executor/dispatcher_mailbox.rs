@@ -30,7 +30,7 @@ use alloc::{
   vec::Vec,
 };
 
-use fraktor_actor_kernel_domain::dispatch::{
+use fraktor_actor_domain::dispatch::{
   DefaultDispatcherPolicy, DispatcherRef, DispatcherSelection, ExecutionContextTarget,
 };
 use fraktor_actor_port::{
