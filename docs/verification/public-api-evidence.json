@@ -6976,6 +6976,15 @@
     ],
     "scope": "The rate-decoupling operators driven on the real GraphInterpreter: buffer with each overflow strategy, batch and conflate, and expand, which replays its iterator while upstream is slower and keeps Pekko's pull and completion order."
   },
+  "stream-recover-with-future": {
+    "mbt": [
+      "stream-recover-with-future"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/recover_with_future_contract.qnt#invariant"
+    ],
+    "scope": "A Source.future alternative of recoverWithRetries: a completed future gives its element without counting an attempt, a failed one counts an attempt and is recovered again at once, and a pending one counts an attempt and runs as a source of its own that the end of the stream lets go."
+  },
   "stream-ref-pairing": {
     "mbt": [
       "stream-ref-pairing"

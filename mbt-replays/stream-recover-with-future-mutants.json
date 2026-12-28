@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/recover_with_future_contract.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/recover_with_future_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "recover_with_future_mbt_test::recover_with_future_rejects_the_mutants"
+}
