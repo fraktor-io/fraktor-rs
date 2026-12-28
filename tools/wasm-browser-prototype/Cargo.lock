@@ -27,21 +27,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-actor-domain"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-actor-kernel"
 version = "0.0.0"
 dependencies = [
  "critical-section",
- "fraktor-actor-kernel-domain",
+ "fraktor-actor-domain",
  "fraktor-actor-port",
  "linkme",
  "portable-atomic",
  "portable-atomic-util",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-actor-kernel-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-actor-port"
@@ -51,8 +51,8 @@ version = "0.2.0"
 name = "fraktor-actor-typed"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor-domain",
  "fraktor-actor-kernel",
- "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "fraktor-actor-typed-domain",
  "spin",

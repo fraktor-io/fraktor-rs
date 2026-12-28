@@ -43,8 +43,8 @@
 use alloc::{boxed::Box, format, string::String};
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_kernel_domain::executor::{PoolDrainDecision, PoolDrainInput};
+use fraktor_actor_domain::actor::Address;
+use fraktor_actor_domain::executor::{PoolDrainDecision, PoolDrainInput};
 use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;

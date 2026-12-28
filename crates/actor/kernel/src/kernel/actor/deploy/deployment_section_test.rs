@@ -23,7 +23,7 @@ use alloc::{
 };
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::actor::DeploySetting::{Given, NotGiven};
+use fraktor_actor_domain::actor::DeploySetting::{Given, NotGiven};
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{

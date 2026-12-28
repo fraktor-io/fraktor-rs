@@ -19,6 +19,7 @@
 use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
 use core::any::TypeId;
 
+use fraktor_actor_domain::actor::DeploySetting;
 use fraktor_actor_kernel::kernel::{
   actor::{
     deploy::{Deploy, DeployedRouter, DeploymentSection},
@@ -28,7 +29,6 @@ use fraktor_actor_kernel::kernel::{
   routing::router_config::{FromConfig, RouterConfig},
   serialization::{DeserializeContext, Serialization, SerializationError, SerializationErrorKind, SerializerId},
 };
-use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_remote_domain::envelope_header::WireType;
 
 use super::{

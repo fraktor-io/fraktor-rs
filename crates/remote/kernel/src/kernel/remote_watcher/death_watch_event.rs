@@ -19,7 +19,7 @@
 
 use alloc::string::String;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::RemoteActorRefId;
 

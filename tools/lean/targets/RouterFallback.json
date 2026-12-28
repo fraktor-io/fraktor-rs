@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/routing/router_fallback.rs",
-    "crates/actor/kernel-domain/src/routing/router_family.rs"
+    "crates/actor/domain/src/routing/router_fallback.rs",
+    "crates/actor/domain/src/routing/router_family.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

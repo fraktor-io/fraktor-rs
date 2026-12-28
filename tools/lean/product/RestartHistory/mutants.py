@@ -1,4 +1,4 @@
-"""Break RestartHistory::request_permission (crate fraktor-actor-kernel-domain) or the translated Spec one way at a time and check
+"""Break RestartHistory::request_permission (crate fraktor-actor-domain) or the translated Spec one way at a time and check
 that the proofs no longer build (#1687).
 
 usage: python3 mutants.py [name ...]   (run from tools/lean/product/RestartHistory; it takes the
@@ -28,7 +28,7 @@ while not os.path.isfile(os.path.join(LEAN, "lakefile.lean")):
 SRC_DIR = os.path.relpath(os.path.dirname(HERE), LEAN)
 ERROR = f"error: {os.path.relpath(HERE, LEAN)}/"
 REPO = os.path.dirname(os.path.dirname(LEAN))
-SUPERVISION = os.path.join(REPO, "crates/actor/kernel-domain/src/supervision")
+SUPERVISION = os.path.join(REPO, "crates/actor/domain/src/supervision")
 HISTORY = os.path.join(SUPERVISION, "restart_history.rs")
 LIMIT = os.path.join(SUPERVISION, "retry_limit.rs")
 SPEC = "Spec"

@@ -1,13 +1,13 @@
 import RestartHistory.Funs
 import DeploySetting.MergeSpec
 
-/-! Proofs about `MergeShape::hides_fallback` (`crates/actor/kernel-domain/src/actor/merge_shape.rs`,
+/-! Proofs about `MergeShape::hides_fallback` (`crates/actor/domain/src/actor/merge_shape.rs`,
 #3128), by which `DeploymentValue::over` of the actor kernel drops a fallback or keeps it as a layer.
 The inputs are not restricted: each of the four shapes, with every lowest value and with none. -/
 
 namespace DeploySetting.MergeProofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain DeploySetting.MergeSpec
+open Aeneas Aeneas.Std Result fraktor_actor_domain DeploySetting.MergeSpec
 
 abbrev Shape := actor.merge_shape.MergeShape
 

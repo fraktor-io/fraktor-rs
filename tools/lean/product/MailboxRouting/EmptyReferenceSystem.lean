@@ -1,6 +1,6 @@
 /-
 Proofs about `EmptyReferenceSystemRoute`
-(`crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs`, Issues #2572 and #3241),
+(`crates/actor/domain/src/dispatch/mailbox/empty_reference_system_route.rs`, Issues #2572 and #3241),
 against the Spec translated from
 `crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt`:
 
@@ -18,7 +18,7 @@ import MailboxRouting.Proofs
 
 namespace MailboxRouting.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open MailboxRouting.Spec
 
 abbrev RustEmptySystemRoute := dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute

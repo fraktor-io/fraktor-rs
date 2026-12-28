@@ -17,7 +17,7 @@
 use core::time::Duration;
 use std::vec::Vec;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::LookRequest;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};

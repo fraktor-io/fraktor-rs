@@ -26,12 +26,12 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::{ActorPath, RootActorPath},
   scheduler::{Cancellable, InlineTaskExecutor, TaskExecutor},
 };
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,

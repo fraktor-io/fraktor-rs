@@ -39,11 +39,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::{
   compression_table::HitSampler,
   envelope_header::FixedHeader,

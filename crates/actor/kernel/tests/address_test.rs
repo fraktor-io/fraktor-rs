@@ -26,7 +26,7 @@
 //
 // Original test name is kept as a comment next to the ported case.
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 // "portAddressAccessible"
 #[test]

@@ -18,7 +18,7 @@
 
 use alloc::{collections::BTreeSet, string::String};
 
-use fraktor_actor_kernel_domain::{
+use fraktor_actor_domain::{
   actor::DeploySetting,
   dispatch::{DispatcherRef, DispatcherSelection},
 };

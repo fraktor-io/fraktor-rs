@@ -35,7 +35,7 @@ use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::extension::SchedulerChoice;
+use fraktor_actor_domain::extension::SchedulerChoice;
 use fraktor_actor_port::thread::ThreadFactory;
 
 #[cfg(test)]

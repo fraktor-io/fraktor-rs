@@ -1,9 +1,9 @@
 import NumericRead.Generated
 import NumericRead.Spec
 /-
-Proofs about the extracted `NumericReadVerdict::decide` of `fraktor-actor-kernel-domain`.
+Proofs about the extracted `NumericReadVerdict::decide` of `fraktor-actor-domain`.
 
-Source: `crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt`, the action `read`
+Source: `crates/actor/domain/specs/interface/byte_string_reads_contract.qnt`, the action `read`
 and the invariants `valueOnlyInside` and `errorOnlyPastTheEnd`. Every theorem holds for every length,
 offset and size of a `usize`, a size of 0 included.
 
@@ -13,7 +13,7 @@ len` over the natural numbers. If `size > len`, the read passes the end at every
 
 namespace NumericRead.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain NumericRead.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain NumericRead.Spec
 open bytes.numeric_read_verdict
 
 /-- The answer that a verdict of the kernel stands for in a read from `offset` on. -/

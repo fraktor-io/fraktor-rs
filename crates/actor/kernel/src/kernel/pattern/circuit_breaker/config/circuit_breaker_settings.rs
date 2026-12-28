@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::BackoffFactor;
+use fraktor_actor_domain::pattern::BackoffFactor;
 
 use crate::kernel::pattern::circuit_breaker::error::CircuitBreakerSettingsError;
 

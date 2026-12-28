@@ -16,8 +16,8 @@
 
 use std::fmt;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::setup::Setup;
-use fraktor_actor_kernel_domain::actor::Address;
 
 use crate::testconductor::{network::SimulatedNetwork, TestConductorSettings};
 

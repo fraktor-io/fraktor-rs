@@ -1,6 +1,6 @@
 /-
 Proofs about `OptimalResizerPolicy`
-(`crates/actor/kernel-domain/src/routing/optimal_resizer_policy.rs`, #1693),
+(`crates/actor/domain/src/routing/optimal_resizer_policy.rs`, #1693),
 against the Spec translated from `crates/actor/kernel/specs/interface/optimal_size_exploring_resizer_contract.qnt`:
 
 | `optimal_size_exploring_resizer.qnt` | theorem                                         |
@@ -24,7 +24,7 @@ import OptimalSizeExploringResizer.Spec
 
 namespace OptimalSizeExploringResizer.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 /-! ## Schedule judgment: `is_time_for_resize` -/
 

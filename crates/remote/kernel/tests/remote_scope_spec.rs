@@ -19,11 +19,11 @@
 
 extern crate fraktor_remote_testkit;
 
+use fraktor_actor_domain::actor::{Address, DeploySetting};
 use fraktor_actor_kernel::kernel::actor::{
   deploy::{Deploy, Deployer, LocalScope},
   Props,
 };
-use fraktor_actor_kernel_domain::actor::{Address, DeploySetting};
 use fraktor_remote_kernel::kernel::remote_deployer::RemoteScope;
 
 fn on(host: &str) -> RemoteScope {

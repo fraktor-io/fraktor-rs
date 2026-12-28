@@ -3,11 +3,11 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/actor/deploy_setting.rs",
-    "crates/actor/kernel-domain/src/actor/merge_shape.rs",
-    "crates/actor/kernel-domain/src/actor/setting_retention.rs",
-    "crates/actor/kernel-domain/src/actor/setting_shadowing.rs",
-    "crates/actor/kernel-domain/src/actor/setting_shape.rs"
+    "crates/actor/domain/src/actor/deploy_setting.rs",
+    "crates/actor/domain/src/actor/merge_shape.rs",
+    "crates/actor/domain/src/actor/setting_retention.rs",
+    "crates/actor/domain/src/actor/setting_shadowing.rs",
+    "crates/actor/domain/src/actor/setting_shape.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

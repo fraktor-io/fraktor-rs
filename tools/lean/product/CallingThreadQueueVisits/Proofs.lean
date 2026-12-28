@@ -1,6 +1,6 @@
 /-
 Proofs about `CallingThreadQueueVisits`
-(`crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs`, #2882) against the Spec
+(`crates/actor/domain/src/executor/calling_thread_queue_visits.rs`, #2882) against the Spec
 translated from `crates/actor/kernel/specs/impl/calling_thread_queue_reclaim_impl.qnt`:
 
 | `.qnt` | theorem |
@@ -22,7 +22,7 @@ import CallingThreadQueueVisits.Spec
 
 namespace CallingThreadQueueVisits.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain CallingThreadQueueVisits.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain CallingThreadQueueVisits.Spec
 
 abbrev Visits := executor.calling_thread_queue_visits.CallingThreadQueueVisits
 

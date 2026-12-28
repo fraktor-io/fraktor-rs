@@ -21,13 +21,13 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::WeakActorSystem, extension::Extension},
   message::Message,
   pattern::{AskError, AskFuture},
   timing::timeout::Timeout,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{Pending, TestConductorError, TestConductorSetup};
 use crate::testconductor::{

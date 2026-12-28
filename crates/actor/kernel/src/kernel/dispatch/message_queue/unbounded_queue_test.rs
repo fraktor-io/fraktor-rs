@@ -29,7 +29,7 @@ use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 fn envelope(id: u32) -> Envelope {
   let root = RootActorPath::new(Address::new("fraktor", "unbounded-queue-test"));

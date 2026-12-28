@@ -1,7 +1,7 @@
 import Aeneas
 /-
 The answer to a read of a number from a byte string, translated from the Quint contract
-`crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt`, which cites Pekko v2.0.0
+`crates/actor/domain/specs/interface/byte_string_reads_contract.qnt`, which cites Pekko v2.0.0
 at each declaration. `answerOf` has the name of the contract and is `checkReadBounds`
 (`util/ByteString.scala:2938-2942`). Lengths and offsets are natural numbers here, so the end of a
 read never wraps around. A negative offset is no `usize`.

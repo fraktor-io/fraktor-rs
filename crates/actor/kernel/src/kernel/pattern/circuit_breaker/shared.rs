@@ -24,7 +24,7 @@ use alloc::vec::Vec;
 use core::any::{self, Any};
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::{
+use fraktor_actor_domain::pattern::{
   CircuitBreakerFailureClass, CircuitBreakerMachine, CircuitBreakerPhase, ResetTimeoutBackoff,
 };
 use fraktor_actor_port::sync::LockFactory;

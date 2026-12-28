@@ -16,7 +16,7 @@
 
 //! The message that says that a whole remote node is gone.
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::dead_letter::DeadLetterSuppression;
 

@@ -19,13 +19,13 @@
 
 use std::borrow::Cow;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::Kill,
   message::Message,
   routing::router_config::{PoolKind, RouterConfig},
   serialization::{SerializationErrorKind, SerializerId},
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::serialization::{MessageSerializer, SerializedMessage};
 use fraktor_remote_port::RemoteSerializerPort;
 

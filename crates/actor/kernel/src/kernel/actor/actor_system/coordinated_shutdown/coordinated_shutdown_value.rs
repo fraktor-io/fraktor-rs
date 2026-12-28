@@ -51,7 +51,7 @@ use crate::kernel::execution_host::wait_time;
 use crate::kernel::executor::Executor;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, Weak};
-use fraktor_actor_kernel_domain::actor::{ShutdownHookPolicy, SystemTerminateDecision};
+use fraktor_actor_domain::actor::{ShutdownHookPolicy, SystemTerminateDecision};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
 

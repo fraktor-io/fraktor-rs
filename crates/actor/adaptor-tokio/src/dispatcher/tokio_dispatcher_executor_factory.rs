@@ -19,7 +19,7 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 use std::thread;
 
-use fraktor_actor_kernel_domain::executor::{DefaultDispatcherDecision, WorkerCountDecision, WorkerCountInput};
+use fraktor_actor_domain::executor::{DefaultDispatcherDecision, WorkerCountDecision, WorkerCountInput};
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 use tokio::runtime::Handle;
 

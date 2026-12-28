@@ -18,6 +18,7 @@
 
 use std::sync::Arc;
 
+use fraktor_actor_domain::actor::DeploySetting;
 use fraktor_actor_kernel::kernel::{
   actor::{
     deploy::{Deploy, DeploymentValue, LocalScope, Scope},
@@ -29,7 +30,6 @@ use fraktor_actor_kernel::kernel::{
     SerializationErrorKind, Serializer, SerializerId,
   },
 };
-use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
   serialization::remote_deployment::{Config, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList},

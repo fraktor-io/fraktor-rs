@@ -22,6 +22,7 @@
 
 use std::{borrow::Cow, time::Duration};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     deploy::{DefaultResizer, LocalScope},
@@ -35,7 +36,6 @@ use fraktor_actor_kernel::kernel::{
   serialization::{SerializationErrorKind, SerializerWithStringManifest},
   Done,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   control::{ProtoWriter, UniqueAddress},
   remote_deployer::RemoteScope,

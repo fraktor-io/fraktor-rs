@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/routing/effective_pool_size_change.rs"
+    "crates/actor/domain/src/routing/effective_pool_size_change.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

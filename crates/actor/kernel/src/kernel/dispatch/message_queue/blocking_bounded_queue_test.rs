@@ -32,7 +32,7 @@ use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::actor::dispatch_settings::PushTimeout;
 use alloc::vec;

@@ -19,11 +19,11 @@
 use alloc::sync::Arc;
 use core::convert::Infallible;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_system::coordinated_shutdown::CoordinatedShutdown},
   sync::Arc as KernelArc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 
 use crate::{
   actor_ref::ActorRef, actor_system::ActorSystem, eventstream::EventStreamCommand, receptionist::ReceptionistCommand,

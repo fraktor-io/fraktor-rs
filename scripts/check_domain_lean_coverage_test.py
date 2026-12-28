@@ -21,12 +21,12 @@ import check_domain_lean_coverage  # noqa: E402
 import lean_axioms_parse  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = "crates/actor/kernel-domain/src"
+SRC = "crates/actor/domain/src"
 STREAM_SRC = "crates/stream/domain/src"
 TYPED_SRC = "crates/actor-typed/domain/src"
 REMOTE_SRC = "crates/remote/domain/src"
 DOMAIN_CRATES = (
-    ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
+    ("fraktor-actor-domain", "crates/actor/domain"),
     ("fraktor-stream-domain", "crates/stream/domain"),
     ("fraktor-actor-typed-domain", "crates/actor-typed/domain"),
     ("fraktor-remote-domain", "crates/remote/domain"),
@@ -149,7 +149,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertIn(f"{TARGETS_DIR}: cannot read targets", err)
 
     def test_glob_entry_does_not_count_as_registration(self) -> None:
-        self.targets["PoolDrain"]["rust_paths"] = ["crates/actor/kernel-domain/*"]
+        self.targets["PoolDrain"]["rust_paths"] = ["crates/actor/domain/*"]
         self.save_targets()
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
@@ -740,17 +740,16 @@ class DomainLeanCoverageTest(unittest.TestCase):
     def test_two_level_layout_checks_domain_files_and_detects_hidden_crate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             two = Path(tmp)
-            crate_dir = two / "crates/actor/kernel-domain"
+            crate_dir = two / "crates/actor/domain"
             (crate_dir / "src/executor").mkdir(parents=True)
             (two / "Cargo.toml").write_text(
-                '[workspace]\nmembers = ["crates/actor/kernel-domain"]\nresolver = "2"\n', encoding="utf-8"
+                '[workspace]\nmembers = ["crates/actor/domain"]\nresolver = "2"\n', encoding="utf-8"
             )
             (crate_dir / "Cargo.toml").write_text(
-                '[package]\nname = "fraktor-actor-kernel-domain"\nversion = "0.1.0"\nedition = "2021"\n',
-                encoding="utf-8",
+                '[package]\nname = "fraktor-actor-domain"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
             )
             (crate_dir / "src/lib.rs").write_text("#![no_std]\npub mod executor;\n", encoding="utf-8")
-            decision = "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs"
+            decision = "crates/actor/domain/src/executor/pool_drain_decision.rs"
             (two / decision).write_text("pub enum PoolDrainDecision { Drain }\n", encoding="utf-8")
             (two / PROOFS).parent.mkdir(parents=True)
             (two / PROOFS).write_text(GOOD_PROOFS, encoding="utf-8")
@@ -764,7 +763,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
             self.assertEqual(self.run_main(two), (0, ""))
 
             # Unregistered domain file in 2-level layout fails.
-            unregistered = "crates/actor/kernel-domain/src/executor/extra.rs"
+            unregistered = "crates/actor/domain/src/executor/extra.rs"
             (two / unregistered).write_text("pub struct Extra;\n", encoding="utf-8")
             code, err = self.run_main(two)
             self.assertEqual(code, 1)
@@ -785,20 +784,19 @@ class DomainLeanCoverageTest(unittest.TestCase):
     def test_domain_crate_without_src_dir_fails_and_names_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             two = Path(tmp)
-            actor_dir = two / "crates/actor/kernel-domain"
+            actor_dir = two / "crates/actor/domain"
             (actor_dir / "src/executor").mkdir(parents=True)
             stream_dir = two / "crates/stream/domain"
             stream_dir.mkdir(parents=True)
             (two / "Cargo.toml").write_text(
-                '[workspace]\nmembers = ["crates/actor/kernel-domain", "crates/stream/domain"]\nresolver = "2"\n',
+                '[workspace]\nmembers = ["crates/actor/domain", "crates/stream/domain"]\nresolver = "2"\n',
                 encoding="utf-8",
             )
             (actor_dir / "Cargo.toml").write_text(
-                '[package]\nname = "fraktor-actor-kernel-domain"\nversion = "0.1.0"\nedition = "2021"\n',
-                encoding="utf-8",
+                '[package]\nname = "fraktor-actor-domain"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
             )
             (actor_dir / "src/lib.rs").write_text("#![no_std]\npub mod executor;\n", encoding="utf-8")
-            decision = "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs"
+            decision = "crates/actor/domain/src/executor/pool_drain_decision.rs"
             (two / decision).write_text("pub enum PoolDrainDecision { Drain }\n", encoding="utf-8")
             (stream_dir / "Cargo.toml").write_text(
                 '[package]\nname = "fraktor-stream-domain"\nversion = "0.1.0"\nedition = "2021"\n\n'

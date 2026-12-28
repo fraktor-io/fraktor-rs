@@ -29,6 +29,7 @@ use std::{
 };
 
 use crate::support::{dispatchers, setup, thread_name};
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
@@ -40,7 +41,6 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,

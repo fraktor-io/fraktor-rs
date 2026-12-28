@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/actor/catch_up_tick_budget.rs",
-    "crates/actor/kernel-domain/src/actor/catch_up_turn.rs"
+    "crates/actor/domain/src/actor/catch_up_tick_budget.rs",
+    "crates/actor/domain/src/actor/catch_up_turn.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -15,7 +15,7 @@
   ],
   "axioms_file": "product/CatchUpTickBudget/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::actor::catch_up_tick_budget::CatchUpTickBudget::new,crate::actor::catch_up_tick_budget::CatchUpTickBudget::turn",
     "rustc_cap_lints": true,
     "cargo_args": [

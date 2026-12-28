@@ -2478,7 +2478,7 @@
       "crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt#invariant",
       "crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt#invariant"
     ],
-    "scope": "Closed-mailbox system message routing, rejected/overflow user-envelope dead-letter routing (#57), and every query and step of MailboxStatusWord in fraktor-actor-kernel-domain, among them that a closed word stays closed and that one caller at a time gets the run (#2439)."
+    "scope": "Closed-mailbox system message routing, rejected/overflow user-envelope dead-letter routing (#57), and every query and step of MailboxStatusWord in fraktor-actor-domain, among them that a closed word stays closed and that one caller at a time gets the run (#2439)."
   },
   "malformed-selection": {
     "lean": [
@@ -2621,9 +2621,9 @@
       "byte-string-reads"
     ],
     "quint": [
-      "crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt#valueOnlyInside",
-      "crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt#errorOnlyPastTheEnd",
-      "crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt#invariant"
+      "crates/actor/domain/specs/interface/byte_string_reads_contract.qnt#valueOnlyInside",
+      "crates/actor/domain/specs/interface/byte_string_reads_contract.qnt#errorOnlyPastTheEnd",
+      "crates/actor/domain/specs/interface/byte_string_reads_contract.qnt#invariant"
     ],
     "scope": "For every length, offset and size of a usize, NumericReadVerdict::decide is checkReadBounds of Pekko over unbounded numbers: a read is out of bounds exactly when its end passes the length, also when that end does not fit in a usize. The byte-string-reads MBT compares the six reads of real byte strings, whole, sliced and fragmented, with the contract, and rejects a bound that is one byte too loose, one that is one byte too tight, and an end that wraps around."
   },

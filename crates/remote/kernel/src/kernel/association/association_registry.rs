@@ -22,7 +22,7 @@
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::{mem::take, time::Duration};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   association_state::{InboundDeliveryDecision, UidRegistrationDecision},
   handshake::{HandshakeAcceptance, HandshakeKind, HandshakePhase},

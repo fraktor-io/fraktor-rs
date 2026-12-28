@@ -16,7 +16,7 @@
 
 //! Mutable state guarded by [`TailChoppingRequest`](super::TailChoppingRequest).
 
-use fraktor_actor_kernel_domain::routing::TailChoppingSchedule;
+use fraktor_actor_domain::routing::TailChoppingSchedule;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::executor::ScatterGatherTimeoutKey;

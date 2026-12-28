@@ -21,7 +21,7 @@ use alloc::collections::VecDeque;
 use super::wheel_state::WheelState;
 use super::{Cancellable, TaskHolder};
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::tasks_to_file;
+use fraktor_actor_domain::actor::tasks_to_file;
 
 #[cfg(test)]
 #[path = "scheduled_tasks_test.rs"]

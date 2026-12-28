@@ -10,7 +10,7 @@ import NotificationSequence.Spec
 
 namespace NotificationSequence.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustSequence := event.notification_sequence.NotificationSequence
 

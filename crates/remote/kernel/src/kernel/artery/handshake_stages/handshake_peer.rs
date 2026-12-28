@@ -20,8 +20,8 @@ use alloc::{
   collections::{BTreeMap, BTreeSet},
   vec::Vec,
 };
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{message::Message, sync::SpinLockFactory};
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::handshake::{HandshakeAcceptance, HandshakeKind};
 use fraktor_stream_kernel::{async_time::SharedClock, kernel::stage::callback::AsyncCallback};

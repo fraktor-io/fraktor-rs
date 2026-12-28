@@ -31,6 +31,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 use std::time::Instant;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem,
@@ -40,7 +41,6 @@ use fraktor_actor_kernel::kernel::{
   message::Envelope,
   sync::Arc as KernelArc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::{
   association_state::{InboundDeliveryDecision, UidRegistrationDecision},
   framing::StreamId,

@@ -16,7 +16,7 @@
 
 //! Remote watch protocol.
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 /// Starts failure detection if the first response has not arrived.
 #[derive(Debug, Clone)]

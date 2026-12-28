@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 use core::mem;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::watch_outcome::FunctionWatchOutcome;

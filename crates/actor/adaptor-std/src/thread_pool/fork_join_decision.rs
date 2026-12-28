@@ -23,7 +23,7 @@
 //! `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`.
 //! `calls_for_worker` mirrors `callsForWorker` in
 //! `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`. The
-//! choice among the queues is `is_served_before` in `fraktor-actor-kernel-domain`.
+//! choice among the queues is `is_served_before` in `fraktor-actor-domain`.
 
 /// The most tasks in a row a worker claims from its own queue while other
 /// work waits.

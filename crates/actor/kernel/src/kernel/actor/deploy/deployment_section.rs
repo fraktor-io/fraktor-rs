@@ -19,7 +19,7 @@
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use core::{mem, time::Duration};
 
-use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_domain::actor::DeploySetting;
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{

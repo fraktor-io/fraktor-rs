@@ -20,7 +20,7 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::supervision::{RetryLimit, SupervisionDirective, SupervisionPolicy};
+use fraktor_actor_domain::supervision::{RetryLimit, SupervisionDirective, SupervisionPolicy};
 
 use crate::kernel::{
   actor::actor_ref::ActorRef,
@@ -331,7 +331,7 @@ impl SupervisorStrategy {
   }
 
   /// Returns the per-child restart limit and time window a strategy checks
-  /// against a child's [`RestartHistory`](fraktor_actor_kernel_domain::supervision::RestartHistory).
+  /// against a child's [`RestartHistory`](fraktor_actor_domain::supervision::RestartHistory).
   ///
   /// Both all-for-one and one-for-one check the history when either the
   /// maximum or the window is finite. With neither, restarts leave the history
@@ -562,7 +562,7 @@ impl SupervisorStrategy {
   ///
   /// `failure` is the kind of failure the child raised. Restart limits and time
   /// windows are enforced afterwards through [`Self::restart_permission`] and
-  /// [`RestartHistory::request_permission`](fraktor_actor_kernel_domain::supervision::RestartHistory::request_permission),
+  /// [`RestartHistory::request_permission`](fraktor_actor_domain::supervision::RestartHistory::request_permission),
   /// matching Pekko's split between `decider` and `processFailure`.
   pub(crate) fn decide(&self, failure: FailureKind) -> Directive {
     let policy = match self.policy {

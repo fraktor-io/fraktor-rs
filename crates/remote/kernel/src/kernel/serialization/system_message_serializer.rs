@@ -18,6 +18,7 @@
 
 use alloc::{boxed::Box, format, vec::Vec};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::WeakActorSystem},
   dispatch::{Failure, RestartCause, SystemMessage},
@@ -27,7 +28,6 @@ use fraktor_actor_kernel::kernel::{
   },
   sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::wire_codec::SystemMessageTag;
 
 use super::{

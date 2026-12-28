@@ -136,14 +136,14 @@ Rust での形は、失敗の原因と、失敗が起きる場所で決める。
   - モジュールを再配置する PR では、呼び出し元を新しい定義元へ移す。旧パスだけを残す `pub use` や委譲用の互換シムは置かない。
   - 出どころ：オーナー（2026-12-04・2026-12-05、#1044・#1045）
 - **Port & Adaptor と crate 構成**：
-  - actor 層は `fraktor-actor-port`（`no_std`）、`fraktor-actor-kernel-domain`（`no_std`、外部を含む一切の依存を持たない純粋ドメインモデル）、`fraktor-actor-kernel`（`no_std`、ワークスペース内依存は port と kernel-domain のみ）、`fraktor-actor-adaptor-std`・`fraktor-actor-adaptor-tokio`（ワークスペース内依存は port のみ）、および利用者向けバンドル `fraktor-actor` の構成を守る。adaptor は kernel を知らず駆動しない。
+  - actor 層は `fraktor-actor-port`（`no_std`）、`fraktor-actor-domain`（`no_std`、外部を含む一切の依存を持たない純粋ドメインモデル）、`fraktor-actor-kernel`（`no_std`、ワークスペース内依存は port と kernel-domain のみ）、`fraktor-actor-adaptor-std`・`fraktor-actor-adaptor-tokio`（ワークスペース内依存は port のみ）、および利用者向けバンドル `fraktor-actor` の構成を守る。adaptor は kernel を知らず駆動しない。
   - typed 層は `fraktor-actor-typed`（`no_std`、ワークスペース内依存は port・kernel・typed-domain・kernel-domain）と `fraktor-testkit-typed`（`std`）に分かれる。classic 試験基盤は `fraktor-testkit`（`std`）が担う。`fraktor-testkit-typed` は `fraktor-testkit` に依存できる。
-  - typed と typed testkit は `fraktor_actor_kernel_domain::actor` の公開値オブジェクトを定義元から参照する（#2163、オーナー裁定）。kernel 内部の判定は kernel 側で使う。Cargo の依存方向に加え、`tools/actor-architecture` がソースの参照先を検査する。bundle は dev-dependency も含めて kernel-domain に直接依存しない。
-  - 機械検査の `scripts/check_crate_dependencies.py` の許可リスト（`ALLOWED`）はワークスペース内部 crate（`fraktor-*` / path 依存）間の依存方向を対象とし、外部 crate は `fraktor-actor-kernel-domain` の全面禁止および `port` / `kernel` 系のロギングファサード禁止を除き対象外である。
+  - typed と typed testkit は `fraktor_actor_domain::actor` の公開値オブジェクトを定義元から参照する（#2163、オーナー裁定）。kernel 内部の判定は kernel 側で使う。Cargo の依存方向に加え、`tools/actor-architecture` がソースの参照先を検査する。bundle は dev-dependency も含めて kernel-domain に直接依存しない。
+  - 機械検査の `scripts/check_crate_dependencies.py` の許可リスト（`ALLOWED`）はワークスペース内部 crate（`fraktor-*` / path 依存）間の依存方向を対象とし、外部 crate は `fraktor-actor-domain` の全面禁止および `port` / `kernel` 系のロギングファサード禁止を除き対象外である。
   - crate は必ず `crates/` のちょうど 2 階層下、`crates/<group>/<role>/Cargo.toml` に置く。`crates/<group>/bundle` のパッケージ名は `fraktor-<group>`、それ以外の `crates/<group>/<role>` は `fraktor-<group>-<role>` とする。上の testkit の 2 つの名前は、`crates/actor/testkit` と `crates/actor/testkit-typed` のまま使う。role は `domain`（純粋なドメインの crate）・`kernel`・`port`・`testkit`・`bundle`・`adaptor-<name>` だけとする。group と `<name>` の末尾に role の名前を付けない。付けると、`crates/actor/typed-kernel` と `crates/actor-typed/kernel` のように、2 つのパスが同じパッケージ名を求めるためである。型付き API は role ではなく、独立した group（`crates/actor-typed`）にする。まだ別の role を持つ crate は、移すまで `LEGACY_ROLE_CRATES` に凍結する（#3429）。`scripts/check_crate_packaging.py` がこれを検査する。
   - OS や実行環境に依存する機能は port のトレイトで定義し、adaptor で実装する。たとえば乱数は kernel から port 経由で取得する。実装のない環境に合わせて固定値に置き換えない。
   - 出どころ：オーナー（2026-12-04・2026-12-05、#931、`docs/design/issue-931-crate-split.md`、`docs/design/actor-typed-plan.md`）
-- **ドメインオブジェクトの配置**。actor kernel のドメインプリミティブとエンティティは `fraktor-actor-kernel-domain` に置き、データの不変条件と判定を型に持たせる。移設はドメインプリミティブから始める。ドメインサービスを新設する場合は、先にオーナーの承認を得る。ドメインオブジェクトの追加・移設と同じ PR に証明を添える。[Lean 4 の対象範囲](lean-aeneas.ja.md#1-位置づけと対象範囲)
+- **ドメインオブジェクトの配置**。actor kernel のドメインプリミティブとエンティティは `fraktor-actor-domain` に置き、データの不変条件と判定を型に持たせる。移設はドメインプリミティブから始める。ドメインサービスを新設する場合は、先にオーナーの承認を得る。ドメインオブジェクトの追加・移設と同じ PR に証明を添える。[Lean 4 の対象範囲](lean-aeneas.ja.md#1-位置づけと対象範囲)
 - **外部クレート依存**。既存の型と標準ライブラリで要件を満たせる場合は依存を増やさない。`parking_lot` は新規依存に加えない。ロックには `fraktor-actor-port` の `LockCell` や、`std` の adaptor で使う `std::sync` を検討する。
 - **試験専用の処理・迂回コードの禁止**：
   - `kernel`・`port`・`adaptor`・`testkit` を含む製品コードに、試験専用の実行処理や迂回コードを置かない。試験だけが読む公開 API、試験専用の Cargo feature、実行の途中で止めるためだけの型引数も追加しない。

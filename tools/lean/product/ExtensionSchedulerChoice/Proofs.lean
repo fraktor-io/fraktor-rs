@@ -4,7 +4,7 @@ import ExtensionSchedulerChoice.Funs
 import ExtensionSchedulerChoice.Spec
 
 /-! Proofs about `SchedulerChoice::decide`
-(`crates/actor/kernel-domain/src/extension/scheduler_choice.rs`, #3274) against the Spec translated
+(`crates/actor/domain/src/extension/scheduler_choice.rs`, #3274) against the Spec translated
 from `crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt`:
 
 | `extension_scheduler_boundary.qnt` | theorem |
@@ -20,7 +20,7 @@ Both frequencies are any 64 bits, so no theorem leaves out an input. -/
 
 namespace ExtensionSchedulerChoice.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open BackoffFactorRange.Spec ExtensionSchedulerChoice.Spec
 open extension.scheduler_choice
 

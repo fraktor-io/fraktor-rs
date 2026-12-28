@@ -2,7 +2,7 @@ import RestartHistory.Funs
 import RouterFallback.Spec
 
 /-! Proofs about `RouterFallback::decide` and `RouterFamily::is_pool`
-(`crates/actor/kernel-domain/src/routing/`, #1358), against the Spec translated from
+(`crates/actor/domain/src/routing/`, #1358), against the Spec translated from
 `crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt`:
 
 | `deploy_fallback_contract.qnt`                          | theorem                                         |
@@ -20,7 +20,7 @@ import RouterFallback.Spec
 
 namespace RouterFallback.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain RouterFallback.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain RouterFallback.Spec
 
 abbrev RustFamily := routing.router_family.RouterFamily
 abbrev RustFallback := routing.router_fallback.RouterFallback

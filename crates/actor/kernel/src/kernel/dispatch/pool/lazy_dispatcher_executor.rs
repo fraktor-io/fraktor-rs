@@ -25,7 +25,7 @@ use core::cell::UnsafeCell;
 use core::mem;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
+use fraktor_actor_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
   execution_context_id, execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory,
   ExecutionFailure, RejectedExecution, Runnable, RunnableVTable, WakeSignal,

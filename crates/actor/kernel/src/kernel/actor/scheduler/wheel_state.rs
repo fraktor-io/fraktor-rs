@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 
 use super::{Cancellable, TaskHolder};
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::{idle_ticks, WheelSlot, WheelTurn};
+use fraktor_actor_domain::actor::{idle_ticks, WheelSlot, WheelTurn};
 
 #[cfg(test)]
 #[path = "wheel_state_test.rs"]

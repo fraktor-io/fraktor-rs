@@ -49,7 +49,7 @@ use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure, Watching}
 use super::timing::NotInfluenceSnapshot;
 use alloc::vec;
 use core::mem;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::PanicPayload;
 

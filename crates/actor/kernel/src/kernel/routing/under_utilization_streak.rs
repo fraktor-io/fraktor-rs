@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::routing::UnderutilizationSnapshot;
+use fraktor_actor_domain::routing::UnderutilizationSnapshot;
 
 /// Records when a pool stopped being fully utilized and the highest number of
 /// busy routees observed during that streak.

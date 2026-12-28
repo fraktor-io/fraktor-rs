@@ -20,12 +20,12 @@
 
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
   serialization::SerializationErrorKind,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{control::ProtoWriter, serialization::protobuf::ProtobufSerializer};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde::Deserialize;

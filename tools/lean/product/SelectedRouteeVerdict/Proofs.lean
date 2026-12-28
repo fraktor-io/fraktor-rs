@@ -1,7 +1,7 @@
 /-
 Full-domain proofs for `SelectedRouteeVerdict::classify` and
 `SelectedRouteeVerdict::is_no_routee`
-(`crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs`),
+(`crates/actor/domain/src/routing/selected_routee_verdict.rs`),
 against the independent Apache Pekko v2.0.0 specification in
 `SelectedRouteeVerdict.Spec` (`Router.scala:55-62,71-99,128-143`,
 `Broadcast.scala:37-39`).
@@ -11,7 +11,7 @@ import SelectedRouteeVerdict.Spec
 
 namespace SelectedRouteeVerdict.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open routing.selected_routee_shape
 open routing.selected_routee_verdict
 

@@ -1,6 +1,6 @@
 /-
 Proofs about `CallingThreadLockDecision::decide`
-(`crates/actor/kernel-domain/src/executor/calling_thread_lock_decision.rs`, #1224, #2179),
+(`crates/actor/domain/src/executor/calling_thread_lock_decision.rs`, #1224, #2179),
 against the Spec translated from `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`:
 
 | `parallel_executor_lifecycle.qnt` | theorem |
@@ -16,7 +16,7 @@ import CallingThreadLock.Spec
 
 namespace CallingThreadLock.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustDecision := executor.calling_thread_lock_decision.CallingThreadLockDecision
 

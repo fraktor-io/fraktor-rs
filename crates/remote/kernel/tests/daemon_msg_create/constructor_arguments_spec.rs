@@ -20,6 +20,7 @@
 
 use std::time::Duration;
 
+use fraktor_actor_domain::actor::{Address, DeploySetting};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -34,7 +35,6 @@ use fraktor_actor_kernel::kernel::{
   serialization::{NullSerializer, SerializationErrorKind},
   sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::{Address, DeploySetting};
 use fraktor_remote_kernel::kernel::{
   remote_deployer::RemoteScope,
   serialization::remote_deployment::{

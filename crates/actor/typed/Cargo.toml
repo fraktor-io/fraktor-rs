@@ -30,7 +30,7 @@ blocking-api = ["fraktor-actor-kernel/blocking-api"]
 
 [dependencies]
 fraktor-actor-kernel = { workspace = true }
-fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
 fraktor-actor-typed-domain = { workspace = true }
 # The lock of the stash buffer and the lazily read path of an erased

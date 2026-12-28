@@ -25,6 +25,7 @@ use alloc::{
 };
 use core::time::Duration;
 
+use fraktor_actor_domain::actor::DeploySetting;
 use fraktor_actor_kernel::kernel::{
   actor::deploy::{
     DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
@@ -32,7 +33,6 @@ use fraktor_actor_kernel::kernel::{
   },
   serialization::SerializationError,
 };
-use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_config_kernel::value::NonNanF64;
 
 use super::{config::Config, config_json::ConfigJson};

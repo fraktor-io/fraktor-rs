@@ -30,7 +30,7 @@ use alloc::{
 };
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::{
+use fraktor_actor_domain::{
   actor::{Address, SelectionAnchor, SystemTerminateDecision},
   dispatch::{
     mailbox::{ClosedSystemMessageRoute, SystemStashLevel},

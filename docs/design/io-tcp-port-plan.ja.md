@@ -20,7 +20,7 @@ TCP の状態と公開メッセージは `no_std` のアクター側に置き、
 
 ## クレート配置と API
 
-`fraktor-actor-kernel → fraktor-actor-port ← fraktor-actor-adaptor-{std,tokio}` と `fraktor-actor-kernel → fraktor-actor-kernel-domain` の依存を保つ。既存の `fraktor-actor` または利用アプリケーションが具体アダプターを組み立てる。kernel、kernel-domain、port は `no_std`。port は `alloc` を使え、kernel-domain は標準ライブラリ、ヒープ、他クレートへの依存を持たない。現行の構成は各 [kernel][kernel-manifest]、[kernel-domain][domain-manifest]、[std][std-manifest]、[Tokio][tokio-manifest] のマニフェストで確認できる。
+`fraktor-actor-kernel → fraktor-actor-port ← fraktor-actor-adaptor-{std,tokio}` と `fraktor-actor-kernel → fraktor-actor-domain` の依存を保つ。既存の `fraktor-actor` または利用アプリケーションが具体アダプターを組み立てる。kernel、kernel-domain、port は `no_std`。port は `alloc` を使え、kernel-domain は標準ライブラリ、ヒープ、他クレートへの依存を持たない。現行の構成は各 [kernel][kernel-manifest]、[kernel-domain][domain-manifest]、[std][std-manifest]、[Tokio][tokio-manifest] のマニフェストで確認できる。
 
 以下の API 名と配置を実装案とする。公開型は 1 型 1 ファイルに置き、配置表のパスから参照する。`io.rs` と `tcp.rs` は子モジュールを宣言する。追加の再エクスポートは 0 件。たとえば `fraktor_actor_port::io::tcp_transport::TcpTransport` を定義パスで import する。アクターと状態遷移の配線は kernel 内に閉じ、外部の利用者はコマンドとイベント、拡張、設定、必要なら Port を使う。
 
@@ -174,7 +174,7 @@ accept の処理中に `ResumeAccepting(0)` に置換した場合のソケット
 
 ### 副作用のない遷移を Lean 4 で証明する
 
-kernel-domain には Rust の値と、その値を受け取って次の状態・効果の種類を決める関数を置く。例えば `ReadState::on_result(&mut self, signal: ReadSignal) -> ReadDecision` は通知要否と再予約を返し、実 read は kernel が呼ぶ。`WriteState::advance(&mut self, written: u64) -> Result<WriteDecision, WriteProgressError>` は長さと cursor を扱う。実バッファ、`ActorRef`、`IoError` の診断文字列、I/O、ロックを証明対象の型に含めない。個体状態は接続アクターが所有し、終端・失敗の処理で接続の資源を一括して取り出す。ソケットは再起動に引き継がない。[`fraktor-actor-kernel-domain/src/lib.rs:17–26`][domain-lib]、[Lean 4 / Aeneas ガイド][lean-guide]
+kernel-domain には Rust の値と、その値を受け取って次の状態・効果の種類を決める関数を置く。例えば `ReadState::on_result(&mut self, signal: ReadSignal) -> ReadDecision` は通知要否と再予約を返し、実 read は kernel が呼ぶ。`WriteState::advance(&mut self, written: u64) -> Result<WriteDecision, WriteProgressError>` は長さと cursor を扱う。実バッファ、`ActorRef`、`IoError` の診断文字列、I/O、ロックを証明対象の型に含めない。個体状態は接続アクターが所有し、終端・失敗の処理で接続の資源を一括して取り出す。ソケットは再起動に引き継がない。[`fraktor-actor-domain/src/lib.rs:17–26`][domain-lib]、[Lean 4 / Aeneas ガイド][lean-guide]
 
 下表の名前は Quint の action と不変条件を実装時に命名するための案である。対応する .qnt を先に検証し、その事前・事後条件を `Spec.lean` に翻訳する。Charon と Aeneas の抽出結果に対して証明する。
 
@@ -427,9 +427,9 @@ done
 [bytes-copy]: ../../crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L764
 [dns-settings]: ../../crates/actor/kernel/src/kernel/io/dns/settings/dns_settings_config.rs#L49
 [dispatchers]: ../../crates/actor/kernel/src/kernel/dispatch/dispatchers.rs#L33-L43
-[domain-lib]: ../../crates/actor/kernel-domain/src/lib.rs#L17-L26
+[domain-lib]: ../../crates/actor/domain/src/lib.rs#L17-L26
 [kernel-manifest]: ../../crates/actor/kernel/Cargo.toml#L26-L37
-[domain-manifest]: ../../crates/actor/kernel-domain/Cargo.toml#L9-L13
+[domain-manifest]: ../../crates/actor/domain/Cargo.toml#L9-L13
 [std-manifest]: ../../crates/actor/adaptor-std/Cargo.toml#L12-L28
 [tokio-manifest]: ../../crates/actor/adaptor-tokio/Cargo.toml#L12-L21
 [std-boundary]: ../../crates/actor/adaptor-std/src/channel_boundary.rs#L109

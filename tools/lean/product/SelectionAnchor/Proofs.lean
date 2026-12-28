@@ -1,7 +1,7 @@
 import RestartHistory.Funs
 
 /-! Proofs about `SelectionAnchor`
-(`crates/actor/kernel-domain/src/actor/selection_anchor.rs`, #166)
+(`crates/actor/domain/src/actor/selection_anchor.rs`, #166)
 against the Spec translated from `crates/actor/kernel/specs/interface/selection_anchor_contract.qnt`:
 
 | `selection_anchor.qnt` | theorem |
@@ -37,7 +37,7 @@ end SelectionAnchor.Spec
 
 namespace SelectionAnchor.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain SelectionAnchor.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain SelectionAnchor.Spec
 
 abbrev RustAnchor := actor.selection_anchor.SelectionAnchor
 

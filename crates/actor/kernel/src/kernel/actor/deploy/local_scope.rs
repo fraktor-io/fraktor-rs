@@ -16,7 +16,7 @@
 
 //! The scope of a deployment whose actors live in this system.
 
-use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_domain::actor::DeploySetting;
 
 use super::scope::Scope;
 use crate::kernel::{

@@ -54,7 +54,7 @@ use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
 use crate::kernel::sync::Weak;
 use crate::kernel::tests::{dilated, finishes_within};
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 // A message: its number, and a class in 0..3 that is its priority or, for the
 // control-aware queue, a control message when it is 0.

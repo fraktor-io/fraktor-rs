@@ -25,7 +25,7 @@ use std::{
   },
 };
 
-use fraktor_actor_kernel_domain::executor::is_served_before;
+use fraktor_actor_domain::executor::is_served_before;
 use fraktor_actor_port::executor::TaskPeekingMode;
 
 use super::{

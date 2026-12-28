@@ -9,7 +9,7 @@ The conflict theorem preserves the owner checked by `firstOwnerKept`.
 
 namespace SerializationVerdicts.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain SerializationVerdicts.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain SerializationVerdicts.Spec
 
 abbrev RustVerdict := serialization.serializer_id_verdict.SerializerIdVerdict
 abbrev rustDecide := serialization.serializer_id_verdict.SerializerIdVerdict.decide

@@ -21,7 +21,7 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::mem;
 
-use fraktor_actor_kernel_domain::event::NotificationSequence;
+use fraktor_actor_domain::event::NotificationSequence;
 use fraktor_actor_port::sync::RawLock;
 use portable_atomic::{AtomicPtr, Ordering};
 

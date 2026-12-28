@@ -21,6 +21,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_selection::ActorSelectionMessage,
@@ -32,7 +33,6 @@ use fraktor_actor_kernel::kernel::{
   routing::{consistent_hashing::ConsistentHashableEnvelope, Broadcast},
   sync::Arc as KernelArc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::{
   compression_table::TableVersion,
   instrument_metadata::InstrumentId,

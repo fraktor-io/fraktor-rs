@@ -635,7 +635,7 @@ class LeanKernelCliTests(unittest.TestCase):
                     "MUST_NOT",
                     "website/docs/common/architecture.md",
                     30,
-                    "`fraktor-actor-kernel-domain` must not depend on `parking_lot`.",
+                    "`fraktor-actor-domain` must not depend on `parking_lot`.",
                 ),
                 _make_claim(
                     "ja_1",
@@ -647,7 +647,7 @@ class LeanKernelCliTests(unittest.TestCase):
                     "ASSERT",
                     "website/docs/common/architecture.ja.md",
                     33,
-                    "`fraktor-actor-kernel-domain` は `parking_lot` を使用する。",
+                    "`fraktor-actor-domain` は `parking_lot` を使用する。",
                 ),
             ]
         )

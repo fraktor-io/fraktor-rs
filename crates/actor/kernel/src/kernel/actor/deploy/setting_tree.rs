@@ -25,7 +25,7 @@ use alloc::{
 };
 use core::str::Chars;
 
-use fraktor_actor_kernel_domain::actor::{DeploySetting, MergeShape, SettingRetention, SettingShadowing, SettingShape};
+use fraktor_actor_domain::actor::{DeploySetting, MergeShape, SettingRetention, SettingShadowing, SettingShape};
 
 use super::{deployment_value::DeploymentValue, typed_setting::TypedSetting};
 

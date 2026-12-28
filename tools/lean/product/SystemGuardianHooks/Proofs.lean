@@ -1,6 +1,6 @@
 /-
 Full-domain proofs about `SystemGuardianPhase::transition`
-(`crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs`, #2446)
+(`crates/actor/domain/src/actor/actor_ref_provider/system_guardian_phase.rs`, #2446)
 against `SystemGuardianHooks.Spec`, derived from Apache Pekko v2.0.0
 `ActorRefProvider.scala:338-381`.
 -/
@@ -9,7 +9,7 @@ import SystemGuardianHooks.Spec
 
 namespace SystemGuardianHooks.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustPhase := actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase
 abbrev RustEvent := actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent

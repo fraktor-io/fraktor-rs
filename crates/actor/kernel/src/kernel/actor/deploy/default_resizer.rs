@@ -16,7 +16,7 @@
 
 //! The default resizer, as a value.
 
-use fraktor_actor_kernel_domain::routing::ResizerBounds;
+use fraktor_actor_domain::routing::ResizerBounds;
 
 use super::deploy_error::DeployError;
 use crate::kernel::{

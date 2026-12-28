@@ -3,12 +3,12 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/fsm.rs",
-    "crates/actor/kernel-domain/src/fsm/*",
-    "crates/actor/kernel-domain/src/fsm/fsm_machine_state.rs",
-    "crates/actor/kernel-domain/src/fsm/fsm_stop_kind.rs",
-    "crates/actor/kernel-domain/src/fsm/fsm_termination_decision.rs",
-    "crates/actor/kernel-domain/src/fsm/fsm_transition_decision.rs",
+    "crates/actor/domain/src/fsm.rs",
+    "crates/actor/domain/src/fsm/*",
+    "crates/actor/domain/src/fsm/fsm_machine_state.rs",
+    "crates/actor/domain/src/fsm/fsm_stop_kind.rs",
+    "crates/actor/domain/src/fsm/fsm_termination_decision.rs",
+    "crates/actor/domain/src/fsm/fsm_transition_decision.rs",
     "crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs"
   ],
   "src_dir": "product",

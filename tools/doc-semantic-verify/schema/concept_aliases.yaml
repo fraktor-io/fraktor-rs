@@ -42,8 +42,8 @@ concepts:
         - ドメイン層
         - カーネルドメイン
       code:
-        - "`fraktor-actor-kernel-domain`"
-        - "`fraktor_actor_kernel_domain`"
+        - "`fraktor-actor-domain`"
+        - "`fraktor_actor_domain`"
 
   actor_port:
     description: Port abstraction boundary crate for actor runtime traits.

@@ -28,7 +28,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdo
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::sync::Arc;
 #[cfg(feature = "blocking-api")]
-use fraktor_actor_kernel_domain::actor::SystemTerminateDecision;
+use fraktor_actor_domain::actor::SystemTerminateDecision;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::ProcessExit;

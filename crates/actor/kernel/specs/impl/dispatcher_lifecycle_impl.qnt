@@ -70,7 +70,7 @@ module dispatcher_lifecycle {
   pure val MAX_INHABITANTS = 2
 
   // The state of `DispatcherLifecycle` in
-  // crates/actor/kernel-domain/src/dispatch/dispatcher_lifecycle.rs.
+  // crates/actor/domain/src/dispatch/dispatcher_lifecycle.rs.
   type Lifecycle = { inhabitants: int, schedule: int, live: bool }
 
   // What the caller does after a step: the `LifecycleStep` of the domain.

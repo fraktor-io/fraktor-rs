@@ -33,7 +33,7 @@ use crate::kernel::dispatch::{RunLimits, SystemMessage, Throughput};
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 mod own_queue_mbt_test;
 

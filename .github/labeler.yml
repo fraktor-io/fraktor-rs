@@ -5,7 +5,7 @@
   "area:actor-classic": [{"changed-files": [{"any-glob-to-any-file": [
     "crates/actor/bundle/**",
     "crates/actor/kernel/**",
-    "crates/actor/kernel-domain/**",
+    "crates/actor/domain/**",
     "crates/actor/port/**",
     "crates/actor/adaptor-*/**",
     "crates/actor/testkit/**"

@@ -36,7 +36,7 @@ use std::thread;
 use super::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 fn root() -> ActorPath {
   ActorPath::from_root(RootActorPath::new(Address::new("pekko", "mysys")))

@@ -7,7 +7,7 @@ pekko_source: >-
   by hand runs the tasks that are due in the order of their times)
 current_behavior: >-
   A step of a wheel that no thread moves holds a turn until the tasks it took out have run (`WheelTurn` in
-  `crates/actor/kernel-domain/src/actor/wheel_turn.rs`). A step of another context is turned away, and the
+  `crates/actor/domain/src/actor/wheel_turn.rs`). A step of another context is turned away, and the
   holder goes on for it. So on a host that names its callers the tasks run one after another in the order of
   their times since #3067.
   When `ExecutionHost::context_id` returns `None`, as with the `NoopExecutionHost` of a bundle without std,

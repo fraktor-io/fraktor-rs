@@ -21,7 +21,7 @@ use alloc::boxed::Box;
 use std::sync::{Arc as StdArc, Mutex};
 use std::vec::Vec;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use crate::kernel::{
   actor::{

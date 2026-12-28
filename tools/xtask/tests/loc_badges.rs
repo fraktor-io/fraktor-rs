@@ -263,8 +263,8 @@ fn fails_closed_on_hidden_crate_zero_crates_and_unmatched_crate_path() {
   // Unmatched path under crates/
   let unmatched = tempfile::tempdir().unwrap();
   write_workspace(unmatched.path(), &[("fraktor-actor-kernel", "crates/actor/kernel")]);
-  let bad = tokei(json!(5), json!(5), json!([report("./crates/actor/kernel-domain/src/lib.rs", 5)]));
+  let bad = tokei(json!(5), json!(5), json!([report("./crates/actor/domain/src/lib.rs", 5)]));
   let out = run_in(unmatched.path(), bad.to_string().as_bytes());
   assert_eq!(out.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&out.stderr).contains("crates/actor/kernel-domain/src/lib.rs"));
+  assert!(String::from_utf8_lossy(&out.stderr).contains("crates/actor/domain/src/lib.rs"));
 }

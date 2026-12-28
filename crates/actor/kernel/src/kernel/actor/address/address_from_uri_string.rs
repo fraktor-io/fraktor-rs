@@ -17,7 +17,7 @@
 //! Parses addresses from their `protocol://system@host:port` string form.
 
 use crate::kernel::actor::address::uri_parts::UriParts;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 /// Entry point for parsing an [`Address`] from a URI string.
 #[derive(Clone, Copy, Debug, Default)]

@@ -30,7 +30,7 @@
 fraktor-remote (バンドル) ──┬──> fraktor-remote-kernel ──┬──> fraktor-remote-domain
                             │                            ├──> fraktor-remote-port
                             │                            ├──> fraktor-actor-kernel ──> (actor port・domain)
-                            │                            ├──> fraktor-actor-kernel-domain (actor の公開値型)
+                            │                            ├──> fraktor-actor-domain (actor の公開値型)
                             │                            ├──> fraktor-actor-port
                             │                            ├──> fraktor-config-kernel (メッセージで届く `Config` の HOCON 構文解析)
                             │                            ├──> fraktor-stream-kernel (段 5 以降、Artery TCP/TLS 配線時)
@@ -56,7 +56,7 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 
 ### 1.2 `fraktor-remote-domain` に入れる純粋判定（Lean 4 証明対象）
 
-`fraktor-actor-kernel-domain`（`#1760`）と同じく `no_std`・依存ゼロ・Charon/Aeneas で全モジュールを Lean 4 へ翻訳し `sorry 0` で証明する。
+`fraktor-actor-domain`（`#1760`）と同じく `no_std`・依存ゼロ・Charon/Aeneas で全モジュールを Lean 4 へ翻訳し `sorry 0` で証明する。
 
 | ドメインモジュール | 純粋判定・値オブジェクト | 原典 `file:line` | 主な証明定理候補 |
 |---|---|---|---|

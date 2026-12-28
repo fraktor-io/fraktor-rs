@@ -21,12 +21,12 @@
 
 ## 配置と公開契約
 
-依存は `kernel → kernel-domain`、`kernel → port`、`adaptor-std → port`、`adaptor-tokio → port`。合成は `fraktor-actor` の既存の実行環境構築側で行い、カーネルには接続済みの port と型付き設定を渡す。`kernel-domain` は他の crate に依存せず、`port` と `kernel` とともに `no_std` を保つ。kernel の共有参照は `kernel::sync::{Arc, Weak}` を使う。根拠は `crates/actor/kernel/Cargo.toml:28–30`、`crates/actor/kernel-domain/src/lib.rs:17–26`、両 adaptor の `Cargo.toml:12–15` と [構造規約](../guides/coding-rules.ja.md)。
+依存は `kernel → kernel-domain`、`kernel → port`、`adaptor-std → port`、`adaptor-tokio → port`。合成は `fraktor-actor` の既存の実行環境構築側で行い、カーネルには接続済みの port と型付き設定を渡す。`kernel-domain` は他の crate に依存せず、`port` と `kernel` とともに `no_std` を保つ。kernel の共有参照は `kernel::sync::{Arc, Weak}` を使う。根拠は `crates/actor/kernel/Cargo.toml:28–30`、`crates/actor/domain/src/lib.rs:17–26`、両 adaptor の `Cargo.toml:12–15` と [構造規約](../guides/coding-rules.ja.md)。
 
 | クレート | 予定する配置 | 原典と責務 |
 |---|---|---|
 | `fraktor-actor-port` | `src/dns/`、`src/time.rs`、`src/id/`、#1756・#1757 の IO port | 既存のホスト設定・単調時計・ID 供給と、ソケット実装が満たす TCP・UDP の契約。 |
-| `fraktor-actor-kernel-domain` | `src/dns/cache.rs`、`resolution.rs`、`exchange.rs`、`request_ids.rs`、`tcp_frame.rs` と各責務の子モジュール | `SimpleDnsCache.Cache`・期限判定、`CachePolicyIsOrdered`、候補名とフェイルオーバ、応答・TC の採否、ID の予約状態、TCP フレーム境界。型と遷移は後述。 |
+| `fraktor-actor-domain` | `src/dns/cache.rs`、`resolution.rs`、`exchange.rs`、`request_ids.rs`、`tcp_frame.rs` と各責務の子モジュール | `SimpleDnsCache.Cache`・期限判定、`CachePolicyIsOrdered`、候補名とフェイルオーバ、応答・TC の採否、ID の予約状態、TCP フレーム境界。型と遷移は後述。 |
 | `fraktor-actor-kernel` | `src/kernel/io/dns.rs` の `Dns`、`dns/protocol.rs` と `protocol/`、`dns/records.rs` と `records/`、`dns/extension.rs` と `extension/` | `Dns`・`DnsExt`・拡張の `Settings`、`DnsProtocol.Resolve`・`Resolved`・`RequestType`、`IpVersionSelector`、レコードの型付けとアドレス選択。 [原典 `Dns.scala:36–179`][dns-api] [原典 `dns/DnsProtocol.scala:39–126`][dns-protocol] |
 | `fraktor-actor-kernel` | `src/kernel/io/dns/cache/` の `SimpleDnsCache` と `PeriodicCacheCleanup`、`dns/provider/` の `DnsProvider` と `AsyncDnsProvider`、`dns/dispatch/` の `SimpleDnsDispatch`・`AsyncDnsDispatch` | `SimpleDnsManager` と `AsyncDnsManager` のルーティング・定期掃除・`GetCache`。型付き provider が cache と `Props` を組み立てる。 [原典 `SimpleDnsManager.scala:25–63`][simple-manager] [原典 `DnsProvider.scala:26–45`][provider] [原典 `dns/internal/AsyncDnsProvider.scala:27–30`][async-provider] [原典 `dns/internal/AsyncDnsManager.scala:39–109`][async-manager] |
 | `fraktor-actor-kernel` | `src/kernel/io/dns/resolver/` の `AsyncDnsResolver`・`DnsResolutionActor`・`ResolutionAnswer`・`RequestIdInjector`、`dns/client/` の `DnsClient`・`TcpDnsClient` と非公開の質問・応答メッセージ | 同じキーの待ち手の集約、問い合わせごとの進行、UDP バインド・TCP フォールバック、停止・再起動時の後始末。 [原典 `dns/internal/AsyncDnsResolver.scala:90–150,183–458`][resolver] [原典 `dns/internal/DnsClient.scala:35–55,61–260`][udp-client] [原典 `dns/internal/TcpDnsClient.scala:29–117`][tcp-client] |
@@ -118,7 +118,7 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 
 ### Lean 4 の証明対象
 
-下表の定理名は実装時の登録案。Quint Verify 済みの不変条件・事前事後条件から `Spec.lean` を書き、Charon と Aeneas が実際に使用する `fraktor-actor-kernel-domain/src/dns/` から抽出した定義を `Proofs.lean` で証明する。`Proofs.lean` の冒頭に `.qnt` と action を記す。入力の比較は整数・判別値・スライスの演算で表せる形にする。時計、アクターの生存、ロック、ソケット、Unicode のライブラリ実装、OS 乱数の性質は MBT と境界試験で扱う。 [Lean 4 ガイド §1–3](../guides/lean-aeneas.ja.md)
+下表の定理名は実装時の登録案。Quint Verify 済みの不変条件・事前事後条件から `Spec.lean` を書き、Charon と Aeneas が実際に使用する `fraktor-actor-domain/src/dns/` から抽出した定義を `Proofs.lean` で証明する。`Proofs.lean` の冒頭に `.qnt` と action を記す。入力の比較は整数・判別値・スライスの演算で表せる形にする。時計、アクターの生存、ロック、ソケット、Unicode のライブラリ実装、OS 乱数の性質は MBT と境界試験で扱う。 [Lean 4 ガイド §1–3](../guides/lean-aeneas.ja.md)
 
 | 予定する定理 | Quint と実装上の対応 | 証明する事前・事後条件 |
 |---|---|---|

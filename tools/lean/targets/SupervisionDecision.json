@@ -3,13 +3,13 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/supervision/supervision_directive.rs",
-    "crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs",
-    "crates/actor/kernel-domain/src/supervision/supervision_policy.rs",
-    "crates/actor/kernel-domain/src/supervision/strategy_selection_input.rs",
-    "crates/actor/kernel-domain/src/supervision/strategy_selection.rs",
-    "crates/actor/kernel-domain/src/supervision/initialization_wrapper_kind.rs",
-    "crates/actor/kernel-domain/src/supervision/logged_cause.rs"
+    "crates/actor/domain/src/supervision/supervision_directive.rs",
+    "crates/actor/domain/src/supervision/supervision_failure_kind.rs",
+    "crates/actor/domain/src/supervision/supervision_policy.rs",
+    "crates/actor/domain/src/supervision/strategy_selection_input.rs",
+    "crates/actor/domain/src/supervision/strategy_selection.rs",
+    "crates/actor/domain/src/supervision/initialization_wrapper_kind.rs",
+    "crates/actor/domain/src/supervision/logged_cause.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

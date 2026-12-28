@@ -3,8 +3,8 @@ import RestartHistory.Funs
 import SupervisionDecision.Spec
 
 /-!
-Proofs for pure supervision decision logic extracted from `fraktor-actor-kernel-domain`
-(`crates/actor/kernel-domain/src/supervision/`):
+Proofs for pure supervision decision logic extracted from `fraktor-actor-domain`
+(`crates/actor/domain/src/supervision/`):
 - `supervision_directive.rs` (`SupervisionDirective`)
 - `supervision_failure_kind.rs` (`SupervisionFailureKind`)
 - `supervision_policy.rs` (`SupervisionPolicy`)
@@ -34,7 +34,7 @@ and the places that build an `ActorInitializationException` around what a start 
 
 namespace SupervisionDecision.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustDirective := supervision.supervision_directive.SupervisionDirective
 abbrev RustFailureKind := supervision.supervision_failure_kind.SupervisionFailureKind

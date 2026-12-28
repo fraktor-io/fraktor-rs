@@ -3,8 +3,8 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_action.rs",
-    "crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs"
+    "crates/actor/domain/src/actor/actor_ref_provider/bubble_walker_action.rs",
+    "crates/actor/domain/src/actor/actor_ref_provider/bubble_walker_state.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

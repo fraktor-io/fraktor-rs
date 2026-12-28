@@ -22,8 +22,8 @@ use alloc::string::ToString;
 use core::any::{self, Any, TypeId};
 use core::fmt;
 
-use fraktor_actor_kernel_domain::event::StackTraceDecision;
-use fraktor_actor_kernel_domain::supervision::SupervisionFailureKind;
+use fraktor_actor_domain::event::StackTraceDecision;
+use fraktor_actor_domain::supervision::SupervisionFailureKind;
 use fraktor_actor_port::execution_host;
 
 use crate::kernel::actor::logging::empty_mdc;

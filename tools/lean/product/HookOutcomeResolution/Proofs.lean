@@ -1,7 +1,7 @@
 import RestartHistory.Funs
 
 /-! Proofs of `HookOutcomeResolution::resolve` and `HookOutcomeResolution::is_failed`
-in `crates/actor/kernel-domain/src/supervision/hook_outcome_resolution.rs`
+in `crates/actor/domain/src/supervision/hook_outcome_resolution.rs`
 (#2193, PR 1 of #2191).
 
 Source of specification (Quint master):
@@ -62,7 +62,7 @@ end HookOutcomeResolution.Spec
 
 namespace HookOutcomeResolution.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain HookOutcomeResolution.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain HookOutcomeResolution.Spec
 open supervision.hook_outcome_resolution
 
 /-- Maps the Quint-derived specification resolution to the extracted Rust enum. -/

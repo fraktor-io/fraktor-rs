@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/executor/lookout_round.rs"
+    "crates/actor/domain/src/executor/lookout_round.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -9,7 +9,7 @@
   ],
   "axioms_file": "product/LookoutRound/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::executor::lookout_round::LookoutRound::new,crate::executor::lookout_round::LookoutRound::millis",
     "rustc_cap_lints": true,
     "cargo_args": [

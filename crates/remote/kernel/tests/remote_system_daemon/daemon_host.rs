@@ -25,6 +25,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -42,7 +43,6 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   remote_daemon::RemoteSystemDaemon,
   serialization::remote_deployment::{ActorFactoryRegistry, DaemonMsgCreate, RemoteDeploymentAllowList},

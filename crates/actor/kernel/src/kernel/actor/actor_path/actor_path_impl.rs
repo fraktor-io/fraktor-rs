@@ -32,7 +32,7 @@ use core::mem;
 use crate::kernel::actor::actor_path::root_actor_path::RootActorPath;
 use crate::kernel::actor::address::{ActorPathExtractor, AddressDisplay};
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
+use fraktor_actor_domain::actor::{ActorPathUid, Address};
 
 #[cfg(test)]
 #[path = "actor_path_impl_test.rs"]

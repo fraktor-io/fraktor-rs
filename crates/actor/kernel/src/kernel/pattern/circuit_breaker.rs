@@ -18,7 +18,7 @@
 //!
 //! Mirrors `org.apache.pekko.pattern.CircuitBreaker` for Rust futures and
 //! synchronous calls. The state machine lives in
-//! `fraktor_actor_kernel_domain::pattern`; this module runs its timers on a
+//! `fraktor_actor_domain::pattern`; this module runs its timers on a
 //! [`Scheduler`](crate::kernel::actor::scheduler::Scheduler) and its listeners
 //! on a [`TaskExecutor`](crate::kernel::actor::scheduler::TaskExecutor).
 
@@ -46,7 +46,7 @@ use alloc::string::String;
 use core::future::Future;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase;
+use fraktor_actor_domain::pattern::CircuitBreakerPhase;
 use fraktor_actor_port::Clock;
 
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId};

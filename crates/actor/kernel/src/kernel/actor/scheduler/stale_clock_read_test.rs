@@ -42,7 +42,7 @@ use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Light
 use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{dilated, CondvarSignal};
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};

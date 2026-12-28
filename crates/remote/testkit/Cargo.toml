@@ -19,7 +19,7 @@ workspace = true
 
 [dependencies]
 fraktor-actor-kernel = { workspace = true }
-fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-domain = { workspace = true }
 fraktor-remote-port = { workspace = true }
 fraktor-testkit = { workspace = true }
 

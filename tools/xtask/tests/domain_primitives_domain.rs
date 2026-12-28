@@ -74,7 +74,7 @@ fn identifier_and_path_helpers_reject_invalid_syntax() {
   assert!(ident(b"ActorPathUid"));
   assert!(!ident(b""));
   assert!(!ident(b"9Invalid"));
-  assert!(rust_type_path("fraktor_actor_kernel_domain::actor::ActorPathUid"));
+  assert!(rust_type_path("fraktor_actor_domain::actor::ActorPathUid"));
   assert!(!rust_type_path("ActorPathUid"));
   assert!(!rust_type_path("fraktor-actor::ActorPathUid"));
   assert!(!rust_type_path("fraktor_actor::"));

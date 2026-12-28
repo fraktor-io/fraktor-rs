@@ -1,6 +1,6 @@
 /-
 Proofs about `BubbleWalkerState`
-(`crates/actor/kernel-domain/src/actor/actor_ref_provider/bubble_walker_state.rs`, #2688), against
+(`crates/actor/domain/src/actor/actor_ref_provider/bubble_walker_state.rs`, #2688), against
 the Spec translated from `crates/actor/bundle/specs/bubble_walker.qnt`:
 
 | `bubble_walker.qnt` | theorem |
@@ -17,7 +17,7 @@ import BubbleWalker.Spec
 
 namespace BubbleWalker.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustState := actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState
 abbrev RustAction := actor.actor_ref_provider.bubble_walker_action.BubbleWalkerAction

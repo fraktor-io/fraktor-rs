@@ -28,7 +28,7 @@ use crate::kernel::routing::router_config::RouterConfig;
 
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use std::thread;
 fn executor() -> Executor {
   let address = Address::new("pekko", "UnnamedChildNames");

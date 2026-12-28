@@ -122,7 +122,7 @@ use alloc::collections::VecDeque;
 use core::any::Any;
 use core::mem;
 use core::slice;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 use std::eprintln;
 use std::panic as std_panic;
@@ -7770,7 +7770,7 @@ mod closed_mailbox_system_messages {
   use alloc::format;
   use core::any;
   use core::time::Duration;
-  use fraktor_actor_kernel_domain::actor::Address;
+  use fraktor_actor_domain::actor::Address;
   use std::sync::atomic::{AtomicUsize, Ordering};
   use std::sync::Mutex;
   use std::sync::OnceLock;
@@ -8559,7 +8559,7 @@ mod full_bounded_mailbox {
   use crate::kernel::sync::Arc;
   use crate::kernel::sync::SpinLockFactory;
   use crate::kernel::tests::ChannelBoundary;
-  use fraktor_actor_kernel_domain::actor::Address;
+  use fraktor_actor_domain::actor::Address;
 
   // What a subscriber saw: the kind of event, the payload, the sender and
   // the recipient.
@@ -9722,7 +9722,7 @@ mod stage4c2_tests {
     executor::{ActorTree, SharedTables},
     sync::Weak,
   };
-  use fraktor_actor_kernel_domain::actor::Address;
+  use fraktor_actor_domain::actor::Address;
 
   fn assert_send_sync<T: Send + Sync>() {}
 

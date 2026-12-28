@@ -23,7 +23,7 @@ use alloc::vec::Vec;
 use core::any::type_name;
 use core::mem;
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::scheduler::SchedulerTick;
 use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;

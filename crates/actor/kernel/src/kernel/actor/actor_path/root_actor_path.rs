@@ -24,7 +24,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::kernel::actor::actor_path::ActorPath;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 #[cfg(test)]
 #[path = "root_actor_path_test.rs"]

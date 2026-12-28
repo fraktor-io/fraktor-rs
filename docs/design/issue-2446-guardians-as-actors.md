@@ -352,7 +352,7 @@ built, and each starts after others can find it (`actor/ActorRefProvider.scala:5
 except for the rule of section 4.8.
 
 The set of hooks is a small state machine without references to actors, in
-`crates/actor/kernel-domain/src/actor/`. It is generic over the key of a hook:
+`crates/actor/domain/src/actor/`. It is generic over the key of a hook:
 
 | State | Event | Next state | Action |
 | --- | --- | --- | --- |

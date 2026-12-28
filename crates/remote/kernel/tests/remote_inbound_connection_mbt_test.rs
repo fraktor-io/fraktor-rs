@@ -28,7 +28,7 @@ mod support {
 use std::borrow::Cow;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   envelope_header::{EnvelopeHeaderError, FixedHeader},
   framing::{FrameLength, FrameLimits, StreamId, TcpMagic},

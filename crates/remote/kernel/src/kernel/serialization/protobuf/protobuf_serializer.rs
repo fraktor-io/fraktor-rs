@@ -24,6 +24,7 @@ use alloc::{
 };
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -36,7 +37,6 @@ use fraktor_actor_kernel::kernel::{
     SerializerWithStringManifest,
   },
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::allow_list::{ClassStanding, ManifestClass, ParseVerdict};
 
 use super::{

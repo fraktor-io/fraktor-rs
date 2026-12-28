@@ -27,7 +27,7 @@ use std::{
   panic::catch_unwind,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use itf::from_str;
 use serde::Deserialize;
 

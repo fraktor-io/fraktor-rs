@@ -8,8 +8,8 @@ use super::*;
 #[test]
 fn matches_flat_and_two_level_crates_and_rejects_wrong_crate_name() {
   let dir = tempdir().unwrap();
-  let flat_rel = "crates/fraktor-actor-kernel-domain/src/executor/decision.rs";
-  let grouped_rel = "crates/actor/kernel-domain/src/executor/decision.rs";
+  let flat_rel = "crates/fraktor-actor-domain/src/executor/decision.rs";
+  let grouped_rel = "crates/actor/domain/src/executor/decision.rs";
   for rel in [flat_rel, grouped_rel] {
     let full = dir.path().join(rel);
     fs::create_dir_all(full.parent().unwrap()).unwrap();
@@ -17,22 +17,22 @@ fn matches_flat_and_two_level_crates_and_rejects_wrong_crate_name() {
   }
 
   let flat_crates =
-    BTreeMap::from([("crates/fraktor-actor-kernel-domain".to_owned(), "fraktor-actor-kernel-domain".to_owned())]);
+    BTreeMap::from([("crates/fraktor-actor-domain".to_owned(), "fraktor-actor-domain".to_owned())]);
   let grouped_crates =
-    BTreeMap::from([("crates/actor/kernel-domain".to_owned(), "fraktor-actor-kernel-domain".to_owned())]);
+    BTreeMap::from([("crates/actor/domain".to_owned(), "fraktor-actor-domain".to_owned())]);
 
   assert!(
-    rust_declares_type(dir.path(), flat_rel, "fraktor_actor_kernel_domain::executor::Decision", &flat_crates).unwrap()
+    rust_declares_type(dir.path(), flat_rel, "fraktor_actor_domain::executor::Decision", &flat_crates).unwrap()
   );
   assert!(rust_declares_type(
     dir.path(),
     grouped_rel,
-    "fraktor_actor_kernel_domain::executor::Decision",
+    "fraktor_actor_domain::executor::Decision",
     &grouped_crates
   )
   .unwrap());
-  // Directory leaf `kernel_domain` must not pass when the crate package name is `fraktor-actor-kernel-domain`.
-  assert!(!rust_declares_type(dir.path(), grouped_rel, "kernel_domain::executor::Decision", &grouped_crates).unwrap());
+  // Directory leaf `domain` must not pass when the crate package name is `fraktor-actor-domain`.
+  assert!(!rust_declares_type(dir.path(), grouped_rel, "domain::executor::Decision", &grouped_crates).unwrap());
 }
 
 #[test]

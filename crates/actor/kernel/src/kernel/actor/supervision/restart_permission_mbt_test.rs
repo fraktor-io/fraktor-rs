@@ -31,7 +31,7 @@ use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use fraktor_actor_kernel_domain::supervision::{RestartHistory, RetryLimit};
+use fraktor_actor_domain::supervision::{RestartHistory, RetryLimit};
 
 use crate::kernel::tests::{assert_rejects_mutants, pick_i64, run_mbt, TraceMutant};
 

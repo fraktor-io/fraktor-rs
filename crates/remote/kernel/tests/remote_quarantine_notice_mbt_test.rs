@@ -20,7 +20,7 @@
 use std::borrow::Cow;
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result, result::Result as PortResult};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   compression_table::TableVersion,
   framing::{FrameLength, StreamId, TcpMagic},

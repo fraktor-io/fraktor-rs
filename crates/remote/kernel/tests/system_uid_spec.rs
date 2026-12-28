@@ -19,7 +19,7 @@
 
 extern crate fraktor_remote_testkit;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{artery::SystemUid, control::UniqueAddress};
 
 #[test]

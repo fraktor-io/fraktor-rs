@@ -4,7 +4,7 @@ import BackoffFactorRange.Proofs
 import BackoffOptions.Spec
 
 /-! Proofs about `BackoffResetPolicy::resolve`
-(`crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs`, #3040), against the Spec translated
+(`crates/actor/domain/src/pattern/backoff_reset_policy.rs`, #3040), against the Spec translated
 from `crates/actor/kernel/specs/interface/backoff_options_contract.qnt`:
 
 | `backoff_options_contract.qnt` | theorem |
@@ -22,7 +22,7 @@ the infinities among them. -/
 
 namespace BackoffOptions.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain BackoffOptions.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain BackoffOptions.Spec
 open pattern.backoff_reset_policy pattern.backoff_options_rejection
 open BackoffFactorRange.Spec (Double)
 open BackoffFactorRange.Proofs (is_random_factor_returns)

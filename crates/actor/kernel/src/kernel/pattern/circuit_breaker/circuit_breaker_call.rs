@@ -23,7 +23,7 @@ use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase;
+use fraktor_actor_domain::pattern::CircuitBreakerPhase;
 
 use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, SchedulerTask, TaskExecutor,

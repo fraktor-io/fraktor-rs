@@ -33,7 +33,7 @@ use crate::kernel::executor::noop_boundary::NoOpBoundary;
 use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
 use crate::kernel::tests::StdLockFactory;
 use core::error::Error;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use std::panic::catch_unwind;
 
 type Create = fn(&SharedTables, &ActorRef, SupervisorStrategy) -> ActorRef;

@@ -24,8 +24,8 @@ use core::slice;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_kernel_domain::supervision::RestartHistory;
+use fraktor_actor_domain::actor::Address;
+use fraktor_actor_domain::supervision::RestartHistory;
 use fraktor_actor_port::sync::{LockFactory, RawLock};
 use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
 

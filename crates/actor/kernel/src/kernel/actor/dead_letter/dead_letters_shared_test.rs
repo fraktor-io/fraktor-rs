@@ -54,7 +54,7 @@ use crate::kernel::actor::ActorContext;
 /// does not derive).
 #[cfg(feature = "test-support")]
 use core::any::Any;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 #[cfg(feature = "test-support")]
 use std::sync::atomic::AtomicBool;
 #[cfg(feature = "test-support")]

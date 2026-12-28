@@ -25,7 +25,7 @@ use std::{
   sync::atomic::{AtomicU64, Ordering},
 };
 
-use fraktor_actor_kernel_domain::actor::ActorPathUid;
+use fraktor_actor_domain::actor::ActorPathUid;
 use fraktor_testkit_pbt::{
   boundary::actor_path_uid::{ActorPathUidGenerator, ActorPathUidInput},
   corpus::FailureRecord,

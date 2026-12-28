@@ -1,8 +1,8 @@
 /-
 Proofs about the score and the scan step of a smallest-mailbox router
-(`crates/actor/kernel-domain/src/routing/mailbox_depth.rs`,
-`crates/actor/kernel-domain/src/routing/routee_mailbox_load.rs` and
-`crates/actor/kernel-domain/src/routing/smallest_mailbox_scan.rs`, #2671), against the
+(`crates/actor/domain/src/routing/mailbox_depth.rs`,
+`crates/actor/domain/src/routing/routee_mailbox_load.rs` and
+`crates/actor/domain/src/routing/smallest_mailbox_scan.rs`, #2671), against the
 Spec translated from `crates/actor/kernel/specs/interface/smallest_mailbox_routing_contract.qnt`:
 
 | `smallest_mailbox_routing.qnt`           | theorem             |
@@ -22,7 +22,7 @@ import SmallestMailbox.Spec
 
 namespace SmallestMailbox.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open SmallestMailbox.Spec
 
 private theorem i64_max_val : core.num.I64.MAX.val = 9223372036854775807 := by decide

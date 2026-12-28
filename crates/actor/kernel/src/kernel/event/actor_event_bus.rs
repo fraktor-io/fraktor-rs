@@ -31,7 +31,7 @@ use crate::kernel::event::EventStream;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
-use fraktor_actor_kernel_domain::event::NotificationSequence;
+use fraktor_actor_domain::event::NotificationSequence;
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]

@@ -18,7 +18,7 @@
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::SupervisorStrategy;
-use fraktor_actor_kernel_domain::supervision::RestartHistory;
+use fraktor_actor_domain::supervision::RestartHistory;
 
 /// What a parent's table keeps of one child (Pekko's `ChildRestartStats`
 /// together with the strategy the child was started under).

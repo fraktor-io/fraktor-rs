@@ -22,7 +22,7 @@
 
 //! The place of a new actor below its parent, for [`SharedTables`].
 
-use fraktor_actor_kernel_domain::supervision::RestartHistory;
+use fraktor_actor_domain::supervision::RestartHistory;
 
 use super::super::{
   children::{ActorNode, ChildRecord, ChildrenHub, ChildrenState, ReservedName},

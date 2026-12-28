@@ -26,7 +26,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::handshake::HandshakePhase;
 use fraktor_remote_kernel::kernel::{
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},

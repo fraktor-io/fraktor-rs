@@ -1,10 +1,10 @@
-# Responsibility boundary of `fraktor-actor-kernel-domain` (DDD domain layer) and full kernel inventory (#2163 phase 1)
+# Responsibility boundary of `fraktor-actor-domain` (DDD domain layer) and full kernel inventory (#2163 phase 1)
 
 English | [日本語](./kernel-domain-ddd-boundary.ja.md)
 
-`fraktor-actor-kernel-domain` is not a dumping ground for extracted decision logic solely for Lean verification. It is the DDD domain layer, and the domain objects placed there are also verified in Lean (owner directive, 2026-12-09). This document defines three things:
+`fraktor-actor-domain` is not a dumping ground for extracted decision logic solely for Lean verification. It is the DDD domain layer, and the domain objects placed there are also verified in Lean (owner directive, 2026-12-09). This document defines three things:
 
-1. The criteria for deciding which types belong in `fraktor-actor-kernel-domain` and which types stay in `fraktor-actor-kernel`.
+1. The criteria for deciding which types belong in `fraktor-actor-domain` and which types stay in `fraktor-actor-kernel`.
 2. A full inventory classifying every file under `crates/actor/kernel/src/` against those criteria.
 3. The phased migration order (Waves) split into small PRs, together with the Lean 4 proofs to build in each Wave.
 
@@ -31,7 +31,7 @@ Place a type and its methods in `kernel-domain` when all of the following condit
 - The type has at least one invariant or decision (branching, state transition, priority rule, or numeric bound) that can be stated as a Lean 4 theorem.
 - The type is `no_std` with zero crate dependencies (`KERNEL_DOMAIN: set()` in `scripts/check_crate_dependencies.py`). It uses only `core`, and does not use `alloc` today (whether to allow `alloc` is Decision B in Section 7).
 - The type contains no interior mutability (`Cell`, `RefCell`, `spin::Once`, locks, atomics), no shared ownership (`Arc`, `Weak`), no trait objects, no closures, no `Future` or `Waker`, and no `TypeId`.
-- Dependencies point strictly one way, from `fraktor-actor-kernel` to `fraktor-actor-kernel-domain`. Domain code never names kernel types.
+- Dependencies point strictly one way, from `fraktor-actor-kernel` to `fraktor-actor-domain`. Domain code never names kernel types.
 
 ### 2.2 What stays in `kernel`
 
@@ -62,13 +62,13 @@ A domain service is a pure function that belongs to no VO or entity, or an opera
 ### 2.5 Lean 4 proofs are mandatory (#2164)
 
 - Every file moved to `kernel-domain` must include Lean 4 proofs in the same PR. Proofs must not use `sorry`.
-- Proofs must target the Lean code extracted from domain Rust via Charon and Aeneas (`extract.crate_dir = crates/actor/kernel-domain` in `tools/lean/targets/<Name>.json`). Proofs against a hand-written model alone are insufficient.
+- Proofs must target the Lean code extracted from domain Rust via Charon and Aeneas (`extract.crate_dir = crates/actor/domain` in `tools/lean/targets/<Name>.json`). Proofs against a hand-written model alone are insufficient.
 - Do not move types that have no decision logic just to write vacuous theorems (Section 2.7).
 - Add one `Lean #<issue>: <theorem-name>` line per added theorem in the commit message (Section 2 of `lean-lines-howto.md`).
 
 ### 2.6 Cross-crate re-exports are forbidden
 
-- `kernel`, tests, and `tools` crates must reference domain types at their defining path (`fraktor_actor_kernel_domain::<module>::<Type>`). `kernel` must not re-export domain types with `pub use` (see the `module-wiring` rule in `CLAUDE.md`).
+- `kernel`, tests, and `tools` crates must reference domain types at their defining path (`fraktor_actor_domain::<module>::<Type>`). `kernel` must not re-export domain types with `pub use` (see the `module-wiring` rule in `CLAUDE.md`).
 - Inside `kernel-domain`, wiring is restricted to a direct parent exposing a leaf module via `mod x; pub use x::X;`. Do not flatten domain modules; mirror the kernel's boundary hierarchy (`actor_ref`, `supervision`, `dispatch`, `executor`, and similar modules).
 
 ### 2.7 Two migration patterns
@@ -82,7 +82,7 @@ A domain service is a pure function that belongs to no VO or entity, or an opera
 
 Core extraction creates two parallel types of the same shape. Moving public types wholesale into `kernel-domain` and exposing them through user-facing re-exports is another option, but the owner will decide the re-export policy later. That choice is listed as Decision A in Section 7. Until that decision lands, use core extraction.
 
-For the `Address` phase, following the owner ruling, values and decisions move to `kernel-domain`, while URI parsing and formatting stay in `kernel`. Approved public value objects are defined in `fraktor_actor_kernel_domain::actor`, and `typed` and `typed` testkit reference them directly.
+For the `Address` phase, following the owner ruling, values and decisions move to `kernel-domain`, while URI parsing and formatting stay in `kernel`. Approved public value objects are defined in `fraktor_actor_domain::actor`, and `typed` and `typed` testkit reference them directly.
 
 Do not move VOs without decision logic (plain enums or wrappers) by themselves. Move them in the same Wave that extracts the decision using them.
 
@@ -152,7 +152,7 @@ Each Wave is a single PR. No Wave changes the public kernel API. Common steps fo
   - For core extractions, the new domain file is an added file rather than a git rename. Copy every copyright and attribution notice from the source kernel file's header verbatim into the extracted domain file's header (`docs/design/issue-206-license-policy.md:104-106`, Apache-2.0 Section 4(c)). For example, when extracting from `push_timeout.rs` in W1, copy the ASF notice, `This file is part of the Apache Pekko project, which was derived from Akka.`, `Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>`, and `This file has been modified from the Apache Pekko original.` in their original order. If the source file carries third-party copyright notices (listed in the manifest's third-party notice column), copy those verbatim as well.
 - Move tests (`*_test.rs`) into `kernel-domain` alongside the type. Update kernel call sites to import from the defining path.
 - Point `rust_paths` and `extract` (`crate_dir`, `start_from`, `cargo_args`) for the target in `tools/lean/targets/<Name>.json` at `kernel-domain`, and regenerate Charon and Aeneas outputs. Wrap local Lean runs with `heavy-queue run --kind lean`.
-- The RestartHistory target has no `start_from` and extracts the entire `kernel-domain` crate (`rust_paths: crates/actor/kernel-domain/*`). Adding any file to `kernel-domain` changes generated files such as `tools/lean/product/RestartHistory/Types.lean` and `Funs.lean`. Merge Waves strictly one at a time rather than opening them in parallel.
+- The RestartHistory target has no `start_from` and extracts the entire `kernel-domain` crate (`rust_paths: crates/actor/domain/*`). Adding any file to `kernel-domain` changes generated files such as `tools/lean/product/RestartHistory/Types.lean` and `Funs.lean`. Merge Waves strictly one at a time rather than opening them in parallel.
 - Because behavior does not change, existing `.qnt` specs and MBT tests should pass after updating Rust paths. If any fail, fix them in the same Wave.
 
 In the table below, "Files naming type" counts files matched by `grep -rlw` for the moved type names at `470039464`. Matches in crates outside `kernel` refer to the public kernel type and are not edited during core extraction.
@@ -171,14 +171,14 @@ Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without f
 
 ### W1: Push timeout (`PushTimeout`)
 
-- Place the core of `PushTimeout` (`actor/dispatch_settings/push_timeout.rs:34`) in `fraktor_actor_kernel_domain::dispatch::push_timeout`. `from_signed_nanos`, `resolve`, and `is_immediate` are methods on `PushTimeout` itself, so they are not domain services.
+- Place the core of `PushTimeout` (`actor/dispatch_settings/push_timeout.rs:34`) in `fraktor_actor_domain::dispatch::push_timeout`. `from_signed_nanos`, `resolve`, and `is_immediate` are methods on `PushTimeout` itself, so they are not domain services.
 - BoundedPushWait currently proves a hand-written model (`rust_paths` empty). In W1, add Lean extracted from `kernel-domain` and reprove the 6 `PushTimeout` theorems (`negative_nanos_is_infinite`, `zero_nanos_is_immediate`, `positive_nanos_is_finite`, `bounded_capacity_id_always_immediate`, `explicit_setting_wins`, `unset_falls_back_to_default`) against the generated functions. Keep the 7 `decide` theorems on the model until W1b.
 - Extraction compatibility has not been verified yet. `PushTimeout::Finite` holds `core::time::Duration`, whose Aeneas representation exists in RoundUp's `CoreTime.lean`. Verify extraction succeeds first when starting W1.
 - W1 is scheduled first for two reasons: the model theorems already exist, and the file was just added in #1512 (`470039464`), so conflicts with concurrent work are unlikely.
 
 ### W3: Default supervision decisions
 
-- Place the cores of `Directive` (`actor/supervision/directive.rs:32`), `FailureKind` (`failure_kind.rs:27`), and `RestartWindow` (`restart_window.rs:30`) in `fraktor_actor_kernel_domain::supervision`.
+- Place the cores of `Directive` (`actor/supervision/directive.rs:32`), `FailureKind` (`failure_kind.rs:27`), and `RestartWindow` (`restart_window.rs:30`) in `fraktor_actor_domain::supervision`.
 - Move `default_directive` (`supervisor_strategy.rs:69`) to `FailureKind::default_directive`, and move the `FailureKind`-to-`Directive` part of `restart_on_exception` (`:61`) to `FailureKind::exception_directive`. Keep reading `FailureCause` in `kernel`. Both are methods on `FailureKind`, so they are not domain services.
 - `Directive` has no decision logic itself, but moves together as the return value of `FailureKind`'s methods (Section 2.7). Do not write standalone theorems for `Directive`.
 - `RestartWindow::duration` (truncation to milliseconds and capping at `i32::MAX` milliseconds) builds the window passed to domain's `RestartHistory::request_permission`, so add its theorems to the RestartHistory target.
@@ -199,19 +199,19 @@ Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without f
 
 ### W5: Dispatch and deploy configuration VOs
 
-- Place the cores of `CapacityLimit` (`from_count`, `bound`, `allows`), `Throughput` (`new` clamping 0 to 1), and `ThroughputDeadline` (`new` rejecting below 1 ms, saturating `from`) in `fraktor_actor_kernel_domain::dispatch`, and the core of `Scope::with_fallback` in `fraktor_actor_kernel_domain::deploy`.
+- Place the cores of `CapacityLimit` (`from_count`, `bound`, `allows`), `Throughput` (`new` clamping 0 to 1), and `ThroughputDeadline` (`new` rejecting below 1 ms, saturating `from`) in `fraktor_actor_domain::dispatch`, and the core of `Scope::with_fallback` in `fraktor_actor_domain::deploy`.
 - Proposed theorems: `from_count_zero_is_unlimited`, `bound_of_from_count_positive`, `allows_iff_below_bound`, `unlimited_allows_all`, `new_zero_is_one`, `messages_is_positive`, `new_rejects_below_one_milli`, `new_accepts_from_one_milli`, `from_saturates`, `with_fallback_local_keeps`, `no_scope_given_defers`.
 - Do not move `MailboxDefinition` (constructor only, no decisions) or `MessagePriority` (plain `i32` wrapper).
 
 ### W1b and W2: After approval in 6.2
 
 - W1b moves `PushWaitDecision` whole and switches the 7 `decide` theorems in BoundedPushWait to extracted proofs. Because `decide` compares `Duration::as_nanos` (`u128`), verify extraction works when starting W1b.
-- W2 moves the 4 files in `actor/actor_ref/` whole into `fraktor_actor_kernel_domain::actor_ref` and repoints ChildSelection extraction to `kernel-domain`. Because ChildSelection extracts all 4 files as one target for its 14 theorems, do not move 3 files ahead while leaving `SingleChild` behind.
+- W2 moves the 4 files in `actor/actor_ref/` whole into `fraktor_actor_domain::actor_ref` and repoints ChildSelection extraction to `kernel-domain`. Because ChildSelection extracts all 4 files as one target for its 14 theorems, do not move 3 files ahead while leaving `SingleChild` behind.
 
 ### W6: Token bucket (after Decision D)
 
 - `TokenBucket` is an entity tracking remaining tokens and the last timestamp. Today it takes `fraktor-actor-port`'s `Clock` trait as a type parameter, so it cannot move to `kernel-domain`.
-- Once Decision D approves taking time as a `now: i64` parameter, place the core in `fraktor_actor_kernel_domain::timing::token_bucket` and prove the existing TokenBucket theorems (`offer_step`, `offer_qnt_invariants`, and similar modules) on Lean extracted from `kernel-domain`. Add `new_rejects_negative_capacity` and `new_rejects_non_positive_period` for the `new` validation branches in `token_bucket_value.rs` (rejecting negative capacity and non-positive period).
+- Once Decision D approves taking time as a `now: i64` parameter, place the core in `fraktor_actor_domain::timing::token_bucket` and prove the existing TokenBucket theorems (`offer_step`, `offer_qnt_invariants`, and similar modules) on Lean extracted from `kernel-domain`. Add `new_rejects_negative_capacity` and `new_rejects_non_positive_period` for the `new` validation branches in `token_bucket_value.rs` (rejecting negative capacity and non-positive period).
 
 ### Remaining items outside these Waves
 
@@ -225,7 +225,7 @@ Eleven files across W1, W3, W4, and W5 (10 VOs and 1 entity) can start without f
 - `round_up`, `wheel_deadline_for_ticks`, and `wheel_deadline_rounded` are free functions belonging to no type and spanning two values (tick duration and delay). Under Section 2.4, they qualify as a domain service. Extracted proofs already exist under the RoundUp target.
 - Two options exist:
   - Option 1 (recommended): Introduce a tick-duration VO (such as `TickDuration`) and make all three functions methods on it. This avoids creating a domain service.
-  - Option 2: Place them as a domain service in `fraktor_actor_kernel_domain::scheduler`.
+  - Option 2: Place them as a domain service in `fraktor_actor_domain::scheduler`.
 - Do not move the file until one option is approved.
 
 ### 6.2 Functions computing a result value from multiple inputs (`decide`, `pick_from`)
@@ -395,12 +395,12 @@ Column definitions:
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs:61` | `ActorRefKind` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
-| `crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs:26` | `ActorUid` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_kernel_domain::actor_ref::actor_uid` | fraktor-actor-kernel, tools/lean | ChildSelection (repoint extraction to `kernel-domain`): `get_eq`, `admits_eq`, `one_incarnation` | Whole move (crate-internal). ChildSelection extracts all 4 files as one target, so waits on 6.2 together with `SingleChild` |
+| `crates/actor/kernel/src/kernel/actor/actor_ref/actor_uid.rs:26` | `ActorUid` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_domain::actor_ref::actor_uid` | fraktor-actor-kernel, tools/lean | ChildSelection (repoint extraction to `kernel-domain`): `get_eq`, `admits_eq`, `one_incarnation` | Whole move (crate-internal). ChildSelection extracts all 4 files as one target, so waits on 6.2 together with `SingleChild` |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/creator_key.rs:25` | `CreatorKey` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/endpoint.rs:31` | `SystemRoute`, `RoutedBoundary`, `GatedBoundary`, `DeadLettersEndpoint`, `Endpoint`, `WeakEndpoint` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/actor/actor_ref/parent_cell.rs:27` | `ParentCell` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_kernel_domain::actor_ref::parent_cell` | fraktor-actor-kernel, tools/lean | ChildSelection: `from_current_eq`, `sees_children_eq`, `from_current_sees` | Whole move (crate-internal). Waits on 6.2 together with `SingleChild` |
-| `crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs:27` | `SingleChild` | Domain service candidate | Needs owner decision 6.2 (W2) | `fraktor_actor_kernel_domain::actor_ref::single_child` | fraktor-actor-kernel, tools/lean | ChildSelection: `pick_eq`, `pick_any_eq`, `pick_from_eq`, `other_uid_reaches_nobody`, `terminated_reaches_nobody` | `pick_from` spanning 4 inputs (Section 6.2) |
-| `crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs:29` | `UidSelector` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_kernel_domain::actor_ref::uid_selector` | fraktor-actor-kernel, tools/lean | ChildSelection: `from_raw_eq`, `any_eq`, `hash_zero_is_any` | Whole move (crate-internal). Waits on 6.2 together with `SingleChild` |
+| `crates/actor/kernel/src/kernel/actor/actor_ref/parent_cell.rs:27` | `ParentCell` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_domain::actor_ref::parent_cell` | fraktor-actor-kernel, tools/lean | ChildSelection: `from_current_eq`, `sees_children_eq`, `from_current_sees` | Whole move (crate-internal). Waits on 6.2 together with `SingleChild` |
+| `crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs:27` | `SingleChild` | Domain service candidate | Needs owner decision 6.2 (W2) | `fraktor_actor_domain::actor_ref::single_child` | fraktor-actor-kernel, tools/lean | ChildSelection: `pick_eq`, `pick_any_eq`, `pick_from_eq`, `other_uid_reaches_nobody`, `terminated_reaches_nobody` | `pick_from` spanning 4 inputs (Section 6.2) |
+| `crates/actor/kernel/src/kernel/actor/actor_ref/uid_selector.rs:29` | `UidSelector` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_domain::actor_ref::uid_selector` | fraktor-actor-kernel, tools/lean | ChildSelection: `from_raw_eq`, `any_eq`, `hash_zero_is_any` | Whole move (crate-internal). Waits on 6.2 together with `SingleChild` |
 | `crates/actor/kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs:37` | `WeakActorRef` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `endpoint` |
 
 ### 8.5 `kernel/actor/actor_system` (46 files)
@@ -479,20 +479,20 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/deploy/number_of_instances.rs:30` | `NumberOfInstances` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/actor/kernel/src/kernel/actor/deploy/resizer_section.rs:23` | `ResizerSection` | VO (no decision) | Keep in kernel | — | — | — | Plain config record without decision logic. Decisions already live in domain `ResizerBounds`. Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/actor/deploy/router_selection.rs:63` | `RouterSelection` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
-| `crates/actor/kernel/src/kernel/actor/deploy/scope.rs:24` | `Scope` | VO | Migration target W5 | `fraktor_actor_kernel_domain::deploy::scope` | fraktor-actor-kernel, fraktor-actor, tools/syn-check | New Deploy: `with_fallback_local_keeps`, `no_scope_given_defers` | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/actor/deploy/scope.rs:24` | `Scope` | VO | Migration target W5 | `fraktor_actor_domain::deploy::scope` | fraktor-actor-kernel, fraktor-actor, tools/syn-check | New Deploy: `with_fallback_local_keeps`, `no_scope_given_defers` | Core extraction (public type) |
 
 ### 8.8 `kernel/actor/dispatch_settings` (8 files)
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/actor/dispatch_settings/capacity_limit.rs:28` | `CapacityLimit` | VO | Migration target W5 | `fraktor_actor_kernel_domain::dispatch::capacity_limit` | fraktor-actor-kernel, fraktor-actor | New DispatchSettings: `from_count_zero_is_unlimited`, `bound_of_from_count_positive`, `allows_iff_below_bound`, `unlimited_allows_all` | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/actor/dispatch_settings/capacity_limit.rs:28` | `CapacityLimit` | VO | Migration target W5 | `fraktor_actor_domain::dispatch::capacity_limit` | fraktor-actor-kernel, fraktor-actor | New DispatchSettings: `from_count_zero_is_unlimited`, `bound_of_from_count_positive`, `allows_iff_below_bound`, `unlimited_allows_all` | Core extraction (public type) |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/dispatch_resolution_error.rs:29` | `DispatchResolutionError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/dispatch_settings_value.rs:77` | `DispatchSettings` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `mailbox_kind`, `setup_trait` |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_definition.rs:30` | `MailboxDefinition` | VO (no decision) | Keep in kernel | — | — | — | Constructor only, no decision logic. Capacity decisions live in `CapacityLimit`. Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_kind.rs:31` | `MailboxKind` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_requirement.rs:26` | `MailboxRequirement` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Has requirement-vs-capability matching logic. Candidate together with `MailboxSemantics` if Decision B passes |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_semantics.rs:29` | `MailboxSemantics` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Has requirement-vs-capability matching logic. Candidate together with `MailboxRequirement` if Decision B passes |
-| `crates/actor/kernel/src/kernel/actor/dispatch_settings/push_timeout.rs:34` | `PushTimeout` | VO | Migration target W1 | `fraktor_actor_kernel_domain::dispatch::push_timeout` | fraktor-actor-kernel, fraktor-actor, tools/lean | Add extraction to BoundedPushWait: `negative_nanos_is_infinite`, `zero_nanos_is_immediate`, `positive_nanos_is_finite`, `bounded_capacity_id_always_immediate`, `explicit_setting_wins`, `unset_falls_back_to_default` (reprove the 6 `from_signed_nanos` / `resolve` theorems on generated functions) | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/actor/dispatch_settings/push_timeout.rs:34` | `PushTimeout` | VO | Migration target W1 | `fraktor_actor_domain::dispatch::push_timeout` | fraktor-actor-kernel, fraktor-actor, tools/lean | Add extraction to BoundedPushWait: `negative_nanos_is_infinite`, `zero_nanos_is_immediate`, `positive_nanos_is_finite`, `bounded_capacity_id_always_immediate`, `explicit_setting_wins`, `unset_falls_back_to_default` (reprove the 6 `from_signed_nanos` / `resolve` theorems on generated functions) | Core extraction (public type) |
 
 ### 8.9 `kernel/actor/extension` (6 files)
 
@@ -549,7 +549,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/scheduler/not_cancellable.rs:27` | `NotCancellable` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `cancellable` |
 | `crates/actor/kernel/src/kernel/actor/scheduler/repeat_control.rs:25` | `RepeatControl` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/actor/scheduler/repeating_message_task.rs:26` | `RepeatingMessageTask` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value`, `scheduler_task` |
-| `crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs:1` | Functions only | Domain service candidate | Needs owner decision E | `fraktor_actor_kernel_domain::scheduler::tick_duration` (if wrapped as VO) | fraktor-actor-kernel | RoundUp (repoint extraction to `kernel-domain`): `round_up_spec`, `ceil_bounds` | Free functions belonging to no type (Section 6.1) |
+| `crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs:1` | Functions only | Domain service candidate | Needs owner decision E | `fraktor_actor_domain::scheduler::tick_duration` (if wrapped as VO) | fraktor-actor-kernel | RoundUp (repoint extraction to `kernel-domain`): `round_up_spec`, `ceil_bounds` | Free functions belonging to no type (Section 6.1) |
 | `crates/actor/kernel/src/kernel/actor/scheduler/schedule_error.rs:28` | `ScheduleError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_task.rs:27` | `SchedulerTask` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs:35` | `Scheduler` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, trait definition (extension point / port) |
@@ -572,15 +572,15 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/supervision/actor_error.rs:29` | `ErrorVTable`, `MessageError`, `PanicPayloadHolder`, `BoxedActorError`, `ActorError` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/supervision/cause_read_busy.rs:33` | `CauseReadBusy` | Runtime mechanism | Keep in kernel | — | — | — | Error marker for active borrow. Belongs to runtime borrow tracking |
 | `crates/actor/kernel/src/kernel/actor/supervision/describing_catcher.rs:35` | `DescribingCatcher` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/actor/supervision/directive.rs:32` | `Directive` | VO | Migration target W3 | `fraktor_actor_kernel_domain::supervision::directive` | fraktor-actor-kernel, fraktor-actor, fraktor-actor-typed, fraktor-testkit, tools/no-std-reentry-verify | No decision logic. Used as result value by `FailureKind` theorems (no standalone theorems) | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/actor/supervision/directive.rs:32` | `Directive` | VO | Migration target W3 | `fraktor_actor_domain::supervision::directive` | fraktor-actor-kernel, fraktor-actor, fraktor-actor-typed, fraktor-testkit, tools/no-std-reentry-verify | No decision logic. Used as result value by `FailureKind` theorems (no standalone theorems) | Core extraction (public type) |
 | `crates/actor/kernel/src/kernel/actor/supervision/error_cause.rs:33` | `Payload`, `ErrorCause`, `CauseLoan` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/supervision/failure_cause.rs:62` | `FailureCause`, `CauseLink` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/actor/supervision/failure_descriptions.rs:44` | `FailureDescriptions` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
-| `crates/actor/kernel/src/kernel/actor/supervision/failure_kind.rs:27` | `FailureKind` | VO | Migration target W3 | `fraktor_actor_kernel_domain::supervision::failure_kind` | fraktor-actor-kernel, fraktor-actor | New DefaultDecider: `default_directive_message_handling_restarts`, `default_directive_stops_lifecycle_failures`, `default_directive_non_exception_escalates`, `exception_directive_restarts_every_exception` (move decisions from `supervisor_strategy.rs:61`, `:69` onto `FailureKind` methods) | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/actor/supervision/failure_kind.rs:27` | `FailureKind` | VO | Migration target W3 | `fraktor_actor_domain::supervision::failure_kind` | fraktor-actor-kernel, fraktor-actor | New DefaultDecider: `default_directive_message_handling_restarts`, `default_directive_stops_lifecycle_failures`, `default_directive_non_exception_escalates`, `exception_directive_restarts_every_exception` (move decisions from `supervisor_strategy.rs:61`, `:69` onto `FailureKind` methods) | Core extraction (public type) |
 | `crates/actor/kernel/src/kernel/actor/supervision/guardian_supervisor_strategy.rs:32` | `GuardianSupervisorStrategy` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/supervision/hook_outcome.rs:37` | `HookOutcome` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
 | `crates/actor/kernel/src/kernel/actor/supervision/restart_limit.rs:33` | `RestartLimit` | Kernel-side adaptor | Keep in kernel | — | — | — | Wraps existing domain `RetryLimit` as public type. Decisions live in domain (RestartHistory) |
-| `crates/actor/kernel/src/kernel/actor/supervision/restart_window.rs:30` | `RestartWindow` | VO | Migration target W3 | `fraktor_actor_kernel_domain::supervision::restart_window` | fraktor-actor-kernel, fraktor-actor, fraktor-testkit | Add to RestartHistory: `window_truncated_to_millis`, `window_capped_at_i32_max_millis`, `unbounded_has_no_window` | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/actor/supervision/restart_window.rs:30` | `RestartWindow` | VO | Migration target W3 | `fraktor_actor_domain::supervision::restart_window` | fraktor-actor-kernel, fraktor-actor, fraktor-testkit | Add to RestartHistory: `window_truncated_to_millis`, `window_capped_at_i32_max_millis`, `unbounded_has_no_window` | Core extraction (public type) |
 | `crates/actor/kernel/src/kernel/actor/supervision/supervisor_strategy.rs:45` | `Decider`, `ChildTerminated`, `SupervisorStrategy`, `Policy` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures. However, `restart_on_exception` (`:61`) and `default_directive` (`:69`) are pure decisions moving in W3 as methods on `FailureKind` |
 
 ### 8.14 `kernel/actor/test_support` (7 files)
@@ -698,15 +698,15 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/dispatch/message_queue_factory.rs:31` | `MessageQueueFactory` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/dispatch/next.rs:22` | `Next` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/dispatch/priority_queue.rs:44` | `PriorityQueue`, `Heap`, `Entry` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/dispatch/push_wait_decision.rs:31` | `PushWaitDecision` | Domain service candidate | Needs owner decision 6.2 (W1b) | `fraktor_actor_kernel_domain::dispatch::push_wait_decision` | fraktor-actor-kernel, tools/lean | BoundedPushWait (switch to extraction after approval): `zero_capacity_always_gives_up`, `room_precedes_timeout`, `immediate_never_sleeps`, `infinite_never_gives_up_when_host_can_wait`, `non_waiting_host_always_gives_up_when_full`, `finite_expired_gives_up_when_full`, `finite_sleep_clamped_by_remaining_and_cap` | `decide` spanning 6 inputs (Section 6.2) |
+| `crates/actor/kernel/src/kernel/dispatch/push_wait_decision.rs:31` | `PushWaitDecision` | Domain service candidate | Needs owner decision 6.2 (W1b) | `fraktor_actor_domain::dispatch::push_wait_decision` | fraktor-actor-kernel, tools/lean | BoundedPushWait (switch to extraction after approval): `zero_capacity_always_gives_up`, `room_precedes_timeout`, `immediate_never_sleeps`, `infinite_never_gives_up_when_host_can_wait`, `non_waiting_host_always_gives_up_when_full`, `finite_expired_gives_up_when_full`, `finite_sleep_clamped_by_remaining_and_cap` | `decide` spanning 6 inputs (Section 6.2) |
 | `crates/actor/kernel/src/kernel/dispatch/reservation_tracker.rs:41` | `ReservationTracker` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
 | `crates/actor/kernel/src/kernel/dispatch/run_limits.rs:33` | `RunLimits` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/dispatch/run_outcome.rs:22` | `RunOutcome` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `mailbox_run` |
 | `crates/actor/kernel/src/kernel/dispatch/run_report.rs:22` | `RunReport` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `run_outcome` |
 | `crates/actor/kernel/src/kernel/dispatch/system_batch.rs:26` | `SystemBatch` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `system_message` |
 | `crates/actor/kernel/src/kernel/dispatch/system_message.rs:39` | `Failure`, `RestartCause`, `CauseMessage`, `ActorInitializationException`, `SystemMessage` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
-| `crates/actor/kernel/src/kernel/dispatch/throughput.rs:26` | `Throughput` | VO | Migration target W5 | `fraktor_actor_kernel_domain::dispatch::throughput` | fraktor-actor-kernel, fraktor-actor, fraktor-testkit, tools/kernel-loom-tests | New DispatchSettings: `new_zero_is_one`, `new_positive_keeps_messages`, `messages_is_positive` | Core extraction (public type) |
-| `crates/actor/kernel/src/kernel/dispatch/throughput_deadline.rs:28` | `ThroughputDeadline` | VO | Migration target W5 | `fraktor_actor_kernel_domain::dispatch::throughput_deadline` | fraktor-actor-kernel | New DispatchSettings: `new_rejects_below_one_milli`, `new_accepts_from_one_milli`, `from_saturates` | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/dispatch/throughput.rs:26` | `Throughput` | VO | Migration target W5 | `fraktor_actor_domain::dispatch::throughput` | fraktor-actor-kernel, fraktor-actor, fraktor-testkit, tools/kernel-loom-tests | New DispatchSettings: `new_zero_is_one`, `new_positive_keeps_messages`, `messages_is_positive` | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/dispatch/throughput_deadline.rs:28` | `ThroughputDeadline` | VO | Migration target W5 | `fraktor_actor_domain::dispatch::throughput_deadline` | fraktor-actor-kernel | New DispatchSettings: `new_rejects_below_one_milli`, `new_accepts_from_one_milli`, `from_saturates` | Core extraction (public type) |
 | `crates/actor/kernel/src/kernel/dispatch/unbounded_queue.rs:31` | `UnboundedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
 | `crates/actor/kernel/src/kernel/dispatch/unstarted_queue.rs:42` | `UnstartedQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 
@@ -737,7 +737,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/executor/dispatcher_execution_context.rs:50` | `BoundaryExecutorState`, `ResolvedExecutor`, `LookupState`, `DispatcherExecutionContext` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs:58` | `SelectedMailbox`, `DispatcherLookup`, `BuiltMailbox`, `DefaultExecutorFallback`, `MadePool`, `PoolPlace` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/executor/dispatcher_task_executor.rs:44` | `DispatcherTaskExecutor` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/executor/end_stage.rs:21` | `SystemDown`, `EndStage` | VO | Migration target W4 | `fraktor_actor_kernel_domain::executor::end_stage` | fraktor-actor-kernel | New SystemLifecycle: `end_stage_reaches_finish` (under either order, at most 6 `next` calls from `first` reach `Finish`, then `None`), `user_first_runs_hooks_before_system_branch`, `system_first_never_runs_hooks` | Whole move (crate-internal) |
+| `crates/actor/kernel/src/kernel/executor/end_stage.rs:21` | `SystemDown`, `EndStage` | VO | Migration target W4 | `fraktor_actor_domain::executor::end_stage` | fraktor-actor-kernel | New SystemLifecycle: `end_stage_reaches_finish` (under either order, at most 6 `next` calls from `first` reach `Finish`, then `None`), `user_first_runs_hooks_before_system_branch`, `system_first_never_runs_hooks` | Whole move (crate-internal) |
 | `crates/actor/kernel/src/kernel/executor/executor_id.rs:28` | `ExecutorId` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/actor/kernel/src/kernel/executor/executor_value.rs`, `ActorKey` | `ActorKey`, `ActorEntry`, `WaitReason`, `ParentEntry`, `DecisionInputs`, `AllForOne`, `Decision`, `GuardianReceipt`, `FailurePayload`, `HookFailure`, `DeciderFailure`, `LocalDirective`, `TerminationFunction`, `TerminationCallback`, `SystemTerminationCallback`, `SystemTerminationCallbacks`, `StopChild`, `DeadLetterListenerActor`, `NonCellWatch`, `UnsubscriberFollowUp`, `DebugRecipients`, `DebugLane`, `UnsubscriberDeaths`, `PendingUnsubscriberDebug`, `PublicationGuard`, `CtdLockGuard`, `SyncFrameEntry`, `ExecutorState`, `ExecutorTimer`, `SharedTables`, `Executor`, `TerminationCallbackDriver`, `ForgetFailureOnUnwind`, `TerminationCallbackFailureOnUnwind`, `TerminationCallbackLoan`, `DeathReleaseGuard`, `InRunGuard`, `FrameGuard`, `SyncFrameGuard`, `CompleteOnUnwind`, `FatalOnUnwind`, `FinishOnDrop` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/executor/failed_message.rs:30` | `FailedMessage` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
@@ -754,9 +754,9 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/executor/spawn.rs:63` | `SpawnOrigin` | VO (no decision) | Keep in kernel | — | — | — | Whether the actor waits for its parent's `Supervise`, read only by the runtime mechanism that creates it |
 | `crates/actor/kernel/src/kernel/executor/cell/supervision_sends.rs:31` | `SupervisionSends` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `system_message` |
 | `crates/actor/kernel/src/kernel/executor/timing/system_bound_deadline.rs:26` | `SystemBoundDeadline` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures, trait definition (extension point / port) |
-| `crates/actor/kernel/src/kernel/executor/guardian/system_lifecycle.rs:23` | `Guardian`, `SystemGuardianPhase`, `EndProgress`, `TerminationOrder`, `SystemLifecycle` | Entity | Migration target W4 | `fraktor_actor_kernel_domain::executor::system_lifecycle` | fraktor-actor-kernel | New SystemLifecycle: `mark_told_returns_previous`, `begin_stopping_user_guardian_once`, `begin_stopping_system_guardian_once_and_marks_down`, `take_deferred_completion_once`, `claim_boundary_close_once`, `clear_reservation_clears_end_request` | Whole move (crate-internal) |
+| `crates/actor/kernel/src/kernel/executor/guardian/system_lifecycle.rs:23` | `Guardian`, `SystemGuardianPhase`, `EndProgress`, `TerminationOrder`, `SystemLifecycle` | Entity | Migration target W4 | `fraktor_actor_domain::executor::system_lifecycle` | fraktor-actor-kernel | New SystemLifecycle: `mark_told_returns_previous`, `begin_stopping_user_guardian_once`, `begin_stopping_system_guardian_once_and_marks_down`, `take_deferred_completion_once`, `claim_boundary_close_once`, `clear_reservation_clears_end_request` | Whole move (crate-internal) |
 | `crates/actor/kernel/src/kernel/executor/guardian/temp_actor_registration.rs:37` | `TempActorRegistration` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
-| `crates/actor/kernel/src/kernel/executor/guardian/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | Migration target W4 | `fraktor_actor_kernel_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | New SystemLifecycle: `advanced_generation_does_not_match` (for generations below `u64::MAX`) | Whole move (crate-internal) |
+| `crates/actor/kernel/src/kernel/executor/guardian/user_guardian_sender_generation.rs:19` | `UserGuardianSenderGeneration` | VO | Migration target W4 | `fraktor_actor_domain::executor::user_guardian_sender_generation` | fraktor-actor-kernel | New SystemLifecycle: `advanced_generation_does_not_match` (for generations below `u64::MAX`) | Whole move (crate-internal) |
 | `crates/actor/kernel/src/kernel/executor/guardian/user_guardian_watch_delivery.rs:20` | `UserGuardianWatchDelivery` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `terminated` |
 
 ### 8.20 `kernel/io` (23 files)
@@ -893,7 +893,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/timing/timeout.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/timing/timeout/timeout_value.rs:31` | `Timeout` | VO (no decision) | Keep in kernel | — | — | — | Duration wrapper without decision logic. Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/timing/token_bucket.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | Entity | Needs owner decision D (W6) | `fraktor_actor_kernel_domain::timing::token_bucket` | fraktor-actor-kernel, fraktor-actor, tools/lean | TokenBucket (repoint extraction to `kernel-domain`): `offer_negative`, `offer_keeps_state`, `offer_step`, `offer_qnt_invariants`. Remove `Clock` trait (port) and accept `now: i64` as parameter | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | Entity | Needs owner decision D (W6) | `fraktor_actor_domain::timing::token_bucket` | fraktor-actor-kernel, fraktor-actor, tools/lean | TokenBucket (repoint extraction to `kernel-domain`): `offer_negative`, `offer_keeps_state`, `offer_step`, `offer_qnt_invariants`. Remove `Clock` trait (port) and accept `now: i64` as parameter | Core extraction (public type) |
 
 ## 9. Out of scope for this document
 

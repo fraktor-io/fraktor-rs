@@ -20,7 +20,7 @@ extern crate fraktor_remote_testkit;
 
 use std::collections::BTreeMap;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   failure_detector::{FailureDetector, FailureDetectorRegistry},
   remote_watcher::{RemoteActorRefId, RemoteWatcher, WatcherEffect},

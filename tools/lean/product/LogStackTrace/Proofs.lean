@@ -1,7 +1,7 @@
 import LogStackTrace.Funs
 import LogStackTrace.Spec
 /-
-Proofs about the extracted `StackTraceDecision` and `CauseClass` of `fraktor-actor-kernel-domain`.
+Proofs about the extracted `StackTraceDecision` and `CauseClass` of `fraktor-actor-domain`.
 
 Source: `crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt`, the action `log` and the
 invariants `noTraceExactlyForNoStackTrace`, `pekkoRaisedDecides` and `valueDecidesOtherwise`.
@@ -12,7 +12,7 @@ invariants `noTraceExactlyForNoStackTrace`, `pekkoRaisedDecides` and `valueDecid
 
 namespace LogStackTrace.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain LogStackTrace.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain LogStackTrace.Spec
 open event.stack_trace_decision
 
 private theorem equal_refines (left right : Slice U8) :

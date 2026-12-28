@@ -2,7 +2,7 @@ import RestartHistory.Funs
 import DeploySetting.Spec
 
 /-! Proofs about `DeploySetting::{with_fallback, given_or, name}`
-(`crates/actor/kernel-domain/src/actor/deploy_setting.rs`, #1358), the rule each member of
+(`crates/actor/domain/src/actor/deploy_setting.rs`, #1358), the rule each member of
 `Deploy.withFallback` and each key of `DeploymentSection::with_fallback` goes through, against the
 Spec translated from `crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt`:
 
@@ -23,7 +23,7 @@ Spec translated from `crates/actor/kernel/specs/interface/deploy_fallback_contra
 
 namespace DeploySetting.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain DeploySetting.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain DeploySetting.Spec
 
 abbrev Setting (α : Type) := actor.deploy_setting.DeploySetting α
 

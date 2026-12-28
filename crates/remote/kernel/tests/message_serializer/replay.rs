@@ -17,6 +17,7 @@
 //! Replay of `specs/interface/remote_message_serializer_contract.qnt` on two connections that carry
 //! messages with the real [`MessageSerializer`] of an actor system (#2803).
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_selection::{ActorSelectionMessage, SelectionPathElement},
@@ -27,7 +28,6 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   routing::router_config::{PoolKind, RouterConfig},
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::framing::{FrameLength, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::{
   compression::InboundSampling,

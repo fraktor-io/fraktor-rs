@@ -25,7 +25,7 @@ use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 use std::panic::panic_any;
 
-use fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff;
+use fraktor_actor_domain::pattern::ResetTimeoutBackoff;
 use fraktor_actor_port::{Clock, ExecutionFailure};
 use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;

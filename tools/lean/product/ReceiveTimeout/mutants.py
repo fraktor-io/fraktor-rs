@@ -1,4 +1,4 @@
-"""Break ReceiveTimeoutState (crates/actor/kernel-domain) or the translated Spec one way at a time
+"""Break ReceiveTimeoutState (crates/actor/domain) or the translated Spec one way at a time
 and check that the proofs no longer build (#1704).
 
 usage: python3 mutants.py [name ...]   (run from tools/lean/product/ReceiveTimeout; it takes the
@@ -20,7 +20,7 @@ while not os.path.isfile(os.path.join(LEAN, "lakefile.lean")):
 SRC_DIR = os.path.relpath(os.path.dirname(HERE), LEAN)
 ERROR = f"error: {os.path.relpath(HERE, LEAN)}/"
 REPO = os.path.dirname(os.path.dirname(LEAN))
-DOMAIN_CRATE = os.path.join(REPO, "crates/actor/kernel-domain")
+DOMAIN_CRATE = os.path.join(REPO, "crates/actor/domain")
 STATE = "src/receive_timeout/receive_timeout_state.rs"
 SPEC = "Spec"
 
@@ -114,7 +114,7 @@ def project(work):
 
 
 def isolated_crate(work):
-    """An isolated copy of crates/actor/kernel-domain so live files are never mutated."""
+    """An isolated copy of crates/actor/domain so live files are never mutated."""
     crate_dir = os.path.join(work, "crate")
     shutil.copytree(DOMAIN_CRATE, crate_dir, ignore=shutil.ignore_patterns("target"))
     manifest_path = os.path.join(crate_dir, "Cargo.toml")

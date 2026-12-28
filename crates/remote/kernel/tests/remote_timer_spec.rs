@@ -40,11 +40,11 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, scheduler::ScheduleError, supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_domain::handshake::HandshakePhase;
 use fraktor_remote_kernel::kernel::{
   control::UniqueAddress,

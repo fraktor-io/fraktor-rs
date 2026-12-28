@@ -19,7 +19,7 @@
 use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::actor::MergeShape;
+use fraktor_actor_domain::actor::MergeShape;
 
 use super::deployment_value_error::DeploymentValueError;
 

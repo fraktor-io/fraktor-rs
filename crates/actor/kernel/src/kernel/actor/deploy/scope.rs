@@ -27,7 +27,7 @@ use crate::kernel::{message::Message, sync::Arc};
 /// [`LocalScope`](super::LocalScope) is the scope of this crate, and a provider may bring scopes of its own.
 ///
 /// The original's `NoScopeGiven` is no scope here. It is the
-/// [`DeploySetting::NotGiven`](fraktor_actor_kernel_domain::actor::DeploySetting::NotGiven) of a deployment, and
+/// [`DeploySetting::NotGiven`](fraktor_actor_domain::actor::DeploySetting::NotGiven) of a deployment, and
 /// `None` in [`with_fallback`](Self::with_fallback).
 ///
 /// ```

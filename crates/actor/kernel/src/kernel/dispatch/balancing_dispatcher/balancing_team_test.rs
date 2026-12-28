@@ -27,7 +27,7 @@ use std::{
   thread,
 };
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::{
   sync::{LockFactory, RawLock},
   DispatcherExecutor, ExecutionFailure, Runnable, WakeSignal,

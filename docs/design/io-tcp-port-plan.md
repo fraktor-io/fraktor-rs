@@ -20,7 +20,7 @@ The upstream reference is Apache Pekko v2.0.0 commit `9fbd2283b1cf701c90a1223bf6
 
 ## Crate layout and API
 
-Keep dependency directions `fraktor-actor-kernel -> fraktor-actor-port <- fraktor-actor-adaptor-{std,tokio}` and `fraktor-actor-kernel -> fraktor-actor-kernel-domain`. `fraktor-actor` or the host application wires concrete adaptors. `kernel`, `kernel-domain`, and `port` are `no_std`. `port` may use `alloc`; `kernel-domain` has no standard library, heap, or external crate dependencies. See the manifests for [kernel][kernel-manifest], [kernel-domain][domain-manifest], [std][std-manifest], and [Tokio][tokio-manifest].
+Keep dependency directions `fraktor-actor-kernel -> fraktor-actor-port <- fraktor-actor-adaptor-{std,tokio}` and `fraktor-actor-kernel -> fraktor-actor-domain`. `fraktor-actor` or the host application wires concrete adaptors. `kernel`, `kernel-domain`, and `port` are `no_std`. `port` may use `alloc`; `kernel-domain` has no standard library, heap, or external crate dependencies. See the manifests for [kernel][kernel-manifest], [kernel-domain][domain-manifest], [std][std-manifest], and [Tokio][tokio-manifest].
 
 The table below lists the proposed API names and paths. Every public type lives in its own file and is imported from its defining module path. `io.rs` and `tcp.rs` declare child modules only, with zero added re-exports. For example, import `fraktor_actor_port::io::tcp_transport::TcpTransport` from its defining path. Actor and state-transition wiring stays internal to the kernel; external callers use commands, events, extensions, settings, and Port traits where needed.
 
@@ -174,7 +174,7 @@ Hosts without file transfer capability return `CommandFailed(WritePath)` with `U
 
 ### Proving pure transitions in Lean 4
 
-Place Rust value types and pure transition functions that decide next state and effect kinds in `kernel-domain`. For example, `ReadState::on_result(&mut self, signal: ReadSignal) -> ReadDecision` decides notification and re-arming while kernel performs the actual read, and `WriteState::advance(&mut self, written: u64) -> Result<WriteDecision, WriteProgressError>` tracks lengths and cursors. Exclude raw buffers, `ActorRef`, `IoError` diagnostic strings, I/O, and locks from proved types. The connection actor owns per-incarnation state and reclaims all connection resources together on termination or failure; sockets are never carried across restarts. [`fraktor-actor-kernel-domain/src/lib.rs:17-26`][domain-lib], [Lean 4 / Aeneas Guide][lean-guide]
+Place Rust value types and pure transition functions that decide next state and effect kinds in `kernel-domain`. For example, `ReadState::on_result(&mut self, signal: ReadSignal) -> ReadDecision` decides notification and re-arming while kernel performs the actual read, and `WriteState::advance(&mut self, written: u64) -> Result<WriteDecision, WriteProgressError>` tracks lengths and cursors. Exclude raw buffers, `ActorRef`, `IoError` diagnostic strings, I/O, and locks from proved types. The connection actor owns per-incarnation state and reclaims all connection resources together on termination or failure; sockets are never carried across restarts. [`fraktor-actor-domain/src/lib.rs:17-26`][domain-lib], [Lean 4 / Aeneas Guide][lean-guide]
 
 The names below are candidate names for Quint actions and invariants at implementation time. Verify each `.qnt` spec first, translate its pre/postconditions into `Spec.lean`, and prove them against Charon/Aeneas extractions.
 
@@ -427,9 +427,9 @@ Prepare each wave's replay according to its `mode` in `mbt-replays/`. For fixtur
 [bytes-copy]: ../../crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_value.rs#L764
 [dns-settings]: ../../crates/actor/kernel/src/kernel/io/dns/settings/dns_settings_config.rs#L49
 [dispatchers]: ../../crates/actor/kernel/src/kernel/dispatch/dispatchers.rs#L33-L43
-[domain-lib]: ../../crates/actor/kernel-domain/src/lib.rs#L17-L26
+[domain-lib]: ../../crates/actor/domain/src/lib.rs#L17-L26
 [kernel-manifest]: ../../crates/actor/kernel/Cargo.toml#L26-L37
-[domain-manifest]: ../../crates/actor/kernel-domain/Cargo.toml#L9-L13
+[domain-manifest]: ../../crates/actor/domain/Cargo.toml#L9-L13
 [std-manifest]: ../../crates/actor/adaptor-std/Cargo.toml#L12-L28
 [tokio-manifest]: ../../crates/actor/adaptor-tokio/Cargo.toml#L12-L21
 [std-boundary]: ../../crates/actor/adaptor-std/src/channel_boundary.rs#L109

@@ -30,13 +30,13 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
   dispatch::SystemMessage,
   message::Message,
   Done,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::remote_provider::{
   transport::{RemoteTransport, RemoteTransportError},
   RemoteActorRef,

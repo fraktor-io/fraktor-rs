@@ -4,7 +4,7 @@ import ExtensionRegistration.Spec
 /- crates/actor/kernel/specs/interface/extension_registry_contract.qnt: `reenters`, used by `mayWait` and `reenter`. -/
 namespace ExtensionRegistration.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustCaller := extension.extension_caller.ExtensionCaller
 

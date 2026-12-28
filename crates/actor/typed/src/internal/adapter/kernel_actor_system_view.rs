@@ -20,6 +20,7 @@
 use alloc::sync::Arc;
 use core::convert::Infallible;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
@@ -27,7 +28,6 @@ use fraktor_actor_kernel::kernel::{
   },
   sync::Arc as KernelArc,
 };
-use fraktor_actor_kernel_domain::actor::Address;
 
 use crate::{
   actor_ref::ActorRef,

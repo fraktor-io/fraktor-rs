@@ -16,7 +16,7 @@
 
 //! The run of a mailbox that waits in the mailbox itself.
 
-use fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord;
+use fraktor_actor_domain::dispatch::mailbox::WaitingRunWord;
 use portable_atomic::{AtomicU32, Ordering};
 
 /// Whether the run of a mailbox waits in the mailbox for a thread of its

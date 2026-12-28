@@ -42,7 +42,7 @@ use crate::kernel::executor::BoundaryGate;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
-use fraktor_actor_kernel_domain::actor::{ActorPathUid, SelectionElementVerdict};
+use fraktor_actor_domain::actor::{ActorPathUid, SelectionElementVerdict};
 
 #[cfg(test)]
 #[path = "actor_selection_impl_test.rs"]

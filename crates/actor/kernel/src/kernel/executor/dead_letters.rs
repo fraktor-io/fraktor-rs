@@ -25,7 +25,7 @@
 use alloc::boxed::Box;
 use core::any::TypeId;
 
-use fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute;
+use fraktor_actor_domain::dispatch::mailbox::EmptyReferenceSystemRoute;
 use fraktor_actor_port::DeadLetterTrampoline;
 
 use super::executor_value::SharedTables;

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Translate the whole crate fraktor-actor-kernel-domain (--lib) to $OUT/{Types,Funs,...}.lean with
+# Translate the whole crate fraktor-actor-domain (--lib) to $OUT/{Types,Funs,...}.lean with
 # Charon and Aeneas, as lean-verify.yml does. The tools come from tools/lean/.aeneas, or from AENEAS_DIR.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +12,7 @@ OUT=${OUT:-$HERE/.extract}
 rm -rf "$OUT" && mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 unset CARGO_TARGET_DIR
-cd "$LEAN/../../crates/actor/kernel-domain"
+cd "$LEAN/../../crates/actor/domain"
 "$AENEAS_DIR/charon" cargo --preset=aeneas \
   --rustc-arg=--cap-lints=warn --dest-file "$OUT/RestartHistory.llbc" -- --lib \
   > "$OUT/charon.log" 2>&1 || { cat "$OUT/charon.log"; exit 1; }

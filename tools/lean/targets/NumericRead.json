@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs"
+    "crates/actor/domain/src/bytes/numeric_read_verdict.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -9,7 +9,7 @@
   ],
   "axioms_file": "product/NumericRead/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::bytes::numeric_read_verdict::NumericReadVerdict::decide",
     "rustc_cap_lints": true,
     "cargo_args": [

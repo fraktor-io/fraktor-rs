@@ -1,6 +1,6 @@
 /-
 Proofs about `EmptyReferenceRoute`
-(`crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_route.rs`, Issue #2395), against
+(`crates/actor/domain/src/dispatch/mailbox/empty_reference_route.rs`, Issue #2395), against
 the Spec translated from `crates/actor/kernel/specs/interface/empty_ref_routing_contract.qnt`:
 
 | Quint spec | item | theorem |
@@ -21,7 +21,7 @@ import MailboxRouting.Spec
 
 namespace MailboxRouting.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open MailboxRouting.Spec
 
 abbrev RustEmptyRoute := dispatch.mailbox.empty_reference_route.EmptyReferenceRoute

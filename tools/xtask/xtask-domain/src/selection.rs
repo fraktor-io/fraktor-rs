@@ -50,7 +50,7 @@ fn pinned(path: &str, blob: &str) -> bool {
 fn product(path: &str) -> Option<u8> {
   let (owner, rest) = path.strip_prefix("crates/")?.split_once('/')?;
   Some(match owner {
-    | "fraktor-actor-kernel" | "fraktor-actor-port" | "fraktor-actor-kernel-domain" => ALL,
+    | "fraktor-actor-kernel" | "fraktor-actor-port" | "fraktor-actor-domain" => ALL,
     | "fraktor-actor-adaptor-std" => REENTRY | EMBED,
     | "fraktor-actor" if rest.starts_with("tests/") => KERNEL | EMBED,
     | "fraktor-actor" | "fraktor-actor-adaptor-tokio" => EMBED,

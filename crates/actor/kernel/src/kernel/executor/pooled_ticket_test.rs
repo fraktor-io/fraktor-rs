@@ -28,7 +28,7 @@ use crate::kernel::dispatch::{
 };
 use crate::kernel::tests::{CondvarSignal, SectionLocks, StdLockFactory, UnwindCatcher};
 use alloc::boxed::Box;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
   WakeSignalFactory,

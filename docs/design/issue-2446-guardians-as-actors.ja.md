@@ -311,7 +311,7 @@ internal dispatcher は、スレッドが 4〜64 本の fork-join プールで�
 見つけられるようになってから起動する（`actor/ActorRefProvider.scala:567-589`、`:595-604`）。宛先がガーディアンか
 どうかを調べる分岐は、executor からなくなる。4.8 節の規則だけが例外である。
 
-終了フックの一覧は、アクターへの参照を持たない小さな状態機械にして、`crates/actor/kernel-domain/src/actor/` に
+終了フックの一覧は、アクターへの参照を持たない小さな状態機械にして、`crates/actor/domain/src/actor/` に
 置く。フックのキーの型は、型引数にする。
 
 | 状態 | できごと | 次の状態 | 動作 |

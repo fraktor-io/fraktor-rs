@@ -21,8 +21,8 @@ use core::fmt;
 use std::string::String;
 use std::string::ToString;
 
+use fraktor_actor_domain::event::EventFilterDecision;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LogLevel};
-use fraktor_actor_kernel_domain::event::EventFilterDecision;
 use regex_lite::Regex;
 
 use super::EventFilter;

@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use std::sync::Mutex;
 
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_domain::actor::CatchUpTickBudget;
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;

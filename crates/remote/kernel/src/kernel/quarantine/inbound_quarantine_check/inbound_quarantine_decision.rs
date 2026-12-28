@@ -17,7 +17,7 @@
 //! Result of `InboundQuarantineCheck` for one inbound envelope
 //! (`InboundQuarantineCheck.scala:43-83`).
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::InboundQuarantineEnvelope;
 use crate::kernel::{control::UniqueAddress, quarantine::Quarantined};

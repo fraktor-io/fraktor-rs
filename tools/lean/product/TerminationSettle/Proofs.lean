@@ -1,6 +1,6 @@
 /-
 Proofs about `TerminationSettleDecision::decide`
-(`crates/actor/kernel-domain/src/executor/termination_settle_decision.rs`, #1224, #2179),
+(`crates/actor/domain/src/executor/termination_settle_decision.rs`, #1224, #2179),
 against the Spec translated from `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`:
 
 | `parallel_executor_lifecycle.qnt` | theorem |
@@ -17,7 +17,7 @@ import TerminationSettle.Spec
 
 namespace TerminationSettle.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 abbrev RustInput := executor.termination_settle_input.TerminationSettleInput
 abbrev RustDecision := executor.termination_settle_decision.TerminationSettleDecision

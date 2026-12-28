@@ -24,7 +24,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-use fraktor_actor_kernel_domain::dispatch::ShutdownSchedule;
+use fraktor_actor_domain::dispatch::ShutdownSchedule;
 use fraktor_actor_port::Runnable;
 use serde::Deserialize;
 

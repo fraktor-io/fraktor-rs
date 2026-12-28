@@ -6,8 +6,8 @@ members = [
     "crates/actor/adaptor-std",
     "crates/actor/adaptor-tokio",
     "crates/actor/adaptor-wasm",
+    "crates/actor/domain",
     "crates/actor/kernel",
-    "crates/actor/kernel-domain",
     "crates/actor/port",
     "crates/actor/typed",
     "crates/cluster/domain",
@@ -70,8 +70,8 @@ fraktor-actor-adaptor-embassy = { version = "0.0.0", path = "crates/actor/adapto
 fraktor-actor-adaptor-std = { version = "0.0.0", path = "crates/actor/adaptor-std" }
 fraktor-actor-adaptor-tokio = { version = "0.0.0", path = "crates/actor/adaptor-tokio" }
 fraktor-actor-adaptor-wasm = { version = "0.0.0", path = "crates/actor/adaptor-wasm" }
+fraktor-actor-domain = { version = "0.0.0", path = "crates/actor/domain" }
 fraktor-actor-kernel = { version = "0.0.0", path = "crates/actor/kernel" }
-fraktor-actor-kernel-domain = { version = "0.0.0", path = "crates/actor/kernel-domain" }
 fraktor-actor-port = { version = "0.2.0", path = "crates/actor/port" }
 fraktor-actor-typed = { version = "0.0.0", path = "crates/actor/typed" }
 fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/actor-typed/domain" }

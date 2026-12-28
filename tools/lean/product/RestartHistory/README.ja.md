@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-`RestartHistory::request_permission`（`crates/actor/kernel-domain/src/supervision/restart_history.rs`）が、Quint の模型 `crates/actor/kernel/specs/interface/restart_permission_contract.qnt` の `requestWith("none", ...)` と同じ答えを返し、同じ状態に進むことを証明する。模型は Pekko v2.0.0 の `FaultHandling.scala:47-86`（`ChildRestartStats.requestRestartPermission`）の行を名指しして書いてあり、Quint Verify と Rust の再生（`restart_permission_mbt_test.rs`）で確かめている。Rust のコードは、判定だけを集めた依存の無い crate `fraktor-actor-kernel-domain` にあり（#1760、オーナーの決定）、Charon は crate 全体を `--lib` で訳す。kernel は判定を呼ぶだけで、上限の公開の型 `RestartLimit` は kernel に残り、domain の `RetryLimit` を持つ。
+`RestartHistory::request_permission`（`crates/actor/domain/src/supervision/restart_history.rs`）が、Quint の模型 `crates/actor/kernel/specs/interface/restart_permission_contract.qnt` の `requestWith("none", ...)` と同じ答えを返し、同じ状態に進むことを証明する。模型は Pekko v2.0.0 の `FaultHandling.scala:47-86`（`ChildRestartStats.requestRestartPermission`）の行を名指しして書いてあり、Quint Verify と Rust の再生（`restart_permission_mbt_test.rs`）で確かめている。Rust のコードは、判定だけを集めた依存の無い crate `fraktor-actor-domain` にあり（#1760、オーナーの決定）、Charon は crate 全体を `--lib` で訳す。kernel は判定を呼ぶだけで、上限の公開の型 `RestartLimit` は kernel に残り、domain の `RetryLimit` を持つ。
 
 ## 中身
 
@@ -49,7 +49,7 @@ scripts/build.sh lake env lean product/RestartHistory/Axioms.lean
 
 ## 壊したコードと Spec
 
-`python3 mutants.py` が、下の 9 通りをそれぞれ訳し直して（コードの変異は `crates/actor/kernel-domain` のファイルを壊す） `lake build` する。`Proofs.lean` の証明の誤りだけを KILLED と数え、heartbeat の打ち切りは TIMEOUT、生成物や模型の誤りは BUILD-FAILED と分けて出す。9 通りとも KILLED になる。何も変えない対照（`control`）は通る。
+`python3 mutants.py` が、下の 9 通りをそれぞれ訳し直して（コードの変異は `crates/actor/domain` のファイルを壊す） `lake build` する。`Proofs.lean` の証明の誤りだけを KILLED と数え、heartbeat の打ち切りは TIMEOUT、生成物や模型の誤りは BUILD-FAILED と分けて出す。9 通りとも KILLED になる。何も変えない対照（`control`）は通る。
 
 | 名前 | 壊し方 | 原典の行 |
 |---|---|---|

@@ -52,7 +52,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::thread_local;
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit_itf::replay::{ReplayDriver, StepView};

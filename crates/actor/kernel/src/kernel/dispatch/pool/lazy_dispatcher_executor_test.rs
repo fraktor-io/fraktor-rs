@@ -44,7 +44,7 @@ use crate::kernel::dispatch::{
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 use crate::kernel::tests::{finishes_within, on_a_host_that_answers_usize_max, NoSystem};
-use fraktor_actor_kernel_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};
+use fraktor_actor_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};
 use fraktor_actor_port::{
   thread::NoThread, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };

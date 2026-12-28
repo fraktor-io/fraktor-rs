@@ -18,12 +18,12 @@
 
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc};
 
+use fraktor_actor_domain::actor::Address as ActorAddress;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef},
   dispatch::SystemMessage,
   message::Message,
 };
-use fraktor_actor_kernel_domain::actor::Address as ActorAddress;
 use fraktor_remote_kernel::kernel::remote_provider::RemoteSettings;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

@@ -16,7 +16,7 @@
 
 //! The kind of failure a child raised.
 
-use fraktor_actor_kernel_domain::supervision::SupervisionFailureKind;
+use fraktor_actor_domain::supervision::SupervisionFailureKind;
 
 /// The kind of failure a child raised, as the default decider distinguishes it.
 ///

@@ -13,7 +13,7 @@ Responsibilities for formal verification and MBT are separated by architectural 
 
 | `layer` value | Target crates | Lean 4 theorem proving | Quint `.qnt` + MBT | Notes |
 |---|---|---|---|---|
-| `domain` | `fraktor-actor-kernel-domain` (and future `*-domain`) | **Required** | Optional (allowed only for stateful transition models) | Value objects without state transitions are not required to have MBT |
+| `domain` | `fraktor-actor-domain` (and future `*-domain`) | **Required** | Optional (allowed only for stateful transition models) | Value objects without state transitions are not required to have MBT |
 | `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | Required after extracting pure decision logic | **Required** | Primary scope for runtime behavior, concurrency, reentrancy, and lifecycles |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | Pure calculations only | **Required** (all files with state or concurrency primitives) | Determined mechanically from source structure with no free-form exclusion list (Section 4) |
 
@@ -80,7 +80,7 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
 
 ### `layer` and `target_crate` consistency rules
 
-- `layer == "domain"`: `target_crate` must match `fraktor-actor-*-domain` (for example, `fraktor-actor-kernel-domain`).
+- `layer == "domain"`: `target_crate` must match `fraktor-actor-*-domain` (for example, `fraktor-actor-domain`).
 - `layer == "io-adaptor"`: `target_crate` must match `fraktor-actor-adaptor-*` (for example, `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`).
 - `layer == "runtime"`: `target_crate` must be an existing crate or `tools/*` package outside `domain` and `io-adaptor`.
 

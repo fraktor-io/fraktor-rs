@@ -35,7 +35,7 @@ use crate::kernel::sync::Arc;
 #[path = "props_test.rs"]
 mod tests;
 
-use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_domain::actor::DeploySetting;
 
 use crate::kernel::actor::deploy::{Deploy, DeployedRouter, DeploymentSection, Scope};
 use crate::kernel::actor::supervision::{self, ActorKind};

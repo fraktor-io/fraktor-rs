@@ -28,7 +28,7 @@ use crate::kernel::dispatch::{
   INTERNAL_DISPATCHER_ID,
 };
 use crate::kernel::tests::StdLockFactory;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_port::executor::ExecutorSettings;
 
 const PINNED: &str = "pinned";

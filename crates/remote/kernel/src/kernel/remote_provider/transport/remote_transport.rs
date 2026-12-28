@@ -19,8 +19,8 @@
 use alloc::boxed::Box;
 use core::{future::Future, pin::Pin};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, dispatch::SystemMessage, message::Message, Done};
-use fraktor_actor_kernel_domain::actor::Address;
 
 use super::RemoteTransportError;
 use crate::kernel::remote_provider::RemoteActorRef;

@@ -21,7 +21,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use core::iter;
 
-use fraktor_actor_kernel_domain::supervision::InitializationWrapperKind;
+use fraktor_actor_domain::supervision::InitializationWrapperKind;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;

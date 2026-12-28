@@ -1,6 +1,6 @@
 /-
 Proofs about `DefaultDispatcherDecision::decide`
-(`crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs`, #2298) against
+(`crates/actor/domain/src/executor/default_dispatcher_decision.rs`, #2298) against
 `BlockedWorkerLeavesAnother`, which speaks of the workers one by one and of no number to compare
 with. `Spec.lean` says where it comes from.
 
@@ -11,7 +11,7 @@ import DefaultDispatcherChoice.Spec
 
 namespace DefaultDispatcherChoice.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain DefaultDispatcherChoice.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_domain DefaultDispatcherChoice.Spec
 
 abbrev Decision := executor.default_dispatcher_decision.DefaultDispatcherDecision
 

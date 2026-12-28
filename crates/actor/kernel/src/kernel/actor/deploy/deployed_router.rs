@@ -18,7 +18,7 @@
 
 use alloc::{borrow::Cow, format, string::String, vec::Vec};
 
-use fraktor_actor_kernel_domain::routing::{RouterFallback, RouterFamily};
+use fraktor_actor_domain::routing::{RouterFallback, RouterFamily};
 
 use super::{deployed_resizer::DeployedResizer, group_kind::GroupKind};
 use crate::kernel::actor::error::ConfigurationError;

@@ -16,7 +16,7 @@
 
 //! What a watcher does when a remote node is gone, for [`SharedTables`].
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 use super::{cell::RemoteReferences, ActorCell, SharedTables};
 use crate::kernel::{

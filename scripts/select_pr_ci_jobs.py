@@ -76,15 +76,15 @@ DOCS_ONLY_EXCLUDED += ("docs/design/spec-kind.md", "docs/design/spec-kind.ja.md"
 # Dependencies are verified directly from workspace and tools/*/Cargo.toml,
 # tools/kernel-source-tests/src/kernel_src symlink, and include_str! reads:
 # - tools/no-std-reentry-verify -> fraktor-actor-adaptor-std, fraktor-actor-kernel,
-#   fraktor-actor-kernel-domain, fraktor-actor-port, fraktor-actor-typed,
+#   fraktor-actor-domain, fraktor-actor-port, fraktor-actor-typed,
 #   fraktor-stream-kernel, fraktor-stream-domain, fraktor-stream-port
 # - tools/kernel-source-tests -> fraktor-actor-kernel (symlink),
-#   fraktor-actor-kernel-domain, fraktor-actor-port, tools/kernel-test-host,
+#   fraktor-actor-domain, fraktor-actor-port, tools/kernel-test-host,
 #   crates/fraktor-actor/tests/*.json (include_str!)
 # - tools/embedded-link-check -> fraktor-actor, fraktor-actor-kernel,
-#   fraktor-actor-kernel-domain, fraktor-actor-port (+ adaptor-* fail-closed)
+#   fraktor-actor-domain, fraktor-actor-port (+ adaptor-* fail-closed)
 # - tools/execution-host-link-check -> fraktor-actor-kernel,
-#   fraktor-actor-kernel-domain, fraktor-actor-port
+#   fraktor-actor-domain, fraktor-actor-port
 PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     # Global fail-closed inputs: root Cargo, toolchain, CI, scripts.
     (
@@ -92,10 +92,7 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
         ALL_JOBS,
     ),
     # Core crates affecting all 5 heavy jobs directly or transitively.
-    (
-        ("crates/fraktor-actor-port/*", "crates/fraktor-actor-kernel/*", "crates/fraktor-actor-kernel-domain/*"),
-        ALL_JOBS,
-    ),
+    (("crates/fraktor-actor-port/*", "crates/fraktor-actor-kernel/*", "crates/fraktor-actor-domain/*"), ALL_JOBS),
     # Adaptor and bundle crates.
     (("crates/fraktor-actor-adaptor-std/*",), frozenset({"no-std-reentry", "embedded-link-check"})),
     (("crates/fraktor-actor-adaptor-tokio/*",), frozenset({"embedded-link-check"})),

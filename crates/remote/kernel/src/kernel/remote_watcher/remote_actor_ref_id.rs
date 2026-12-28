@@ -19,8 +19,8 @@
 
 use alloc::string::String;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel_domain::actor::Address;
 
 /// Identifies an actor by its system [`Address`], hierarchical path, and incarnation UID.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

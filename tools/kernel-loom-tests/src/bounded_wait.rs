@@ -27,7 +27,7 @@ use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 
 /// The files whose atomics loom sees in these models.
 pub const WATCHED: &[&str] = &["mailbox/status.rs", "dispatch/mailbox.rs"];

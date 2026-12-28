@@ -35,7 +35,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | Crate | Role | Environment |
 |:---|:---|:---|
 | `fraktor-actor-port` | Port traits for execution host, clock, spawner, and logging | `no_std` |
-| `fraktor-actor-kernel-domain` | Pure actor domain types and decision logic for Lean 4 verification | `no_std` |
+| `fraktor-actor-domain` | Pure actor domain types and decision logic for Lean 4 verification | `no_std` |
 | `fraktor-actor-kernel` | Classic actor execution kernel built against `fraktor-actor-port` | `no_std` + `alloc` |
 | `fraktor-actor-typed-domain` | Pure typed-actor decision logic for Lean 4 verification | `no_std` |
 | `fraktor-actor-typed` | Typed actor API (`Behavior<T>`, `Behaviors`, `ActorRef<T>`, `ActorContext`, timers, stash) | `no_std` + `alloc` |

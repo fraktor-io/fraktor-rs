@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/supervision/hook_outcome_resolution.rs"
+    "crates/actor/domain/src/supervision/hook_outcome_resolution.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -14,7 +14,7 @@
   ],
   "axioms_file": "product/HookOutcomeResolution/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::supervision::hook_outcome_resolution::HookOutcomeResolution::resolve,crate::supervision::hook_outcome_resolution::HookOutcomeResolution::is_failed",
     "rustc_cap_lints": true,
     "cargo_args": [

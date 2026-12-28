@@ -1,5 +1,5 @@
 #!/bin/bash
-# Translate ReceiveTimeoutState in fraktor-actor-kernel-domain to $OUT/{Types,Funs,...}.lean with
+# Translate ReceiveTimeoutState in fraktor-actor-domain to $OUT/{Types,Funs,...}.lean with
 # Charon and Aeneas (#1704). The tools come from tools/lean/.aeneas, or from AENEAS_DIR.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -11,7 +11,7 @@ AENEAS_DIR=$(cd "${AENEAS_DIR:-$LEAN/.aeneas}" && pwd)
 OUT=${OUT:-$HERE/.extract}
 rm -rf "$OUT" && mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
-CRATE_DIR=$(cd "${CRATE_DIR:-$LEAN/../../crates/actor/kernel-domain}" && pwd)
+CRATE_DIR=$(cd "${CRATE_DIR:-$LEAN/../../crates/actor/domain}" && pwd)
 START="crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::new"
 START="$START,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::setting"
 START="$START,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::version"

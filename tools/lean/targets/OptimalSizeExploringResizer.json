@@ -4,9 +4,9 @@
     "ResizerBounds"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/routing/optimal_resizer_action.rs",
-    "crates/actor/kernel-domain/src/routing/optimal_resizer_policy.rs",
-    "crates/actor/kernel-domain/src/routing/underutilization_snapshot.rs"
+    "crates/actor/domain/src/routing/optimal_resizer_action.rs",
+    "crates/actor/domain/src/routing/optimal_resizer_policy.rs",
+    "crates/actor/domain/src/routing/underutilization_snapshot.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

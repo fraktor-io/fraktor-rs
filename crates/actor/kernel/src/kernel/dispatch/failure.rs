@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use core::any::{self, Any};
 
-use fraktor_actor_kernel_domain::supervision::LoggedCause;
+use fraktor_actor_domain::supervision::LoggedCause;
 
 use super::RestartCause;
 use crate::kernel::actor::actor_path::ActorPath;

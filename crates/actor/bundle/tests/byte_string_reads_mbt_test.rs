@@ -40,7 +40,7 @@ use serde::Deserialize;
 
 use support::{differences_after, Compared, Differences, Fields, Trail};
 
-const SPEC: &str = "../kernel-domain/specs/interface/byte_string_reads_contract.qnt";
+const SPEC: &str = "../domain/specs/interface/byte_string_reads_contract.qnt";
 const MODEL: &str = "byte_string_reads_contract";
 /// The number of walks, and the steps of each.
 const WALKS: (usize, usize) = (30, 40);

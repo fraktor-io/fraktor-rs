@@ -21,7 +21,7 @@ use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::BackoffResetPolicy;
+use fraktor_actor_domain::pattern::BackoffResetPolicy;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::{RestartLimit, SupervisorStrategy};

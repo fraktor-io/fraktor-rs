@@ -1,6 +1,6 @@
 /-
 Proofs about `CircuitBreakerMachine` and `ResetTimeoutBackoff`
-(`crates/actor/kernel-domain/src/pattern/`, #1775), against the Spec translated from
+(`crates/actor/domain/src/pattern/`, #1775), against the Spec translated from
 `crates/actor/kernel/specs/interface/circuit_breaker_contract.qnt`:
 
 | `circuit_breaker.qnt`                     | theorem                                   |
@@ -28,7 +28,7 @@ import CircuitBreaker.Spec
 
 namespace CircuitBreaker.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open pattern.circuit_breaker_machine pattern.circuit_breaker_phase pattern.reset_timeout_backoff
 
 /-! ## The Rust state read as the model's -/

@@ -21,7 +21,7 @@
 use std::borrow::Cow;
 use std::{cell::RefCell, collections::BTreeSet, mem::take, path::Path, rc::Rc};
 
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_domain::actor::Address;
 use fraktor_remote_domain::{
   envelope_header::FixedHeader,
   framing::{FrameLength, StreamId, TcpMagic},

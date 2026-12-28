@@ -1,10 +1,10 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/receive_timeout.rs",
-    "crates/actor/kernel-domain/src/receive_timeout/*",
-    "crates/actor/kernel-domain/src/receive_timeout/receive_timeout_setting.rs",
-    "crates/actor/kernel-domain/src/receive_timeout/receive_timeout_state.rs",
-    "crates/actor/kernel-domain/src/receive_timeout/receive_timeout_task.rs"
+    "crates/actor/domain/src/receive_timeout.rs",
+    "crates/actor/domain/src/receive_timeout/*",
+    "crates/actor/domain/src/receive_timeout/receive_timeout_setting.rs",
+    "crates/actor/domain/src/receive_timeout/receive_timeout_state.rs",
+    "crates/actor/domain/src/receive_timeout/receive_timeout_task.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -14,7 +14,7 @@
   ],
   "axioms_file": "product/ReceiveTimeout/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/kernel-domain",
+    "crate_dir": "crates/actor/domain",
     "start_from": "crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::new,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::setting,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::version,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::scheduled,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::set_receive_timeout,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::cancel_task,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::clear_scheduled,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::needs_schedule,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::check,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::check_zero_timeout,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::move_deadline,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::mark_fired",
     "rustc_cap_lints": true,
     "cargo_args": [

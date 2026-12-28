@@ -2,7 +2,7 @@ import ForkJoinQueueChoice.Generated
 import ForkJoinQueueChoice.Spec
 
 /-! Proofs about `is_served_before`
-(`crates/actor/kernel-domain/src/executor/fork_join_decision.rs`, #101) against
+(`crates/actor/domain/src/executor/fork_join_decision.rs`, #101) against
 the Spec translated from
 `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`
 (`nextForeign`, `nextInTurn`).
@@ -14,7 +14,7 @@ theorems about it hold for any number of queues in any order. -/
 
 namespace ForkJoinQueueChoice.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 open ForkJoinQueueChoice.Spec
 
 /-- A queue as the Rust function takes it. -/

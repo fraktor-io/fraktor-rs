@@ -20,9 +20,9 @@
 use core::cmp::Ordering;
 use fraktor_actor_kernel::kernel::actor::address::AddressDisplay;
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
-use fraktor_actor_kernel_domain::actor::Address;
 
 // Pekko v2.0.0 Address.scala:39-44, 65-76
 // Local addresses have no host/port, hasLocalScope == true, hasGlobalScope == false.

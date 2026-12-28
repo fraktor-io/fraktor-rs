@@ -3,7 +3,7 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/executor/permit_acquire_decision.rs"
+    "crates/actor/domain/src/executor/permit_acquire_decision.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

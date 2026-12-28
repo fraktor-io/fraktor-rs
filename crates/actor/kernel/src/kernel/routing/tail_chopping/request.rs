@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 
-use fraktor_actor_kernel_domain::routing::TailChoppingStep;
+use fraktor_actor_domain::routing::TailChoppingStep;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::TailChoppingState;

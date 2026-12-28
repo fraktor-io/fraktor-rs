@@ -1,13 +1,13 @@
 /-
 Proofs about `ConsistentHashRing` and `TailChoppingSchedule`
-(`crates/actor/kernel-domain/src/routing/`, #1254) against `RouterDelivery.Spec`.
+(`crates/actor/domain/src/routing/`, #1254) against `RouterDelivery.Spec`.
 -/
 import RestartHistory.Funs
 import RouterDelivery.Spec
 
 namespace RouterDelivery.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_actor_domain
 
 /-! ## ConsistentHashRing proofs -/
 

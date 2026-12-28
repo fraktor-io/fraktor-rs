@@ -3,10 +3,10 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/kernel-domain/src/pattern.rs",
-    "crates/actor/kernel-domain/src/pattern/circuit_breaker_failure_class.rs",
-    "crates/actor/kernel-domain/src/pattern/resolve_circuit_breaker_setting.rs",
-    "crates/actor/kernel-domain/src/pattern/circuit_breaker_duration_millis.rs"
+    "crates/actor/domain/src/pattern.rs",
+    "crates/actor/domain/src/pattern/circuit_breaker_failure_class.rs",
+    "crates/actor/domain/src/pattern/resolve_circuit_breaker_setting.rs",
+    "crates/actor/domain/src/pattern/circuit_breaker_duration_millis.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

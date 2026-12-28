@@ -215,7 +215,7 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
             "tools/syn-check/src/main.rs",
             "crates/actor/kernel/src/kernel/executor/actor_cell.rs",
             "crates/actor/port/src/lib.rs",
-            "crates/actor/kernel-domain/src/lib.rs",
+            "crates/actor/domain/src/lib.rs",
             "crates/fraktor-new-unknown-crate/src/lib.rs",
             "UNKNOWN_TOP_LEVEL_FILE",
             "../escape.rs",

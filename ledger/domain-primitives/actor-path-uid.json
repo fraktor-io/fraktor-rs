@@ -1,8 +1,8 @@
 {
   "name": "ActorPathUid",
   "rust": {
-    "file": "crates/actor/kernel-domain/src/actor/actor_path_uid.rs",
-    "type": "fraktor_actor_kernel_domain::actor::ActorPathUid"
+    "file": "crates/actor/domain/src/actor/actor_path_uid.rs",
+    "type": "fraktor_actor_domain::actor::ActorPathUid"
   },
   "constraint": "Signed 32-bit UID parsed from an optional leading ASCII '+' or '-' followed by one or more UTF-8-encoded Unicode BMP Nd decimal digits whose value lies in [-2147483648, 2147483647].",
   "lean_predicate": {

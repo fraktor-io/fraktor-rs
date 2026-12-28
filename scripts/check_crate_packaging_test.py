@@ -509,7 +509,6 @@ class RepositoryLayoutTests(unittest.TestCase):
         self.assertLessEqual(
             set(check_crate_packaging.LEGACY_ROLE_CRATES),
             {
-                "crates/actor/kernel-domain",
                 "crates/actor/testkit-typed",
                 "crates/actor/typed",
                 "crates/persistence/query",
