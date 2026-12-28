@@ -153,7 +153,7 @@ class PrScopeSummaryTest(unittest.TestCase):
             base = pr_scope_summary.detect_base_ref(repo, "origin/main")
             assert base is not None
             report = pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
-            self.assertEqual(report.touched_crates, ("fraktor-actor-kernel", "fraktor-actor-domain"))
+            self.assertEqual(report.touched_crates, ("fraktor-actor-domain", "fraktor-actor-kernel"))
             self.assertEqual(report.layers, ("domain-lean", "runtime"))
 
     def test_zero_crates_or_hidden_crate_fails(self) -> None:
