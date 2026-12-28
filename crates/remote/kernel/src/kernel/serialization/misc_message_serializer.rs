@@ -48,7 +48,7 @@ use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use super::{
   actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, payload_support::PayloadSupport,
   remote_deployment::Config, router_format::RouterFormat, throwable::ThrowableSupport, wire_fields::WireFields,
-  ThrowableNotSerializableError,
+  JavaOptional, ThrowableNotSerializableError,
 };
 use crate::kernel::{
   control::{ControlPayload, ProtoWriter, UniqueAddress},
@@ -59,8 +59,7 @@ use crate::kernel::{
 /// Wire serializer of the small messages of the actor module (`serializer id = 16`).
 ///
 /// Mirrors `org.apache.pekko.remote.serialization.MiscMessageSerializer` for the types this
-/// workspace has. Scala's `Option[Any]` is an `Option<Message>`. A `java.util.Optional` of a Pekko node is read
-/// as one too, and is written back as an `Option`.
+/// workspace has. Scala's `Option[Any]` is an `Option<Message>`, and a `java.util.Optional` is a [`JavaOptional`].
 #[derive(Clone)]
 pub struct MiscMessageSerializer {
   system: WeakActorSystem,
@@ -146,6 +145,9 @@ impl MiscMessageSerializer {
     }
     if message.is::<Option<Message>>() {
       return Some(Self::OPTION);
+    }
+    if message.is::<JavaOptional>() {
+      return Some(Self::OPTIONAL);
     }
     if message.is::<ActorRef>() {
       return Some(Self::ACTOR_REF);
@@ -241,10 +243,10 @@ impl MiscMessageSerializer {
       return Some(self.encode_identity(identity));
     }
     if let Some(option) = message.downcast_ref::<Option<Message>>() {
-      return Some(match option {
-        | Some(value) => self.payloads().encode(value).map(|value| Self::enclose(&value)),
-        | None => Ok(Vec::new()),
-      });
+      return Some(self.encode_option(option.as_ref()));
+    }
+    if let Some(optional) = message.downcast_ref::<JavaOptional>() {
+      return Some(self.encode_option(optional.get()));
     }
     if let Some(reference) = message.downcast_ref::<ActorRef>() {
       return Some(Ok(self.actor_refs().encode(reference)));
@@ -304,6 +306,10 @@ impl MiscMessageSerializer {
     let mut writer = ProtoWriter::new();
     writer.bytes::<1>(embedded);
     writer.finish()
+  }
+
+  fn encode_option(&self, value: Option<&Message>) -> Result<Vec<u8>, SerializationError> {
+    value.map_or_else(|| Ok(Vec::new()), |value| self.payloads().encode(value).map(|value| Self::enclose(&value)))
   }
 
   fn encode_identity(&self, identity: &ActorIdentity) -> Result<Vec<u8>, SerializationError> {
@@ -395,8 +401,8 @@ impl MiscMessageSerializer {
     match manifest {
       | Self::IDENTIFY => Ok(Message::new(Identify::from_message(PayloadSupport::decode(&payload.nested(1), cx)?))),
       | Self::ACTOR_IDENTITY => self.decode_identity(&payload, cx),
-      | Self::OPTION | Self::OPTIONAL if bytes.is_empty() => Ok(Message::new(None::<Message>)),
-      | Self::OPTION | Self::OPTIONAL => Self::decode_some(&payload, cx),
+      | Self::OPTION => Self::decode_option(bytes, cx).map(Message::new),
+      | Self::OPTIONAL => Self::decode_optional(bytes, cx).map(Message::new),
       | Self::ACTOR_REF => self.actor_refs().decode(&payload).map(Message::new),
       | Self::STATUS_SUCCESS => {
         PayloadSupport::decode(&payload, cx).map(|value| Message::new(Status::success_message(value)))
@@ -469,12 +475,26 @@ impl MiscMessageSerializer {
     Ok(Message::new(ActorIdentity::from_message(correlation_id, reference)))
   }
 
-  fn decode_some(payload: &ControlPayload<'_>, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError> {
-    let value = match WireFields::new("Option", payload).optional_bytes(1)? {
-      | Some(_) => PayloadSupport::decode(&payload.nested(1), cx)?,
-      | None => NullSerializer::null_message(),
-    };
-    Ok(Message::new(Some(value)))
+  fn decode_option(bytes: &[u8], cx: &mut DeserializeContext<'_>) -> Result<Option<Message>, SerializationError> {
+    if bytes.is_empty() {
+      return Ok(None);
+    }
+    let payload = ControlPayload::Message(bytes);
+    match WireFields::new("Option", &payload).optional_bytes(1)? {
+      | Some(_) => PayloadSupport::decode(&payload.nested(1), cx).map(Some),
+      | None => Ok(Some(NullSerializer::null_message())),
+    }
+  }
+
+  /// Refuses a null value, for which `Optional.of` throws (`MiscMessageSerializer.scala:473-480`).
+  fn decode_optional(bytes: &[u8], cx: &mut DeserializeContext<'_>) -> Result<JavaOptional, SerializationError> {
+    match Self::decode_option(bytes, cx)? {
+      | Some(value) if NullSerializer::is_null_message(&value) => {
+        Err(SerializationError::new(SerializationErrorKind::NotSerializable, "An Optional cannot hold null"))
+      },
+      | Some(value) => Ok(JavaOptional::of(value)),
+      | None => Ok(JavaOptional::empty()),
+    }
   }
 
   /// Reads the text without the path of the actor, which the exception puts in front of it again. A
