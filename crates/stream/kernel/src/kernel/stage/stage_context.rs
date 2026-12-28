@@ -34,7 +34,7 @@ use super::{
 };
 use crate::kernel::{
   error::{NoMoreElementsNeededError, StreamError},
-  interpreter::Connection,
+  interpreter::{Connection, ElementCell, ElementPayload},
   materializer::SubFusingActorMaterializer,
   shape::{InletId, OutletId},
   stage_actor::{StageActor, StageActorInput, StageActorReceive, StreamSupervisor},
@@ -203,6 +203,23 @@ impl<'a> StageContext<'a> {
   /// Returns a protocol error if the outlet is closed or downstream has not pulled.
   pub fn push_any(&mut self, outlet: OutletId, element: Box<dyn Any + Send>) -> Result<(), PortProtocolError> {
     self.push_with(outlet, |connection| connection.set_slot(Some(element)))
+  }
+
+  /// Pushes an element on `outlet` as an [`ElementBatch`](crate::kernel::interpreter::ElementBatch)
+  /// stored it.
+  pub(crate) fn push_payload(&mut self, outlet: OutletId, payload: ElementPayload) -> Result<(), PortProtocolError> {
+    self.push_with(outlet, |connection| connection.put_payload(payload))
+  }
+
+  /// Lends the empty cell that `outlet` keeps for the next element, for a
+  /// [`push_payload`](Self::push_payload).
+  pub(crate) fn lend_cell(&mut self, outlet: OutletId) -> Option<Box<dyn ElementCell>> {
+    self.connections[self.out_connections[outlet.index()]].lend_spare()
+  }
+
+  /// Gives a lent cell back to `outlet` if no element is in it.
+  pub(crate) fn give_back_cell(&mut self, outlet: OutletId, cell: Box<dyn ElementCell>) {
+    self.connections[self.out_connections[outlet.index()]].give_back(ElementPayload::Cell(cell));
   }
 
   /// Runs `store`, which holds the element, unless the downstream has cancelled.
@@ -590,13 +607,30 @@ impl<'a> StageContext<'a> {
   /// Grabs the type-erased delivered element from `inlet`.
   pub fn grab_any(&mut self, inlet: InletId) -> Option<Box<dyn Any + Send>> {
     let conn_id = self.in_connections[inlet.index()];
-    let slot = self.connections[conn_id].take_delivered_slot()?;
-    Some(match slot.downcast::<SharedSourceMessage>() {
+    self.connections[conn_id].take_delivered_slot().map(Self::unshared)
+  }
+
+  /// Like [`grab_any`](Self::grab_any), but leaves the element in the cell of `inlet`, which gets it
+  /// back with [`release_payload`](Self::release_payload).
+  pub(crate) fn grab_payload(&mut self, inlet: InletId) -> Option<ElementPayload> {
+    match self.connections[self.in_connections[inlet.index()]].take_payload()? {
+      | ElementPayload::Boxed(element) => Some(ElementPayload::Boxed(Self::unshared(element))),
+      | cell => Some(cell),
+    }
+  }
+
+  /// Drops the element that is still in `payload`, if any, and gives the cell back to `inlet`.
+  pub(crate) fn release_payload(&mut self, inlet: InletId, payload: ElementPayload) {
+    self.connections[self.in_connections[inlet.index()]].give_back(payload);
+  }
+
+  fn unshared(element: Box<dyn Any + Send>) -> Box<dyn Any + Send> {
+    match element.downcast::<SharedSourceMessage>() {
       | Ok(shared) => {
         shared.0.try_into_erased_payload().unwrap_or_else(|message| Box::new(SharedSourceMessage(message)))
       },
-      | Err(value) => value,
-    })
+      | Err(element) => element,
+    }
   }
 
   fn enqueue_connection(&mut self, conn_id: usize) {

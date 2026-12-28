@@ -139,7 +139,7 @@ impl Connection {
   /// this connection if it is of the cell's type.
   pub(crate) fn put<T: Send + 'static>(&mut self, element: T) {
     let payload = if TypedCell::<T>::IS_REUSED {
-      ElementPayload::Cell(self.filled_cell(element))
+      ElementPayload::Cell(TypedCell::filled(&mut self.spare, element))
     } else {
       ElementPayload::Boxed(Box::new(element))
     };
@@ -179,6 +179,31 @@ impl Connection {
         element
       },
     }
+  }
+
+  /// Takes the delivered element as it is stored. The caller gives the cell back with
+  /// [`give_back`](Self::give_back) once it has moved the element out.
+  pub(crate) fn take_payload(&mut self) -> Option<ElementPayload> {
+    self.delivered_slot.take()
+  }
+
+  /// Stores a pushed element as it is, like [`set_slot`](Self::set_slot). A connection has one cell, so
+  /// that of `payload` replaces the spare.
+  pub(crate) fn put_payload(&mut self, payload: ElementPayload) {
+    if matches!(payload, ElementPayload::Cell(_)) {
+      self.spare = None;
+    }
+    self.replace_slot(Some(payload));
+  }
+
+  /// Lends the empty cell for the next element.
+  pub(crate) fn lend_spare(&mut self) -> Option<Box<dyn ElementCell>> {
+    self.spare.take()
+  }
+
+  /// Takes a cell back. An element that is still in `payload` is dropped.
+  pub(crate) fn give_back(&mut self, payload: ElementPayload) {
+    self.discard(Some(payload));
   }
 
   /// Takes the delivered element if it is in a cell for `T`. It stays where it is otherwise.
@@ -282,17 +307,6 @@ impl Connection {
   fn replace_slot(&mut self, payload: Option<ElementPayload>) {
     let overwritten = mem::replace(&mut self.slot, payload);
     self.discard(overwritten);
-  }
-
-  /// Returns the spare cell with `element` in it, or a new cell if the spare is for another type.
-  fn filled_cell<T: Send + 'static>(&mut self, element: T) -> Box<dyn ElementCell> {
-    if let Some(mut spare) = self.spare.take() {
-      if let Some(cell) = spare.as_any_mut().downcast_mut::<TypedCell<T>>() {
-        cell.put(element);
-        return spare;
-      }
-    }
-    Box::new(TypedCell::new(element))
   }
 
   /// Drops the element of `payload`, which has left its slot, and keeps its cell.

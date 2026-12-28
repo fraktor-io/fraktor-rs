@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 
 use super::{Connection, ElementPayload, TypedCell};
 use crate::kernel::{
-  interpreter::GraphInterpreter,
+  interpreter::{ElementBatch, GraphInterpreter},
   shape::{InletId, OutletId},
   stage::{SharedSourceMessage, StageContext, StageLogic},
 };
@@ -52,9 +52,20 @@ fn has_spare<T: Send + 'static>(connection: &mut Connection) -> bool {
 
 #[test]
 fn every_way_out_of_a_slot_leaves_the_cell_empty_for_the_next_element() {
-  let ways: [fn(&mut Connection); 6] = [
+  let ways: [fn(&mut Connection); 8] = [
     |connection| assert_eq!(connection.take::<u32>(), Some(7)),
     |connection| assert_eq!(*connection.take_delivered_slot().unwrap().downcast::<u32>().unwrap(), 7),
+    // The output boundary moves the element into its batch.
+    |connection| {
+      let payload = connection.take_payload().unwrap();
+      let emptied = ElementBatch::new(1).push(payload).unwrap();
+      connection.give_back(ElementPayload::Cell(emptied));
+    },
+    // The output boundary has ended and drops the element.
+    |connection| {
+      let payload = connection.take_payload().unwrap();
+      connection.give_back(payload);
+    },
     Connection::clear_delivered_slot,
     // Nothing is pending, so the delivered element is overwritten with nothing.
     Connection::deliver_slot,
@@ -78,6 +89,24 @@ fn every_way_out_of_a_slot_leaves_the_cell_empty_for_the_next_element() {
     assert!(!connection.has_any_payload());
     assert!(has_spare::<u32>(&mut connection));
   }
+}
+
+#[test]
+fn a_connection_that_gets_a_filled_cell_keeps_no_other_one() {
+  let mut connection = connection();
+  connection.put(1_u32);
+  connection.discard_pending();
+  let mut lent = connection.lend_spare();
+  connection.put_payload(ElementPayload::Cell(TypedCell::filled(&mut lent, 2_u32)));
+  assert!(lent.is_none() && connection.spare.is_none(), "the lent cell is in the slot");
+  connection.deliver_slot();
+  assert_eq!(connection.take::<u32>(), Some(2));
+  assert!(has_spare::<u32>(&mut connection));
+
+  connection.put_payload(ElementPayload::Cell(Box::new(TypedCell::new(3_u32))));
+  assert!(connection.spare.is_none(), "the cell of the batch replaces the spare");
+  connection.put_payload(ElementPayload::Boxed(Box::new(4_u32)));
+  assert!(has_spare::<u32>(&mut connection), "a box passes beside the spare");
 }
 
 #[test]

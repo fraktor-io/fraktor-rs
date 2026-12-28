@@ -22,7 +22,7 @@ use core::any::Any;
 use super::element_cell::ElementCell;
 
 /// An element in one of the two slots of a connection. A `Cell` in a slot is never empty.
-pub(super) enum ElementPayload {
+pub(crate) enum ElementPayload {
   /// In the box in which a stage pushed it, or in a box of its own because of its size.
   Boxed(Box<dyn Any + Send>),
   /// In the cell that the connection uses again for the next element.

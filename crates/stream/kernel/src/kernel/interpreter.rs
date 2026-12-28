@@ -18,14 +18,20 @@
 
 mod connection;
 mod connection_snapshot_state;
+mod element_batch;
 mod element_cell;
 mod element_payload;
+mod element_run;
 mod graph_interpreter;
 mod running_interpreter_snapshot;
 mod stage_error_log;
 mod typed_cell;
+mod typed_run;
 
 pub use connection::Connection;
 pub use connection_snapshot_state::ConnectionSnapshotState;
+pub(crate) use element_batch::ElementBatch;
+pub(crate) use element_cell::ElementCell;
+pub(crate) use element_payload::ElementPayload;
 pub use graph_interpreter::GraphInterpreter;
 pub use running_interpreter_snapshot::RunningInterpreterSnapshot;
