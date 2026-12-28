@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use std::future;
+
 use fraktor_coordination::lease::{Lease, LeaseFuture, LeaseLostCallback, LeaseSettings};
 
 use super::LeaseCoordinator;
 
 /// The lease of one owner, which competes with the other owners at a [`LeaseCoordinator`].
 ///
-/// The returned futures do their work when they are polled.
+/// An operation is done when its method returns, as [`Lease`] asks for a start at the call. The
+/// returned future only holds the answer, so dropping it changes nothing.
 pub struct InMemoryLease {
   settings: LeaseSettings,
   coordinator: LeaseCoordinator,
@@ -20,9 +23,8 @@ impl InMemoryLease {
   }
 
   fn start_acquire(&self, lease_lost: Option<LeaseLostCallback>) -> LeaseFuture {
-    let coordinator = self.coordinator.clone();
-    let (lease, owner) = (self.settings.lease_name().to_owned(), self.settings.owner_name().to_owned());
-    Box::pin(async move { coordinator.acquire(&lease, &owner, lease_lost) })
+    let answer = self.coordinator.acquire(self.settings.lease_name(), self.settings.owner_name(), lease_lost);
+    Box::pin(future::ready(answer))
   }
 }
 
@@ -40,9 +42,8 @@ impl Lease for InMemoryLease {
   }
 
   fn release(&self) -> LeaseFuture {
-    let coordinator = self.coordinator.clone();
-    let (lease, owner) = (self.settings.lease_name().to_owned(), self.settings.owner_name().to_owned());
-    Box::pin(async move { coordinator.release(&lease, &owner) })
+    let answer = self.coordinator.release(self.settings.lease_name(), self.settings.owner_name());
+    Box::pin(future::ready(answer))
   }
 
   fn check_lease(&self) -> bool {
