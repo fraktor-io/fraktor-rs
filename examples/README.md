@@ -227,8 +227,10 @@ These have no one-to-one Typed counterpart. `stream/typed/` has no examples yet,
 | [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs) | Swap the behavior stack | `typed_fsm_buncher` |
 | [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | Worker pool that replaces stopped workers | `typed_routers` |
 | [`stream_custom_graph_stage_sample`](examples/stream/classic/stream_custom_graph_stage_sample.rs) | Custom stream stage | None |
+| [`stream_linear_operators_cookbook`](examples/stream/classic/stream_linear_operators_cookbook.rs) | Linear stream operators and sinks | None |
 | [`stream_materializer_attributes_sample`](examples/stream/classic/stream_materializer_attributes_sample.rs) | Stream materializer and attributes | None |
 | [`stream_quickstart_sample`](examples/stream/classic/stream_quickstart_sample.rs) | Stream quickstart | None |
+| [`stream_supervision_error_handling`](examples/stream/classic/stream_supervision_error_handling.rs) | Stream supervision and error handling | None |
 
 #### Typed-Only Examples
 
@@ -337,6 +339,8 @@ These have no one-to-one Classic counterpart.
 | 82 | `remote_association_lifecycle` | Artery TCP association establishment, TCP-backed `RemoteDeathWatch` heartbeats with deterministic `ManualClock` `PhiAccrualFailureDetector`, quarantine enforcement, replacement-TCP peer reincarnation, and transport-event-driven `ArteryTransportShutdown` | Intermediate | remote | None (fraktor extension) |
 | 83 | `edge_gateway_lifecycle` | Hub-and-spoke edge gateway with two devices: registration, forwarding by `EdgeActorId`, messages kept on both ends while a device is offline, reconnect after the backoff delay, and undelivered messages at shutdown (`EdgeClientBridge`, `EdgeGatewaySession`, custom `EdgeLinkPort`) | Intermediate | edge | None (fraktor extension) |
 | 84 | `coordination_lease_lifecycle` | Lease lifecycle with `CoordinationSetup`, `LeaseProvider::get_lease`, and an in-memory `Lease`: acquire, mutual exclusion between two owners, `check_lease`, release, takeover, and the lease-lost callback | Basic | coordination | `docs/src/test/scala/docs/coordination/LeaseDocSpec.scala` (`#lease-example`, `#lease-usage`, `#lost-callback`) |
+| 85 | `stream_linear_operators_cookbook` | Linear operators (`map`, `filter`, `fold`, `grouped`, `scan`, `mapConcat`, `take`) and value sinks (`Sink.fold`, `Sink.seq`, `Sink.foreach`) on the actors of an actor system | Beginner | stream | `docs/src/test/scala/docs/stream/operators/Map.scala` (`#map`), `docs/src/test/scala/docs/stream/operators/sourceorflow/Filter.scala` (`#filter`), `docs/src/test/scala/docs/stream/operators/sourceorflow/Fold.scala` (`#histogram`, `#fold`), `docs/src/test/scala/docs/stream/operators/sourceorflow/Grouped.scala` (`#grouped`), `docs/src/test/scala/docs/stream/operators/sourceorflow/Scan.scala` (`#scan`), `docs/src/test/scala/docs/stream/operators/sourceorflow/MapConcat.scala` (`#map-concat`), `docs/src/test/scala/docs/stream/operators/sourceorflow/Take.scala` (`#take`), `docs/src/test/scala/docs/stream/operators/sink/Fold.scala` (`#fold`), `docs/src/test/scala/docs/stream/operators/sink/Collection.scala` (`#collection`) |
+| 86 | `stream_supervision_error_handling` | Stream failures: default stop, `Resume` and `Restart` with a `SupervisionDecider` for a graph or one section, `recover`, and `recoverWithRetries` | Intermediate | stream | `docs/src/test/scala/docs/stream/FlowErrorDocSpec.scala` (`#stop`, `#resume`, `#resume-section`, `#restart-section`, `#recover`, `#recoverWithRetries`) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -380,6 +384,8 @@ These have no one-to-one Classic counterpart.
 - `edge_gateway_lifecycle_mbt_test`: Replays walks of the Quint model `crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt` on the hub and devices of the example, and checks that they differ from each broken model at the rule that it breaks (`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test edge_gateway_lifecycle_mbt_test -- --ignored`).
 - `coordination_lease_test`: Looks up in-memory leases through `LeaseProvider` and verifies mutual exclusion, release and takeover by a second owner, that only the holder can release a lease, and that a lost lease is reported once to its holder with the reason (`cargo test -p fraktor-examples --test integration coordination_lease_test`).
 - `coordination_lease_mbt_test`: Replays walks of the Quint model `crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt` on the leases and the coordinator of the example, and checks that they differ from each broken model at the rule that it breaks (`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test coordination_lease_mbt_test -- --ignored`).
+- `stream_linear_operators_cookbook_test`: Runs the graphs of the example on a real `ActorSystem` and verifies the elements of each operator and sink, further filter limits, group sizes, and `take` counts, and that a second run materializes a fresh result (`cargo test -p fraktor-examples --test integration stream_linear_operators_cookbook_test`).
+- `stream_supervision_error_handling_test`: Runs the graphs of the example on a real `ActorSystem` and verifies the result of each strategy. As negative controls it also runs them with a decider that does not fit, a `recover` function that does not match, and zero attempts (`cargo test -p fraktor-examples --test integration stream_supervision_error_handling_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test integration classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

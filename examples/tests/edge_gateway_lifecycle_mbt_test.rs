@@ -10,6 +10,8 @@ mod support {
 
 use std::{collections::BTreeSet, io, path::Path, result::Result as StdResult, thread};
 
+// Link the default std execution host: the examples library also uses the actor and stream kernels.
+use fraktor_actor as _;
 use fraktor_edge::EdgeConfig;
 use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage, EdgeTellOutcome};
 use fraktor_edge_port::EdgeLinkError;

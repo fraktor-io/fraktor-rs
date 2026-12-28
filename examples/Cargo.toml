@@ -71,6 +71,7 @@ std = [
   "dep:fraktor-edge",
   "dep:fraktor-edge-kernel",
   "dep:fraktor-edge-port",
+  "dep:fraktor-stream-kernel",
   "fraktor-actor-kernel/blocking-api",
 ]
 tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
@@ -83,6 +84,7 @@ fraktor-coordination = { path = "../crates/coordination/bundle", optional = true
 fraktor-edge = { path = "../crates/edge/bundle", optional = true }
 fraktor-edge-kernel = { path = "../crates/edge/kernel", optional = true }
 fraktor-edge-port = { path = "../crates/edge/port", optional = true }
+fraktor-stream-kernel = { path = "../crates/stream/kernel", optional = true }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
 tokio = { version = "1", default-features = false, features = ["rt", "time"], optional = true }
 
@@ -94,7 +96,6 @@ fraktor-remote-adaptor-std = { path = "../crates/remote/adaptor-std" }
 fraktor-remote-kernel = { path = "../crates/remote/kernel" }
 fraktor-remote-port = { path = "../crates/remote/port" }
 fraktor-remote-testkit = { path = "../crates/remote/testkit" }
-fraktor-stream-kernel = { path = "../crates/stream/kernel" }
 fraktor-testkit = { path = "../crates/actor/testkit" }
 fraktor-testkit-itf = { path = "../tools/fraktor-testkit-itf" }
 fraktor-testkit-typed = { path = "../crates/actor-typed/testkit" }
@@ -428,9 +429,17 @@ name = "stream_custom_graph_stage_sample"
 path = "examples/stream/classic/stream_custom_graph_stage_sample.rs"
 
 [[example]]
+name = "stream_linear_operators_cookbook"
+path = "examples/stream/classic/stream_linear_operators_cookbook.rs"
+
+[[example]]
 name = "stream_materializer_attributes_sample"
 path = "examples/stream/classic/stream_materializer_attributes_sample.rs"
 
 [[example]]
 name = "stream_quickstart_sample"
 path = "examples/stream/classic/stream_quickstart_sample.rs"
+
+[[example]]
+name = "stream_supervision_error_handling"
+path = "examples/stream/classic/stream_supervision_error_handling.rs"
