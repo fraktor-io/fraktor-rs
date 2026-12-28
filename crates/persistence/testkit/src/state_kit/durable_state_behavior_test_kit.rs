@@ -19,6 +19,7 @@
 
 use std::{
   fmt::Debug,
+  marker::PhantomData,
   panic::{catch_unwind, AssertUnwindSafe},
   sync::Arc,
 };
@@ -64,11 +65,11 @@ pub struct DurableStateBehaviorTestKit<'a, M: Send + 'static, S: Send + Debug + 
   store: Arc<InMemoryDurableStateStore>,
   behavior: Behavior<M>,
   actor: ActorRef<M>,
-  states: TestProbe<S>,
   persistence_id: String,
   serialization: KernelArc<Serialization>,
   settings: SerializationSettings,
   empty_state_verified: bool,
+  state: PhantomData<fn() -> S>,
 }
 
 impl<'a, M, S, T> DurableStateBehaviorTestKit<'a, M, S, T>
@@ -107,18 +108,18 @@ where
     let actor = actors.spawn(behavior.clone());
     let ids = actors.create_test_probe();
     StateQuery::<S>::PersistenceId(ids.actor_ref().clone()).ask(&actor);
-    let persistence_id = receive(&ids).expect("Only DurableStateBehavior, or nested DurableStateBehavior allowed.");
-    let states = actors.create_test_probe();
+    let persistence_id =
+      receive_last(&ids).expect("Only DurableStateBehavior, or nested DurableStateBehavior allowed.");
     Self {
       actors,
       store,
       behavior,
       actor,
-      states,
       persistence_id,
       serialization,
       settings,
       empty_state_verified: false,
+      state: PhantomData,
     }
   }
 
@@ -149,9 +150,7 @@ where
     let command = make(replies.actor_ref().clone());
     self.check_before(&command);
     self.actor.tell(command.clone());
-    let reply = receive(&replies);
-    replies.stop();
-    let reply = reply.unwrap_or_else(|| panic!("Missing expected reply for command [{command:?}]."));
+    let reply = receive_last(&replies).unwrap_or_else(|| panic!("Missing expected reply for command [{command:?}]."));
     let state = self.state();
     self.check_state(&state, "State");
     if self.settings.verify_commands {
@@ -191,9 +190,13 @@ where
     self.restart();
   }
 
+  /// Asks with a probe of its own, so that the late reply to a query that timed out does not answer
+  /// a later one. Pekko keeps one probe, because its store ends a write at once
+  /// (`PersistenceTestKitDurableStateStore.scala:81-88`), while a write here can stay open.
   fn ask_state(&self) -> Option<S> {
-    StateQuery::state(self.states.actor_ref().clone()).ask(&self.actor);
-    receive(&self.states)
+    let states = self.actors.create_test_probe();
+    StateQuery::state(states.actor_ref().clone()).ask(&self.actor);
+    receive_last(&states)
   }
 
   fn check_before(&mut self, command: &M) {
@@ -233,7 +236,9 @@ where
   }
 }
 
-/// Returns the next message, or `None` when none arrives in time.
-fn receive<V: Send + Debug + 'static>(probe: &TestProbe<V>) -> Option<V> {
-  catch_unwind(AssertUnwindSafe(|| probe.receive_message())).ok()
+/// Returns the next message, or `None` when none arrives in time, and stops `probe`.
+fn receive_last<V: Send + Debug + 'static>(probe: &TestProbe<V>) -> Option<V> {
+  let message = catch_unwind(AssertUnwindSafe(|| probe.receive_message())).ok();
+  probe.stop();
+  message
 }
