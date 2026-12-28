@@ -379,6 +379,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `edge_gateway_lifecycle_test` はサンプルのハブとデバイスを動かし、双方向の転送、再接続後の順序どおりの配信、ハブのキューが満杯のときに失われるメッセージ、未登録デバイスの拒否、送信キューの満杯・リンクの切断・宛先に大きすぎるメッセージがあってもほかのメッセージを失わないこと、終了時に返る未配信メッセージを確かめる（`cargo test -p fraktor-examples --test integration edge_gateway_lifecycle_test`）。
 - `edge_gateway_lifecycle_mbt_test` は Quint モデル `crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt` の実行列をサンプルのハブとデバイスで再生し、規則を1つずつ壊したモデルとは、その規則の箇所で食い違うことを確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test edge_gateway_lifecycle_mbt_test -- --ignored`）。
 - `coordination_lease_test` は `LeaseProvider` からメモリ上のリースを取得し、相互排他、解放と 2 番目の所有者への引き継ぎ、保持者だけがリースを解放できること、リースの喪失が保持者に理由付きで 1 度だけ届くことを確かめる（`cargo test -p fraktor-examples --test integration coordination_lease_test`）。
+- `coordination_lease_mbt_test` は Quint モデル `crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt` の実行列を例のリースと調停役で再生し、規則を 1 つずつ破ったモデルとは、破った規則の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test coordination_lease_mbt_test -- --ignored`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

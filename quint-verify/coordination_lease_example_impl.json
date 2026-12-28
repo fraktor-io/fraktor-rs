@@ -1,0 +1,9 @@
+{
+  "spec": "crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt",
+  "main": "coordination_lease_example_impl",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 120,
+  "full_max_steps": 7,
+  "full_timeout_sec": 240
+}

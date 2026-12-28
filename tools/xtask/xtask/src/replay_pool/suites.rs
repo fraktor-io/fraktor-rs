@@ -364,7 +364,14 @@ pub(super) const SUITES: &[Suite] = &[
     shards: Shards::One(2),
     group:  Group::Edge,
     step:   "Examples MBT",
-    args:   &["-p", "fraktor-examples", "--test", "edge_gateway_lifecycle_mbt_test"],
+    args:   &[
+      "-p",
+      "fraktor-examples",
+      "--test",
+      "coordination_lease_mbt_test",
+      "--test",
+      "edge_gateway_lifecycle_mbt_test",
+    ],
     filter: None,
   },
   Suite {

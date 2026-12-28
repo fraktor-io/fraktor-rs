@@ -1,0 +1,13 @@
+{
+  "spec": "crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt",
+  "source": "examples/tests/coordination_lease_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-examples",
+  "target": "coordination_lease_mbt_test",
+  "test": "the_example_rejects_each_mutant",
+  "job": "quint",
+  "step": "Examples MBT"
+}
