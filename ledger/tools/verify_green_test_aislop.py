@@ -58,7 +58,8 @@ def make_workspace(root: Path, with_script: bool) -> None:
     write(root / "Cargo.toml", '[workspace]\nmembers = []\nresolver = "3"\n')
     (root / "ledger" / "tools").mkdir(parents=True, exist_ok=True)
     shutil.copy(VERIFY_GREEN, root / "ledger" / "tools" / "verify_green.py")
-    shutil.copy(VERIFY_GREEN.with_name("ledger_test_runs.py"), root / "ledger" / "tools")
+    for module in ("verify_green_gates.py", "ledger_test_runs.py"):
+        shutil.copy(VERIFY_GREEN.with_name(module), root / "ledger" / "tools")
     (root / "scripts").mkdir(exist_ok=True)
     shutil.copy(GUARD, root / "scripts" / GUARD.name)
     if with_script:
