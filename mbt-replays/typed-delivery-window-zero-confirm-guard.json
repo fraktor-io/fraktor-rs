@@ -11,7 +11,7 @@
   "role": "negative",
   "test": "reliable_delivery_window_mbt_test::rejects_window_zero_confirm_guard_mutant",
   "target_files": [
-    "crates/actor/typed-domain/src/delivery_window.rs",
+    "crates/actor-typed/domain/src/delivery_window.rs",
     "crates/actor/typed/src/delivery/consumer.rs",
     "crates/actor/typed/src/delivery/consumer_controller.rs"
   ]

@@ -512,7 +512,6 @@ class RepositoryLayoutTests(unittest.TestCase):
                 "crates/actor/kernel-domain",
                 "crates/actor/testkit-typed",
                 "crates/actor/typed",
-                "crates/actor/typed-domain",
                 "crates/persistence/query",
                 "crates/persistence/typed",
                 "crates/persistence/typed-domain",

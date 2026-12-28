@@ -6,6 +6,10 @@ The kernel's domain crate declares no dependency at all, of any kind and on
 any crate (#1760): the whole crate is translated to Lean with Charon and Aeneas.
 The stream, typed actor, persistence, and reserved remote domain crates do the same.
 
+The classic actor crates never use the typed ones (#3425): `fraktor-actor-typed` is built on the kernel, never the
+other way round. Only `fraktor-actor-typed` may use `fraktor-actor-typed-domain`, which lives in the group
+`crates/actor-typed`.
+
 The classic persistence crates never use the typed ones (#3410): an `EventSourcedBehavior` is built on the
 classic journal and snapshot store, never the other way round. Only `fraktor-persistence-typed` may use
 `fraktor-persistence-typed-domain`.
@@ -276,6 +280,7 @@ DEPENDENCY_FREE = {
 # Enforce the actor, edge, remote, and persistence domain boundaries for packages without an allowlist.
 DOMAIN_USERS = {
     KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
+    TYPED_DOMAIN: {TYPED},
     EDGE_DOMAIN: {EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, EDGE_BUNDLE},
     REMOTE_DOMAIN: {REMOTE_KERNEL},
     PERSISTENCE_DOMAIN: {PERSISTENCE_KERNEL},

@@ -55,7 +55,6 @@ LEGACY_ROLE_CRATES: dict[str, str] = {
     "crates/actor/kernel-domain": "crates/actor/domain",
     "crates/actor/testkit-typed": "crates/actor-typed/testkit",
     "crates/actor/typed": "crates/actor-typed/kernel",
-    "crates/actor/typed-domain": "crates/actor-typed/domain",
     "crates/persistence/query": "a path that is not decided yet",
     "crates/persistence/typed": "crates/persistence-typed/kernel",
     "crates/persistence/typed-domain": "crates/persistence-typed/domain",

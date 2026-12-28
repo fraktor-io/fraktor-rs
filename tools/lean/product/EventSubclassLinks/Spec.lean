@@ -4,7 +4,7 @@ model `crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qn
 (#431), which Quint Verify checks and
 `tools/actor-architecture/tests/quint_replays/typed_event_subclass_links_mbt.rs`
 replays against `SubclassLinks::declare`
-(`crates/actor/typed-domain/src/eventstream/subclass_links.rs`).
+(`crates/actor-typed/domain/src/eventstream/subclass_links.rs`).
 
 Upstream reference: Pekko v2.0.0 `actor/src/main/scala/org/apache/pekko/event/EventStream.scala:46`
 (`isSubclass = y.isAssignableFrom(x)`).

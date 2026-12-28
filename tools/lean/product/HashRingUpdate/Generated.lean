@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::routing::hash_ring_update::HashRingUpdate]
-    Source: 'crates/actor/typed-domain/src/routing/hash_ring_update.rs', lines 32:0-37:1
+    Source: 'crates/actor-typed/domain/src/routing/hash_ring_update.rs', lines 32:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.hash_ring_update.HashRingUpdate where
@@ -29,7 +29,7 @@ inductive routing.hash_ring_update.HashRingUpdate where
 | Rebuild : routing.hash_ring_update.HashRingUpdate
 
 /-- [fraktor_actor_typed_domain::routing::hash_ring_update::{fraktor_actor_typed_domain::routing::hash_ring_update::HashRingUpdate}::common_prefix_len]: loop 0:
-    Source: 'crates/actor/typed-domain/src/routing/hash_ring_update.rs', lines 56:4-58:5 -/
+    Source: 'crates/actor-typed/domain/src/routing/hash_ring_update.rs', lines 56:4-58:5 -/
 @[rust_loop]
 def routing.hash_ring_update.HashRingUpdate.common_prefix_len_loop
   {P : Type _} (corecmpPartialEqInst : core.cmp.PartialEq P P)
@@ -56,7 +56,7 @@ def routing.hash_ring_update.HashRingUpdate.common_prefix_len_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed_domain::routing::hash_ring_update::{fraktor_actor_typed_domain::routing::hash_ring_update::HashRingUpdate}::common_prefix_len]:
-    Source: 'crates/actor/typed-domain/src/routing/hash_ring_update.rs', lines 54:2-60:3 -/
+    Source: 'crates/actor-typed/domain/src/routing/hash_ring_update.rs', lines 54:2-60:3 -/
 @[reducible]
 def routing.hash_ring_update.HashRingUpdate.common_prefix_len
   {P : Type _} (corecmpPartialEqInst : core.cmp.PartialEq P P)
@@ -67,7 +67,7 @@ def routing.hash_ring_update.HashRingUpdate.common_prefix_len
     corecmpPartialEqInst current updated 0#usize
 
 /-- [fraktor_actor_typed_domain::routing::hash_ring_update::{fraktor_actor_typed_domain::routing::hash_ring_update::HashRingUpdate}::between]:
-    Source: 'crates/actor/typed-domain/src/routing/hash_ring_update.rs', lines 45:2-52:3
+    Source: 'crates/actor-typed/domain/src/routing/hash_ring_update.rs', lines 45:2-52:3
     Visibility: public -/
 def routing.hash_ring_update.HashRingUpdate.between
   {P : Type _} (corecmpPartialEqInst : core.cmp.PartialEq P P)

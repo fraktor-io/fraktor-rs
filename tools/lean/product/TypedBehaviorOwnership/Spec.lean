@@ -1,6 +1,6 @@
 /-
 Independent specification of mutable behavior actor-ownership checks
-(`crates/actor/typed-domain/src/behavior/actor_ownership_verdict.rs`, Issue #3169),
+(`crates/actor-typed/domain/src/behavior/actor_ownership_verdict.rs`, Issue #3169),
 translated from `crates/actor/typed/specs/interface/typed_stateful_behavior_contract.qnt`
 (`shareAttempt`, `onlyOwnerCanRun`, `sharingPreservesOwnerTest`) and Apache Pekko v2.0.0.
 

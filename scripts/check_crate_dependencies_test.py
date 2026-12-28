@@ -441,6 +441,33 @@ class CrateDependenciesTest(unittest.TestCase):
                     [f"unlisted-package depends on fraktor-actor-kernel-domain ({kind or 'normal'})"],
                 )
 
+    def test_the_classic_actor_crates_never_reach_the_typed_ones(self) -> None:
+        # `fraktor-actor-typed` is built on the kernel, never the other way round (#3425).
+        classic = (
+            "port",
+            "kernel-domain",
+            "kernel",
+            *(f"adaptor-{name}" for name in ("embassy", "std", "tokio", "wasm")),
+        )
+        for source in ("fraktor-actor", "fraktor-testkit", *(f"fraktor-actor-{role}" for role in classic)):
+            for target in ("fraktor-actor-typed-domain", "fraktor-actor-typed", "fraktor-testkit-typed"):
+                for kind in KINDS:
+                    with self.subTest(source=source, target=target, kind=kind):
+                        metadata = workspace(package("fraktor-actor-adaptor-std"))
+                        entry = next(entry for entry in metadata["packages"] if entry["name"] == source)
+                        entry["dependencies"].append({"name": target, "kind": kind})
+                        self.assertEqual(violations(metadata), [f"{source} depends on {target} ({kind or 'normal'})"])
+
+    def test_only_the_typed_actor_crate_reaches_the_typed_domain(self) -> None:
+        for source in ("fraktor-testkit-typed", "unlisted-package"):
+            for kind in KINDS:
+                with self.subTest(source=source, kind=kind):
+                    metadata = workspace(package("fraktor-actor-adaptor-std"))
+                    metadata["packages"].append(package(source, ("fraktor-actor-typed-domain", kind)))
+                    self.assertEqual(
+                        violations(metadata), [f"{source} depends on fraktor-actor-typed-domain ({kind or 'normal'})"]
+                    )
+
     def test_only_the_typed_persistence_crate_reaches_the_typed_domain(self) -> None:
         # An `EventSourcedBehavior` is built on the classic journal, never the other way round (#3410).
         for source in (

@@ -13,7 +13,7 @@ publish = false
 [dev-dependencies]
 anyhow = "1.0"
 archunit = "=0.0.4"
-fraktor-actor-typed-domain = { path = "../../crates/actor/typed-domain" }
+fraktor-actor-typed-domain = { path = "../../crates/actor-typed/domain" }
 fraktor-cluster-domain = { path = "../../crates/cluster/domain" }
 fraktor-cluster-sharding-domain = { path = "../../crates/cluster-sharding/domain" }
 fraktor-distributed-data-domain = { path = "../../crates/distributed-data/domain" }

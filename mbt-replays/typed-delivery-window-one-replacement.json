@@ -14,7 +14,7 @@
   ],
   "test": "reliable_delivery_window_mbt_test::delivery_window_one_replacement_matches_quint",
   "target_files": [
-    "crates/actor/typed-domain/src/delivery_window.rs",
+    "crates/actor-typed/domain/src/delivery_window.rs",
     "crates/actor/typed/src/delivery/consumer.rs",
     "crates/actor/typed/src/delivery/consumer_controller.rs"
   ]

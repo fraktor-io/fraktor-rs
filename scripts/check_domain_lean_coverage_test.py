@@ -23,12 +23,12 @@ import lean_axioms_parse  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 SRC = "crates/actor/kernel-domain/src"
 STREAM_SRC = "crates/stream/domain/src"
-TYPED_SRC = "crates/actor/typed-domain/src"
+TYPED_SRC = "crates/actor-typed/domain/src"
 REMOTE_SRC = "crates/remote/domain/src"
 DOMAIN_CRATES = (
     ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
     ("fraktor-stream-domain", "crates/stream/domain"),
-    ("fraktor-actor-typed-domain", "crates/actor/typed-domain"),
+    ("fraktor-actor-typed-domain", "crates/actor-typed/domain"),
     ("fraktor-remote-domain", "crates/remote/domain"),
 )
 BASELINE = "scripts/domain-lean-coverage-baseline.json"

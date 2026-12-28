@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::chunk_collection::ChunkCollection]
-    Source: 'crates/actor/typed-domain/src/chunk_collection.rs', lines 23:0-33:1
+    Source: 'crates/actor-typed/domain/src/chunk_collection.rs', lines 23:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive chunk_collection.ChunkCollection where
@@ -31,7 +31,7 @@ inductive chunk_collection.ChunkCollection where
 | Whole : chunk_collection.ChunkCollection
 
 /-- [fraktor_actor_typed_domain::chunk_collection::{fraktor_actor_typed_domain::chunk_collection::ChunkCollection}::decide]:
-    Source: 'crates/actor/typed-domain/src/chunk_collection.rs', lines 38:2-45:3
+    Source: 'crates/actor-typed/domain/src/chunk_collection.rs', lines 38:2-45:3
     Visibility: public -/
 def chunk_collection.ChunkCollection.decide
   (first : Bool) (last : Bool) : Result chunk_collection.ChunkCollection := do
@@ -46,7 +46,7 @@ def chunk_collection.ChunkCollection.decide
     else ok chunk_collection.ChunkCollection.Append
 
 /-- [fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival]
-    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 22:0-45:1
+    Source: 'crates/actor-typed/domain/src/delivery_arrival.rs', lines 22:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive delivery_arrival.DeliveryArrival where
@@ -58,7 +58,7 @@ inductive delivery_arrival.DeliveryArrival where
 | Discard : delivery_arrival.DeliveryArrival
 
 /-- [fraktor_actor_typed_domain::delivery_arrival::{fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival}::decide]:
-    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 53:2-80:3
+    Source: 'crates/actor-typed/domain/src/delivery_arrival.rs', lines 53:2-80:3
     Visibility: public -/
 def delivery_arrival.DeliveryArrival.decide
   (received : Std.U64) (seq : Std.U64) (first : Bool) (associated : Bool)
@@ -132,7 +132,7 @@ def delivery_arrival.DeliveryArrival.decide
       else ok delivery_arrival.DeliveryArrival.Discard
 
 /-- [fraktor_actor_typed_domain::delivery_arrival::{fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival}::decide_without_resend]:
-    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 87:2-105:3
+    Source: 'crates/actor-typed/domain/src/delivery_arrival.rs', lines 87:2-105:3
     Visibility: public -/
 def delivery_arrival.DeliveryArrival.decide_without_resend
   (received : Std.U64) (seq : Std.U64) (first : Bool) (associated : Bool)
@@ -156,7 +156,7 @@ def delivery_arrival.DeliveryArrival.decide_without_resend
   else ok delivery_arrival.DeliveryArrival.Associate
 
 /-- [fraktor_actor_typed_domain::delivery_chunk::DeliveryChunk]
-    Source: 'crates/actor/typed-domain/src/delivery_chunk.rs', lines 22:0-31:1
+    Source: 'crates/actor-typed/domain/src/delivery_chunk.rs', lines 22:0-31:1
     Visibility: public -/
 structure delivery_chunk.DeliveryChunk where
   start : Std.Usize
@@ -165,7 +165,7 @@ structure delivery_chunk.DeliveryChunk where
   last : Bool
 
 /-- [fraktor_actor_typed_domain::delivery_chunk::{fraktor_actor_typed_domain::delivery_chunk::DeliveryChunk}::cut]:
-    Source: 'crates/actor/typed-domain/src/delivery_chunk.rs', lines 39:2-46:3
+    Source: 'crates/actor-typed/domain/src/delivery_chunk.rs', lines 39:2-46:3
     Visibility: public -/
 def delivery_chunk.DeliveryChunk.cut
   (len : Std.Usize) (size : Std.Usize) (start : Std.Usize) :
@@ -182,7 +182,7 @@ def delivery_chunk.DeliveryChunk.cut
       ok { start, «end» := i, first := (start = 0#usize), last := false }
 
 /-- [fraktor_actor_typed_domain::delivery_demand::DeliveryDemand]
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 22:0-31:1
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 22:0-31:1
     Visibility: public -/
 structure delivery_demand.DeliveryDemand where
   sent : Std.U64
@@ -191,7 +191,7 @@ structure delivery_demand.DeliveryDemand where
   requested : Bool
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::send]:
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 40:2-47:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 40:2-47:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.send
   (self : delivery_demand.DeliveryDemand) :
@@ -207,7 +207,7 @@ def delivery_demand.DeliveryDemand.send
   else ok none
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::send_chunk]:
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 54:2-59:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 54:2-59:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.send_chunk
   (self : delivery_demand.DeliveryDemand) (last : Bool) :
@@ -222,7 +222,7 @@ def delivery_demand.DeliveryDemand.send_chunk
     else ok (some { next with requested := (¬ last) })
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::acknowledge]:
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 77:2-83:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 77:2-83:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.acknowledge
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64) :
@@ -233,7 +233,7 @@ def delivery_demand.DeliveryDemand.acknowledge
   else ok self
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::request]:
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 64:2-72:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 64:2-72:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.request
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64)
@@ -255,7 +255,7 @@ def delivery_demand.DeliveryDemand.request
   else ok acknowledged
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::limit_without_resend]:
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 90:2-97:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 90:2-97:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.limit_without_resend
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64)
@@ -270,7 +270,7 @@ def delivery_demand.DeliveryDemand.limit_without_resend
   else ok through
 
 /-- [fraktor_actor_typed_domain::delivery_stash::DeliveryStash]
-    Source: 'crates/actor/typed-domain/src/delivery_stash.rs', lines 23:0-32:1
+    Source: 'crates/actor-typed/domain/src/delivery_stash.rs', lines 23:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive delivery_stash.DeliveryStash where
@@ -279,7 +279,7 @@ inductive delivery_stash.DeliveryStash where
 | Stash : delivery_stash.DeliveryStash
 
 /-- [fraktor_actor_typed_domain::delivery_stash::{fraktor_actor_typed_domain::delivery_stash::DeliveryStash}::decide]:
-    Source: 'crates/actor/typed-domain/src/delivery_stash.rs', lines 38:2-47:3
+    Source: 'crates/actor-typed/domain/src/delivery_stash.rs', lines 38:2-47:3
     Visibility: public -/
 def delivery_stash.DeliveryStash.decide
   (held_seq : Std.U64) (stash_len : Std.U32) (window_size : Std.U32)
@@ -303,7 +303,7 @@ def delivery_stash.DeliveryStash.decide
     else ok delivery_stash.DeliveryStash.Stash
 
 /-- [fraktor_actor_typed_domain::delivery_stash::{fraktor_actor_typed_domain::delivery_stash::DeliveryStash}::is_drained]:
-    Source: 'crates/actor/typed-domain/src/delivery_stash.rs', lines 53:2-55:3
+    Source: 'crates/actor-typed/domain/src/delivery_stash.rs', lines 53:2-55:3
     Visibility: public -/
 def delivery_stash.DeliveryStash.is_drained
   (stash_len : Std.U32) (received : Std.U64) (confirmed : Std.U64) :
@@ -314,7 +314,7 @@ def delivery_stash.DeliveryStash.is_drained
   else ok false
 
 /-- [fraktor_actor_typed_domain::delivery_window::DeliveryWindow]
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 22:0-30:1
+    Source: 'crates/actor-typed/domain/src/delivery_window.rs', lines 22:0-30:1
     Visibility: public -/
 structure delivery_window.DeliveryWindow where
   confirmed : Std.U64
@@ -322,7 +322,7 @@ structure delivery_window.DeliveryWindow where
   first : Std.U64
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::open]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 35:2-37:3
+    Source: 'crates/actor-typed/domain/src/delivery_window.rs', lines 35:2-37:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.open
   (size : Std.U32) : Result delivery_window.DeliveryWindow := do
@@ -330,7 +330,7 @@ def delivery_window.DeliveryWindow.open
   ok { confirmed := 0#u64, through := i, first := 1#u64 }
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::open_at]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 41:2-43:3
+    Source: 'crates/actor-typed/domain/src/delivery_window.rs', lines 41:2-43:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.open_at
   (first : Std.U64) (size : Std.U32) :
@@ -342,7 +342,7 @@ def delivery_window.DeliveryWindow.open_at
   ok { confirmed := 0#u64, through := i2, first }
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::open_without_resend]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 50:2-57:3
+    Source: 'crates/actor-typed/domain/src/delivery_window.rs', lines 50:2-57:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.open_without_resend
   (seq : Std.U64) (size : Std.U32) (first : Bool) :
@@ -354,7 +354,7 @@ def delivery_window.DeliveryWindow.open_without_resend
   else ok { window with first := 0#u64 }
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::retry_without_resend]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 63:2-65:3
+    Source: 'crates/actor-typed/domain/src/delivery_window.rs', lines 63:2-65:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.retry_without_resend
   (self : delivery_window.DeliveryWindow) (received : Std.U64) (size : Std.U32)
@@ -367,7 +367,7 @@ def delivery_window.DeliveryWindow.retry_without_resend
   ok { self with through := i2 }
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::confirm]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 75:2-84:3
+    Source: 'crates/actor-typed/domain/src/delivery_window.rs', lines 75:2-84:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.confirm
   (self : delivery_window.DeliveryWindow) (seq : Std.U64) (size : Std.U32) :
@@ -389,7 +389,7 @@ def delivery_window.DeliveryWindow.confirm
     else ok self
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::collect]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 91:2-98:3
+    Source: 'crates/actor-typed/domain/src/delivery_window.rs', lines 91:2-98:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.collect
   (self : delivery_window.DeliveryWindow) (seq : Std.U64) (size : Std.U32) :
@@ -408,7 +408,7 @@ def delivery_window.DeliveryWindow.collect
   else ok none
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::is_request_valid]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 103:2-105:3
+    Source: 'crates/actor-typed/domain/src/delivery_window.rs', lines 103:2-105:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.is_request_valid
   (self : delivery_window.DeliveryWindow) : Result Bool := do
