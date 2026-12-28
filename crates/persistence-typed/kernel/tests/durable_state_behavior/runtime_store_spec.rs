@@ -14,10 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of Pekko v2.0.0 `RuntimeDurableStateStoreSpec`
-//! (`persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/`).
+//! One persistence ID in two stores.
 //!
-//! The behavior gets its store as a value, where the original names a plugin and its configuration.
+//! Pekko v2.0.0 `RuntimeDurableStateStoreSpec`
+//! (`persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/`) selects
+//! each store with a plugin ID and a configuration given at runtime. `DurableStateBehavior` has no such
+//! selection yet and gets its store as a value, so that case is not ported. This test covers only the
+//! isolation of the stores.
 
 use std::sync::Arc;
 
@@ -43,7 +46,7 @@ fn stored(store: &HeldStore) -> Vec<u8> {
 }
 
 #[test]
-fn be_possible_to_configure_at_runtime_and_use_in_multiple_isolated_instances() {
+fn keep_the_same_persistence_id_apart_in_two_stores() {
   let fixture = Fixture::new();
   // One actor in each store with the same ID.
   let stores = [HeldStore::default(), HeldStore::default()];

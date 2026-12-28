@@ -707,7 +707,6 @@ dependencies = [
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
- "fraktor-persistence-typed-domain",
  "fraktor-persistence-typed-kernel",
  "fraktor-testkit",
  "fraktor-testkit-typed",
