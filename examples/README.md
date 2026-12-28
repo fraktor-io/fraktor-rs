@@ -14,6 +14,7 @@ The folders of `examples/examples/` follow the `crates/<group>/<role>` split.
 | `actor/classic/` | Classic actors |
 | `actor/typed/` | Typed actors |
 | `actor/adaptor/` | Execution adaptors, custom ports, and the smoke example |
+| `persistence/typed/` | Typed persistence |
 | `stream/classic/` | Streams on the `fraktor-stream` and `fraktor-stream-kernel` APIs |
 | `stream/typed/` | Typed stream API |
 | `coordination/` | Leases with `fraktor-coordination` |
@@ -25,7 +26,6 @@ These folders are planned. Create each one together with its first example.
 | Folder | Contents |
 |---|---|
 | `persistence/classic/` | Classic persistence |
-| `persistence/typed/` | Typed persistence |
 | `config/` | Configuration |
 | `cluster/` | Cluster |
 | `wasm/` | WebAssembly |
@@ -87,6 +87,13 @@ Stream IO examples (the TCP example uses a free loopback port):
 ```sh
 cargo run -p fraktor-examples --example stream_io_framing_compression
 cargo run -p fraktor-examples --example stream_tcp_echo
+```
+
+Persistence examples (in-memory journal, snapshot store, and durable state store):
+
+```sh
+cargo run -p fraktor-examples --example persistence_event_sourced_typed
+cargo run -p fraktor-examples --example persistence_durable_state_typed
 ```
 
 ## `no_std` and Embedded Build Verification
@@ -247,10 +254,12 @@ These have no one-to-one Typed counterpart.
 
 <a id="typed-only"></a>
 
-These have no one-to-one Classic counterpart.
+These have no one-to-one Classic counterpart. `persistence/classic/` has no examples yet, so the persistence examples are listed here too.
 
 | Example | Purpose | Closest example of the other model |
 |---|---|---|
+| [`persistence_durable_state_typed`](examples/persistence/typed/persistence_durable_state_typed.rs) | Store the latest state under a revision | None |
+| [`persistence_event_sourced_typed`](examples/persistence/typed/persistence_event_sourced_typed.rs) | Store events and snapshots | None |
 | [`stream_typed_interop`](examples/stream/typed/stream_typed_interop.rs) | Typed actors connected to streams | None |
 | [`typed_actor_ask`](examples/actor/typed/typed_actor_ask.rs) | Ask from inside an actor | `classic_02_request_response_ask` |
 | [`typed_actor_ask_with_status`](examples/actor/typed/typed_actor_ask_with_status.rs) | Ask from inside an actor with `StatusReply` | `classic_02_request_response_ask` |
@@ -358,6 +367,8 @@ These have no one-to-one Classic counterpart.
 | 89 | `stream_io_framing_compression` | Lines from chunked bytes with `Framing::delimiter`, gzip and deflate round trips with `Compression`, a gzip file written and read with `FileIO`, and the failures of a line that is too long and of input that is not gzip data | Beginner | stream | `docs/src/test/scala/docs/stream/cookbook/RecipeParseLines.scala` (`#parse-lines`), `docs/src/test/scala/docs/stream/cookbook/RecipeDecompress.scala` (`#decompress-gzip`), `docs/src/test/scala/docs/stream/io/StreamFileDocSpec.scala` (`#file-source`, `#file-sink`) |
 | 90 | `stream_tcp_echo` | TCP echo server and client on a free loopback port (`TcpConnectionStage` joined with an echo flow, framing on both sides, half-close, and a line that is too long). The example opens the sockets itself, as `fraktor-stream` has no `Tcp.bind` or `Tcp.outgoingConnection` yet | Intermediate | stream | `docs/src/test/scala/docs/stream/io/StreamTcpDocSpec.scala` (`#echo-server-simple-handle`) |
 | 91 | `stream_typed_interop` | Typed actors and streams with `fraktor-stream-typed`: `ActorSource` and `ActorSink` with and without acknowledgements, `ActorFlow::ask` / `ask_with_status`, and `PubSub` over a typed `Topic` | Intermediate | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala` (`#actor-source-ref`, `#actor-source-with-backpressure`, `#actor-sink-ref`, `#actor-sink-ref-with-backpressure`), `stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala` (`#ask-actor`, `#ask`), `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala` |
+| 92 | `persistence_event_sourced_typed` | Event-sourced shopping cart (`EventSourcedBehavior`): replies after the journal stores the event, a snapshot every 3 events, and recovery from the snapshot and the later events in a new actor | Intermediate | persistence | `persistence-typed/src/test/scala/docs/org/apache/pekko/persistence/typed/BasicPersistentBehaviorCompileOnly.scala` (`#behavior`, `#recovery`, `#snapshottingPredicate`) |
+| 93 | `persistence_durable_state_typed` | Durable state stock entry (`DurableStateBehavior`): write, update, and delete with a growing revision, and recovery of the state and the revision in a new actor | Intermediate | persistence | `persistence-typed/src/test/scala/docs/org/apache/pekko/persistence/typed/DurableStatePersistentBehaviorCompileOnly.scala` (`#behavior`, `#command-handler`) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -409,6 +420,8 @@ These have no one-to-one Classic counterpart.
 - `stream_tcp_echo_test`: Runs the same echo server and client on a free loopback port and verifies the answers and the end of both sides, including 5,000 lines in order. Negative controls are a line over the maximum length, a client that closes inside a line or at once, and a refused connection (`cargo test -p fraktor-examples --test integration stream_tcp_echo_test`).
 - `stream_tcp_echo_mbt_test`: Replays walks of the Quint model `crates/stream/kernel/specs/impl/stream_tcp_echo_example_impl.qnt` on the socket of the example over real loopback connections, and checks that they differ from each broken model at the rule that it breaks (`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test stream_tcp_echo_mbt_test -- --ignored`).
 - `stream_typed_interop_test`: Runs the actors and stream blueprints of `stream_typed_interop` under `ActorTestKit` and verifies completion, failure messages, buffer overflow and `DropHead`, an element sent before its acknowledgement, waiting for each `Ack`, ordered replies, ask timeout, a stopped target actor, a `StatusReply` error, and unsubscription from a `Topic` on cancellation (`cargo test -p fraktor-examples --test integration stream_typed_interop_test`).
+- `persistence_event_sourced_typed_test`: Runs the same shopping cart under `ActorTestKit` with the in-memory journal and snapshot store, and verifies recovery in a new actor, recovery from the snapshot alone once the journal is cleared, and that a rejected command stores no event (`cargo test -p fraktor-examples --test integration persistence_event_sourced_typed_test`).
+- `persistence_durable_state_typed_test`: Runs the same stock entry under `ActorTestKit` with the in-memory store, and verifies the revisions of writes and deletions, recovery of the state and the revision, and that a failed write gives no reply and keeps the stored state (`cargo test -p fraktor-examples --test integration persistence_durable_state_typed_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test integration classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

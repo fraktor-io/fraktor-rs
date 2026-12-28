@@ -25,6 +25,8 @@ mod edge_gateway_lifecycle_test;
 mod example_inventory;
 mod example_pair_matrix;
 mod examples_output;
+mod persistence_durable_state_typed_test;
+mod persistence_event_sourced_typed_test;
 mod remote_actor_selection_test;
 mod remote_association_lifecycle_test;
 mod remote_ping_pong_test;

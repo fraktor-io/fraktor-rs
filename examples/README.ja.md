@@ -14,6 +14,7 @@
 | `actor/classic/` | Classic アクター |
 | `actor/typed/` | Typed アクター |
 | `actor/adaptor/` | 実行アダプタ・独自ポート・最小の疎通サンプル |
+| `persistence/typed/` | Typed の永続化 |
 | `stream/classic/` | `fraktor-stream` と `fraktor-stream-kernel` の API を使うストリーム |
 | `stream/typed/` | Typed のストリーム API |
 | `coordination/` | `fraktor-coordination` のリース |
@@ -25,7 +26,6 @@
 | フォルダ | 内容 |
 |---|---|
 | `persistence/classic/` | Classic の永続化 |
-| `persistence/typed/` | Typed の永続化 |
 | `config/` | 設定 |
 | `cluster/` | クラスタ |
 | `wasm/` | WebAssembly |
@@ -87,6 +87,13 @@ cargo run -p fraktor-examples --example coordination_lease_lifecycle
 ```sh
 cargo run -p fraktor-examples --example stream_io_framing_compression
 cargo run -p fraktor-examples --example stream_tcp_echo
+```
+
+永続化サンプル（インメモリのジャーナル・スナップショットストア・状態ストア）:
+
+```sh
+cargo run -p fraktor-examples --example persistence_event_sourced_typed
+cargo run -p fraktor-examples --example persistence_durable_state_typed
 ```
 
 ## `no_std`・組込みビルドの検証
@@ -247,10 +254,12 @@ uv run python3 scripts/check_examples_output.py --all-features
 
 <a id="typed-only"></a>
 
-1 対 1 で対応する Classic のサンプルはありません。
+1 対 1 で対応する Classic のサンプルはありません。`persistence/classic/` にはまだサンプルがないため、永続化のサンプルもここに載せます。
 
 | サンプル | 用途 | 近い相手側のサンプル |
 |---|---|---|
+| [`persistence_durable_state_typed`](examples/persistence/typed/persistence_durable_state_typed.rs) | 最新の状態をリビジョン付きで保存 | なし |
+| [`persistence_event_sourced_typed`](examples/persistence/typed/persistence_event_sourced_typed.rs) | イベントとスナップショットを保存 | なし |
 | [`stream_typed_interop`](examples/stream/typed/stream_typed_interop.rs) | 型付きアクターとストリームの連携 | なし |
 | [`typed_actor_ask`](examples/actor/typed/typed_actor_ask.rs) | アクターの中からの問い合わせ | `classic_02_request_response_ask` |
 | [`typed_actor_ask_with_status`](examples/actor/typed/typed_actor_ask_with_status.rs) | `StatusReply` を使うアクターの中からの問い合わせ | `classic_02_request_response_ask` |
@@ -358,6 +367,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 89 | `stream_io_framing_compression` | `Framing::delimiter` による分割されたバイト列からの行の取り出し、`Compression` による gzip と deflate の圧縮・展開、`FileIO` による gzip ファイルの書き込みと読み取り、長すぎる行と gzip でない入力の失敗 | 初級 | stream | `docs/src/test/scala/docs/stream/cookbook/RecipeParseLines.scala`（`#parse-lines`）, `docs/src/test/scala/docs/stream/cookbook/RecipeDecompress.scala`（`#decompress-gzip`）, `docs/src/test/scala/docs/stream/io/StreamFileDocSpec.scala`（`#file-source`, `#file-sink`） |
 | 90 | `stream_tcp_echo` | 空いているループバックポート上の TCP エコーサーバーとクライアント（エコーの `Flow` とつないだ `TcpConnectionStage`、両側のフレーミング、ハーフクローズ、長すぎる行）。`fraktor-stream` にはまだ `Tcp.bind` と `Tcp.outgoingConnection` がないため、ソケットはサンプル自身が開く | 中級 | stream | `docs/src/test/scala/docs/stream/io/StreamTcpDocSpec.scala`（`#echo-server-simple-handle`） |
 | 91 | `stream_typed_interop` | `fraktor-stream-typed` による型付きアクターとストリームの連携：確認応答の有無それぞれの `ActorSource` と `ActorSink`・`ActorFlow::ask` / `ask_with_status`・型付き `Topic` 上の `PubSub` | 中級 | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala`（`#actor-source-ref`, `#actor-source-with-backpressure`, `#actor-sink-ref`, `#actor-sink-ref-with-backpressure`）, `stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala`（`#ask-actor`, `#ask`）, `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala` |
+| 92 | `persistence_event_sourced_typed` | イベントソーシングのショッピングカート（`EventSourcedBehavior`）。ジャーナルへの保存後の応答、3 イベントごとのスナップショット、新しいアクターでのスナップショットと以降のイベントからの復旧 | 中級 | persistence | `persistence-typed/src/test/scala/docs/org/apache/pekko/persistence/typed/BasicPersistentBehaviorCompileOnly.scala`（`#behavior`, `#recovery`, `#snapshottingPredicate`） |
+| 93 | `persistence_durable_state_typed` | 最新の状態を保存する在庫エントリ（`DurableStateBehavior`）。リビジョンが増えていく書き込み・更新・削除と、新しいアクターでの状態とリビジョンの復旧 | 中級 | persistence | `persistence-typed/src/test/scala/docs/org/apache/pekko/persistence/typed/DurableStatePersistentBehaviorCompileOnly.scala`（`#behavior`, `#command-handler`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -409,6 +420,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `stream_tcp_echo_test` は実行例と同じエコーサーバーとクライアントを空いているループバックポートで動かし、応答と両側の終了を、5,000 行の順序も含めて確かめる。失敗や切断の例として、最大長を超える行、行の途中または接続直後に閉じるクライアント、拒否された接続も確かめる（`cargo test -p fraktor-examples --test integration stream_tcp_echo_test`）。
 - `stream_tcp_echo_mbt_test` は Quint モデル `crates/stream/kernel/specs/impl/stream_tcp_echo_example_impl.qnt` の実行列を、サンプルのソケットと実際のループバック接続で再生し、規則を1つずつ壊したモデルとは、その規則の箇所で食い違うことを確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test stream_tcp_echo_mbt_test -- --ignored`）。
 - `stream_typed_interop_test` は実行例と同じアクターとストリームの部品を `ActorTestKit` 上で動かし、完了、失敗メッセージ、バッファあふれと `DropHead`、確認応答より前に送った要素、`Ack` ごとの待機、返信の順序、ask のタイムアウト、相手アクターの停止、`StatusReply` のエラー、および取り消しによる `Topic` の購読解除を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_interop_test`）。
+- `persistence_event_sourced_typed_test` は `ActorTestKit` とインメモリのジャーナル・スナップショットストアで同じカートを動かし、新しいアクターでの復旧、ジャーナルを消した後のスナップショットだけからの復旧、拒否したコマンドがイベントを保存しないことを確かめる（`cargo test -p fraktor-examples --test integration persistence_event_sourced_typed_test`）。
+- `persistence_durable_state_typed_test` は `ActorTestKit` とインメモリのストアで同じ在庫エントリを動かし、書き込みと削除のリビジョン、状態とリビジョンの復旧、書き込みの失敗時に応答がなく保存済みの状態が残ることを確かめる（`cargo test -p fraktor-examples --test integration persistence_durable_state_typed_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

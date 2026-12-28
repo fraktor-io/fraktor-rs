@@ -1,0 +1,12 @@
+recovered: revision 0, empty
+put 10 on shelf A1: revision 1, 10 on shelf A1
+receive 5: revision 2, 15 on shelf A1
+stopped
+recovered: revision 2, 15 on shelf A1
+delete: revision 3, empty
+stopped
+recovered: revision 3, empty
+put 7 on shelf B2: revision 4, 7 on shelf B2
+stopped
+recovered: revision 4, 7 on shelf B2
+stopped

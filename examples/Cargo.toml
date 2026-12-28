@@ -75,10 +75,14 @@ std = [
   "dep:fraktor-edge",
   "dep:fraktor-edge-kernel",
   "dep:fraktor-edge-port",
+  "dep:fraktor-persistence-port",
+  "dep:fraktor-persistence-typed-kernel",
   "dep:fraktor-stream",
   "dep:fraktor-stream-kernel",
   "dep:fraktor-stream-port",
   "dep:fraktor-stream-typed-kernel",
+  "dep:serde",
+  "dep:serde_json",
   "dep:socket2",
   "fraktor-actor-kernel/blocking-api",
 ]
@@ -92,10 +96,14 @@ fraktor-coordination = { path = "../crates/coordination/bundle", optional = true
 fraktor-edge = { path = "../crates/edge/bundle", optional = true }
 fraktor-edge-kernel = { path = "../crates/edge/kernel", optional = true }
 fraktor-edge-port = { path = "../crates/edge/port", optional = true }
+fraktor-persistence-port = { path = "../crates/persistence/port", optional = true }
+fraktor-persistence-typed-kernel = { path = "../crates/persistence-typed/kernel", optional = true }
 fraktor-stream = { path = "../crates/stream/bundle", optional = true }
 fraktor-stream-kernel = { path = "../crates/stream/kernel", optional = true }
 fraktor-stream-port = { path = "../crates/stream/port", optional = true }
 fraktor-stream-typed-kernel = { path = "../crates/stream-typed/kernel", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 # Resets a connection. `TcpStream::set_linger` of `std` is not stable yet.
 socket2 = { version = "0.6", default-features = false, optional = true }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
@@ -104,6 +112,7 @@ tokio = { version = "1", default-features = false, features = ["rt", "time"], op
 [dev-dependencies]
 fraktor-actor = { path = "../crates/actor/bundle" }
 fraktor-actor-adaptor-std = { path = "../crates/actor/adaptor-std" }
+fraktor-persistence-testkit = { path = "../crates/persistence-testkit/bundle" }
 fraktor-remote = { path = "../crates/remote/bundle" }
 fraktor-remote-adaptor-std = { path = "../crates/remote/adaptor-std" }
 fraktor-remote-kernel = { path = "../crates/remote/kernel" }
@@ -413,6 +422,14 @@ path = "examples/coordination/coordination_lease_lifecycle.rs"
 [[example]]
 name = "edge_gateway_lifecycle"
 path = "examples/edge/edge_gateway_lifecycle.rs"
+
+[[example]]
+name = "persistence_durable_state_typed"
+path = "examples/persistence/typed/persistence_durable_state_typed.rs"
+
+[[example]]
+name = "persistence_event_sourced_typed"
+path = "examples/persistence/typed/persistence_event_sourced_typed.rs"
 
 [[example]]
 name = "remote_actor_selection"

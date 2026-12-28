@@ -7,8 +7,17 @@ use std::{collections::BTreeSet, path::Path};
 use crate::example_inventory::{example_name, manifest_dir, read, relative_stems};
 
 /// The folders below `examples/examples/` that may hold examples.
-const FOLDERS: [&str; 8] =
-  ["actor/adaptor", "actor/classic", "actor/typed", "coordination", "edge", "remote", "stream/classic", "stream/typed"];
+const FOLDERS: [&str; 9] = [
+  "actor/adaptor",
+  "actor/classic",
+  "actor/typed",
+  "coordination",
+  "edge",
+  "persistence/typed",
+  "remote",
+  "stream/classic",
+  "stream/typed",
+];
 
 /// Pairs whose names differ only in the `classic_` or `typed_` prefix.
 const SAME_NAME: [&str; 16] = [
@@ -64,7 +73,9 @@ const CLASSIC_ONLY: [&str; 14] = [
   "stream_tcp_echo",
 ];
 
-const TYPED_ONLY: [&str; 10] = [
+const TYPED_ONLY: [&str; 12] = [
+  "persistence_durable_state_typed",
+  "persistence_event_sourced_typed",
   "stream_typed_interop",
   "typed_actor_ask",
   "typed_actor_ask_with_status",

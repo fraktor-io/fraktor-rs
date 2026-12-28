@@ -39,7 +39,13 @@ pub mod classic_tail_chopping;
 pub mod coordination_lease;
 #[cfg(feature = "std")]
 pub mod edge_gateway_lifecycle;
+#[cfg(feature = "std")]
+mod json_adapter;
 pub mod no_std_minimal;
+#[cfg(feature = "std")]
+pub mod persistence_durable_state_typed;
+#[cfg(feature = "std")]
+pub mod persistence_event_sourced_typed;
 #[cfg(feature = "std")]
 pub mod stream_collecting_subscriber;
 #[cfg(feature = "std")]
