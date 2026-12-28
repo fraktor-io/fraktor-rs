@@ -201,7 +201,9 @@ impl Layers {
             stash.stash(Inner::Tick("stashed"));
             return stash.try_unstash_all(ctx, layers.failing(incarnation));
           },
-          | Command::StartTimer(name, delay) => timers.start_single_timer(name, Inner::Tick(name), delay),
+          | Command::StartTimer(name, delay) => {
+            timers.start_single_timer(name, Inner::Tick(name), delay).expect("the scheduler takes the timer")
+          },
           | Command::SpawnWatched => {
             let child = ctx.spawn(Behaviors::receive(|_ctx, _message: ()| Behaviors::stopped()), CHILD);
             ctx.watch(&child);
