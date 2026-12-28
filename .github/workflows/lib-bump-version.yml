@@ -282,21 +282,26 @@ jobs:
 
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
+      - name: Create GitHub App token for release tag
+        id: app
+        if: steps.gate-switch.outputs.enabled == 'true' && steps.verify.outputs.tag != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.MERGE_LINE_APP_ID }}
+          private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Push verified release tag
         if: steps.gate-switch.outputs.enabled == 'true' && steps.verify.outputs.tag != ''
         shell: bash
         env:
-          RELEASE_TAG_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           CANDIDATE_SHA: ${{ github.sha }}
           TAG: ${{ steps.verify.outputs.tag }}
         run: |
           set -euo pipefail
           if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
             echo "::error::Refusing to push release tag while PUSH_RELEASE_TAG is not 'true'" >&2
-            exit 1
-          fi
-          if [ -z "$RELEASE_TAG_TOKEN" ]; then
-            echo "::error::RELEASE_TAG_TOKEN secret is required to push release tags" >&2
             exit 1
           fi
 
@@ -307,7 +312,7 @@ jobs:
           #!/bin/sh
           case "$1" in
             Username*) printf '%s\n' x-access-token ;;
-            *) printf '%s\n' "$RELEASE_TAG_TOKEN" ;;
+            *) printf '%s\n' "$GH_TOKEN" ;;
           esac
           ASKPASS
           chmod 700 "$askpass"

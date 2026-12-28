@@ -32,6 +32,19 @@ NIGHTLY_PLAN_STEP = "Find the commits since the newest tag"
 NIGHTLY_RELEASE_STEP = "Create the tag and its GitHub pre-release"
 # What a nightly must never reach: archives, crates.io, OIDC, other secrets, and commits.
 NIGHTLY_FORBIDDEN = ("cargo package", "cargo publish", "crates-io.py", "id-token", "secrets.", "set-version", "git ")
+TAG_TOKEN_STEP = "Create GitHub App token for release tag"
+TAG_PUSH_STEP = "Push verified release tag"
+APP_TOKEN_ACTION = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
+# The whole `with` of the token step: any other permission is one too many for a tag push.
+TAG_TOKEN_INPUTS = {
+    "app-id: ${{ vars.MERGE_LINE_APP_ID }}",
+    "private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}",
+    "permission-contents: write",
+}
+# On a push, git asks the askpass helper for the user name and the password.
+GIT_PUSH_STUB = """case " $* " in *" push "*)
+  printf 'login=%s:%s\\n' "$("$GIT_ASKPASS" 'Username for x')" "$("$GIT_ASKPASS" 'Password for x')" >> "$CALLS" ;;
+esac"""
 STUB = '#!/bin/sh\nprintf "%s\\n" "$(basename "$0")" "$@" >> "$CALLS"\n'
 
 
@@ -53,11 +66,16 @@ def field(text: str, key: str, indent: int) -> str | None:
     return None
 
 
-def step_script(workflow: str, name: str) -> str:
-    """The run script of the step called `name`."""
+def step_text(workflow: str, name: str) -> str:
+    """The text of the step called `name`."""
     start = workflow.index(f"      - name: {name}\n")
     end = workflow.find("\n      - ", start + 1)
-    script = field(workflow[start : end if end != -1 else None], "run", 8)
+    return workflow[start : end if end != -1 else None]
+
+
+def step_script(workflow: str, name: str) -> str:
+    """The run script of the step called `name`."""
+    script = field(step_text(workflow, name), "run", 8)
     if script is None:
         raise ValueError(f"step {name!r} has no run script")
     return script
@@ -271,6 +289,38 @@ def step_violations(workflow: str) -> set[str]:
         found.add("cargo package resolves unpublished crates on crates.io")
     if "--exclude-lockfile" in cargo_package_args(workflow, FULL):
         found.add("sealed archives lack the lock file that cargo publish uploads")
+    return found
+
+
+def tag_token_violations(workflow: str, tag_job: str) -> set[str]:
+    """Name every way in which lib-bump-version.yml pushes a release tag without the narrow GitHub App token."""
+    if f"- name: {TAG_TOKEN_STEP}\n" not in tag_job:
+        return {"the tag job creates no GitHub App token"}
+    found: set[str] = set()
+    token, push = step_text(tag_job, TAG_TOKEN_STEP), step_text(tag_job, TAG_PUSH_STEP)
+    if tag_job.index(token) > tag_job.index(push):
+        found.add("the token is created after the push")
+    if (field(token, "uses", 8) or "").split(" #")[0] != APP_TOKEN_ACTION:
+        found.add("the token action is not the pinned one")
+    inputs = {line.strip() for line in token.split("        with:\n", 1)[-1].splitlines() if line.strip()}
+    if inputs != TAG_TOKEN_INPUTS:
+        found.add("the token is not limited to contents: write of the merge line app")
+    condition = field(push, "if", 8) or ""
+    if "steps.verify.outputs.tag != ''" not in condition or field(token, "if", 8) != condition:
+        found.add("a token is created without a verified tag")
+    if field(push, "GH_TOKEN", 10) != f"${{{{ steps.{field(token, 'id', 8)}.outputs.token }}}}":
+        found.add("the push does not get the app token")
+    if "RELEASE_TAG_TOKEN" in workflow:
+        found.add("lib-bump-version.yml uses the personal RELEASE_TAG_TOKEN")
+
+    env = {"PUSH_RELEASE_TAG": "true", "GH_TOKEN": "app-token", "TAG": "v0.1.0", "CANDIDATE_SHA": "b" * 40}
+    script, stubs = field(push, "run", 8) or "", {"git": GIT_PUSH_STUB}
+    code, _errors, calls = run_script(script, env, stubs)
+    if code or "refs/tags/v0.1.0" not in calls or "login=x-access-token:app-token" not in calls:
+        found.add("the tag is not pushed with the app token")
+    code, _errors, calls = run_script(script, {**env, "PUSH_RELEASE_TAG": "false"}, stubs)
+    if code != 1 or calls:
+        found.add("the push step has no PUSH_RELEASE_TAG guard")
     return found
 
 

@@ -26,7 +26,7 @@ While `PUBLISH_CRATES_IO` is `'false'`, those three jobs are skipped and the Git
 Before the first release:
 
 - Set `version` in `[workspace.package]` to `0.0.0`, make every library crate inherit it with `version.workspace = true`, and set every internal entry in `[workspace.dependencies]` to the same version. Until then `Lib Bump Version` refuses to open a version bump, and pushes to `main` create no tag.
-- Add the `RELEASE_TAG_TOKEN` repository secret, a token that can push tags. A tag pushed with the default `GITHUB_TOKEN` would not start `Lib Release`.
+- Check that the repository variable `MERGE_LINE_APP_ID` and the secret `MERGE_LINE_APP_PRIVATE_KEY` name the GitHub App of this repository, with `contents: write` and `pull-requests: write`. `Lib Bump Version` pushes the release branch and the tag with tokens of that App. A tag pushed with the default `GITHUB_TOKEN` would not start `Lib Release`.
 
 For each release:
 
