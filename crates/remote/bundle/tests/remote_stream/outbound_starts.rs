@@ -17,9 +17,9 @@
 //! Who may start an outbound stream, while another caller or a shutdown comes between (`Association.scala:77-120`,
 //! `766-822`).
 
-use fraktor_actor_port::ExecutionFailure;
 use std::{
   future::Future,
+  num::NonZeroUsize,
   pin::pin,
   sync::{mpsc, Arc, Mutex, Weak},
   task::{Context, Waker},
@@ -27,7 +27,10 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{actor::scheduler::TaskExecutor, bytes::byte_string::ByteString};
+use fraktor_actor_kernel::kernel::{
+  actor::scheduler::TaskExecutor, bytes::byte_string::ByteString,
+  execution_context::SerializedSuspendableExecutionContext,
+};
 use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_kernel::kernel::artery::{
   artery_settings::ArterySettings,
@@ -152,36 +155,6 @@ impl OutboundListener<Message> for Told {
 
   fn terminate(&self, stream: StreamId, _: &StreamError) {
     self.terminations.lock().expect("told").push(stream);
-  }
-}
-
-type Task = Box<dyn FnOnce() + Send>;
-
-/// Holds the news of the ends of the streams back, until the test releases them.
-struct Held {
-  executor: Arc<dyn TaskExecutor>,
-  /// `None` when nothing is held any more.
-  tasks: Mutex<Option<Vec<Task>>>,
-}
-
-impl Held {
-  fn count(&self) -> usize {
-    self.tasks.lock().expect("tasks").as_ref().map_or(0, Vec::len)
-  }
-
-  fn release(&self) {
-    let tasks = self.tasks.lock().expect("tasks").take();
-    tasks.into_iter().flatten().for_each(|task| self.executor.execute(task));
-  }
-}
-
-impl TaskExecutor for Held {
-  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
-    if let Some(tasks) = self.tasks.lock().expect("tasks").as_mut() {
-      tasks.push(task);
-      return Ok(());
-    }
-    self.executor.execute(task)
   }
 }
 
@@ -333,13 +306,15 @@ fn keep_the_messages_of_streams_that_could_not_start() {
 #[test]
 fn count_a_failure_that_comes_before_an_idle_stop() {
   let node = Node::start(Adaptor::Std);
-  let held = Arc::new(Held { executor: node.system().execution_context(), tasks: Mutex::new(Some(Vec::new())) });
-  let starts = Starts::heard_by(&node, 1, Arc::clone(&held) as Arc<dyn TaskExecutor>);
+  // Holds the news of the ends of the streams back, until the test releases them.
+  let held = SerializedSuspendableExecutionContext::new(NonZeroUsize::MIN, node.system().execution_context());
+  held.suspend();
+  let starts = Starts::heard_by(&node, 1, Arc::new(held.clone()));
   starts.streams.associate().expect("running streams");
   assert_eq!(starts.streams.offer(ORDINARY_QUEUE, Message::Poison), Ok(()));
-  eventually("the stream does not fail", || held.count() > 0);
+  eventually("the stream does not fail", || !held.is_empty());
   let is_stopped = starts.streams.stop_idle(StreamId::Ordinary);
-  held.release();
+  held.resume().expect("the executor takes the news");
   let restarts = || starts.told.restarts.lock().expect("told").len();
   let terminations = || starts.told.terminations.lock().expect("told").clone();
   eventually("the stream does not end", || restarts() == 1);
