@@ -35002,8 +35002,8 @@
       "test": "verdictsTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "bfdc104481558d5d3155a22a3251ff2ef6bd9754d91a2e61359b312da4db5bb5",
-      "itf_json_hash": "be50fdaeb469fa9c0eac849aa88ebcf776ddd42edabae17d9d628ed5e8f2daf4"
+      "qnt_closure_hash": "9fcb16b22092bcbb0915903c873523bf908db46640098a6671ca119d1c518791",
+      "itf_json_hash": "94257b709d6b9fc81a9601dea92b3b1caa9e96e01e1b3f68af5ed315c92fd086"
     },
     "selection_anchor_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/selection_anchor_contract.qnt",

@@ -287,7 +287,7 @@ fn layout(ci: &Value, kind: Layout) -> bool {
     && outputs["fast-gates-result"]["value"] == "${{ jobs.fast-gates.outputs.last-step-result }}"
     && outputs["merge-group-preflight-result"]["value"] == "${{ jobs.merge-group-preflight.outputs.last-step-result }}"
     && outputs["merge-group-tests-result"]["value"] == structural::MERGE_GROUP_TESTS_RESULT
-    && outputs["itf-mbt-ran"]["value"] == "${{ jobs.itf-mbt.outputs.ran }}"
+    && outputs["itf-mbt-ran"]["value"] == quint_job::ITF_MBT_RAN
     && outputs["quint-pr-checks-needed"]["value"] == "${{ jobs.pr-ci-jobs.outputs.quint-pr-checks }}"
     && outputs["quint-pr-checks-ran"]["value"] == "${{ jobs.quint-pr-checks.outputs.ran }}"
     && outputs.get("quint-ran").is_none()
@@ -583,7 +583,7 @@ fn quint_cadence(ci: &Value) -> Check {
   {
     return Err(
       "ci.yml: itf-mbt must run cached ITF MBT replay on every Ready pull request with zero Node.js/quint setup, \
-       1:1 itf-cache verify, full replay-pool --all, and trace evidence verification (ITF_MBT_IF, itf_mbt_job_structural)"
+       1:1 itf-cache verify, replay-pool on both shards, and trace evidence verification (ITF_MBT_IF, itf_mbt_job_structural)"
         .into(),
     );
   }

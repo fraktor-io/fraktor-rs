@@ -100,7 +100,8 @@ jobs:
         # change needs the full check through syn_checker (#2043) and the
         # fast-gates job through check:aislop (#2704). CI_RESULT requires every
         # job that ran, including the selected heavy jobs, to pass. A Ready
-        # pull_request also needs itf-mbt through its last step and, whenever
+        # pull_request also needs both shards of itf-mbt through their last step
+        # (#3430: another text than true names each shard) and, whenever
         # pr-ci-jobs did not mark quint-pr-checks as false, quint-pr-checks
         # through its last step: CI_RESULT counts a skipped job as a pass
         # (#2477), so each must say so itself. A merge group skips itf-mbt and

@@ -6,13 +6,15 @@ use std::{
   process::Command,
 };
 
+use check_domain::replay_shards::{Group, Shard, Shards, CACHED_SHARDS, SHARDS};
 use serde_json::Value;
 
 use super::{
+  cached_shard,
   listing::tests_of_shard,
   shard_from,
-  suites::{Shards, Suite, SHARDS, SUITES},
-  unit_owners, JOB,
+  suites::{unit_owners, Suite, SUITES},
+  JOB,
 };
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
@@ -65,18 +67,78 @@ fn a_dropped_or_repeated_suite_is_noticed() {
   }
 }
 
-/// `scripts/mbt_test_selection.py check` knows one owner for a package.
+/// `scripts/mbt_test_selection.py check` knows one owner for a crate.
 #[test]
-fn the_suites_of_a_package_run_on_one_shard() {
-  let mut owners = BTreeMap::<&str, BTreeSet<usize>>::new();
-  for (package, owner) in unit_owners() {
-    assert!((1..=SHARDS).contains(&owner), "{package} runs on shard {owner}");
-    owners.entry(package).or_default().insert(owner);
+fn the_suites_of_a_crate_run_on_one_shard() {
+  let alone = SUITES.iter().filter(|suite| suite.shards != Shards::Each).count();
+  for (job, count) in [(Shard::Live(1), alone), (Shard::Cached(1), SUITES.len())] {
+    let mut owners = BTreeMap::<&str, BTreeSet<usize>>::new();
+    for (unit, owner) in unit_owners(job) {
+      assert!((1..=job.numbers()[1]).contains(&owner), "{unit} runs on shard {owner}");
+      owners.entry(unit).or_default().insert(owner);
+    }
+    let split: Vec<_> = owners.iter().filter(|(_, shards)| shards.len() != 1).collect();
+    assert!(split.is_empty(), "{split:?}");
+    assert_eq!(unit_owners(job).count(), count, "a suite of {job:?} has no owner");
   }
-  let split: Vec<_> = owners.iter().filter(|(_, shards)| shards.len() != 1).collect();
-  assert!(split.is_empty(), "{split:?}");
-  let owned = SUITES.iter().filter(|suite| suite.shards != Shards::Each).count();
-  assert_eq!(unit_owners().count(), owned, "a suite on one shard names no package");
+}
+
+/// The rows of `replays` that a suite of the shard runs, by their position.
+fn runs_on(shard: Shard, replays: &[Value]) -> BTreeSet<usize> {
+  let run = |replay: &Value| SUITES.iter().any(|suite| shard.runs(suite.shards, suite.group) && builds(suite, replay));
+  replays.iter().enumerate().filter(|(_, replay)| run(replay)).map(|(at, _)| at).collect()
+}
+
+#[test]
+fn the_cached_shards_together_run_each_registered_replay_once() {
+  let replays = replays();
+  let [first, second] = [1, 2].map(|number| runs_on(Shard::Cached(number), &replays));
+  assert_eq!(CACHED_SHARDS, 2);
+  assert!(!first.is_empty() && !second.is_empty());
+  assert!(first.is_disjoint(&second), "{:?}", first.intersection(&second).collect::<Vec<_>>());
+  assert_eq!(first.len() + second.len(), replays.len());
+  for suite in SUITES {
+    let shards = (1..=CACHED_SHARDS).filter(|number| Shard::Cached(*number).runs(suite.shards, suite.group)).count();
+    assert_eq!(shards, 1, "{:?}", suite.command());
+  }
+}
+
+/// `owned_by_shard` of `scripts/mbt_test_sharding.py` and of `mbt-trace-evidence`: a shard checks
+/// the replays of the crates it owns, and shard 1 also those of a crate without an owner. So every
+/// replay is checked, and a shard that checks one it does not run fails.
+#[test]
+fn each_registered_replay_is_checked_on_the_cached_shard_that_runs_it() {
+  let owners: BTreeMap<_, _> = unit_owners(Shard::Cached(1)).collect();
+  let replays = replays();
+  for number in 1..=CACHED_SHARDS {
+    let owned = |replay: &Value| {
+      let unit = replay["package"].as_str().or(replay["manifest"].as_str()).unwrap();
+      owners.get(unit).copied().unwrap_or(1) == number
+    };
+    let checked: BTreeSet<_> =
+      replays.iter().enumerate().filter(|(_, replay)| owned(replay)).map(|(at, _)| at).collect();
+    assert_eq!(runs_on(Shard::Cached(number), &replays), checked, "shard {number}");
+  }
+}
+
+/// A crate lies at `crates/<group>/<role>`. The suites with a manifest of their own choose a group.
+#[test]
+fn a_suite_names_the_group_of_its_crate() {
+  let mut groups = BTreeMap::new();
+  for group in fs::read_dir(Path::new(ROOT).join("crates")).unwrap().map(|entry| entry.unwrap().path()) {
+    for role in fs::read_dir(&group).into_iter().flatten().map(|entry| entry.unwrap().path()) {
+      let Ok(manifest) = fs::read_to_string(role.join("Cargo.toml")) else { continue };
+      let table: toml::Table = manifest.parse().unwrap();
+      let package = table["package"]["name"].as_str().unwrap().to_owned();
+      groups.insert(package, group.file_name().unwrap().to_str().unwrap().to_owned());
+    }
+  }
+  let own = |suite: &&Suite| !suite.args.contains(&"--manifest-path");
+  for suite in SUITES.iter().filter(own) {
+    assert_eq!(format!("{:?}", suite.group).to_lowercase(), groups[suite.unit()], "{}", suite.unit());
+  }
+  let kernel = SUITES.iter().find(|suite| suite.unit() == "tools/kernel-source-tests/Cargo.toml").unwrap();
+  assert_eq!(kernel.group, Group::Actor);
 }
 
 #[test]
@@ -87,6 +149,10 @@ fn the_matrix_has_a_job_for_each_shard() {
   assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
   let jobs: Vec<_> = (1..=SHARDS).map(|shard| (shard, SHARDS)).collect();
   assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), format!("{jobs:?}"));
+  let ci = fs::read(Path::new(ROOT).join(".github/workflows/ci.yml")).unwrap();
+  let ci: Value = pr_signal_yaml::parse(&ci).unwrap();
+  let cached: Vec<_> = (1..=CACHED_SHARDS).collect();
+  assert_eq!(ci["jobs"]["itf-mbt"]["strategy"]["matrix"], serde_json::json!({ "shard": cached }));
 }
 
 #[test]
@@ -104,5 +170,12 @@ fn only_a_shard_of_the_matrix_is_accepted() {
   for (shard, shards) in [("", ""), ("0", "6"), ("7", "6"), ("1", "3"), ("01", "6")] {
     let error = shard_from(shard, shards).unwrap_err();
     assert!(error.contains(&format!("(got '{shard}' and '{shards}')")), "{error}");
+  }
+  for (number, label) in [(1, "1/2"), (2, "2/2")] {
+    assert_eq!(cached_shard(label).ok(), Some(Shard::Cached(number)));
+  }
+  for label in ["", "1", "0/2", "3/2", "01/2", "1/6", "1/2 "] {
+    let error = cached_shard(label).err().unwrap().message;
+    assert_eq!(error, format!("--shard must name one of the 2 shards as K/N (got '{label}')"));
   }
 }

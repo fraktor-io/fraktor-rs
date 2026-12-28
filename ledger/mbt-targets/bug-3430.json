@@ -1,0 +1,18 @@
+{
+  "issue": 3430,
+  "behavior": "A Ready product pull request counts the cached MBT replay as run only when both shards of Run CI / itf-mbt passed",
+  "spec": "tools/xtask/specs/selection.qnt",
+  "module": "selection",
+  "run": "verdictsTest",
+  "replay": "selection",
+  "evidence": {
+    "operation": "Build the workflow jobs of each case of the spec, with both, one or none of the itf-mbt shards, and pass them to xtask audit and to xtask capture followed by xtask verify",
+    "observation": "The verdict of each command is the verdict of the spec: a case without shard 1 or without shard 2 is missing-itf-mbt, and a case with one failed shard is failed-obligation. The capture without shard 2 diverges at step 0 (audit)",
+    "pending": {
+      "quint": "Locally, quint test passes verdictsTest with its 34 cases. No CI run of this change is recorded yet.",
+      "reach": "The replay replays_selection_trace is ignored outside its CI job and did not run locally. No CI run of this change is recorded yet.",
+      "rust": "The negative replay missing_itf_mbt_shard_diverges is ignored outside its CI job and did not run locally. No CI run of this change is recorded yet.",
+      "before_fix": "Before the change there was one job, so no shard could be missing. The timeout itself was not reproduced. The five measured runs took 23 to 25 of 30 minutes."
+    }
+  }
+}

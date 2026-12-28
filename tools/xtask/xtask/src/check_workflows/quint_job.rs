@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Structural contract for `ci.yml`'s `quint` job (#1982, #1983).
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const EVIDENCE_PATH: &str = "${{ runner.temp }}/mbt-trace-evidence.jsonl";
 const REPO_ROOT_EXPR: &str = "${{ github.workspace }}";
@@ -23,10 +23,12 @@ const QUINT_PARTS_CMD: &str = "python3 scripts/ci_quint_parts.py --event \"$EVEN
 const ITF_CACHE_VERIFY_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage";
 const ITF_MBT_REPLAY_CMD: &str =
-  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --all";
-const ITF_MBT_SELECTION_CMD: &str =
-  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --all --check-selection";
-const ITF_MBT_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --lists \"$RUNNER_TEMP/mbt-test-lists\"";
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard \"${{ matrix.shard }}/2\"";
+const ITF_MBT_SELECTION_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard \"${{ matrix.shard }}/2\" --check-selection";
+const ITF_MBT_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"${{ matrix.shard }}/2\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
+/// `true` only when both shards ran through their last step. Otherwise the text names each shard, or
+/// is empty when neither ran.
+pub(super) const ITF_MBT_RAN: &str = "${{ jobs.itf-mbt.outputs.shard-1-ran != jobs.itf-mbt.outputs.shard-2-ran && format('shard 1 {0}, shard 2 {1}', jobs.itf-mbt.outputs.shard-1-ran, jobs.itf-mbt.outputs.shard-2-ran) || jobs.itf-mbt.outputs.shard-1-ran }}";
 const RAN_OUTPUT_CMD: &str = "echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"";
 
 /// Enforces `quint-parts`'s outputs and plumbing into `scripts/ci_quint_parts.py`.
@@ -51,8 +53,9 @@ pub(super) fn quint_parts_structural(job: &Value) -> bool {
 
 /// Enforces the `itf-mbt` job's fast cached ITF replay on `pull_request` (#2879 Phase 3):
 /// zero Node.js / quint CLI setup, mandatory 1:1 `itf-cache verify --require-full-coverage`,
-/// `FRAKTOR_MBT_MODE=cache`, full unsharded `replay-pool --all` + `--check-selection`,
-/// mandatory `mbt-trace-evidence`, and `Report that itf-mbt ran` last.
+/// `FRAKTOR_MBT_MODE=cache`, and `Report that itf-mbt ran` last. Its two shards (#3430) each run
+/// `replay-pool --shard`, `--check-selection` and `mbt-trace-evidence` for their own suites, and
+/// report under a name of their own. Shard 1 alone verifies the cache.
 pub(super) fn itf_mbt_job_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   if !super::cargo_jobs::job_uses_cargo_build_jobs("itf-mbt", job, None, None) {
@@ -73,7 +76,7 @@ pub(super) fn itf_mbt_job_structural(job: &Value) -> bool {
   let rust_idx = steps.iter().position(|s| s["uses"] == "./.github/actions/workspace-rust" && s.get("if").is_none());
   let verify_cache_idx = steps.iter().position(|s| {
     s["name"] == "Verify ITF trace cache (1:1 coverage)"
-      && s.get("if").is_none()
+      && s["if"] == "${{ matrix.shard == 1 }}"
       && exact_single_command(s, ITF_CACHE_VERIFY_CMD)
   });
   let replay_idx = steps.iter().position(|s| {
@@ -104,7 +107,12 @@ pub(super) fn itf_mbt_job_structural(job: &Value) -> bool {
     (Some(c), Some(r), Some(vc), Some(rp), Some(sel), Some(ev))
       if c < r && r < vc && vc < rp && rp < sel && sel < ev && ev + 1 < steps.len()
   );
-  job["outputs"]["ran"] == "${{ steps.ran.outputs.ran }}"
+  job["strategy"] == json!({ "fail-fast": false, "matrix": { "shard": [1, 2] } })
+    && job["outputs"]
+      == json!({
+        "shard-1-ran": "${{ matrix.shard == 1 && steps.ran.outputs.ran || '' }}",
+        "shard-2-ran": "${{ matrix.shard == 2 && steps.ran.outputs.ran || '' }}"
+      })
     && no_hidden_continue
     && no_node_or_quint
     && order_ok

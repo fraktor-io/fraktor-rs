@@ -4,12 +4,14 @@ use std::{
   collections::BTreeSet,
   env, fs,
   os::unix::fs::PermissionsExt,
-  path::Path,
+  path::{Path, PathBuf},
   process::{Command, Output},
 };
 
 use serde_json::Value;
 use tempfile::TempDir;
+
+use super::ROOT;
 
 /// Names the package of `-p`, or `kernel` for `--manifest-path`, and prints its test binary.
 const CARGO: &str = r#"#!/bin/sh
@@ -95,11 +97,15 @@ impl Stub {
     text.lines().map(str::to_owned).collect()
   }
 
-  fn records(&self) -> Vec<Value> {
+  fn files(&self) -> Vec<PathBuf> {
     let mut files: Vec<_> =
       fs::read_dir(self.path().join("mbt-test-lists")).unwrap().map(|entry| entry.unwrap().path()).collect();
     files.sort();
-    files.iter().map(|file| serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()).collect()
+    files
+  }
+
+  fn records(&self) -> Vec<Value> {
+    self.files().iter().map(|file| serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()).collect()
   }
 }
 
@@ -195,4 +201,110 @@ fn the_selection_check_gets_the_owners_and_keeps_its_exit_code() {
     "{checked}"
   );
   assert!(checked.contains("--unit-owner fraktor-persistence-kernel=5"), "{checked}");
+  let output = stub.run("", &["--shard", "2/2", "--check-selection"], &[]);
+  assert_eq!(output.status.code(), Some(2));
+  let checked = stub.lines("checked").join("");
+  assert!(
+    checked.starts_with("scripts/mbt_test_selection.py --job quint check --shard 2/2 --unit-owner "),
+    "{checked}"
+  );
+  assert!(checked.contains("--unit-owner fraktor-persistence-kernel=1"), "{checked}");
+  assert!(checked.contains("--unit-owner tools/kernel-source-tests/Cargo.toml=2"), "{checked}");
+}
+
+/// One stub for each shard of the `itf-mbt` job, after its run.
+fn cached_shards() -> [Stub; 2] {
+  ["1/2", "2/2"].map(|shard| {
+    let stub = Stub::new();
+    let output = stub.run("", &["--shard", shard], &[]);
+    assert!(output.status.success(), "{}{}", text(&output.stdout), text(&output.stderr));
+    stub
+  })
+}
+
+#[test]
+fn the_cached_shards_split_the_suites_and_leave_none_out() {
+  let stubs = cached_shards();
+  let name = |file: &PathBuf| file.file_name().unwrap().to_str().unwrap().to_owned();
+  let [first, second] = stubs.each_ref().map(|stub| stub.files().iter().map(name).collect::<BTreeSet<_>>());
+  assert!(first.is_disjoint(&second));
+  let all: Vec<_> = first.union(&second).cloned().collect();
+  assert_eq!(all, (0..all.len()).map(|index| format!("quint-mbt-{index:02}.json")).collect::<Vec<_>>());
+  let units = |stub: &Stub| stub.lines("built").into_iter().collect::<BTreeSet<_>>();
+  assert!(units(&stubs[0]).is_disjoint(&units(&stubs[1])), "a crate is built on both shards");
+  assert!(units(&stubs[0]).contains("fraktor-remote") && units(&stubs[1]).contains("fraktor-actor"));
+
+  // The suite of the actor kernel is the last one, and one shard runs it whole.
+  let kernel = stubs[1].records().pop().unwrap();
+  assert_eq!(kernel["binaries"][0]["target"], "kernel");
+  assert_eq!(kernel["binaries"][0]["selected"].as_array().unwrap().len(), 8);
+  assert!(kernel["binaries"][0].get("shard_pool").is_none());
+  for (number, stub) in (1..).zip(&stubs) {
+    for record in stub.records() {
+      assert_eq!(record["shard"], serde_json::json!([number, 2]));
+      assert_eq!(record["unit_owners"]["fraktor-remote-kernel"], 1);
+      assert_eq!(record["unit_owners"]["tools/kernel-source-tests/Cargo.toml"], 2);
+    }
+  }
+}
+
+/// `mbt-trace-evidence` for the replays of this repository, with the lists that a shard recorded.
+fn evidence_check(stub: &Stub, shard: &[&str], evidence: &[Value]) -> Output {
+  let file = stub.path().join("evidence.jsonl");
+  fs::write(&file, evidence.iter().map(|line| format!("{line}\n")).collect::<String>()).unwrap();
+  Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["mbt-trace-evidence", "--job", "quint", "--root", ROOT, "--evidence"])
+    .arg(&file)
+    .args(shard)
+    .output()
+    .unwrap()
+}
+
+/// Evidence for every registered replay, and each registration's name.
+fn evidence_of_every_replay() -> Vec<(String, Value)> {
+  let mut evidence = Vec::new();
+  for file in fs::read_dir(Path::new(ROOT).join("mbt-replays")).unwrap().map(|entry| entry.unwrap().path()) {
+    if file.extension().is_none_or(|extension| extension != "json") {
+      continue;
+    }
+    let row: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    if row["job"] == "quint" && row["mode"] == "quint-connect" {
+      let line = serde_json::json!({
+        "spec": row["spec"], "test": row["test"], "steps": 1, "exit_code": 0, "mode": "quint-connect"
+      });
+      evidence.push((file.file_stem().unwrap().to_str().unwrap().to_owned(), line));
+    }
+  }
+  evidence
+}
+
+#[test]
+fn every_registered_replay_needs_its_evidence_on_one_cached_shard() {
+  let stubs = cached_shards();
+  let lists = stubs.each_ref().map(|stub| stub.path().join("mbt-test-lists").to_str().unwrap().to_owned());
+  let sharded = |at: usize| ["--shard", ["1/2", "2/2"][at], "--lists", &lists[at]];
+  let evidence = evidence_of_every_replay();
+  let lines: Vec<_> = evidence.iter().map(|(_, line)| line.clone()).collect();
+  let checked = |output: Output| -> usize {
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let summary = text(&output.stdout);
+    let count = summary.split_once("ok (").and_then(|(_, rest)| rest.split_once(" registration(s)")).unwrap().0;
+    count.parse().unwrap()
+  };
+  let all = checked(evidence_check(&stubs[0], &[], &lines));
+  assert_eq!(all, evidence.len());
+  let counts = [0, 1].map(|at| checked(evidence_check(&stubs[at], &sharded(at), &lines)));
+  assert!(counts.iter().all(|count| *count > 0));
+  assert_eq!(counts.iter().sum::<usize>(), all);
+
+  // Without the evidence of one replay, only the shard that runs it fails, and it names the replay.
+  for (name, runs_on) in [("selection", 0), ("child-order", 1)] {
+    let rest: Vec<_> = evidence.iter().filter(|(other, _)| other != name).map(|(_, line)| line.clone()).collect();
+    assert_eq!(rest.len() + 1, evidence.len(), "{name}");
+    assert_eq!(checked(evidence_check(&stubs[1 - runs_on], &sharded(1 - runs_on), &rest)), counts[1 - runs_on]);
+    let output = evidence_check(&stubs[runs_on], &sharded(runs_on), &rest);
+    assert_eq!(output.status.code(), Some(1));
+    let missing = format!("mbt-replays/{name}.json: missing runtime trace evidence");
+    assert!(text(&output.stderr).starts_with(&missing), "{}", text(&output.stderr));
+  }
 }

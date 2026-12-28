@@ -61,6 +61,7 @@ pub mod lean_layout;
 pub mod merge_group_gate;
 pub mod merge_group_split;
 pub mod replay_control;
+pub mod replay_shards;
 pub mod bench_report;
 pub mod pekko_spec_coverage;
 pub mod pekko_spec_decisions;
