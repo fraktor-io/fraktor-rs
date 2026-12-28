@@ -559,6 +559,82 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_actor_typed_kernel::actor_system::RestartStashCapacity::get(self) -> usize	stored-value
+pub const fn fraktor_actor_typed_kernel::actor_system::RestartStashCapacity::new(capacity: usize) -> Self	data-value
+pub const fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::is_poison_pill_interceptor(&self) -> bool	stored-value
+pub const fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::is_with_mdc_interceptor(&self) -> bool	stored-value
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::critical_log_level(&self) -> LogLevel	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::critical_log_level_after(&self) -> u32	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::log_level(&self) -> LogLevel	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::logging_enabled(&self) -> bool	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::max_backoff(&self) -> Duration	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::max_restarts(&self) -> Option<u32>	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::min_backoff(&self) -> Duration	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::random_factor(&self) -> f64	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::reset_backoff_after(&self) -> Duration	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::stash_capacity(&self) -> Option<usize>	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::stop_children(&self) -> bool	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::with_critical_log_level(mut self, critical_level: LogLevel, after_errors: u32) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::with_log_level(mut self, level: LogLevel) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::with_logging_enabled(mut self, enabled: bool) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::with_max_restarts(mut self, max_restarts: u32) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::with_stash_capacity(mut self, capacity: usize) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::with_stop_children(mut self, enabled: bool) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::Behaviors::supervise<T: Send + 'static>(wrapped: Behavior<T>) -> Supervise<T>	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::MessageAdaptionFailure::exception(&self) -> &ActorError	message-adaption-failure
+pub const fn fraktor_actor_typed_kernel::behavior::MessageAdaptionFailure::new(exception: ActorError) -> Self	message-adaption-failure
+pub const fn fraktor_actor_typed_kernel::behavior::ReentrantBehaviorBorrowError::new() -> Self	typed-stateful-behavior
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::log_level(&self) -> LogLevel	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::logging_enabled(&self) -> bool	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::max_restarts(&self) -> Option<u32>	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::new() -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::stash_capacity(&self) -> Option<usize>	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::stop_children(&self) -> bool	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::with_log_level(mut self, level: LogLevel) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::with_logging_enabled(mut self, enabled: bool) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::with_stash_capacity(mut self, capacity: usize) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::with_stop_children(mut self, enabled: bool) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::within_time_range(&self) -> Duration	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::SupervisorStrategy::log_level(&self) -> LogLevel	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::SupervisorStrategy::logging_enabled(&self) -> bool	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::SupervisorStrategy::restart() -> RestartSupervisorStrategy	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::SupervisorStrategy::resume() -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::SupervisorStrategy::stop() -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed_kernel::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
+pub const fn fraktor_actor_typed_kernel::delivery::ConsumerController::deliver_then_stop() -> Self	typed-delivery
+pub const fn fraktor_actor_typed_kernel::delivery::ConsumerController::register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_kernel::delivery::ConsumerController::start(consumer: ActorRef<Delivery<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_kernel::delivery::ProducerController::register_consumer(consumer: ActorRef<ConsumerController<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_kernel::delivery::ProducerController::start(producer: ActorRef<RequestNext<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_kernel::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
+pub const fn fraktor_actor_typed_kernel::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
+pub const fn fraktor_actor_typed_kernel::logging::LogLevel::from_classic(level: ClassicLogLevel) -> Option<Self>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::LogLevel::from_classic_code(code: u8) -> Option<Self>	typed-log-from-classic-code
+pub const fn fraktor_actor_typed_kernel::logging::LogLevel::is_enabled_for_classic_level_code(self, stream_level_code: u8) -> bool	typed-log-is-enabled-for-classic-level-code
+pub const fn fraktor_actor_typed_kernel::logging::LogLevel::keeps_cause(self) -> bool	typed-log-keeps-cause
+pub const fn fraktor_actor_typed_kernel::logging::LogLevel::matches_filter(self, filter_level: Option<Self>) -> bool	typed-log-matches-filter
+pub const fn fraktor_actor_typed_kernel::logging::LogLevel::rank(self) -> u8	typed-log-rank
+pub const fn fraktor_actor_typed_kernel::logging::LogLevel::to_classic(self) -> Option<ClassicLogLevel>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::LogLevel::to_classic_code(self) -> Option<u8>	typed-log-to-classic-code
+pub const fn fraktor_actor_typed_kernel::logging::LogOptions::enabled(&self) -> bool	data-value
+pub const fn fraktor_actor_typed_kernel::logging::LogOptions::level(&self) -> LogLevel	data-value
+pub const fn fraktor_actor_typed_kernel::logging::LogOptions::new() -> Self	data-value
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::actor_log_class(&self) -> Option<ActorLogClass>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::cause_type_id(&self) -> Option<TypeId>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::level(&self) -> LogLevel	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::marker(&self) -> Option<&LogMarker>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::mdc(&self) -> &Mdc	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::logging::TraceLogEvent::timestamp(&self) -> Option<i64>	gap-actor-event
+pub const fn fraktor_actor_typed_kernel::props::DispatcherSelector::kind_code(&self) -> u8	data-value
+pub const fn fraktor_actor_typed_kernel::props::PropsEntry::dispatcher_code(&self) -> u8	data-value
+pub const fn fraktor_actor_typed_kernel::props::PropsEntry::kind(&self) -> PropsEntryKind	data-value
+pub const fn fraktor_actor_typed_kernel::pubsub::topic::Topic::get_topic_stats<T>(reply_to: ActorRef<TopicStats>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed_kernel::pubsub::topic::Topic::publish<T>(message: T) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed_kernel::pubsub::topic::Topic::subscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed_kernel::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
+pub const fn fraktor_actor_typed_kernel::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_kernel::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_kernel::receptionist::Receptionist::new(actor: ActorRef<ReceptionistCommand>) -> Self	typed-receptionist-setup
 pub const fn fraktor_cluster_domain::member::InvalidStatusTransitionError::from(&self) -> MemberStatus	stored-value
 pub const fn fraktor_cluster_domain::member::InvalidStatusTransitionError::to(&self) -> MemberStatus	stored-value
 pub const fn fraktor_cluster_domain::member::Member::app_version(&self) -> &AppVersion	stored-value
@@ -2282,13 +2358,13 @@ pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_B
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_INT: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_LONG: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_STRING: Self	data-value
+pub const fraktor_actor_typed_domain::DeliveryDemand::INITIAL: Self	typed-delivery
 pub const fraktor_actor_typed_kernel::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
 pub const fraktor_actor_typed_kernel::props::MailboxSelector::DEFAULT_MAILBOX_ID: &'static str	typed-default-mailbox
 pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-value
 pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	data-value
 pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed_kernel::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
-pub const fraktor_actor_typed_domain::DeliveryDemand::INITIAL: Self	typed-delivery
 pub const fraktor_cluster_domain::member::DataCenter::DEFAULT_NAME: &'static str	data-value
 pub const fraktor_cluster_domain::member::Roles::DATA_CENTER_PREFIX: &'static str	data-value
 pub const fraktor_cluster_domain::member::UpNumber::MAX: Self	cluster-up-number
@@ -2319,6 +2395,8 @@ pub const fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::PLUGIN_ID:
 pub const fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_typed_domain::StateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_typed_domain::durable_state::SideEffectOutcome::NONE: Self	persistence-durable-state-behavior
+pub const fraktor_persistence_typed_kernel::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
+pub const fraktor_persistence_typed_kernel::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
 pub const fraktor_remote_domain::PathHash::EMPTY: Self	data-value
 pub const fraktor_remote_domain::artery_codec_stage::BANNED_RECIPIENT_CAPACITY: usize	remote-artery-recipient-retry
 pub const fraktor_remote_domain::artery_codec_stage::RECIPIENT_RETRY_ATTEMPTS: u32	remote-artery-recipient-retry
@@ -2649,6 +2727,21 @@ pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_actor_typed_domain::routing::HashRingUpdate	typed-pool-router
+pub enum fraktor_actor_typed_kernel::behavior::PartialReceive<T: 'static>	data-value
+pub enum fraktor_actor_typed_kernel::behavior::Signal	gap-typed-runtime
+pub enum fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError	data-value
+pub enum fraktor_actor_typed_kernel::context::PipedFailure<E>	typed-pipe-to-self
+pub enum fraktor_actor_typed_kernel::delivery::DeliveryArgumentError	typed-delivery
+pub enum fraktor_actor_typed_kernel::delivery::DeliveryStateError	typed-delivery
+pub enum fraktor_actor_typed_kernel::eventstream::AllDeadLetters	data-value
+pub enum fraktor_actor_typed_kernel::internal::supervision::RestartSupervisorError	typed-supervision
+pub enum fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal	gap-typed-runtime
+pub enum fraktor_actor_typed_kernel::logging::LogLevel	gap-actor-event
+pub enum fraktor_actor_typed_kernel::props::DispatcherSelector	data-value
+pub enum fraktor_actor_typed_kernel::props::MailboxSelector	gap-typed-runtime
+pub enum fraktor_actor_typed_kernel::props::PropsEntry	data-value
+pub enum fraktor_actor_typed_kernel::props::PropsEntryKind	data-value
+pub enum fraktor_actor_typed_kernel::timer::TimerMode	gap-typed-runtime
 pub enum fraktor_cluster_domain::app_version::AppVersionError	data-value
 pub enum fraktor_cluster_domain::member::MemberStatus	data-value
 pub enum fraktor_cluster_sharding_domain::allocation::HostStatus	data-value
@@ -4913,6 +5006,562 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&sel
 pub fn fraktor_actor_typed_domain::routing::HashRingUpdate::between<P: PartialEq>(current: &[P], updated: &[P]) -> Self	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::narrow<U: 'static>(&self) -> ActorRef<U> where T: From<U>	typed-event-stream
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::new(inner: Arc<dyn ActorRefImpl<T>>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::path(&self) -> &ActorPath	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::tell(&self, message: T)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::to_nothing(&self) -> ActorRef<Infallible>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError>	typed-try-tell
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::uid(&self) -> i32	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRef::unsafe_upcast<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRefResolver::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	typed-actor-ref-resolver
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRefResolver::resolve_actor_ref<T: Send + 'static>(&self, serialized_actor_ref: &str) -> ActorRef<T>	typed-actor-ref-resolver
+pub fn fraktor_actor_typed_kernel::actor_ref::ActorRefResolver::to_serialization_format<T>(&self, reference: &ActorRef<T>) -> String	typed-actor-ref-resolver
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::address(&self) -> &Address	stored-value
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::classic(&self) -> &ClassicActorSystem	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::close(&mut self) -> Result<(), TerminationWaitError>	actor-close
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::dead_letters<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::event_stream(&self) -> ActorRef<EventStreamCommand>	typed-event-stream
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	typed-extensions
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::guardian(&self) -> &ActorRef<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::has_extension<E: ExtensionId>(&self, id: &E) -> bool	typed-extensions
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::ignore_ref<U: 'static>(&self) -> ActorRef<U>	typed-actor-ref-ignore
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::log(&self) -> Arc<dyn ActorLogger + Send + Sync>	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::name(&self) -> &str	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::new(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::path(&self) -> &ActorPath	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::receptionist(&self) -> ActorRef<ReceptionistCommand>	typed-receptionist
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::register_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	typed-extensions
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::run_until_idle(&mut self)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::settings(&self) -> Settings	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::system_actor_of<U: Send + 'static>(&self, behavior: Behavior<U>, name: &str) -> Result<ActorRef<U>, ActorCreationError>	typed-system-actor-supervision
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::tell(&self, message: T)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::terminate(&self) -> TerminationFuture	typed-adapter-terminate
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	stored-value
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError>	typed-try-tell
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::try_with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ExtensionError>	typed-extensions
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::uptime(&self) -> u64	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::when_terminated(&self) -> TerminationFuture	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::with_props(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, guardian_props: impl Into<Props>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::with_setup_and_props(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian_props: impl Into<Props>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::address(&self) -> &Address	typed-system-view
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>>	typed-extensions
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::assert_initialized(&self)	typed-system-view
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::coordinated_shutdown(&self) -> Option<KernelArc<CoordinatedShutdown>>	typed-system-view
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::event_stream(&self) -> ActorRef<EventStreamCommand>	typed-event-stream
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::ignore_ref(&self) -> ActorRef<Infallible>	typed-actor-ref-ignore
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::is_initialized(&self) -> bool	typed-system-view
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::is_terminated(&self) -> bool	typed-system-view
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::name(&self) -> &str	stored-value
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::path(&self) -> &ActorPath	stored-value
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::receptionist(&self) -> ActorRef<ReceptionistCommand>	typed-receptionist
+pub fn fraktor_actor_typed_kernel::actor_system::Settings::classic_settings(&self) -> &ClassicSettings	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::Settings::name(&self) -> &str	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::Settings::new(classic_settings: ClassicSettings) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::actor_system::Settings::restart_stash_capacity(&self) -> usize	restart-stash-capacity-setting
+pub fn fraktor_actor_typed_kernel::actor_system::Settings::setup(&self) -> &ActorSystemSetup	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::adapter::ClassicSchedulerOps::to_typed(&self) -> Arc<dyn Scheduler>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::adapter::PropsAdapter::props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorContextOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorContextOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	typed-classic-watch
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-classic-watch
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-classic-watch
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorRefOps::to_typed<T: Send + Sync + 'static>(&self) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorSystemOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorSystemOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed_kernel::adapter::classic::ClassicActorSystemOps::to_typed(&self) -> Result<Arc<ActorSystem<Infallible>>, ExtensionError>	classic-typed-adapter
+pub fn fraktor_actor_typed_kernel::adapter::scheduler::TypedSchedulerOps::to_classic(&self) -> Arc<dyn ClassicScheduler>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::adapter::typed::TypedActorContextOps::actor_of(&mut self, props: ClassicProps) -> Option<ClassicActorRef>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed_kernel::adapter::typed::TypedActorContextOps::actor_of_named(&mut self, props: ClassicProps, name: &str) -> Option<Result<ClassicActorRef, ActorCreationError>>	typed-classic-named-spawn
+pub fn fraktor_actor_typed_kernel::adapter::typed::TypedActorContextOps::to_classic<R>(&mut self, use_classic: impl FnOnce(&mut ClassicActorContext<'_>) -> R) -> Option<R>	typed-classic-named-spawn
+pub fn fraktor_actor_typed_kernel::adapter::typed::TypedActorRefOps::to_classic(&self) -> Option<ClassicActorRef>	typed-classic-adapter-ops
+pub fn fraktor_actor_typed_kernel::adapter::typed::TypedActorSystemOps::to_classic(&self) -> &ClassicActorSystem	typed-classic-adapter-ops
+pub fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::as_any(&self) -> &'a dyn Any	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::downcast_ref<T: Any>(&self) -> Option<&'a T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::is<T: Any>(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::supervisor_matcher(&self) -> Option<Option<TypeId>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor::transform_messages_info(&self) -> Option<(u64, &'static Location<'static>)>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::new(min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy::with_reset_backoff_after(mut self, timeout: Duration) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::canonicalize(self, current: &Behavior<T>, ctx: &mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::failed_cause(&self) -> Option<&ActorError>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::from_extensible(behavior: Arc<dyn ExtensibleBehavior<T>>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::interpret_any_message(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) -> Result<Behavior<T>, ActorError> where T: Send + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::interpret_message(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<PartialReceive<T>, ActorError>	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::interpret_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::interpret_supervisor_signal(&self, ctx: &mut dyn ActorContext<T>, signal: SupervisorSignal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::is_alive(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::is_deferred(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::is_same(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::is_unhandled(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::map_innermost(&self, map: &mut dyn FnMut(Behavior<T>) -> Behavior<T>) -> Behavior<T>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::on_failure<E: Any + Send + Sync + 'static>(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T> where T: Send	typed-supervision
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::on_failure_any(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T> where T: Send	typed-supervision
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::start(self, ctx: &mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::transform_messages<O, F>(self, matcher: F) -> Behavior<O> where O: Send + 'static, T: Send + 'static, F: IntoMessageTransformer<O, T>	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::behavior::Behavior::validate_as_initial(self) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::around_bypassed_message(&self, ctx: &mut dyn ActorContext<O>, message: Box<dyn Any + Send>, target: &Behavior<I>, rewrap: Option<RewrapBehaviorFn<'_, I>>) -> Result<Behavior<I>, ActorError>	typed-supervision
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::around_receive(&self, ctx: &mut dyn ActorContext<O>, message: O, target: &ReceiveTarget<'_, I>) -> Result<PartialReceive<I>, ActorError>	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::around_receive_in_place(&self, ctx: &mut dyn ActorContext<O>, slot: &mut Option<O>, target: &ReceiveTarget<'_, I>, declined: &mut Option<I>) -> Result<Behavior<I>, ActorError>	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::around_signal(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal, target: &SignalTarget<'_, I>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::around_start(&self, ctx: &mut dyn ActorContext<O>, target: &PreStartTarget<'_, I>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::around_supervisor_signal(&self, ctx: &mut dyn ActorContext<O>, signal: SupervisorSignal, target: &Behavior<I>, rewrap: Option<RewrapBehaviorFn<'_, I>>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::is_poison_pill_interceptor(&self) -> bool	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::is_same(&self, other: &AnyBehaviorInterceptor<'_>) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::is_with_mdc_interceptor(&self) -> bool	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::supervisor_matcher(&self) -> Option<Option<TypeId>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::BehaviorInterceptor::transform_messages_info(&self) -> Option<(u64, &'static Location<'static>)>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::empty<T: 'static>() -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::ignore<T: 'static>() -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::intercept<O, I, Int, F>(interceptor: F, behavior: Behavior<I>) -> Behavior<O> where O: Send + 'static, I: Send + 'static, Int: BehaviorInterceptor<O, I> + 'static, F: Fn() -> Int + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::log_messages<T: fmt::Display + Send + 'static>(behavior: Behavior<T>) -> Behavior<T>	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::log_messages_with_options<T: fmt::Display + Send + 'static>(log_options: LogOptions, behavior: Behavior<T>) -> Behavior<T>	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::monitor<T: Clone + Send + 'static>(monitor: ActorRef<T>, behavior: Behavior<T>) -> Behavior<T>	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> PartialReceive<T> + Send + Sync + 'static	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_message_with_same<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_mut<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_mut_message<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, T) -> Behavior<T> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_mut_message_with_same<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, T) + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_mut_with_signal<T, S, F, G>(state: S, on_message: F, on_signal: G) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static, G: Fn(&mut S, &mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> PartialReceive<T> + Send + Sync + 'static	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_signal<T, G>(on_signal: G) -> Behavior<T> where T: 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::receive_with_signal<T, F, G>(on_message: F, on_signal: G) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::same<T: 'static>() -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::setup<T, F>(factory: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::stopped<T: 'static>() -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::stopped_with_post_stop<T, F>(post_stop: F) -> Behavior<T> where T: 'static, F: Fn() + Send + Sync + 'static	typed-next-behavior-step
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_message_with_same<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<(), ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_mut<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_mut_message<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_mut_message_with_same<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, T) -> Result<(), ActorError> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_mut_with_signal<T, S, F, G>(state: S, on_message: F, on_signal: G) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static, G: Fn(&mut S, &mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_signal<T, G>(on_signal: G) -> Behavior<T> where T: 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_receive_with_signal<T, F, G>(on_message: F, on_signal: G) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_setup<T, F>(factory: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_with_stash<T, F>(capacity: usize, factory: F) -> Behavior<T> where T: 'static, F: Fn(StashBuffer<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::try_with_timers<T, F>(factory: F) -> Behavior<T> where T: Clone + Send + Sync + 'static, F: Fn(TimerScheduler<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::unhandled<T: 'static>() -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::with_mdc<T, F>(static_mdc: BTreeMap<String, String>, mdc_for_message: F, behavior: Behavior<T>) -> Behavior<T> where T: Send + 'static, F: Fn(&T) -> BTreeMap<String, String> + Send + Sync + 'static	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::with_stash<T, F>(capacity: usize, factory: F) -> Behavior<T> where T: 'static, F: Fn(StashBuffer<T>) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Behaviors::with_timers<T, F>(factory: F) -> Behavior<T> where T: Clone + Send + Sync + 'static, F: Fn(TimerScheduler<T>) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::ChildFailed::actor_ref(&self) -> &ActorRef<Infallible>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::ChildFailed::cause(&self) -> &FailureCause	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::ChildFailed::new<T: 'static>(actor_ref: &ActorRef<T>, cause: FailureCause) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::ChildFailed::terminated(&self) -> &Terminated	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::DeathPactError::new(target: ActorRef<Infallible>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::behavior::DeathPactError::target(&self) -> &ActorRef<Infallible>	stored-value
+pub fn fraktor_actor_typed_kernel::behavior::ExtensibleBehavior::receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::ExtensibleBehavior::receive_any(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) -> Result<Behavior<T>, ActorError> where T: Send + 'static	typed-group-router
+pub fn fraktor_actor_typed_kernel::behavior::ExtensibleBehavior::receive_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::IntoMessageTransformer::into_message_transformer(self) -> MessageTransformer<O, I>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::MessageTransformer::new<F>(matcher: F) -> Self where F: Fn(O) -> Option<I> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::PartialReceive::into_behavior(self) -> Behavior<T>	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::PreStartTarget::start<O: 'static>(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::ReceiveTarget::apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<PartialReceive<T>, ActorError>	typed-partial-receive
+pub fn fraktor_actor_typed_kernel::behavior::ReceiveTarget::signal_restart<O: 'static>(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy::with_limit(mut self, max_nr_of_retries: u32, within_time_range: Duration) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Signal::terminated(&self) -> Option<&Terminated>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::SignalTarget::apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Supervise::on_failure<E: Any + Send + Sync + 'static>(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Supervise::on_failure_any(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::SupervisorStrategy::restart_with_backoff(min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffSupervisorStrategy	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::SupervisorStrategy::with_log_level(self, level: LogLevel) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::SupervisorStrategy::with_logging_enabled(self, enabled: bool) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Terminated::actor_ref(&self) -> &ActorRef<Infallible>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::behavior::Terminated::new<T: 'static>(actor_ref: &ActorRef<T>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::as_erased_context(&mut self) -> Option<&mut dyn ErasedActorContext>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(&mut self, target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static)	typed-context-ask-failure
+pub fn fraktor_actor_typed_kernel::context::ActorContext::ask_erased(&mut self, request: AskRequest<T>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::ask_with_status<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(&mut self, target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::cancel_all_timers(&mut self)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::cancel_receive_timeout(&mut self)	typed-receive-timeout
+pub fn fraktor_actor_typed_kernel::context::ActorContext::child(&self, name: &str) -> Option<ActorRef<Infallible>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::children(&self) -> Vec<ActorRef<Infallible>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::current_behavior(&self) -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>	typed-context-delegate
+pub fn fraktor_actor_typed_kernel::context::ActorContext::effector_scope(&mut self) -> Option<&mut EffectorScope>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::ActorContext::execution_context(&self) -> Arc<dyn TaskExecutor>	typed-execution-context
+pub fn fraktor_actor_typed_kernel::context::ActorContext::forget_behavior_on_failure(&mut self)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::keep_behavior_on_failure(&mut self, _behavior: &Behavior<T>) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::log(&self) -> &dyn ActorLogger	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::message_adapter<U: Send + 'static>(&mut self, f: impl Fn(U) -> T + Send + Sync + 'static) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<T>) -> ActorRef<Box<dyn Any + Send>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::now_monotonic(&self) -> Duration	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::on_unhandled(&mut self, message: T)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
+pub fn fraktor_actor_typed_kernel::context::ActorContext::pipe_to_self<V: Send + 'static, E: Send + 'static>(&mut self, future: impl Future<Output = Result<V, E>> + Send + 'static, map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static)	typed-pipe-to-self
+pub fn fraktor_actor_typed_kernel::context::ActorContext::pipe_to_self_erased(&mut self, request: PipeToSelfRequest<T>)	typed-pipe-to-self
+pub fn fraktor_actor_typed_kernel::context::ActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
+pub fn fraktor_actor_typed_kernel::context::ActorContext::restart_stash_capacity(&self) -> usize	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::schedule_once<U: Send + Sync + 'static>(&mut self, delay: Duration, target: &ActorRef<U>, message: U) -> Arc<dyn Cancellable>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::schedule_once_erased(&mut self, delay: Duration, target: &ActorRef<Infallible>, payload: Box<dyn ScheduleOncePayload>) -> Arc<dyn Cancellable>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::self_ref(&self) -> ActorRef<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::send_to_dead_letters(&mut self, message: T)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::set_logger_name(&mut self, name: &str)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::set_receive_timeout(&mut self, timeout: Duration, message: T) where T: Clone + Send + Sync	typed-receive-timeout
+pub fn fraktor_actor_typed_kernel::context::ActorContext::spawn<U: Send + 'static>(&mut self, behavior: Behavior<U>, name: &str) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::spawn_anonymous<U: Send + 'static>(&mut self, behavior: Behavior<U>) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::spawn_anonymous_with_props<U: Send + 'static>(&mut self, behavior: Behavior<U>, props: impl Into<Props>) -> ActorRef<U>	typed-spawn-props
+pub fn fraktor_actor_typed_kernel::context::ActorContext::spawn_child(&mut self, behavior: ChildBehavior, name: Option<&str>, props: Props) -> ActorRef<Box<dyn Any + Send>>	typed-spawn-props
+pub fn fraktor_actor_typed_kernel::context::ActorContext::spawn_message_adapter<U: Send + 'static>(&mut self, f: impl Fn(U) -> T + Send + Sync + 'static) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::spawn_message_adapter_erased(&mut self, adapt: ErasedMessageAdapter<T>, name: Option<&str>) -> ActorRef<Box<dyn Any + Send>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::spawn_message_adapter_named<U: Send + 'static>(&mut self, f: impl Fn(U) -> T + Send + Sync + 'static, name: &str) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::spawn_with_props<U: Send + 'static>(&mut self, behavior: Behavior<U>, name: &str, props: impl Into<Props>) -> ActorRef<U>	typed-spawn-props
+pub fn fraktor_actor_typed_kernel::context::ActorContext::stop<U: 'static>(&mut self, child: &ActorRef<U>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::stop_child(&mut self, child: &ActorRef<Infallible>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
+pub fn fraktor_actor_typed_kernel::context::ActorContext::take_behavior_on_failure(&mut self) -> Option<Behavior<T>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::timer_scheduler(&mut self) -> TimerScheduler<T> where T: Clone + Send + Sync	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::try_delegate(&mut self, delegator: Behavior<T>, msg: T) -> Result<Behavior<T>, ActorError>	typed-context-delegate
+pub fn fraktor_actor_typed_kernel::context::ActorContext::unwatch<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::watch<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::watch_ref(&mut self, other: &ActorRef<Infallible>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: T) where T: PartialEq	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: T)	typed-watch-failure-text
+pub fn fraktor_actor_typed_kernel::context::ActorContext::watch_ref_with_debug(&mut self, other: &ActorRef<Infallible>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
+pub fn fraktor_actor_typed_kernel::context::ActorContext::watch_with<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ActorContext::watch_with_any<U: 'static>(&mut self, other: &ActorRef<U>, message: T)	typed-watch-failure-text
+pub fn fraktor_actor_typed_kernel::context::ActorContext::watch_with_debug<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
+pub fn fraktor_actor_typed_kernel::context::AskRequest::map_response(&self) -> &ErasedAskResponseMapper<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::AskRequest::map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::AskRequest::new<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(target: &ActorRef<Req>, response_timeout: Duration, create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static, map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static) -> Self	typed-context-ask-failure
+pub fn fraktor_actor_typed_kernel::context::AskRequest::request_type_name(&self) -> &'static str	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::AskRequest::response_timeout(&self) -> Duration	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::AskRequest::response_type(&self) -> TypeId	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::AskRequest::response_type_name(&self) -> &'static str	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::AskRequest::send(self, reply_to: ActorRef<Box<dyn Any + Send>>) -> SentAsk<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::AskRequest::target(&self) -> &ActorRef<Infallible>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ChildBehavior::downcast<U: 'static>(&self) -> Option<Behavior<U>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ChildBehavior::new<U: Send + 'static>(behavior: Behavior<U>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ChildBehavior::start(&self, context: &mut dyn ErasedActorContext) -> Result<Box<dyn Any + Send>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::EffectorScope::as_classic_message(message: &(dyn Any + Send)) -> Option<&Message>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::EffectorScope::has_refused_restart(&self) -> bool	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::EffectorScope::into_type_mismatch_error(message: Box<dyn Any + Send>) -> Result<ActorError, Box<dyn Any + Send>>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::EffectorScope::running() -> Self	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::EffectorScope::running_allowing_restart() -> Self	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::EffectorScope::take_unstashes(&mut self) -> Vec<EffectorUnstash>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::EffectorScope::with_current<M: Send + 'static, R>(ctx: &mut dyn ActorContext<M>, current: &Behavior<M>, body: impl FnOnce(&mut dyn ActorContext<M>) -> R) -> R	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::context::PipeToSelfRequest::into_future(self) -> Pin<Box<dyn Future<Output = PipedAdaptation<T>> + Send>>	typed-pipe-to-self
+pub fn fraktor_actor_typed_kernel::context::PipeToSelfRequest::map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U>	typed-pipe-to-self
+pub fn fraktor_actor_typed_kernel::context::PipeToSelfRequest::new<V: Send + 'static, E: Send + 'static>(future: impl Future<Output = Result<V, E>> + Send + 'static, map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static) -> Self	typed-pipe-to-self
+pub fn fraktor_actor_typed_kernel::context::PipeToSelfRequest::pipe_on(self, dispatcher: Arc<dyn TaskExecutor>, deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static)	typed-pipe-to-self
+pub fn fraktor_actor_typed_kernel::context::ScheduleOncePayload::deliver(self: Box<Self>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::ScheduleOncePayload::into_any(self: Box<Self>) -> Arc<dyn Any + Send + Sync>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::SentAsk::ask_message(&self) -> Option<&Arc<dyn Any + Send + Sync>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::SentAsk::map_response(&self) -> &ErasedAskResponseMapper<T>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::SentAsk::request_type_name(&self) -> &'static str	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::SentAsk::response_timeout(&self) -> Duration	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::SentAsk::response_type(&self) -> TypeId	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::SentAsk::response_type_name(&self) -> &'static str	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::context::SentAsk::target(&self) -> &ActorRef<Infallible>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::delivery::ConsumerController::create() -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::ConsumerController::with_retry_intervals(size: u32, resend_interval_min: Duration, resend_interval_max: Duration) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::ConsumerController::with_service_key(service_key: ServiceKey<Self>, settings: ConsumerControllerSettings) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::ConsumerController::with_settings(settings: ConsumerControllerSettings) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::ConsumerController::with_window(size: u32) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::ProducerController::create(producer_id: impl Into<String>) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::ProducerController::with_resend_first_interval(producer_id: impl Into<String>, resend_first_interval: Duration) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::delivery::ProducerController::with_settings(producer_id: impl Into<String>, settings: ProducerControllerSettings) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed_kernel::eventstream::DeadLetter::classic(&self) -> &ClassicDeadLetter	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::DeadLetter::from_classic(classic: ClassicDeadLetter) -> Self	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::DeadLetter::recipient(&self) -> &ClassicActorRef	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::DeadLetter::sender(&self) -> &ClassicActorRef	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::DeadLetter::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::Dropped::classic(&self) -> &ClassicDropped	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::Dropped::from_classic(classic: ClassicDropped) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::eventstream::Dropped::reason(&self) -> &str	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::Dropped::recipient(&self) -> &ClassicActorRef	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::Dropped::sender(&self) -> Option<&ClassicActorRef>	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::Dropped::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::EventStream::actor_ref(&self) -> &ActorRef<EventStreamCommand>	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::EventStream::declare_subclass<Child, Parent>() -> EventStreamCommand where Child: Clone + Send + 'static, Parent: From<Child> + Send + 'static	typed-event-stream
+pub fn fraktor_actor_typed_kernel::eventstream::EventStream::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	typed-event-stream
+pub fn fraktor_actor_typed_kernel::eventstream::EventStream::publish<E: Send + 'static>(event: E) -> EventStreamCommand	typed-event-stream
+pub fn fraktor_actor_typed_kernel::eventstream::EventStream::subscribe<E: Clone + Send + 'static>(subscriber: ActorRef<E>) -> EventStreamCommand	typed-event-stream
+pub fn fraktor_actor_typed_kernel::eventstream::EventStream::unsubscribe<M: 'static>(subscriber: ActorRef<M>) -> EventStreamCommand	typed-event-stream
+pub fn fraktor_actor_typed_kernel::eventstream::SuppressedDeadLetter::classic(&self) -> &ClassicSuppressedDeadLetter	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::SuppressedDeadLetter::from_classic(classic: ClassicSuppressedDeadLetter) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::eventstream::SuppressedDeadLetter::recipient(&self) -> &ClassicActorRef	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::SuppressedDeadLetter::sender(&self) -> &ClassicActorRef	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::SuppressedDeadLetter::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	stored-value
+pub fn fraktor_actor_typed_kernel::eventstream::UnhandledMessage::classic(&self) -> &ClassicUnhandledMessage	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::UnhandledMessage::from_classic(classic: ClassicUnhandledMessage) -> Self	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::UnhandledMessage::recipient(&self) -> &ClassicActorRef	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::UnhandledMessage::sender(&self) -> &ClassicActorRef	gap-actor-event
+pub fn fraktor_actor_typed_kernel::eventstream::UnhandledMessage::with_message<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R>	typed-unhandled-payload
+pub fn fraktor_actor_typed_kernel::extension::ExtensionId::apply<T: Send + 'static>(&self, system: &ActorSystem<T>) -> Result<Arc<Self::Ext>, ExtensionError> where Self: Sized	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::ExtensionId::create_extension(&self, system: &ActorSystem<Infallible>) -> Result<Self::Ext, ExtensionError>	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::ExtensionId::get<T: Send + 'static>(&self, system: &ActorSystem<T>) -> Result<Arc<Self::Ext>, ExtensionError> where Self: Sized	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::ExtensionId::key(&self) -> ExtensionKey where Self: Sized	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::ExtensionKey::of_type<E: Any + 'static>() -> Self	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::ExtensionKey::with_discriminator<E: Any + 'static>(discriminator: u64) -> Self	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::ExtensionSetup::new<F>(ext_id: &E, factory: F) -> Self where F: Fn(&ActorSystem<Infallible>) -> Result<E::Ext, ExtensionError> + Send + Sync + 'static	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::TypedExtensionsSetup::new() -> Self	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::TypedExtensionsSetup::with_extension<E: ExtensionId>(self, id: E) -> Self	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::TypedExtensionsSetup::with_extension_result<E: ExtensionId>(mut self, id: Result<E, ExtensionError>) -> Self	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::TypedExtensionsSetup::with_library_extension<E: ExtensionId>(self, id: E) -> Self	typed-extensions
+pub fn fraktor_actor_typed_kernel::extension::TypedExtensionsSetup::with_library_extension_result<E: ExtensionId>(mut self, id: Result<E, ExtensionError>) -> Self	typed-extensions
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<ClassicActorRef>	stored-value
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: Box<dyn Any + Send>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_all_timers(&mut self)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_receive_timeout(&mut self)	typed-receive-timeout
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::child(&self, name: &str) -> Option<ActorRef<Infallible>>	erased-context-access
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::children(&self) -> Vec<ActorRef<Infallible>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-context-stack
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::effector_scope(&mut self) -> Option<&mut EffectorScope>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::execution_context(&self) -> Arc<dyn TaskExecutor>	typed-execution-context
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-context-access
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-failure
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self, _nested_layers: Vec<(usize, Box<dyn Any + Send>)>, outer: Box<dyn Any + Send>) -> bool	erased-failure
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	erased-context-access
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::log(&self) -> &dyn ActorLogger	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::nesting_depth(&self) -> usize	erased-context-stack
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::now_monotonic(&self) -> Duration	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::on_unhandled(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>)	typed-pipe-to-self
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::register_message_adapter_extractor(&mut self, _message_type: TypeId, _extract: fn (Message) -> Result<Box<dyn Any + Send>, Message>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::restart_stash_capacity(&self) -> usize	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::schedule_once_erased(&mut self, delay: Duration, target: &ActorRef<Infallible>, payload: Box<dyn ScheduleOncePayload>) -> Arc<dyn Cancellable>	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	erased-actor-context-effects
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::self_message_type(&self) -> Option<TypeId>	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::self_ref(&self) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::send_to_dead_letters(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-effects
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::set_logger_name(&mut self, name: &str)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::set_receive_timeout_erased(&mut self, timeout: Duration, message: Arc<dyn Any + Send + Sync>, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>)	typed-receive-timeout
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::spawn_child(&mut self, behavior: ChildBehavior, name: Option<&str>, props: Props) -> ActorRef<Box<dyn Any + Send>>	typed-spawn-props
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::spawn_message_adapter_erased(&mut self, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>, name: Option<&str>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::stop_child(&mut self, child: &ActorRef<Infallible>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self, _expected_type: TypeId) -> Option<Box<dyn Any>>	erased-failure
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::take_nested_behavior_on_failure_erased(&mut self, _expected_type: TypeId, _expected_depth: usize) -> Option<Box<dyn Any + Send>>	nested-failure
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::timer_scheduler_erased(&mut self, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>) -> Arc<dyn TimerSchedulerImpl<Arc<dyn Any + Send + Sync>>>	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::watch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>)	erased-actor-context-replayed
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::watch_ref_with_described(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool, _describe: fn (Option<&(dyn Any + Send)>, &mut fmt::Formatter<'_>) -> fmt::Result)	typed-watch-failure-text
+pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::watch_ref_with_eq(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, _eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool)	erased-actor-context-effects
+pub fn fraktor_actor_typed_kernel::internal::receptionist::LocalReceptionist::behavior() -> Behavior<ReceptionistCommand>	typed-receptionist
+pub fn fraktor_actor_typed_kernel::internal::routing::ConsistentHashingLogic::new(virtual_nodes_factor: NonZeroU32, mapping: Arc<dyn Fn(&T) -> String + Send + Sync>, base_address: Address) -> Self	typed-consistent-hashing-routing
+pub fn fraktor_actor_typed_kernel::internal::routing::RandomLogic::new() -> Self	typed-random-routing
+pub fn fraktor_actor_typed_kernel::internal::routing::RoutingLogic::routees_updated(&mut self, new_routees: Vec<ActorRef<T>>)	typed-pool-router
+pub fn fraktor_actor_typed_kernel::internal::routing::RoutingLogic::select_routee(&mut self, message: &T) -> ActorRef<T>	typed-pool-router
+pub fn fraktor_actor_typed_kernel::internal::timer::TimerSchedulerImpl::cancel(&self, key: &TimerKey)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::timer::TimerSchedulerImpl::cancel_all(&self)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::timer::TimerSchedulerImpl::is_timer_active(&self, key: &TimerKey) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::timer::TimerSchedulerImpl::start_single_timer(&self, key: TimerKey, msg: T, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::internal::timer::TimerSchedulerImpl::start_timer_at_fixed_rate(&self, key: TimerKey, msg: T, interval: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::internal::timer::TimerSchedulerImpl::start_timer_at_fixed_rate_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, interval: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::internal::timer::TimerSchedulerImpl::start_timer_with_fixed_delay(&self, key: TimerKey, msg: T, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::internal::timer::TimerSchedulerImpl::start_timer_with_fixed_delay_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::clear_mdc(&self)	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::debug(&self, message: &str)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::describe_failure(&self, _error: &ActorError) -> Option<ActorError>	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::error(&self, message: &str)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::error_with_cause(&self, message: &str, cause: FailureCause)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::info(&self, message: &str)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::is_enabled(&self, _level: LogLevel) -> bool	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::log(&self, level: LogLevel, message: &str, cause: Option<FailureCause>, marker: Option<&str>)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::log_with_marker(&self, level: LogLevel, marker: &str, message: &str)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::set_mdc(&self, _mdc: &BTreeMap<String, String>)	typed-transform-messages
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::trace(&self, message: &str)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::warn(&self, message: &str)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::ActorLogger::warn_with_cause(&self, message: &str, cause: FailureCause)	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::LogOptions::logger(&self) -> Option<&Arc<dyn ActorLogger + Send + Sync>>	data-value
+pub fn fraktor_actor_typed_kernel::logging::LogOptions::with_enabled(mut self, enabled: bool) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::logging::LogOptions::with_level(mut self, level: LogLevel) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::logging::LogOptions::with_logger(mut self, logger: Arc<dyn ActorLogger + Send + Sync>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::debug2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::debug_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::error2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::error_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::info2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::info_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::trace2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::trace_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::warn2<A: fmt::Display, B: fmt::Display>(&self, template: &str, arg1: A, arg2: B)	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::LoggerOps::warn_n(&self, template: &str, args: &[& dyn fmt::Display])	typed-log-is-enabled-for-classic-level-code
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::cause_message(&self) -> Option<&str>	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::cause_name(&self) -> Option<&str>	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::log_source(&self) -> &str	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::logger_name(&self) -> Option<&str>	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::marker_name(&self) -> Option<&str>	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::message(&self) -> &str	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::new(log_source: String, message: &str) -> Self	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::thread_name(&self) -> Option<&str>	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_diagnostics(mut self, mdc: Mdc, actor_log_class: Option<ActorLogClass>) -> Self	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_failure_cause(cause: &FailureCause, log_source: String, message: &str) -> Self	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_logger_name(mut self, logger_name: String) -> Self	gap-actor-event
+pub fn fraktor_actor_typed_kernel::logging::TraceLogEvent::with_marker(mut self, marker: LogMarker) -> Self	gap-actor-event
+pub fn fraktor_actor_typed_kernel::pattern::AskPattern::ask<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, _scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<Res>) -> Req) -> TypedAskFuture<Res>	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::pattern::AskPattern::ask_with_status<Req: 'static, Res: Clone + Send + 'static>(target: &ActorRef<Req>, timeout: Duration, scheduler: &dyn Scheduler, create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req) -> TypedStatusAskFuture<Res>	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::ack() -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::error_message(message: impl Into<String>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::from_result<E: Error>(result: Result<T, E>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::from_result_keep_error<E: Error + Send + Sync + 'static>(result: Result<T, E>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::get_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::get_value(&self) -> Result<&T, &(dyn Error + Send + Sync + 'static)>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::into_result(self) -> Result<T, Arc<dyn Error + Send + Sync>>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::is_error(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::is_success(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::StatusReply::success(value: T) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::await_result(&self, max: Duration) -> Res	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::is_completed(&self) -> bool	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::pattern::TypedAskFuture::try_await_result(&self, max: Duration) -> Result<Res, AskError>	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::pattern::TypedStatusAskFuture::await_result(&self, max: Duration) -> Res	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::pattern::TypedStatusAskFuture::is_completed(&self) -> bool	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::pattern::TypedStatusAskFuture::try_await_result(&self, max: Duration) -> Result<Res, StatusAskError>	typed-ask-pattern
+pub fn fraktor_actor_typed_kernel::props::ActorTags::create(tag: impl Into<String>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::ActorTags::empty() -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::ActorTags::from_tags<I, S>(iter: I) -> Self where I: IntoIterator<Item = S>, S: Into<String>	data-value
+pub fn fraktor_actor_typed_kernel::props::ActorTags::is_empty(&self) -> bool	data-value
+pub fn fraktor_actor_typed_kernel::props::ActorTags::new(tags: BTreeSet<String>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::ActorTags::tags(&self) -> &BTreeSet<String>	data-value
+pub fn fraktor_actor_typed_kernel::props::DispatcherSelector::blocking() -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::DispatcherSelector::default_dispatcher() -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::DispatcherSelector::from_config(path: impl Into<String>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::DispatcherSelector::same_as_parent() -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::MailboxSelector::bounded(capacity: usize) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::props::MailboxSelector::default_mailbox() -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::props::MailboxSelector::from_config(path: impl Into<String>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::props::Props::all_dispatchers(&self) -> Vec<DispatcherSelector>	typed-props-all-dispatchers
+pub fn fraktor_actor_typed_kernel::props::Props::all_mailboxes(&self) -> Vec<MailboxSelector>	typed-props-all-mailboxes
+pub fn fraktor_actor_typed_kernel::props::Props::all_tags(&self) -> Vec<ActorTags>	data-value
+pub fn fraktor_actor_typed_kernel::props::Props::empty() -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::props::Props::entries(&self) -> &[PropsEntry]	stored-value
+pub fn fraktor_actor_typed_kernel::props::Props::first_dispatcher(&self) -> Option<&DispatcherSelector>	typed-props-head-dispatcher
+pub fn fraktor_actor_typed_kernel::props::Props::first_dispatcher_or_default(&self) -> DispatcherSelector	typed-props-head-dispatcher
+pub fn fraktor_actor_typed_kernel::props::Props::first_mailbox(&self) -> Option<&MailboxSelector>	typed-props-head-mailbox
+pub fn fraktor_actor_typed_kernel::props::Props::first_tags(&self) -> Option<&ActorTags>	data-value
+pub fn fraktor_actor_typed_kernel::props::Props::is_empty(&self) -> bool	stored-value
+pub fn fraktor_actor_typed_kernel::props::Props::len(&self) -> usize	stored-value
+pub fn fraktor_actor_typed_kernel::props::Props::mailbox(&self) -> Option<&MailboxSelector>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::props::Props::with_dispatcher(self, selector: DispatcherSelector) -> Self	typed-props-head-dispatcher
+pub fn fraktor_actor_typed_kernel::props::Props::with_dispatcher_default(self) -> Self	typed-props-head-dispatcher
+pub fn fraktor_actor_typed_kernel::props::Props::with_dispatcher_from_config(self, path: impl Into<String>) -> Self	typed-props-head-dispatcher
+pub fn fraktor_actor_typed_kernel::props::Props::with_dispatcher_same_as_parent(self) -> Self	typed-props-head-dispatcher
+pub fn fraktor_actor_typed_kernel::props::Props::with_mailbox(self, selector: MailboxSelector) -> Self	typed-props-head-mailbox
+pub fn fraktor_actor_typed_kernel::props::Props::with_mailbox_from_config(self, path: impl Into<String>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::props::Props::with_tags(self, tags: ActorTags) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::Props::without_dispatchers(&self) -> Self	typed-props-drop-dispatchers
+pub fn fraktor_actor_typed_kernel::props::Props::without_mailboxes(&self) -> Self	typed-props-drop-mailboxes
+pub fn fraktor_actor_typed_kernel::props::Props::without_tags(&self) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::props::PropsLookup::count_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> usize	typed-props-count-kind
+pub fn fraktor_actor_typed_kernel::props::PropsLookup::first_index_of(kinds: &[PropsEntryKind], target: PropsEntryKind) -> Option<usize>	typed-props-scan-index
+pub fn fraktor_actor_typed_kernel::props::PropsLookup::resolve_dispatcher_code(codes: &[u8]) -> u8	typed-props-dispatcher-code
+pub fn fraktor_actor_typed_kernel::pubsub::topic::Topic::create<T: Clone + Send + 'static>(topic_name: impl Into<String>) -> Behavior<TopicCommand<T>>	typed-pubsub-topic
+pub fn fraktor_actor_typed_kernel::receptionist::Deregistered::is_for_key<T>(&self, key: &ServiceKey<T>) -> bool	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Deregistered::key(&self) -> &ServiceKeyId	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Deregistered::new<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Deregistered::service_instance<T: Send + 'static>(&self, key: &ServiceKey<T>) -> ActorRef<T>	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Listing::all_service_instances<T: Send + 'static>(&self, key: &ServiceKey<T>) -> Vec<ActorRef<T>>	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Listing::is_for_key<T>(&self, key: &ServiceKey<T>) -> bool	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Listing::key(&self) -> &ServiceKeyId	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Listing::new<T: Send + 'static>(key: &ServiceKey<T>, instances: impl IntoIterator<Item = ActorRef<T>>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Listing::service_instances<T: Send + 'static>(&self, key: &ServiceKey<T>) -> Vec<ActorRef<T>>	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Listing::services_were_added_or_removed(&self) -> bool	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Listing::with_reachability<T: Send + 'static>(key: &ServiceKey<T>, reachable: impl IntoIterator<Item = ActorRef<T>>, all: impl IntoIterator<Item = ActorRef<T>>, services_were_added_or_removed: bool) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::actor_ref(&self) -> &ActorRef<ReceptionistCommand>	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::deregister<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> ReceptionistCommand	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::deregister_with_reply<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>, reply_to: ActorRef<Deregistered>) -> ReceptionistCommand	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::find<T>(key: &ServiceKey<T>, reply_to: ActorRef<Listing>) -> ReceptionistCommand	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::preparation() -> ExtensionPreparation	typed-extension-initialization
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::register<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> ReceptionistCommand	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::register_with_reply<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>, reply_to: ActorRef<Registered>) -> ReceptionistCommand	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::Receptionist::subscribe<T>(key: &ServiceKey<T>, subscriber: ActorRef<Listing>) -> ReceptionistCommand	typed-receptionist
+pub fn fraktor_actor_typed_kernel::receptionist::ReceptionistSetup::new<F>(factory: F) -> Self where F: Fn(&ActorSystem<Infallible>) -> Result<Receptionist, ExtensionError> + Send + Sync + 'static	typed-receptionist-setup
+pub fn fraktor_actor_typed_kernel::receptionist::Registered::is_for_key<T>(&self, key: &ServiceKey<T>) -> bool	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Registered::key(&self) -> &ServiceKeyId	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Registered::new<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::Registered::service_instance<T: Send + 'static>(&self, key: &ServiceKey<T>) -> ActorRef<T>	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::ServiceKey::id(&self) -> &str	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::ServiceKey::identity(&self) -> &ServiceKeyId	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::ServiceKey::new(id: impl AsRef<str>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::ServiceKey::to_any(&self) -> ServiceKey<Box<dyn Any + Send>>	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::ServiceKeyId::id(&self) -> &str	data-value
+pub fn fraktor_actor_typed_kernel::receptionist::ServiceKeyId::protocol_name(&self) -> &str	data-value
+pub fn fraktor_actor_typed_kernel::routing::GroupRouter::with_consistent_hashing_routing(self, virtual_nodes_factor: NonZeroU32, mapping: impl Fn(&T) -> String + Send + Sync + 'static) -> Self	typed-consistent-hashing-routing
+pub fn fraktor_actor_typed_kernel::routing::GroupRouter::with_random_routing(self) -> Self	typed-random-routing
+pub fn fraktor_actor_typed_kernel::routing::GroupRouter::with_random_routing_prefer_local(self, prefer_local_routees: bool) -> Self	typed-group-router
+pub fn fraktor_actor_typed_kernel::routing::GroupRouter::with_round_robin_routing(self) -> Self	typed-group-router
+pub fn fraktor_actor_typed_kernel::routing::GroupRouter::with_round_robin_routing_prefer_local(self, prefer_local_routees: bool) -> Self	typed-group-router
+pub fn fraktor_actor_typed_kernel::routing::PoolRouter::with_broadcast_predicate(self, predicate: impl Fn(&T) -> bool + Send + Sync + 'static) -> Self where T: Clone	typed-pool-router
+pub fn fraktor_actor_typed_kernel::routing::PoolRouter::with_consistent_hashing_routing(self, virtual_nodes_factor: NonZeroU32, mapping: impl Fn(&T) -> String + Send + Sync + 'static) -> Self	typed-consistent-hashing-routing
+pub fn fraktor_actor_typed_kernel::routing::PoolRouter::with_pool_size(self, pool_size: usize) -> Self	typed-pool-router
+pub fn fraktor_actor_typed_kernel::routing::PoolRouter::with_random_routing(self) -> Self	typed-random-routing
+pub fn fraktor_actor_typed_kernel::routing::PoolRouter::with_round_robin_routing(self) -> Self	typed-pool-router
+pub fn fraktor_actor_typed_kernel::routing::PoolRouter::with_routee_props(self, routee_props: impl Into<Props>) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::routing::Routers::group<T: Send + 'static>(key: ServiceKey<T>) -> GroupRouter<T>	typed-group-router
+pub fn fraktor_actor_typed_kernel::routing::Routers::pool<T: Send + 'static>(pool_size: usize, behavior: Behavior<T>) -> PoolRouter<T>	typed-pool-router
+pub fn fraktor_actor_typed_kernel::scheduler::Scheduler::schedule_at_fixed_rate(&self, initial_delay: Duration, interval: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::scheduler::Scheduler::schedule_once(&self, delay: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::scheduler::Scheduler::schedule_with_fixed_delay(&self, initial_delay: Duration, delay: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::spawn_protocol::SpawnCommand::behavior(&self) -> &ChildBehavior	spawn-protocol
+pub fn fraktor_actor_typed_kernel::spawn_protocol::SpawnCommand::name(&self) -> &str	spawn-protocol
+pub fn fraktor_actor_typed_kernel::spawn_protocol::SpawnCommand::props(&self) -> &Props	spawn-protocol
+pub fn fraktor_actor_typed_kernel::spawn_protocol::SpawnCommand::spawn<T: Send + 'static>(behavior: Behavior<T>, name: impl Into<String>, props: impl Into<Props>, reply_to: ActorRef<ActorRef<T>>) -> Self	spawn-protocol
+pub fn fraktor_actor_typed_kernel::spawn_protocol::SpawnProtocol::behavior() -> Behavior<SpawnCommand>	spawn-protocol
+pub fn fraktor_actor_typed_kernel::spawn_protocol::SpawnProtocol::spawn<T: Send + 'static>(behavior: Behavior<T>, name: impl Into<String>, props: impl Into<Props>, reply_to: ActorRef<ActorRef<T>>) -> SpawnCommand	spawn-protocol
+pub fn fraktor_actor_typed_kernel::stash::EffectorUnstash::begin_turn(&mut self) -> bool	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::stash::EffectorUnstash::discard_next<M: 'static>(&self, ctx: &mut dyn ActorContext<M>)	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::stash::EffectorUnstash::handle_next<M: Send + 'static>(&self, ctx: &mut dyn ActorContext<M>, current: &Behavior<M>) -> Result<Behavior<M>, ActorError>	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::stash::EffectorUnstash::limit(&self, unstashes: &mut [Self])	persistence-typed-effector
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::capacity(&self) -> usize	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::clear(&self)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::contains(&self, message: &T) -> bool where T: PartialEq	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::exists(&self, mut predicate: impl FnMut(&T) -> bool) -> bool	stash-buffer-lending
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::for_each(&self, mut f: impl FnMut(&T))	stash-buffer-fifo
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::head(&self) -> Option<T> where T: Clone	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::is_empty(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::is_full(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::new(capacity: usize) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::non_empty(&self) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::size(&self) -> usize	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::stash(&self, message: T) -> &Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::try_stash(&self, message: T) -> Result<(), StashOverflowError>	stash-buffer-overflow
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::try_unstash(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>, number_of_messages: usize, wrap: impl Fn(T) -> T + Send + Sync + 'static) -> Result<Behavior<T>, ActorError> where T: Clone + Send	stash-buffer-fifo
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::try_unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Result<Behavior<T>, ActorError> where T: Clone + Send	stash-buffer-fifo
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::unstash(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>, number_of_messages: usize, wrap: impl Fn(T) -> T + Send + Sync + 'static) -> Behavior<T> where T: Clone + Send	stash-buffer-fifo
+pub fn fraktor_actor_typed_kernel::stash::StashBuffer::unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Behavior<T> where T: Clone + Send	stash-buffer-fifo
+pub fn fraktor_actor_typed_kernel::stash::StashOverflowError::message(&self) -> &str	stored-value
+pub fn fraktor_actor_typed_kernel::stash::StashOverflowError::new<M>(capacity: usize) -> Self	data-value
+pub fn fraktor_actor_typed_kernel::timer::TimerKey::new<K: Eq + Hash + fmt::Debug + Send + Sync + 'static>(key: K) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::cancel(&self, key: impl Into<TimerKey>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::cancel_all(&self)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::is_timer_active(&self, key: impl Into<TimerKey>) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::new(inner: Arc<dyn TimerSchedulerImpl<T>>) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::start_single_timer(&self, key: impl Into<TimerKey>, msg: T, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::start_timer_at_fixed_rate(&self, key: impl Into<TimerKey>, msg: T, interval: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, interval: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::start_timer_with_fixed_delay(&self, key: impl Into<TimerKey>, msg: T, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed_kernel::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
 pub fn fraktor_cluster_domain::app_version::AppVersion::as_str(&self) -> &str	stored-value
 pub fn fraktor_cluster_domain::app_version::AppVersion::compare(&self, other: &Self) -> Ordering	cluster-app-version-order
 pub fn fraktor_cluster_domain::app_version::AppVersion::parse(text: &str) -> Result<Self, AppVersionError>	cluster-app-version-parse
@@ -9026,6 +9675,74 @@ pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-g
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::HashRingUpdate::Keep	typed-pool-router
 pub fraktor_actor_typed_domain::routing::HashRingUpdate::Rebuild	typed-pool-router
+pub fraktor_actor_typed_kernel::behavior::PartialReceive::Handled(Behavior<T>)	data-value
+pub fraktor_actor_typed_kernel::behavior::PartialReceive::Unhandled(T)	data-value
+pub fraktor_actor_typed_kernel::behavior::Signal::ChildFailed(ChildFailed)	gap-typed-runtime
+pub fraktor_actor_typed_kernel::behavior::Signal::MessageAdaptionFailure(MessageAdaptionFailure)	message-adaption-failure
+pub fraktor_actor_typed_kernel::behavior::Signal::PoisonPill	data-value
+pub fraktor_actor_typed_kernel::behavior::Signal::PostStop	gap-typed-runtime
+pub fraktor_actor_typed_kernel::behavior::Signal::PreRestart	gap-typed-runtime
+pub fraktor_actor_typed_kernel::behavior::Signal::Supervisor(SupervisorSignal)	typed-supervision
+pub fraktor_actor_typed_kernel::behavior::Signal::Terminated(Terminated)	gap-typed-runtime
+pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::DeferredInStack { behavior: String }	data-value
+pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::DeferredNotStarted { behavior: String }	data-value
+pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::IncompatibleDuplicate { outer: &'static str, inner: &'static str }	data-value
+pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::IncompatibleMessage { expected: &'static str }	data-value
+pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::MissingErasedContext	data-value
+pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::NotExecutable { behavior: String }	data-value
+pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::TransformMessagesConflict { outer: &'static Location<'static>, inner: &'static Location<'static> }	typed-transform-messages
+pub fraktor_actor_typed_kernel::behavior::error::BehaviorProtocolError::UnhandledUnstashStart	data-value
+pub fraktor_actor_typed_kernel::context::PipedFailure::Failed(E)	typed-pipe-to-self
+pub fraktor_actor_typed_kernel::context::PipedFailure::Panicked(ActorError)	typed-pipe-to-self
+pub fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings::flow_control_window: u32	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings::only_flow_control: bool	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings::resend_interval_max: Duration	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings::resend_interval_min: Duration	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::Delivery::confirm_to: ActorRef<Confirmed>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::Delivery::message: T	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::Delivery::producer_id: String	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::Delivery::seq_nr: u64	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::DeliveryArgumentError::ConfirmedBeyondRequest { confirmed: u64, through: u64 }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::DeliveryArgumentError::NotLocal { actor: String }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::DeliveryStateError::ChunksRemaining { remaining: usize }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::DeliveryStateError::NoDemand { requested: bool, through: u64, current: u64 }	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::MessageWithConfirmation::message: T	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::MessageWithConfirmation::reply_to: ActorRef<u64>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ProducerControllerSettings::chunk_large_messages_bytes: u32	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::ProducerControllerSettings::resend_first_interval: Duration	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::RequestNext::ask_next_to: ActorRef<MessageWithConfirmation<T>>	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::RequestNext::confirmed_seq_nr: u64	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::RequestNext::current_seq_nr: u64	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::RequestNext::producer_id: String	typed-delivery
+pub fraktor_actor_typed_kernel::delivery::RequestNext::send_next_to: ActorRef<T>	typed-delivery
+pub fraktor_actor_typed_kernel::eventstream::AllDeadLetters::DeadLetter(DeadLetter)	data-value
+pub fraktor_actor_typed_kernel::eventstream::AllDeadLetters::Dropped(Dropped)	data-value
+pub fraktor_actor_typed_kernel::eventstream::AllDeadLetters::SuppressedDeadLetter(SuppressedDeadLetter)	data-value
+pub fraktor_actor_typed_kernel::eventstream::AllDeadLetters::UnhandledMessage(UnhandledMessage)	data-value
+pub fraktor_actor_typed_kernel::internal::supervision::RestartSupervisorError::UnexpectedScheduledRestart	typed-supervision
+pub fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal::ResetRestartCount { current: u32, owner_id: u64 }	gap-typed-runtime
+pub fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal::ScheduledRestart { owner_id: u64 }	gap-typed-runtime
+pub fraktor_actor_typed_kernel::logging::LogLevel::Debug	gap-actor-event
+pub fraktor_actor_typed_kernel::logging::LogLevel::Error	gap-actor-event
+pub fraktor_actor_typed_kernel::logging::LogLevel::Info	gap-actor-event
+pub fraktor_actor_typed_kernel::logging::LogLevel::Trace	gap-actor-event
+pub fraktor_actor_typed_kernel::logging::LogLevel::Warn	gap-actor-event
+pub fraktor_actor_typed_kernel::props::DispatcherSelector::Default	data-value
+pub fraktor_actor_typed_kernel::props::DispatcherSelector::FromConfig(String)	data-value
+pub fraktor_actor_typed_kernel::props::DispatcherSelector::SameAsParent	data-value
+pub fraktor_actor_typed_kernel::props::MailboxSelector::Bounded(usize)	gap-typed-runtime
+pub fraktor_actor_typed_kernel::props::MailboxSelector::FromConfig(String)	gap-typed-runtime
+pub fraktor_actor_typed_kernel::props::PropsEntry::Dispatcher(DispatcherSelector)	data-value
+pub fraktor_actor_typed_kernel::props::PropsEntry::Mailbox(MailboxSelector)	data-value
+pub fraktor_actor_typed_kernel::props::PropsEntry::Tags(ActorTags)	data-value
+pub fraktor_actor_typed_kernel::props::PropsEntryKind::Dispatcher	data-value
+pub fraktor_actor_typed_kernel::props::PropsEntryKind::Mailbox	data-value
+pub fraktor_actor_typed_kernel::props::PropsEntryKind::Tags	data-value
+pub fraktor_actor_typed_kernel::timer::TimerMode::FixedDelayMode	gap-typed-runtime
+pub fraktor_actor_typed_kernel::timer::TimerMode::FixedDelayModeWithInitialDelay(Duration)	gap-typed-runtime
+pub fraktor_actor_typed_kernel::timer::TimerMode::FixedRateMode	gap-typed-runtime
+pub fraktor_actor_typed_kernel::timer::TimerMode::FixedRateModeWithInitialDelay(Duration)	gap-typed-runtime
+pub fraktor_actor_typed_kernel::timer::TimerMode::SingleMode	gap-typed-runtime
 pub fraktor_cluster_domain::app_version::AppVersionError::Empty	data-value
 pub fraktor_cluster_domain::app_version::AppVersionError::InvalidNumber	data-value
 pub fraktor_cluster_domain::app_version::AppVersionError::UnsupportedParts	data-value
@@ -11123,6 +11840,38 @@ pub mod fraktor_actor_typed_domain::behavior	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_actor_typed_kernel::actor_ref	namespace
+pub mod fraktor_actor_typed_kernel::actor_system	namespace
+pub mod fraktor_actor_typed_kernel::adapter	namespace
+pub mod fraktor_actor_typed_kernel::adapter::classic	namespace
+pub mod fraktor_actor_typed_kernel::adapter::scheduler	namespace
+pub mod fraktor_actor_typed_kernel::adapter::typed	namespace
+pub mod fraktor_actor_typed_kernel::behavior	namespace
+pub mod fraktor_actor_typed_kernel::behavior::error	namespace
+pub mod fraktor_actor_typed_kernel::behavior::poison_pill	namespace
+pub mod fraktor_actor_typed_kernel::context	namespace
+pub mod fraktor_actor_typed_kernel::delivery	namespace
+pub mod fraktor_actor_typed_kernel::eventstream	namespace
+pub mod fraktor_actor_typed_kernel::extension	typed-extensions
+pub mod fraktor_actor_typed_kernel::internal	namespace
+pub mod fraktor_actor_typed_kernel::internal::actor_ref	namespace
+pub mod fraktor_actor_typed_kernel::internal::context	namespace
+pub mod fraktor_actor_typed_kernel::internal::context::erased	namespace
+pub mod fraktor_actor_typed_kernel::internal::receptionist	namespace
+pub mod fraktor_actor_typed_kernel::internal::routing	namespace
+pub mod fraktor_actor_typed_kernel::internal::supervision	namespace
+pub mod fraktor_actor_typed_kernel::internal::timer	namespace
+pub mod fraktor_actor_typed_kernel::logging	namespace
+pub mod fraktor_actor_typed_kernel::pattern	namespace
+pub mod fraktor_actor_typed_kernel::props	namespace
+pub mod fraktor_actor_typed_kernel::pubsub	namespace
+pub mod fraktor_actor_typed_kernel::pubsub::topic	namespace
+pub mod fraktor_actor_typed_kernel::receptionist	namespace
+pub mod fraktor_actor_typed_kernel::routing	namespace
+pub mod fraktor_actor_typed_kernel::scheduler	namespace
+pub mod fraktor_actor_typed_kernel::spawn_protocol	namespace
+pub mod fraktor_actor_typed_kernel::stash	namespace
+pub mod fraktor_actor_typed_kernel::timer	namespace
 pub mod fraktor_cluster_domain::app_version	namespace
 pub mod fraktor_cluster_domain::member	namespace
 pub mod fraktor_cluster_sharding_domain::allocation	namespace
@@ -11809,6 +12558,88 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_actor_typed_kernel::actor_ref::ActorRef<T>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::actor_ref::ActorRefResolver	typed-actor-ref-resolver
+pub struct fraktor_actor_typed_kernel::actor_system::ActorSystem<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::actor_system::RestartStashCapacity	data-value
+pub struct fraktor_actor_typed_kernel::actor_system::Settings	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::adapter::PropsAdapter	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::AnyBehaviorInterceptor<'a>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::Behavior<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::Behaviors	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::ChildFailed	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::DeathPactError	data-value
+pub struct fraktor_actor_typed_kernel::behavior::MessageAdaptionFailure	message-adaption-failure
+pub struct fraktor_actor_typed_kernel::behavior::MessageTransformer<O: 'static, I: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::PreStartTarget<'a, T: Send + 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::ReceiveTarget<'a, T: Send + 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::ReentrantBehaviorBorrowError	typed-stateful-behavior
+pub struct fraktor_actor_typed_kernel::behavior::RestartSupervisorStrategy	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::SignalTarget<'a, T: Send + 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::Supervise<T: Send + 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::SupervisorStrategy	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::Terminated	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::behavior::poison_pill::PoisonPill	data-value
+pub struct fraktor_actor_typed_kernel::behavior::poison_pill::PoisonPillInterceptor<M: Send + 'static>	typed-transform-messages
+pub struct fraktor_actor_typed_kernel::context::AskRequest<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::context::ChildBehavior	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::context::EffectorScope	persistence-typed-effector
+pub struct fraktor_actor_typed_kernel::context::EffectorTurn	persistence-typed-effector
+pub struct fraktor_actor_typed_kernel::context::PipeToSelfRequest<T: 'static>	typed-pipe-to-self
+pub struct fraktor_actor_typed_kernel::context::SentAsk<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::context::WrongActorContextError	typed-stateful-behavior
+pub struct fraktor_actor_typed_kernel::delivery::Confirmed	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::ConsumerController<T>	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::ConsumerControllerSettings	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::Delivery<T>	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::MessageWithConfirmation<T>	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::ProducerController<T>	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::ProducerControllerSettings	typed-delivery
+pub struct fraktor_actor_typed_kernel::delivery::RequestNext<T>	typed-delivery
+pub struct fraktor_actor_typed_kernel::eventstream::DeadLetter	gap-actor-event
+pub struct fraktor_actor_typed_kernel::eventstream::Dropped	data-value
+pub struct fraktor_actor_typed_kernel::eventstream::EventStream	stored-value
+pub struct fraktor_actor_typed_kernel::eventstream::EventStreamCommand	stored-value
+pub struct fraktor_actor_typed_kernel::eventstream::SuppressedDeadLetter	data-value
+pub struct fraktor_actor_typed_kernel::eventstream::UnhandledMessage	gap-actor-event
+pub struct fraktor_actor_typed_kernel::extension::ExtensionKey	typed-extensions
+pub struct fraktor_actor_typed_kernel::extension::ExtensionSetup<E: ExtensionId>	typed-extensions
+pub struct fraktor_actor_typed_kernel::extension::TypedExtensionsSetup	typed-extensions
+pub struct fraktor_actor_typed_kernel::internal::receptionist::LocalReceptionist	data-value
+pub struct fraktor_actor_typed_kernel::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
+pub struct fraktor_actor_typed_kernel::internal::routing::RandomLogic<T>	typed-random-routing
+pub struct fraktor_actor_typed_kernel::internal::routing::RoundRobinLogic<T>	typed-pool-router
+pub struct fraktor_actor_typed_kernel::logging::LogOptions	data-value
+pub struct fraktor_actor_typed_kernel::logging::TraceLogEvent	gap-actor-event
+pub struct fraktor_actor_typed_kernel::pattern::AskPattern	typed-ask-pattern
+pub struct fraktor_actor_typed_kernel::pattern::StatusReply<T>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::pattern::TypedAskFuture<Res>	typed-ask-pattern
+pub struct fraktor_actor_typed_kernel::pattern::TypedStatusAskFuture<Res>	typed-ask-pattern
+pub struct fraktor_actor_typed_kernel::props::ActorTags	data-value
+pub struct fraktor_actor_typed_kernel::props::Props	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::props::PropsLookup	data-value
+pub struct fraktor_actor_typed_kernel::pubsub::topic::Topic	typed-pubsub-topic
+pub struct fraktor_actor_typed_kernel::pubsub::topic::TopicCommand<T>	typed-pubsub-topic
+pub struct fraktor_actor_typed_kernel::pubsub::topic::TopicStats	typed-pubsub-topic
+pub struct fraktor_actor_typed_kernel::receptionist::Deregistered	data-value
+pub struct fraktor_actor_typed_kernel::receptionist::Listing	data-value
+pub struct fraktor_actor_typed_kernel::receptionist::Receptionist	data-value
+pub struct fraktor_actor_typed_kernel::receptionist::ReceptionistCommand	data-value
+pub struct fraktor_actor_typed_kernel::receptionist::ReceptionistSetup	typed-receptionist-setup
+pub struct fraktor_actor_typed_kernel::receptionist::Registered	data-value
+pub struct fraktor_actor_typed_kernel::receptionist::ServiceKey<T>	data-value
+pub struct fraktor_actor_typed_kernel::receptionist::ServiceKeyId	data-value
+pub struct fraktor_actor_typed_kernel::routing::GroupRouter<T: 'static>	typed-group-router
+pub struct fraktor_actor_typed_kernel::routing::PoolRouter<T: 'static>	typed-pool-router
+pub struct fraktor_actor_typed_kernel::routing::Routers	typed-pool-router
+pub struct fraktor_actor_typed_kernel::spawn_protocol::SpawnCommand	spawn-protocol
+pub struct fraktor_actor_typed_kernel::spawn_protocol::SpawnProtocol	spawn-protocol
+pub struct fraktor_actor_typed_kernel::stash::EffectorUnstash	persistence-typed-effector
+pub struct fraktor_actor_typed_kernel::stash::StashBuffer<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::stash::StashOverflowError	data-value
+pub struct fraktor_actor_typed_kernel::timer::TimerKey	gap-typed-runtime
+pub struct fraktor_actor_typed_kernel::timer::TimerScheduler<T: 'static>	gap-typed-runtime
 pub struct fraktor_cluster_domain::app_version::AppVersion	data-value
 pub struct fraktor_cluster_domain::member::DataCenter	data-value
 pub struct fraktor_cluster_domain::member::DifferentDataCenters	data-value
