@@ -39,6 +39,10 @@ env:
   AENEAS_LEAN_BUILD_SHA256: a606103049c98e63c1a11d2833b2dc3550315919f005fea7cb3edf54243ea01f
   AENEAS_SHA256_ARM64: 4eb4a3a79fb09be7754cd2f13e0c4acf76ed848c56b62de2b78bbb5316789685
   AENEAS_LEAN_BUILD_SHA256_ARM64: b6f406a39cd49e9e69c72cb789c324e801110131a7d60bad7a656a24f9f246bf
+  # The x86_64 archives are mirrored in the public package
+  # https://github.com/orgs/fraktor-io/packages/container/package/aeneas-mirror (#3401).
+  AENEAS_GHCR_REPO: fraktor-io/aeneas-mirror
+  AENEAS_GHCR_MANIFEST_DIGEST: sha256:f714694d8cea1276e647a4f06f7629ccf93980d47ff6dd43d4e75fa1c274ce1e
   LEAN_DIR: tools/lean
 
 jobs:
@@ -188,43 +192,10 @@ jobs:
 
       - name: Download and check the Aeneas release
         if: steps.layer1.outputs.hit != 'true'
-        run: |
-          set -euo pipefail
-          arch=$(uname -m)
-          case "$arch" in
-            x86_64)
-              # The mirror of the upstream release in this repository (#1198):
-              # https://github.com/AeneasVerif/aeneas/releases/tag/$AENEAS_RELEASE_TAG
-              base="https://github.com/${GITHUB_REPOSITORY}/releases/download/aeneas-mirror-$AENEAS_RELEASE_TAG"
-              aeneas_tar="aeneas-linux-x86_64.tar.gz"
-              lean_build_tar="lean-build-aeneas-x86_64-unknown-linux-gnu.tar.gz"
-              aeneas_sha="$AENEAS_SHA256"
-              lean_build_sha="$AENEAS_LEAN_BUILD_SHA256"
-              ;;
-            aarch64|arm64)
-              base="https://github.com/AeneasVerif/aeneas/releases/download/$AENEAS_RELEASE_TAG"
-              aeneas_tar="aeneas-linux-aarch64.tar.gz"
-              lean_build_tar="lean-build-aeneas-aarch64-unknown-linux-gnu.tar.gz"
-              aeneas_sha="$AENEAS_SHA256_ARM64"
-              lean_build_sha="$AENEAS_LEAN_BUILD_SHA256_ARM64"
-              ;;
-            *)
-              echo "::error::Unsupported architecture for Aeneas fallback: $arch" >&2
-              exit 1
-              ;;
-          esac
-          mkdir -p ~/aeneas-release out
-          cd ~/aeneas-release
-          for name in "$aeneas_tar" "$lean_build_tar"; do
-            [ -f "$name" ] || curl -sSfL -o "$name" "$base/$name"
-          done
-          printf '%s  %s\n%s  %s\n' \
-            "$aeneas_sha" "$aeneas_tar" \
-            "$lean_build_sha" "$lean_build_tar" | sha256sum -c -
-          cd "$GITHUB_WORKSPACE/$LEAN_DIR"
-          mkdir -p .aeneas/backends/lean/.lake/build
-          tar xzf "$HOME/aeneas-release/$aeneas_tar" -C .aeneas
-          tar xzf "$HOME/aeneas-release/$lean_build_tar" -C .aeneas/backends/lean/.lake/build
+        run: >-
+          python3 scripts/fetch_aeneas_release.py
+          --download-dir "$HOME/aeneas-release"
+          --aeneas-dir "$LEAN_DIR/.aeneas"
 
       - name: Install the Charon toolchain
         run: |

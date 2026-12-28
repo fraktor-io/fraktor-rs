@@ -62,7 +62,7 @@
 
 ## ツールミラー
 
-タグが `aeneas-mirror-` で始まるリリース（たとえば `aeneas-mirror-nightly-2026.12.04-bdd300b`）は、CI が使うツールを写したプレリリースです。製品リリースではありません。
+GitHub Release と Git タグに置くのは、製品リリースとそのナイトリーのプレリリースだけです。CI が使うツールのミラーは GitHub Packages に置きます（たとえば [`ghcr.io/fraktor-io/aeneas-mirror`](https://github.com/orgs/fraktor-io/packages/container/package/aeneas-mirror)）。手順は [Aeneas の更新手順](../design/lean-pilot.ja.md#aeneas-の更新手順)を参照してください。
 
 ## 現在の状況
 

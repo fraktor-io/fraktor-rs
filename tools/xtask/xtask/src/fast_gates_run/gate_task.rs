@@ -18,6 +18,7 @@ const TASK_WEIGHTS: &[(&str, u32)] = &[
   ("scripts/check_test_time_factor_test.py", 15),
   ("scripts/check_mbt_gate.py", 10),
   ("scripts/check_mbt_gate.py --io-adaptor", 10),
+  ("scripts/fetch_aeneas_release_test.py", 5),
 ];
 
 /// Tasks whose passing output carries continuous warning diagnostics that must never be swallowed.

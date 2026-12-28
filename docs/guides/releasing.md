@@ -62,7 +62,7 @@ Report new vulnerabilities through the [security policy](../../SECURITY.md) inst
 
 ## Tool mirrors
 
-Releases whose tag starts with `aeneas-mirror-` (for example `aeneas-mirror-nightly-2026.12.04-bdd300b`) are pre-releases that mirror tools used by CI. They are not product releases.
+GitHub Releases and Git tags hold product releases and their nightly pre-releases only. Mirrors of tools that CI uses live in GitHub Packages, for example [`ghcr.io/fraktor-io/aeneas-mirror`](https://github.com/orgs/fraktor-io/packages/container/package/aeneas-mirror). See [Updating Aeneas](../design/lean-pilot.md#updating-aeneas).
 
 ## Current status
 

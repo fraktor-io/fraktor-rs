@@ -101,7 +101,12 @@ class TargetSelectionTests(unittest.TestCase):
         self.assertIn("SynCheck", self.all_names)
 
     def test_shared_lean_path_selects_all_targets(self) -> None:
-        for path in ("tools/lean/lakefile.lean", "scripts/lean_verify_ci.py", ".github/workflows/lean-verify.yml"):
+        for path in (
+            "tools/lean/lakefile.lean",
+            "scripts/fetch_aeneas_release.py",
+            "scripts/lean_verify_ci.py",
+            ".github/workflows/lean-verify.yml",
+        ):
             with self.subTest(path=path):
                 selected = lean_verify_ci.select_targets(self.targets, {path}, run_all=False)
                 self.assertEqual([t["name"] for t in selected], self.all_names)

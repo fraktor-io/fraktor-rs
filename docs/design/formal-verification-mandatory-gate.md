@@ -151,7 +151,7 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 
 | ツール | Linux ARM64 公式バイナリ有無（一次確認） | 自前 ARM64 ランナー（`fraktor` / `fraktor-pr`）実行の前提作業 |
 |---|---|---|
-| **Aeneas / Charon**（`nightly-2026.12.04-bdd300b`） | **あり**：`aeneas-linux-aarch64.tar.gz`、`lean-build-aeneas-aarch64-unknown-linux-gnu.tar.gz`（`AeneasVerif/aeneas` release 確認済み） | `fraktor-io/fraktor-rs` のミラー `aeneas-mirror-nightly-2026.12.04-bdd300b` に上記 aarch64 2 ファイルを追記ミラーし、SHA-256 をピン留めする |
+| **Aeneas / Charon**（`nightly-2026.12.04-bdd300b`） | **あり**：`aeneas-linux-aarch64.tar.gz`、`lean-build-aeneas-aarch64-unknown-linux-gnu.tar.gz`（`AeneasVerif/aeneas` release 確認済み） | 上記 aarch64 2 ファイルを上流の release から取得し、SHA-256 をピン留めする（x86_64 の 2 ファイルは GHCR の `ghcr.io/fraktor-io/aeneas-mirror` にミラーし、マニフェストのダイジェストもピン留めする、#3401） |
 | **elan**（`v4.2.4`） | **あり**：`elan-aarch64-unknown-linux-gnu.tar.gz` | ランナーイメージまたは step で SHA-256 検証付き導入 |
 | **Lean 4**（`v4.35.0`・`v4.36.0`） | **あり**：`lean-4.35.0-linux_aarch64.tar.zst`（`v4.36.0` も同様） | Mathlib の `.olean` はアーキテクチャ非依存のため `lake exe cache get` がそのまま使える見込み（要 1 回実機確認） |
 | **Veil / `lean-cvc5`**（`cvc5-1.3.2`） | **あり**：`cvc5-Linux-arm64-static.zip`（`abdoo8080/cvc5` release 確認済み） | `lean-cvc5/lakefile.lean` が `clang -stdlib=libc++` で `ffi.cpp` をビルドするため、ランナーイメージに `clang`・`libc++-dev`・`unzip` を入れる |
