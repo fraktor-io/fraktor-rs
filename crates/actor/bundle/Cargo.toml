@@ -439,6 +439,10 @@ name = "scheduler_thread_mbt_test"
 path = "tests/scheduler_thread_mbt_test.rs"
 
 [[test]]
+name = "scheduler_zero_delay_failure_mbt_test"
+path = "tests/scheduler_zero_delay_failure_mbt_test.rs"
+
+[[test]]
 name = "segmented_recency_list_mbt_test"
 path = "tests/segmented_recency_list_mbt_test.rs"
 
