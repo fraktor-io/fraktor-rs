@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/check-domain/src/replay_shards.rs",
+    "tools/xtask/xtask/src/replay_pool.rs"
+  ],
+  "src_dir": "tooling",
+  "lean_paths": [
+    "tools/lean/tooling/ReplayShards.lean",
+    "tools/lean/tooling/ReplayShards/*"
+  ],
+  "axioms_file": "tooling/ReplayShards/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/check-domain",
+    "start_from": "crate::replay_shards::Group::cached_shard,crate::replay_shards::Shard::owner,crate::replay_shards::Shard::runs,crate::replay_shards::Shard::part_of,crate::replay_shards::CACHED_SHARDS",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ReplayShards.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/ReplayShards/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/ReplayShards/Funs.lean"}
+    ]
+  }
+}

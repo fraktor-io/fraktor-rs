@@ -82,13 +82,13 @@ fn from_workflow(check: &Value, workflow: &str) -> bool {
 }
 
 fn ready_only_scalar_main_ci(name: &str) -> bool {
-  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints" | "Run CI / itf-mbt")
+  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints")
 }
 
 /// Matrix jobs whose Draft skip uses the unexpanded/unsharded check name while a Ready run
 /// reports distinct shard/label check names on the same head commit.
 fn ready_only_matrix_main_ci(name: &str) -> bool {
-  matches!(name, "Run CI / check-tests-workspace" | "Run CI / quint (${{ matrix.label }})")
+  matches!(name, "Run CI / check-tests-workspace" | "Run CI / itf-mbt" | "Run CI / quint (${{ matrix.label }})")
 }
 
 fn main_ci_optional_skip(name: &str) -> bool {

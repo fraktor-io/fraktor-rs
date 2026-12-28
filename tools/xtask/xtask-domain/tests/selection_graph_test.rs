@@ -433,7 +433,8 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
         Step { name: "Count the clones per message with coverage", conclusion: "success" },
       ]),
       job("Run CI / execution-host-link-check", vec![]),
-      job("Run CI / itf-mbt", vec![]),
+      job("Run CI / itf-mbt (1)", vec![]),
+      job("Run CI / itf-mbt (2)", vec![]),
       job("Run CI / quint-pr-checks", vec![]),
       job("Run CI / quint (mbt 1/2)", vec![]),
       job("Run CI / quint (mbt 2/2)", vec![]),
@@ -622,7 +623,8 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job("Run CI / no-std-reentry", "skipped", vec![]),
       mk_job("Run CI / kernel-no-std", "skipped", vec![]),
       mk_job("Run CI / execution-host-link-check", "skipped", vec![]),
-      mk_job("Run CI / itf-mbt", "success", vec![]),
+      mk_job("Run CI / itf-mbt (1)", "success", vec![]),
+      mk_job("Run CI / itf-mbt (2)", "success", vec![]),
     ],
     checks:  vec![],
   };
@@ -958,7 +960,8 @@ fn ready_product_capture() -> Capture<'static> {
       job_of("Run CI / check-tools", "skipped"),
       job_of("Run CI / windows", "success"),
       job_of("Run CI / id-allocator", "success"),
-      job_of("Run CI / itf-mbt", "success"),
+      job_of("Run CI / itf-mbt (1)", "success"),
+      job_of("Run CI / itf-mbt (2)", "success"),
       job_of("Run CI / quint-pr-checks", "skipped"),
       job_of("Run CI / quint-parts", "skipped"),
       job_of("Run CI / quint", "skipped"),
@@ -979,27 +982,51 @@ fn conclude(capture: &mut Capture<'static>, name: &str, conclusion: &'static str
 
 #[test]
 fn ready_product_pr_accepts_cached_itf_mbt_and_rejects_it_missing_skipped_or_failed() {
+  use xtask_domain::{
+    audit::NormalizedRow,
+    evidence::{verified, Row},
+  };
+
   let plan = ready_product_plan(false);
   assert!(plan.required.contains(&"itf-mbt"));
   assert!(!plan.required.contains(&"quint-end"));
   let accepted = ready_product_capture();
   let rows = audit(&plan, &accepted).unwrap();
-  assert_eq!(rows.iter().filter(|row| row.obligation == "itf-mbt" && row.passed).count(), 1);
+  let shards: Vec<_> = rows.iter().filter(|row| row.obligation.starts_with("itf-mbt") && row.passed).collect();
+  assert_eq!(shards.iter().map(|row| row.obligation.as_str()).collect::<Vec<_>>(), ["itf-mbt:1", "itf-mbt:2"]);
 
+  // GitHub reports a matrix job that it skips once, without a shard. A success under that name is no
+  // evidence of a shard.
   let missing = Err(VerifyError::MissingObligation("itf-mbt".into()));
   let mut absent = accepted.clone();
-  absent.jobs.retain(|job| job.name != "Run CI / itf-mbt");
+  absent.jobs.retain(|job| !job.name.starts_with("Run CI / itf-mbt"));
   assert_eq!(audit(&plan, &absent), missing);
-
-  let mut skipped = accepted.clone();
-  conclude(&mut skipped, "Run CI / itf-mbt", "skipped");
-  assert_eq!(audit(&plan, &skipped), missing);
-
-  for conclusion in ["failure", "cancelled", "timed_out"] {
-    let mut failed = accepted.clone();
-    conclude(&mut failed, "Run CI / itf-mbt", conclusion);
-    assert_eq!(audit(&plan, &failed), Err(VerifyError::FailedObligation("itf-mbt".into())), "{conclusion}");
+  for conclusion in ["skipped", "success"] {
+    let mut unexpanded = absent.clone();
+    unexpanded.jobs.push(job_of("Run CI / itf-mbt", conclusion));
+    assert_eq!(audit(&plan, &unexpanded), missing, "{conclusion}");
   }
+
+  for (name, obligation) in [("Run CI / itf-mbt (1)", "itf-mbt:1"), ("Run CI / itf-mbt (2)", "itf-mbt:2")] {
+    let missing_shard = Err(VerifyError::MissingObligation(obligation.into()));
+    let mut one_shard = accepted.clone();
+    conclude(&mut one_shard, name, "skipped");
+    assert_eq!(audit(&plan, &one_shard), missing_shard);
+    one_shard.jobs.retain(|job| job.name != name);
+    assert_eq!(audit(&plan, &one_shard), missing_shard);
+    for conclusion in ["failure", "cancelled", "timed_out"] {
+      let mut failed = accepted.clone();
+      conclude(&mut failed, name, conclusion);
+      assert_eq!(audit(&plan, &failed), Err(VerifyError::FailedObligation(obligation.into())), "{conclusion}");
+    }
+  }
+
+  let mut unknown = accepted.clone();
+  unknown.jobs.push(job_of("Run CI / itf-mbt (3)", "success"));
+  assert_eq!(audit(&plan, &unknown), Err(VerifyError::FailedObligation("itf-mbt:3".into())));
+  let mut forged: Vec<_> = rows.iter().map(NormalizedRow::as_row).collect();
+  forged.push(Row { obligation: "itf-mbt:3", binding: accepted.binding, passed: true });
+  assert_eq!(verified(&plan, accepted.binding, &forged), Err(VerifyError::MalformedShard("itf-mbt:3".into())));
 
   // The live matrix is no substitute for the cached replay.
   let mut live_only = absent;

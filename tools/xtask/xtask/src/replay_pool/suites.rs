@@ -1,36 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The `cargo test` commands of the quint job's MBT part and the shard of each.
-
-/// The matrix of `scripts/ci_quint_parts.py` has the same number of shards.
-pub(super) const SHARDS: usize = 6;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Shards {
-  /// Each shard takes every `SHARDS`th test.
-  Each,
-  One(usize),
-}
+//! The `cargo test` commands that replay the traces of the Quint specs, and the shard of each.
+//!
+//! Two jobs of `ci.yml` run them: `quint` generates the traces, and `itf-mbt` reads them from
+//! `itf-cache/`. `check_domain::replay_shards` decides which shard runs a suite.
+use check_domain::replay_shards::{Group, Shard, Shards};
 
 /// `cargo test <args> <filter> -- --ignored`, whose list is recorded under `step` of
 /// `mbt-replays/`.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Suite {
   pub(super) shards: Shards,
+  pub(super) group:  Group,
   pub(super) step:   &'static str,
   pub(super) args:   &'static [&'static str],
   pub(super) filter: Option<&'static str>,
 }
 
 impl Suite {
-  pub(super) fn runs_on(&self, shard: usize) -> bool {
-    match self.shards {
-      | Shards::Each => true,
-      | Shards::One(owner) => owner == shard,
-    }
-  }
-
-  pub(super) fn package(&self) -> Option<&'static str> {
-    self.args.iter().position(|arg| *arg == "-p").map(|at| self.args[at + 1])
+  /// The crate as `mbt-replays/` names it: the manifest of one outside the workspace, or the
+  /// package.
+  pub(super) fn unit(&self) -> &'static str {
+    let value = |flag| self.args.iter().position(|arg| *arg == flag).map(|at| self.args[at + 1]);
+    value("--manifest-path").or_else(|| value("-p")).expect("a suite names its package or its manifest")
   }
 
   pub(super) fn command(&self) -> Vec<&'static str> {
@@ -42,18 +33,25 @@ impl Suite {
   }
 }
 
+/// The crate of each suite whose tests all run on one shard of this job, with that shard.
+pub(super) fn unit_owners(shard: Shard) -> impl Iterator<Item = (&'static str, usize)> {
+  SUITES.iter().filter_map(move |suite| Some((suite.unit(), shard.owner(suite.shards, suite.group)?)))
+}
+
 /// In the order in which a shard builds them and its pool starts their tests. The actor kernel is
 /// last: its tests are many and short, so they fill the CPUs beside the few long tests of the other
 /// suites.
 pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(1),
+    group:  Group::Actor,
     step:   "quint-connect MBT",
     args:   &["-p", "fraktor-testkit", "--lib"],
     filter: Some("_mbt_test::"),
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Actor,
     step:   "Testkit external MBT",
     args:   &[
       "-p",
@@ -69,30 +67,35 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
+    group:  Group::Actor,
     step:   "Typed actor MBT",
     args:   &["-p", "fraktor-testkit-typed", "--test", "quint_replays", "--test", "typed_supervision_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(4),
+    group:  Group::Actor,
     step:   "Typed extension registry MBT",
     args:   &["-p", "fraktor-actor-typed", "--test", "unnamed_context_extension_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Persistence,
     step:   "Persistence std driver MBT",
     args:   &["-p", "fraktor-persistence-adaptor-std", "--lib", "--test", "quint_replays"],
     filter: None,
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Persistence,
     step:   "Persistence Tokio executor MBT",
     args:   &["-p", "fraktor-persistence-adaptor-tokio", "--test", "quint_replays"],
     filter: None,
   },
   Suite {
     shards: Shards::One(4),
+    group:  Group::Stream,
     step:   "Stream kernel MBT",
     args:   &[
       "-p",
@@ -114,24 +117,28 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
+    group:  Group::Stream,
     step:   "Stream kernel slot lease MBT",
     args:   &["-p", "fraktor-stream-kernel", "--lib"],
     filter: Some("_slot_lease_"),
   },
   Suite {
     shards: Shards::One(4),
+    group:  Group::Stream,
     step:   "Stream testkit MBT",
     args:   &["-p", "fraktor-stream-testkit", "--test", "test_publisher_probe_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(4),
+    group:  Group::Stream,
     step:   "Stream typed MBT",
     args:   &["-p", "fraktor-stream-typed", "--test", "stream_typed_actor_source_sink_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(4),
+    group:  Group::Stream,
     step:   "Stream bundle MBT",
     args:   &[
       "-p",
@@ -147,12 +154,14 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(3),
+    group:  Group::Edge,
     step:   "Edge session and gateway proxy MBT",
     args:   &["-p", "fraktor-edge-kernel", "--test", "edge_kernel"],
     filter: Some("_mbt_test::"),
   },
   Suite {
     shards: Shards::One(6),
+    group:  Group::Remote,
     step:   "Remote kernel MBT",
     args:   &[
       "-p",
@@ -217,12 +226,14 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(6),
+    group:  Group::Remote,
     step:   "Remote bundle MBT",
     args:   &["-p", "fraktor-remote", "--features", "tokio", "--test", "remote_tls_spec"],
     filter: None,
   },
   Suite {
     shards: Shards::One(6),
+    group:  Group::Remote,
     step:   "Remote testkit MBT",
     args:   &[
       "-p",
@@ -242,12 +253,14 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Actor,
     step:   "Embassy host signal MBT",
     args:   &["-p", "fraktor-actor-adaptor-embassy", "--test", "embassy_host_signal_mbt"],
     filter: None,
   },
   Suite {
     shards: Shards::One(2),
+    group:  Group::Actor,
     step:   "Std adaptor MBT",
     args:   &[
       "-p",
@@ -276,6 +289,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Actor,
     step:   "Tokio adaptor MBT",
     args:   &[
       "-p",
@@ -290,54 +304,63 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(5),
+    group:  Group::Persistence,
     step:   "Persistence kernel MBT",
     args:   &["-p", "fraktor-persistence-kernel", "--test", "quint_replays"],
     filter: None,
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Persistence,
     step:   "Persistence query MBT",
     args:   &["-p", "fraktor-persistence-query", "--test", "persistence_query_cursor_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Persistence,
     step:   "Persistence typed effector MBT",
     args:   &["-p", "fraktor-persistence-typed", "--test", "effector"],
     filter: None,
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Persistence,
     step:   "Persistence typed behavior MBT",
     args:   &["-p", "fraktor-persistence-typed", "--test", "event_sourced_behavior_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Persistence,
     step:   "Persistence typed state-sourced MBT",
     args:   &["-p", "fraktor-persistence-typed", "--test", "state_sourced_effector_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Persistence,
     step:   "Persistence typed durable state behavior MBT",
     args:   &["-p", "fraktor-persistence-typed", "--test", "durable_state_behavior_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(2),
+    group:  Group::Edge,
     step:   "Edge TCP gateway MBT",
     args:   &["-p", "fraktor-edge-adaptor-tokio", "--test", "tcp_gateway"],
     filter: Some("_mbt_test::"),
   },
   Suite {
     shards: Shards::One(3),
+    group:  Group::Actor,
     step:   "Actor kernel MBT",
     args:   &["-p", "fraktor-actor-kernel", "--test", "lend_cell_mbt_test", "--test", "adapter_creation_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(2),
+    group:  Group::Actor,
     step:   "Actor bundle MBT",
     args:   &[
       "-p",
@@ -443,6 +466,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "ITF cache domain MBT",
     args:   &[
       "--locked",
@@ -457,6 +481,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "ITF cache mutant guard MBT",
     args:   &[
       "--locked",
@@ -471,6 +496,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Spec layout domain MBT",
     args:   &[
       "--locked",
@@ -485,6 +511,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Quint PR checks domain MBT",
     args:   &[
       "--locked",
@@ -499,6 +526,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Spec version domain MBT",
     args:   &[
       "--locked",
@@ -513,6 +541,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Cluster family domain MBT",
     args:   &[
       "--locked",
@@ -527,6 +556,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Crate layout domain MBT",
     args:   &[
       "--locked",
@@ -541,6 +571,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Cluster domain MBT",
     args:   &[
       "--locked",
@@ -555,6 +586,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Proof part domain MBT",
     args:   &[
       "--locked",
@@ -569,6 +601,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Release notes domain MBT",
     args:   &[
       "--locked",
@@ -583,6 +616,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Release path MBT",
     args:   &[
       "--locked",
@@ -597,6 +631,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Tools,
     step:   "Evidence audit MBT",
     args:   &[
       "--locked",
@@ -611,24 +646,28 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Config,
     step:   "Config kernel MBT",
     args:   &["-p", "fraktor-config-kernel", "--test", "quint_replays"],
     filter: None,
   },
   Suite {
     shards: Shards::One(1),
+    group:  Group::Coordination,
     step:   "Coordination MBT",
     args:   &["-p", "fraktor-coordination", "--test", "coordination"],
     filter: None,
   },
   Suite {
     shards: Shards::One(4),
+    group:  Group::Actor,
     step:   "Typed delivery MBT",
     args:   &["--locked", "-p", "fraktor-testkit-typed", "--test", "reliable_delivery_spec"],
     filter: None,
   },
   Suite {
     shards: Shards::Each,
+    group:  Group::Actor,
     step:   "quint-connect MBT",
     args:   &[
       "--locked",

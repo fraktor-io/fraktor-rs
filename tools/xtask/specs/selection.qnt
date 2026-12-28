@@ -13,8 +13,9 @@ module selection {
     quintShardsStepOk: bool,
     execHostLinuxOk: bool,
     execHostMacOk: bool,
-    // Conclusion of `Run CI / itf-mbt`: "success", "failure" or "skipped".
-    itfMbt: str,
+    // Conclusion of each shard of `Run CI / itf-mbt` (#3430): "success", "failure" or "skipped".
+    itfMbtShard1: str,
+    itfMbtShard2: str,
     quintPrChecksRequired: bool,
     // Conclusion of `Run CI / quint-pr-checks`.
     quintPrChecks: str,
@@ -37,6 +38,8 @@ module selection {
   pure def needsQuintPrChecks(c: Case): bool =
     needsPrProductFull(c) and c.quintPrChecksRequired
 
+  pure def itfMbtShards(c: Case): Set[str] = Set(c.itfMbtShard1, c.itfMbtShard2)
+
   pure def needsMergeGroupPipeline(c: Case): bool =
     c.route != "docs" and c.stage == "group"
 
@@ -49,11 +52,11 @@ module selection {
   pure def verdict(c: Case): str =
     if (not(c.bindingOk)) "invalid-binding"
     else if (not(c.parentsOk)) "invalid-git-parents"
-    else if (not(c.allRowsPassed) or c.itfMbt == "failure" or c.quintPrChecks == "failure") "failed-obligation"
+    else if (not(c.allRowsPassed) or itfMbtShards(c).contains("failure") or c.quintPrChecks == "failure") "failed-obligation"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupPreflightOk)) "missing-merge-group-preflight"
     else if (needsSynChecker(c) and not(c.synCheckerOk)) "missing-syn-checker"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupTestsOk)) "missing-merge-group-tests"
-    else if (needsPrProductFull(c) and c.itfMbt == "skipped") "missing-itf-mbt"
+    else if (needsPrProductFull(c) and itfMbtShards(c).contains("skipped")) "missing-itf-mbt"
     else if (needsQuintPrChecks(c) and c.quintPrChecks == "skipped") "missing-quint-pr-checks"
     else if (needsQuintShardsStep(c) and not(c.quintShardsStepOk)) "missing-quint-shards-step"
     else if (needsPrProductFull(c) and (not(c.execHostLinuxOk) or not(c.execHostMacOk))) "missing-execution-host-platform"
@@ -75,7 +78,8 @@ module selection {
     quintShardsStepOk: true,
     execHostLinuxOk: true,
     execHostMacOk: true,
-    itfMbt: "success",
+    itfMbtShard1: "success",
+    itfMbtShard2: "success",
     quintPrChecksRequired: false,
     quintPrChecks: "skipped",
     liveQuint: "none",
@@ -95,7 +99,8 @@ module selection {
     quintShardsStepOk: false,
     execHostLinuxOk: false,
     execHostMacOk: false,
-    itfMbt: "skipped",
+    itfMbtShard1: "skipped",
+    itfMbtShard2: "skipped",
   }
 
   pure val productGroup: Case = {
@@ -152,11 +157,11 @@ module selection {
     // 20: Pure existing product-crate ready PR legitimately skips check-tools and omits quint-shards* obligations.
     { ...readyProduct, checkToolsRequired: false, quintShardsStepOk: false },
     // 21: itf-mbt did not run on a ready product PR.
-    { ...readyProduct, itfMbt: "skipped" },
-    // 22: itf-mbt failed.
-    { ...readyProduct, itfMbt: "failure" },
+    { ...readyProduct, itfMbtShard1: "skipped", itfMbtShard2: "skipped" },
+    // 22: Shard 1 of itf-mbt failed.
+    { ...readyProduct, itfMbtShard1: "failure" },
     // 23: A complete live matrix is no substitute for itf-mbt.
-    { ...readyProduct, itfMbt: "skipped", liveQuint: "ran" },
+    { ...readyProduct, itfMbtShard1: "skipped", itfMbtShard2: "skipped", liveQuint: "ran" },
     // 24: The change selects quint-pr-checks, and it passed.
     { ...readyProduct, quintPrChecksRequired: true, quintPrChecks: "success" },
     // 25: The change selects quint-pr-checks, and it did not run.
@@ -171,6 +176,12 @@ module selection {
     { ...productGroup, liveQuint: "ran" },
     // 30: A live matrix in a merge_group is missing a shard.
     { ...productGroup, liveQuint: "ran", shardsOk: false },
+    // 31: Shard 1 of itf-mbt did not run, and shard 2 passed.
+    { ...readyProduct, itfMbtShard1: "skipped" },
+    // 32: Shard 2 of itf-mbt did not run, and shard 1 passed.
+    { ...readyProduct, itfMbtShard2: "skipped" },
+    // 33: Shard 2 of itf-mbt failed, and shard 1 passed.
+    { ...readyProduct, itfMbtShard2: "failure" },
   ]
 
   type Event = Audited({ case: Case })
@@ -203,9 +214,11 @@ module selection {
     not(needsPrProductFull(current)) or and {
       current.execHostLinuxOk,
       current.execHostMacOk,
-      current.itfMbt == "success",
+      current.itfMbtShard1 == "success",
+      current.itfMbtShard2 == "success",
     },
-    current.itfMbt != "failure",
+    current.itfMbtShard1 != "failure",
+    current.itfMbtShard2 != "failure",
     current.quintPrChecks != "failure",
     not(needsQuintPrChecks(current)) or current.quintPrChecks == "success",
     current.liveQuint != "declared",
@@ -270,12 +283,15 @@ module selection {
     "invalid-matrix-parts", // 28
     "ok", // 29
     "invalid-shard-count", // 30
+    "missing-itf-mbt", // 31
+    "missing-itf-mbt", // 32
+    "failed-obligation", // 33
   ]
 
   run verdictsTest =
     init.expect(result == expected[0])
-      .then(30.reps(_ => step.expect(result == expected[index] and safe)))
-      .expect(index == 30 and expected.length() == cases.length())
+      .then(33.reps(_ => step.expect(result == expected[index] and safe)))
+      .expect(index == 33 and expected.length() == cases.length())
 }
 
 // The rule for `quint verify`, proven by induction in one step instead of a walk over every case.

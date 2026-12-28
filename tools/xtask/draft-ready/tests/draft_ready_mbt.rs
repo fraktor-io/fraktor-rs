@@ -100,6 +100,7 @@ fn snapshot(v: &Value) -> Snapshot {
         "Run CI / check-lints",
         "Run CI / check-tools",
         "Run CI / check-tests-workspace",
+        "Run CI / itf-mbt",
         "Run CI / merge-group-preflight",
         "Run CI / merge-group-tests",
       ] {
@@ -1024,6 +1025,7 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("check", "Run CI / check", "Main PR CI"),
       ("check-tests", "Run CI / check-tests", "Main PR CI"),
       ("check-tests-ws", "Run CI / check-tests-workspace", "Main PR CI"),
+      ("itf-mbt", "Run CI / itf-mbt", "Main PR CI"),
       ("check-lints", "Run CI / check-lints", "Main PR CI"),
       ("check-tools", "Run CI / check-tools", "Main PR CI"),
       ("mg-pre", "Run CI / merge-group-preflight", "Main PR CI"),
@@ -1261,7 +1263,9 @@ fn main_ci_conditional_jobs_are_recognized_by_draft_ready() {
 
 #[test]
 fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
+  // GitHub reports a matrix job that it skips once, without a shard.
   const ITF: &str = "Run CI / itf-mbt";
+  const ITF_SHARDS: [&str; 2] = ["Run CI / itf-mbt (1)", "Run CI / itf-mbt (2)"];
   const QUINT: &str = "Run CI / quint-pr-checks";
 
   let mut draft = clean();
@@ -1269,7 +1273,7 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
   insert_check(&mut draft, QUINT, "SKIPPED");
   assert!(draft.eligible(), "a Draft PR skips both jobs");
 
-  for name in [ITF, QUINT] {
+  for name in [ITF, ITF_SHARDS[0], ITF_SHARDS[1], QUINT] {
     let mut failed = clean();
     insert_check(&mut failed, name, "FAILURE");
     assert!(!failed.eligible(), "a failed {name} blocks a Draft PR");
@@ -1280,20 +1284,32 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
     assert!(!foreign.eligible(), "a skipped {name} from another workflow blocks a Draft PR");
   }
 
+  // The Ready run reports both shards beside the skip that the Draft run left on the same head.
   for (itf, quint, green) in [
-    ("SUCCESS", "SKIPPED", true),
-    ("SUCCESS", "SUCCESS", true),
-    ("SKIPPED", "SKIPPED", false),
-    ("SKIPPED", "SUCCESS", false),
-    ("FAILURE", "SKIPPED", false),
-    ("SUCCESS", "FAILURE", false),
+    (["SUCCESS", "SUCCESS"], "SKIPPED", true),
+    (["SUCCESS", "SUCCESS"], "SUCCESS", true),
+    (["SKIPPED", "SUCCESS"], "SUCCESS", false),
+    (["SUCCESS", "SKIPPED"], "SUCCESS", false),
+    (["FAILURE", "SUCCESS"], "SKIPPED", false),
+    (["SUCCESS", "FAILURE"], "SKIPPED", false),
+    (["SUCCESS", "CANCELLED"], "SKIPPED", false),
+    (["SUCCESS", "SUCCESS"], "FAILURE", false),
   ] {
     let released = ready_pr_releases_slot(|s| {
-      insert_check(s, ITF, itf);
+      insert_check(s, ITF, "SKIPPED");
+      for (shard, conclusion) in ITF_SHARDS.into_iter().zip(itf) {
+        insert_check(s, shard, conclusion);
+      }
       insert_check(s, QUINT, quint);
     });
-    assert_eq!(released, green, "Ready code PR with itf-mbt {itf} and quint-pr-checks {quint}");
+    assert_eq!(released, green, "Ready code PR with itf-mbt {itf:?} and quint-pr-checks {quint}");
   }
+  // A Ready run that skips the job itself leaves the same check. Fraktor CI Gate fails then, and
+  // that keeps the slot.
+  assert!(!ready_pr_releases_slot(|s| {
+    insert_check(s, ITF, "SKIPPED");
+    s.checks.get_mut("fraktor").unwrap()["conclusion"] = json!("FAILURE");
+  }));
 
   let docs_only = |s: &mut Snapshot| {
     for key in ["fast", "windows", "id"] {
@@ -1313,7 +1329,7 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
 
 #[test]
 fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code() {
-  for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / itf-mbt"] {
+  for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints"] {
     let mut draft = clean();
     let mut c = job(name, "Main PR CI");
     c["conclusion"] = json!("SKIPPED");
@@ -1360,6 +1376,7 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
   // not occupy a WIP slot.
   for (name, wf) in [
     ("Run CI / check-tests-workspace", "Main PR CI"),
+    ("Run CI / itf-mbt", "Main PR CI"),
     ("Run CI / quint (${{ matrix.label }})", "Main PR CI"),
     (workflows_domain::contract::CI_SUCCESS_TAG_NAME, "Lean Verify"),
     (workflows_domain::contract::CI_SUCCESS_TAG_NAME, "PR readiness tests"),

@@ -52,6 +52,7 @@ fingerprint precondition, is replayed as the negative control.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -1013,7 +1014,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         outputs = workflow["on"]["workflow_call"]["outputs"]
         self.assertNotIn("quint-specs", outputs)
         self.assertNotIn("quint-ran", outputs)
-        self.assertEqual(outputs["itf-mbt-ran"]["value"], "${{ jobs.itf-mbt.outputs.ran }}")
+        self.assertIn("itf-mbt-ran", outputs)
         self.assertEqual(outputs["quint-pr-checks-needed"]["value"], "${{ jobs.pr-ci-jobs.outputs.quint-pr-checks }}")
         self.assertEqual(outputs["quint-pr-checks-ran"]["value"], "${{ jobs.quint-pr-checks.outputs.ran }}")
         env = load("main-pr-ci.yml")["jobs"]["gate"]["steps"][0]["env"]
@@ -1037,10 +1038,9 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
             job_last = job["steps"][-1]
             self.assertEqual((job_last.get("id"), job_last.get("if")), ("ran", None), job_name)
             self.assertIn('echo "ran=true"', job_last["run"], job_name)
-            self.assertEqual(job["outputs"]["ran"], "${{ steps.ran.outputs.ran }}", job_name)
+        self.assertEqual(workflow["jobs"]["quint-pr-checks"]["outputs"]["ran"], "${{ steps.ran.outputs.ran }}")
         outputs = workflow["on"]["workflow_call"]["outputs"]
         self.assertNotIn("quint-ran", outputs)
-        self.assertEqual(outputs["itf-mbt-ran"]["value"], "${{ jobs.itf-mbt.outputs.ran }}")
         self.assertEqual(outputs["quint-pr-checks-ran"]["value"], "${{ jobs.quint-pr-checks.outputs.ran }}")
         env = load("main-pr-ci.yml")["jobs"]["gate"]["steps"][0]["env"]
         self.assertEqual(env["ITF_MBT_RAN"], "${{ needs.ci.outputs.itf-mbt-ran }}")
@@ -1300,9 +1300,29 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
         self.assertTrue(gate_passes(self.script, "pull_request", "false", full_check="true"))
 
     def test_a_pr_fails_when_itf_mbt_did_not_run(self):
-        for bad in ("", "false", "skipped"):
+        for bad in ("", "false", "skipped", "shard 1 true, shard 2 "):
             with self.subTest(itf_mbt_ran=bad):
                 self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="true", itf_mbt_ran=bad))
+
+    def test_a_pr_needs_both_shards_of_itf_mbt(self):
+        # A shard sets only its own output, and only its last step sets it (#3430).
+        workflow = load("ci.yml")
+        job = workflow["jobs"]["itf-mbt"]
+        self.assertEqual(job["strategy"]["matrix"], {"shard": [1, 2]})
+        value = workflow["on"]["workflow_call"]["outputs"]["itf-mbt-ran"]["value"]
+        for ran in itertools.product(("true", ""), repeat=2):
+            outputs = {}
+            for shard, last_step in enumerate(ran, start=1):
+                context = {"matrix": {"shard": shard}, "steps": {"ran": {"outputs": {"ran": last_step}}}}
+                for name, expression in job["outputs"].items():
+                    # GitHub keeps the value that a shard set over the empty one of the other.
+                    outputs[name] = evaluate(expression, context) or outputs.get(name, "")
+            itf_mbt_ran = evaluate(value, {"jobs": {"itf-mbt": {"outputs": outputs}}})
+            with self.subTest(ran=ran, itf_mbt_ran=itf_mbt_ran):
+                passed = gate_passes(
+                    self.script, "pull_request", "false", full_check="true", itf_mbt_ran=str(itf_mbt_ran)
+                )
+                self.assertEqual(passed, ran == ("true", "true"))
 
     def test_a_pr_fails_when_full_check_is_not_true(self):
         # Negative control 1 (#2043): #1778's gate allowed FULL_CHECK=false on pull_request;

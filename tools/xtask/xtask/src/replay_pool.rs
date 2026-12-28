@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask replay-pool`: one shard of the quint job's MBT part (#2164).
+//! `xtask replay-pool`: one shard of the quint job's MBT part (#2164), or with `--shard` one of the
+//! itf-mbt job (#3430).
 //!
 //! It builds the suites of the shard one after another, records the tests of each for
 //! `scripts/mbt_test_selection.py check` and `xtask mbt-trace-evidence`, and then runs all the
@@ -16,7 +17,8 @@ use std::{
   time::Instant,
 };
 
-use suites::{Shards, SHARDS, SUITES};
+use check_domain::replay_shards::{Shard, CACHED_SHARDS, SHARDS};
+use suites::{unit_owners, SUITES};
 
 #[cfg(test)]
 #[path = "replay_pool_test.rs"]
@@ -38,11 +40,11 @@ impl From<String> for Failure {
 
 pub fn execute(args: &[String]) -> ExitCode {
   let done = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-    | [] => run(false),
-    | ["--all"] => run(true),
-    | ["--check-selection"] => check_selection(false),
-    | ["--all", "--check-selection"] | ["--check-selection", "--all"] => check_selection(true),
-    | _ => Err(Failure::from("usage: xtask replay-pool [--all] [--check-selection]".to_owned())),
+    | [] => live_shard().and_then(run),
+    | ["--check-selection"] => live_shard().and_then(check_selection),
+    | ["--shard", shard] => cached_shard(shard).and_then(run),
+    | ["--shard", shard, "--check-selection"] => cached_shard(shard).and_then(check_selection),
+    | _ => Err(Failure::from("usage: xtask replay-pool [--shard <K/N>] [--check-selection]".to_owned())),
   };
   done.unwrap_or_else(|failure| {
     eprintln!("::error::replay-pool: {}", failure.message);
@@ -50,12 +52,11 @@ pub fn execute(args: &[String]) -> ExitCode {
   })
 }
 
-fn run(all: bool) -> Result<ExitCode, Failure> {
-  let shard = if all { None } else { Some(shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?) };
+fn run(shard: Shard) -> Result<ExitCode, Failure> {
   let root = env::current_dir().map_err(|error| format!("read the current directory: {error}"))?;
   let lists = lists_directory()?;
   let mut tests = Vec::new();
-  for (index, suite) in SUITES.iter().enumerate().filter(|(_, suite)| shard.is_none_or(|s| suite.runs_on(s))) {
+  for (index, suite) in SUITES.iter().enumerate().filter(|(_, suite)| shard.runs(suite.shards, suite.group)) {
     println!("::group::{}", suite.command().join(" "));
     let started = Instant::now();
     let listed = listing::build_and_list(suite, &root, shard);
@@ -73,32 +74,34 @@ fn run(all: bool) -> Result<ExitCode, Failure> {
   Ok(ExitCode::from(pool::run(&tests, pool::processors())))
 }
 
-fn check_selection(all: bool) -> Result<ExitCode, Failure> {
+fn check_selection(shard: Shard) -> Result<ExitCode, Failure> {
   let mut command = Command::new("python3");
-  command.args(["scripts/mbt_test_selection.py", "--job", JOB, "check"]);
-  if !all {
-    let shard = shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?;
-    command.args(["--shard", &format!("{shard}/{SHARDS}")]);
-    for (package, owner) in unit_owners() {
-      command.arg("--unit-owner").arg(format!("{package}={owner}"));
-    }
+  command.args(["scripts/mbt_test_selection.py", "--job", JOB, "check", "--shard", &label(shard)]);
+  for (unit, owner) in unit_owners(shard) {
+    command.arg("--unit-owner").arg(format!("{unit}={owner}"));
   }
   let status = command.status().map_err(|error| format!("start the selection check: {error}"))?;
   Ok(ExitCode::from(pool::exit_code(status)))
 }
 
-/// The package and shard of each suite that runs on one shard.
-fn unit_owners() -> impl Iterator<Item = (&'static str, usize)> {
-  SUITES.iter().filter_map(|suite| match suite.shards {
-    | Shards::Each => None,
-    | Shards::One(owner) => suite.package().map(|package| (package, owner)),
-  })
+fn live_shard() -> Result<Shard, Failure> {
+  Ok(Shard::Live(shard_from(&variable("QUINT_SHARD"), &variable("QUINT_SHARDS"))?))
 }
 
 fn shard_from(shard: &str, shards: &str) -> Result<usize, String> {
   (1..=SHARDS).find(|number| shards == SHARDS.to_string() && shard == number.to_string()).ok_or_else(|| {
     format!("QUINT_SHARD and QUINT_SHARDS must name one of the {SHARDS} shards (got '{shard}' and '{shards}')")
   })
+}
+
+fn cached_shard(name: &str) -> Result<Shard, Failure> {
+  let shard = (1..=CACHED_SHARDS).map(Shard::Cached).find(|shard| label(*shard) == name);
+  shard.ok_or_else(|| format!("--shard must name one of the {CACHED_SHARDS} shards as K/N (got '{name}')").into())
+}
+
+fn label(shard: Shard) -> String {
+  let [shard, shards] = shard.numbers();
+  format!("{shard}/{shards}")
 }
 
 fn variable(name: &str) -> String {

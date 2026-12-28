@@ -18,6 +18,7 @@
     "selection-missing-quint-shards-step",
     "selection-missing-macos-platform",
     "selection-missing-itf-mbt",
+    "selection-missing-itf-mbt-shard",
     "selection-failed-itf-mbt",
     "selection-missing-quint-pr-checks",
     "selection-missing-quint-shard",

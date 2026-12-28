@@ -19,6 +19,8 @@ mod release_notes;
 #[path = "workflows/replay_pool.rs"]
 mod replay_pool;
 
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+
 #[test]
 fn publish_requires_both_success_and_evidence() {
   let output = env::temp_dir().join(format!("workflow-output-{}", id()));
@@ -884,8 +886,8 @@ fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_st
 }
 
 const ITF_MBT_CADENCE: &str = "ci.yml: itf-mbt must run cached ITF MBT replay on every Ready pull request with zero \
-                               Node.js/quint setup, 1:1 itf-cache verify, full replay-pool --all, and trace evidence \
-                               verification (ITF_MBT_IF, itf_mbt_job_structural)";
+                               Node.js/quint setup, 1:1 itf-cache verify, replay-pool on both shards, and trace \
+                               evidence verification (ITF_MBT_IF, itf_mbt_job_structural)";
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run live quint-connect MBT on schedule and \
                              workflow_dispatch only, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, \
                              quint_job_structural)";
@@ -1092,6 +1094,57 @@ fn workflow_and_local_drift_are_rejected() {
       "          FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl\n",
       "",
       ITF_MBT_CADENCE,
+    ),
+    // Each shard of itf-mbt must run (#3430), with the replay, the selection check and the evidence
+    // check of its own suites, and shard 1 must verify the cache.
+    (
+      ci,
+      " && !github.event.pull_request.draft }}\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1, 2]\n",
+      " && !github.event.pull_request.draft }}\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1]\n",
+      ITF_MBT_CADENCE,
+    ),
+    (
+      ci,
+      " && !github.event.pull_request.draft }}\n    strategy:\n      fail-fast: false\n",
+      " && !github.event.pull_request.draft }}\n    strategy:\n      fail-fast: true\n",
+      ITF_MBT_CADENCE,
+    ),
+    (
+      ci,
+      "        if: ${{ matrix.shard == 1 }}\n        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage\n",
+      "        if: ${{ matrix.shard == 3 }}\n        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage\n",
+      ITF_MBT_CADENCE,
+    ),
+    (
+      ci,
+      "-- replay-pool --shard \"${{ matrix.shard }}/2\"\n",
+      "-- replay-pool --shard \"1/2\"\n",
+      ITF_MBT_CADENCE,
+    ),
+    (
+      ci,
+      "-- replay-pool --shard \"${{ matrix.shard }}/2\" --check-selection\n",
+      "-- replay-pool --shard \"1/2\" --check-selection\n",
+      ITF_MBT_CADENCE,
+    ),
+    (
+      ci,
+      "--root . --job quint --shard \"${{ matrix.shard }}/2\" --lists",
+      "--root . --job quint --shard \"1/2\" --lists",
+      ITF_MBT_CADENCE,
+    ),
+    // One name for both shards, or a gate that reads one shard, hides the shard that did not run.
+    (
+      ci,
+      "      shard-1-ran: ${{ matrix.shard == 1 && steps.ran.outputs.ran || '' }}\n      shard-2-ran: ${{ matrix.shard == 2 && steps.ran.outputs.ran || '' }}\n",
+      "      shard-1-ran: ${{ steps.ran.outputs.ran }}\n      shard-2-ran: ${{ steps.ran.outputs.ran }}\n",
+      ITF_MBT_CADENCE,
+    ),
+    (
+      ci,
+      "        value: ${{ jobs.itf-mbt.outputs.shard-1-ran != jobs.itf-mbt.outputs.shard-2-ran && format('shard 1 {0}, shard 2 {1}', jobs.itf-mbt.outputs.shard-1-ran, jobs.itf-mbt.outputs.shard-2-ran) || jobs.itf-mbt.outputs.shard-1-ran }}\n",
+      "        value: ${{ jobs.itf-mbt.outputs.shard-1-ran }}\n",
+      "layout=false",
     ),
     // itf-mbt must never pull in Node.js, drop 1:1 cache verify, or weaken cache mode.
     (
