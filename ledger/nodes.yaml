@@ -26680,10 +26680,10 @@ nodes:
     module: remote
     class: MessageContainerSerializerSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'Two of the three cases (lines 32 and 36) are ported (#2803). The DaemonMsgCreate case (line 50) waits for DaemonMsgCreateSerializer (#2931).'
+    reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -26692,8 +26692,8 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 2
-    passing: 2
+    ported: 3
+    passing: 3
     excluded: []
   rust:
     crate: fraktor-remote-kernel
@@ -26709,6 +26709,7 @@ nodes:
       kind: auxiliary
       reason: 'MessageContainerSerializer.scala:83-92 and ActorCell.scala:603-607, a malformed selection element from another system fails the actor that receives it (#3040).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/MessageLoggingSpec.scala
   name: remote:MessageLoggingSpec
   kind: test
