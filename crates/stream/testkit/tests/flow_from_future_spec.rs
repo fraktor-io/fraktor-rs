@@ -15,11 +15,59 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Single-subscriber cases from Pekko's FlowFromFutureSpec.scala.
+//!
+//! The two cases with several subscribers (`:79-110`) are not ported: `Sink::as_publisher` has no fanout yet.
+
+extern crate fraktor_actor;
+
+use std::future::ready;
 
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes, error::StreamError, operators::lazy_future_unfold::FutureSource,
+  attributes::Attributes,
+  boundary::Publisher,
+  dsl::{Sink, Source},
+  error::StreamError,
+  graph_ops::{GraphFragment, GraphStage},
+  operators::{lazy_future_unfold::FutureSource, SourceStage},
+  shape::Outlet,
+  stage::{CreateContext, StageLogic},
+  traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{LinearStreamProbe, TestPromise};
+use fraktor_stream_testkit::testkit::{LinearStreamProbe, TestPromise, TestSubscriber};
+
+use super::stream_system::StreamSystem;
+
+/// [`FutureSource`] as a stage of a graph, so that a [`Source`] can hold it.
+///
+/// Pekko's `Source.future` turns a future that has already failed into `Source.failed` (`Source.scala:610-615`).
+/// A Rust future has no value to look at before it is polled, so here the stage finds the failure when it starts.
+struct FutureStage(FutureSource<i32>);
+
+impl GraphStage for FutureStage {
+  type Shape = Outlet<i32>;
+  type Mat = NotUsed;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    self.0.create_logic_and_materialized_value(out_connections[0], cx)
+  }
+}
 
 fn subscribe(promise: &TestPromise<i32>) -> LinearStreamProbe<(), i32> {
   let sender = promise.clone();
@@ -27,6 +75,7 @@ fn subscribe(promise: &TestPromise<i32>) -> LinearStreamProbe<(), i32> {
   LinearStreamProbe::from_source_stage(&source, vec![], &Attributes::none()).0
 }
 
+/// A Flow based on a Future must: produce one element from already successful Future (`FlowFromFutureSpec.scala:30-38`).
 #[test]
 fn already_successful_future_waits_for_demand() {
   let promise = TestPromise::new();
@@ -34,6 +83,25 @@ fn already_successful_future_waits_for_demand() {
   subscribe(&promise).expect_no_message().request_next(1).expect_complete();
 }
 
+/// A Flow based on a Future must: produce error from already failed Future (`FlowFromFutureSpec.scala:40-45`).
+#[test]
+fn already_failed_future_fails_the_subscriber_of_its_publisher() {
+  let error = StreamError::from_message("test");
+  let failed = error.clone();
+  let stage = FutureStage(FutureSource::new(move || ready(Err(failed.clone()))));
+  let source = Source::from_graph(GraphFragment::from_stage(stage));
+  let mat = StreamSystem::start();
+  let subscriber = TestSubscriber::manual_probe();
+
+  let publisher = source.run_with(&Sink::as_publisher(false), &mat).expect("the stream runs");
+  publisher.subscribe(subscriber.clone()).expect("subscribe");
+
+  subscriber.expect_subscription();
+  assert!(subscriber.expect_error().same_instance(&error));
+}
+
+/// A Flow based on a Future must: fails flow from already failed Future even no demands
+/// (`FlowFromFutureSpec.scala:47-52`).
 #[test]
 fn already_failed_future_preserves_the_failure() {
   let promise = TestPromise::new();
@@ -42,6 +110,7 @@ fn already_failed_future_preserves_the_failure() {
   assert!(subscribe(&promise).expect_error().same_instance(&error));
 }
 
+/// A Flow based on a Future must: produce one element when Future is completed (`FlowFromFutureSpec.scala:54-65`).
 #[test]
 fn requested_element_arrives_only_when_the_future_completes() {
   let promise = TestPromise::new();
@@ -51,6 +120,8 @@ fn requested_element_arrives_only_when_the_future_completes() {
   probe.expect_next(1).expect_complete().expect_no_message();
 }
 
+/// A Flow based on a Future must: produce one element when Future is completed but not before request
+/// (`FlowFromFutureSpec.scala:67-77`).
 #[test]
 fn resolved_element_waits_for_the_first_request() {
   let promise = TestPromise::new();
