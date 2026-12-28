@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   buffering::{BatchBudget, BatchStep},
   supervision::SupervisionOutcome,
 };

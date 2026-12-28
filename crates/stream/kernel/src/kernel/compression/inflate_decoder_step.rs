@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel_domain::compression::{Crc32, GzipFlags, GzipHeaderDecision, GzipTrailerDecision};
+use fraktor_stream_domain::compression::{Crc32, GzipFlags, GzipHeaderDecision, GzipTrailerDecision};
 use fraktor_stream_port::InflaterPort;
 
 use crate::kernel::{

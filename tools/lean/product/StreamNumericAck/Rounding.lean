@@ -68,11 +68,11 @@ namespace RoundCorrespondence
 open Aeneas Aeneas.Std Result
 
 theorem rustRoundValue (m u : Std.U64) (positive : 0 < u.val) (bounded : m.val ≤ 2 ^ 63) :
-    fraktor_stream_kernel_domain.actor_interop.numeric_ack.round_units m u ⦃ out => out.val = RoundSpec.byRemainder m.val u.val ⦄ := by
+    fraktor_stream_domain.actor_interop.numeric_ack.round_units m u ⦃ out => out.val = RoundSpec.byRemainder m.val u.val ⦄ := by
   have remainderSmall := Nat.mod_lt m.val positive
   have quotientSmall := Nat.div_le_self m.val u.val
   have hone : (1#u64).val = 1 := by decide
-  unfold fraktor_stream_kernel_domain.actor_interop.numeric_ack.round_units
+  unfold fraktor_stream_domain.actor_interop.numeric_ack.round_units
   step as ⟨q, hq⟩
   step as ⟨r, hr⟩
   step as ⟨d, hd⟩
@@ -115,7 +115,7 @@ theorem rustRoundValue (m u : Std.U64) (positive : 0 < u.val) (bounded : m.val �
       simp [WP.spec_ok, RoundSpec.byRemainder, notUp]; agrind
 
 theorem rustRoundMeetsGrid (m u : Std.U64) (positive : 0 < u.val) (bounded : m.val ≤ 2 ^ 63) :
-    fraktor_stream_kernel_domain.actor_interop.numeric_ack.round_units m u ⦃ out => RoundSpec.nearestEvenGrid m.val u.val out.val ⦄ := by
+    fraktor_stream_domain.actor_interop.numeric_ack.round_units m u ⦃ out => RoundSpec.nearestEvenGrid m.val u.val out.val ⦄ := by
   apply WP.spec_mono (rustRoundValue m u positive bounded)
   intro out equality
   rw [equality]

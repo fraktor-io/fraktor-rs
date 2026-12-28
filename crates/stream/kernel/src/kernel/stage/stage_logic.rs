@@ -20,7 +20,7 @@ use alloc::{borrow::Cow, boxed::Box, collections::VecDeque, format, string::Stri
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, logging::LogLevel, FunctionRef};
-use fraktor_stream_kernel_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
+use fraktor_stream_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
 
 use super::{
   callback::{AsyncCallback, StageAsync, StageSharedEnv},

@@ -16,7 +16,7 @@
 
 //! The sink that a [`MergeHub`](super::MergeHub) materializes.
 
-use fraktor_stream_kernel_domain::hub::ProducerDemand;
+use fraktor_stream_domain::hub::ProducerDemand;
 
 use super::{hub_queue::HubQueue, producer_logic};
 use crate::kernel::{

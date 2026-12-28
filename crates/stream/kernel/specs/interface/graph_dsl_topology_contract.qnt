@@ -3,7 +3,7 @@
 // allocation (~> / <~), partial-graph closure validation, and SourceSink subscription
 // timeout (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
-// buildStatus encodes GraphBuildStatus (crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs).
+// buildStatus encodes GraphBuildStatus (crates/stream/domain/src/graph_ops/graph_build_status.rs).
 // graph_dsl_topology_mbt_test.rs reads status() during wiring and infers
 // Built or Rejected from build_partial() once it consumes the builder.
 //

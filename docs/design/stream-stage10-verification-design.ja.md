@@ -7,7 +7,7 @@
 - **対象 Issue**: #79（親: legacy-1842、`docs/design/stream-port-plan.md` 段 10）
 - **原典固定版**: Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
 - **対象範囲**: 段 10A（順方向仕様鎖 6 ドメイン・クリーンルーム Quint 6 仕様・`quint-verify/io_*.json`・`mbt-replays/stream-io-*.json`）から段 10B 以降（`fraktor-stream-port`・`fraktor-stream-adaptor-std`・`fraktor-stream-adaptor-tokio`・バンドル `fraktor-stream` の作成、実装、Lean 4、MBT、Pekko Spec 移植）への引き継ぎ契約。
-- **Lean 対象外（厳格 4 類 ③）**: 段 10A は仕様・設計文書・Quint 定義と登録だけを足す。製品の Rust コードも Lean 4 の証明も含まない。§4 の判定は段 10B 以降で `fraktor-stream-kernel-domain` に切り出して Lean 4 で証明する。
+- **Lean 対象外（厳格 4 類 ③）**: 段 10A は仕様・設計文書・Quint 定義と登録だけを足す。製品の Rust コードも Lean 4 の証明も含まない。§4 の判定は段 10B 以降で `fraktor-stream-domain` に切り出して Lean 4 で証明する。
 
 ---
 
@@ -62,7 +62,7 @@
 
 | crate | 案 A で置くもの | 置かないもの |
 |---|---|---|
-| `fraktor-stream-kernel-domain` | §4 の純粋な判定。`no_std`、依存なし | 状態・I/O |
+| `fraktor-stream-domain` | §4 の純粋な判定。`no_std`、依存なし | 状態・I/O |
 | `fraktor-stream-port`（新規、`no_std`、依存なし） | `FileChannelPort`（open・位置指定の read・write・close）、`BlockingByteSourcePort`／`BlockingByteSinkPort`（`InputStream`・`OutputStream` の橋渡しの OS 側）、`TcpConnectionPort`（connect・ack つき write・`Close`／`ConfirmedClose`／`Abort`・受信イベント）、`TlsEnginePort`（`SSLEngine` の形の wrap／unwrap／handshake status／close_inbound／close_outbound）、`CompressionCodecPort`（compress・flush・finish・close と inflate） | 実装、`std` |
 | `fraktor-stream-kernel` | framing・JSON scanner・`ByteStringParser`・圧縮と復号のステージ・FileSource／FileSink のステージ・StreamConverters のステージ側・TCP の接続ステージ・TLS の phase machine。`#[cfg(feature = "std")]` を置かない | OS の型、ブロックする待ち |
 | `fraktor-stream-adaptor-std`（新規） | `std::fs` の file port、`std::io::{Read, Write}` の橋渡しとブロックする待ち、`std::net` の TCP port（試行の結果による）、TLS engine port（試行の結果による）、圧縮 codec port | ステージの状態機械 |
@@ -78,9 +78,9 @@
 
 ---
 
-## 4. `fraktor-stream-kernel-domain` + Lean 4（`sorry 0`）引き継ぎ対象（7 モジュール・24 定理）
+## 4. `fraktor-stream-domain` + Lean 4（`sorry 0`）引き継ぎ対象（7 モジュール・24 定理）
 
-翻訳元はどれも `.qnt` の `pure def` で、Quint では値だけを確かめている。段 10B 以降の実装 PR で、判定を `fraktor-stream-kernel-domain` に切り出して同じ PR で Lean 4 で証明する。
+翻訳元はどれも `.qnt` の `pure def` で、Quint では値だけを確かめている。段 10B 以降の実装 PR で、判定を `fraktor-stream-domain` に切り出して同じ PR で Lean 4 で証明する。
 
 | モジュール | 翻訳元（`.qnt` の pure def） | 実装段 | 定理数 | 主な定理 |
 |---|---|---|---:|---|

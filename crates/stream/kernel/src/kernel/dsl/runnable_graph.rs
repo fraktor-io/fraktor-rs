@@ -18,7 +18,7 @@
 
 use alloc::{format, string::String};
 
-use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
+use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use crate::kernel::{
   attributes::Attributes,

@@ -29,13 +29,13 @@ use std::sync::{
   Arc, Mutex,
 };
 
+use fraktor_stream_domain::buffer::BufferAllocationKind;
 use fraktor_stream_kernel::kernel::{
   attributes::SubscriptionTimeoutMode,
   boundary::{FanoutPublisherBridge, Publisher, Subscriber, Subscription},
   buffer::{BufferFactory, ResizableMultiReaderRingBuffer, RingCursor},
   error::{StreamError, SubscriptionTimeoutError},
 };
-use fraktor_stream_kernel_domain::buffer::BufferAllocationKind;
 use serde::Deserialize;
 use support::{load, mismatch};
 

@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, collections::VecDeque};
 use core::mem;
 
-use fraktor_stream_kernel_domain::async_slots::{AsyncCallbackPhase, AsyncInvokeDecision};
+use fraktor_stream_domain::async_slots::{AsyncCallbackPhase, AsyncInvokeDecision};
 
 use super::{AsyncCallbackLifecycle, CallbackState, FeedbackPromise, MakeInput, StopLeftovers, TrackedFeedback};
 use crate::kernel::{

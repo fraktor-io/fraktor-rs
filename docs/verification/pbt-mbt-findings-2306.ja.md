@@ -26,7 +26,7 @@
 | actor-kernel 監督 | `restart_history.rs` の Lean 4 証明、`restart_window_mbt_test.rs`・`restart_permission_mbt_test.rs` | 対象外（Lean と MBT で既に厚い） | `RestartHistory` を `fraktor-actor` の試験から直接名指しできない（依存が無い）。PBT を足すなら domain crate の兄弟 `*_test.rs` に置く |
 | actor-kernel ルータ | `consistent_hashing_router_spec.rs`（3 ノード固定の 1 例）、ルータ配送の MBT | **PBT を追加** | `SmallestMailboxRoutingLogic`・`RoundRobinRoutingLogic` の公平性（`RoundRobin` は N 回で各 routee 1 回） |
 | actor-typed Behavior / Stash / Timers | `stash_buffer*_mbt_test.rs`、`stash_unstash_failure_mbt_test.rs` | 対象外（`#2285` が同じ領域を変更中） | `#2285` のマージ後に `StashBuffer` の容量・FIFO・`unstash(n)` の状態機械 PBT |
-| stream-kernel 背圧 | `boundary_demand_mbt_test.rs`、stream-kernel-domain 全体の Lean 変換 | **PBT を追加** | `BatchingActorInputBoundary` を実際の要素で駆動する PBT（予算と要素キューの一致） |
+| stream-kernel 背圧 | `boundary_demand_mbt_test.rs`、stream-domain 全体の Lean 変換 | **PBT を追加** | `BatchingActorInputBoundary` を実際の要素で駆動する PBT（予算と要素キューの一致） |
 | stream-kernel ポートプロトコル・演算子 | `port_protocol_mbt_test.rs`、段 4〜7 の事前登録 22 仕様 | 対象外（`#2280` が変更中） | `PortState` の遷移表の網羅 PBT |
 
 ## 3. 注意点と仕様の曖昧さ

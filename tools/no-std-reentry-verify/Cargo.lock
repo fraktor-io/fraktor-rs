@@ -266,21 +266,21 @@ name = "fraktor-actor-typed-domain"
 version = "0.0.0"
 
 [[package]]
+name = "fraktor-stream-domain"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-stream-kernel"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-stream-kernel-domain",
+ "fraktor-stream-domain",
  "fraktor-stream-port",
  "portable-atomic",
  "portable-atomic-util",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-stream-kernel-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-stream-port"

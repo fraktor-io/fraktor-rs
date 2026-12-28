@@ -16,7 +16,7 @@
 
 //! Composition of reusable bidirectional streams (`BidiFlow.scala`).
 
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   graph_ops::BidiTermination,
   traversal::{BidiAtopIdentity, BidiAtopStrategy},
 };

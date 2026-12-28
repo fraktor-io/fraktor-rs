@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, format, vec, vec::Vec};
 use core::mem;
 
-use fraktor_stream_kernel_domain::boundary::{OutputBatchFlushKind, OutputBatchPolicy};
+use fraktor_stream_domain::boundary::{OutputBatchFlushKind, OutputBatchPolicy};
 
 use super::{downstream_boundary_event::DownstreamBoundaryEvent, upstream_boundary_event::UpstreamBoundaryEvent};
 use crate::kernel::{

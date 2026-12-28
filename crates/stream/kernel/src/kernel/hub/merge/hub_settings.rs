@@ -16,7 +16,7 @@
 
 //! How a hub was configured (`Hub.scala:189-201`).
 
-use fraktor_stream_kernel_domain::hub::{DemandSignal, ProducerDemand};
+use fraktor_stream_domain::hub::{DemandSignal, ProducerDemand};
 
 use super::{hub_logic, hub_queue::HubQueue, MergeHubSink};
 use crate::kernel::{

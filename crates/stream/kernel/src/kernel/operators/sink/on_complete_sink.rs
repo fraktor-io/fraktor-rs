@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
+use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use super::completion_callback::CompletionCallback;
 use crate::kernel::operators::SinkStage;

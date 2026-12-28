@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 
-use fraktor_stream_kernel_domain::buffer::{BufferAllocationKind, BufferSelection};
+use fraktor_stream_domain::buffer::{BufferAllocationKind, BufferSelection};
 
 use super::{BoundedBuffer, BufferError, FixedSizeBuffer, StreamBuffer};
 

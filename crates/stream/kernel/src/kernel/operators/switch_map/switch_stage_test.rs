@@ -35,7 +35,7 @@ use std::{
   vec::Vec,
 };
 
-use fraktor_stream_kernel_domain::port::PortPhase;
+use fraktor_stream_domain::port::PortPhase;
 use serde::Deserialize;
 
 use super::{switch_logic, InnerSource, SharedCore, SubDemand, Switch, SwitchStage, SwitchSubSink};

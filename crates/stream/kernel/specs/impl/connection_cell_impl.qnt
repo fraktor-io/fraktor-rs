@@ -10,7 +10,7 @@
 // | `InCell`, `Boxed` | `ElementPayload::Cell`, `ElementPayload::Boxed` |
 // | `spare` | `Connection::spare`, whose cell is empty |
 // | `Small`, `Other`, `Large` | the three element types of the replay, of `bytesOf` bytes |
-// | `isReused` | `CellReuse::is_reused` of `fraktor-stream-kernel-domain`, for every size in `tools/lean/product/CellReuse` |
+// | `isReused` | `CellReuse::is_reused` of `fraktor-stream-domain`, for every size in `tools/lean/product/CellReuse` |
 // | `push` | `StageContext::push`, or `push_any` with a box of the stage if `isBoxed` |
 // | `grab`, `grabBoxed` | `StageContext::grab` of the type `wanted`, `StageContext::grab_any` |
 // | `release`, `clear` | `Connection::release_stage_owner` for both stages, `Connection::clear_all` |

@@ -26,7 +26,7 @@ Measured runtimes (standalone debug test binary, 3 consecutive runs, 0 failures)
 | `actor-kernel` supervision | Lean 4 proof of `restart_history.rs`, `restart_window_mbt_test.rs`, `restart_permission_mbt_test.rs` | Out of scope (already well covered by Lean and MBT) | `RestartHistory` is not directly addressable from `fraktor-actor` tests (no dep); add PBT as sibling `*_test.rs` in the domain crate |
 | `actor-kernel` router | `consistent_hashing_router_spec.rs` (single 3-node example), router delivery MBT | **Added PBT** | Fairness of `SmallestMailboxRoutingLogic` and `RoundRobinRoutingLogic` (`RoundRobin` visits each routee once per N calls) |
 | `actor-typed` Behavior / Stash / Timers | `stash_buffer*_mbt_test.rs`, `stash_unstash_failure_mbt_test.rs` | Out of scope (`#2285` actively modifying this area) | After `#2285` merges, state-machine PBT for `StashBuffer` capacity, FIFO, and `unstash(n)` |
-| `stream-kernel` backpressure | `boundary_demand_mbt_test.rs`, Lean extraction of `stream-kernel-domain` | **Added PBT** | PBT driving `BatchingActorInputBoundary` with real elements (budget vs. element queue consistency) |
+| `stream-kernel` backpressure | `boundary_demand_mbt_test.rs`, Lean extraction of `stream-domain` | **Added PBT** | PBT driving `BatchingActorInputBoundary` with real elements (budget vs. element queue consistency) |
 | `stream-kernel` port protocol / operators | `port_protocol_mbt_test.rs`, 22 pre-registered specs for stages 4–7 | Out of scope (`#2280` actively modifying this area) | Exhaustive transition-table PBT for `PortState` |
 
 ## 3. Pitfalls and Spec Ambiguities

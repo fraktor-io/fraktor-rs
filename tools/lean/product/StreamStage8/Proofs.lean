@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain::termination_signal` (#1896, stage 8B) against the
+Proofs about `fraktor-stream-domain::termination_signal` (#1896, stage 8B) against the
 stage 8A Quint specification:
 
 | Theorem | Quint spec | Quint invariant / action |
@@ -16,7 +16,7 @@ import StreamStage8.Funs
 
 namespace StreamStage8.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 open termination_signal.termination_state termination_signal.signal_kind termination_signal.listener_registration
 

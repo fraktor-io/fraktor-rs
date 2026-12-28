@@ -1,6 +1,6 @@
 /-
 Proofs about `CellReuse::is_reused`
-(`crates/stream/kernel-domain/src/interpreter/cell_reuse.rs`, #101) against the Spec translated from
+(`crates/stream/domain/src/interpreter/cell_reuse.rs`, #101) against the Spec translated from
 `crates/stream/kernel/specs/impl/connection_cell_impl.qnt`:
 
 | `.qnt` | theorem |
@@ -17,7 +17,7 @@ import CellReuse.Spec
 
 namespace CellReuse.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain CellReuse.Spec
+open Aeneas Aeneas.Std Result fraktor_stream_domain CellReuse.Spec
 
 /-- `is_reused` ends without a panic and answers `answer`. -/
 def Answers (size : Usize) (answer : Bool) : Prop :=

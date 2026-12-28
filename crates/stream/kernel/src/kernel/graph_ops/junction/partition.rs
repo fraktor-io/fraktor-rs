@@ -20,7 +20,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::{any::type_name, mem};
 
 use fraktor_actor_port::execution_host;
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   graph_ops::{PartitionDownstreams, PartitionTarget},
   supervision::SupervisionDirective,
 };

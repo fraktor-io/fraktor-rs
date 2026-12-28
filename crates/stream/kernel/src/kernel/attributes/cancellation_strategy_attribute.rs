@@ -18,7 +18,7 @@
 
 use core::any::Any;
 
-use fraktor_stream_kernel_domain::attributes::AttributeKind;
+use fraktor_stream_domain::attributes::AttributeKind;
 
 use super::Attribute;
 use crate::kernel::stage::CancellationStrategy;

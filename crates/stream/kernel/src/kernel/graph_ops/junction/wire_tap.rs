@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::{marker::PhantomData, mem};
 
-use fraktor_stream_kernel_domain::graph_ops::WireTapBranch;
+use fraktor_stream_domain::graph_ops::WireTapBranch;
 
 use crate::kernel::{
   error::StreamError,

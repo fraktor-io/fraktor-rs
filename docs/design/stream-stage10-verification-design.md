@@ -7,7 +7,7 @@ English | [日本語](stream-stage10-verification-design.ja.md)
 - **Target issue**: #79 (parent: legacy-1842, `docs/design/stream-port-plan.md` stage 10)
 - **Pinned upstream baseline**: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
 - **Scope**: Handoff contract from stage 10A (6-domain forward spec chain, 6 clean-room Quint specs, `quint-verify/io_*.json`, `mbt-replays/stream-io-*.json`) to stage 10B and beyond (creating `fraktor-stream-port`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-tokio`, and bundle `fraktor-stream`, plus implementation, Lean 4 proofs, MBT, and Pekko spec ports).
-- **Out of Lean scope (strict Category 3)**: Stage 10A adds only specifications, design docs, Quint definitions, and registrations. It contains no production Rust code and no Lean 4 proofs. The decisions in §4 are extracted into `fraktor-stream-kernel-domain` and proved in Lean 4 starting in stage 10B.
+- **Out of Lean scope (strict Category 3)**: Stage 10A adds only specifications, design docs, Quint definitions, and registrations. It contains no production Rust code and no Lean 4 proofs. The decisions in §4 are extracted into `fraktor-stream-domain` and proved in Lean 4 starting in stage 10B.
 
 ---
 
@@ -62,7 +62,7 @@ The 12 stage 10A replay registrations use `package: fraktor-stream-kernel` to ma
 
 | Crate | Included under Option A | Excluded |
 |---|---|---|
-| `fraktor-stream-kernel-domain` | Pure decisions from §4 (`no_std`, zero dependencies) | State, I/O |
+| `fraktor-stream-domain` | Pure decisions from §4 (`no_std`, zero dependencies) | State, I/O |
 | `fraktor-stream-port` (new, `no_std`, zero dependencies) | `FileChannelPort` (open, positioned read/write, close), `BlockingByteSourcePort` / `BlockingByteSinkPort` (OS side of `InputStream`/`OutputStream` bridge), `TcpConnectionPort` (connect, acked write, `Close`/`ConfirmedClose`/`Abort`, receive events), `TlsEnginePort` (`SSLEngine`-shaped wrap/unwrap/handshake status/close_inbound/close_outbound), `CompressionCodecPort` (compress, flush, finish, close, inflate) | Implementations, `std` |
 | `fraktor-stream-kernel` | Framing, JSON scanner, `ByteStringParser`, compression/decompression stages, `FileSource`/`FileSink` stages, stage side of `StreamConverters`, TCP connection stage, TLS phase machine; zero `#[cfg(feature = "std")]` | OS types, blocking waits |
 | `fraktor-stream-adaptor-std` (new) | `std::fs` file port, `std::io::{Read, Write}` bridge and blocking waits, `std::net` TCP port (subject to spike), TLS engine port (subject to spike), compression codec port | Stage state machines |
@@ -78,9 +78,9 @@ Items to spike and decide before stage 10B (Issue #79 acceptance criteria, not d
 
 ---
 
-## 4. Handoff targets for `fraktor-stream-kernel-domain` + Lean 4 (`sorry 0`, 7 modules, 24 theorems)
+## 4. Handoff targets for `fraktor-stream-domain` + Lean 4 (`sorry 0`, 7 modules, 24 theorems)
 
-Every source is a `pure def` in a `.qnt` spec whose values are checked in Quint. Starting in stage 10B, each decision is extracted into `fraktor-stream-kernel-domain` and proved in Lean 4 in the same PR.
+Every source is a `pure def` in a `.qnt` spec whose values are checked in Quint. Starting in stage 10B, each decision is extracted into `fraktor-stream-domain` and proved in Lean 4 in the same PR.
 
 | Module | Source (`pure def` in `.qnt`) | Stage | Theorems | Main theorems |
 |---|---|---|---:|---|

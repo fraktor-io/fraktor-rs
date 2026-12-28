@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
-use fraktor_stream_kernel_domain::interpreter::CellReuse;
+use fraktor_stream_domain::interpreter::CellReuse;
 
 use super::{element_cell::ElementCell, element_run::ElementRun, typed_run::TypedRun};
 

@@ -45,8 +45,8 @@ fraktor-config-kernel = { workspace = true, optional = true }
 fraktor-stream-adaptor-deflate = { workspace = true }
 fraktor-stream-adaptor-std = { workspace = true }
 fraktor-stream-adaptor-zstd = { workspace = true }
+fraktor-stream-domain = { workspace = true }
 fraktor-stream-kernel = { workspace = true, features = ["blocking-api"] }
-fraktor-stream-kernel-domain = { workspace = true }
 fraktor-stream-port = { workspace = true }
 
 [dev-dependencies]

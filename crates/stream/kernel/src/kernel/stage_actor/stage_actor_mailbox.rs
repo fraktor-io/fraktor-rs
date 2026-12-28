@@ -20,7 +20,7 @@ use alloc::collections::VecDeque;
 use core::mem;
 
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
-use fraktor_stream_kernel_domain::actor_interop::{StageActorDispatch, TellOutcome};
+use fraktor_stream_domain::actor_interop::{StageActorDispatch, TellOutcome};
 
 use super::StageActorMailboxState;
 use crate::kernel::{

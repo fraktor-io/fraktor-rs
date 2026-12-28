@@ -61,6 +61,7 @@ use std::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_stream_domain::async_slots::{AsyncCallbackPhase, HeadSlot};
 use fraktor_stream_kernel::{
   async_map::{
     map_async::{MapAsyncStage, MapAsyncStatus},
@@ -75,7 +76,6 @@ use fraktor_stream_kernel::{
     supervision::SupervisionDecider,
   },
 };
-use fraktor_stream_kernel_domain::async_slots::{AsyncCallbackPhase, HeadSlot};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use support::{load, mismatch, Mismatch, Row};

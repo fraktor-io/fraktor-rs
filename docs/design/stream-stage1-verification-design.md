@@ -33,7 +33,7 @@ In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` 
 ### 2.1 `port_protocol.qnt` -> `crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs`
 
 - Replay registrations: `mbt-replays/stream-port-protocol.json` (named runs), `mbt-replays/stream-port-protocol-walks.json` (random walks), and `mbt-replays/stream-port-protocol-mutants.json` (negative controls)
-- Target Rust implementation: `fraktor-stream-kernel-domain::port_state` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
+- Target Rust implementation: `fraktor-stream-domain::port_state` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
 
 | Quint `run` | Kind | Stage 1B Rust replay test function | Verification scope / broken mode (negative control) |
 |---|---|---|---|
@@ -56,7 +56,7 @@ In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` 
 ### 2.2 `stage_lifecycle.qnt` -> `crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs`
 
 - Planned replay registration: `mbt-replays/stream-stage-lifecycle.json`
-- Target Rust implementation: `fraktor-stream-kernel-domain::stage_shutdown` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
+- Target Rust implementation: `fraktor-stream-domain::stage_shutdown` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
 
 | Quint `run` | Kind | Stage 1B Rust replay test function | Verification scope / broken mode (negative control) |
 |---|---|---|---|
@@ -91,7 +91,7 @@ In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` 
 ### 2.4 `boundary_demand.qnt` -> `crates/stream/kernel/tests/boundary_demand_mbt_test.rs`
 
 - Planned replay registration: `mbt-replays/stream-boundary-demand.json`
-- Target Rust implementation: `fraktor-stream-kernel-domain::boundary_demand` + `fraktor-stream-kernel::kernel::boundary::{BatchingActorInputBoundary, ActorOutputBoundary}`
+- Target Rust implementation: `fraktor-stream-domain::boundary_demand` + `fraktor-stream-kernel::kernel::boundary::{BatchingActorInputBoundary, ActorOutputBoundary}`
 
 | Quint `run` | Kind | Stage 1B Rust replay test function | Verification scope / broken mode (negative control) |
 |---|---|---|---|
@@ -108,13 +108,13 @@ In stage 1B (the implementation sub-issue of legacy-1884), each of the 4 `.qnt` 
 
 ---
 
-## 3. Lean 4 theorem targets for `fraktor-stream-kernel-domain`
+## 3. Lean 4 theorem targets for `fraktor-stream-domain`
 
-The table below defines the pure decision functions and theorem statements placed in `fraktor-stream-kernel-domain` (`no_std`, zero external dependencies, `publish = false`), extracted into `tools/lean/` via Charon and Aeneas in stage 1B, and proved with zero `sorry`.
+The table below defines the pure decision functions and theorem statements placed in `fraktor-stream-domain` (`no_std`, zero external dependencies, `publish = false`), extracted into `tools/lean/` via Charon and Aeneas in stage 1B, and proved with zero `sorry`.
 
 ### 3.1 Proof targets and theorem statements
 
-| Module (`crates/stream/kernel-domain/src/`) | Pure functions and value types | Upstream `file:line` | Lean 4 theorem statements (summary) |
+| Module (`crates/stream/domain/src/`) | Pure functions and value types | Upstream `file:line` | Lean 4 theorem statements (summary) |
 |---|---|---|---|
 | `port_state.rs` | `PortState`, `pull_in`, `deliver_pull`, `push_out`, `deliver_push`, `complete_out`, `fail_out`, `cancel_in`, `decode_event` | `GraphInterpreter.scala:46-58,646-700,884-935`, `GraphStage.scala:735-752,872-893` | 1. `theorem pull_preserves_phase_exclusivity`: From any state with at most one active phase, a successful `pull_in` yields a state with at most one active phase.<br>2. `theorem push_requires_out_ready`: If `push_out` returns `Ok`, the input state is `OutReady` and not closed.<br>3. `theorem decode_never_push_after_cancel`: When `InClosed` is set, `decode_event` never returns `PortEvent.Push`.<br>4. `theorem decode_push_before_close`: When `OutClosed ∧ Pushing ∧ ¬InClosed` all hold, `decode_event` returns `PortEvent.PushAndReenqueueClose`.<br>5. `theorem fail_sets_out_closed`: After `fail_out`, if `InFailed` is set then `OutClosed` is always set. |
 | `boundary_demand.rs` | `request_batch_size(buf_size)`, `dequeue_replenish(batch_rem, batch_size, upstream_completed)`, `add_demand_saturating(current, n)`, `consume_demand(current)` | `ActorGraphInterpreter.scala:174,209-223,295-299,457-461,584-594` | 1. `theorem batch_size_bounds`: For `size > 0`, `1 ≤ request_batch_size size ∧ request_batch_size size ≤ size`.<br>2. `theorem replenish_preserves_budget`: When `batch_rem ≤ batch_size` and the budget invariant holds, `in_flight + buf_count ≤ buf_size` still holds after `dequeue_replenish`.<br>3. `theorem saturating_demand_never_negative`: When `n ≥ 1` and `d ≥ 0`, `d ≤ add_demand_saturating d n ≤ i64::MAX`.<br>4. `theorem consume_demand_decrements_positive`: For `d > 0`, `consume_demand d = d - 1` (upstream decrement contract at `ActorGraphInterpreter.scala:458`).<br>5. `theorem non_positive_request_rejected`: For `n < 1`, `validate_request n = Err(NonPositiveRequest)`. |
@@ -126,7 +126,7 @@ The table below defines the pure decision functions and theorem statements place
 
 Under the owner's strict 4-category policy (1: interior mutability, locks, threads, concurrency, scheduler-driven logic; 2: I/O, FFI, external environment adaptors; 3: CI, scripts, documentation, test harnesses only; 4: thin delegation and type wiring), only items from the 4 `.qnt` specs that cannot be extracted into pure decisions are marked out of Lean scope.
 
-| `.qnt` | `Lean` legacy-1884 (extracted to `fraktor-stream-kernel-domain` and proved in Lean 4 in stage 1B) | Out of Lean scope (strict 4-category rationale + alternative verification) |
+| `.qnt` | `Lean` legacy-1884 (extracted to `fraktor-stream-domain` and proved in Lean 4 in stage 1B) | Out of Lean scope (strict 4-category rationale + alternative verification) |
 |---|---|---|
 | `port_protocol.qnt` | `atMostOneActivePhase`, `noPushWithoutPull`, `noPushDeliveredAfterCancel`, `pendingPushDeliveredBeforeClose`, `terminalSignalAtMostOnce`, `failedFlagRequiresOutClosed`, `pullIn`, `deliverPull`, `pushOut`, `deliverPush`, `completeOut`, `failOut`, `cancelIn`, `deliverCancel`, `deliverCompleteOrFail`, `dropStaleClosedEvent` | `idle` (Category 4: terminal model stutter helper; verified by Quint/Apalache) |
 | `stage_lifecycle.qnt` | `noFinalizationWhilePortsOpenOrKeepGoing`, `failStageMarksOutClosed`, `closeInPort`, `closeOutPort`, `enableKeepGoing`, `disableKeepGoing`, `completeStageAction`, `failStageAction` | `preStartAtMostOnce`, `postStopAtMostOnce`, `postStopRequiresPreStart`, `noHandlerBeforeStartOrAfterStop`, `preStartStage`, `finalizeStageAction`, `idle` (Category 1: stage lifetime and mutable handler-table ordering inside `GraphInterpreter`; verified by Quint/Apalache + stage 1B MBT) |

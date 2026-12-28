@@ -19,7 +19,7 @@
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
-use fraktor_stream_kernel_domain::actor_interop::{AckGate, AckGateAdmission, ActorRefMessageClass};
+use fraktor_stream_domain::actor_interop::{AckGate, AckGateAdmission, ActorRefMessageClass};
 
 use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
 use crate::kernel::{error::StreamError, shape::OutletId, stage::StageContext, stage_actor::StageActor};

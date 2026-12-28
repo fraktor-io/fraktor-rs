@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Raw-input and chunk-split property tests for `fraktor-stream-kernel-domain::framing`
+//! Raw-input and chunk-split property tests for `fraktor-stream-domain::framing`
 //! and the real framing stages (`DelimiterFramingStage`, `LengthFieldFramingStage`,
 //! `JsonObjectScannerStage`), matching the stage 10B Lean theorems in
 //! `tools/lean/product/StreamDomain/Proofs.lean`.
@@ -23,11 +23,11 @@ use std::slice;
 
 use fraktor_actor_kernel::kernel::bytes::{byte_iterator::ByteOrder, byte_string::ByteString};
 use fraktor_stream::dsl::{Framing, JsonFraming};
+use fraktor_stream_domain::framing::{FrameLengthLimit, LengthFieldDecision, OuterByteClass};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   framing::{FramingError, PartialObjectError},
 };
-use fraktor_stream_kernel_domain::framing::{FrameLengthLimit, LengthFieldDecision, OuterByteClass};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 use fraktor_testkit_pbt::{
   rng::SplitMix64,

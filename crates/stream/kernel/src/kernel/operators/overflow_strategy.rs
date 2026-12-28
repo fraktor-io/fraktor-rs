@@ -16,7 +16,7 @@
 
 //! Overflow strategy of `buffer` (`OverflowStrategy`, `OverflowStrategy.scala:34-164`).
 
-use fraktor_stream_kernel_domain::buffering::OverflowStrategyKind;
+use fraktor_stream_domain::buffering::OverflowStrategyKind;
 
 /// What [`BufferStage`](super::BufferStage) does when an element arrives while it is full.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

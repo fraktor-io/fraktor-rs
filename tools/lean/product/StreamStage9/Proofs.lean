@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain::actor_interop` (#1898, stage 9B) against the
+Proofs about `fraktor-stream-domain::actor_interop` (#1898, stage 9B) against the
 stage 9A Quint specifications:
 
 | Theorem | Quint spec | Quint action / invariant |
@@ -36,7 +36,7 @@ import StreamStage9.Funs
 
 namespace StreamStage9.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 abbrev StageActorDispatch := actor_interop.stage_actor_dispatch.StageActorDispatch
 abbrev TellOutcome := actor_interop.tell_outcome.TellOutcome

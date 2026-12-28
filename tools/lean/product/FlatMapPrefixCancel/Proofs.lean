@@ -10,9 +10,9 @@ import FlatMapPrefixCancel.Funs
 namespace FlatMapPrefixCancel.Proofs
 
 open Aeneas Aeneas.Std Result
-open fraktor_stream_kernel_domain.substream.flat_map_prefix_cancel
-open fraktor_stream_kernel_domain.substream.flat_map_prefix_downstream_action
-open fraktor_stream_kernel_domain.substream.nested_cancel_policy
+open fraktor_stream_domain.substream.flat_map_prefix_cancel
+open fraktor_stream_domain.substream.flat_map_prefix_downstream_action
+open fraktor_stream_domain.substream.nested_cancel_policy
 
 abbrev Action := FlatMapPrefixDownstreamAction
 

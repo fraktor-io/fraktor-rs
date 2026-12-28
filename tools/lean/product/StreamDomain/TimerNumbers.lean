@@ -12,7 +12,7 @@ import StreamDomain.Funs
 
 namespace StreamDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 abbrev TimerNumbers := substream.timer_numbers.TimerNumbers
 

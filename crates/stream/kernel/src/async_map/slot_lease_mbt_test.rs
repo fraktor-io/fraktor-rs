@@ -42,7 +42,7 @@ use core::{
 };
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel_domain::async_slots::SlotTenancy;
+use fraktor_stream_domain::async_slots::SlotTenancy;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{
   runner::{Config as TestRunner, TestConfig},

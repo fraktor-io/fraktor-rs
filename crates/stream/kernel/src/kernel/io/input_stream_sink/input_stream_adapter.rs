@@ -22,7 +22,7 @@ use core::{
   task::{Context, Poll},
 };
 
-use fraktor_stream_kernel_domain::converters::ReadRequest;
+use fraktor_stream_domain::converters::ReadRequest;
 
 use super::{AdapterToStageMessage, SharedBuffer, StreamToAdapterMessage};
 use crate::kernel::{

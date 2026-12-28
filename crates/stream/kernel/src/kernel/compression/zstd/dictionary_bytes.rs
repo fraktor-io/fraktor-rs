@@ -19,7 +19,7 @@
 
 use alloc::{format, vec::Vec};
 
-use fraktor_stream_kernel_domain::compression::{DictionaryShape, DictionarySlice};
+use fraktor_stream_domain::compression::{DictionaryShape, DictionarySlice};
 
 use crate::kernel::{compression::zstd::ZstdDictionary, error::StreamError, io::IllegalArgumentError};
 

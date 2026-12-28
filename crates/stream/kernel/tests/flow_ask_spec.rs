@@ -39,6 +39,7 @@ use fraktor_actor_kernel::kernel::{
   routing::AskTimeoutError,
   timing::timeout::Timeout,
 };
+use fraktor_stream_domain::supervision::SupervisionDirective;
 use fraktor_stream_kernel::kernel::{
   actor_interop::AskStage,
   attributes::{Attributes, SupervisionStrategyAttribute},
@@ -46,7 +47,6 @@ use fraktor_stream_kernel::kernel::{
   io::IllegalArgumentError,
   supervision::SupervisionDecider,
 };
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 use support::{ActorProbe, ActorStreamProbe, TestSystem, TestTime};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

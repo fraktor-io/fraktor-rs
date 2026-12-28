@@ -37,6 +37,7 @@ use std::sync::{
   Arc, Mutex,
 };
 
+use fraktor_stream_domain::supervision::{RecoverBudgetError, RecoverWithBudget};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -50,7 +51,6 @@ use fraktor_stream_kernel::kernel::{
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
-use fraktor_stream_kernel_domain::supervision::{RecoverBudgetError, RecoverWithBudget};
 use serde::Deserialize;
 
 const LIMIT: usize = 10_000;

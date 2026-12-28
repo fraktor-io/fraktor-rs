@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::{any::Any, mem};
 
-use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
+use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use super::{GraphDsl, GraphStage, Mat, PartialGraph, StageRef};
 use crate::kernel::{attributes::Attributes, shape::Shape, sync::Arc};

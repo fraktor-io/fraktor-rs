@@ -20,7 +20,7 @@ use alloc::string::String;
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
-use fraktor_stream_kernel_domain::{attributes::AttributeKind, file_io::DispatcherSelection};
+use fraktor_stream_domain::{attributes::AttributeKind, file_io::DispatcherSelection};
 
 use super::{Attribute, Attributes};
 

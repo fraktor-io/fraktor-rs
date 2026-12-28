@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel_domain::converters::SinkPullGate;
+use fraktor_stream_domain::converters::SinkPullGate;
 
 use super::{AdapterToStageMessage, InputStreamAdapter, SharedBuffer, StageEnd, StreamToAdapterMessage};
 use crate::kernel::{

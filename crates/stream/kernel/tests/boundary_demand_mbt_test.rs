@@ -27,11 +27,11 @@ use std::{
   },
 };
 
+use fraktor_stream_domain::boundary::{BoundaryDemand, BoundaryDemandError};
 use fraktor_stream_kernel::kernel::{
   boundary::{ActorOutputBoundary, BatchingActorInputBoundary, Publisher, Subscriber, Subscription},
   error::StreamError,
 };
-use fraktor_stream_kernel_domain::boundary::{BoundaryDemand, BoundaryDemandError};
 use serde::Deserialize;
 
 const MODEL_MAX_DEMAND: i64 = 10;

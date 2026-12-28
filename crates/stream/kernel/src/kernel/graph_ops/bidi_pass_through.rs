@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_kernel_domain::{graph_ops::BidiTermination, lifecycle::StageOutcome};
+use fraktor_stream_domain::{graph_ops::BidiTermination, lifecycle::StageOutcome};
 
 use super::{
   port_signals::{pull_inlet, push_element},

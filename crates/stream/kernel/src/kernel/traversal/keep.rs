@@ -18,7 +18,7 @@
 
 use core::any::Any;
 
-use fraktor_stream_kernel_domain::traversal::KeepKind;
+use fraktor_stream_domain::traversal::KeepKind;
 
 use super::NotUsed;
 

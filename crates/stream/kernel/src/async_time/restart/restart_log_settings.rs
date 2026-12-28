@@ -17,7 +17,7 @@
 //! Log levels of a restart (`RestartSettings.LogSettings`, `RestartSettings.scala:94-125`).
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_stream_kernel_domain::async_time::RestartLogLevels;
+use fraktor_stream_domain::async_time::RestartLogLevels;
 
 use crate::kernel::attributes::LogLevelsAttribute;
 

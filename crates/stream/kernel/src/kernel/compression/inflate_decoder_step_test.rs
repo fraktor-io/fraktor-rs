@@ -19,7 +19,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use std::{eprintln, sync::Arc};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel_domain::compression::Crc32;
+use fraktor_stream_domain::compression::Crc32;
 use fraktor_stream_port::{InflateProgress, InflaterPort, PortIoError};
 use serde::Deserialize;
 use serde_json::{json, Value};

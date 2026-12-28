@@ -36,6 +36,7 @@ mod support {
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_stream_domain::termination_signal::{SignalKind, TerminationState};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -45,7 +46,6 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_kernel_domain::termination_signal::{SignalKind, TerminationState};
 use serde::Deserialize;
 use support::{load, mismatch, Mismatch};
 

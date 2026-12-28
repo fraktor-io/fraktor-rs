@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::mem;
 
-use fraktor_stream_kernel_domain::substream::{FlatMapPrefixCancel, FlatMapPrefixDownstreamAction, NestedCancelPolicy};
+use fraktor_stream_domain::substream::{FlatMapPrefixCancel, FlatMapPrefixDownstreamAction, NestedCancelPolicy};
 
 use crate::kernel::{
   attributes::{Attributes, NestedMaterializationCancellationPolicy},

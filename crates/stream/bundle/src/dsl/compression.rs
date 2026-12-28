@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
+use fraktor_stream_domain::compression::ZstdParameterBounds;
 use fraktor_stream_kernel::kernel::compression::zstd::stages::{ZstdCompressor, ZstdDecompressorStage};
 use fraktor_stream_kernel::kernel::{
   compression::{
@@ -32,7 +33,6 @@ use fraktor_stream_kernel::kernel::{
   operators::FlowStage,
   traversal::NotUsed,
 };
-use fraktor_stream_kernel_domain::compression::ZstdParameterBounds;
 use fraktor_stream_port::DeflateCodecFactoryPort;
 
 /// Reusable compression and decompression operators, each a `Flow[ByteString, ByteString]`.

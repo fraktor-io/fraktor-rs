@@ -21,7 +21,7 @@ use alloc::{borrow::Cow, string::String, vec::Vec};
 use core::{fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_stream_kernel_domain::interpreter::ShellEventBudget;
+use fraktor_stream_domain::interpreter::ShellEventBudget;
 
 use crate::{
   async_time::{SharedClock, StageTimerRegistry},

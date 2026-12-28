@@ -36,6 +36,10 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_domain::compression::{
+  CompressedOutput, Crc32, DictionaryShape, GzipFlags, GzipHeaderDecision, GzipTrailerDecision, ZstdFinishDecision,
+  ZstdParameterBounds,
+};
 use fraktor_stream_kernel::kernel::compression::zstd::stages::{ZstdCompressor, ZstdDecompressorStage};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -50,10 +54,6 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
-};
-use fraktor_stream_kernel_domain::compression::{
-  CompressedOutput, Crc32, DictionaryShape, GzipFlags, GzipHeaderDecision, GzipTrailerDecision, ZstdFinishDecision,
-  ZstdParameterBounds,
 };
 use fraktor_stream_port::zstd::progress::{ZstdCompressProgress, ZstdDecompressProgress};
 use fraktor_stream_port::zstd::{

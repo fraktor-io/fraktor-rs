@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque};
 use core::mem;
 
-use fraktor_stream_kernel_domain::boundary::BoundaryDemand;
+use fraktor_stream_domain::boundary::BoundaryDemand;
 
 use super::{NoopSubscription, Publisher, Subscriber, Subscription};
 use crate::kernel::{

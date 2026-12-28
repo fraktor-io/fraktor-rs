@@ -19,7 +19,7 @@
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_stream_kernel_domain::async_time::TimerCadence;
+use fraktor_stream_domain::async_time::TimerCadence;
 
 use super::{SharedClock, TimerKey, TimerRegistryState};
 use crate::kernel::sync::{LockCell, Weak};

@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 use core::mem;
 
-use fraktor_stream_kernel_domain::termination_signal::{ListenerRegistration, SignalKind, TerminationState};
+use fraktor_stream_domain::termination_signal::{ListenerRegistration, SignalKind, TerminationState};
 
 use super::KillSwitchOutcome;
 use crate::kernel::stage::callback::AsyncCallback;

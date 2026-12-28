@@ -9,7 +9,7 @@ import BidiAtopIdentity.Funs
 namespace BidiAtopIdentity.Proofs
 
 open Aeneas Aeneas.Std Result
-open fraktor_stream_kernel_domain.traversal
+open fraktor_stream_domain.traversal
 open bidi_atop_strategy (BidiAtopStrategy)
 open keep_kind (KeepKind)
 

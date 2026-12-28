@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_kernel_domain::buffering::{BufferOverflowAction, BufferOverflowPolicy, OverflowStrategyKind};
+use fraktor_stream_domain::buffering::{BufferOverflowAction, BufferOverflowPolicy, OverflowStrategyKind};
 
 use super::{FlowStage, OverflowStrategy, TypedFlowStage};
 use crate::kernel::{

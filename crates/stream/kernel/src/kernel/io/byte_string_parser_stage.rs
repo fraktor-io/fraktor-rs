@@ -20,7 +20,7 @@ use alloc::{boxed::Box, format, vec};
 use core::{error::Error, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel_domain::byte_string_parser::ParseRecursionBudget;
+use fraktor_stream_domain::byte_string_parser::ParseRecursionBudget;
 
 use crate::kernel::{
   attributes::Attributes,

@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::{convert::Infallible, error::Error, marker::PhantomData};
 
-use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
+use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{

@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain::interpreter::DriverResumeDecision` (#374) against
+Proofs about `fraktor-stream-domain::interpreter::DriverResumeDecision` (#374) against
 the `ActorGraphInterpreter` runtime driver Quint specification:
 
 | Theorem | Quint spec | Quint invariant / action |
@@ -16,7 +16,7 @@ import StreamDriverResume.Funs
 
 namespace StreamDriverResume.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 open interpreter.driver_resume_decision
 

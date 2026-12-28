@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::task::{Context, Poll, Waker};
 
-use fraktor_stream_kernel_domain::port::PortProtocolError;
+use fraktor_stream_domain::port::PortProtocolError;
 
 use crate::{
   async_map::StageFuture,

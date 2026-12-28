@@ -77,7 +77,7 @@ DOCS_ONLY_EXCLUDED += ("docs/design/spec-kind.md", "docs/design/spec-kind.ja.md"
 # tools/kernel-source-tests/src/kernel_src symlink, and include_str! reads:
 # - tools/no-std-reentry-verify -> fraktor-actor-adaptor-std, fraktor-actor-kernel,
 #   fraktor-actor-kernel-domain, fraktor-actor-port, fraktor-actor-typed,
-#   fraktor-stream-kernel, fraktor-stream-kernel-domain, fraktor-stream-port
+#   fraktor-stream-kernel, fraktor-stream-domain, fraktor-stream-port
 # - tools/kernel-source-tests -> fraktor-actor-kernel (symlink),
 #   fraktor-actor-kernel-domain, fraktor-actor-port, tools/kernel-test-host,
 #   crates/fraktor-actor/tests/*.json (include_str!)
@@ -107,7 +107,7 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
         (
             "crates/fraktor-actor-typed/*",
             "crates/fraktor-stream-kernel/*",
-            "crates/fraktor-stream-kernel-domain/*",
+            "crates/fraktor-stream-domain/*",
             "crates/fraktor-stream-port/*",
         ),
         frozenset({"no-std-reentry"}),

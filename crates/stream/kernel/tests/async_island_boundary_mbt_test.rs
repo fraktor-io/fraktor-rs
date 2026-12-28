@@ -38,6 +38,7 @@ mod support {
 
 use core::cell::Cell;
 
+use fraktor_stream_domain::traversal::WireLocality;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::SendBox,
@@ -49,7 +50,6 @@ use fraktor_stream_kernel::kernel::{
   stage::MaterializationEnv,
   traversal::{IslandTracking, Traversal},
 };
-use fraktor_stream_kernel_domain::traversal::WireLocality;
 use quint_replays::{command, Command, CommandedSink, CommandedSource, HostedIsland, Shared};
 use serde::Deserialize;
 use support::{load, mismatch};

@@ -18,7 +18,7 @@
 
 use alloc::format;
 
-use fraktor_stream_kernel_domain::port::PortProtocolError;
+use fraktor_stream_domain::port::PortProtocolError;
 
 use crate::kernel::error::StreamError;
 

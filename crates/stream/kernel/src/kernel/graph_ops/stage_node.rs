@@ -18,7 +18,7 @@
 
 use alloc::{vec, vec::Vec};
 
-use fraktor_stream_kernel_domain::graph_ops::{MatOwnerCheck, PortSlot};
+use fraktor_stream_domain::graph_ops::{MatOwnerCheck, PortSlot};
 
 /// The wiring state of the ports of a stage, and the slots of its first inlet and first outlet in the
 /// traversal of the builder.

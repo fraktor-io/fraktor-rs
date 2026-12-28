@@ -25,6 +25,10 @@ use std::sync::{
   Arc, Mutex,
 };
 
+use fraktor_stream_domain::{
+  async_slots::AsyncCallbackPhase,
+  termination_signal::{SignalKind, TerminationState},
+};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -35,10 +39,6 @@ use fraktor_stream_kernel::kernel::{
   stage::{
     callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
   },
-};
-use fraktor_stream_kernel_domain::{
-  async_slots::AsyncCallbackPhase,
-  termination_signal::{SignalKind, TerminationState},
 };
 
 const LIMIT: usize = 1_000;

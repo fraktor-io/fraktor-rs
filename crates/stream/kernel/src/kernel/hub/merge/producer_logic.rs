@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 
-use fraktor_stream_kernel_domain::hub::ProducerDemand;
+use fraktor_stream_domain::hub::ProducerDemand;
 
 use super::{hub_event::HubEvent, hub_queue::HubQueue, producer_command::ProducerCommand, ProducerFailed};
 use crate::kernel::{

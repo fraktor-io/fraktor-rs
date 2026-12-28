@@ -20,7 +20,7 @@ use alloc::{boxed::Box, collections::VecDeque};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
-use fraktor_stream_kernel_domain::actor_interop::{BackpressureSinkBuffer, SinkAckStep, TerminalSignal};
+use fraktor_stream_domain::actor_interop::{BackpressureSinkBuffer, SinkAckStep, TerminalSignal};
 
 use crate::kernel::{error::StreamError, shape::InletId, stage::StageContext};
 

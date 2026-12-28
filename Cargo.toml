@@ -43,8 +43,8 @@ members = [
     "crates/stream/adaptor-deflate",
     "crates/stream/adaptor-std",
     "crates/stream/adaptor-zstd",
+    "crates/stream/domain",
     "crates/stream/kernel",
-    "crates/stream/kernel-domain",
     "crates/stream/port",
     "crates/stream/testkit",
     "crates/stream/typed",
@@ -108,8 +108,8 @@ fraktor-stream = { version = "0.0.0", path = "crates/stream/bundle" }
 fraktor-stream-adaptor-deflate = { version = "0.0.0", path = "crates/stream/adaptor-deflate" }
 fraktor-stream-adaptor-std = { version = "0.0.0", path = "crates/stream/adaptor-std" }
 fraktor-stream-adaptor-zstd = { version = "0.0.0", path = "crates/stream/adaptor-zstd" }
+fraktor-stream-domain = { version = "0.0.0", path = "crates/stream/domain" }
 fraktor-stream-kernel = { version = "0.0.0", path = "crates/stream/kernel" }
-fraktor-stream-kernel-domain = { version = "0.0.0", path = "crates/stream/kernel-domain" }
 fraktor-stream-port = { version = "0.0.0", path = "crates/stream/port" }
 fraktor-stream-testkit = { version = "0.0.0", path = "crates/stream/testkit" }
 fraktor-stream-typed = { version = "0.0.0", path = "crates/stream/typed" }

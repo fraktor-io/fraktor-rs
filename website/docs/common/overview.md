@@ -50,7 +50,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | Crate | Role | Environment |
 |:---|:---|:---|
 | `fraktor-stream-port` | Port traits separating the stream kernel from codecs and host I/O | `no_std` |
-| `fraktor-stream-kernel-domain` | Pure stream value objects and decision logic for Lean 4 verification | `no_std` |
+| `fraktor-stream-domain` | Pure stream value objects and decision logic for Lean 4 verification | `no_std` |
 | `fraktor-stream-kernel` | Reactive stream execution kernel (`Source`, `Flow`, `Sink`, `Graph`, materializer) | `no_std` + `alloc` |
 | `fraktor-stream-adaptor-std` | Standard-library implementations of `fraktor-stream-port` | `std` |
 | `fraktor-stream-adaptor-deflate` | Deflate and gzip codec adaptor backed by `miniz_oxide` | `no_std` + `alloc` |

@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind;
+use fraktor_stream_domain::lifecycle::CancellationStrategyKind;
 
 /// How a stage reacts to downstream cancellation (`Attributes.scala:459-567`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

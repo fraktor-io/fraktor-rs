@@ -22,7 +22,7 @@ use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::any::TypeId;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_stream_kernel_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
+use fraktor_stream_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
 
 use crate::kernel::{error::StreamError, stage::CancellationStrategy, supervision::SupervisionDecider, sync::Arc};
 

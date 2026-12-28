@@ -44,6 +44,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
+use fraktor_stream_domain::supervision::SupervisionDirective;
 use fraktor_stream_kernel::{
   async_map::{
     map_async::MapAsyncStage,
@@ -63,7 +64,6 @@ use fraktor_stream_kernel::{
     supervision::SupervisionDecider,
   },
 };
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 use support::{LogProbe, TestSystem};
 
 const IN: InletId = InletId::new(0);

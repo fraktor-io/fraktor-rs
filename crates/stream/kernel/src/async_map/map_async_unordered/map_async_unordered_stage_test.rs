@@ -33,7 +33,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_stream_kernel_domain::async_slots::{MapAsyncParallelism, SlotTenancy};
+use fraktor_stream_domain::async_slots::{MapAsyncParallelism, SlotTenancy};
 use fraktor_testkit_itf::replay::ReplayMode;
 use quint_connect::runner::run_test;
 

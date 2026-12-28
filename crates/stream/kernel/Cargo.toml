@@ -25,7 +25,7 @@ blocking-api = ["fraktor-actor-kernel/blocking-api"]
 [dependencies]
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
-fraktor-stream-kernel-domain = { workspace = true }
+fraktor-stream-domain = { workspace = true }
 fraktor-stream-port = { workspace = true }
 portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }

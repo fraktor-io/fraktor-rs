@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 
-use fraktor_stream_kernel_domain::hub::PartitionIntake;
+use fraktor_stream_domain::hub::PartitionIntake;
 
 use super::{hub_logic, ConsumerInfo, PartitionHubSource};
 use crate::kernel::{

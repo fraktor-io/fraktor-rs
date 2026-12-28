@@ -16,7 +16,7 @@
 
 //! Common buffer trait (`Buffer[T]`, `Buffers.scala:25-39`).
 
-use fraktor_stream_kernel_domain::buffer::BufferAllocationKind;
+use fraktor_stream_domain::buffer::BufferAllocationKind;
 
 use crate::kernel::error::StreamError;
 

@@ -23,7 +23,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   async_slots::{DirectiveCache, HeadSlot, InFlightBudget, MapAsyncParallelism, OrderedEmitDecision},
   supervision::SupervisionDirective,
 };

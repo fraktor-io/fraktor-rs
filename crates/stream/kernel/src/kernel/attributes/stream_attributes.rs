@@ -16,7 +16,7 @@
 
 //! Mandatory stream attributes for Stage 1 (`Attributes.scala`, `reference.conf:16-18`).
 
-use fraktor_stream_kernel_domain::boundary::{InputBufferConfig, InputBufferError};
+use fraktor_stream_domain::boundary::{InputBufferConfig, InputBufferError};
 
 use super::SubscriptionTimeoutMode;
 

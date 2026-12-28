@@ -25,7 +25,7 @@ use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec}
 use core::{mem, time::Duration};
 
 use fraktor_actor_port::{execution_host, PanicPayload};
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   interpreter::{ChaseBudget, EventBudget, StagePanicDecision, StagePanicMoment, StagePanicVerdict},
   port::{PortEvent, PortPhase, PortState},
 };

@@ -20,7 +20,7 @@ use alloc::format;
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_stream_kernel_domain::async_time::{BackoffDelay, RestartConditions, RestartWindow, WrappedStreamEnd};
+use fraktor_stream_domain::async_time::{BackoffDelay, RestartConditions, RestartWindow, WrappedStreamEnd};
 
 use super::{BackoffLog, RestartSettings};
 use crate::{

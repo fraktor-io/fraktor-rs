@@ -25,6 +25,7 @@ extern crate fraktor_actor;
 
 use std::{any::Any, ptr};
 
+use fraktor_stream_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
 use fraktor_stream_kernel::kernel::{
   attributes::{
     AsyncBoundaryAttribute, Attribute, Attributes, CancellationStrategyAttribute, DispatcherAttribute,
@@ -34,7 +35,6 @@ use fraktor_stream_kernel::kernel::{
   stage::CancellationStrategy,
   supervision::SupervisionDecider,
 };
-use fraktor_stream_kernel_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
 
 const CASES: usize = 2_000;
 

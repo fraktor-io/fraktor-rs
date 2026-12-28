@@ -34,6 +34,10 @@ use std::sync::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_stream_domain::{
+  boundary::{OutputBatchFlushKind, OutputBatchPolicy},
+  interpreter::ShellEventBudget,
+};
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
   error::StreamError,
@@ -45,10 +49,6 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
-};
-use fraktor_stream_kernel_domain::{
-  boundary::{OutputBatchFlushKind, OutputBatchPolicy},
-  interpreter::ShellEventBudget,
 };
 use quint_replays::await_supervisor;
 

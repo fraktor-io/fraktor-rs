@@ -33,6 +33,7 @@ mod support {
 use std::{any::type_name, error::Error, fmt, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup};
+use fraktor_stream_domain::supervision::SupervisionDirective;
 use fraktor_stream_kernel::{
   async_map::{
     map_async::MapAsyncStage,
@@ -54,7 +55,6 @@ use fraktor_stream_kernel::{
     traversal::NotUsed,
   },
 };
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 use support::{CapturedLog, LogProbe, TestSystem};
 
 type Handler = fn(&mut StageContext<'_>) -> Result<(), StreamError>;

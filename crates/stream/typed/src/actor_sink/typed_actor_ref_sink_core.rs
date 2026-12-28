@@ -20,13 +20,13 @@ use alloc::sync::Arc;
 use core::any::Any;
 
 use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_stream_domain::actor_interop::TerminalSignal;
 use fraktor_stream_kernel::kernel::{
   error::{AbruptStageTerminationError, StreamError},
   shape::InletId,
   stage::{InHandler, StageContext},
   sync::LockCell,
 };
-use fraktor_stream_kernel_domain::actor_interop::TerminalSignal;
 
 use super::typed_actor_ref_sink::FailureFn;
 

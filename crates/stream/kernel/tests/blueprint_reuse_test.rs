@@ -38,6 +38,10 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_stream_domain::{
+  graph_ops::GraphWiringError,
+  termination_signal::{SignalKind, TerminationState},
+};
 use fraktor_stream_kernel::{
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
   kernel::{
@@ -56,10 +60,6 @@ use fraktor_stream_kernel::{
     supervision::SupervisionDecider,
     traversal::{Keep, NotUsed},
   },
-};
-use fraktor_stream_kernel_domain::{
-  graph_ops::GraphWiringError,
-  termination_signal::{SignalKind, TerminationState},
 };
 use support::{TestSystem, TestTime};
 

@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use fraktor_stream_kernel_domain::async_time::TimerSlot;
+use fraktor_stream_domain::async_time::TimerSlot;
 
 use super::{SharedClock, StageTimers, TimerFiring, TimerHandler, TimerKey, TimerRegistryState};
 use crate::kernel::{

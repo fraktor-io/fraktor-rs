@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_kernel_domain::{lifecycle::FirstElementGate, supervision::SupervisionOutcome};
+use fraktor_stream_domain::{lifecycle::FirstElementGate, supervision::SupervisionOutcome};
 
 use super::{FlowStage, PullUpstreamOutHandler};
 use crate::kernel::{

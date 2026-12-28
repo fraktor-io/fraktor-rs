@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::{any::Any, mem};
 
-use fraktor_stream_kernel_domain::port::{PortChaseState, PortState};
+use fraktor_stream_domain::port::{PortChaseState, PortState};
 
 use super::{element_cell::ElementCell, element_payload::ElementPayload, typed_cell::TypedCell};
 use crate::kernel::error::StreamError;

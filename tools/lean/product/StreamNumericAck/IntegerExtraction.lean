@@ -6,7 +6,7 @@ import StreamNumericAck.Widen
 namespace StreamNumericAck.IntegerExtraction
 
 open Aeneas Aeneas.Std Result
-open fraktor_stream_kernel_domain.actor_interop.numeric_ack
+open fraktor_stream_domain.actor_interop.numeric_ack
 open StreamNumericAck.Specification StreamNumericAck.IntegerRounding
 
 theorem magnitudeFacts (n : I64) (nonzero : n.val ≠ 0) :

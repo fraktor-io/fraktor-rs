@@ -1633,6 +1633,319 @@ pub const fn fraktor_remote_testkit::testconductor::messages::ClientOp::is_confi
 pub const fn fraktor_remote_testkit::testconductor::throttle_domain::Direction::includes(self, other: Self) -> bool	remote-testkit-conductor
 pub const fn fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::from_bits_per_second(rate: i64) -> Self	remote-testkit-conductor
 pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-std-file-channel
+pub const fn fraktor_stream_domain::actor_interop::AckGate::admit(self) -> AckGateAdmission	stream-actor-ref-backpressure-source
+pub const fn fraktor_stream_domain::actor_interop::AckGate::after_admission(self, admission: AckGateAdmission) -> Self	stream-actor-ref-backpressure-source
+pub const fn fraktor_stream_domain::actor_interop::AckGate::try_push(self, out_available: bool, completing: bool) -> AckPush	stream-actor-ref-backpressure-source
+pub const fn fraktor_stream_domain::actor_interop::ActorRefElementDecision::buffer_len_after(self, used: u32) -> u32	stream-actor-ref-source
+pub const fn fraktor_stream_domain::actor_interop::ActorRefElementDecision::decide(max_buffer: u32, used: u32, completing: bool, out_available: bool, strategy: OverflowStrategyKind) -> Self	stream-actor-ref-source
+pub const fn fraktor_stream_domain::actor_interop::ActorRefElementDecision::dropped_from_buffer(self, used: u32) -> u32	stream-actor-ref-source
+pub const fn fraktor_stream_domain::actor_interop::ActorRefElementDecision::fails_stage(self) -> bool	stream-actor-ref-source
+pub const fn fraktor_stream_domain::actor_interop::ActorRefMessageClass::classify(failure_matched: bool, completion: Option<CompletionStrategyKind>) -> Self	stream-actor-ref-source
+pub const fn fraktor_stream_domain::actor_interop::AskReplyOutcome::classify(is_status_failure: bool, is_timeout: bool, type_matches: bool) -> Self	stream-ask-watch
+pub const fn fraktor_stream_domain::actor_interop::AskReplyOutcome::fails_fast(self, stop_on_failure: bool) -> bool	stream-ask-watch
+pub const fn fraktor_stream_domain::actor_interop::AskReplyOutcome::is_failure(self) -> bool	stream-ask-watch
+pub const fn fraktor_stream_domain::actor_interop::AskReplyOutcome::skips_on_head(self, stop_on_failure: bool) -> bool	stream-ask-watch
+pub const fn fraktor_stream_domain::actor_interop::BackpressureSinkBuffer::finishes_on_upstream_finish(len: u32) -> bool	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::BackpressureSinkBuffer::max(self) -> u32	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::BackpressureSinkBuffer::on_ack(self, len: u32, upstream_finished: bool) -> SinkAckStep	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::BackpressureSinkBuffer::on_push(self, len: u32, ack_ready: bool) -> SinkPushStep	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::BackpressureSinkBuffer::validate(max: u32) -> Option<Self>	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::DrainingCompletion::completes(completing: bool, remaining: u32) -> bool	stream-actor-ref-source
+pub const fn fraktor_stream_domain::actor_interop::LogLevelsPolicy::attaches_cause_object(level: LogLevelKind) -> bool	stream-log
+pub const fn fraktor_stream_domain::actor_interop::LogLevelsPolicy::defaults() -> Self	stream-log
+pub const fn fraktor_stream_domain::actor_interop::LogLevelsPolicy::is_enabled(level: LogLevelKind) -> bool	stream-log
+pub const fn fraktor_stream_domain::actor_interop::LogLevelsPolicy::level_for(self, kind: LogEventKind) -> LogLevelKind	stream-log
+pub const fn fraktor_stream_domain::actor_interop::LogLevelsPolicy::new(on_element: LogLevelKind, on_finish: LogLevelKind, on_failure: LogLevelKind) -> Self	stream-log
+pub const fn fraktor_stream_domain::actor_interop::LogLevelsPolicy::should_evaluate_extract(self) -> bool	stream-log
+pub const fn fraktor_stream_domain::actor_interop::StageActorDispatch::after_drain(self, queue_empty: bool, stage_completed: bool) -> Self	stream-stage-actor
+pub const fn fraktor_stream_domain::actor_interop::StageActorDispatch::after_tell(self, outcome: TellOutcome) -> Self	stream-stage-actor
+pub const fn fraktor_stream_domain::actor_interop::StageActorDispatch::is_stopped(self) -> bool	stream-stage-actor
+pub const fn fraktor_stream_domain::actor_interop::StageActorDispatch::tell_outcome(self, stage_completed: bool) -> TellOutcome	stream-stage-actor
+pub const fn fraktor_stream_domain::actor_interop::TerminalSignal::abrupt_on_post_stop(self) -> bool	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::TerminalSignal::is_signalled(self) -> bool	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::TerminalSignal::new() -> Self	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::TerminalSignal::signal(&mut self)	stream-actor-ref-sink
+pub const fn fraktor_stream_domain::actor_interop::TerminatedRouting::route(watching: bool) -> Self	stream-stage-actor
+pub const fn fraktor_stream_domain::actor_interop::WatchedStageKind::for_ask(is_ask: bool) -> Self	stream-ask-watch
+pub const fn fraktor_stream_domain::actor_interop::WatchedStageKind::is_ask(self) -> bool	stream-ask-watch
+pub const fn fraktor_stream_domain::actor_interop::WatchedStageKind::renamed_for_ask(self) -> Self	stream-ask-watch
+pub const fn fraktor_stream_domain::async_slots::AsyncCallbackPhase::on_invoke(self) -> AsyncInvokeDecision	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::AsyncCallbackPhase::on_start(self) -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::AsyncCallbackPhase::on_stop(self) -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::AsyncCallbackPhase::runs_handler(self) -> bool	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::DirectiveCache::needs_evaluation(self) -> bool	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::DirectiveCache::new() -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::DirectiveCache::resolve(self, fresh: SupervisionDirective) -> (Self, SupervisionDirective)	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::InFlightBudget::has_room(self) -> bool	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::InFlightBudget::held(self) -> u32	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::InFlightBudget::new(parallelism: MapAsyncParallelism) -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::InFlightBudget::parallelism(self) -> u32	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::InFlightBudget::release(self) -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::InFlightBudget::take(self) -> Option<Self>	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::MapAsyncParallelism::get(self) -> u32	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::MapAsyncParallelism::validate(parallelism: i32) -> Result<Self, MapAsyncParallelismError>	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::OrderedEmitDecision::decide(head: HeadSlot, out_available: bool) -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::SlotTenancy::admits(self, generation: u64) -> bool	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::SlotTenancy::generation(self) -> u64	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::SlotTenancy::lease(self) -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::SlotTenancy::new() -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::SlotTenancy::occupy(self) -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_slots::SlotTenancy::vacate(self) -> Self	stream-async-slots
+pub const fn fraktor_stream_domain::async_time::BackpressureDeadline::is_expired(self, now: i64) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::BackpressureDeadline::is_waiting_demand(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::BackpressureDeadline::on_pull(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::BackpressureDeadline::on_push(self, now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::BackpressureDeadline::start(now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::IdleDeadline::is_expired(self, now: i64) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::IdleDeadline::next_deadline(self) -> i64	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::IdleDeadline::on_activity(self, now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::IdleDeadline::start(now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::KeepAliveDecision::decide(deadline: IdleDeadline, now: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::RestartConditions::asks_predicate(self) -> bool	stream-restart-conditions
+pub const fn fraktor_stream_domain::async_time::RestartConditions::new(ended: WrappedStreamEnd, finishing: bool, limit_reached: bool, only_on_failures: bool) -> Self	stream-restart-conditions
+pub const fn fraktor_stream_domain::async_time::RestartConditions::restarts(self, accepted: bool) -> bool	stream-restart-conditions
+pub const fn fraktor_stream_domain::async_time::RestartLogLevels::level_for(self, restart_count: i32, least: LogLevelKind) -> LogLevelKind	stream-restart-log-level
+pub const fn fraktor_stream_domain::async_time::RestartLogLevels::new(level: LogLevelKind, critical: LogLevelKind, critical_after: i32) -> Self	stream-restart-log-level
+pub const fn fraktor_stream_domain::async_time::RestartWindow::is_overdue(self, now: i64) -> bool	stream-restart-window
+pub const fn fraktor_stream_domain::async_time::RestartWindow::max_restarts_reached(self, now: i64, max_restarts: i32) -> (Self, bool)	stream-restart-window
+pub const fn fraktor_stream_domain::async_time::RestartWindow::new(now: i64, within_nanos: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::RestartWindow::on_restart(self, now: i64, within_nanos: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::RestartWindow::restart_count(self) -> i32	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::RestartWindow::schedule_restart(self) -> Self	stream-restart-window
+pub const fn fraktor_stream_domain::async_time::RetryBudget::is_exhausted(self, max_retries: i32) -> bool	stream-retry-flow
+pub const fn fraktor_stream_domain::async_time::RetryBudget::new() -> Self	stream-retry-flow
+pub const fn fraktor_stream_domain::async_time::RetryBudget::plan_retry(self) -> Self	stream-retry-flow
+pub const fn fraktor_stream_domain::async_time::RetryBudget::retry_no(self) -> i32	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::ThrottleDecision::completes_on_upstream_finish(out_available: bool, timer_active: bool) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::ThrottleDecision::decide(mode: ThrottleMode, delay_nanos: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::ThrottleRate::cost(self) -> i32	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::ThrottleRate::effective_maximum_burst(self) -> i64	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::ThrottleRate::mode(self) -> ThrottleMode	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::ThrottleRate::nanos_between_tokens(self) -> i64	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::ThrottleRate::per_nanos(self) -> i64	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimeoutCheckInterval::of(timeout_nanos: i64) -> i64	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimerCadence::clamp_interval(interval_nanos: i64) -> i64	stream-stage-timer-cadence
+pub const fn fraktor_stream_domain::async_time::TimerCadence::fixed_delay(interval_nanos: i64) -> Self	stream-stage-timer-cadence
+pub const fn fraktor_stream_domain::async_time::TimerCadence::fixed_rate(interval_nanos: i64) -> Option<Self>	stream-stage-timer-cadence
+pub const fn fraktor_stream_domain::async_time::TimerCadence::is_repeating(self) -> bool	stream-stage-timer-cadence
+pub const fn fraktor_stream_domain::async_time::TimerCadence::next_deadline(self, scheduled_deadline: i64, now: i64) -> Option<i64>	stream-stage-timer-cadence
+pub const fn fraktor_stream_domain::async_time::TimerSlot::active_generation(self) -> u64	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimerSlot::cancel(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimerSlot::deliver(self, generation: u64) -> (Self, bool)	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimerSlot::generation(self) -> u64	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimerSlot::is_active(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimerSlot::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::async_time::TimerSlot::schedule(self, repeating: bool) -> (Self, u64)	gap-stream-domain
+pub const fn fraktor_stream_domain::attributes::AttributeEntry::new(kind: AttributeKind, value_id: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::BoundaryDemand::remaining(self) -> i64	stored-value
+pub const fn fraktor_stream_domain::boundary::BoundaryDemand::zero() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::InputBufferBudget::new(capacity: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::InputBufferBudget::on_cancel(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::InputBufferBudget::on_complete(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::InputBufferBudget::on_subscribe(self) -> (Self, u32)	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::InputBufferConfig::initial(self) -> u32	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::InputBufferConfig::max(self) -> u32	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::InputBufferConfig::request_batch_size(size: u32) -> u32	gap-stream-domain
+pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::flush_kind(buffered_len: u32) -> OutputBatchFlushKind	stream-output-batch-policy
+pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::needs_flush_before_enqueue(buffered_len: u32) -> bool	stream-output-batch-policy
+pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::next_len_after_enqueue(buffered_len: u32) -> u32	stream-output-batch-policy
+pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::sends_immediately(unbatched_input: bool) -> bool	stream-unbatched-input-boundary
+pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::should_batch(unbatched_input: bool) -> bool	stream-unbatched-input-boundary
+pub const fn fraktor_stream_domain::buffer::BufferSelection::select(size: u32, max_fixed_buffer_size: u32) -> Option<BufferAllocationKind>	stream-buffer-selection
+pub const fn fraktor_stream_domain::buffer::ModuloRebase::compute_shift(threshold: u64, capacity: u64) -> Option<u64>	gap-stream-domain
+pub const fn fraktor_stream_domain::buffer::ModuloRebase::rebase_indices(read_idx: u64, write_idx: u64, shift: u64) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::buffer::RingBufferBounds::can_grow(current_cap: u32, max_size: u32) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::buffer::RingBufferBounds::is_power_of_two(n: u32) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::buffer::RingBufferBounds::validate(initial_size: u32, max_size: u32) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::buffering::BatchBudget::flush_and_reseed(self, pending_cost: Option<i64>) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::buffering::BatchBudget::new(max: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::buffering::BatchBudget::restart(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::buffering::BatchBudget::try_consume(self, cost: i64) -> (Self, BatchStep)	gap-stream-domain
+pub const fn fraktor_stream_domain::buffering::BufferOverflowPolicy::decide(strategy: OverflowStrategyKind, current_len: u32, capacity: u32) -> BufferOverflowAction	gap-stream-domain
+pub const fn fraktor_stream_domain::buffering::OverflowStrategyKind::is_backpressure(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::byte_string_parser::ParseRecursionBudget::new(recursion_limit: u32) -> Self	stream-parser-recursion
+pub const fn fraktor_stream_domain::byte_string_parser::ParseRecursionBudget::try_step(self) -> Option<Self>	stream-parser-recursion
+pub const fn fraktor_stream_domain::compression::CompressedOutput::of(length: usize) -> Self	stream-compression-compressed-output
+pub const fn fraktor_stream_domain::compression::Crc32::bit_step(register: u32) -> u32	stream-compression-crc32
+pub const fn fraktor_stream_domain::compression::Crc32::byte_step(register: u32, byte: u8) -> u32	stream-compression-crc32
+pub const fn fraktor_stream_domain::compression::Crc32::new() -> Self	stream-compression-crc32
+pub const fn fraktor_stream_domain::compression::Crc32::value(self) -> u32	stream-compression-crc32
+pub const fn fraktor_stream_domain::compression::DictionaryShape::classify(has_level: bool, has_offset: bool, has_length: bool) -> Self	stream-compression-dictionary-shape
+pub const fn fraktor_stream_domain::compression::DictionarySlice::is_within(offset: i32, length: i32, size: i32) -> bool	stream-compression-dictionary-slice
+pub const fn fraktor_stream_domain::compression::GzipFlags::has_comment(self) -> bool	stream-compression-gzip-flags
+pub const fn fraktor_stream_domain::compression::GzipFlags::has_extra(self) -> bool	stream-compression-gzip-flags
+pub const fn fraktor_stream_domain::compression::GzipFlags::has_header_crc(self) -> bool	stream-compression-gzip-flags
+pub const fn fraktor_stream_domain::compression::GzipFlags::has_name(self) -> bool	stream-compression-gzip-flags
+pub const fn fraktor_stream_domain::compression::GzipFlags::is_set(self, bit: u8) -> bool	stream-compression-gzip-flags
+pub const fn fraktor_stream_domain::compression::GzipFlags::new(flags: u8) -> Self	stream-compression-gzip-flags
+pub const fn fraktor_stream_domain::compression::GzipHeaderDecision::decide(id1: u8, id2: u8, method: u8) -> Self	stream-compression-gzip-header-decision
+pub const fn fraktor_stream_domain::compression::GzipHeaderDecision::first_magic_matches(byte: u8) -> bool	stream-compression-gzip-header-decision
+pub const fn fraktor_stream_domain::compression::GzipHeaderDecision::second_magic_matches(byte: u8) -> bool	stream-compression-gzip-header-decision
+pub const fn fraktor_stream_domain::compression::GzipTrailerDecision::checksum_matches(read_crc: u32, crc: u32) -> bool	stream-compression-gzip-trailer-decision
+pub const fn fraktor_stream_domain::compression::GzipTrailerDecision::decide(read_crc: u32, crc: u32, read_size: u32, bytes_written: u64) -> Self	stream-compression-gzip-trailer-decision
+pub const fn fraktor_stream_domain::compression::ZstdFinishDecision::finish(frame_complete: bool) -> Self	stream-compression-zstd-finish-decision
+pub const fn fraktor_stream_domain::compression::ZstdFinishDecision::on_upstream_finish(has_input: bool, output_pending: bool, frame_complete: bool, out_available: bool) -> Self	stream-compression-zstd-finish-decision
+pub const fn fraktor_stream_domain::compression::ZstdFinishDecision::output_pending(frame_complete: bool, output_full: bool) -> bool	stream-compression-zstd-finish-decision
+pub const fn fraktor_stream_domain::compression::ZstdParameterBounds::compression_valid(level: i32, window_log: i32) -> bool	stream-compression-zstd-parameter-bounds
+pub const fn fraktor_stream_domain::compression::ZstdParameterBounds::decompression_valid(max_bytes_per_chunk: i32, window_log_max: i32) -> bool	stream-compression-zstd-parameter-bounds
+pub const fn fraktor_stream_domain::compression::ZstdParameterBounds::level_valid(level: i32) -> bool	stream-compression-zstd-parameter-bounds
+pub const fn fraktor_stream_domain::compression::ZstdParameterBounds::window_log_valid(window_log: i32) -> bool	stream-compression-zstd-parameter-bounds
+pub const fn fraktor_stream_domain::converters::OutputStreamPermits::acquire(self) -> (Self, PermitAcquisition)	stream-output-stream-permits
+pub const fn fraktor_stream_domain::converters::OutputStreamPermits::new(max_buffer: usize) -> Self	stream-output-stream-permits
+pub const fn fraktor_stream_domain::converters::OutputStreamPermits::release(self) -> Self	stream-output-stream-permits
+pub const fn fraktor_stream_domain::converters::OutputStreamPermits::stop(self) -> Self	stream-output-stream-permits
+pub const fn fraktor_stream_domain::converters::ReadRequest::is_valid(self) -> bool	stream-converter-read-request
+pub const fn fraktor_stream_domain::converters::ReadRequest::new(array_length: i32, begin: i32, length: i32) -> Self	data-value
+pub const fn fraktor_stream_domain::converters::SinkPullGate::may_pull(self) -> bool	stream-converter-pull
+pub const fn fraktor_stream_domain::converters::SinkPullGate::new(queue_remaining: i32, already_pulled: bool) -> Self	data-value
+pub const fn fraktor_stream_domain::file_io::ChunkRead::has_data(self) -> bool	stream-file-read
+pub const fn fraktor_stream_domain::file_io::ChunkRead::is_end_of_file(self) -> bool	stream-file-read
+pub const fn fraktor_stream_domain::file_io::ChunkRead::new(read_bytes: i32, chunk_size: i32) -> Self	data-value
+pub const fn fraktor_stream_domain::file_io::DispatcherSelection::select(has_override: bool) -> Self	stream-file-dispatcher
+pub const fn fraktor_stream_domain::framing::FrameLengthLimit::is_exceeded_by(self, run_length: i32) -> bool	stream-delimiter-limit
+pub const fn fraktor_stream_domain::framing::FrameLengthLimit::new(maximum: i32) -> Self	data-value
+pub const fn fraktor_stream_domain::framing::LengthFieldDecision::decide(parsed_length: i32, frame_size: i32, minimum_chunk_size: i32, maximum_frame_length: i32, computed: bool) -> Self	stream-length-field-decision
+pub const fn fraktor_stream_domain::framing::OuterByteClass::classify(byte: u8) -> Self	stream-io-framing
+pub const fn fraktor_stream_domain::framing::OuterByteClass::of(is_object_start: bool, is_skippable: bool) -> Self	stream-json-outer-class
+pub const fn fraktor_stream_domain::graph_ops::BalanceDemand::may_dispatch(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BalanceDemand::new(output_ports: u32, wait_for_all_downstreams: bool) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BalanceDemand::on_downstream_finish(self, eager_cancel: bool, has_pulled: bool) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BalanceDemand::on_first_pull(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BidiTermination::opposite(self, outcome: StageOutcome) -> Option<StageOutcome>	stream-bidi-termination-decision
+pub const fn fraktor_stream_domain::graph_ops::BroadcastCancelPolicy::accepts_non_eager_index(index: usize, output_ports: usize) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BroadcastCancelPolicy::cancels_stage_eagerly(self, non_eager_output: bool) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BroadcastCancelPolicy::new(eager_cancel: bool, has_non_eager_outputs: bool) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BroadcastDemand::new(output_ports: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BroadcastDemand::on_downstream_finish(self, eager: bool, was_pending: bool) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BroadcastDemand::on_pull(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BroadcastDemand::on_push(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::BroadcastDemand::should_pull_upstream(self, upstream_pulled: bool) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::ConcatCursor::advance(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::ConcatCursor::is_active(self, index: u32) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::ConcatCursor::is_exhausted(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::ConcatCursor::new(input_ports: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::ConcatCursor::on_upstream_finish(self, index: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::FanInUpstreams::new(input_ports: u32, eager_complete: bool) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::FanInUpstreams::on_upstream_finish(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::FanInUpstreams::should_complete(self, has_pending: bool) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::FanInUpstreams::upstreams_closed(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::FreePortSearch::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::FreePortSearch::offer(self, index: usize, slot: PortSlot) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::FreePortSearch::result(self) -> Result<usize, GraphWiringError>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::GraphBuildStatus::after_step(self, ok: bool) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::GraphBuildStatus::ensure_building(self) -> Result<(), GraphWiringError>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::GraphBuildStatus::finalize(self, all_settled: bool) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::new(input_ports: u32, segment_size: u32) -> Result<Self, InterleaveConfigError>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::on_push(self) -> (Self, bool)	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::on_upstream_finish(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::successor(self, index: u32) -> u32	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::switch_to(self, index: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::upstreams_closed(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::MatOwnerCheck::check_owner(expected_owner: usize, actual_owner: usize) -> Result<(), GraphWiringError>	stream-actor-ref-backpressure-source
+pub const fn fraktor_stream_domain::graph_ops::MatOwnerCheck::reindex(index: usize, offset: usize) -> Option<usize>	stream-actor-ref-backpressure-source
+pub const fn fraktor_stream_domain::graph_ops::OrElseInput::closes_fallback(self, fallback_open: bool) -> bool	stream-or-else-input-decision
+pub const fn fraktor_stream_domain::graph_ops::OrElseInput::select(primary_open: bool, fallback_open: bool) -> Option<Self>	stream-or-else-input-decision
+pub const fn fraktor_stream_domain::graph_ops::PartitionDownstreams::new(output_ports: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PartitionDownstreams::on_downstream_finish(self, eager_cancel: bool) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PartitionTarget::classify(index: i64, output_ports: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PortBounds::check(stage: usize, port: usize, stage_count: usize, port_count: usize) -> Result<(), GraphWiringError>	stream-actor-ref-backpressure-source
+pub const fn fraktor_stream_domain::graph_ops::PortSlot::expose(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PortSlot::is_settled(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PortSlot::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PortSlot::wire(self) -> Result<Self, GraphWiringError>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::add_available(total: u64, available: bool, priority: u64) -> u64	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::WireTapBranch::controls_upstream(self) -> bool	stream-wire-tap-branch-decision
+pub const fn fraktor_stream_domain::hub::DemandSignal::new(buffer_size: usize) -> Option<Self>	stream-merge-hub
+pub const fn fraktor_stream_domain::hub::DemandSignal::on_element(self) -> (Self, Option<usize>)	stream-merge-hub
+pub const fn fraktor_stream_domain::hub::PartitionIntake::asks_at_once(self) -> bool	stream-partition-hub
+pub const fn fraktor_stream_domain::hub::PartitionIntake::goes_on(self, buffered: usize) -> bool	stream-partition-hub
+pub const fn fraktor_stream_domain::hub::PartitionIntake::has_room(self, buffered: usize) -> bool	stream-partition-hub
+pub const fn fraktor_stream_domain::hub::PartitionIntake::is_half_full(self, buffered: usize) -> bool	stream-partition-hub
+pub const fn fraktor_stream_domain::hub::PartitionIntake::new(start_after: usize, buffer_size: usize) -> Option<Self>	stream-partition-hub
+pub const fn fraktor_stream_domain::hub::PartitionIntake::on_registrations(self, attached: usize) -> Self	stream-partition-hub
+pub const fn fraktor_stream_domain::hub::PartitionIntake::routes(self, attached: usize) -> bool	stream-partition-hub
+pub const fn fraktor_stream_domain::hub::ProducerDemand::add(self, more: usize) -> Self	stream-merge-hub
+pub const fn fraktor_stream_domain::hub::ProducerDemand::new(buffer_size: usize) -> Self	stream-merge-hub
+pub const fn fraktor_stream_domain::hub::ProducerDemand::take_one(self) -> Option<Self>	stream-merge-hub
+pub const fn fraktor_stream_domain::interpreter::CellReuse::is_reused(element_size: usize) -> bool	stream-connection-cell-reuse
+pub const fn fraktor_stream_domain::interpreter::ChaseBudget::abort(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::interpreter::ChaseBudget::new(chase_limit: u32, events_remaining: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::interpreter::DriverResumeDecision::evaluate(actor_stopped: bool, current_limit: u32, has_pending_work: bool, was_resume_pending: bool) -> Self	stream-actor-graph-interpreter-driver
+pub const fn fraktor_stream_domain::interpreter::DriverResumeDecision::is_resume_pending(self) -> bool	stream-actor-graph-interpreter-driver
+pub const fn fraktor_stream_domain::interpreter::DriverResumeDecision::must_remove_queued_resume(has_limit: bool, resume_scheduled: bool, popped_own_short_circuit_resume: bool) -> bool	stream-actor-graph-interpreter-driver
+pub const fn fraktor_stream_domain::interpreter::EventBudget::consume_one(self) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::interpreter::EventBudget::new(limit: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::interpreter::EventBudget::remaining(self) -> u32	gap-stream-domain
+pub const fn fraktor_stream_domain::interpreter::ShellEventBudget::interpreter_limit(actor_limit: u32, shell_limit: u32) -> u32	stream-shell-event-budget
+pub const fn fraktor_stream_domain::interpreter::ShellEventBudget::remaining_actor_quota(actor_limit: u32, interpreter_limit: u32, remaining: u32) -> u32	stream-shell-event-budget
+pub const fn fraktor_stream_domain::interpreter::ShellEventBudget::shell_event_limit(input_buffer_max: u32) -> u32	stream-shell-event-budget
+pub const fn fraktor_stream_domain::interpreter::ShellEventBudget::should_yield_turn(remaining_quota: u32) -> bool	stream-shell-event-budget
+pub const fn fraktor_stream_domain::interpreter::StagePanicDecision::classify(moment: StagePanicMoment, active_stage_present: bool, silent_stop_allowed: bool) -> Self	stream-stage-panic-decision
+pub const fn fraktor_stream_domain::interpreter::StagePanicDecision::verdict(self) -> StagePanicVerdict	stream-stage-panic-decision
+pub const fn fraktor_stream_domain::lifecycle::CancelCauseKind::is_normal_cancellation(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::CancellationStrategyKind::resolve(self, cause: CancelCauseKind) -> StageOutcome	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::on_terminal(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::on_timer(self) -> (Self, bool)	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::schedule(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_complete_stage(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_fail_stage(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_flush_emit(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::start_emitting(self) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::FirstElementGate::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::FirstElementGate::observe(self) -> (Self, bool)	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::FirstElementGate::rearm(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::IteratorCompletion::after_push(upper_bound: Option<usize>) -> Self	stream-iterator-completion
+pub const fn fraktor_stream_domain::lifecycle::ShutdownCounter::complete_connection(self) -> (Self, bool)	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::ShutdownCounter::is_completed(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::ShutdownCounter::new(active_ports: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::ShutdownCounter::set_keep_going(self, enabled: bool) -> (Self, bool)	gap-stream-domain
+pub const fn fraktor_stream_domain::port::PortChaseState::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::port::PortState::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
+pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
+pub const fn fraktor_stream_domain::substream::TimerNumbers::new() -> Self	stream-timer-numbers
+pub const fn fraktor_stream_domain::supervision::RecoverWithBudget::can_retry(self) -> bool	gap-stream-domain
+pub const fn fraktor_stream_domain::supervision::RecoverWithBudget::new(max_retries: i32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::supervision::RecoverWithBudget::record_retry(self) -> Result<Self, RecoverBudgetError>	gap-stream-domain
+pub const fn fraktor_stream_domain::supervision::SupervisionOutcome::resolve(directive: SupervisionDirective) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::tcp::TcpCoalescePolicy::coalesce_writes(&self) -> u32	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_domain::tcp::TcpCoalescePolicy::delay_countdown(&self) -> u32	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_domain::tcp::TcpCoalescePolicy::is_delay_pending(&self) -> bool	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_domain::tcp::TcpCoalescePolicy::is_write_in_progress(&self) -> bool	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_domain::tcp::TcpCoalescePolicy::new(coalesce_writes: u32, write_buffer_size: usize) -> Self	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_domain::tcp::TcpCoalescePolicy::previous_buffer_len(&self) -> usize	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_domain::tcp::TcpCoalescePolicy::write_buffer_size(&self) -> usize	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_domain::termination_signal::TerminationState::new() -> Self	stream-kill-switch
+pub const fn fraktor_stream_domain::termination_signal::TerminationState::register(self) -> ListenerRegistration	stream-kill-switch
+pub const fn fraktor_stream_domain::termination_signal::TerminationState::signal(self) -> Option<SignalKind>	stream-kill-switch
+pub const fn fraktor_stream_domain::termination_signal::TerminationState::try_complete(self, kind: SignalKind) -> (Self, bool)	stream-kill-switch
+pub const fn fraktor_stream_domain::tls::RecordHeader::is_complete_at_start_of(held: &[u8]) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::RecordHeader::is_complete_in(self, held: usize) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsDrainState::drains_accepted(self) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsFlushStep::next(outbound_done: bool, output_closed: bool, needs_wrap: bool, output_demand: bool) -> Self	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsFlushWrap::judge(closed: bool, inbound_done: bool, produced: bool, needs_wrap: bool) -> Self	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsPhase::after_plaintext_cancel(self, cancel_ignored: bool, drains_accepted: bool, transport_cancelled: bool) -> Self	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsPhase::after_transport_cancel(self, plaintext_cancelled: bool) -> Self	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsPhase::delivers_plaintext(self, plaintext_cancelled: bool) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsPhase::ends_inbound(self, input: TlsTransportInput, drains_accepted: bool) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsPhase::owes_flush(self, close_owed: bool) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsPhase::reads_records(self, close_owed: bool, transport_demand: bool, plaintext_taken: bool) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsPhase::wraps_in_own_turn(self, close_owed: bool, drains_accepted: bool) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsTransportInput::is_depleted(self) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::TlsTransportInput::needs_bytes(self) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::leaves_incomplete_record(self, handshake: TlsUnwrapHandshake, unread: &[u8]) -> bool	stream-io-tls
+pub const fn fraktor_stream_domain::traversal::BidiAtopIdentity::decide(left_is_identity: bool, right_is_identity: bool, keep: Option<KeepKind>) -> BidiAtopStrategy	stream-bidi-atop-identity
+pub const fn fraktor_stream_domain::traversal::IslandCursor::exit_to_parent(self, child_consumed: u32) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::traversal::IslandCursor::local_in_slot(self, global_offset: u32) -> Option<u32>	gap-stream-domain
+pub const fn fraktor_stream_domain::traversal::IslandCursor::new(island_id: u32, global_base: u32) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::traversal::KeepPlan::linear_stack_effect(depth: u32, kind: KeepKind) -> Option<u32>	gap-stream-domain
+pub const fn fraktor_stream_domain::traversal::MatStackDelta::apply_delta(depth: u32, op: MatOpKind) -> Option<u32>	gap-stream-domain
+pub const fn fraktor_stream_domain::traversal::WireLocality::classify(src_island: u32, dst_island: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel::async_time::FlowWithContext::from_tuples(flow: Flow<(In, CtxIn), (Out, CtxOut), Mat>) -> Self	stream-with-context-propagation
 pub const fn fraktor_stream_kernel::async_time::ManualClock::new(start: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimerRegistry::clock(&self) -> &SharedClock	gap-stream-runtime
@@ -1922,319 +2235,6 @@ pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::linear(
 pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::linear_default_offset(&self) -> isize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::new(unwired_outs: usize) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::unwired_outs(&self) -> usize	gap-stream-runtime
-pub const fn fraktor_stream_kernel_domain::actor_interop::AckGate::admit(self) -> AckGateAdmission	stream-actor-ref-backpressure-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::AckGate::after_admission(self, admission: AckGateAdmission) -> Self	stream-actor-ref-backpressure-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::AckGate::try_push(self, out_available: bool, completing: bool) -> AckPush	stream-actor-ref-backpressure-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::buffer_len_after(self, used: u32) -> u32	stream-actor-ref-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::decide(max_buffer: u32, used: u32, completing: bool, out_available: bool, strategy: OverflowStrategyKind) -> Self	stream-actor-ref-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::dropped_from_buffer(self, used: u32) -> u32	stream-actor-ref-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::fails_stage(self) -> bool	stream-actor-ref-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::classify(failure_matched: bool, completion: Option<CompletionStrategyKind>) -> Self	stream-actor-ref-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::classify(is_status_failure: bool, is_timeout: bool, type_matches: bool) -> Self	stream-ask-watch
-pub const fn fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::fails_fast(self, stop_on_failure: bool) -> bool	stream-ask-watch
-pub const fn fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::is_failure(self) -> bool	stream-ask-watch
-pub const fn fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::skips_on_head(self, stop_on_failure: bool) -> bool	stream-ask-watch
-pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::finishes_on_upstream_finish(len: u32) -> bool	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::max(self) -> u32	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::on_ack(self, len: u32, upstream_finished: bool) -> SinkAckStep	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::on_push(self, len: u32, ack_ready: bool) -> SinkPushStep	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::validate(max: u32) -> Option<Self>	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::DrainingCompletion::completes(completing: bool, remaining: u32) -> bool	stream-actor-ref-source
-pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::attaches_cause_object(level: LogLevelKind) -> bool	stream-log
-pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::defaults() -> Self	stream-log
-pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::is_enabled(level: LogLevelKind) -> bool	stream-log
-pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::level_for(self, kind: LogEventKind) -> LogLevelKind	stream-log
-pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::new(on_element: LogLevelKind, on_finish: LogLevelKind, on_failure: LogLevelKind) -> Self	stream-log
-pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::should_evaluate_extract(self) -> bool	stream-log
-pub const fn fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::after_drain(self, queue_empty: bool, stage_completed: bool) -> Self	stream-stage-actor
-pub const fn fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::after_tell(self, outcome: TellOutcome) -> Self	stream-stage-actor
-pub const fn fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::is_stopped(self) -> bool	stream-stage-actor
-pub const fn fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::tell_outcome(self, stage_completed: bool) -> TellOutcome	stream-stage-actor
-pub const fn fraktor_stream_kernel_domain::actor_interop::TerminalSignal::abrupt_on_post_stop(self) -> bool	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::TerminalSignal::is_signalled(self) -> bool	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::TerminalSignal::new() -> Self	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::TerminalSignal::signal(&mut self)	stream-actor-ref-sink
-pub const fn fraktor_stream_kernel_domain::actor_interop::TerminatedRouting::route(watching: bool) -> Self	stream-stage-actor
-pub const fn fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::for_ask(is_ask: bool) -> Self	stream-ask-watch
-pub const fn fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::is_ask(self) -> bool	stream-ask-watch
-pub const fn fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::renamed_for_ask(self) -> Self	stream-ask-watch
-pub const fn fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::on_invoke(self) -> AsyncInvokeDecision	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::on_start(self) -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::on_stop(self) -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::runs_handler(self) -> bool	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::DirectiveCache::needs_evaluation(self) -> bool	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::DirectiveCache::new() -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::DirectiveCache::resolve(self, fresh: SupervisionDirective) -> (Self, SupervisionDirective)	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::InFlightBudget::has_room(self) -> bool	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::InFlightBudget::held(self) -> u32	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::InFlightBudget::new(parallelism: MapAsyncParallelism) -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::InFlightBudget::parallelism(self) -> u32	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::InFlightBudget::release(self) -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::InFlightBudget::take(self) -> Option<Self>	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism::get(self) -> u32	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism::validate(parallelism: i32) -> Result<Self, MapAsyncParallelismError>	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::OrderedEmitDecision::decide(head: HeadSlot, out_available: bool) -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::admits(self, generation: u64) -> bool	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::generation(self) -> u64	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::lease(self) -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::new() -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::occupy(self) -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::vacate(self) -> Self	stream-async-slots
-pub const fn fraktor_stream_kernel_domain::async_time::BackpressureDeadline::is_expired(self, now: i64) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::BackpressureDeadline::is_waiting_demand(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::BackpressureDeadline::on_pull(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::BackpressureDeadline::on_push(self, now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::BackpressureDeadline::start(now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::is_expired(self, now: i64) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::next_deadline(self) -> i64	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::on_activity(self, now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::start(now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::KeepAliveDecision::decide(deadline: IdleDeadline, now: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RestartConditions::asks_predicate(self) -> bool	stream-restart-conditions
-pub const fn fraktor_stream_kernel_domain::async_time::RestartConditions::new(ended: WrappedStreamEnd, finishing: bool, limit_reached: bool, only_on_failures: bool) -> Self	stream-restart-conditions
-pub const fn fraktor_stream_kernel_domain::async_time::RestartConditions::restarts(self, accepted: bool) -> bool	stream-restart-conditions
-pub const fn fraktor_stream_kernel_domain::async_time::RestartLogLevels::level_for(self, restart_count: i32, least: LogLevelKind) -> LogLevelKind	stream-restart-log-level
-pub const fn fraktor_stream_kernel_domain::async_time::RestartLogLevels::new(level: LogLevelKind, critical: LogLevelKind, critical_after: i32) -> Self	stream-restart-log-level
-pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::is_overdue(self, now: i64) -> bool	stream-restart-window
-pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::max_restarts_reached(self, now: i64, max_restarts: i32) -> (Self, bool)	stream-restart-window
-pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::new(now: i64, within_nanos: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::on_restart(self, now: i64, within_nanos: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::restart_count(self) -> i32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::schedule_restart(self) -> Self	stream-restart-window
-pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::is_exhausted(self, max_retries: i32) -> bool	stream-retry-flow
-pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::new() -> Self	stream-retry-flow
-pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::plan_retry(self) -> Self	stream-retry-flow
-pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::retry_no(self) -> i32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::ThrottleDecision::completes_on_upstream_finish(out_available: bool, timer_active: bool) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::ThrottleDecision::decide(mode: ThrottleMode, delay_nanos: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::ThrottleRate::cost(self) -> i32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::ThrottleRate::effective_maximum_burst(self) -> i64	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::ThrottleRate::mode(self) -> ThrottleMode	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::ThrottleRate::nanos_between_tokens(self) -> i64	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::ThrottleRate::per_nanos(self) -> i64	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::TimeoutCheckInterval::of(timeout_nanos: i64) -> i64	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::clamp_interval(interval_nanos: i64) -> i64	stream-stage-timer-cadence
-pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::fixed_delay(interval_nanos: i64) -> Self	stream-stage-timer-cadence
-pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::fixed_rate(interval_nanos: i64) -> Option<Self>	stream-stage-timer-cadence
-pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::is_repeating(self) -> bool	stream-stage-timer-cadence
-pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::next_deadline(self, scheduled_deadline: i64, now: i64) -> Option<i64>	stream-stage-timer-cadence
-pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::active_generation(self) -> u64	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::cancel(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::deliver(self, generation: u64) -> (Self, bool)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::generation(self) -> u64	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::is_active(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::schedule(self, repeating: bool) -> (Self, u64)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::attributes::AttributeEntry::new(kind: AttributeKind, value_id: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::BoundaryDemand::remaining(self) -> i64	stored-value
-pub const fn fraktor_stream_kernel_domain::boundary::BoundaryDemand::zero() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::InputBufferBudget::new(capacity: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::InputBufferBudget::on_cancel(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::InputBufferBudget::on_complete(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::InputBufferBudget::on_subscribe(self) -> (Self, u32)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::InputBufferConfig::initial(self) -> u32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::InputBufferConfig::max(self) -> u32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::InputBufferConfig::request_batch_size(size: u32) -> u32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::flush_kind(buffered_len: u32) -> OutputBatchFlushKind	stream-output-batch-policy
-pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::needs_flush_before_enqueue(buffered_len: u32) -> bool	stream-output-batch-policy
-pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::next_len_after_enqueue(buffered_len: u32) -> u32	stream-output-batch-policy
-pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::sends_immediately(unbatched_input: bool) -> bool	stream-unbatched-input-boundary
-pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::should_batch(unbatched_input: bool) -> bool	stream-unbatched-input-boundary
-pub const fn fraktor_stream_kernel_domain::buffer::BufferSelection::select(size: u32, max_fixed_buffer_size: u32) -> Option<BufferAllocationKind>	stream-buffer-selection
-pub const fn fraktor_stream_kernel_domain::buffer::ModuloRebase::compute_shift(threshold: u64, capacity: u64) -> Option<u64>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffer::ModuloRebase::rebase_indices(read_idx: u64, write_idx: u64, shift: u64) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffer::RingBufferBounds::can_grow(current_cap: u32, max_size: u32) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffer::RingBufferBounds::is_power_of_two(n: u32) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffer::RingBufferBounds::validate(initial_size: u32, max_size: u32) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffering::BatchBudget::flush_and_reseed(self, pending_cost: Option<i64>) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffering::BatchBudget::new(max: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffering::BatchBudget::restart(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffering::BatchBudget::try_consume(self, cost: i64) -> (Self, BatchStep)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffering::BufferOverflowPolicy::decide(strategy: OverflowStrategyKind, current_len: u32, capacity: u32) -> BufferOverflowAction	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::buffering::OverflowStrategyKind::is_backpressure(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::byte_string_parser::ParseRecursionBudget::new(recursion_limit: u32) -> Self	stream-parser-recursion
-pub const fn fraktor_stream_kernel_domain::byte_string_parser::ParseRecursionBudget::try_step(self) -> Option<Self>	stream-parser-recursion
-pub const fn fraktor_stream_kernel_domain::compression::CompressedOutput::of(length: usize) -> Self	stream-compression-compressed-output
-pub const fn fraktor_stream_kernel_domain::compression::Crc32::bit_step(register: u32) -> u32	stream-compression-crc32
-pub const fn fraktor_stream_kernel_domain::compression::Crc32::byte_step(register: u32, byte: u8) -> u32	stream-compression-crc32
-pub const fn fraktor_stream_kernel_domain::compression::Crc32::new() -> Self	stream-compression-crc32
-pub const fn fraktor_stream_kernel_domain::compression::Crc32::value(self) -> u32	stream-compression-crc32
-pub const fn fraktor_stream_kernel_domain::compression::DictionaryShape::classify(has_level: bool, has_offset: bool, has_length: bool) -> Self	stream-compression-dictionary-shape
-pub const fn fraktor_stream_kernel_domain::compression::DictionarySlice::is_within(offset: i32, length: i32, size: i32) -> bool	stream-compression-dictionary-slice
-pub const fn fraktor_stream_kernel_domain::compression::GzipFlags::has_comment(self) -> bool	stream-compression-gzip-flags
-pub const fn fraktor_stream_kernel_domain::compression::GzipFlags::has_extra(self) -> bool	stream-compression-gzip-flags
-pub const fn fraktor_stream_kernel_domain::compression::GzipFlags::has_header_crc(self) -> bool	stream-compression-gzip-flags
-pub const fn fraktor_stream_kernel_domain::compression::GzipFlags::has_name(self) -> bool	stream-compression-gzip-flags
-pub const fn fraktor_stream_kernel_domain::compression::GzipFlags::is_set(self, bit: u8) -> bool	stream-compression-gzip-flags
-pub const fn fraktor_stream_kernel_domain::compression::GzipFlags::new(flags: u8) -> Self	stream-compression-gzip-flags
-pub const fn fraktor_stream_kernel_domain::compression::GzipHeaderDecision::decide(id1: u8, id2: u8, method: u8) -> Self	stream-compression-gzip-header-decision
-pub const fn fraktor_stream_kernel_domain::compression::GzipHeaderDecision::first_magic_matches(byte: u8) -> bool	stream-compression-gzip-header-decision
-pub const fn fraktor_stream_kernel_domain::compression::GzipHeaderDecision::second_magic_matches(byte: u8) -> bool	stream-compression-gzip-header-decision
-pub const fn fraktor_stream_kernel_domain::compression::GzipTrailerDecision::checksum_matches(read_crc: u32, crc: u32) -> bool	stream-compression-gzip-trailer-decision
-pub const fn fraktor_stream_kernel_domain::compression::GzipTrailerDecision::decide(read_crc: u32, crc: u32, read_size: u32, bytes_written: u64) -> Self	stream-compression-gzip-trailer-decision
-pub const fn fraktor_stream_kernel_domain::compression::ZstdFinishDecision::finish(frame_complete: bool) -> Self	stream-compression-zstd-finish-decision
-pub const fn fraktor_stream_kernel_domain::compression::ZstdFinishDecision::on_upstream_finish(has_input: bool, output_pending: bool, frame_complete: bool, out_available: bool) -> Self	stream-compression-zstd-finish-decision
-pub const fn fraktor_stream_kernel_domain::compression::ZstdFinishDecision::output_pending(frame_complete: bool, output_full: bool) -> bool	stream-compression-zstd-finish-decision
-pub const fn fraktor_stream_kernel_domain::compression::ZstdParameterBounds::compression_valid(level: i32, window_log: i32) -> bool	stream-compression-zstd-parameter-bounds
-pub const fn fraktor_stream_kernel_domain::compression::ZstdParameterBounds::decompression_valid(max_bytes_per_chunk: i32, window_log_max: i32) -> bool	stream-compression-zstd-parameter-bounds
-pub const fn fraktor_stream_kernel_domain::compression::ZstdParameterBounds::level_valid(level: i32) -> bool	stream-compression-zstd-parameter-bounds
-pub const fn fraktor_stream_kernel_domain::compression::ZstdParameterBounds::window_log_valid(window_log: i32) -> bool	stream-compression-zstd-parameter-bounds
-pub const fn fraktor_stream_kernel_domain::converters::OutputStreamPermits::acquire(self) -> (Self, PermitAcquisition)	stream-output-stream-permits
-pub const fn fraktor_stream_kernel_domain::converters::OutputStreamPermits::new(max_buffer: usize) -> Self	stream-output-stream-permits
-pub const fn fraktor_stream_kernel_domain::converters::OutputStreamPermits::release(self) -> Self	stream-output-stream-permits
-pub const fn fraktor_stream_kernel_domain::converters::OutputStreamPermits::stop(self) -> Self	stream-output-stream-permits
-pub const fn fraktor_stream_kernel_domain::converters::ReadRequest::is_valid(self) -> bool	stream-converter-read-request
-pub const fn fraktor_stream_kernel_domain::converters::ReadRequest::new(array_length: i32, begin: i32, length: i32) -> Self	data-value
-pub const fn fraktor_stream_kernel_domain::converters::SinkPullGate::may_pull(self) -> bool	stream-converter-pull
-pub const fn fraktor_stream_kernel_domain::converters::SinkPullGate::new(queue_remaining: i32, already_pulled: bool) -> Self	data-value
-pub const fn fraktor_stream_kernel_domain::file_io::ChunkRead::has_data(self) -> bool	stream-file-read
-pub const fn fraktor_stream_kernel_domain::file_io::ChunkRead::is_end_of_file(self) -> bool	stream-file-read
-pub const fn fraktor_stream_kernel_domain::file_io::ChunkRead::new(read_bytes: i32, chunk_size: i32) -> Self	data-value
-pub const fn fraktor_stream_kernel_domain::file_io::DispatcherSelection::select(has_override: bool) -> Self	stream-file-dispatcher
-pub const fn fraktor_stream_kernel_domain::framing::FrameLengthLimit::is_exceeded_by(self, run_length: i32) -> bool	stream-delimiter-limit
-pub const fn fraktor_stream_kernel_domain::framing::FrameLengthLimit::new(maximum: i32) -> Self	data-value
-pub const fn fraktor_stream_kernel_domain::framing::LengthFieldDecision::decide(parsed_length: i32, frame_size: i32, minimum_chunk_size: i32, maximum_frame_length: i32, computed: bool) -> Self	stream-length-field-decision
-pub const fn fraktor_stream_kernel_domain::framing::OuterByteClass::classify(byte: u8) -> Self	stream-io-framing
-pub const fn fraktor_stream_kernel_domain::framing::OuterByteClass::of(is_object_start: bool, is_skippable: bool) -> Self	stream-json-outer-class
-pub const fn fraktor_stream_kernel_domain::graph_ops::BalanceDemand::may_dispatch(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BalanceDemand::new(output_ports: u32, wait_for_all_downstreams: bool) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BalanceDemand::on_downstream_finish(self, eager_cancel: bool, has_pulled: bool) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BalanceDemand::on_first_pull(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BidiTermination::opposite(self, outcome: StageOutcome) -> Option<StageOutcome>	stream-bidi-termination-decision
-pub const fn fraktor_stream_kernel_domain::graph_ops::BroadcastCancelPolicy::accepts_non_eager_index(index: usize, output_ports: usize) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BroadcastCancelPolicy::cancels_stage_eagerly(self, non_eager_output: bool) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BroadcastCancelPolicy::new(eager_cancel: bool, has_non_eager_outputs: bool) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BroadcastDemand::new(output_ports: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BroadcastDemand::on_downstream_finish(self, eager: bool, was_pending: bool) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BroadcastDemand::on_pull(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BroadcastDemand::on_push(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::BroadcastDemand::should_pull_upstream(self, upstream_pulled: bool) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::ConcatCursor::advance(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::ConcatCursor::is_active(self, index: u32) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::ConcatCursor::is_exhausted(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::ConcatCursor::new(input_ports: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::ConcatCursor::on_upstream_finish(self, index: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::new(input_ports: u32, eager_complete: bool) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::on_upstream_finish(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::should_complete(self, has_pending: bool) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::upstreams_closed(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::FreePortSearch::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::FreePortSearch::offer(self, index: usize, slot: PortSlot) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::FreePortSearch::result(self) -> Result<usize, GraphWiringError>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::after_step(self, ok: bool) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::ensure_building(self) -> Result<(), GraphWiringError>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::finalize(self, all_settled: bool) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::new(input_ports: u32, segment_size: u32) -> Result<Self, InterleaveConfigError>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::on_push(self) -> (Self, bool)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::on_upstream_finish(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::successor(self, index: u32) -> u32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::switch_to(self, index: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::upstreams_closed(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::MatOwnerCheck::check_owner(expected_owner: usize, actual_owner: usize) -> Result<(), GraphWiringError>	stream-actor-ref-backpressure-source
-pub const fn fraktor_stream_kernel_domain::graph_ops::MatOwnerCheck::reindex(index: usize, offset: usize) -> Option<usize>	stream-actor-ref-backpressure-source
-pub const fn fraktor_stream_kernel_domain::graph_ops::OrElseInput::closes_fallback(self, fallback_open: bool) -> bool	stream-or-else-input-decision
-pub const fn fraktor_stream_kernel_domain::graph_ops::OrElseInput::select(primary_open: bool, fallback_open: bool) -> Option<Self>	stream-or-else-input-decision
-pub const fn fraktor_stream_kernel_domain::graph_ops::PartitionDownstreams::new(output_ports: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PartitionDownstreams::on_downstream_finish(self, eager_cancel: bool) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PartitionTarget::classify(index: i64, output_ports: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PortBounds::check(stage: usize, port: usize, stage_count: usize, port_count: usize) -> Result<(), GraphWiringError>	stream-actor-ref-backpressure-source
-pub const fn fraktor_stream_kernel_domain::graph_ops::PortSlot::expose(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PortSlot::is_settled(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PortSlot::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PortSlot::wire(self) -> Result<Self, GraphWiringError>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::add_available(total: u64, available: bool, priority: u64) -> u64	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::graph_ops::WireTapBranch::controls_upstream(self) -> bool	stream-wire-tap-branch-decision
-pub const fn fraktor_stream_kernel_domain::hub::DemandSignal::new(buffer_size: usize) -> Option<Self>	stream-merge-hub
-pub const fn fraktor_stream_kernel_domain::hub::DemandSignal::on_element(self) -> (Self, Option<usize>)	stream-merge-hub
-pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::asks_at_once(self) -> bool	stream-partition-hub
-pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::goes_on(self, buffered: usize) -> bool	stream-partition-hub
-pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::has_room(self, buffered: usize) -> bool	stream-partition-hub
-pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::is_half_full(self, buffered: usize) -> bool	stream-partition-hub
-pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::new(start_after: usize, buffer_size: usize) -> Option<Self>	stream-partition-hub
-pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::on_registrations(self, attached: usize) -> Self	stream-partition-hub
-pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::routes(self, attached: usize) -> bool	stream-partition-hub
-pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::add(self, more: usize) -> Self	stream-merge-hub
-pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::new(buffer_size: usize) -> Self	stream-merge-hub
-pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::take_one(self) -> Option<Self>	stream-merge-hub
-pub const fn fraktor_stream_kernel_domain::interpreter::CellReuse::is_reused(element_size: usize) -> bool	stream-connection-cell-reuse
-pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::abort(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::new(chase_limit: u32, events_remaining: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::evaluate(actor_stopped: bool, current_limit: u32, has_pending_work: bool, was_resume_pending: bool) -> Self	stream-actor-graph-interpreter-driver
-pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::is_resume_pending(self) -> bool	stream-actor-graph-interpreter-driver
-pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::must_remove_queued_resume(has_limit: bool, resume_scheduled: bool, popped_own_short_circuit_resume: bool) -> bool	stream-actor-graph-interpreter-driver
-pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::consume_one(self) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::new(limit: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::remaining(self) -> u32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::interpreter_limit(actor_limit: u32, shell_limit: u32) -> u32	stream-shell-event-budget
-pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::remaining_actor_quota(actor_limit: u32, interpreter_limit: u32, remaining: u32) -> u32	stream-shell-event-budget
-pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::shell_event_limit(input_buffer_max: u32) -> u32	stream-shell-event-budget
-pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::should_yield_turn(remaining_quota: u32) -> bool	stream-shell-event-budget
-pub const fn fraktor_stream_kernel_domain::interpreter::StagePanicDecision::classify(moment: StagePanicMoment, active_stage_present: bool, silent_stop_allowed: bool) -> Self	stream-stage-panic-decision
-pub const fn fraktor_stream_kernel_domain::interpreter::StagePanicDecision::verdict(self) -> StagePanicVerdict	stream-stage-panic-decision
-pub const fn fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::is_normal_cancellation(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind::resolve(self, cause: CancelCauseKind) -> StageOutcome	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::DelayedCancellation::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::DelayedCancellation::on_terminal(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::DelayedCancellation::on_timer(self) -> (Self, bool)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::DelayedCancellation::schedule(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::on_complete_stage(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::on_fail_stage(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::on_flush_emit(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::start_emitting(self) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::FirstElementGate::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::FirstElementGate::observe(self) -> (Self, bool)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::FirstElementGate::rearm(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::IteratorCompletion::after_push(upper_bound: Option<usize>) -> Self	stream-iterator-completion
-pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::complete_connection(self) -> (Self, bool)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::is_completed(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::new(active_ports: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::set_keep_going(self, enabled: bool) -> (Self, bool)	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::port::PortChaseState::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::port::PortState::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
-pub const fn fraktor_stream_kernel_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
-pub const fn fraktor_stream_kernel_domain::substream::TimerNumbers::new() -> Self	stream-timer-numbers
-pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::can_retry(self) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::new(max_retries: i32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::record_retry(self) -> Result<Self, RecoverBudgetError>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::supervision::SupervisionOutcome::resolve(directive: SupervisionDirective) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::coalesce_writes(&self) -> u32	stream-tcp-coalesce-writes
-pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::delay_countdown(&self) -> u32	stream-tcp-coalesce-writes
-pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::is_delay_pending(&self) -> bool	stream-tcp-coalesce-writes
-pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::is_write_in_progress(&self) -> bool	stream-tcp-coalesce-writes
-pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::new(coalesce_writes: u32, write_buffer_size: usize) -> Self	stream-tcp-coalesce-writes
-pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::previous_buffer_len(&self) -> usize	stream-tcp-coalesce-writes
-pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::write_buffer_size(&self) -> usize	stream-tcp-coalesce-writes
-pub const fn fraktor_stream_kernel_domain::termination_signal::TerminationState::new() -> Self	stream-kill-switch
-pub const fn fraktor_stream_kernel_domain::termination_signal::TerminationState::register(self) -> ListenerRegistration	stream-kill-switch
-pub const fn fraktor_stream_kernel_domain::termination_signal::TerminationState::signal(self) -> Option<SignalKind>	stream-kill-switch
-pub const fn fraktor_stream_kernel_domain::termination_signal::TerminationState::try_complete(self, kind: SignalKind) -> (Self, bool)	stream-kill-switch
-pub const fn fraktor_stream_kernel_domain::tls::RecordHeader::is_complete_at_start_of(held: &[u8]) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::RecordHeader::is_complete_in(self, held: usize) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsDrainState::drains_accepted(self) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsFlushStep::next(outbound_done: bool, output_closed: bool, needs_wrap: bool, output_demand: bool) -> Self	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsFlushWrap::judge(closed: bool, inbound_done: bool, produced: bool, needs_wrap: bool) -> Self	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::after_plaintext_cancel(self, cancel_ignored: bool, drains_accepted: bool, transport_cancelled: bool) -> Self	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::after_transport_cancel(self, plaintext_cancelled: bool) -> Self	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::delivers_plaintext(self, plaintext_cancelled: bool) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::ends_inbound(self, input: TlsTransportInput, drains_accepted: bool) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::owes_flush(self, close_owed: bool) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::reads_records(self, close_owed: bool, transport_demand: bool, plaintext_taken: bool) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::wraps_in_own_turn(self, close_owed: bool, drains_accepted: bool) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsTransportInput::is_depleted(self) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsTransportInput::needs_bytes(self) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::leaves_incomplete_record(self, handshake: TlsUnwrapHandshake, unread: &[u8]) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::traversal::BidiAtopIdentity::decide(left_is_identity: bool, right_is_identity: bool, keep: Option<KeepKind>) -> BidiAtopStrategy	stream-bidi-atop-identity
-pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::exit_to_parent(self, child_consumed: u32) -> Option<Self>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::local_in_slot(self, global_offset: u32) -> Option<u32>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::new(island_id: u32, global_base: u32) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::traversal::KeepPlan::linear_stack_effect(depth: u32, kind: KeepKind) -> Option<u32>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::traversal::MatStackDelta::apply_delta(depth: u32, op: MatOpKind) -> Option<u32>	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::traversal::WireLocality::classify(src_island: u32, dst_island: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_port::PortIoError::kind(&self) -> IoErrorKind	data-value
 pub const fn fraktor_stream_port::file::FileWriteOptions::append() -> Self	data-value
 pub const fn fraktor_stream_port::file::FileWriteOptions::overwrite() -> Self	data-value
@@ -2500,6 +2500,20 @@ pub const fraktor_stream::dsl::Compression::ZSTD_MAX_COMPRESSION_LEVEL: i32	data
 pub const fraktor_stream::dsl::Compression::ZSTD_MAX_WINDOW_LOG: i32	data-value
 pub const fraktor_stream::dsl::Compression::ZSTD_MIN_COMPRESSION_LEVEL: i32	data-value
 pub const fraktor_stream::dsl::Compression::ZSTD_MIN_WINDOW_LOG: i32	data-value
+pub const fraktor_stream_domain::async_time::BackoffDelay::MAX_FACTOR_PPM: u64	gap-stream-domain
+pub const fraktor_stream_domain::async_time::BackoffDelay::PPM: u64	gap-stream-domain
+pub const fraktor_stream_domain::async_time::ThrottleRate::AUTOMATIC_MAXIMUM_BURST: i32	gap-stream-domain
+pub const fraktor_stream_domain::boundary::OutputBatchPolicy::INITIAL_BATCH_SIZE: u32	stream-output-batch-policy
+pub const fraktor_stream_domain::boundary::OutputBatchPolicy::MAX_BATCH_SIZE: u32	stream-output-batch-policy
+pub const fraktor_stream_domain::buffer::BufferSelection::FIXED_QUEUE_SIZE: u32	gap-stream-domain
+pub const fraktor_stream_domain::buffer::RingBufferBounds::MAX_ALLOWED_SIZE: u32	gap-stream-domain
+pub const fraktor_stream_domain::compression::ZstdParameterBounds::DEFAULT_LEVEL: i32	data-value
+pub const fraktor_stream_domain::compression::ZstdParameterBounds::MAX_BLOCK_SIZE: i32	data-value
+pub const fraktor_stream_domain::compression::ZstdParameterBounds::MAX_LEVEL: i32	data-value
+pub const fraktor_stream_domain::compression::ZstdParameterBounds::MAX_WINDOW_LOG: i32	data-value
+pub const fraktor_stream_domain::compression::ZstdParameterBounds::MIN_LEVEL: i32	data-value
+pub const fraktor_stream_domain::compression::ZstdParameterBounds::MIN_WINDOW_LOG: i32	data-value
+pub const fraktor_stream_domain::interpreter::ShellEventBudget::SHELL_EVENT_LIMIT_MULTIPLIER: u32	stream-shell-event-budget
 pub const fraktor_stream_kernel::async_time::TimerKey::STAGE: Self	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::DEFAULT_DISPATCHER: &'static str	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::IO_DISPATCHER: &'static str	stream-blocking-io-dispatcher
@@ -2517,20 +2531,6 @@ pub const fraktor_stream_kernel::kernel::compression::GZIP_HEADER: [u8; 10]	data
 pub const fraktor_stream_kernel::kernel::hub::partition::PartitionHub::DEFAULT_BUFFER_SIZE: usize	stream-partition-hub
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::CREATION_TIMEOUT_PATH: &str	stream-system-materializer-guardian
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH: &str	stream-stage-error-log
-pub const fraktor_stream_kernel_domain::async_time::BackoffDelay::MAX_FACTOR_PPM: u64	gap-stream-domain
-pub const fraktor_stream_kernel_domain::async_time::BackoffDelay::PPM: u64	gap-stream-domain
-pub const fraktor_stream_kernel_domain::async_time::ThrottleRate::AUTOMATIC_MAXIMUM_BURST: i32	gap-stream-domain
-pub const fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::INITIAL_BATCH_SIZE: u32	stream-output-batch-policy
-pub const fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::MAX_BATCH_SIZE: u32	stream-output-batch-policy
-pub const fraktor_stream_kernel_domain::buffer::BufferSelection::FIXED_QUEUE_SIZE: u32	gap-stream-domain
-pub const fraktor_stream_kernel_domain::buffer::RingBufferBounds::MAX_ALLOWED_SIZE: u32	gap-stream-domain
-pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::DEFAULT_LEVEL: i32	data-value
-pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MAX_BLOCK_SIZE: i32	data-value
-pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MAX_LEVEL: i32	data-value
-pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MAX_WINDOW_LOG: i32	data-value
-pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MIN_LEVEL: i32	data-value
-pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MIN_WINDOW_LOG: i32	data-value
-pub const fraktor_stream_kernel_domain::interpreter::ShellEventBudget::SHELL_EVENT_LIMIT_MULTIPLIER: u32	stream-shell-event-budget
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::EMPTY: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::JSON_DOCUMENT: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::LARGE: &'static str	data-value
@@ -2993,6 +2993,83 @@ pub enum fraktor_remote_testkit::testconductor::messages::ServerOp	remote-testki
 pub enum fraktor_remote_testkit::testconductor::messages::Termination	remote-testkit-conductor
 pub enum fraktor_remote_testkit::testconductor::throttle_domain::Direction	remote-testkit-conductor
 pub enum fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode	remote-testkit-conductor
+pub enum fraktor_stream_domain::actor_interop::AckGate	stream-actor-ref-backpressure-source
+pub enum fraktor_stream_domain::actor_interop::AckGateAdmission	stream-actor-ref-backpressure-source
+pub enum fraktor_stream_domain::actor_interop::ActorRefElementDecision	stream-actor-ref-source
+pub enum fraktor_stream_domain::actor_interop::ActorRefMessageClass	stream-actor-ref-source
+pub enum fraktor_stream_domain::actor_interop::AskReplyOutcome	stream-ask-watch
+pub enum fraktor_stream_domain::actor_interop::CompletionStrategyKind	stream-actor-ref-source
+pub enum fraktor_stream_domain::actor_interop::LogEventKind	stream-log
+pub enum fraktor_stream_domain::actor_interop::LogLevelKind	stream-log
+pub enum fraktor_stream_domain::actor_interop::NumericAck	stream-numeric-ack
+pub enum fraktor_stream_domain::actor_interop::SinkAckStep	stream-actor-ref-sink
+pub enum fraktor_stream_domain::actor_interop::StageActorDispatch	stream-stage-actor
+pub enum fraktor_stream_domain::actor_interop::TellOutcome	stream-stage-actor
+pub enum fraktor_stream_domain::actor_interop::TerminatedRouting	stream-stage-actor
+pub enum fraktor_stream_domain::actor_interop::WatchedStageKind	stream-ask-watch
+pub enum fraktor_stream_domain::async_slots::AsyncCallbackPhase	data-value
+pub enum fraktor_stream_domain::async_slots::AsyncInvokeDecision	data-value
+pub enum fraktor_stream_domain::async_slots::HeadSlot	data-value
+pub enum fraktor_stream_domain::async_slots::MapAsyncParallelismError	data-value
+pub enum fraktor_stream_domain::async_slots::OrderedEmitDecision	data-value
+pub enum fraktor_stream_domain::async_time::KeepAliveDecision	gap-stream-domain
+pub enum fraktor_stream_domain::async_time::ThrottleDecision	gap-stream-domain
+pub enum fraktor_stream_domain::async_time::ThrottleMode	gap-stream-domain
+pub enum fraktor_stream_domain::async_time::ThrottleRateError	gap-stream-domain
+pub enum fraktor_stream_domain::async_time::TimerCadence	stream-stage-timer-cadence
+pub enum fraktor_stream_domain::async_time::WrappedStreamEnd	data-value
+pub enum fraktor_stream_domain::attributes::AttributeKind	gap-stream-domain
+pub enum fraktor_stream_domain::boundary::BoundaryDemandError	gap-stream-domain
+pub enum fraktor_stream_domain::boundary::InputBufferError	gap-stream-domain
+pub enum fraktor_stream_domain::boundary::OutputBatchFlushKind	stream-output-batch-policy
+pub enum fraktor_stream_domain::buffer::BufferAllocationKind	gap-stream-domain
+pub enum fraktor_stream_domain::buffering::BatchStep	gap-stream-domain
+pub enum fraktor_stream_domain::buffering::BufferOverflowAction	gap-stream-domain
+pub enum fraktor_stream_domain::buffering::OverflowStrategyKind	gap-stream-domain
+pub enum fraktor_stream_domain::compression::CompressedOutput	stream-compression-compressed-output
+pub enum fraktor_stream_domain::compression::DictionaryShape	stream-compression-dictionary-shape
+pub enum fraktor_stream_domain::compression::GzipHeaderDecision	stream-compression-gzip-header-decision
+pub enum fraktor_stream_domain::compression::GzipTrailerDecision	stream-compression-gzip-trailer-decision
+pub enum fraktor_stream_domain::compression::ZstdFinishDecision	stream-compression-zstd-finish-decision
+pub enum fraktor_stream_domain::converters::PermitAcquisition	data-value
+pub enum fraktor_stream_domain::file_io::DispatcherSelection	data-value
+pub enum fraktor_stream_domain::framing::LengthFieldDecision	data-value
+pub enum fraktor_stream_domain::framing::OuterByteClass	data-value
+pub enum fraktor_stream_domain::graph_ops::BidiTermination	stream-bidi-termination-decision
+pub enum fraktor_stream_domain::graph_ops::GraphBuildStatus	stream-graph-build-status
+pub enum fraktor_stream_domain::graph_ops::GraphWiringError	gap-stream-domain
+pub enum fraktor_stream_domain::graph_ops::InterleaveConfigError	gap-stream-domain
+pub enum fraktor_stream_domain::graph_ops::OrElseInput	stream-or-else-input-decision
+pub enum fraktor_stream_domain::graph_ops::PartitionTarget	gap-stream-domain
+pub enum fraktor_stream_domain::graph_ops::PriorityPick	gap-stream-domain
+pub enum fraktor_stream_domain::graph_ops::WireTapBranch	stream-wire-tap-branch-decision
+pub enum fraktor_stream_domain::interpreter::StagePanicMoment	stream-stage-panic-decision
+pub enum fraktor_stream_domain::interpreter::StagePanicVerdict	stream-stage-panic-decision
+pub enum fraktor_stream_domain::lifecycle::CancelCauseKind	gap-stream-domain
+pub enum fraktor_stream_domain::lifecycle::CancellationStrategyKind	gap-stream-domain
+pub enum fraktor_stream_domain::lifecycle::IteratorCompletion	stream-iterator-completion
+pub enum fraktor_stream_domain::lifecycle::StageOutcome	gap-stream-domain
+pub enum fraktor_stream_domain::port::PortEvent	gap-stream-domain
+pub enum fraktor_stream_domain::port::PortPhase	stream-port-protocol
+pub enum fraktor_stream_domain::port::PortProtocolError	gap-stream-domain
+pub enum fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
+pub enum fraktor_stream_domain::substream::NestedCancelPolicy	stream-flat-map-prefix-cancel
+pub enum fraktor_stream_domain::supervision::RecoverBudgetError	gap-stream-domain
+pub enum fraktor_stream_domain::supervision::SupervisionDirective	gap-stream-domain
+pub enum fraktor_stream_domain::supervision::SupervisionOutcome	gap-stream-domain
+pub enum fraktor_stream_domain::tcp::TcpWriteAction	stream-tcp-coalesce-writes
+pub enum fraktor_stream_domain::termination_signal::ListenerRegistration	data-value
+pub enum fraktor_stream_domain::termination_signal::SignalKind	data-value
+pub enum fraktor_stream_domain::termination_signal::TerminationState	data-value
+pub enum fraktor_stream_domain::tls::TlsFlushStep	data-value
+pub enum fraktor_stream_domain::tls::TlsFlushWrap	data-value
+pub enum fraktor_stream_domain::tls::TlsPhase	data-value
+pub enum fraktor_stream_domain::tls::unwrap::TlsUnwrapHandshake	data-value
+pub enum fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus	data-value
+pub enum fraktor_stream_domain::traversal::BidiAtopStrategy	stream-bidi-atop-identity
+pub enum fraktor_stream_domain::traversal::KeepKind	gap-stream-domain
+pub enum fraktor_stream_domain::traversal::MatOpKind	gap-stream-domain
+pub enum fraktor_stream_domain::traversal::WireLocality	gap-stream-domain
 pub enum fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder	stream-map-async-partitioned
 pub enum fraktor_stream_kernel::async_time::RetryFlowError	data-value
 pub enum fraktor_stream_kernel::async_time::throttle::ThrottleMode	stream-throttle-token-bucket
@@ -3031,83 +3108,6 @@ pub enum fraktor_stream_kernel::kernel::substream::SplitDecision	stream-substrea
 pub enum fraktor_stream_kernel::kernel::substream::SubstreamEvent<T>	stream-substream-groupby-split
 pub enum fraktor_stream_kernel::kernel::traversal::TraversalBuilderError	data-value
 pub enum fraktor_stream_kernel::kernel::traversal::TraversalStep	gap-stream-runtime
-pub enum fraktor_stream_kernel_domain::actor_interop::AckGate	stream-actor-ref-backpressure-source
-pub enum fraktor_stream_kernel_domain::actor_interop::AckGateAdmission	stream-actor-ref-backpressure-source
-pub enum fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision	stream-actor-ref-source
-pub enum fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass	stream-actor-ref-source
-pub enum fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome	stream-ask-watch
-pub enum fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind	stream-actor-ref-source
-pub enum fraktor_stream_kernel_domain::actor_interop::LogEventKind	stream-log
-pub enum fraktor_stream_kernel_domain::actor_interop::LogLevelKind	stream-log
-pub enum fraktor_stream_kernel_domain::actor_interop::NumericAck	stream-numeric-ack
-pub enum fraktor_stream_kernel_domain::actor_interop::SinkAckStep	stream-actor-ref-sink
-pub enum fraktor_stream_kernel_domain::actor_interop::StageActorDispatch	stream-stage-actor
-pub enum fraktor_stream_kernel_domain::actor_interop::TellOutcome	stream-stage-actor
-pub enum fraktor_stream_kernel_domain::actor_interop::TerminatedRouting	stream-stage-actor
-pub enum fraktor_stream_kernel_domain::actor_interop::WatchedStageKind	stream-ask-watch
-pub enum fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase	data-value
-pub enum fraktor_stream_kernel_domain::async_slots::AsyncInvokeDecision	data-value
-pub enum fraktor_stream_kernel_domain::async_slots::HeadSlot	data-value
-pub enum fraktor_stream_kernel_domain::async_slots::MapAsyncParallelismError	data-value
-pub enum fraktor_stream_kernel_domain::async_slots::OrderedEmitDecision	data-value
-pub enum fraktor_stream_kernel_domain::async_time::KeepAliveDecision	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::async_time::ThrottleDecision	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::async_time::ThrottleMode	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::async_time::ThrottleRateError	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::async_time::TimerCadence	stream-stage-timer-cadence
-pub enum fraktor_stream_kernel_domain::async_time::WrappedStreamEnd	data-value
-pub enum fraktor_stream_kernel_domain::attributes::AttributeKind	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::boundary::BoundaryDemandError	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::boundary::InputBufferError	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::boundary::OutputBatchFlushKind	stream-output-batch-policy
-pub enum fraktor_stream_kernel_domain::buffer::BufferAllocationKind	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::buffering::BatchStep	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::buffering::BufferOverflowAction	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::buffering::OverflowStrategyKind	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::compression::CompressedOutput	stream-compression-compressed-output
-pub enum fraktor_stream_kernel_domain::compression::DictionaryShape	stream-compression-dictionary-shape
-pub enum fraktor_stream_kernel_domain::compression::GzipHeaderDecision	stream-compression-gzip-header-decision
-pub enum fraktor_stream_kernel_domain::compression::GzipTrailerDecision	stream-compression-gzip-trailer-decision
-pub enum fraktor_stream_kernel_domain::compression::ZstdFinishDecision	stream-compression-zstd-finish-decision
-pub enum fraktor_stream_kernel_domain::converters::PermitAcquisition	data-value
-pub enum fraktor_stream_kernel_domain::file_io::DispatcherSelection	data-value
-pub enum fraktor_stream_kernel_domain::framing::LengthFieldDecision	data-value
-pub enum fraktor_stream_kernel_domain::framing::OuterByteClass	data-value
-pub enum fraktor_stream_kernel_domain::graph_ops::BidiTermination	stream-bidi-termination-decision
-pub enum fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus	stream-graph-build-status
-pub enum fraktor_stream_kernel_domain::graph_ops::GraphWiringError	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::graph_ops::InterleaveConfigError	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::graph_ops::OrElseInput	stream-or-else-input-decision
-pub enum fraktor_stream_kernel_domain::graph_ops::PartitionTarget	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::graph_ops::PriorityPick	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::graph_ops::WireTapBranch	stream-wire-tap-branch-decision
-pub enum fraktor_stream_kernel_domain::interpreter::StagePanicMoment	stream-stage-panic-decision
-pub enum fraktor_stream_kernel_domain::interpreter::StagePanicVerdict	stream-stage-panic-decision
-pub enum fraktor_stream_kernel_domain::lifecycle::CancelCauseKind	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::lifecycle::IteratorCompletion	stream-iterator-completion
-pub enum fraktor_stream_kernel_domain::lifecycle::StageOutcome	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::port::PortEvent	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::port::PortPhase	stream-port-protocol
-pub enum fraktor_stream_kernel_domain::port::PortProtocolError	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
-pub enum fraktor_stream_kernel_domain::substream::NestedCancelPolicy	stream-flat-map-prefix-cancel
-pub enum fraktor_stream_kernel_domain::supervision::RecoverBudgetError	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::supervision::SupervisionDirective	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::supervision::SupervisionOutcome	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::tcp::TcpWriteAction	stream-tcp-coalesce-writes
-pub enum fraktor_stream_kernel_domain::termination_signal::ListenerRegistration	data-value
-pub enum fraktor_stream_kernel_domain::termination_signal::SignalKind	data-value
-pub enum fraktor_stream_kernel_domain::termination_signal::TerminationState	data-value
-pub enum fraktor_stream_kernel_domain::tls::TlsFlushStep	data-value
-pub enum fraktor_stream_kernel_domain::tls::TlsFlushWrap	data-value
-pub enum fraktor_stream_kernel_domain::tls::TlsPhase	data-value
-pub enum fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake	data-value
-pub enum fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus	data-value
-pub enum fraktor_stream_kernel_domain::traversal::BidiAtopStrategy	stream-bidi-atop-identity
-pub enum fraktor_stream_kernel_domain::traversal::KeepKind	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::traversal::MatOpKind	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::traversal::WireLocality	gap-stream-domain
 pub enum fraktor_stream_port::DeflateFlush	stream-compression-port
 pub enum fraktor_stream_port::IoErrorKind	data-value
 pub enum fraktor_stream_port::tcp::TcpCloseCommand	stream-io-tcp
@@ -7117,6 +7117,42 @@ pub fn fraktor_stream_adaptor_std::StdBlockingWait::until<T>(deadline: impl Into
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor
+pub fn fraktor_stream_domain::actor_interop::NumericAck::matches(self, other: Self) -> bool	stream-numeric-ack
+pub fn fraktor_stream_domain::async_time::BackoffDelay::calculate(restart_count: u32, min_nanos: u64, max_nanos: u64, factor_ppm: u64, draw_ppm: u64) -> u64	gap-stream-domain
+pub fn fraktor_stream_domain::async_time::BackoffDelay::exponential(min_nanos: u64, max_nanos: u64, restart_count: u32) -> u64	gap-stream-domain
+pub fn fraktor_stream_domain::async_time::BackoffDelay::with_jitter(base_nanos: u64, max_nanos: u64, factor_ppm: u64, draw_ppm: u64) -> u64	gap-stream-domain
+pub fn fraktor_stream_domain::async_time::ThrottleRate::validate(cost: i32, per_nanos: i64, maximum_burst: i32, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	gap-stream-domain
+pub fn fraktor_stream_domain::attributes::AttributeLookup::is_async(entries: &[AttributeEntry]) -> bool	gap-stream-domain
+pub fn fraktor_stream_domain::attributes::AttributeLookup::resolve_least_specific(entries: &[AttributeEntry], kind: AttributeKind) -> Option<u32>	gap-stream-domain
+pub fn fraktor_stream_domain::attributes::AttributeLookup::resolve_most_specific(entries: &[AttributeEntry], kind: AttributeKind) -> Option<u32>	gap-stream-domain
+pub fn fraktor_stream_domain::boundary::BoundaryDemand::add_saturating(self, elements: i64) -> Result<Self, BoundaryDemandError>	stream-request
+pub fn fraktor_stream_domain::boundary::BoundaryDemand::consume_one(self) -> Option<Self>	stream-consume-demand
+pub fn fraktor_stream_domain::boundary::InputBufferBudget::on_dequeue(self) -> Option<(Self, u32)>	gap-stream-domain
+pub fn fraktor_stream_domain::boundary::InputBufferBudget::on_next(self) -> Option<Self>	gap-stream-domain
+pub fn fraktor_stream_domain::boundary::InputBufferConfig::validate(initial: u32, max: u32) -> Result<Self, InputBufferError>	gap-stream-domain
+pub fn fraktor_stream_domain::compression::Crc32::update(self, bytes: &[u8]) -> Self	stream-compression-crc32
+pub fn fraktor_stream_domain::port::PortChaseState::cancel_in_with_chase(self) -> PortChaseTransition	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortChaseState::complete_out_with_chase(self) -> PortChaseTransition	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortChaseState::fail_out_with_chase(self) -> PortChaseTransition	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortChaseState::pull_in_chased(self) -> Result<PortChaseTransition, PortProtocolError>	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortChaseState::push_out_chased(self) -> Result<PortChaseTransition, PortProtocolError>	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortState::cancel_discards_element(self) -> bool	stream-port-cancel-discards
+pub fn fraktor_stream_domain::port::PortState::cancel_in(self) -> PortTransition	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortState::complete_out(self) -> PortTransition	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortState::decode_event(self) -> PortEvent	stream-port-decode-event
+pub fn fraktor_stream_domain::port::PortState::deliver_cancel(self) -> Option<PortTransition>	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortState::deliver_complete_or_fail(self) -> Option<PortTransition>	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortState::deliver_pull(self) -> Option<Self>	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortState::deliver_push(self) -> Option<PortTransition>	gap-stream-domain
+pub fn fraktor_stream_domain::port::PortState::fail_out(self) -> PortTransition	stream-port-fail-out
+pub fn fraktor_stream_domain::port::PortState::pull_in(self) -> Result<PortTransition, PortProtocolError>	stream-port-pull-in
+pub fn fraktor_stream_domain::port::PortState::push_out(self) -> Result<PortTransition, PortProtocolError>	stream-port-push-out
+pub fn fraktor_stream_domain::substream::TimerNumbers::book(&mut self, booked: Option<u32>) -> Option<u32>	stream-timer-numbers
+pub fn fraktor_stream_domain::substream::TimerNumbers::release(&mut self, number: u32)	stream-timer-numbers
+pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::clear(&mut self)	stream-tcp-coalesce-writes
+pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_push(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
+pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
+pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_delay_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	stream-scan-async
 pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::new<Fut>(zero: Out, f: impl Fn(Out, In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-scan-async
 pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::new_optional<Fut>(zero: Out, f: impl Fn(Out, In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-scan-async
@@ -8097,42 +8133,6 @@ pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::rewire_first_
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::set_attributes(&mut self, attributes: Attributes)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::transform_mat(&mut self, transform: impl Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync + 'static)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::traversal::TraversalBuilder::wire_out(&mut self, out_slot: usize, in_slot: usize) -> Result<(), StreamError>	gap-stream-runtime
-pub fn fraktor_stream_kernel_domain::actor_interop::NumericAck::matches(self, other: Self) -> bool	stream-numeric-ack
-pub fn fraktor_stream_kernel_domain::async_time::BackoffDelay::calculate(restart_count: u32, min_nanos: u64, max_nanos: u64, factor_ppm: u64, draw_ppm: u64) -> u64	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::async_time::BackoffDelay::exponential(min_nanos: u64, max_nanos: u64, restart_count: u32) -> u64	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::async_time::BackoffDelay::with_jitter(base_nanos: u64, max_nanos: u64, factor_ppm: u64, draw_ppm: u64) -> u64	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::async_time::ThrottleRate::validate(cost: i32, per_nanos: i64, maximum_burst: i32, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::attributes::AttributeLookup::is_async(entries: &[AttributeEntry]) -> bool	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::attributes::AttributeLookup::resolve_least_specific(entries: &[AttributeEntry], kind: AttributeKind) -> Option<u32>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::attributes::AttributeLookup::resolve_most_specific(entries: &[AttributeEntry], kind: AttributeKind) -> Option<u32>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::boundary::BoundaryDemand::add_saturating(self, elements: i64) -> Result<Self, BoundaryDemandError>	stream-request
-pub fn fraktor_stream_kernel_domain::boundary::BoundaryDemand::consume_one(self) -> Option<Self>	stream-consume-demand
-pub fn fraktor_stream_kernel_domain::boundary::InputBufferBudget::on_dequeue(self) -> Option<(Self, u32)>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::boundary::InputBufferBudget::on_next(self) -> Option<Self>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::boundary::InputBufferConfig::validate(initial: u32, max: u32) -> Result<Self, InputBufferError>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::compression::Crc32::update(self, bytes: &[u8]) -> Self	stream-compression-crc32
-pub fn fraktor_stream_kernel_domain::port::PortChaseState::cancel_in_with_chase(self) -> PortChaseTransition	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortChaseState::complete_out_with_chase(self) -> PortChaseTransition	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortChaseState::fail_out_with_chase(self) -> PortChaseTransition	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortChaseState::pull_in_chased(self) -> Result<PortChaseTransition, PortProtocolError>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortChaseState::push_out_chased(self) -> Result<PortChaseTransition, PortProtocolError>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortState::cancel_discards_element(self) -> bool	stream-port-cancel-discards
-pub fn fraktor_stream_kernel_domain::port::PortState::cancel_in(self) -> PortTransition	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortState::complete_out(self) -> PortTransition	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortState::decode_event(self) -> PortEvent	stream-port-decode-event
-pub fn fraktor_stream_kernel_domain::port::PortState::deliver_cancel(self) -> Option<PortTransition>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortState::deliver_complete_or_fail(self) -> Option<PortTransition>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortState::deliver_pull(self) -> Option<Self>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortState::deliver_push(self) -> Option<PortTransition>	gap-stream-domain
-pub fn fraktor_stream_kernel_domain::port::PortState::fail_out(self) -> PortTransition	stream-port-fail-out
-pub fn fraktor_stream_kernel_domain::port::PortState::pull_in(self) -> Result<PortTransition, PortProtocolError>	stream-port-pull-in
-pub fn fraktor_stream_kernel_domain::port::PortState::push_out(self) -> Result<PortTransition, PortProtocolError>	stream-port-push-out
-pub fn fraktor_stream_kernel_domain::substream::TimerNumbers::book(&mut self, booked: Option<u32>) -> Option<u32>	stream-timer-numbers
-pub fn fraktor_stream_kernel_domain::substream::TimerNumbers::release(&mut self, number: u32)	stream-timer-numbers
-pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::clear(&mut self)	stream-tcp-coalesce-writes
-pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_push(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
-pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_write_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
-pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_write_delay_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_port::BlockingByteSinkPort::close(&mut self) -> Result<(), PortIoError>	stream-converter-sink
 pub fn fraktor_stream_port::BlockingByteSinkPort::flush(&mut self) -> Result<(), PortIoError>	stream-converter-stop
 pub fn fraktor_stream_port::BlockingByteSinkPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-converter-sink
@@ -11091,6 +11091,359 @@ pub fraktor_remote_testkit::testconductor::throttle_domain::Direction::Send	remo
 pub fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::Blackhole	remote-testkit-conductor
 pub fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::TokenBucket(TokenBucket)	remote-testkit-conductor
 pub fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::Unthrottled	remote-testkit-conductor
+pub fraktor_stream_domain::actor_interop::AckGate::Empty	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::actor_interop::AckGate::Pending	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::actor_interop::AckGateAdmission::Accepted	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::actor_interop::AckGateAdmission::Overrun	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::actor_interop::AckPush::complete: bool	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::actor_interop::AckPush::gate: AckGate	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::actor_interop::AckPush::push_and_ack: bool	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::DropBufferAndEnqueue	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::DropHeadAndEnqueue	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::DropTailAndEnqueue	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::DropWhileCompleting	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::DropWithoutDemand	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::Enqueue	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::FailBackpressureUnsupported	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::FailOverflow	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefElementDecision::PushDirect	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefMessageClass::CompleteDraining	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefMessageClass::CompleteImmediately	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefMessageClass::Element	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::ActorRefMessageClass::Failure	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::AskReplyOutcome::Failure	stream-ask-watch
+pub fraktor_stream_domain::actor_interop::AskReplyOutcome::Reply	stream-ask-watch
+pub fraktor_stream_domain::actor_interop::AskReplyOutcome::Timeout	stream-ask-watch
+pub fraktor_stream_domain::actor_interop::AskReplyOutcome::WrongType	stream-ask-watch
+pub fraktor_stream_domain::actor_interop::CompletionStrategyKind::Draining	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::CompletionStrategyKind::Immediately	stream-actor-ref-source
+pub fraktor_stream_domain::actor_interop::LogEventKind::DownstreamFinished	stream-log
+pub fraktor_stream_domain::actor_interop::LogEventKind::Element	stream-log
+pub fraktor_stream_domain::actor_interop::LogEventKind::UpstreamFailed	stream-log
+pub fraktor_stream_domain::actor_interop::LogEventKind::UpstreamFinished	stream-log
+pub fraktor_stream_domain::actor_interop::LogLevelKind::Debug	stream-log
+pub fraktor_stream_domain::actor_interop::LogLevelKind::Error	stream-log
+pub fraktor_stream_domain::actor_interop::LogLevelKind::Info	stream-log
+pub fraktor_stream_domain::actor_interop::LogLevelKind::Off	stream-log
+pub fraktor_stream_domain::actor_interop::LogLevelKind::Warning	stream-log
+pub fraktor_stream_domain::actor_interop::LogLevelsPolicy::on_element: LogLevelKind	stream-log
+pub fraktor_stream_domain::actor_interop::LogLevelsPolicy::on_failure: LogLevelKind	stream-log
+pub fraktor_stream_domain::actor_interop::LogLevelsPolicy::on_finish: LogLevelKind	stream-log
+pub fraktor_stream_domain::actor_interop::NumericAck::Double(u64)	stream-numeric-ack
+pub fraktor_stream_domain::actor_interop::NumericAck::Float(u32)	stream-numeric-ack
+pub fraktor_stream_domain::actor_interop::NumericAck::Integer(i64)	stream-numeric-ack
+pub fraktor_stream_domain::actor_interop::SinkAckStep::AwaitElement	stream-actor-ref-sink
+pub fraktor_stream_domain::actor_interop::SinkAckStep::Finish	stream-actor-ref-sink
+pub fraktor_stream_domain::actor_interop::SinkAckStep::SendHead { repull: bool }	stream-actor-ref-sink
+pub fraktor_stream_domain::actor_interop::SinkPushStep::pull: bool	stream-actor-ref-sink
+pub fraktor_stream_domain::actor_interop::SinkPushStep::send_head: bool	stream-actor-ref-sink
+pub fraktor_stream_domain::actor_interop::StageActorDispatch::Idle	stream-stage-actor
+pub fraktor_stream_domain::actor_interop::StageActorDispatch::Scheduled	stream-stage-actor
+pub fraktor_stream_domain::actor_interop::StageActorDispatch::Stopped	stream-stage-actor
+pub fraktor_stream_domain::actor_interop::TellOutcome::Dropped	stream-stage-actor
+pub fraktor_stream_domain::actor_interop::TellOutcome::Queued	stream-stage-actor
+pub fraktor_stream_domain::actor_interop::TellOutcome::QueuedAndScheduleDrain	stream-stage-actor
+pub fraktor_stream_domain::actor_interop::TerminatedRouting::Drop	stream-stage-actor
+pub fraktor_stream_domain::actor_interop::TerminatedRouting::UnwatchAndDeliver	stream-stage-actor
+pub fraktor_stream_domain::actor_interop::WatchedStageKind::Ask	stream-ask-watch
+pub fraktor_stream_domain::actor_interop::WatchedStageKind::Watch	stream-ask-watch
+pub fraktor_stream_domain::async_slots::AsyncCallbackPhase::PreStart	data-value
+pub fraktor_stream_domain::async_slots::AsyncCallbackPhase::Running	data-value
+pub fraktor_stream_domain::async_slots::AsyncCallbackPhase::Stopped	data-value
+pub fraktor_stream_domain::async_slots::AsyncInvokeDecision::Dispatch	data-value
+pub fraktor_stream_domain::async_slots::AsyncInvokeDecision::Queue	data-value
+pub fraktor_stream_domain::async_slots::AsyncInvokeDecision::Reject	data-value
+pub fraktor_stream_domain::async_slots::HeadSlot::Empty	data-value
+pub fraktor_stream_domain::async_slots::HeadSlot::Failed	data-value
+pub fraktor_stream_domain::async_slots::HeadSlot::Pending	data-value
+pub fraktor_stream_domain::async_slots::HeadSlot::Succeeded	data-value
+pub fraktor_stream_domain::async_slots::MapAsyncParallelismError::MustBeAtLeastOne	data-value
+pub fraktor_stream_domain::async_slots::OrderedEmitDecision::Emit	data-value
+pub fraktor_stream_domain::async_slots::OrderedEmitDecision::PullIfNeeded	data-value
+pub fraktor_stream_domain::async_slots::OrderedEmitDecision::Supervise	data-value
+pub fraktor_stream_domain::async_slots::OrderedEmitDecision::Wait	data-value
+pub fraktor_stream_domain::async_time::KeepAliveDecision::Inject	gap-stream-domain
+pub fraktor_stream_domain::async_time::KeepAliveDecision::Reschedule { nanos: i64 }	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleDecision::Delay { nanos: i64 }	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleDecision::Emit	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleDecision::Fail	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleMode::Enforcing	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleMode::Shaping	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleRateError::CostMustBePositive	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleRateError::NegativeBurstInEnforcingMode	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleRateError::PerMustBePositive	gap-stream-domain
+pub fraktor_stream_domain::async_time::ThrottleRateError::RateTooHigh	gap-stream-domain
+pub fraktor_stream_domain::async_time::TimerCadence::FixedDelay { interval_nanos: i64 }	stream-stage-timer-cadence
+pub fraktor_stream_domain::async_time::TimerCadence::FixedRate { interval_nanos: i64 }	stream-stage-timer-cadence
+pub fraktor_stream_domain::async_time::TimerCadence::Once	stream-stage-timer-cadence
+pub fraktor_stream_domain::async_time::WrappedStreamEnd::Cancelled	data-value
+pub fraktor_stream_domain::async_time::WrappedStreamEnd::Completed	data-value
+pub fraktor_stream_domain::async_time::WrappedStreamEnd::Failed	data-value
+pub fraktor_stream_domain::attributes::AttributeEntry::kind: AttributeKind	gap-stream-domain
+pub fraktor_stream_domain::attributes::AttributeEntry::value_id: u32	gap-stream-domain
+pub fraktor_stream_domain::attributes::AttributeKind::AsyncBoundary	gap-stream-domain
+pub fraktor_stream_domain::attributes::AttributeKind::CancellationStrategy	stream-attribute-lookup
+pub fraktor_stream_domain::attributes::AttributeKind::Custom	gap-stream-domain
+pub fraktor_stream_domain::attributes::AttributeKind::Dispatcher	gap-stream-domain
+pub fraktor_stream_domain::attributes::AttributeKind::InputBuffer	gap-stream-domain
+pub fraktor_stream_domain::attributes::AttributeKind::MaxFixedBufferSize	stream-attribute-lookup
+pub fraktor_stream_domain::attributes::AttributeKind::Name	gap-stream-domain
+pub fraktor_stream_domain::attributes::AttributeKind::SubscriptionTimeout	stream-attribute-lookup
+pub fraktor_stream_domain::attributes::AttributeKind::SupervisionStrategy	stream-attribute-lookup
+pub fraktor_stream_domain::attributes::AttributeKind::SyncProcessingLimit	stream-attribute-lookup
+pub fraktor_stream_domain::boundary::BoundaryDemandError::NonPositiveRequest	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferBudget::batch_remaining: u32	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferBudget::batch_size: u32	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferBudget::buffered: u32	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferBudget::capacity: u32	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferBudget::in_flight: u32	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferBudget::upstream_completed: bool	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferError::InitialExceedsMax	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferError::InitialMustBePositive	gap-stream-domain
+pub fraktor_stream_domain::boundary::InputBufferError::MaxMustBePowerOfTwo	gap-stream-domain
+pub fraktor_stream_domain::boundary::OutputBatchFlushKind::Batch	stream-output-batch-policy
+pub fraktor_stream_domain::boundary::OutputBatchFlushKind::None	stream-output-batch-policy
+pub fraktor_stream_domain::boundary::OutputBatchFlushKind::Single	stream-output-batch-policy
+pub fraktor_stream_domain::buffer::BufferAllocationKind::Bounded	gap-stream-domain
+pub fraktor_stream_domain::buffer::BufferAllocationKind::ModuloFixed	gap-stream-domain
+pub fraktor_stream_domain::buffer::BufferAllocationKind::PowerOfTwoFixed	gap-stream-domain
+pub fraktor_stream_domain::buffer::ModuloRebase::read_idx: u64	gap-stream-domain
+pub fraktor_stream_domain::buffer::ModuloRebase::write_idx: u64	gap-stream-domain
+pub fraktor_stream_domain::buffer::RingBufferBounds::initial_size: u32	gap-stream-domain
+pub fraktor_stream_domain::buffer::RingBufferBounds::max_size: u32	gap-stream-domain
+pub fraktor_stream_domain::buffering::BatchBudget::has_agg: bool	gap-stream-domain
+pub fraktor_stream_domain::buffering::BatchBudget::has_pending: bool	gap-stream-domain
+pub fraktor_stream_domain::buffering::BatchBudget::left: i64	gap-stream-domain
+pub fraktor_stream_domain::buffering::BatchBudget::max: i64	gap-stream-domain
+pub fraktor_stream_domain::buffering::BatchStep::Aggregate	gap-stream-domain
+pub fraktor_stream_domain::buffering::BatchStep::DeferToPending	gap-stream-domain
+pub fraktor_stream_domain::buffering::BatchStep::Seed	gap-stream-domain
+pub fraktor_stream_domain::buffering::BufferOverflowAction::DropAllEnqueuePull	gap-stream-domain
+pub fraktor_stream_domain::buffering::BufferOverflowAction::DropHeadEnqueuePull	gap-stream-domain
+pub fraktor_stream_domain::buffering::BufferOverflowAction::DropTailEnqueuePull	gap-stream-domain
+pub fraktor_stream_domain::buffering::BufferOverflowAction::EnqueueAndBackpressure	gap-stream-domain
+pub fraktor_stream_domain::buffering::BufferOverflowAction::EnqueueAndPull	gap-stream-domain
+pub fraktor_stream_domain::buffering::BufferOverflowAction::FailOverflow	gap-stream-domain
+pub fraktor_stream_domain::buffering::OverflowStrategyKind::Backpressure	gap-stream-domain
+pub fraktor_stream_domain::buffering::OverflowStrategyKind::DropBuffer	gap-stream-domain
+pub fraktor_stream_domain::buffering::OverflowStrategyKind::DropHead	gap-stream-domain
+pub fraktor_stream_domain::buffering::OverflowStrategyKind::DropTail	gap-stream-domain
+pub fraktor_stream_domain::buffering::OverflowStrategyKind::Fail	gap-stream-domain
+pub fraktor_stream_domain::byte_string_parser::ParseRecursionBudget::remaining: u32	data-value
+pub fraktor_stream_domain::compression::CompressedOutput::Pull	data-value
+pub fraktor_stream_domain::compression::CompressedOutput::Push	data-value
+pub fraktor_stream_domain::compression::DictionaryShape::Slice	data-value
+pub fraktor_stream_domain::compression::DictionaryShape::SliceWithLevel	data-value
+pub fraktor_stream_domain::compression::DictionaryShape::Unpaired	data-value
+pub fraktor_stream_domain::compression::DictionaryShape::Whole	data-value
+pub fraktor_stream_domain::compression::DictionaryShape::WholeWithLevel	data-value
+pub fraktor_stream_domain::compression::GzipHeaderDecision::Accept	data-value
+pub fraktor_stream_domain::compression::GzipHeaderDecision::NotGzip	data-value
+pub fraktor_stream_domain::compression::GzipHeaderDecision::UnsupportedMethod	data-value
+pub fraktor_stream_domain::compression::GzipTrailerDecision::Accept	data-value
+pub fraktor_stream_domain::compression::GzipTrailerDecision::CrcMismatch	data-value
+pub fraktor_stream_domain::compression::GzipTrailerDecision::SizeMismatch	data-value
+pub fraktor_stream_domain::compression::ZstdFinishDecision::Complete	data-value
+pub fraktor_stream_domain::compression::ZstdFinishDecision::Decompress	data-value
+pub fraktor_stream_domain::compression::ZstdFinishDecision::Truncated	data-value
+pub fraktor_stream_domain::compression::ZstdFinishDecision::Wait	data-value
+pub fraktor_stream_domain::converters::PermitAcquisition::Acquired	data-value
+pub fraktor_stream_domain::converters::PermitAcquisition::Detached	data-value
+pub fraktor_stream_domain::converters::PermitAcquisition::Exhausted	data-value
+pub fraktor_stream_domain::converters::ReadRequest::array_length: i32	data-value
+pub fraktor_stream_domain::converters::ReadRequest::begin: i32	data-value
+pub fraktor_stream_domain::converters::ReadRequest::length: i32	data-value
+pub fraktor_stream_domain::converters::SinkPullGate::already_pulled: bool	data-value
+pub fraktor_stream_domain::converters::SinkPullGate::queue_remaining: i32	data-value
+pub fraktor_stream_domain::file_io::ChunkRead::chunk_size: i32	data-value
+pub fraktor_stream_domain::file_io::ChunkRead::read_bytes: i32	data-value
+pub fraktor_stream_domain::file_io::DispatcherSelection::Attribute	data-value
+pub fraktor_stream_domain::file_io::DispatcherSelection::BlockingIo	data-value
+pub fraktor_stream_domain::framing::FrameLengthLimit::maximum: i32	data-value
+pub fraktor_stream_domain::framing::LengthFieldDecision::Accept	data-value
+pub fraktor_stream_domain::framing::LengthFieldDecision::BelowMinimumChunk	data-value
+pub fraktor_stream_domain::framing::LengthFieldDecision::FrameTooLarge	data-value
+pub fraktor_stream_domain::framing::LengthFieldDecision::NegativeLength	data-value
+pub fraktor_stream_domain::framing::OuterByteClass::Invalid	data-value
+pub fraktor_stream_domain::framing::OuterByteClass::ObjectStart	data-value
+pub fraktor_stream_domain::framing::OuterByteClass::Skip	data-value
+pub fraktor_stream_domain::graph_ops::BalanceDemand::downstreams_running: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::BalanceDemand::need_downstream_pulls: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::BidiTermination::Coupled	stream-bidi-termination-decision
+pub fraktor_stream_domain::graph_ops::BidiTermination::Independent	stream-bidi-termination-decision
+pub fraktor_stream_domain::graph_ops::BroadcastDemand::downstreams_running: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::BroadcastDemand::pending_count: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::ConcatCursor::active: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::ConcatCursor::input_ports: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::FanInUpstreams::eager_complete: bool	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::FanInUpstreams::running: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::GraphBuildStatus::Building	stream-graph-build-status
+pub fraktor_stream_domain::graph_ops::GraphBuildStatus::Built	stream-graph-build-status
+pub fraktor_stream_domain::graph_ops::GraphBuildStatus::Rejected	stream-graph-build-status
+pub fraktor_stream_domain::graph_ops::GraphWiringError::AlreadyWired	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::GraphWiringError::BuilderRejected	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::GraphWiringError::ForeignMatValue	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::graph_ops::GraphWiringError::NoFreePort	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::GraphWiringError::PortOpsAttributes	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::GraphWiringError::UnknownPort	stream-actor-ref-backpressure-source
+pub fraktor_stream_domain::graph_ops::GraphWiringError::UnwiredPort	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::InterleaveConfigError::NoInputPorts	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::InterleaveConfigError::ZeroSegmentSize	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::InterleaveCursor::counter: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::InterleaveCursor::current: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::InterleaveCursor::input_ports: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::InterleaveCursor::running: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::InterleaveCursor::segment_size: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::OrElseInput::Fallback	stream-or-else-input-decision
+pub fraktor_stream_domain::graph_ops::OrElseInput::Primary	stream-or-else-input-decision
+pub fraktor_stream_domain::graph_ops::PartitionDownstreams::running: u32	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::PartitionTarget::OutOfBounds	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::PartitionTarget::Route(i64)	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::PortSlot::exposed: bool	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::PortSlot::wired: bool	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::PriorityDraw::remaining: u64	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::PriorityPick::Selected	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::PriorityPick::Skip(PriorityDraw)	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::WireTapBranch::Main	stream-wire-tap-branch-decision
+pub fraktor_stream_domain::graph_ops::WireTapBranch::Tap	stream-wire-tap-branch-decision
+pub fraktor_stream_domain::interpreter::ChaseBudget::limit: u32	gap-stream-domain
+pub fraktor_stream_domain::interpreter::ChaseBudget::remaining: u32	gap-stream-domain
+pub fraktor_stream_domain::interpreter::EventBudget::limit: u32	gap-stream-domain
+pub fraktor_stream_domain::interpreter::EventBudget::processed: u32	gap-stream-domain
+pub fraktor_stream_domain::interpreter::StagePanicMoment::AsyncCallback	stream-stage-panic-decision
+pub fraktor_stream_domain::interpreter::StagePanicMoment::PortEvent	stream-stage-panic-decision
+pub fraktor_stream_domain::interpreter::StagePanicMoment::PostStop	stream-stage-panic-decision
+pub fraktor_stream_domain::interpreter::StagePanicMoment::PreStart	stream-stage-panic-decision
+pub fraktor_stream_domain::interpreter::StagePanicVerdict::FailSilently	stream-stage-panic-decision
+pub fraktor_stream_domain::interpreter::StagePanicVerdict::LogAndFail	stream-stage-panic-decision
+pub fraktor_stream_domain::interpreter::StagePanicVerdict::ReThrow	stream-stage-panic-decision
+pub fraktor_stream_domain::lifecycle::CancelCauseKind::Failure	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::CancelCauseKind::NoMoreElementsNeeded	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::CancelCauseKind::StageWasCompleted	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::CancellationStrategyKind::CompleteStage	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::CancellationStrategyKind::FailStage	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::CancellationStrategyKind::PropagateFailure	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::DelayedCancellation::pending: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::DelayedCancellation::terminated: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::EmittingLifecycleState::deferred_complete: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::EmittingLifecycleState::out_closed: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::EmittingLifecycleState::out_failed: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::EmittingLifecycleState::pending_emit: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::FirstElementGate::armed: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::IteratorCompletion::AwaitDemand	stream-iterator-completion
+pub fraktor_stream_domain::lifecycle::IteratorCompletion::Complete	stream-iterator-completion
+pub fraktor_stream_domain::lifecycle::ShutdownCounter::active_ports: u32	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::ShutdownCounter::keep_going: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::StageOutcome::Complete	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::StageOutcome::Fail	gap-stream-domain
+pub fraktor_stream_domain::port::PortChaseState::chased_pull: bool	gap-stream-domain
+pub fraktor_stream_domain::port::PortChaseState::chased_push: bool	gap-stream-domain
+pub fraktor_stream_domain::port::PortChaseState::port: PortState	gap-stream-domain
+pub fraktor_stream_domain::port::PortEvent::Cancel	gap-stream-domain
+pub fraktor_stream_domain::port::PortEvent::Complete	gap-stream-domain
+pub fraktor_stream_domain::port::PortEvent::Fail	gap-stream-domain
+pub fraktor_stream_domain::port::PortEvent::NoEvent	gap-stream-domain
+pub fraktor_stream_domain::port::PortEvent::Pull	gap-stream-domain
+pub fraktor_stream_domain::port::PortEvent::Push	gap-stream-domain
+pub fraktor_stream_domain::port::PortEvent::PushThenClose	gap-stream-domain
+pub fraktor_stream_domain::port::PortPhase::InReady	stream-port-protocol
+pub fraktor_stream_domain::port::PortPhase::OutReady	stream-port-protocol
+pub fraktor_stream_domain::port::PortPhase::Pulling	stream-port-protocol
+pub fraktor_stream_domain::port::PortPhase::Pushing	stream-port-protocol
+pub fraktor_stream_domain::port::PortProtocolError::CannotPullClosedPort	gap-stream-domain
+pub fraktor_stream_domain::port::PortProtocolError::CannotPullTwice	gap-stream-domain
+pub fraktor_stream_domain::port::PortProtocolError::CannotPushClosedPort	gap-stream-domain
+pub fraktor_stream_domain::port::PortProtocolError::CannotPushWithoutPull	gap-stream-domain
+pub fraktor_stream_domain::port::PortState::in_closed: bool	gap-stream-domain
+pub fraktor_stream_domain::port::PortState::in_failed: bool	gap-stream-domain
+pub fraktor_stream_domain::port::PortState::out_closed: bool	gap-stream-domain
+pub fraktor_stream_domain::port::PortState::phase: PortPhase	stream-port-protocol
+pub fraktor_stream_domain::port::transitions::PortChaseTransition::closed_port: bool	data-value
+pub fraktor_stream_domain::port::transitions::PortChaseTransition::enqueue: bool	data-value
+pub fraktor_stream_domain::port::transitions::PortChaseTransition::state: PortChaseState	data-value
+pub fraktor_stream_domain::port::transitions::PortTransition::closed_port: bool	data-value
+pub fraktor_stream_domain::port::transitions::PortTransition::enqueue: bool	data-value
+pub fraktor_stream_domain::port::transitions::PortTransition::state: PortState	data-value
+pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::CancelSubSink	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndAwaitInput	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndMaterializeNow	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndPull	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::FailNeverMaterializedAndCancel	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::NestedCancelPolicy::EagerCancellation	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::NestedCancelPolicy::PropagateToNested	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::supervision::RecoverBudgetError::Exhausted	gap-stream-domain
+pub fraktor_stream_domain::supervision::RecoverWithBudget::attempts: i32	gap-stream-domain
+pub fraktor_stream_domain::supervision::RecoverWithBudget::max_retries: i32	gap-stream-domain
+pub fraktor_stream_domain::supervision::SupervisionDirective::Restart	gap-stream-domain
+pub fraktor_stream_domain::supervision::SupervisionDirective::Resume	gap-stream-domain
+pub fraktor_stream_domain::supervision::SupervisionDirective::Stop	gap-stream-domain
+pub fraktor_stream_domain::supervision::SupervisionOutcome::DropAndPull	gap-stream-domain
+pub fraktor_stream_domain::supervision::SupervisionOutcome::FailStage	gap-stream-domain
+pub fraktor_stream_domain::supervision::SupervisionOutcome::ResetAndPull	gap-stream-domain
+pub fraktor_stream_domain::tcp::TcpWriteAction::BufferOnly	stream-tcp-coalesce-writes
+pub fraktor_stream_domain::tcp::TcpWriteAction::FlushNow	stream-tcp-coalesce-writes
+pub fraktor_stream_domain::tcp::TcpWriteAction::MarkIdle	stream-tcp-coalesce-writes
+pub fraktor_stream_domain::tcp::TcpWriteAction::ScheduleDelay	stream-tcp-coalesce-writes
+pub fraktor_stream_domain::termination_signal::ListenerRegistration::Immediate(SignalKind)	data-value
+pub fraktor_stream_domain::termination_signal::ListenerRegistration::Registered	data-value
+pub fraktor_stream_domain::termination_signal::SignalKind::Abort	data-value
+pub fraktor_stream_domain::termination_signal::SignalKind::Shutdown	data-value
+pub fraktor_stream_domain::termination_signal::TerminationState::Open	data-value
+pub fraktor_stream_domain::termination_signal::TerminationState::Signaled(SignalKind)	data-value
+pub fraktor_stream_domain::tls::RecordHeader::content_type: u8	data-value
+pub fraktor_stream_domain::tls::RecordHeader::fragment_length: usize	data-value
+pub fraktor_stream_domain::tls::RecordHeader::major_version: u8	data-value
+pub fraktor_stream_domain::tls::TlsDrainState::cancel_ignored: bool	data-value
+pub fraktor_stream_domain::tls::TlsDrainState::output_cancelled: bool	data-value
+pub fraktor_stream_domain::tls::TlsDrainState::plaintext_waits: bool	data-value
+pub fraktor_stream_domain::tls::TlsDrainState::session_established: bool	data-value
+pub fraktor_stream_domain::tls::TlsFlushStep::Complete	data-value
+pub fraktor_stream_domain::tls::TlsFlushStep::Wait	data-value
+pub fraktor_stream_domain::tls::TlsFlushStep::Wrap	data-value
+pub fraktor_stream_domain::tls::TlsFlushWrap::AwaitClose	data-value
+pub fraktor_stream_domain::tls::TlsFlushWrap::Complete	data-value
+pub fraktor_stream_domain::tls::TlsFlushWrap::Continue	data-value
+pub fraktor_stream_domain::tls::TlsFlushWrap::Stuck	data-value
+pub fraktor_stream_domain::tls::TlsPhase::AwaitingClose	data-value
+pub fraktor_stream_domain::tls::TlsPhase::Bidirectional	data-value
+pub fraktor_stream_domain::tls::TlsPhase::Completed	data-value
+pub fraktor_stream_domain::tls::TlsPhase::FlushingOutbound	data-value
+pub fraktor_stream_domain::tls::TlsPhase::InboundClosed	data-value
+pub fraktor_stream_domain::tls::TlsPhase::OutboundClosed	data-value
+pub fraktor_stream_domain::tls::TlsPhase::TransportOutputCancelled	data-value
+pub fraktor_stream_domain::tls::TlsTransportInput::ended: bool	data-value
+pub fraktor_stream_domain::tls::TlsTransportInput::holds_bytes: bool	data-value
+pub fraktor_stream_domain::tls::TlsTransportInput::incomplete: bool	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapHandshake::Finished	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapHandshake::NeedTask	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapHandshake::NeedUnwrap	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapHandshake::NeedWrap	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapHandshake::NotHandshaking	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::BufferOverflow	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::BufferUnderflow	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::Closed	data-value
+pub fraktor_stream_domain::tls::unwrap::TlsUnwrapStatus::Ok	data-value
+pub fraktor_stream_domain::traversal::BidiAtopStrategy::ComposeBoth	stream-bidi-atop-identity
+pub fraktor_stream_domain::traversal::BidiAtopStrategy::MapLeftToNotUsed	stream-bidi-atop-identity
+pub fraktor_stream_domain::traversal::BidiAtopStrategy::MapLeftWithCombine	stream-bidi-atop-identity
+pub fraktor_stream_domain::traversal::BidiAtopStrategy::MapRightToNotUsed	stream-bidi-atop-identity
+pub fraktor_stream_domain::traversal::BidiAtopStrategy::MapRightWithCombine	stream-bidi-atop-identity
+pub fraktor_stream_domain::traversal::BidiAtopStrategy::ReturnLeft	stream-bidi-atop-identity
+pub fraktor_stream_domain::traversal::BidiAtopStrategy::ReturnRight	stream-bidi-atop-identity
+pub fraktor_stream_domain::traversal::IslandCursor::global_base: u32	gap-stream-domain
+pub fraktor_stream_domain::traversal::IslandCursor::island_id: u32	gap-stream-domain
+pub fraktor_stream_domain::traversal::IslandCursor::skipped_slots: u32	gap-stream-domain
+pub fraktor_stream_domain::traversal::KeepKind::Both	gap-stream-domain
+pub fraktor_stream_domain::traversal::KeepKind::Left	gap-stream-domain
+pub fraktor_stream_domain::traversal::KeepKind::None	gap-stream-domain
+pub fraktor_stream_domain::traversal::KeepKind::Right	gap-stream-domain
+pub fraktor_stream_domain::traversal::MatOpKind::Compose	gap-stream-domain
+pub fraktor_stream_domain::traversal::MatOpKind::MaterializeAtomic	gap-stream-domain
+pub fraktor_stream_domain::traversal::MatOpKind::Pop	gap-stream-domain
+pub fraktor_stream_domain::traversal::MatOpKind::PushNotUsed	gap-stream-domain
+pub fraktor_stream_domain::traversal::MatOpKind::Transform	gap-stream-domain
+pub fraktor_stream_domain::traversal::WireLocality::CrossIslandBoundary	gap-stream-domain
+pub fraktor_stream_domain::traversal::WireLocality::SameIslandFused	gap-stream-domain
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Unordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_time::RetryFlowError::UnexpectedElement	data-value
@@ -11241,359 +11594,6 @@ pub fraktor_stream_kernel::kernel::traversal::TraversalStep::PopAttributes	gap-s
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::PushAttributes(Attributes)	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::PushNotUsed	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Transform(TransformFn)	gap-stream-runtime
-pub fraktor_stream_kernel_domain::actor_interop::AckGate::Empty	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::actor_interop::AckGate::Pending	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::actor_interop::AckGateAdmission::Accepted	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::actor_interop::AckGateAdmission::Overrun	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::actor_interop::AckPush::complete: bool	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::actor_interop::AckPush::gate: AckGate	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::actor_interop::AckPush::push_and_ack: bool	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::DropBufferAndEnqueue	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::DropHeadAndEnqueue	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::DropTailAndEnqueue	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::DropWhileCompleting	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::DropWithoutDemand	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::Enqueue	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::FailBackpressureUnsupported	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::FailOverflow	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::PushDirect	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::CompleteDraining	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::CompleteImmediately	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::Element	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::Failure	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::Failure	stream-ask-watch
-pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::Reply	stream-ask-watch
-pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::Timeout	stream-ask-watch
-pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::WrongType	stream-ask-watch
-pub fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind::Draining	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind::Immediately	stream-actor-ref-source
-pub fraktor_stream_kernel_domain::actor_interop::LogEventKind::DownstreamFinished	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogEventKind::Element	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogEventKind::UpstreamFailed	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogEventKind::UpstreamFinished	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Debug	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Error	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Info	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Off	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Warning	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::on_element: LogLevelKind	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::on_failure: LogLevelKind	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::on_finish: LogLevelKind	stream-log
-pub fraktor_stream_kernel_domain::actor_interop::NumericAck::Double(u64)	stream-numeric-ack
-pub fraktor_stream_kernel_domain::actor_interop::NumericAck::Float(u32)	stream-numeric-ack
-pub fraktor_stream_kernel_domain::actor_interop::NumericAck::Integer(i64)	stream-numeric-ack
-pub fraktor_stream_kernel_domain::actor_interop::SinkAckStep::AwaitElement	stream-actor-ref-sink
-pub fraktor_stream_kernel_domain::actor_interop::SinkAckStep::Finish	stream-actor-ref-sink
-pub fraktor_stream_kernel_domain::actor_interop::SinkAckStep::SendHead { repull: bool }	stream-actor-ref-sink
-pub fraktor_stream_kernel_domain::actor_interop::SinkPushStep::pull: bool	stream-actor-ref-sink
-pub fraktor_stream_kernel_domain::actor_interop::SinkPushStep::send_head: bool	stream-actor-ref-sink
-pub fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::Idle	stream-stage-actor
-pub fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::Scheduled	stream-stage-actor
-pub fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::Stopped	stream-stage-actor
-pub fraktor_stream_kernel_domain::actor_interop::TellOutcome::Dropped	stream-stage-actor
-pub fraktor_stream_kernel_domain::actor_interop::TellOutcome::Queued	stream-stage-actor
-pub fraktor_stream_kernel_domain::actor_interop::TellOutcome::QueuedAndScheduleDrain	stream-stage-actor
-pub fraktor_stream_kernel_domain::actor_interop::TerminatedRouting::Drop	stream-stage-actor
-pub fraktor_stream_kernel_domain::actor_interop::TerminatedRouting::UnwatchAndDeliver	stream-stage-actor
-pub fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::Ask	stream-ask-watch
-pub fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::Watch	stream-ask-watch
-pub fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::PreStart	data-value
-pub fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::Running	data-value
-pub fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::Stopped	data-value
-pub fraktor_stream_kernel_domain::async_slots::AsyncInvokeDecision::Dispatch	data-value
-pub fraktor_stream_kernel_domain::async_slots::AsyncInvokeDecision::Queue	data-value
-pub fraktor_stream_kernel_domain::async_slots::AsyncInvokeDecision::Reject	data-value
-pub fraktor_stream_kernel_domain::async_slots::HeadSlot::Empty	data-value
-pub fraktor_stream_kernel_domain::async_slots::HeadSlot::Failed	data-value
-pub fraktor_stream_kernel_domain::async_slots::HeadSlot::Pending	data-value
-pub fraktor_stream_kernel_domain::async_slots::HeadSlot::Succeeded	data-value
-pub fraktor_stream_kernel_domain::async_slots::MapAsyncParallelismError::MustBeAtLeastOne	data-value
-pub fraktor_stream_kernel_domain::async_slots::OrderedEmitDecision::Emit	data-value
-pub fraktor_stream_kernel_domain::async_slots::OrderedEmitDecision::PullIfNeeded	data-value
-pub fraktor_stream_kernel_domain::async_slots::OrderedEmitDecision::Supervise	data-value
-pub fraktor_stream_kernel_domain::async_slots::OrderedEmitDecision::Wait	data-value
-pub fraktor_stream_kernel_domain::async_time::KeepAliveDecision::Inject	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::KeepAliveDecision::Reschedule { nanos: i64 }	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleDecision::Delay { nanos: i64 }	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleDecision::Emit	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleDecision::Fail	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleMode::Enforcing	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleMode::Shaping	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::CostMustBePositive	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::NegativeBurstInEnforcingMode	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::PerMustBePositive	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::RateTooHigh	gap-stream-domain
-pub fraktor_stream_kernel_domain::async_time::TimerCadence::FixedDelay { interval_nanos: i64 }	stream-stage-timer-cadence
-pub fraktor_stream_kernel_domain::async_time::TimerCadence::FixedRate { interval_nanos: i64 }	stream-stage-timer-cadence
-pub fraktor_stream_kernel_domain::async_time::TimerCadence::Once	stream-stage-timer-cadence
-pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Cancelled	data-value
-pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Completed	data-value
-pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Failed	data-value
-pub fraktor_stream_kernel_domain::attributes::AttributeEntry::kind: AttributeKind	gap-stream-domain
-pub fraktor_stream_kernel_domain::attributes::AttributeEntry::value_id: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::AsyncBoundary	gap-stream-domain
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::CancellationStrategy	stream-attribute-lookup
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::Custom	gap-stream-domain
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::Dispatcher	gap-stream-domain
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::InputBuffer	gap-stream-domain
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::MaxFixedBufferSize	stream-attribute-lookup
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::Name	gap-stream-domain
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::SubscriptionTimeout	stream-attribute-lookup
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::SupervisionStrategy	stream-attribute-lookup
-pub fraktor_stream_kernel_domain::attributes::AttributeKind::SyncProcessingLimit	stream-attribute-lookup
-pub fraktor_stream_kernel_domain::boundary::BoundaryDemandError::NonPositiveRequest	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::batch_remaining: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::batch_size: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::buffered: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::capacity: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::in_flight: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::upstream_completed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferError::InitialExceedsMax	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferError::InitialMustBePositive	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::InputBufferError::MaxMustBePowerOfTwo	gap-stream-domain
-pub fraktor_stream_kernel_domain::boundary::OutputBatchFlushKind::Batch	stream-output-batch-policy
-pub fraktor_stream_kernel_domain::boundary::OutputBatchFlushKind::None	stream-output-batch-policy
-pub fraktor_stream_kernel_domain::boundary::OutputBatchFlushKind::Single	stream-output-batch-policy
-pub fraktor_stream_kernel_domain::buffer::BufferAllocationKind::Bounded	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffer::BufferAllocationKind::ModuloFixed	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffer::BufferAllocationKind::PowerOfTwoFixed	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffer::ModuloRebase::read_idx: u64	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffer::ModuloRebase::write_idx: u64	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffer::RingBufferBounds::initial_size: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffer::RingBufferBounds::max_size: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BatchBudget::has_agg: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BatchBudget::has_pending: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BatchBudget::left: i64	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BatchBudget::max: i64	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BatchStep::Aggregate	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BatchStep::DeferToPending	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BatchStep::Seed	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BufferOverflowAction::DropAllEnqueuePull	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BufferOverflowAction::DropHeadEnqueuePull	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BufferOverflowAction::DropTailEnqueuePull	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BufferOverflowAction::EnqueueAndBackpressure	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BufferOverflowAction::EnqueueAndPull	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::BufferOverflowAction::FailOverflow	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::OverflowStrategyKind::Backpressure	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::OverflowStrategyKind::DropBuffer	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::OverflowStrategyKind::DropHead	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::OverflowStrategyKind::DropTail	gap-stream-domain
-pub fraktor_stream_kernel_domain::buffering::OverflowStrategyKind::Fail	gap-stream-domain
-pub fraktor_stream_kernel_domain::byte_string_parser::ParseRecursionBudget::remaining: u32	data-value
-pub fraktor_stream_kernel_domain::compression::CompressedOutput::Pull	data-value
-pub fraktor_stream_kernel_domain::compression::CompressedOutput::Push	data-value
-pub fraktor_stream_kernel_domain::compression::DictionaryShape::Slice	data-value
-pub fraktor_stream_kernel_domain::compression::DictionaryShape::SliceWithLevel	data-value
-pub fraktor_stream_kernel_domain::compression::DictionaryShape::Unpaired	data-value
-pub fraktor_stream_kernel_domain::compression::DictionaryShape::Whole	data-value
-pub fraktor_stream_kernel_domain::compression::DictionaryShape::WholeWithLevel	data-value
-pub fraktor_stream_kernel_domain::compression::GzipHeaderDecision::Accept	data-value
-pub fraktor_stream_kernel_domain::compression::GzipHeaderDecision::NotGzip	data-value
-pub fraktor_stream_kernel_domain::compression::GzipHeaderDecision::UnsupportedMethod	data-value
-pub fraktor_stream_kernel_domain::compression::GzipTrailerDecision::Accept	data-value
-pub fraktor_stream_kernel_domain::compression::GzipTrailerDecision::CrcMismatch	data-value
-pub fraktor_stream_kernel_domain::compression::GzipTrailerDecision::SizeMismatch	data-value
-pub fraktor_stream_kernel_domain::compression::ZstdFinishDecision::Complete	data-value
-pub fraktor_stream_kernel_domain::compression::ZstdFinishDecision::Decompress	data-value
-pub fraktor_stream_kernel_domain::compression::ZstdFinishDecision::Truncated	data-value
-pub fraktor_stream_kernel_domain::compression::ZstdFinishDecision::Wait	data-value
-pub fraktor_stream_kernel_domain::converters::PermitAcquisition::Acquired	data-value
-pub fraktor_stream_kernel_domain::converters::PermitAcquisition::Detached	data-value
-pub fraktor_stream_kernel_domain::converters::PermitAcquisition::Exhausted	data-value
-pub fraktor_stream_kernel_domain::converters::ReadRequest::array_length: i32	data-value
-pub fraktor_stream_kernel_domain::converters::ReadRequest::begin: i32	data-value
-pub fraktor_stream_kernel_domain::converters::ReadRequest::length: i32	data-value
-pub fraktor_stream_kernel_domain::converters::SinkPullGate::already_pulled: bool	data-value
-pub fraktor_stream_kernel_domain::converters::SinkPullGate::queue_remaining: i32	data-value
-pub fraktor_stream_kernel_domain::file_io::ChunkRead::chunk_size: i32	data-value
-pub fraktor_stream_kernel_domain::file_io::ChunkRead::read_bytes: i32	data-value
-pub fraktor_stream_kernel_domain::file_io::DispatcherSelection::Attribute	data-value
-pub fraktor_stream_kernel_domain::file_io::DispatcherSelection::BlockingIo	data-value
-pub fraktor_stream_kernel_domain::framing::FrameLengthLimit::maximum: i32	data-value
-pub fraktor_stream_kernel_domain::framing::LengthFieldDecision::Accept	data-value
-pub fraktor_stream_kernel_domain::framing::LengthFieldDecision::BelowMinimumChunk	data-value
-pub fraktor_stream_kernel_domain::framing::LengthFieldDecision::FrameTooLarge	data-value
-pub fraktor_stream_kernel_domain::framing::LengthFieldDecision::NegativeLength	data-value
-pub fraktor_stream_kernel_domain::framing::OuterByteClass::Invalid	data-value
-pub fraktor_stream_kernel_domain::framing::OuterByteClass::ObjectStart	data-value
-pub fraktor_stream_kernel_domain::framing::OuterByteClass::Skip	data-value
-pub fraktor_stream_kernel_domain::graph_ops::BalanceDemand::downstreams_running: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::BalanceDemand::need_downstream_pulls: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::BidiTermination::Coupled	stream-bidi-termination-decision
-pub fraktor_stream_kernel_domain::graph_ops::BidiTermination::Independent	stream-bidi-termination-decision
-pub fraktor_stream_kernel_domain::graph_ops::BroadcastDemand::downstreams_running: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::BroadcastDemand::pending_count: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::ConcatCursor::active: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::ConcatCursor::input_ports: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::eager_complete: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::running: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Building	stream-graph-build-status
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Built	stream-graph-build-status
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Rejected	stream-graph-build-status
-pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::AlreadyWired	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::BuilderRejected	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::ForeignMatValue	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::NoFreePort	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::PortOpsAttributes	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::UnknownPort	stream-actor-ref-backpressure-source
-pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::UnwiredPort	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::InterleaveConfigError::NoInputPorts	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::InterleaveConfigError::ZeroSegmentSize	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::counter: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::current: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::input_ports: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::running: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::InterleaveCursor::segment_size: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::OrElseInput::Fallback	stream-or-else-input-decision
-pub fraktor_stream_kernel_domain::graph_ops::OrElseInput::Primary	stream-or-else-input-decision
-pub fraktor_stream_kernel_domain::graph_ops::PartitionDownstreams::running: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::PartitionTarget::OutOfBounds	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::PartitionTarget::Route(i64)	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::PortSlot::exposed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::PortSlot::wired: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::PriorityDraw::remaining: u64	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::PriorityPick::Selected	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::PriorityPick::Skip(PriorityDraw)	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::WireTapBranch::Main	stream-wire-tap-branch-decision
-pub fraktor_stream_kernel_domain::graph_ops::WireTapBranch::Tap	stream-wire-tap-branch-decision
-pub fraktor_stream_kernel_domain::interpreter::ChaseBudget::limit: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::interpreter::ChaseBudget::remaining: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::interpreter::EventBudget::limit: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::interpreter::EventBudget::processed: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::interpreter::StagePanicMoment::AsyncCallback	stream-stage-panic-decision
-pub fraktor_stream_kernel_domain::interpreter::StagePanicMoment::PortEvent	stream-stage-panic-decision
-pub fraktor_stream_kernel_domain::interpreter::StagePanicMoment::PostStop	stream-stage-panic-decision
-pub fraktor_stream_kernel_domain::interpreter::StagePanicMoment::PreStart	stream-stage-panic-decision
-pub fraktor_stream_kernel_domain::interpreter::StagePanicVerdict::FailSilently	stream-stage-panic-decision
-pub fraktor_stream_kernel_domain::interpreter::StagePanicVerdict::LogAndFail	stream-stage-panic-decision
-pub fraktor_stream_kernel_domain::interpreter::StagePanicVerdict::ReThrow	stream-stage-panic-decision
-pub fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::Failure	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::NoMoreElementsNeeded	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::StageWasCompleted	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind::CompleteStage	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind::FailStage	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind::PropagateFailure	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::DelayedCancellation::pending: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::DelayedCancellation::terminated: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::deferred_complete: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::out_closed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::out_failed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::pending_emit: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::FirstElementGate::armed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::IteratorCompletion::AwaitDemand	stream-iterator-completion
-pub fraktor_stream_kernel_domain::lifecycle::IteratorCompletion::Complete	stream-iterator-completion
-pub fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::active_ports: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::keep_going: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::StageOutcome::Complete	gap-stream-domain
-pub fraktor_stream_kernel_domain::lifecycle::StageOutcome::Fail	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseState::chased_pull: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseState::chased_push: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseState::port: PortState	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortEvent::Cancel	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortEvent::Complete	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortEvent::Fail	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortEvent::NoEvent	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortEvent::Pull	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortEvent::Push	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortEvent::PushThenClose	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::InReady	stream-port-protocol
-pub fraktor_stream_kernel_domain::port::PortPhase::OutReady	stream-port-protocol
-pub fraktor_stream_kernel_domain::port::PortPhase::Pulling	stream-port-protocol
-pub fraktor_stream_kernel_domain::port::PortPhase::Pushing	stream-port-protocol
-pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPullClosedPort	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPullTwice	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPushClosedPort	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPushWithoutPull	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortState::in_closed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortState::in_failed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortState::out_closed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortState::phase: PortPhase	stream-port-protocol
-pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::closed_port: bool	data-value
-pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::enqueue: bool	data-value
-pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::state: PortChaseState	data-value
-pub fraktor_stream_kernel_domain::port::transitions::PortTransition::closed_port: bool	data-value
-pub fraktor_stream_kernel_domain::port::transitions::PortTransition::enqueue: bool	data-value
-pub fraktor_stream_kernel_domain::port::transitions::PortTransition::state: PortState	data-value
-pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::CancelSubSink	stream-flat-map-prefix-cancel
-pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::DeferAndAwaitInput	stream-flat-map-prefix-cancel
-pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::DeferAndMaterializeNow	stream-flat-map-prefix-cancel
-pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::DeferAndPull	stream-flat-map-prefix-cancel
-pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::FailNeverMaterializedAndCancel	stream-flat-map-prefix-cancel
-pub fraktor_stream_kernel_domain::substream::NestedCancelPolicy::EagerCancellation	stream-flat-map-prefix-cancel
-pub fraktor_stream_kernel_domain::substream::NestedCancelPolicy::PropagateToNested	stream-flat-map-prefix-cancel
-pub fraktor_stream_kernel_domain::supervision::RecoverBudgetError::Exhausted	gap-stream-domain
-pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::attempts: i32	gap-stream-domain
-pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::max_retries: i32	gap-stream-domain
-pub fraktor_stream_kernel_domain::supervision::SupervisionDirective::Restart	gap-stream-domain
-pub fraktor_stream_kernel_domain::supervision::SupervisionDirective::Resume	gap-stream-domain
-pub fraktor_stream_kernel_domain::supervision::SupervisionDirective::Stop	gap-stream-domain
-pub fraktor_stream_kernel_domain::supervision::SupervisionOutcome::DropAndPull	gap-stream-domain
-pub fraktor_stream_kernel_domain::supervision::SupervisionOutcome::FailStage	gap-stream-domain
-pub fraktor_stream_kernel_domain::supervision::SupervisionOutcome::ResetAndPull	gap-stream-domain
-pub fraktor_stream_kernel_domain::tcp::TcpWriteAction::BufferOnly	stream-tcp-coalesce-writes
-pub fraktor_stream_kernel_domain::tcp::TcpWriteAction::FlushNow	stream-tcp-coalesce-writes
-pub fraktor_stream_kernel_domain::tcp::TcpWriteAction::MarkIdle	stream-tcp-coalesce-writes
-pub fraktor_stream_kernel_domain::tcp::TcpWriteAction::ScheduleDelay	stream-tcp-coalesce-writes
-pub fraktor_stream_kernel_domain::termination_signal::ListenerRegistration::Immediate(SignalKind)	data-value
-pub fraktor_stream_kernel_domain::termination_signal::ListenerRegistration::Registered	data-value
-pub fraktor_stream_kernel_domain::termination_signal::SignalKind::Abort	data-value
-pub fraktor_stream_kernel_domain::termination_signal::SignalKind::Shutdown	data-value
-pub fraktor_stream_kernel_domain::termination_signal::TerminationState::Open	data-value
-pub fraktor_stream_kernel_domain::termination_signal::TerminationState::Signaled(SignalKind)	data-value
-pub fraktor_stream_kernel_domain::tls::RecordHeader::content_type: u8	data-value
-pub fraktor_stream_kernel_domain::tls::RecordHeader::fragment_length: usize	data-value
-pub fraktor_stream_kernel_domain::tls::RecordHeader::major_version: u8	data-value
-pub fraktor_stream_kernel_domain::tls::TlsDrainState::cancel_ignored: bool	data-value
-pub fraktor_stream_kernel_domain::tls::TlsDrainState::output_cancelled: bool	data-value
-pub fraktor_stream_kernel_domain::tls::TlsDrainState::plaintext_waits: bool	data-value
-pub fraktor_stream_kernel_domain::tls::TlsDrainState::session_established: bool	data-value
-pub fraktor_stream_kernel_domain::tls::TlsFlushStep::Complete	data-value
-pub fraktor_stream_kernel_domain::tls::TlsFlushStep::Wait	data-value
-pub fraktor_stream_kernel_domain::tls::TlsFlushStep::Wrap	data-value
-pub fraktor_stream_kernel_domain::tls::TlsFlushWrap::AwaitClose	data-value
-pub fraktor_stream_kernel_domain::tls::TlsFlushWrap::Complete	data-value
-pub fraktor_stream_kernel_domain::tls::TlsFlushWrap::Continue	data-value
-pub fraktor_stream_kernel_domain::tls::TlsFlushWrap::Stuck	data-value
-pub fraktor_stream_kernel_domain::tls::TlsPhase::AwaitingClose	data-value
-pub fraktor_stream_kernel_domain::tls::TlsPhase::Bidirectional	data-value
-pub fraktor_stream_kernel_domain::tls::TlsPhase::Completed	data-value
-pub fraktor_stream_kernel_domain::tls::TlsPhase::FlushingOutbound	data-value
-pub fraktor_stream_kernel_domain::tls::TlsPhase::InboundClosed	data-value
-pub fraktor_stream_kernel_domain::tls::TlsPhase::OutboundClosed	data-value
-pub fraktor_stream_kernel_domain::tls::TlsPhase::TransportOutputCancelled	data-value
-pub fraktor_stream_kernel_domain::tls::TlsTransportInput::ended: bool	data-value
-pub fraktor_stream_kernel_domain::tls::TlsTransportInput::holds_bytes: bool	data-value
-pub fraktor_stream_kernel_domain::tls::TlsTransportInput::incomplete: bool	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::Finished	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::NeedTask	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::NeedUnwrap	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::NeedWrap	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::NotHandshaking	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::BufferOverflow	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::BufferUnderflow	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::Closed	data-value
-pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::Ok	data-value
-pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::ComposeBoth	stream-bidi-atop-identity
-pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::MapLeftToNotUsed	stream-bidi-atop-identity
-pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::MapLeftWithCombine	stream-bidi-atop-identity
-pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::MapRightToNotUsed	stream-bidi-atop-identity
-pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::MapRightWithCombine	stream-bidi-atop-identity
-pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::ReturnLeft	stream-bidi-atop-identity
-pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::ReturnRight	stream-bidi-atop-identity
-pub fraktor_stream_kernel_domain::traversal::IslandCursor::global_base: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::IslandCursor::island_id: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::IslandCursor::skipped_slots: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::KeepKind::Both	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::KeepKind::Left	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::KeepKind::None	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::KeepKind::Right	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::MatOpKind::Compose	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::MatOpKind::MaterializeAtomic	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::MatOpKind::Pop	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::MatOpKind::PushNotUsed	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::MatOpKind::Transform	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::WireLocality::CrossIslandBoundary	gap-stream-domain
-pub fraktor_stream_kernel_domain::traversal::WireLocality::SameIslandFused	gap-stream-domain
 pub fraktor_stream_port::DeflateFlush::Finish	data-value
 pub fraktor_stream_port::DeflateFlush::None	data-value
 pub fraktor_stream_port::DeflateFlush::Sync	data-value
@@ -12026,6 +12026,31 @@ pub mod fraktor_remote_testkit::testconductor::messages	remote-testkit-barrier
 pub mod fraktor_remote_testkit::testconductor::network	remote-testkit-conductor
 pub mod fraktor_remote_testkit::testconductor::throttle_domain	remote-testkit-conductor
 pub mod fraktor_stream::dsl	namespace
+pub mod fraktor_stream_domain::actor_interop	namespace
+pub mod fraktor_stream_domain::async_slots	namespace
+pub mod fraktor_stream_domain::async_time	namespace
+pub mod fraktor_stream_domain::attributes	namespace
+pub mod fraktor_stream_domain::boundary	namespace
+pub mod fraktor_stream_domain::buffer	namespace
+pub mod fraktor_stream_domain::buffering	namespace
+pub mod fraktor_stream_domain::byte_string_parser	namespace
+pub mod fraktor_stream_domain::compression	namespace
+pub mod fraktor_stream_domain::converters	namespace
+pub mod fraktor_stream_domain::file_io	namespace
+pub mod fraktor_stream_domain::framing	namespace
+pub mod fraktor_stream_domain::graph_ops	namespace
+pub mod fraktor_stream_domain::hub	namespace
+pub mod fraktor_stream_domain::interpreter	namespace
+pub mod fraktor_stream_domain::lifecycle	namespace
+pub mod fraktor_stream_domain::port	namespace
+pub mod fraktor_stream_domain::port::transitions	namespace
+pub mod fraktor_stream_domain::substream	namespace
+pub mod fraktor_stream_domain::supervision	namespace
+pub mod fraktor_stream_domain::tcp	stream-tcp-coalesce-writes
+pub mod fraktor_stream_domain::termination_signal	namespace
+pub mod fraktor_stream_domain::tls	namespace
+pub mod fraktor_stream_domain::tls::unwrap	namespace
+pub mod fraktor_stream_domain::traversal	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
 pub mod fraktor_stream_kernel::async_map::map_async	namespace
 pub mod fraktor_stream_kernel::async_map::map_async_partitioned	namespace
@@ -12084,31 +12109,6 @@ pub mod fraktor_stream_kernel::kernel::substream::source	namespace
 pub mod fraktor_stream_kernel::kernel::supervision	namespace
 pub mod fraktor_stream_kernel::kernel::sync	namespace
 pub mod fraktor_stream_kernel::kernel::traversal	namespace
-pub mod fraktor_stream_kernel_domain::actor_interop	namespace
-pub mod fraktor_stream_kernel_domain::async_slots	namespace
-pub mod fraktor_stream_kernel_domain::async_time	namespace
-pub mod fraktor_stream_kernel_domain::attributes	namespace
-pub mod fraktor_stream_kernel_domain::boundary	namespace
-pub mod fraktor_stream_kernel_domain::buffer	namespace
-pub mod fraktor_stream_kernel_domain::buffering	namespace
-pub mod fraktor_stream_kernel_domain::byte_string_parser	namespace
-pub mod fraktor_stream_kernel_domain::compression	namespace
-pub mod fraktor_stream_kernel_domain::converters	namespace
-pub mod fraktor_stream_kernel_domain::file_io	namespace
-pub mod fraktor_stream_kernel_domain::framing	namespace
-pub mod fraktor_stream_kernel_domain::graph_ops	namespace
-pub mod fraktor_stream_kernel_domain::hub	namespace
-pub mod fraktor_stream_kernel_domain::interpreter	namespace
-pub mod fraktor_stream_kernel_domain::lifecycle	namespace
-pub mod fraktor_stream_kernel_domain::port	namespace
-pub mod fraktor_stream_kernel_domain::port::transitions	namespace
-pub mod fraktor_stream_kernel_domain::substream	namespace
-pub mod fraktor_stream_kernel_domain::supervision	namespace
-pub mod fraktor_stream_kernel_domain::tcp	stream-tcp-coalesce-writes
-pub mod fraktor_stream_kernel_domain::termination_signal	namespace
-pub mod fraktor_stream_kernel_domain::tls	namespace
-pub mod fraktor_stream_kernel_domain::tls::unwrap	namespace
-pub mod fraktor_stream_kernel_domain::traversal	namespace
 pub mod fraktor_stream_port::file	namespace
 pub mod fraktor_stream_port::tcp	namespace
 pub mod fraktor_stream_port::tls	namespace
@@ -13152,6 +13152,87 @@ pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-code
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDecompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDictCompress	stream-compression-codec-adaptor
+pub struct fraktor_stream_domain::actor_interop::AckPush	stream-actor-ref-backpressure-source
+pub struct fraktor_stream_domain::actor_interop::BackpressureSinkBuffer	stream-actor-ref-sink
+pub struct fraktor_stream_domain::actor_interop::DrainingCompletion	stream-actor-ref-source
+pub struct fraktor_stream_domain::actor_interop::LogLevelsPolicy	stream-log
+pub struct fraktor_stream_domain::actor_interop::SinkPushStep	stream-actor-ref-sink
+pub struct fraktor_stream_domain::actor_interop::TerminalSignal	stream-actor-ref-sink
+pub struct fraktor_stream_domain::async_slots::DirectiveCache	data-value
+pub struct fraktor_stream_domain::async_slots::InFlightBudget	data-value
+pub struct fraktor_stream_domain::async_slots::MapAsyncParallelism	data-value
+pub struct fraktor_stream_domain::async_slots::SlotTenancy	data-value
+pub struct fraktor_stream_domain::async_time::BackoffDelay	gap-stream-domain
+pub struct fraktor_stream_domain::async_time::BackpressureDeadline	gap-stream-domain
+pub struct fraktor_stream_domain::async_time::IdleDeadline	gap-stream-domain
+pub struct fraktor_stream_domain::async_time::RestartConditions	data-value
+pub struct fraktor_stream_domain::async_time::RestartLogLevels	data-value
+pub struct fraktor_stream_domain::async_time::RestartWindow	gap-stream-domain
+pub struct fraktor_stream_domain::async_time::RetryBudget	gap-stream-domain
+pub struct fraktor_stream_domain::async_time::ThrottleRate	gap-stream-domain
+pub struct fraktor_stream_domain::async_time::TimeoutCheckInterval	gap-stream-domain
+pub struct fraktor_stream_domain::async_time::TimerSlot	gap-stream-domain
+pub struct fraktor_stream_domain::attributes::AttributeEntry	gap-stream-domain
+pub struct fraktor_stream_domain::attributes::AttributeLookup	gap-stream-domain
+pub struct fraktor_stream_domain::boundary::BoundaryDemand	gap-stream-domain
+pub struct fraktor_stream_domain::boundary::InputBufferBudget	gap-stream-domain
+pub struct fraktor_stream_domain::boundary::InputBufferConfig	gap-stream-domain
+pub struct fraktor_stream_domain::boundary::OutputBatchPolicy	stream-output-batch-policy
+pub struct fraktor_stream_domain::buffer::BufferSelection	gap-stream-domain
+pub struct fraktor_stream_domain::buffer::ModuloRebase	gap-stream-domain
+pub struct fraktor_stream_domain::buffer::RingBufferBounds	gap-stream-domain
+pub struct fraktor_stream_domain::buffering::BatchBudget	gap-stream-domain
+pub struct fraktor_stream_domain::buffering::BufferOverflowPolicy	gap-stream-domain
+pub struct fraktor_stream_domain::byte_string_parser::ParseRecursionBudget	data-value
+pub struct fraktor_stream_domain::compression::Crc32	stream-compression-crc32
+pub struct fraktor_stream_domain::compression::DictionarySlice	stream-compression-dictionary-slice
+pub struct fraktor_stream_domain::compression::GzipFlags	stream-compression-gzip-flags
+pub struct fraktor_stream_domain::compression::ZstdParameterBounds	stream-compression-zstd-parameter-bounds
+pub struct fraktor_stream_domain::converters::OutputStreamPermits	data-value
+pub struct fraktor_stream_domain::converters::ReadRequest	data-value
+pub struct fraktor_stream_domain::converters::SinkPullGate	data-value
+pub struct fraktor_stream_domain::file_io::ChunkRead	data-value
+pub struct fraktor_stream_domain::framing::FrameLengthLimit	data-value
+pub struct fraktor_stream_domain::graph_ops::BalanceDemand	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::BroadcastCancelPolicy	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::BroadcastDemand	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::ConcatCursor	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::FanInUpstreams	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::FreePortSearch	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::InterleaveCursor	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::MatOwnerCheck	stream-actor-ref-backpressure-source
+pub struct fraktor_stream_domain::graph_ops::PartitionDownstreams	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::PortBounds	stream-actor-ref-backpressure-source
+pub struct fraktor_stream_domain::graph_ops::PortSlot	gap-stream-domain
+pub struct fraktor_stream_domain::graph_ops::PriorityDraw	gap-stream-domain
+pub struct fraktor_stream_domain::hub::DemandSignal	stream-merge-hub
+pub struct fraktor_stream_domain::hub::PartitionIntake	stream-partition-hub
+pub struct fraktor_stream_domain::hub::ProducerDemand	stream-merge-hub
+pub struct fraktor_stream_domain::interpreter::CellReuse	stream-connection-cell-reuse
+pub struct fraktor_stream_domain::interpreter::ChaseBudget	gap-stream-domain
+pub struct fraktor_stream_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
+pub struct fraktor_stream_domain::interpreter::EventBudget	gap-stream-domain
+pub struct fraktor_stream_domain::interpreter::ShellEventBudget	stream-shell-event-budget
+pub struct fraktor_stream_domain::interpreter::StagePanicDecision	stream-stage-panic-decision
+pub struct fraktor_stream_domain::lifecycle::DelayedCancellation	gap-stream-domain
+pub struct fraktor_stream_domain::lifecycle::EmittingLifecycleState	gap-stream-domain
+pub struct fraktor_stream_domain::lifecycle::FirstElementGate	gap-stream-domain
+pub struct fraktor_stream_domain::lifecycle::ShutdownCounter	gap-stream-domain
+pub struct fraktor_stream_domain::port::PortChaseState	gap-stream-domain
+pub struct fraktor_stream_domain::port::PortState	gap-stream-domain
+pub struct fraktor_stream_domain::port::transitions::PortChaseTransition	data-value
+pub struct fraktor_stream_domain::port::transitions::PortTransition	data-value
+pub struct fraktor_stream_domain::substream::FlatMapPrefixCancel	stream-flat-map-prefix-cancel
+pub struct fraktor_stream_domain::substream::TimerNumbers	data-value
+pub struct fraktor_stream_domain::supervision::RecoverWithBudget	gap-stream-domain
+pub struct fraktor_stream_domain::tcp::TcpCoalescePolicy	stream-tcp-coalesce-writes
+pub struct fraktor_stream_domain::tls::RecordHeader	data-value
+pub struct fraktor_stream_domain::tls::TlsDrainState	data-value
+pub struct fraktor_stream_domain::tls::TlsTransportInput	data-value
+pub struct fraktor_stream_domain::traversal::BidiAtopIdentity	stream-bidi-atop-identity
+pub struct fraktor_stream_domain::traversal::IslandCursor	gap-stream-domain
+pub struct fraktor_stream_domain::traversal::KeepPlan	gap-stream-domain
+pub struct fraktor_stream_domain::traversal::MatStackDelta	gap-stream-domain
 pub struct fraktor_stream_kernel::async_map::ScanAsyncStage<In, Out>	stream-scan-async
 pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStage<In, Out>	stream-map-async
 pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStatus	stream-map-async
@@ -13425,87 +13506,6 @@ pub struct fraktor_stream_kernel::kernel::traversal::SinkModule	stream-dsl-mater
 pub struct fraktor_stream_kernel::kernel::traversal::SourceModule	stream-dsl-materialization
 pub struct fraktor_stream_kernel::kernel::traversal::Traversal	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::traversal::TraversalBuilder	gap-stream-runtime
-pub struct fraktor_stream_kernel_domain::actor_interop::AckPush	stream-actor-ref-backpressure-source
-pub struct fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer	stream-actor-ref-sink
-pub struct fraktor_stream_kernel_domain::actor_interop::DrainingCompletion	stream-actor-ref-source
-pub struct fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy	stream-log
-pub struct fraktor_stream_kernel_domain::actor_interop::SinkPushStep	stream-actor-ref-sink
-pub struct fraktor_stream_kernel_domain::actor_interop::TerminalSignal	stream-actor-ref-sink
-pub struct fraktor_stream_kernel_domain::async_slots::DirectiveCache	data-value
-pub struct fraktor_stream_kernel_domain::async_slots::InFlightBudget	data-value
-pub struct fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism	data-value
-pub struct fraktor_stream_kernel_domain::async_slots::SlotTenancy	data-value
-pub struct fraktor_stream_kernel_domain::async_time::BackoffDelay	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::async_time::BackpressureDeadline	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::async_time::IdleDeadline	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::async_time::RestartConditions	data-value
-pub struct fraktor_stream_kernel_domain::async_time::RestartLogLevels	data-value
-pub struct fraktor_stream_kernel_domain::async_time::RestartWindow	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::async_time::RetryBudget	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::async_time::ThrottleRate	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::async_time::TimeoutCheckInterval	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::async_time::TimerSlot	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::attributes::AttributeEntry	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::attributes::AttributeLookup	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::boundary::BoundaryDemand	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::boundary::InputBufferBudget	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::boundary::InputBufferConfig	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::boundary::OutputBatchPolicy	stream-output-batch-policy
-pub struct fraktor_stream_kernel_domain::buffer::BufferSelection	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::buffer::ModuloRebase	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::buffer::RingBufferBounds	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::buffering::BatchBudget	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::buffering::BufferOverflowPolicy	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::byte_string_parser::ParseRecursionBudget	data-value
-pub struct fraktor_stream_kernel_domain::compression::Crc32	stream-compression-crc32
-pub struct fraktor_stream_kernel_domain::compression::DictionarySlice	stream-compression-dictionary-slice
-pub struct fraktor_stream_kernel_domain::compression::GzipFlags	stream-compression-gzip-flags
-pub struct fraktor_stream_kernel_domain::compression::ZstdParameterBounds	stream-compression-zstd-parameter-bounds
-pub struct fraktor_stream_kernel_domain::converters::OutputStreamPermits	data-value
-pub struct fraktor_stream_kernel_domain::converters::ReadRequest	data-value
-pub struct fraktor_stream_kernel_domain::converters::SinkPullGate	data-value
-pub struct fraktor_stream_kernel_domain::file_io::ChunkRead	data-value
-pub struct fraktor_stream_kernel_domain::framing::FrameLengthLimit	data-value
-pub struct fraktor_stream_kernel_domain::graph_ops::BalanceDemand	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::BroadcastCancelPolicy	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::BroadcastDemand	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::ConcatCursor	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::FanInUpstreams	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::FreePortSearch	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::InterleaveCursor	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::MatOwnerCheck	stream-actor-ref-backpressure-source
-pub struct fraktor_stream_kernel_domain::graph_ops::PartitionDownstreams	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::PortBounds	stream-actor-ref-backpressure-source
-pub struct fraktor_stream_kernel_domain::graph_ops::PortSlot	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::graph_ops::PriorityDraw	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::hub::DemandSignal	stream-merge-hub
-pub struct fraktor_stream_kernel_domain::hub::PartitionIntake	stream-partition-hub
-pub struct fraktor_stream_kernel_domain::hub::ProducerDemand	stream-merge-hub
-pub struct fraktor_stream_kernel_domain::interpreter::CellReuse	stream-connection-cell-reuse
-pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
-pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::interpreter::ShellEventBudget	stream-shell-event-budget
-pub struct fraktor_stream_kernel_domain::interpreter::StagePanicDecision	stream-stage-panic-decision
-pub struct fraktor_stream_kernel_domain::lifecycle::DelayedCancellation	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::lifecycle::FirstElementGate	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::lifecycle::ShutdownCounter	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::PortChaseState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::PortState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::transitions::PortChaseTransition	data-value
-pub struct fraktor_stream_kernel_domain::port::transitions::PortTransition	data-value
-pub struct fraktor_stream_kernel_domain::substream::FlatMapPrefixCancel	stream-flat-map-prefix-cancel
-pub struct fraktor_stream_kernel_domain::substream::TimerNumbers	data-value
-pub struct fraktor_stream_kernel_domain::supervision::RecoverWithBudget	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy	stream-tcp-coalesce-writes
-pub struct fraktor_stream_kernel_domain::tls::RecordHeader	data-value
-pub struct fraktor_stream_kernel_domain::tls::TlsDrainState	data-value
-pub struct fraktor_stream_kernel_domain::tls::TlsTransportInput	data-value
-pub struct fraktor_stream_kernel_domain::traversal::BidiAtopIdentity	stream-bidi-atop-identity
-pub struct fraktor_stream_kernel_domain::traversal::IslandCursor	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::traversal::KeepPlan	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::traversal::MatStackDelta	gap-stream-domain
 pub struct fraktor_stream_port::InflateProgress	stream-compression-port
 pub struct fraktor_stream_port::PortIoError	data-value
 pub struct fraktor_stream_port::file::FileWriteOptions	data-value

@@ -20,7 +20,7 @@ use alloc::{boxed::Box, vec, vec::Vec};
 use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   lifecycle::CancelCauseKind,
   tcp::{TcpCoalescePolicy, TcpWriteAction},
 };

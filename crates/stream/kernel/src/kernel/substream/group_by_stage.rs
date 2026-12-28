@@ -39,7 +39,7 @@ use alloc::{
   vec,
 };
 use core::{mem, num::NonZeroUsize, time::Duration};
-use fraktor_stream_kernel_domain::{substream::TimerNumbers, supervision::SupervisionDirective};
+use fraktor_stream_domain::{substream::TimerNumbers, supervision::SupervisionDirective};
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 type KeyDyn<T, K> = dyn Fn(&T) -> Result<K, StreamError> + Send + Sync;

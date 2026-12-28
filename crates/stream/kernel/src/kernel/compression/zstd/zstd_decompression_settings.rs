@@ -18,7 +18,7 @@
 
 use alloc::format;
 
-use fraktor_stream_kernel_domain::compression::ZstdParameterBounds;
+use fraktor_stream_domain::compression::ZstdParameterBounds;
 
 use crate::kernel::{compression::zstd::ZstdDictionary, error::StreamError, io::IllegalArgumentError};
 

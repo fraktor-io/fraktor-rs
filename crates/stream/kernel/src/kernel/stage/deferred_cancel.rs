@@ -16,7 +16,7 @@
 
 //! Inlet cancellation deferred by `CancellationStrategy.AfterDelay` (`GraphStage.scala:775-789`).
 
-use fraktor_stream_kernel_domain::lifecycle::DelayedCancellation;
+use fraktor_stream_domain::lifecycle::DelayedCancellation;
 
 use crate::kernel::error::StreamError;
 

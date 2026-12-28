@@ -16,7 +16,7 @@
 
 //! Chained port operations starting from an inlet (`Graph.scala:1962-1980`).
 
-use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
+use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use super::GraphDsl;
 use crate::kernel::shape::{FlowShape, Inlet, Outlet, UniformFanOutShape};

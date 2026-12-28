@@ -22,6 +22,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
 };
+use fraktor_stream_domain::async_slots::AsyncCallbackPhase;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   fusing::{ActorGraphInterpreter, GraphInterpreterShell},
@@ -29,7 +30,6 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
 use super::{drive::drive_until, step_executor::StepExecutor};
 

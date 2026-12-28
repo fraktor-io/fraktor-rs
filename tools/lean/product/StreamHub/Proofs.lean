@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain::hub` (#2470, #2471, #2556). The producers of a MergeHub follow
+Proofs about `fraktor-stream-domain::hub` (#2470, #2471, #2556). The producers of a MergeHub follow
 `crates/stream/kernel/specs/impl/merge_hub_internals_impl.qnt`, and the PartitionHub follows
 `crates/stream/kernel/specs/impl/partition_hub_impl.qnt`. `Accounted size s d coming unread` is the invariant
 `demandIsAccounted` for one producer with a buffer of `size` elements: `s` is the count of the hub, `d`
@@ -32,7 +32,7 @@ import StreamHub.Funs
 
 namespace StreamHub.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 abbrev Signal := hub.demand_signal.DemandSignal
 abbrev Demand := hub.producer_demand.ProducerDemand

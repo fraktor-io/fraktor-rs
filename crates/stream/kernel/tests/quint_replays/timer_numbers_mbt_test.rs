@@ -21,7 +21,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel_domain::substream::TimerNumbers;
+use fraktor_stream_domain::substream::TimerNumbers;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};

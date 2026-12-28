@@ -33,6 +33,7 @@ use std::{
   },
 };
 
+use fraktor_stream_domain::async_slots::AsyncCallbackPhase;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
@@ -41,7 +42,6 @@ use fraktor_stream_kernel::kernel::{
     InHandler, OutHandler, StageContext, StageLogic,
   },
 };
-use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 use serde::Deserialize;
 
 const EVENT_LIMIT: usize = 1_000;

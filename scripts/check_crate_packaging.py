@@ -59,7 +59,6 @@ LEGACY_ROLE_CRATES: dict[str, str] = {
     "crates/persistence/query": "a path that is not decided yet",
     "crates/persistence/typed": "crates/persistence-typed/kernel",
     "crates/persistence/typed-domain": "crates/persistence-typed/domain",
-    "crates/stream/kernel-domain": "crates/stream/domain",
     "crates/stream/typed": "crates/stream-typed/kernel",
 }
 # The words for each code of `xtask crate-layout`.

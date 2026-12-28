@@ -19,7 +19,7 @@
 
 use core::{any::Any, fmt};
 
-use fraktor_stream_kernel_domain::substream::NestedCancelPolicy;
+use fraktor_stream_domain::substream::NestedCancelPolicy;
 
 use super::Attribute;
 

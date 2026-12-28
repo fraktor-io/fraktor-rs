@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain::graph_ops` (#1891, stream stage 5B-1) against the
+Proofs about `fraktor-stream-domain::graph_ops` (#1891, stream stage 5B-1) against the
 stage 5A Quint specifications:
 
 | Theorem | Quint spec | Quint invariant / action |
@@ -54,7 +54,7 @@ import StreamStage5.Funs
 
 namespace StreamStage5.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 abbrev PortSlot := graph_ops.port_slot.PortSlot
 abbrev FreePortSearch := graph_ops.free_port_search.FreePortSearch

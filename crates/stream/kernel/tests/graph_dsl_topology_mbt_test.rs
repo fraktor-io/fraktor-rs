@@ -24,6 +24,7 @@ extern crate fraktor_actor;
 
 use std::{collections::BTreeMap, fmt};
 
+use fraktor_stream_domain::graph_ops::{GraphBuildStatus, GraphWiringError};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -35,7 +36,6 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_kernel_domain::graph_ops::{GraphBuildStatus, GraphWiringError};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

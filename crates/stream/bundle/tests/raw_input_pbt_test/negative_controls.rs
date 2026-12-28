@@ -27,7 +27,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::Framing;
-use fraktor_stream_kernel_domain::compression::{Crc32, GzipHeaderDecision};
+use fraktor_stream_domain::compression::{Crc32, GzipHeaderDecision};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 use fraktor_testkit_pbt::{
   corpus::FailureRecord,

@@ -40,6 +40,9 @@ use std::{
   time::Duration,
 };
 
+use fraktor_stream_domain::lifecycle::{
+  CancelCauseKind, CancellationStrategyKind, DelayedCancellation, FirstElementGate, StageOutcome,
+};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -49,9 +52,6 @@ use fraktor_stream_kernel::kernel::{
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   traversal::NotUsed,
-};
-use fraktor_stream_kernel_domain::lifecycle::{
-  CancelCauseKind, CancellationStrategyKind, DelayedCancellation, FirstElementGate, StageOutcome,
 };
 use serde::Deserialize;
 

@@ -35,7 +35,7 @@ scenarios:
     - mbt-replays/stream-kill-switch.json
     rust_tests:
     - crates/stream/kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
-    - crates/stream/kernel-domain/src/termination_signal_test.rs::first_signal_sets_the_result
+    - crates/stream/domain/src/termination_signal_test.rs::first_signal_sets_the_result
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_stop_a_stream_if_requested
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_work_if_used_multiple_times_in_a_flow
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_ignore_completion_after_already_completed
@@ -117,7 +117,7 @@ scenarios:
     rust_tests:
     - crates/stream/kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
     - crates/stream/kernel/tests/kill_switch_mbt_test.rs::kill_switch_rejects_broken_modes
-    - crates/stream/kernel-domain/src/termination_signal_test.rs::listener_created_after_the_signal_receives_it_at_once
+    - crates/stream/domain/src/termination_signal_test.rs::listener_created_after_the_signal_receives_it_at_once
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_complete_immediately_flows_materialized_after_switch_shutdown
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_fail_immediately_flows_materialized_after_switch_failure
     pekko_sources:
@@ -173,7 +173,7 @@ scenarios:
     - mbt-replays/stream-kill-switch.json
     rust_tests:
     - crates/stream/kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
-    - crates/stream/kernel-domain/src/termination_signal_test.rs::later_signals_change_nothing
+    - crates/stream/domain/src/termination_signal_test.rs::later_signals_change_nothing
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_ignore_subsequent_aborts_and_shutdowns_after_shutdown
     - crates/stream/testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_ignore_subsequent_aborts_and_shutdowns_after_abort
     - crates/stream/kernel/tests/kill_switch_leak_test.rs::a_listener_calling_the_switch_from_its_callback_is_ignored

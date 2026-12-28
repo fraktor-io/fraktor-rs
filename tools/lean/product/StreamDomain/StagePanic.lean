@@ -15,7 +15,7 @@ every moment, with and without a running stage, with and without a silent stop.
 
 namespace StreamDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 /-- The answer of the interpreter to a panic. -/
 def panicVerdict (moment : interpreter.stage_panic_moment.StagePanicMoment) (active silent : Bool) :

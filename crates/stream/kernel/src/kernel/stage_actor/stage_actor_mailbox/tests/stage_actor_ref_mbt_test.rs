@@ -52,7 +52,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_stream_kernel_domain::actor_interop::StageActorDispatch;
+use fraktor_stream_domain::actor_interop::StageActorDispatch;
 use serde::Deserialize;
 
 use super::{actor_probe::ActorProbe, EventRecorder, QueueBoundary, StageActorMailbox, TestTime};

@@ -18,7 +18,7 @@
 
 use core::{error::Error, fmt};
 
-use fraktor_stream_kernel_domain::graph_ops::InterleaveConfigError;
+use fraktor_stream_domain::graph_ops::InterleaveConfigError;
 
 /// Reason a junction stage rejects its configuration (Pekko's `IllegalArgumentException`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

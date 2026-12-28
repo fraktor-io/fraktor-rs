@@ -46,6 +46,7 @@ use std::{
   },
 };
 
+use fraktor_stream_domain::port::{PortPhase, PortState};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
@@ -57,7 +58,6 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_kernel_domain::port::{PortPhase, PortState};
 use serde::Deserialize;
 
 const LIMIT: usize = 1_000;

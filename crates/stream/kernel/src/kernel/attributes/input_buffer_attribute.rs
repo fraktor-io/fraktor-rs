@@ -18,7 +18,7 @@
 
 use core::any::Any;
 
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   attributes::AttributeKind,
   boundary::{InputBufferConfig, InputBufferError},
 };

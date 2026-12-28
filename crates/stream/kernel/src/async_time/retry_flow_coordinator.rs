@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::time::Duration;
 
-use fraktor_stream_kernel_domain::async_time::{BackoffDelay, RetryBudget};
+use fraktor_stream_domain::async_time::{BackoffDelay, RetryBudget};
 
 use super::{protocol_failure, JitterDraw, RetryFlowError, SharedClock, StageTimers, TimerHandler, TimerKey};
 use crate::kernel::{

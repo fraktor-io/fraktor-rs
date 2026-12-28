@@ -7,7 +7,7 @@ import StreamIteratorCompletion.Generated
    supply the case for await_unknown_bound until next returns None. -/
 namespace StreamIteratorCompletion
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain.lifecycle.iterator_completion
+open Aeneas Aeneas.Std Result fraktor_stream_domain.lifecycle.iterator_completion
 
 theorem complete_on_last_push (remaining : Usize) (h : remaining.val = 0) :
     IteratorCompletion.after_push (some remaining) = ok IteratorCompletion.Complete := by

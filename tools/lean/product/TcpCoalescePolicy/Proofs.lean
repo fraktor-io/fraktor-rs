@@ -8,8 +8,8 @@ import TcpCoalescePolicy.Funs
 namespace TcpCoalescePolicy.Proofs
 
 open Aeneas Aeneas.Std Result
-open fraktor_stream_kernel_domain.tcp.tcp_coalesce_policy
-open fraktor_stream_kernel_domain.tcp.tcp_write_action
+open fraktor_stream_domain.tcp.tcp_coalesce_policy
+open fraktor_stream_domain.tcp.tcp_write_action
 
 abbrev Policy := TcpCoalescePolicy
 

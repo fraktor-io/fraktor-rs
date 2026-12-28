@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventStream,
   message::Message,
 };
-use fraktor_stream_kernel_domain::actor_interop::{ActorRefElementDecision, ActorRefMessageClass, DrainingCompletion};
+use fraktor_stream_domain::actor_interop::{ActorRefElementDecision, ActorRefMessageClass, DrainingCompletion};
 
 use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
 use crate::kernel::{

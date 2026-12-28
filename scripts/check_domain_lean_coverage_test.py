@@ -22,12 +22,12 @@ import lean_axioms_parse  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = "crates/actor/kernel-domain/src"
-STREAM_SRC = "crates/stream/kernel-domain/src"
+STREAM_SRC = "crates/stream/domain/src"
 TYPED_SRC = "crates/actor/typed-domain/src"
 REMOTE_SRC = "crates/remote/domain/src"
 DOMAIN_CRATES = (
     ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
-    ("fraktor-stream-kernel-domain", "crates/stream/kernel-domain"),
+    ("fraktor-stream-domain", "crates/stream/domain"),
     ("fraktor-actor-typed-domain", "crates/actor/typed-domain"),
     ("fraktor-remote-domain", "crates/remote/domain"),
 )
@@ -772,26 +772,25 @@ class DomainLeanCoverageTest(unittest.TestCase):
             (two / unregistered).unlink()
 
             # Hiding a crate from workspace members fails and names it.
-            hidden = two / "crates/stream/kernel-domain"
+            hidden = two / "crates/stream/domain"
             (hidden / "src").mkdir(parents=True)
             (hidden / "Cargo.toml").write_text(
-                '[package]\nname = "fraktor-stream-kernel-domain"\nversion = "0.1.0"\nedition = "2021"\n',
-                encoding="utf-8",
+                '[package]\nname = "fraktor-stream-domain"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8"
             )
             (hidden / "src/lib.rs").write_text("pub struct Hidden;\n", encoding="utf-8")
             code, err = self.run_main(two)
             self.assertEqual(code, 1)
-            self.assertIn("crates/stream/kernel-domain/Cargo.toml", err)
+            self.assertIn("crates/stream/domain/Cargo.toml", err)
 
     def test_domain_crate_without_src_dir_fails_and_names_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             two = Path(tmp)
             actor_dir = two / "crates/actor/kernel-domain"
             (actor_dir / "src/executor").mkdir(parents=True)
-            stream_dir = two / "crates/stream/kernel-domain"
+            stream_dir = two / "crates/stream/domain"
             stream_dir.mkdir(parents=True)
             (two / "Cargo.toml").write_text(
-                '[workspace]\nmembers = ["crates/actor/kernel-domain", "crates/stream/kernel-domain"]\nresolver = "2"\n',
+                '[workspace]\nmembers = ["crates/actor/kernel-domain", "crates/stream/domain"]\nresolver = "2"\n',
                 encoding="utf-8",
             )
             (actor_dir / "Cargo.toml").write_text(
@@ -802,7 +801,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
             decision = "crates/actor/kernel-domain/src/executor/pool_drain_decision.rs"
             (two / decision).write_text("pub enum PoolDrainDecision { Drain }\n", encoding="utf-8")
             (stream_dir / "Cargo.toml").write_text(
-                '[package]\nname = "fraktor-stream-kernel-domain"\nversion = "0.1.0"\nedition = "2021"\n\n'
+                '[package]\nname = "fraktor-stream-domain"\nversion = "0.1.0"\nedition = "2021"\n\n'
                 '[[bin]]\nname = "stream_domain"\npath = "main.rs"\n',
                 encoding="utf-8",
             )
@@ -818,10 +817,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
             )
             code, err = self.run_main(two)
             self.assertEqual(code, 1)
-            self.assertIn(
-                "crates/stream/kernel-domain/src: domain crate `fraktor-stream-kernel-domain` has no src/ directory",
-                err,
-            )
+            self.assertIn("crates/stream/domain/src: domain crate `fraktor-stream-domain` has no src/ directory", err)
 
 
 if __name__ == "__main__":

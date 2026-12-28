@@ -54,7 +54,7 @@ fn product(path: &str) -> Option<u8> {
     | "fraktor-actor-adaptor-std" => REENTRY | EMBED,
     | "fraktor-actor" if rest.starts_with("tests/") => KERNEL | EMBED,
     | "fraktor-actor" | "fraktor-actor-adaptor-tokio" => EMBED,
-    | "fraktor-actor-typed" | "fraktor-stream-kernel" | "fraktor-stream-kernel-domain" | "fraktor-stream-port" => {
+    | "fraktor-actor-typed" | "fraktor-stream-kernel" | "fraktor-stream-domain" | "fraktor-stream-port" => {
       REENTRY
     },
     | "fraktor-stream-testkit" | "fraktor-stream-typed" | "fraktor-testkit" | "fraktor-testkit-typed" => 0,

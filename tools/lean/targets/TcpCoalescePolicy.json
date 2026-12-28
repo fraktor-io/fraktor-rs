@@ -1,10 +1,10 @@
 {
   "rust_paths": [
-    "crates/stream/kernel-domain/Cargo.toml",
-    "crates/stream/kernel-domain/src/lib.rs",
-    "crates/stream/kernel-domain/src/tcp.rs",
-    "crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs",
-    "crates/stream/kernel-domain/src/tcp/tcp_write_action.rs"
+    "crates/stream/domain/Cargo.toml",
+    "crates/stream/domain/src/lib.rs",
+    "crates/stream/domain/src/tcp.rs",
+    "crates/stream/domain/src/tcp/tcp_coalesce_policy.rs",
+    "crates/stream/domain/src/tcp/tcp_write_action.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -13,7 +13,7 @@
   ],
   "axioms_file": "product/TcpCoalescePolicy/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/stream/kernel-domain",
+    "crate_dir": "crates/stream/domain",
     "start_from": "crate::tcp::tcp_coalesce_policy::TcpCoalescePolicy::new,crate::tcp::tcp_coalesce_policy::TcpCoalescePolicy::on_push,crate::tcp::tcp_coalesce_policy::TcpCoalescePolicy::on_write_delay_ack,crate::tcp::tcp_coalesce_policy::TcpCoalescePolicy::on_write_ack,crate::tcp::tcp_coalesce_policy::TcpCoalescePolicy::clear",
     "rustc_cap_lints": true,
     "cargo_args": [
