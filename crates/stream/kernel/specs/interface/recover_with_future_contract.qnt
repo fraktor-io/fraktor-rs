@@ -94,8 +94,11 @@ module recover_with_future_contract {
     }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2372-2418
-  pure def recovered(s: State, answers: Answers): State =
-    answered(1.to(answers.failed).fold(s, (tried, _) => triedAFailedFuture(tried)), answers.last)
+  pure def recovered(s: State, answers: Answers): State = {
+    // Apalache takes a range with constant bounds only.
+    val triedAll = 1.to(MAX_FAILED).filter(n => n <= answers.failed).fold(s, (tried, _) => triedAFailedFuture(tried))
+    answered(triedAll, answers.last)
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2422-2424
   pure def resolved(s: State): State = { ...s, seen: { ...s.seen, waiting: false } }
