@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -945,6 +946,21 @@ class CrateDependenciesTest(unittest.TestCase):
                 self.assertEqual(
                     violations(metadata), [f"fraktor-stream-typed depends on fraktor-testkit-itf ({kind or 'normal'})"]
                 )
+
+    def test_no_crate_of_the_stream_group_reaches_the_typed_streams(self) -> None:
+        # Pekko's `stream-typed` is built on `stream`, never the other way round (#3426).
+        directory = Path(__file__).resolve().parents[1] / "crates/stream"
+        names = [tomllib.loads(path.read_text())["package"]["name"] for path in directory.glob("*/Cargo.toml")]
+        self.assertIn("fraktor-stream", names)
+        for name in sorted(names):
+            for kind in KINDS:
+                with self.subTest(name=name, kind=kind):
+                    metadata = workspace(package("fraktor-actor-adaptor-std"))
+                    source = next(p for p in metadata["packages"] if p["name"] == name)
+                    source["dependencies"].append({"name": "fraktor-stream-typed", "kind": kind})
+                    self.assertEqual(
+                        violations(metadata), [f"{name} depends on fraktor-stream-typed ({kind or 'normal'})"]
+                    )
 
     def test_the_stream_bundle_takes_the_testkit_only_for_tests(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))

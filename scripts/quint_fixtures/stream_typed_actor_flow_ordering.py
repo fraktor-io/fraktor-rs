@@ -7,7 +7,7 @@ FIRST = ".then(flow::emitSlot1)\n      .then(flow::emitSlot2)"
 
 FIXTURE = Fixture(
     spec="crates/stream/kernel/specs/interface/stream_typed_actor_flow_ordering_contract.qnt",
-    out="crates/stream/typed/tests/stream_typed_actor_flow_ordering_traces.json",
+    out="crates/stream-typed/kernel/tests/stream_typed_actor_flow_ordering_traces.json",
     runs=("thirdEmissionAfterSlotReuseTest",),
     fields=(
         "parallelism",

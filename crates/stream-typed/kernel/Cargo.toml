@@ -27,7 +27,7 @@ fraktor-stream-kernel = { workspace = true }
 
 [dev-dependencies]
 fraktor-actor = { path = "../../actor/bundle" }
-fraktor-stream-testkit = { path = "../testkit" }
+fraktor-stream-testkit = { path = "../../stream/testkit" }
 fraktor-testkit = { path = "../../actor/testkit" }
 fraktor-testkit-itf = { workspace = true }
 fraktor-testkit-typed = { path = "../../actor/testkit-typed" }

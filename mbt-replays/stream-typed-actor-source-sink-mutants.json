@@ -1,6 +1,6 @@
 {
-  "spec": "crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt",
-  "source": "crates/stream/typed/tests/stream_typed_actor_source_sink_mbt_test.rs",
+  "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
+  "source": "crates/stream-typed/kernel/tests/stream_typed_actor_source_sink_mbt_test.rs",
   "package": "fraktor-stream-typed",
   "target": "stream_typed_actor_source_sink_mbt_test",
   "test": "stream_typed_actor_source_sink_rejects_each_mutant",

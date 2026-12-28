@@ -13,6 +13,7 @@ other way round. Only `fraktor-actor-typed` may use `fraktor-actor-typed-domain`
 The classic persistence crates never use the typed ones (#3410): an `EventSourcedBehavior` is built on the
 classic journal and snapshot store, never the other way round. Only `fraktor-persistence-typed` may use
 `fraktor-persistence-typed-domain`.
+In the same way, no crate of `crates/stream/` uses one of `crates/stream-typed/` (#3426).
 
 The stream kernel and its std adaptor take no new external crate, the compression codecs
 live in their own adaptor crates with only their approved codec crate (#1900, owner approval

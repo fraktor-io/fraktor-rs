@@ -11,6 +11,10 @@ use super::{
 
 use std::env;
 use std::io;
+
+const STREAM_KERNEL: &str = "fraktor-stream-kernel";
+const STREAM_TYPED: &str = "fraktor-stream-typed";
+
 #[test]
 fn kernel_call_to_an_adaptor_is_rejected() {
   let fixture = Fixture::new("kernel-adaptor");
@@ -189,6 +193,25 @@ fn typed_crates_reaching_an_adaptor_or_the_bundle_are_rejected() {
       "crates/actor/typed/src/lib.rs:2: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
       "crates/actor/typed/src/lib.rs:3: fraktor_actor::start (forbidden actor crate dependency)",
     ]
+  );
+}
+
+#[test]
+fn a_stream_crate_reaching_the_typed_streams_is_rejected() {
+  let fixture = Fixture::new("stream-typed");
+  fixture.manifest(STREAM_KERNEL, &[]);
+  fixture.write(STREAM_KERNEL, "src/lib.rs", "pub fn run() {}\n");
+  fixture.manifest(STREAM_TYPED, &[STREAM_KERNEL]);
+  fixture.write(STREAM_TYPED, "src/lib.rs", "pub fn ask() { fraktor_stream_kernel::run(); }\n");
+  assert_eq!(fixture.violations(), Vec::<String>::new());
+
+  fixture.manifest(STREAM_KERNEL, &[STREAM_TYPED]);
+  fixture.write(STREAM_KERNEL, "src/lib.rs", "pub fn run() { fraktor_stream_typed::ask(); }\n");
+  fixture.manifest(STREAM_TYPED, &[]);
+  fixture.write(STREAM_TYPED, "src/lib.rs", "pub fn ask() {}\n");
+  assert_eq!(
+    fixture.violations(),
+    ["crates/stream/kernel/src/lib.rs:1: fraktor_stream_typed::ask (crates/stream must not depend on crates/stream-typed)"]
   );
 }
 
@@ -529,6 +552,8 @@ impl Fixture {
       | TYPED_DOMAIN => "crates/actor-typed/domain".to_owned(),
       | TESTKIT_TYPED => "crates/actor/testkit-typed".to_owned(),
       | REMOTE_KERNEL => "crates/remote/kernel".to_owned(),
+      | STREAM_KERNEL => "crates/stream/kernel".to_owned(),
+      | STREAM_TYPED => "crates/stream-typed/kernel".to_owned(),
       | other => format!("crates/actor/{other}"),
     }
   }

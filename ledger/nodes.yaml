@@ -39841,7 +39841,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-typed
-    test_file: crates/stream/typed/tests/actor_flow_compile_test.rs
+    test_file: crates/stream-typed/kernel/tests/actor_flow_compile_test.rs
   goal: null
   conditional_exclusion:
     bundle: bundle-1-javadsl
@@ -39852,10 +39852,10 @@ nodes:
     reason: "Java DSL 固有テスト（Rust は単一 DSL）。対応する scaladsl 移植・独自 27 ケース・コンパイル専用 5 件の代替試験完了をもって閉じる条件付き除外"
     alternatives:
       - kind: compile_test
-        target: "crates/stream/typed"
+        target: "crates/stream-typed/kernel"
         description: "コンパイル専用テスト（@Test 0 件）: Rust 単一 DSL で typed ActorFlow の型結合を検証（段 12）"
         fulfilled: true
-        evidence: "crates/stream/typed/tests/actor_flow_compile_test.rs"
+        evidence: "crates/stream-typed/kernel/tests/actor_flow_compile_test.rs"
 - id: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
   name: stream-typed:ActorFlowSpec
   kind: test
@@ -39881,7 +39881,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-typed
-    test_file: crates/stream/typed/tests/actor_flow_spec.rs
+    test_file: crates/stream-typed/kernel/tests/actor_flow_spec.rs
     tests_not_counted:
     - test: resume_after_make_message_panic
       kind: auxiliary
@@ -39903,7 +39903,7 @@ nodes:
   status: do_not_port
   triage:
     kind: do_not_port
-    reason: "Conditional exclusion completed (owner approval 2026-12-09, conditional on the alternative tests): the compile-only alternative crates/stream/typed/tests/actor_source_sink_compile_test.rs exists"
+    reason: "Conditional exclusion completed (owner approval 2026-12-09, conditional on the alternative tests): the compile-only alternative crates/stream-typed/kernel/tests/actor_source_sink_compile_test.rs exists"
   needs:
     testkit: []
     premise_flags: []
@@ -39930,10 +39930,10 @@ nodes:
     reason: "Java DSL 固有テスト（Rust は単一 DSL）。対応する scaladsl 移植・独自 27 ケース・コンパイル専用 5 件の代替試験完了をもって閉じる条件付き除外"
     alternatives:
       - kind: compile_test
-        target: "crates/stream/typed"
+        target: "crates/stream-typed/kernel"
         description: "コンパイル専用テスト（@Test 0 件）: Rust 単一 DSL で typed ActorSource / ActorSink の型結合を検証（段 12）"
         fulfilled: true
-        evidence: "crates/stream/typed/tests/actor_source_sink_compile_test.rs"
+        evidence: "crates/stream-typed/kernel/tests/actor_source_sink_compile_test.rs"
 - id: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
   name: stream-typed:ActorSourceSinkSpec
   kind: test
@@ -39945,7 +39945,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Ported all 6 upstream cases to crates/stream/typed/tests/actor_source_sink_spec.rs (#258, Stage 12B-2)."
+    reason: "Ported all 6 upstream cases to crates/stream-typed/kernel/tests/actor_source_sink_spec.rs (#258, Stage 12B-2)."
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -39959,7 +39959,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-typed
-    test_file: crates/stream/typed/tests/actor_source_sink_spec.rs
+    test_file: crates/stream-typed/kernel/tests/actor_source_sink_spec.rs
     tests_not_counted:
     - test: actor_sink_delivers_directly_without_delivery_actor
       kind: auxiliary
@@ -40018,7 +40018,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-typed
-    test_file: crates/stream/typed/tests/custom_guardian_and_materializer_test.rs
+    test_file: crates/stream-typed/kernel/tests/custom_guardian_and_materializer_test.rs
   goal: null
   conditional_exclusion:
     bundle: bundle-1-javadsl
@@ -40036,7 +40036,7 @@ nodes:
         target: "stream-javadsl-rust-candidates:typed/javadsl/CustomGuardianAndMaterializerTest.java"
         description: "Rust 型の代替試験（独自 2 ケース: useSystemWideMaterialiser, createCustomSystemLevelMaterialiser）を実装・通過"
         fulfilled: true
-        evidence: "crates/stream/typed/tests/custom_guardian_and_materializer_test.rs"
+        evidence: "crates/stream-typed/kernel/tests/custom_guardian_and_materializer_test.rs"
 - id: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
   name: stream-typed:MaterializerForTypedSpec
   kind: test
@@ -40048,7 +40048,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Ported all 4 upstream cases to crates/stream/typed/tests/materializer_for_typed_spec.rs (#257, Stage 12B-1)."
+    reason: "Ported all 4 upstream cases to crates/stream-typed/kernel/tests/materializer_for_typed_spec.rs (#257, Stage 12B-1)."
   needs:
     testkit: ['actor-test-kit', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: ['eventually']
@@ -40062,7 +40062,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-typed
-    test_file: crates/stream/typed/tests/materializer_for_typed_spec.rs
+    test_file: crates/stream-typed/kernel/tests/materializer_for_typed_spec.rs
     tests_not_counted:
     - test: shutdown_stops_lifecycle_child_while_owning_actor_stays_alive
       kind: auxiliary
@@ -40085,7 +40085,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: ported
-    reason: "Both upstream cases pass in crates/stream/typed/tests/pub_sub_spec.rs (#260)."
+    reason: "Both upstream cases pass in crates/stream-typed/kernel/tests/pub_sub_spec.rs (#260)."
   needs:
     testkit: ['actor-test-kit', 'await-assert', 'expect-message', 'log-capturing', 'stream-testkit']
     premise_flags: []
@@ -40099,7 +40099,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-typed
-    test_file: crates/stream/typed/tests/pub_sub_spec.rs
+    test_file: crates/stream-typed/kernel/tests/pub_sub_spec.rs
     tests_not_counted:
     - test: materializations_subscribe_independently
       kind: auxiliary
@@ -40133,7 +40133,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-stream-typed
-    test_file: crates/stream/typed/tests/map_async_partitioned_spec.rs
+    test_file: crates/stream-typed/kernel/tests/map_async_partitioned_spec.rs
     tests_not_counted:
     - test: unordered_none_behind_buffered_some_releases_partition_without_demand
       kind: auxiliary

@@ -47,7 +47,7 @@ members = [
     "crates/stream/kernel",
     "crates/stream/port",
     "crates/stream/testkit",
-    "crates/stream/typed",
+    "crates/stream-typed/kernel",
     "crates/actor/testkit",
     "crates/actor/testkit-typed",
     "examples",
@@ -112,7 +112,7 @@ fraktor-stream-domain = { version = "0.0.0", path = "crates/stream/domain" }
 fraktor-stream-kernel = { version = "0.0.0", path = "crates/stream/kernel" }
 fraktor-stream-port = { version = "0.0.0", path = "crates/stream/port" }
 fraktor-stream-testkit = { version = "0.0.0", path = "crates/stream/testkit" }
-fraktor-stream-typed = { version = "0.0.0", path = "crates/stream/typed" }
+fraktor-stream-typed = { version = "0.0.0", path = "crates/stream-typed/kernel" }
 fraktor-testkit = { version = "0.0.0", path = "crates/actor/testkit" }
 fraktor-testkit-itf = { version = "0.0.0", path = "tools/fraktor-testkit-itf" }
 fraktor-testkit-pbt = { version = "0.0.0", path = "tools/fraktor-testkit-pbt" }

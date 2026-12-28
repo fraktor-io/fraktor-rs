@@ -5,7 +5,7 @@ from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
     spec="crates/stream/kernel/specs/interface/stream_typed_actor_flow_contract.qnt",
-    out="crates/stream/typed/tests/stream_typed_actor_flow_traces.json",
+    out="crates/stream-typed/kernel/tests/stream_typed_actor_flow_traces.json",
     runs=(
         "askOrderedAndCompleteTest",
         "slot2FirstCallbackExitNoDeadlockTest",

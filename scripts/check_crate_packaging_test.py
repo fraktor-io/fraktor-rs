@@ -434,6 +434,25 @@ publish = false
         self.assertTrue(err[0].startswith("warning[empty-legacy-role-crates]: "), err[0])
         self.assertTrue(any("title=empty-legacy-role-crates::" in line for line in out))
 
+    def test_a_temporary_package_name_is_warned_about(self) -> None:
+        path, name = "crates/foo-typed/kernel", "fraktor-foo-typed"
+        self.set_tables(pinned={path: name, "crates/actor/testkit": "fraktor-testkit"}, legacy={})
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(check_crate_packaging, "TEMPORARY_PACKAGE_NAMES", {path: "#1"}),
+            mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            self.assert_layout({path: name, "crates/actor/testkit": "fraktor-testkit"}, [])
+        warnings = [line for line in err.getvalue().splitlines() if "temporary-package-name" in line]
+        annotations = [line for line in out.getvalue().splitlines() if "temporary-package-name" in line]
+        self.assertEqual(len(warnings), 1)
+        self.assertTrue(warnings[0].startswith(f"warning[temporary-package-name]: {path}: still holds '{name}'"))
+        self.assertIn("#1", warnings[0])
+        self.assertEqual(len(annotations), 1)
+        self.assertIn(f"title=temporary-package-name::{path}: ", annotations[0])
+
     def test_package_name_that_is_no_text_rejected(self) -> None:
         for name, found in (("name = 1", "1"), ("", "None")):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
@@ -513,9 +532,14 @@ class RepositoryLayoutTests(unittest.TestCase):
                 "crates/actor/typed",
                 "crates/persistence/query",
                 "crates/persistence/typed",
-                "crates/stream/typed",
             },
         )
+
+    def test_every_temporary_package_name_is_pinned(self) -> None:
+        pinned = set(check_crate_packaging.PINNED_PACKAGE_NAMES)
+        self.assertLessEqual(set(check_crate_packaging.TEMPORARY_PACKAGE_NAMES), pinned)
+        permanent = {"crates/actor/testkit", "crates/actor/testkit-typed"}
+        self.assertEqual(pinned - set(check_crate_packaging.TEMPORARY_PACKAGE_NAMES), permanent)
 
 
 if __name__ == "__main__":
