@@ -23,6 +23,7 @@ mod support {
   pub(super) use codec_pipeline::{Binding, Packet, Pipeline};
   mod flush_serializer;
   mod serializing_system;
+  mod stage_pipe;
   mod system_envelopes;
   pub(super) use system_envelopes::{compresses, encode_system_envelope, FailedStep};
 }

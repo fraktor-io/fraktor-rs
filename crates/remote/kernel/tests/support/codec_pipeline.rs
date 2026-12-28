@@ -16,7 +16,7 @@
 
 //! A graph interpreter for each boundary, including an independent deserializer per lane.
 
-use super::{flush_serializer::FlushSerializer, serializing_system};
+use super::{flush_serializer::FlushSerializer, serializing_system, stage_pipe::Pipe};
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -46,21 +46,10 @@ use fraktor_remote_kernel::kernel::{
   serialization::ArteryMessageSerializer,
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort};
-use fraktor_stream_kernel::{
-  async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
-  kernel::{
-    attributes::Attributes,
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    operators::TypedFlowStage,
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-  },
-};
+use fraktor_stream_kernel::{async_time::ManualClock, kernel::operators::TypedFlowStage};
 use std::time::Duration;
 use std::{
   borrow::Cow,
-  marker::PhantomData,
   mem,
   sync::{Arc, Mutex},
 };
@@ -184,93 +173,9 @@ impl RemoteSerializerPort<Packet> for Serializer {
   }
 }
 
-struct Upstream;
-impl OutHandler for Upstream {
-  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
-    Ok(())
-  }
-}
-struct Collector<T>(Arc<Mutex<Vec<T>>>);
-impl<T: Send + 'static> InHandler for Collector<T> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.lock().unwrap().push(cx.grab(InletId::new(0))?);
-    Ok(())
-  }
-  fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    panic!("unexpected stage failure: {error:?}")
-  }
-}
-
-pub(super) struct Pipe<I, O> {
-  graph: GraphInterpreter,
-  timers: StageTimerRegistry,
-  clock: Arc<ManualClock>,
-  output: Arc<Mutex<Vec<O>>>,
-  input: PhantomData<I>,
-}
-
-impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
-  pub(super) fn new(stage: impl TypedFlowStage<In = I, Out = O>) -> Self {
-    Self::with_clock(stage, Arc::new(ManualClock::new(Duration::ZERO)))
-  }
-  fn with_clock(stage: impl TypedFlowStage<In = I, Out = O>, clock: Arc<ManualClock>) -> Self {
-    let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
-    let env = MaterializationEnv::empty().with_timers(timers.clone());
-    let attrs = Attributes::none();
-    let cx = CreateContext::new(&attrs, &env).with_stage_id(1);
-    let (operator, _) = stage.create_logic_and_materialized_value(0, 1, &cx).unwrap();
-    let output = Arc::new(Mutex::new(Vec::new()));
-    let mut source = StageLogic::new(vec![], vec![0]);
-    source.set_out_handler(0, Box::new(Upstream));
-    let mut sink = StageLogic::new(vec![1], vec![]);
-    sink.set_in_handler(0, Box::new(Collector(output.clone())));
-    let mut graph = GraphInterpreter::new(
-      vec![source, operator, sink],
-      vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
-    );
-    graph.init();
-    graph.execute(100);
-    let mut pipe = Self { graph, timers, clock, output, input: PhantomData };
-    pipe.pull();
-    pipe
-  }
-  /// Whether the stage has cancelled its upstream, whose logic is then gone.
-  pub(super) fn is_stopped(&mut self) -> bool {
-    self.graph.with_stage_context(0, |cx| cx.is_closed_out(OutletId::new(0))).is_none_or(|closed| closed)
-  }
-  fn pull(&mut self) {
-    self.graph.with_stage_context(2, |cx| cx.pull(InletId::new(0)).unwrap()).unwrap();
-    self.graph.execute(100);
-  }
-  pub(super) fn push(&mut self, input: I) {
-    self.graph.with_stage_context(0, |cx| cx.push(OutletId::new(0), input).unwrap()).unwrap();
-    self.graph.execute(100);
-  }
-  fn advance(&mut self, by: Duration) {
-    self.clock.advance(by);
-    self.timers.fire_due(&mut self.graph, 100);
-  }
-  fn run(&mut self, input: I) -> Vec<O> {
-    self.push(input);
-    assert!(!self.is_stopped(), "the stage failed");
-    self.drain()
-  }
-  /// Whether the retry timer of the decoder runs. Its sampling timer always does.
-  fn is_retrying(&self) -> bool {
-    self.timers.slot(1, TimerKey::new(0)).is_some_and(|slot| slot.is_active())
-  }
-  fn drain(&mut self) -> Vec<O> {
-    if self.is_retrying() {
-      return Vec::new();
-    }
-    for _ in 0..16 {
-      if self.graph.with_stage_context(0, |cx| cx.is_available_out(OutletId::new(0))).unwrap() {
-        return mem::take(&mut self.output.lock().unwrap());
-      }
-      self.pull();
-    }
-    panic!("stage did not resume upstream demand")
-  }
+/// A stage whose clock stands still.
+pub(super) fn pipe<I: Send + 'static, O: Send + 'static>(stage: impl TypedFlowStage<In = I, Out = O>) -> Pipe<I, O> {
+  Pipe::with_clock(stage, Arc::new(ManualClock::new(Duration::ZERO)))
 }
 
 /// The path of an actor that the peer deployed on this system.
@@ -398,14 +303,14 @@ impl Pipeline {
       capacity,
       reached: false,
       slots,
-      encoder: Pipe::new(encoder),
+      encoder: pipe(encoder),
       decoder: Pipe::with_clock(decoder, clock),
-      handshake: Pipe::new(DuplicateHandshakeReqStage::new(n, weak.clone())),
-      flush: Pipe::new(DuplicateFlushStage::new(n, weak.clone())),
+      handshake: pipe(DuplicateHandshakeReqStage::new(n, weak.clone())),
+      flush: pipe(DuplicateFlushStage::new(n, weak.clone())),
       lanes: (0..n)
         .map(|_| {
           let log = received.clone();
-          Pipe::new(
+          pipe(
             DeserializerStage::new(weak.clone(), serializer.clone()).with_instruments(move || instruments(log.clone())),
           )
         })
@@ -499,8 +404,7 @@ impl Pipeline {
     self.route_decoded(decoded, |lane| lane)
   }
   pub fn cancel_decoder(&mut self) {
-    self.decoder.graph.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None)).unwrap();
-    self.decoder.graph.execute(100);
+    self.decoder.cancel();
   }
   pub fn clear_association(&self) {
     self.association.lock().unwrap().take();
@@ -511,15 +415,14 @@ impl Pipeline {
     self.flush.push(request);
     assert_eq!(self.flush.output.lock().unwrap().len(), 1);
     assert_eq!(self.held(), self.lanes.len());
-    self.flush.graph.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None)).unwrap();
-    self.flush.graph.execute(100);
+    self.flush.cancel();
     self.flush.output.lock().unwrap().clear();
     assert_eq!(self.held(), 0, "cancel must release unconsumed lane copies");
     self.reset_flush(self.lanes.len());
   }
 
   pub fn reset_flush(&mut self, lanes: usize) {
-    self.flush = Pipe::new(DuplicateFlushStage::new(lanes, self._system.downgrade()));
+    self.flush = pipe(DuplicateFlushStage::new(lanes, self._system.downgrade()));
   }
   pub fn send(&mut self, p: Packet) -> Vec<(usize, Packet)> {
     self.encode(p).map_or_else(Vec::new, |frame| self.consume(frame))

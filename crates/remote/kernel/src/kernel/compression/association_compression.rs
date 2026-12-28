@@ -17,6 +17,8 @@
 //! The compression tables of one association (`Association.scala:204-233`,
 //! `InboundCompressions.scala:112-205`).
 
+use core::mem::replace;
+
 use fraktor_actor_kernel::kernel::sync::Arc;
 
 use super::{
@@ -141,6 +143,20 @@ impl AssociationCompression {
   /// (`Association.scala:585-586`).
   pub(crate) fn on_quarantine(&mut self) {
     *self = Self::new(self.manifests().peer_uid(), self.settings);
+  }
+
+  /// Whether a frame opened the inbound table of `kind`.
+  pub(super) fn is_open(&mut self, kind: TableKind) -> bool {
+    self.of_kind(kind).is_open()
+  }
+
+  /// Closes the inbound tables of both kinds (`InboundCompressions.scala:217-220`) and returns them, to be freed
+  /// outside a lock. The tables that the peer offered stay.
+  pub(super) fn close_inbound(&mut self) -> Self {
+    let mut closed = Self::new(self.manifests().peer_uid(), self.settings);
+    self.actor_refs.tables.swap_outbound(&mut closed.actor_refs.tables);
+    self.manifests.tables.swap_outbound(&mut closed.manifests.tables);
+    replace(self, closed)
   }
 
   /// The outbound lane restarted. Its new encoder starts from empty tables (`Codecs.scala:89`),

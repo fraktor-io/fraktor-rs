@@ -17,7 +17,7 @@
 //! Encoders that get the messages of Artery itself.
 
 use super::{
-  codec_pipeline::{record_reports, Pipe},
+  codec_pipeline::{pipe, record_reports},
   flush_serializer::FlushSerializer,
   serializing_system,
 };
@@ -103,7 +103,7 @@ pub fn compresses(message: Message) -> bool {
   let asked = Arc::new(AtomicBool::new(false));
   let seen = asked.clone();
   let encoder = EncoderStage::new(system.downgrade(), 4, Arc::new(EnvelopeBufferPool::new(512, 1)), OwnBinding);
-  let mut encoder = Pipe::new(encoder.with_association(move || {
+  let mut encoder = pipe(encoder.with_association(move || {
     seen.store(true, Ordering::Relaxed);
     None
   }));
@@ -117,7 +117,7 @@ pub fn encode_system_envelope(step: FailedStep) -> (bool, Vec<String>) {
   let reports = record_reports(&mut system);
   let frames = Arc::new(EnvelopeBufferPool::new(512, 1));
   let slots = Arc::new(OutboundEnvelopePool::new(1));
-  let mut encoder = Pipe::new(EncoderStage::new(system.downgrade(), 4, frames.clone(), Refusing(step)));
+  let mut encoder = pipe(EncoderStage::new(system.downgrade(), 4, frames.clone(), Refusing(step)));
   let peer = UniqueAddress::new(Address::with_host_port("pekko", "peer", "remote", 2500), 4);
   let envelope = SystemMessageDeliveryEnvelope::new(Message::new(String::from("watch")), 1, peer);
   let lease = slots.acquire(OutboundEnvelope::new(Message::new(envelope)));

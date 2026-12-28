@@ -24,6 +24,7 @@ mod support {
   mod flush_serializer;
   mod quint_replay;
   mod serializing_system;
+  mod stage_pipe;
   pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Log, Picks, Replayed};
 }
 

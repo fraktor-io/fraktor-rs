@@ -6476,6 +6476,7 @@ pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::from_setting(value: &str) -> Self	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::resolve<'a>(&'a self, address: &'a str, name: &'a str) -> &'a str	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::new(system: WeakActorSystem, address: Option<Address>, lookup: impl Fn(u64) -> Option<CodecAssociation> + Send + Sync + 'static, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::with_inbound_compressions(mut self, compressions: Arc<InboundCompressions>) -> Self	remote-inbound-compressions
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::with_remote_daemon(mut self, find: impl Fn(&ActorPath) -> Option<ActorRef> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::new(system: WeakActorSystem, serializer: S) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
@@ -6598,6 +6599,10 @@ pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::lowest_hitter_weig
 pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::new(max: u32) -> Result<Self, HeavyHittersError>	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::update(&mut self, item: T, count: i64) -> bool	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compress::SketchHashable::sketch_hash(&self) -> i32	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compression::AdvertisementContext::is_ordinary_stream_active(&self, origin_uid: u64) -> bool	remote-inbound-compressions
+pub fn fraktor_remote_kernel::kernel::compression::AdvertisementContext::is_quarantined(&self, origin_uid: u64) -> bool	remote-inbound-compressions
+pub fn fraktor_remote_kernel::kernel::compression::AdvertisementContext::local(&self) -> &UniqueAddress	remote-inbound-compressions
+pub fn fraktor_remote_kernel::kernel::compression::AdvertisementContext::send_control(&self, origin_uid: u64, message: CompressionMessage)	remote-inbound-compressions
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress<Q>(&self, entry: &Q) -> Option<u32> where T: Borrow<Q>, Q: PartialEq + ?Sized	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
@@ -6610,6 +6615,8 @@ pub fn fraktor_remote_kernel::kernel::compression::InboundCompression::confirm(&
 pub fn fraktor_remote_kernel::kernel::compression::InboundCompression::decompress(&mut self, origin_uid: u64, version: Option<TableVersion>, index: u16) -> Result<Option<T>, UnknownCompressionId>	remote-compression-lookup
 pub fn fraktor_remote_kernel::kernel::compression::InboundCompression::old(&self) -> Vec<DecompressionTable<T>>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::InboundCompression::on_resend_tick(&mut self) -> bool	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::compression::InboundCompressions::close(&self, origin_uid: u64)	remote-inbound-compressions
+pub fn fraktor_remote_kernel::kernel::compression::InboundCompressions::new(settings: CompressionValues, context: impl AdvertisementContext + 'static) -> Result<Self, InvalidArterySetting>	remote-inbound-compressions
 pub fn fraktor_remote_kernel::kernel::compression::InboundSampling::new(timers: T, clock: C) -> Self	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::compression::InboundSampling::on_timer(&mut self, key: TimerKey)	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::compression::InboundSampling::receive_timer(&mut self, signal: &RemoteTimerSignal) -> Result<(), ScheduleError>	remote-compression-sampling
@@ -12981,6 +12988,7 @@ pub struct fraktor_remote_kernel::kernel::compression::AssociationCompression	re
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime
+pub struct fraktor_remote_kernel::kernel::compression::InboundCompressions	remote-inbound-compressions
 pub struct fraktor_remote_kernel::kernel::compression::InboundSampling<T, C>	remote-compression-sampling
 pub struct fraktor_remote_kernel::kernel::compression::OutboundCompression<T>	remote-compression-runtime
 pub struct fraktor_remote_kernel::kernel::compression::PeerCompression<T>	remote-compression-runtime
@@ -13747,6 +13755,7 @@ pub trait fraktor_remote_kernel::kernel::artery::outbound::OutboundListener<T>: 
 pub trait fraktor_remote_kernel::kernel::artery::outbound::TimedAssociation: Send + Sync	remote-outbound-timers
 pub trait fraktor_remote_kernel::kernel::artery::transport::TransportAssociation: FlushedAssociation + TimedAssociation	remote-inbound-transport
 pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
+pub trait fraktor_remote_kernel::kernel::compression::AdvertisementContext: Send + Sync	remote-inbound-compressions
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
 pub trait fraktor_remote_kernel::kernel::flush::FlushedAssociation: Send + Sync	remote-flush-on-shutdown
