@@ -32393,7 +32393,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Four single-subscriber cases use a real source stage (#75). The asPublisher(false) failure and the two multi-subscriber cases remain open."
+    reason: "5 of 7 cases are ported (FlowFromFutureSpec.scala:30, 40, 47, 54, 67). Lines 79 and 97 need Sink.asPublisher(true), which does not exist yet."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -32402,8 +32402,8 @@ nodes:
     coverage: approx
   cases:
     total: 7
-    ported: 4
-    passing: 0
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -32765,7 +32765,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 5B-2（#1891）で Merge・Concat・Interleave を使う循環 3 件を移植。一般の循環、MergePreferred、Zip の 3 件を追跡する。"
+    reason: "5 of 6 cases are ported (FlowJoinSpec.scala:32, 64, 98, 128, 149). Line 81 needs MergePreferred, which does not exist yet."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32774,8 +32774,8 @@ nodes:
     coverage: approx
   cases:
     total: 6
-    ported: 3
-    passing: 3
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -33577,7 +33577,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 1 件を flow_section_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "4 of 5 cases run on stream actors (FlowSectionSpec.scala:35, 43, 53, 78). Line 69 (include name in toString) is pending upstream and stays open until the owner decides on an exclusion."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'test-probe', 'receive-n']
     premise_flags: []
@@ -33586,12 +33586,16 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 1
-    passing: 1
+    ported: 4
+    passing: 4
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/flow_section_spec.rs
+    tests_not_counted:
+    - test: nested_sections_isolate_dispatcher_and_name_scopes
+      kind: auxiliary
+      reason: "Checks the attributes that nested sections of a TraversalBuilder inherit (#1888). FlowSectionSpec has no case for it."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
   name: stream-tests:FlowSlidingSpec
@@ -36744,7 +36748,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 1 件を runnable_graph_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "The attribute case (RunnableGraphSpec.scala:26) is ported. Lines 37 and 42 convert between the Scala and the Java DSL. Rust has one DSL, so they stay open until the owner decides on exclusions."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -36759,6 +36763,10 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/runnable_graph_spec.rs
+    tests_not_counted:
+    - test: runnable_graph_attribute_operations_preserve_type_and_mat_value
+      kind: auxiliary
+      reason: "Checks that the attribute methods keep the type and the materialized value of the graph (#1888). RunnableGraphSpec has no case for it."
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/RunnableGraphTest.java
   name: stream-tests:RunnableGraphTest
