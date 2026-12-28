@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::{DeserializeContext, Serialization, SerializationError, SerializationErrorKind, SerializerId},
 };
 use fraktor_actor_kernel_domain::actor::DeploySetting;
-use fraktor_remote_kernel_domain::envelope_header::WireType;
+use fraktor_remote_domain::envelope_header::WireType;
 
 use super::{
   super::{payload_support::PayloadSupport, wire_fields::WireFields, SerializedMessage},

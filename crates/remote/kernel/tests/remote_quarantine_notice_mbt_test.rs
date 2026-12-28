@@ -21,6 +21,10 @@ use std::borrow::Cow;
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result, result::Result as PortResult};
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  compression_table::TableVersion,
+  framing::{FrameLength, StreamId, TcpMagic},
+};
 use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, CompressionTable, InboundSampling, TableKind},
   connection::{InboundConnection, InboundEvent, InboundMessage, OwnControlLane},
@@ -31,10 +35,6 @@ use fraktor_remote_kernel::kernel::{
     HandshakeTransportSettings, OutboundItem, RefusedOrigin,
   },
   quarantine::{Quarantined, ThisActorSystemQuarantinedEvent},
-};
-use fraktor_remote_kernel_domain::{
-  compression_table::TableVersion,
-  framing::{FrameLength, StreamId, TcpMagic},
 };
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};

@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
   sync::{Arc, SpinLockFactory},
 };
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::framing::{FrameLength, StreamId};
+use fraktor_remote_domain::framing::{FrameLength, StreamId};
 use fraktor_stream_kernel::{
   async_time::restart::{RestartFlow, RestartSettings},
   kernel::{

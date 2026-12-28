@@ -18,7 +18,7 @@
 
 use alloc::collections::BTreeSet;
 
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   association_state::{InboundDeliveryDecision, UidQuarantineStatus},
   handshake::HandshakeAcceptance,
 };

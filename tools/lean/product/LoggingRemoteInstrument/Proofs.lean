@@ -1,6 +1,6 @@
 /-
 Proofs about `PayloadSizeReport::of`
-(`crates/remote/kernel-domain/src/logging_remote_instrument/payload_size_report.rs`, #3248) against
+(`crates/remote/domain/src/logging_remote_instrument/payload_size_report.rs`, #3248) against
 the Spec translated from
 `crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt`.
 Every theorem covers all `i32` thresholds, maxima and sizes, the negative ones and both ends included.
@@ -17,7 +17,7 @@ import LoggingRemoteInstrument.Spec
 
 namespace LoggingRemoteInstrument.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_remote_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_remote_domain
 
 abbrev Report := logging_remote_instrument.payload_size_report.PayloadSizeReport
 

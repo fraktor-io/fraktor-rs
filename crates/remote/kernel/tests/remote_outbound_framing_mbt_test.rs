@@ -29,13 +29,13 @@ mod support {
 use core::mem::take;
 use std::borrow::Cow;
 
+use fraktor_remote_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::AdvancedSettings,
   connection::OutboundConnection,
   envelope::{EnvelopeHeader, HeaderRef, OutboundEnvelope},
   handshake::{HandshakeOutlet, OutboundItem},
 };
-use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 use serde::Deserialize;
 use support::{call, load, mismatch};

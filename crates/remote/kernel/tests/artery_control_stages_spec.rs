@@ -36,6 +36,7 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::system_message::ReplyKind::{Ack, Nack};
 use fraktor_remote_kernel::kernel::{
   artery::control_stages::{
     DeliveryInput, InboundControlJunctionStage, OutboundControlJunctionStage, SystemMessageAckerStage,
@@ -45,7 +46,6 @@ use fraktor_remote_kernel::kernel::{
   handshake::OutboundItem,
   system_message::delivery::DeliveryItem,
 };
-use fraktor_remote_kernel_domain::system_message::ReplyKind::{Ack, Nack};
 use fraktor_stream_kernel::kernel::stage::callback::AsyncCallback;
 use support::{
   delivery, delivery_stage, msg, numbered, recv, reply, wait, Delivery, Host, Report, TestAssociation, TestTime, RESEND,

@@ -26,8 +26,8 @@ use fraktor_actor_kernel::kernel::{
   timing::timeout::Timeout,
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::system_message::SeqNo;
 use fraktor_remote_kernel::kernel::{envelope::OutboundEnvelope, system_message::SystemMessageEnvelope};
-use fraktor_remote_kernel_domain::system_message::SeqNo;
 
 use super::{ProviderHost, HOST, PORT, UID};
 use crate::support::TestTime;

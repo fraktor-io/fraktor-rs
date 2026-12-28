@@ -23,7 +23,7 @@ use alloc::{
 };
 use core::mem;
 
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   artery_control_stage::{incarnation_step, IncarnationStep},
   association_state::AssociationIncarnation,
   system_message::{DeliveryPhase, DeliveryWindow, ReplyKind, SeqNo},

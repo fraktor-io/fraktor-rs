@@ -6,10 +6,10 @@ The two-lane witnesses for `ordered` and `fanout` generalize to any machine word
 
 namespace ArteryCodecStages
 open Aeneas Aeneas.Std Result
-open fraktor_remote_kernel_domain.artery_codec_stage.inbound_lane_partition
-open fraktor_remote_kernel_domain.artery_codec_stage.lane_duplication_plan
-open fraktor_remote_kernel_domain.artery_codec_stage.recipient_retry
-open fraktor_remote_kernel_domain.artery_codec_stage.recipient_retry_action
+open fraktor_remote_domain.artery_codec_stage.inbound_lane_partition
+open fraktor_remote_domain.artery_codec_stage.lane_duplication_plan
+open fraktor_remote_domain.artery_codec_stage.recipient_retry
+open fraktor_remote_domain.artery_codec_stage.recipient_retry_action
 
 /-- ArteryTransport.scala:484-497,1039-1042. Every destination has a usable lane,
 including the magnitude of the most negative signed hash. -/

@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   envelope_header::{ControlManifest, Varint, WireType},
   wire_codec::CompressionTableVersion,
 };

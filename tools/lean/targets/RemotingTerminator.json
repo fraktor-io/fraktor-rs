@@ -1,9 +1,9 @@
 {
   "rust_paths": [
-    "crates/remote/kernel-domain/src/shutdown.rs",
-    "crates/remote/kernel-domain/src/shutdown/remoting_terminator_action.rs",
-    "crates/remote/kernel-domain/src/shutdown/remoting_terminator_event.rs",
-    "crates/remote/kernel-domain/src/shutdown/remoting_terminator_phase.rs"
+    "crates/remote/domain/src/shutdown.rs",
+    "crates/remote/domain/src/shutdown/remoting_terminator_action.rs",
+    "crates/remote/domain/src/shutdown/remoting_terminator_event.rs",
+    "crates/remote/domain/src/shutdown/remoting_terminator_phase.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "product/RemotingTerminator/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/remote/kernel-domain",
+    "crate_dir": "crates/remote/domain",
     "start_from": "crate::shutdown::remoting_terminator_phase::RemotingTerminatorPhase::transition",
     "rustc_cap_lints": true,
     "cargo_args": [

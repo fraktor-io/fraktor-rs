@@ -23,7 +23,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_remote_kernel_domain::artery_codec_stage::{
+use fraktor_remote_domain::artery_codec_stage::{
   forgets_banned_recipients, on_decoded_recipient, on_retried_recipient, RecipientRetryAction,
   RECIPIENT_RETRY_INTERVAL_MILLIS,
 };

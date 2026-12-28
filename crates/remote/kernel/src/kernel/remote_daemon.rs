@@ -18,7 +18,7 @@
 //! (`RemoteDaemon.scala:73-283`).
 //!
 //! As in Pekko, it is a reference without a mailbox: a message is handled on the thread that sends it.
-//! What it decides without looking at an actor is in `fraktor_remote_kernel_domain::remote_daemon`, and
+//! What it decides without looking at an actor is in `fraktor_remote_domain::remote_daemon`, and
 //! what only the provider can do is behind [`RemoteDaemonHost`].
 
 mod child_record;

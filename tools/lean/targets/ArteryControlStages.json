@@ -1,14 +1,14 @@
 {
   "rust_paths": [
-    "crates/remote/kernel-domain/src/artery_control_stage/control_priority_decision.rs",
-    "crates/remote/kernel-domain/src/artery_control_stage/delivery_deadline.rs",
-    "crates/remote/kernel-domain/src/artery_control_stage/inbound_control_action.rs",
-    "crates/remote/kernel-domain/src/artery_control_stage/inbound_control_route.rs",
-    "crates/remote/kernel-domain/src/artery_control_stage/incarnation_decision.rs",
-    "crates/remote/kernel-domain/src/artery_control_stage/incarnation_step.rs",
-    "crates/remote/kernel-domain/src/artery_control_stage/outbound_control_pick.rs",
-    "crates/remote/kernel-domain/src/artery_control_stage/unsequenced_decision.rs",
-    "crates/remote/kernel-domain/src/artery_control_stage/unsequenced_route.rs"
+    "crates/remote/domain/src/artery_control_stage/control_priority_decision.rs",
+    "crates/remote/domain/src/artery_control_stage/delivery_deadline.rs",
+    "crates/remote/domain/src/artery_control_stage/inbound_control_action.rs",
+    "crates/remote/domain/src/artery_control_stage/inbound_control_route.rs",
+    "crates/remote/domain/src/artery_control_stage/incarnation_decision.rs",
+    "crates/remote/domain/src/artery_control_stage/incarnation_step.rs",
+    "crates/remote/domain/src/artery_control_stage/outbound_control_pick.rs",
+    "crates/remote/domain/src/artery_control_stage/unsequenced_decision.rs",
+    "crates/remote/domain/src/artery_control_stage/unsequenced_route.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -17,7 +17,7 @@
   ],
   "axioms_file": "product/ArteryControlStages/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/remote/kernel-domain",
+    "crate_dir": "crates/remote/domain",
     "start_from": "crate::artery_control_stage::control_priority_decision::next_outbound_slot,crate::artery_control_stage::inbound_control_route::route_inbound_control,crate::artery_control_stage::delivery_deadline::delivery_expired,crate::artery_control_stage::incarnation_decision::incarnation_step,crate::artery_control_stage::unsequenced_decision::route_unsequenced",
     "rustc_cap_lints": true,
     "cargo_args": [

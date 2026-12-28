@@ -18,7 +18,7 @@
 
 use core::fmt;
 
-use fraktor_remote_kernel_domain::instrument_metadata::InstrumentId;
+use fraktor_remote_domain::instrument_metadata::InstrumentId;
 
 use super::{InstrumentError, MetadataEntries};
 

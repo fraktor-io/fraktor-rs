@@ -16,7 +16,7 @@
 
 //! What an instrument is called for (`Codecs.scala:153-162,675-692`).
 
-use fraktor_remote_kernel_domain::system_message::ReplyKind;
+use fraktor_remote_domain::system_message::ReplyKind;
 
 use crate::kernel::{
   compression::{CompressionMessage, TableKind},

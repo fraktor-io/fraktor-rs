@@ -21,11 +21,11 @@ extern crate fraktor_remote_testkit;
 
 use std::sync::Arc;
 
+use fraktor_remote_domain::{compression_table::TableVersion, envelope_header::FixedHeader};
 use fraktor_remote_kernel::kernel::{
   compression::CompressionTable,
   envelope::{EnvelopeHeader, HeaderRef},
 };
-use fraktor_remote_kernel_domain::{compression_table::TableVersion, envelope_header::FixedHeader};
 
 const ORIGIN_UID: u64 = 17;
 const VERSION: u8 = FixedHeader::HIGHEST_VERSION;

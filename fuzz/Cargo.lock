@@ -106,12 +106,16 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-config-domain",
  "fraktor-config-kernel",
+ "fraktor-remote-domain",
  "fraktor-remote-kernel",
- "fraktor-remote-kernel-domain",
  "fraktor-stream-adaptor-deflate",
  "fraktor-stream-kernel",
  "libfuzzer-sys",
 ]
+
+[[package]]
+name = "fraktor-remote-domain"
+version = "0.0.0"
 
 [[package]]
 name = "fraktor-remote-kernel"
@@ -121,16 +125,12 @@ dependencies = [
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "fraktor-config-kernel",
- "fraktor-remote-kernel-domain",
+ "fraktor-remote-domain",
  "fraktor-remote-port",
  "fraktor-stream-kernel",
  "fraktor-stream-port",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-remote-kernel-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-remote-port"

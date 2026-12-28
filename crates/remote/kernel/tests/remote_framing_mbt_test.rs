@@ -27,10 +27,10 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
+use fraktor_remote_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::framing::{
   ChunkOutcome, FrameProgress, FramingError, FramingPhase, TcpFramingDecoder,
 };
-use fraktor_remote_kernel_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use serde::Deserialize;
 use support::{call, int_list, load, mismatch};
 

@@ -18,7 +18,7 @@
 
 use core::fmt;
 
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   envelope_header::LeWord,
   instrument_metadata::{InstrumentId, MetadataEntry},
 };

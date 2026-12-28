@@ -22,6 +22,12 @@ use std::result::Result as PortResult;
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result, sync::Arc};
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  compression_table::TableVersion,
+  envelope_header::FixedHeader,
+  framing::{FrameLength, StreamId, TcpMagic},
+  handshake::HandshakePhase,
+};
 use fraktor_remote_kernel::kernel::{
   compression::{AssociationCompression, CompressionMessage, CompressionTable, InboundSampling, PeerCompression},
   connection::{InboundConnection, InboundEvent, OwnControlLane},
@@ -31,12 +37,6 @@ use fraktor_remote_kernel::kernel::{
     ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
     HandshakeTransportSettings, OutboundItem,
   },
-};
-use fraktor_remote_kernel_domain::{
-  compression_table::TableVersion,
-  envelope_header::FixedHeader,
-  framing::{FrameLength, StreamId, TcpMagic},
-  handshake::HandshakePhase,
 };
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};

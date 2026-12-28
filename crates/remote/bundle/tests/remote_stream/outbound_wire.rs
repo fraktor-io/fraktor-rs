@@ -21,7 +21,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_domain::framing::StreamId;
 use fraktor_remote_port::tcp::{
   ConnectTarget, ConnectionCloseCommand, ConnectionEvent, RemoteTcpConnectionPort, RemoteTcpConnectorPort,
   RemoteTcpObserver,

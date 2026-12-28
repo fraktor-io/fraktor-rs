@@ -28,11 +28,11 @@ use std::{
   time::Duration,
 };
 
+use fraktor_remote_domain::instrument_metadata::InstrumentId;
 use fraktor_remote_kernel::kernel::instrument::{
   InstrumentDiagnostic, InstrumentError, InstrumentedMessage, MetadataEntries, RemoteInstrument, RemoteInstruments,
   RemoteMessage,
 };
-use fraktor_remote_kernel_domain::instrument_metadata::InstrumentId;
 use fraktor_remote_testkit::FakeClock;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

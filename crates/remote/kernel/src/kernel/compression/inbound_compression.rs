@@ -20,7 +20,7 @@
 use alloc::{collections::VecDeque, vec::Vec};
 use core::mem::replace;
 
-use fraktor_remote_kernel_domain::compression_table::{InboundTableVersions, TableSlot, TableVersion};
+use fraktor_remote_domain::compression_table::{InboundTableVersions, TableSlot, TableVersion};
 
 use super::{DecompressionTable, UnknownCompressionId};
 

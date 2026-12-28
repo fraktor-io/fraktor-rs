@@ -34,6 +34,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::tls::RustlsEngineProvider;
+use fraktor_remote_domain::{association_state::OutboundSendDecision, framing::StreamId};
 use fraktor_remote_kernel::kernel::{
   artery::{
     artery_settings::{AdvancedValues, ArterySettings},
@@ -44,7 +45,6 @@ use fraktor_remote_kernel::kernel::{
   flush::{FlushCompletion, FlushOnShutdown, FlushedAssociation},
   serialization::artery::ActorSystemTerminatingAck,
 };
-use fraktor_remote_kernel_domain::{association_state::OutboundSendDecision, framing::StreamId};
 use fraktor_remote_port::tcp::{ConnectTarget, RemoteTcpConnectorPort, RemoteTcpObserver};
 use fraktor_stream_kernel::kernel::{dsl::Flow, error::StreamError};
 use rustls::{version::TLS13, ServerConnection};

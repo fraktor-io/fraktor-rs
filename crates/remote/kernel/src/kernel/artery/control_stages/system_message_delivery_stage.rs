@@ -25,7 +25,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   artery_control_stage::{delivery_expired, route_unsequenced, UnsequencedRoute},
   system_message::{DeliveryWindow, ReplyKind},
 };

@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::{
   error::{ActorCreationError, ConfigurationError},
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::remote_provider::{ActorOfRoute, MergedScope};
+use fraktor_remote_domain::remote_provider::{ActorOfRoute, MergedScope};
 
 use super::{
   provider_internals::ProviderInternals, provider_start::ProviderStart,

@@ -1,9 +1,9 @@
 {
   "rust_paths": [
-    "crates/remote/kernel-domain/src/artery_codec_stage/inbound_lane_partition.rs",
-    "crates/remote/kernel-domain/src/artery_codec_stage/lane_duplication_plan.rs",
-    "crates/remote/kernel-domain/src/artery_codec_stage/recipient_retry.rs",
-    "crates/remote/kernel-domain/src/artery_codec_stage/recipient_retry_action.rs"
+    "crates/remote/domain/src/artery_codec_stage/inbound_lane_partition.rs",
+    "crates/remote/domain/src/artery_codec_stage/lane_duplication_plan.rs",
+    "crates/remote/domain/src/artery_codec_stage/recipient_retry.rs",
+    "crates/remote/domain/src/artery_codec_stage/recipient_retry_action.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "product/ArteryCodecStages/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/remote/kernel-domain",
+    "crate_dir": "crates/remote/domain",
     "start_from": "crate::artery_codec_stage::inbound_lane_partition::partition_inbound_lane,crate::artery_codec_stage::lane_duplication_plan::duplication_count,crate::artery_codec_stage::recipient_retry::on_decoded_recipient,crate::artery_codec_stage::recipient_retry::on_retried_recipient,crate::artery_codec_stage::recipient_retry::forgets_banned_recipients",
     "rustc_cap_lints": true,
     "cargo_args": [

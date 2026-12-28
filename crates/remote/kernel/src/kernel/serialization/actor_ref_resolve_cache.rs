@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::{PathHash, ResolvedReference};
+use fraktor_remote_domain::{PathHash, ResolvedReference};
 
 use super::actor_ref_format::ActorRefFormat;
 use crate::kernel::artery::lru_bounded_cache::{LruBoundedCache, LruCachePolicy};

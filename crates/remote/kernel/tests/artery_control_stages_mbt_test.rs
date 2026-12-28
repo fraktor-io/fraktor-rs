@@ -43,6 +43,7 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::system_message::ReplyKind::{Ack, Nack};
 use fraktor_remote_kernel::kernel::{
   artery::control_stages::{
     handles::OutboundControlIngress, DeliveryInput, InboundControlJunctionStage, OutboundControlJunctionStage,
@@ -53,7 +54,6 @@ use fraktor_remote_kernel::kernel::{
   handshake::OutboundItem,
   system_message::{delivery::DeliveryItem, SystemMessageReply},
 };
-use fraktor_remote_kernel_domain::system_message::ReplyKind::{Ack, Nack};
 use fraktor_stream_kernel::kernel::{stage::callback::AsyncCallback, traversal::NotUsed};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde::Serialize;

@@ -24,12 +24,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = "crates/actor/kernel-domain/src"
 STREAM_SRC = "crates/stream/kernel-domain/src"
 TYPED_SRC = "crates/actor/typed-domain/src"
-REMOTE_SRC = "crates/remote/kernel-domain/src"
+REMOTE_SRC = "crates/remote/domain/src"
 DOMAIN_CRATES = (
     ("fraktor-actor-kernel-domain", "crates/actor/kernel-domain"),
     ("fraktor-stream-kernel-domain", "crates/stream/kernel-domain"),
     ("fraktor-actor-typed-domain", "crates/actor/typed-domain"),
-    ("fraktor-remote-kernel-domain", "crates/remote/kernel-domain"),
+    ("fraktor-remote-domain", "crates/remote/domain"),
 )
 BASELINE = "scripts/domain-lean-coverage-baseline.json"
 DECISION = f"{SRC}/executor/pool_drain_decision.rs"
@@ -50,9 +50,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
             os.environ.pop(name, None)
         self.write(
             "Cargo.toml",
-            "[workspace]\nmembers = [\n"
-            + "".join(f'  "{rel}",\n' for _, rel in DOMAIN_CRATES)
-            + ']\nresolver = "2"\n',
+            "[workspace]\nmembers = [\n" + "".join(f'  "{rel}",\n' for _, rel in DOMAIN_CRATES) + ']\nresolver = "2"\n',
         )
         for name, rel in DOMAIN_CRATES:
             self.write(f"{rel}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')

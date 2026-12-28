@@ -18,7 +18,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   envelope_header::{ControlManifest, FixedHeader},
   framing::FrameLength,
 };

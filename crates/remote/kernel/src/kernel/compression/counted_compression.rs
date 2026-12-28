@@ -17,7 +17,7 @@
 //! The tables of one kind and the counts that fill the next one (`InboundCompressions.scala:383-592`).
 
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+use fraktor_remote_domain::compression_table::HeavyHitterCapacity;
 
 use super::{CompressionTable, PeerCompression};
 use crate::kernel::{artery::artery_settings::HeavyHitterSketch, compress::HitCounter};

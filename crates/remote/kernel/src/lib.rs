@@ -19,7 +19,7 @@
 //! Enable the `std` feature to link the standard library on a supported host.
 //!
 //! The kernel reads and writes bytes only through `fraktor-remote-port`; the pure judgments
-//! live in `fraktor-remote-kernel-domain` (`docs/design/remote-port-plan.md` §1-§2).
+//! live in `fraktor-remote-domain` (`docs/design/remote-port-plan.md` §1-§2).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 

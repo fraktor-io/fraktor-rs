@@ -29,7 +29,7 @@ use alloc::{boxed::Box, collections::BTreeMap};
 use core::time::Duration;
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::artery_handshake_stage::{on_termination_hint, TerminationHintAction};
+use fraktor_remote_domain::artery_handshake_stage::{on_termination_hint, TerminationHintAction};
 use fraktor_stream_kernel::async_time::{StageTimers, TimerHandler, TimerKey};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,

@@ -16,7 +16,7 @@
 
 //! The `required` checks of the control messages (`ArteryControlFormats.proto:18-91`).
 
-use fraktor_remote_kernel_domain::envelope_header::{ControlManifest, KeySet, ProtoField, WireType};
+use fraktor_remote_domain::envelope_header::{ControlManifest, KeySet, ProtoField, WireType};
 
 use crate::kernel::envelope::EnvelopeError;
 

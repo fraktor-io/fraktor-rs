@@ -33,7 +33,7 @@ fraktor-remote-port = { workspace = true }
 [dev-dependencies]
 fraktor-actor = { path = "../../actor/bundle" }
 fraktor-actor-kernel = { workspace = true }
-fraktor-remote-kernel-domain = { workspace = true }
+fraktor-remote-domain = { workspace = true }
 fraktor-stream-kernel = { workspace = true }
 fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"

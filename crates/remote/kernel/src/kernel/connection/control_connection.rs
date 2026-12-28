@@ -18,7 +18,7 @@
 //! `Association.scala:333-340`).
 
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::framing::{FrameLimits, StreamId, TcpMagic};
+use fraktor_remote_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 
 use super::OutboundConnection;

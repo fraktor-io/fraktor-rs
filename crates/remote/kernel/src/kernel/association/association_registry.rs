@@ -23,7 +23,7 @@ use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::{mem::take, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   association_state::{InboundDeliveryDecision, UidRegistrationDecision},
   handshake::{HandshakeAcceptance, HandshakeKind, HandshakePhase},
 };
@@ -217,7 +217,7 @@ impl<M> AssociationRegistry<M> {
   }
 
   /// Completes a handshake for `association_id` and `uid`, delegating UID ownership and
-  /// incarnation transitions to `fraktor-remote-kernel-domain::association_state`.
+  /// incarnation transitions to `fraktor-remote-domain::association_state`.
   ///
   /// Passing `association_id == 0` models the local system address (`RejectedSelfAddress`).
   pub fn complete_handshake_by_id(

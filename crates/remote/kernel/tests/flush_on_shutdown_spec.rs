@@ -41,6 +41,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, supervision::ActorError};
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::association_state::OutboundMessageKind;
 use fraktor_remote_kernel::kernel::{
   association::{AssociationRegistry, RoutedSend, RoutedSendOutcome},
   control::{HandshakeRsp, UniqueAddress},
@@ -48,7 +49,6 @@ use fraktor_remote_kernel::kernel::{
   handshake::HandshakeTransportSettings,
   serialization::artery::ActorSystemTerminatingAck,
 };
-use fraktor_remote_kernel_domain::association_state::OutboundMessageKind;
 use support::TestNode;
 
 fn address(system: &str, port: u16) -> Address {

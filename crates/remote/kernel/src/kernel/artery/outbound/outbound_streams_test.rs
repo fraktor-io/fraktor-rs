@@ -18,7 +18,7 @@ use alloc::{boxed::Box, string::String, vec::Vec};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use fraktor_actor_kernel::kernel::{actor::scheduler::InlineTaskExecutor, bytes::byte_string::ByteString, sync::Arc};
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   association_state::OutboundSendDecision, framing::StreamId, outbound_stream::OutboundStreamEnd,
 };
 use fraktor_remote_port::{

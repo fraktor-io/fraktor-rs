@@ -16,7 +16,7 @@
 
 //! Sequenced system-message envelope retained until cumulatively acknowledged.
 
-use fraktor_remote_kernel_domain::system_message::SeqNo;
+use fraktor_remote_domain::system_message::SeqNo;
 
 /// Outbound system message paired with its incarnation-scoped sequence number.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

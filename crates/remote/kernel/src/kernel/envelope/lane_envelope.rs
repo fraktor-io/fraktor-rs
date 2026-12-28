@@ -19,7 +19,7 @@
 use super::{CodecAssociation, EnvelopeHeader, PooledFrame};
 use crate::kernel::{queue_distribution::ActorSelectionQueueDistributor, serialization::SerializerIdentities};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane;
+use fraktor_remote_domain::artery_codec_stage::partition_inbound_lane;
 
 /// A decoded envelope containing a pooled frame until its lane replaces it with the message.
 pub struct LaneEnvelope<T> {

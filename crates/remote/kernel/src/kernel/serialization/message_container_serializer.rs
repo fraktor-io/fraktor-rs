@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
   },
 };
-use fraktor_remote_kernel_domain::{envelope_header::WireType, wire_codec::SelectionPatternTag};
+use fraktor_remote_domain::{envelope_header::WireType, wire_codec::SelectionPatternTag};
 
 use super::{payload_support::PayloadSupport, wire_fields::WireFields};
 use crate::kernel::control::{ControlPayload, ProtoWriter};

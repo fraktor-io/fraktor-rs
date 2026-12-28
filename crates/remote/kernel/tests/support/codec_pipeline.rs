@@ -30,6 +30,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::{SerializationSettings, SerializerId},
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{artery_codec_stage::partition_inbound_lane, instrument_metadata::InstrumentId};
 use fraktor_remote_kernel::kernel::{
   artery::{
     artery_settings::CompressionValues,
@@ -44,7 +45,6 @@ use fraktor_remote_kernel::kernel::{
   instrument::{InstrumentError, InstrumentedMessage, RemoteInstrument, RemoteInstruments},
   serialization::ArteryMessageSerializer,
 };
-use fraktor_remote_kernel_domain::{artery_codec_stage::partition_inbound_lane, instrument_metadata::InstrumentId};
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort};
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},

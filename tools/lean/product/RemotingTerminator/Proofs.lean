@@ -1,6 +1,6 @@
 /-
 Proofs about `RemotingTerminatorPhase::transition`
-(`crates/remote/kernel-domain/src/shutdown/remoting_terminator_phase.rs`, #453) against the Spec
+(`crates/remote/domain/src/shutdown/remoting_terminator_phase.rs`, #453) against the Spec
 translated from `crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt`.
 Every theorem covers all phases and all events.
 
@@ -17,7 +17,7 @@ import RemotingTerminator.Spec
 
 namespace RemotingTerminator.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_remote_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_remote_domain
 
 abbrev RustPhase := shutdown.remoting_terminator_phase.RemotingTerminatorPhase
 abbrev RustEvent := shutdown.remoting_terminator_event.RemotingTerminatorEvent

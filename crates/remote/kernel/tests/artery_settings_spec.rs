@@ -22,6 +22,7 @@ extern crate fraktor_remote_testkit;
 
 use core::time::Duration;
 
+use fraktor_remote_domain::framing::TcpMagic;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::{
     AdvancedSettings, AdvancedValues, AdvertisementValues, ArterySettings, ArteryTransport, ArteryValues,
@@ -31,7 +32,6 @@ use fraktor_remote_kernel::kernel::{
   large_message::{LargeMessageError, LargeMessageRouter},
   shutdown::IdleShutdownSettings,
 };
-use fraktor_remote_kernel_domain::framing::TcpMagic;
 use fraktor_stream_kernel::kernel::{attributes::DispatcherAttribute, materializer::MaterializerSettings};
 
 fn magic(value: &str) -> TcpMagic {

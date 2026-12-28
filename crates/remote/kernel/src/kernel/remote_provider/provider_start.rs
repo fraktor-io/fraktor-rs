@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc as SharedArc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice;
+use fraktor_remote_domain::remote_provider::UnsafeUseNotice;
 
 use super::{
   daemon_placeholder::DaemonPlaceholder,

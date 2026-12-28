@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
   sync::{Arc, SpinLockFactory},
 };
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::outbound_stream::IdleAssociation;
+use fraktor_remote_domain::outbound_stream::IdleAssociation;
 use fraktor_remote_port::{
   tcp::{ConnectionAcceptor, RemoteTcpIncomingPort, RemoteTcpListenerPort},
   RemoteClockPort,

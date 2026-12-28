@@ -35,12 +35,12 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::sync::Arc;
+use fraktor_remote_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::{
   connection::{ControlConnection, OutboundConnection},
   envelope::{EnvelopeBuffer, EnvelopeBufferPool, OutboundEnvelope},
   handshake::{HandshakeOutlet, OutboundItem},
 };
-use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};

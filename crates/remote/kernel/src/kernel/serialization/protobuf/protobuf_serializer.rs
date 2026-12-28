@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::allow_list::{ClassStanding, ManifestClass, ParseVerdict};
+use fraktor_remote_domain::allow_list::{ClassStanding, ManifestClass, ParseVerdict};
 
 use super::{
   super::{actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCachesId},

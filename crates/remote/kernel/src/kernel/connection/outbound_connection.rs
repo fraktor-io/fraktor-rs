@@ -24,7 +24,7 @@ use super::{EncodeFailure, EnvelopeEncoder};
 use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   envelope_header::{ControlManifest, FixedHeader},
   framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
 };

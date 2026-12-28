@@ -17,7 +17,7 @@
 //! A frame and the stream that it belongs to.
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_domain::framing::StreamId;
 
 /// The bytes of one message from the wire (`EnvelopeBuffer` with its `streamId`, `EnvelopeBufferPool.scala`).
 #[derive(Clone, Debug, PartialEq, Eq)]

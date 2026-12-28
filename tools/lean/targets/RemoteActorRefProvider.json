@@ -1,17 +1,17 @@
 {
   "rust_paths": [
-    "crates/remote/kernel-domain/src/remote_provider.rs",
-    "crates/remote/kernel-domain/src/remote_provider/actor_of_route.rs",
-    "crates/remote/kernel-domain/src/remote_provider/address_match.rs",
-    "crates/remote/kernel-domain/src/remote_provider/external_address_route.rs",
-    "crates/remote/kernel-domain/src/remote_provider/merged_scope.rs",
-    "crates/remote/kernel-domain/src/remote_provider/path_text.rs",
-    "crates/remote/kernel-domain/src/remote_provider/resolve_route.rs",
-    "crates/remote/kernel-domain/src/remote_provider/root_guardian_route.rs",
-    "crates/remote/kernel-domain/src/remote_provider/startup_policy.rs",
-    "crates/remote/kernel-domain/src/remote_provider/transport_security.rs",
-    "crates/remote/kernel-domain/src/remote_provider/unsafe_use_notice.rs",
-    "crates/remote/kernel-domain/src/remote_provider/watch_route.rs"
+    "crates/remote/domain/src/remote_provider.rs",
+    "crates/remote/domain/src/remote_provider/actor_of_route.rs",
+    "crates/remote/domain/src/remote_provider/address_match.rs",
+    "crates/remote/domain/src/remote_provider/external_address_route.rs",
+    "crates/remote/domain/src/remote_provider/merged_scope.rs",
+    "crates/remote/domain/src/remote_provider/path_text.rs",
+    "crates/remote/domain/src/remote_provider/resolve_route.rs",
+    "crates/remote/domain/src/remote_provider/root_guardian_route.rs",
+    "crates/remote/domain/src/remote_provider/startup_policy.rs",
+    "crates/remote/domain/src/remote_provider/transport_security.rs",
+    "crates/remote/domain/src/remote_provider/unsafe_use_notice.rs",
+    "crates/remote/domain/src/remote_provider/watch_route.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -20,7 +20,7 @@
   ],
   "axioms_file": "product/RemoteActorRefProvider/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/remote/kernel-domain",
+    "crate_dir": "crates/remote/domain",
     "start_from": "crate::remote_provider::address_match::AddressMatch::decide,crate::remote_provider::resolve_route::ResolveRoute::of_text,crate::remote_provider::resolve_route::ResolveRoute::of_path,crate::remote_provider::root_guardian_route::RootGuardianRoute::decide,crate::remote_provider::external_address_route::ExternalAddressRoute::decide,crate::remote_provider::watch_route::WatchRoute::decide,crate::remote_provider::actor_of_route::ActorOfRoute::decide,crate::remote_provider::startup_policy::StartupPolicy::decide",
     "rustc_cap_lints": true,
     "cargo_args": [

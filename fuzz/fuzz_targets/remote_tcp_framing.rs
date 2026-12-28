@@ -7,8 +7,8 @@
 #![no_main]
 
 use fraktor_actor as _;
+use fraktor_remote_domain::framing::{FrameLimits, TcpMagic};
 use fraktor_remote_kernel::kernel::framing::{ChunkOutcome, FramingError, FramingPhase, TcpFramingDecoder};
-use fraktor_remote_kernel_domain::framing::{FrameLimits, TcpMagic};
 use libfuzzer_sys::fuzz_target;
 
 // Small limits keep the frame buffers small; the decoder must reject longer frames.

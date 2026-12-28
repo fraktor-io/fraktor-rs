@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   routing::{consistent_hashing::ConsistentHashableEnvelope, Broadcast},
 };
-use fraktor_remote_kernel_domain::{instrument_metadata::InstrumentId, logging_remote_instrument::PayloadSizeReport};
+use fraktor_remote_domain::{instrument_metadata::InstrumentId, logging_remote_instrument::PayloadSizeReport};
 
 use super::{InstrumentError, InstrumentedMessage, RemoteInstrument};
 

@@ -66,7 +66,7 @@ STREAM_TYPED = "fraktor-stream-typed"
 REMOTE_PORT = "fraktor-remote-port"
 REMOTE_ADAPTOR_STD = "fraktor-remote-adaptor-std"
 REMOTE_ADAPTOR_TOKIO = "fraktor-remote-adaptor-tokio"
-REMOTE_KERNEL_DOMAIN = "fraktor-remote-kernel-domain"
+REMOTE_DOMAIN = "fraktor-remote-domain"
 REMOTE_KERNEL = "fraktor-remote-kernel"
 REMOTE_BUNDLE = "fraktor-remote"
 REMOTE_TESTKIT = "fraktor-remote-testkit"
@@ -95,18 +95,9 @@ REMOTE_ALLOWED = {
     REMOTE_PORT: set(),
     REMOTE_ADAPTOR_STD: {REMOTE_PORT},
     REMOTE_ADAPTOR_TOKIO: {REMOTE_PORT},
-    REMOTE_KERNEL_DOMAIN: set(),
+    REMOTE_DOMAIN: set(),
     # The parser reads a `Config` that arrives in a message (`WireConfig.scala`).
-    REMOTE_KERNEL: {
-        REMOTE_PORT,
-        REMOTE_KERNEL_DOMAIN,
-        PORT,
-        KERNEL,
-        KERNEL_DOMAIN,
-        STREAM_KERNEL,
-        STREAM_PORT,
-        CONFIG_KERNEL,
-    },
+    REMOTE_KERNEL: {REMOTE_PORT, REMOTE_DOMAIN, PORT, KERNEL, KERNEL_DOMAIN, STREAM_KERNEL, STREAM_PORT, CONFIG_KERNEL},
     REMOTE_BUNDLE: {
         REMOTE_PORT,
         REMOTE_KERNEL,
@@ -215,8 +206,8 @@ DEV_ONLY = {
     # The test of the configured allow list starts an actor system with the serializers of remoting.
     # The replay of the TLS contract runs on both adaptors, which only the bundle sees.
     # The replay of a connection runs its flow on both adaptors as well.
-    # The test of the outbound streams names them by the `StreamId` of the remote kernel domain (#2802).
-    REMOTE_BUNDLE: {KERNEL, REMOTE_KERNEL_DOMAIN, STREAM_KERNEL, TESTKIT_ITF},
+    # The test of the outbound streams names them by the `StreamId` of the remote domain (#2802).
+    REMOTE_BUNDLE: {KERNEL, REMOTE_DOMAIN, STREAM_KERNEL, TESTKIT_ITF},
     PERSISTENCE_KERNEL: {BUNDLE, ADAPTOR_STD, TESTKIT, TESTKIT_ITF},
     PERSISTENCE_QUERY: {BUNDLE, STREAM_BUNDLE, STREAM_TESTKIT, TESTKIT, TESTKIT_ITF},
     PERSISTENCE_ADAPTOR_STD: {BUNDLE, ADAPTOR_STD, PERSISTENCE_TESTKIT, TESTKIT, TESTKIT_ITF},
@@ -276,7 +267,7 @@ DEPENDENCY_FREE = {
     STREAM_KERNEL_DOMAIN,
     STREAM_PORT,
     TYPED_DOMAIN,
-    REMOTE_KERNEL_DOMAIN,
+    REMOTE_DOMAIN,
     REMOTE_PORT,
     TESTKIT_PBT,
     PERSISTENCE_DOMAIN,
@@ -286,7 +277,7 @@ DEPENDENCY_FREE = {
 DOMAIN_USERS = {
     KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
     EDGE_DOMAIN: {EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, EDGE_BUNDLE},
-    REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL},
+    REMOTE_DOMAIN: {REMOTE_KERNEL},
     PERSISTENCE_DOMAIN: {PERSISTENCE_KERNEL},
     PERSISTENCE_TYPED_DOMAIN: {PERSISTENCE_TYPED},
 }

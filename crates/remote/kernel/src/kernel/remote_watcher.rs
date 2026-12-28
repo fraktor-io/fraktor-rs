@@ -22,7 +22,7 @@
 //!
 //! Pure node-tracking, heartbeat-exclusion, single `AddressTerminated` emission,
 //! and reachability judgments are delegated to
-//! `fraktor_remote_kernel_domain::remote_watcher`.
+//! `fraktor_remote_domain::remote_watcher`.
 
 mod death_watch_event;
 mod expected_first_heartbeat;
@@ -64,7 +64,7 @@ use alloc::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState;
+use fraktor_remote_domain::remote_watcher::WatchedNodeState;
 
 use crate::kernel::failure_detector::{FailureDetector, FailureDetectorRegistry};
 

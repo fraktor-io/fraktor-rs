@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, vec::Vec};
 use core::mem;
 
-use fraktor_remote_kernel_domain::framing::TlsRecordPart;
+use fraktor_remote_domain::framing::TlsRecordPart;
 use fraktor_remote_port::tls::{TlsError, TlsRecordProcessor};
 use fraktor_stream_port::{
   tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus, TlsSession},

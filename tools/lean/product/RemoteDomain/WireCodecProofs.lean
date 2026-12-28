@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor_remote_kernel_domain::wire_codec`: the numbers that the remote serializers put on
+Proofs about `fraktor_remote_domain::wire_codec`: the numbers that the remote serializers put on
 the wire. The codecs have no state, so no Quint specification models them; the tables and the bounds
 below come from Apache Pekko v2.0.0 (paths under `remote/src/main/`).
 
@@ -15,7 +15,7 @@ import RemoteDomain.Types
 import RemoteDomain.Funs
 
 open Aeneas Aeneas.Std Result
-open fraktor_remote_kernel_domain
+open fraktor_remote_domain
 
 namespace RemoteDomain.WireCodecProofs
 

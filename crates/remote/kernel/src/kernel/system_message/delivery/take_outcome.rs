@@ -16,7 +16,7 @@
 
 //! Outcome of taking one entry from the control queue of `SystemMessageDelivery`.
 
-use fraktor_remote_kernel_domain::system_message::SeqNo;
+use fraktor_remote_domain::system_message::SeqNo;
 
 use crate::kernel::system_message::SystemMessageEnvelope;
 

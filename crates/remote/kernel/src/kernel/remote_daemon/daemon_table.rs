@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch;
+use fraktor_remote_domain::remote_daemon::SupervisorWatch;
 
 use super::{child_record::ChildRecord, supervisor_record::SupervisorRecord};
 use crate::kernel::remote_watcher::RemoteActorRefId;

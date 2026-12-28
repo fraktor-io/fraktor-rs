@@ -28,11 +28,11 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::scheduler::{
   Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
+use fraktor_remote_domain::{association_state::RemoteUidState, framing::StreamId};
 use fraktor_remote_kernel::kernel::artery::{
   outbound::{OutboundListener, OutboundStreams, OutboundTransport, TimedAssociation, TransportKillSwitch},
   tcp::ConnectionFlows,
 };
-use fraktor_remote_kernel_domain::{association_state::RemoteUidState, framing::StreamId};
 use fraktor_remote_port::{tcp::RemoteTcpConnectorPort, RemoteClockPort};
 use fraktor_stream_kernel::kernel::error::StreamError;
 use quint_connect::runner::{run_test, Config, RunConfig};

@@ -19,12 +19,12 @@
 
 use std::{collections::VecDeque, time::Duration};
 
+use fraktor_remote_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
 use fraktor_remote_kernel::kernel::system_message::{
   acker::SystemMessageAcker,
   delivery::{DeliveryItem, QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome},
   SystemMessageEnvelope, SystemMessageReply,
 };
-use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
 use fraktor_remote_testkit::FakeClock;
 
 const ADDRESS_A_UID: u64 = 1;

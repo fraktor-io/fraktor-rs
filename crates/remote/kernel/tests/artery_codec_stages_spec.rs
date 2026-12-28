@@ -27,11 +27,11 @@ mod support {
   pub(super) use system_envelopes::{compresses, encode_system_envelope, FailedStep};
 }
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_remote_domain::artery_codec_stage::partition_inbound_lane;
 use fraktor_remote_kernel::kernel::{
   envelope::{EnvelopeHeader, HeaderRef},
   serialization::artery::{Flush, SystemMessageDeliveryEnvelope},
 };
-use fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane;
 use std::{
   any::type_name,
   panic::{catch_unwind, AssertUnwindSafe},

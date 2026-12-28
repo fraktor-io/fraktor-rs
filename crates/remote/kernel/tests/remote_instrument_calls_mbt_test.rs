@@ -32,6 +32,13 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  compression_table::TableVersion,
+  envelope_header::{ControlManifest, FixedHeader},
+  framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
+  instrument_metadata::InstrumentId,
+  system_message::{ReplyKind, SeqNo},
+};
 use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, InboundSampling, TableKind},
   connection::{ControlConnection, InboundConnection, InboundEvent, InboundMessage, OutboundConnection},
@@ -44,13 +51,6 @@ use fraktor_remote_kernel::kernel::{
   instrument::{InstrumentError, InstrumentedMessage, RemoteInstrument, RemoteInstruments, RemoteMessage},
   quarantine::Quarantined,
   system_message::{SystemDeliveryMessage, SystemMessageEnvelope},
-};
-use fraktor_remote_kernel_domain::{
-  compression_table::TableVersion,
-  envelope_header::{ControlManifest, FixedHeader},
-  framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
-  instrument_metadata::InstrumentId,
-  system_message::{ReplyKind, SeqNo},
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTransportPort};
 use fraktor_remote_testkit::{FakeClock, FakeTimer};

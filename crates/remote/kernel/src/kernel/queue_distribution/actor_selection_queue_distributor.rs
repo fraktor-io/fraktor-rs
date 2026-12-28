@@ -18,7 +18,7 @@
 
 use core::str::from_utf8;
 
-use fraktor_remote_kernel_domain::envelope_header::{ProtoField, WireType};
+use fraktor_remote_domain::envelope_header::{ProtoField, WireType};
 
 use super::{SelectionEnvelope, SelectionPathElement};
 

@@ -32,6 +32,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::{
   compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
@@ -46,7 +47,6 @@ use fraktor_remote_kernel::kernel::{
     ArteryTransportShutdown, IdleShutdownSettings, OutboundIdleAssociation, OutboundStreamState, TransportShutdownPhase,
   },
 };
-use fraktor_remote_kernel_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
 use serde_json::{json, Value};
 use support::{call, load, mismatch};

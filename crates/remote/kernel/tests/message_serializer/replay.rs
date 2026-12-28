@@ -28,6 +28,7 @@ use fraktor_actor_kernel::kernel::{
   routing::router_config::{PoolKind, RouterConfig},
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::framing::{FrameLength, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::{
   compression::InboundSampling,
   connection::{InboundConnection, InboundEvent, OutboundConnection, OwnControlLane},
@@ -38,7 +39,6 @@ use fraktor_remote_kernel::kernel::{
   },
   serialization::MessageSerializer,
 };
-use fraktor_remote_kernel_domain::framing::{FrameLength, StreamId, TcpMagic};
 use fraktor_remote_port::RemoteTransportPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
 use quint_connect::runner::{run_test, Config, RunConfig};

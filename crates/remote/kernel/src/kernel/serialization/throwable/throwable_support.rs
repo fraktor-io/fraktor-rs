@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::StatusReply,
   serialization::{DeserializeContext, NullSerializer, SerializationError, SerializationErrorKind, SerializerId},
 };
-use fraktor_remote_kernel_domain::throwable::{ReceivedCause, ReceivedClass, ThrowableVerdict};
+use fraktor_remote_domain::throwable::{ReceivedCause, ReceivedClass, ThrowableVerdict};
 
 use super::{
   super::{payload_support::PayloadSupport, wire_fields::WireFields, ThrowableNotSerializableError},

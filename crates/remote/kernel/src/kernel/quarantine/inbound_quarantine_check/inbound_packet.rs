@@ -17,7 +17,7 @@
 //! Inbound packet metadata inspected by `InboundQuarantineCheck`
 //! (`InboundQuarantineCheck.scala:43-83`).
 
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_domain::framing::StreamId;
 
 use super::InboundPacketKind;
 

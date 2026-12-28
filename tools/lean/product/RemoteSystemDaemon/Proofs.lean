@@ -1,5 +1,5 @@
 /-
-Proofs about the decisions of the remote daemon (`crates/remote/kernel-domain/src/remote_daemon/`,
+Proofs about the decisions of the remote daemon (`crates/remote/domain/src/remote_daemon/`,
 #453) against the Spec translated from
 `crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt`.
 Every theorem covers all inputs.
@@ -18,7 +18,7 @@ import RemoteSystemDaemon.Spec
 
 namespace RemoteSystemDaemon.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_remote_kernel_domain.remote_daemon
+open Aeneas Aeneas.Std Result fraktor_remote_domain.remote_daemon
 
 abbrev Request := create_request.CreateRequest
 abbrev Verdict := create_verdict.CreateVerdict

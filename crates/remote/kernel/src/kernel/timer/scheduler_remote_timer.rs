@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   sync::Arc,
 };
-use fraktor_remote_kernel_domain::timer::FiringVerdict;
+use fraktor_remote_domain::timer::FiringVerdict;
 use fraktor_remote_port::{RemoteTimerPort, TimerKey};
 
 use super::{remote_timer_signal::Signal, RemoteTimerSignal};

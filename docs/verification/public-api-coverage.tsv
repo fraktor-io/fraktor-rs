@@ -1065,6 +1065,225 @@ pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind_port(&sel
 pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::canonical_port(&self) -> u16	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::tcp::stream::TokioTcpConnector::new(handle: Handle) -> Self	remote-stream-connection
+pub const fn fraktor_remote_domain::PathHash::value(self) -> i32	remote-actor-ref-resolve-cache
+pub const fn fraktor_remote_domain::PathHash::with(self, code_point: u32) -> Self	remote-actor-ref-resolve-cache
+pub const fn fraktor_remote_domain::ResolvedReference::is_cacheable(self) -> bool	remote-actor-ref-resolve-cache
+pub const fn fraktor_remote_domain::ResolvedReference::is_temporary(self) -> bool	remote-actor-ref-resolve-cache
+pub const fn fraktor_remote_domain::RestartWindow::count(&self) -> i32	remote-restart-counter
+pub const fn fraktor_remote_domain::RestartWindow::deadline_nanos(&self) -> u64	remote-restart-counter
+pub const fn fraktor_remote_domain::RestartWindow::max_restarts(&self) -> i32	remote-restart-counter
+pub const fn fraktor_remote_domain::RestartWindow::new(max_restarts: i32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
+pub const fn fraktor_remote_domain::RestartWindow::record_restart(&self, now_nanos: u64) -> (Self, bool)	remote-restart-counter
+pub const fn fraktor_remote_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
+pub const fn fraktor_remote_domain::allow_list::ClassStanding::is_allowed(self) -> bool	remote-allow-list
+pub const fn fraktor_remote_domain::allow_list::ParseVerdict::of(class: ManifestClass, has_parser: bool) -> Self	remote-allow-list
+pub const fn fraktor_remote_domain::artery_codec_stage::duplication_count(lanes: usize, is_handshake_req: bool, is_flush: bool) -> usize	remote-artery-codec-routing
+pub const fn fraktor_remote_domain::artery_codec_stage::forgets_banned_recipients(banned: usize) -> bool	remote-artery-recipient-retry
+pub const fn fraktor_remote_domain::artery_codec_stage::on_decoded_recipient(unresolved: bool, banned: bool) -> RecipientRetryAction	remote-artery-recipient-retry
+pub const fn fraktor_remote_domain::artery_codec_stage::on_retried_recipient(unresolved: bool, attempts_left: u32) -> RecipientRetryAction	remote-artery-recipient-retry
+pub const fn fraktor_remote_domain::artery_codec_stage::partition_inbound_lane(lanes: usize, recipient_hash: u64, origin_uid: u64) -> usize	remote-artery-codec-routing
+pub const fn fraktor_remote_domain::artery_control_stage::delivery_expired(pending: bool, elapsed: i64, limit: i64) -> bool	remote-artery-control-stages
+pub const fn fraktor_remote_domain::artery_control_stage::incarnation_step(numbered: bool, observed: u32, current: u32) -> IncarnationStep	remote-artery-control-stages
+pub const fn fraktor_remote_domain::artery_control_stage::next_outbound_slot(has_queued_control: bool, has_upstream_sysmsg: bool) -> OutboundControlPick	remote-artery-control-stages
+pub const fn fraktor_remote_domain::artery_control_stage::route_inbound_control(is_control_msg: bool, has_observers: bool) -> InboundControlAction	remote-artery-control-stages
+pub const fn fraktor_remote_domain::artery_control_stage::route_unsequenced(handshake: bool, outlet_available: bool, resending: bool) -> UnsequencedRoute	remote-artery-control-stages
+pub const fn fraktor_remote_domain::artery_handshake_stage::decide_inbound_gate(handshake_complete: bool, is_handshake_msg: bool, is_quarantined: bool, _in_control_stream: bool) -> InboundGateAction	remote-artery-handshake-stages
+pub const fn fraktor_remote_domain::artery_handshake_stage::notify_quarantine(harmless: bool, propagate: bool, heartbeat: bool, notice: bool) -> bool	remote-artery-handshake-stages
+pub const fn fraktor_remote_domain::artery_handshake_stage::on_termination_hint(in_control_stream: bool, has_sender: bool) -> TerminationHintAction	remote-artery-handshake-stages
+pub const fn fraktor_remote_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
+pub const fn fraktor_remote_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
+pub const fn fraktor_remote_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state
+pub const fn fraktor_remote_domain::association_state::AssociationIncarnation::peer_uid(&self) -> Option<u64>	remote-association-state
+pub const fn fraktor_remote_domain::association_state::AssociationIncarnation::uid_state(&self, quarantine_status: UidQuarantineStatus) -> RemoteUidState	remote-association-state
+pub const fn fraktor_remote_domain::association_state::InboundDeliveryDecision::evaluate(owner_status: Option<UidQuarantineStatus>) -> Self	remote-association-state
+pub const fn fraktor_remote_domain::association_state::InboundDeliveryDecision::is_delivered(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_domain::association_state::IncarnationTransition::renews_last_used(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_domain::association_state::OutboundMessageKind::pierces_quarantine(self) -> bool	remote-unified-association
+pub const fn fraktor_remote_domain::association_state::OutboundSendDecision::evaluate(kind: OutboundMessageKind, is_quarantined: bool, is_priority_destination: bool, large_channel_enabled: bool, is_large_destination: bool, outbound_lanes: usize, lane_hash: u64) -> Self	remote-unified-association
+pub const fn fraktor_remote_domain::association_state::OutboundSendDecision::select_lane(outbound_lanes: usize, lane_hash: u64) -> usize	remote-unified-association
+pub const fn fraktor_remote_domain::association_state::UidQuarantineStatus::is_harmless(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_domain::association_state::UidQuarantineStatus::is_quarantined(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_domain::association_state::UidRegistrationDecision::evaluate(same_as_local_address: bool, target_association: u32, existing_owner: Option<u32>) -> Self	remote-association-state
+pub const fn fraktor_remote_domain::association_state::UidRegistrationDecision::permits_completion(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_domain::association_state::UidRegistrationDecision::sends_quarantined(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
+pub const fn fraktor_remote_domain::compression_table::HeavyHitterCapacity::adjusted_max(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::HeavyHitterCapacity::is_disabled(&self) -> bool	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::HeavyHitterCapacity::max(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::HeavyHitterCapacity::new(max: u32) -> Option<Self>	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::HeavyHitterCapacity::qualifies_new(count: i64, lowest_hitter_weight: i64) -> bool	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::HeavyHitterCapacity::table_capacity(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::HitSampler::heavy_hitter_mask(&self) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::mask_for_rate(rate_per_sec: u64) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::message_count(&self) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::new(now_nanos: u64) -> Self	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::on_tick(&self, now_nanos: u64) -> Self	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::rate_per_second(delta_messages: u64, elapsed_nanos: u64) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::record_message(&self, enabled: bool) -> (Self, bool)	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::should_record(enabled: bool, message_count: u64, mask: u64) -> bool	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::tick_message_count(&self) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::HitSampler::tick_timestamp_nanos(&self) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
+pub const fn fraktor_remote_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
+pub const fn fraktor_remote_domain::compression_table::InboundTableVersions::new() -> Self	remote-compression-inbound-versions
+pub const fn fraktor_remote_domain::compression_table::InboundTableVersions::next_version(&self) -> TableVersion	remote-compression-inbound-versions
+pub const fn fraktor_remote_domain::compression_table::InboundTableVersions::on_resend_tick(self) -> Self	remote-compression-inbound-versions
+pub const fn fraktor_remote_domain::compression_table::InboundTableVersions::promote(self) -> Self	remote-compression-inbound-versions
+pub const fn fraktor_remote_domain::compression_table::InboundTableVersions::resends(&self) -> u8	remote-compression-inbound-versions
+pub const fn fraktor_remote_domain::compression_table::InboundTableVersions::start_advertisement(self) -> Option<Self>	remote-compression-inbound-versions
+pub const fn fraktor_remote_domain::compression_table::SketchDimensions::depth(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::SketchDimensions::new(depth: u32, width: u32) -> Option<Self>	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::SketchDimensions::width(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_domain::compression_table::TableVersion::from_wire(byte: u8) -> Option<Self>	remote-compression-version-input
+pub const fn fraktor_remote_domain::compression_table::TableVersion::new(value: u8) -> Option<Self>	remote-compression-version-input
+pub const fn fraktor_remote_domain::compression_table::TableVersion::next(self) -> Self	remote-compression-version-cycle
+pub const fn fraktor_remote_domain::compression_table::TableVersion::value(self) -> u8	stored-value
+pub const fn fraktor_remote_domain::envelope_header::ControlManifest::from_byte(byte: u8) -> Option<Self>	remote-control-manifest
+pub const fn fraktor_remote_domain::envelope_header::ControlManifest::has_destination(self) -> bool	remote-envelope-control-fields
+pub const fn fraktor_remote_domain::envelope_header::ControlManifest::has_unique_destination(self) -> bool	remote-envelope-control-fields
+pub const fn fraktor_remote_domain::envelope_header::ControlManifest::required_outer(self) -> KeySet	remote-envelope-control-fields
+pub const fn fraktor_remote_domain::envelope_header::ControlManifest::sender_field(self) -> u32	remote-envelope-control-fields
+pub const fn fraktor_remote_domain::envelope_header::ControlManifest::to_byte(self) -> u8	remote-control-manifest
+pub const fn fraktor_remote_domain::envelope_header::FixedHeader::has_metadata(&self) -> bool	remote-envelope-literals
+pub const fn fraktor_remote_domain::envelope_header::HeaderTag::is_compressed(tag: u32) -> bool	remote-envelope-tags
+pub const fn fraktor_remote_domain::envelope_header::KeySet::contains_all(self, required: Self) -> bool	remote-envelope-control-fields
+pub const fn fraktor_remote_domain::envelope_header::KeySet::from_bits(bits: u64) -> Self	data-value
+pub const fn fraktor_remote_domain::envelope_header::ProtoKey::field(self) -> u32	stored-value
+pub const fn fraktor_remote_domain::envelope_header::ProtoKey::new(field: u32, wire_type: WireType) -> Option<Self>	remote-control-wire-write
+pub const fn fraktor_remote_domain::envelope_header::ProtoKey::wire_type(self) -> WireType	stored-value
+pub const fn fraktor_remote_domain::envelope_header::WireType::bits(self) -> u64	remote-protobuf-wire-type
+pub const fn fraktor_remote_domain::envelope_header::WireType::from_bits(bits: u64) -> Option<Self>	remote-protobuf-wire-type
+pub const fn fraktor_remote_domain::flush::OwedAcks::after_ack(self) -> Option<Self>	remote-owed-acks
+pub const fn fraktor_remote_domain::flush::OwedAcks::count(self) -> u32	remote-owed-acks
+pub const fn fraktor_remote_domain::flush::OwedAcks::new(count: u32) -> Self	remote-owed-acks
+pub const fn fraktor_remote_domain::framing::FrameBodyPart::capacity(self) -> usize	remote-frame-body-part
+pub const fn fraktor_remote_domain::framing::FrameBodyPart::next(declared: usize, buffered: usize, capacity: usize, available: usize) -> Self	remote-frame-body-part
+pub const fn fraktor_remote_domain::framing::FrameBodyPart::taken(self) -> usize	remote-frame-body-part
+pub const fn fraktor_remote_domain::framing::FrameLength::value(self) -> u32	stored-value
+pub const fn fraktor_remote_domain::framing::FrameLimits::limit_for(self, stream: StreamId) -> u32	remote-framing-stream-limit
+pub const fn fraktor_remote_domain::framing::FrameLimits::new(maximum_frame_size: u32, maximum_large_frame_size: u32) -> Self	data-value
+pub const fn fraktor_remote_domain::framing::FrameLimits::remaining_after(remaining: Option<usize>, bytes: usize) -> Option<usize>	remote-outbound-size-limit
+pub const fn fraktor_remote_domain::framing::StreamId::from_byte(byte: u8) -> Option<Self>	remote-framing-stream-id
+pub const fn fraktor_remote_domain::framing::StreamId::to_byte(self) -> u8	remote-framing-stream-id
+pub const fn fraktor_remote_domain::framing::TcpMagic::bytes(self) -> [u8; 4]	stored-value
+pub const fn fraktor_remote_domain::framing::TcpMagic::connection_header(self, stream: StreamId) -> [u8; 5]	remote-framing-connection-header
+pub const fn fraktor_remote_domain::framing::TcpMagic::from_setting(bytes: &[u8]) -> Option<Self>	remote-tcp-magic-settings
+pub const fn fraktor_remote_domain::framing::TcpMagic::new(bytes: [u8; 4]) -> Self	data-value
+pub const fn fraktor_remote_domain::framing::TlsRecordPart::left(self) -> usize	remote-tls-record-boundary
+pub const fn fraktor_remote_domain::framing::TlsRecordPart::next(left: usize, length: Option<[u8; 2]>, available: usize) -> Option<Self>	remote-tls-record-boundary
+pub const fn fraktor_remote_domain::framing::TlsRecordPart::record_length(length: [u8; 2]) -> usize	remote-tls-record-boundary
+pub const fn fraktor_remote_domain::framing::TlsRecordPart::taken(self) -> usize	remote-tls-record-boundary
+pub const fn fraktor_remote_domain::handshake::HandshakeAcceptance::completes(kind: HandshakeKind, control_stream: bool, targets_local_address: bool, from_peer_address: bool) -> bool	remote-handshake-admission
+pub const fn fraktor_remote_domain::handshake::HandshakeAcceptance::records_use(kind: HandshakeKind, control_stream: bool, from_peer_address: bool) -> bool	remote-handshake-admission
+pub const fn fraktor_remote_domain::handshake::HandshakeAcceptance::renews(registered_uid: Option<u64>, uid: u64) -> bool	remote-handshake-admission
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::callback_action(self, demand: bool, deferred_deadline: bool) -> CallbackAction	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::callback_deadline(self, demand: bool, deferred_deadline: bool) -> bool	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::deadline_armed(self) -> bool	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::input_disposition(self, in_callback: bool, demand: bool, input_after_probe: bool, inject: bool) -> Option<InputDisposition>	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::is_running(self) -> bool	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::on_deadline(self) -> Option<Self>	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::on_first_pull(self, peer_known: bool) -> Option<Self>	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::on_peer_known(self) -> Self	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::on_stop(self) -> Option<Self>	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::passes_user_messages(self) -> bool	remote-handshake-runtime
+pub const fn fraktor_remote_domain::handshake::HandshakePhase::retry_armed(self) -> bool	remote-handshake-phase
+pub const fn fraktor_remote_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
+pub const fn fraktor_remote_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
+pub const fn fraktor_remote_domain::instrument_metadata::EntryMatch::decide(local: InstrumentId, entry: InstrumentId) -> Self	remote-instrument-entry
+pub const fn fraktor_remote_domain::instrument_metadata::InstrumentId::new(value: u8) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_domain::instrument_metadata::InstrumentId::value(self) -> u8	remote-instrument-entry
+pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::data_end(self, start: usize, limit: usize) -> Option<usize>	remote-instrument-entry
+pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::from_word(word: u32) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::id(self) -> InstrumentId	remote-instrument-entry
+pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::length(self) -> u32	remote-instrument-entry
+pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Self	remote-instrument-entry
+pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::word(self) -> u32	remote-instrument-entry
+pub const fn fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport::of(threshold: i32, known: Option<i32>, size: i32) -> Self	remote-payload-size-report
+pub const fn fraktor_remote_domain::outbound_stream::IdleAssociation::at(now_nanos: u64, last_used_nanos: u64, uid_state: RemoteUidState) -> Self	remote-idle-association
+pub const fn fraktor_remote_domain::outbound_stream::IdleAssociation::is_removable(self, remove_after_nanos: u64) -> bool	remote-idle-association
+pub const fn fraktor_remote_domain::outbound_stream::IdleAssociation::on_tick(self, stop_after_nanos: u64, quarantine_after_nanos: u64) -> IdleAction	remote-idle-association
+pub const fn fraktor_remote_domain::outbound_stream::IdleAssociation::stops_without_uid(self, quarantine_after_nanos: u64) -> bool	remote-idle-association
+pub const fn fraktor_remote_domain::outbound_stream::OutboundStreamEnd::quarantines(self, is_control: bool, is_closed: bool) -> bool	remote-outbound-stream-end
+pub const fn fraktor_remote_domain::outbound_stream::OutboundStreamEnd::restart(self, is_closed: bool) -> OutboundRestart	remote-outbound-stream-end
+pub const fn fraktor_remote_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
+pub const fn fraktor_remote_domain::quarantine::QuarantinedNoticeDecision::evaluate(address_matches: bool, local_uid: u64, target_uid: u64) -> Self	remote-quarantine-admission
+pub const fn fraktor_remote_domain::quarantine::QuarantinedNoticeDecision::should_publish(self) -> bool	remote-quarantine-admission
+pub const fn fraktor_remote_domain::remote_daemon::ChildMatch::of(requested_uid: i32, child_uid: i32) -> Self	remote-system-daemon
+pub const fn fraktor_remote_domain::remote_daemon::CreateVerdict::of(request: CreateRequest, is_terminating: bool) -> Self	remote-system-daemon
+pub const fn fraktor_remote_domain::remote_daemon::HookProgress::of(is_terminating: bool, has_children: bool) -> Self	remote-system-daemon
+pub const fn fraktor_remote_domain::remote_daemon::SupervisorWatch::on_added(is_known: bool) -> Self	remote-system-daemon
+pub const fn fraktor_remote_domain::remote_daemon::SupervisorWatch::on_removed(is_known: bool, has_children_left: bool) -> Self	remote-system-daemon
+pub const fn fraktor_remote_domain::remote_deployment::ArgumentLayout::of(args: usize, manifests: usize, serializer_ids: usize, has_manifest: usize) -> Self	remote-daemon-msg-create
+pub const fn fraktor_remote_domain::remote_deployment::DeploymentAdmission::decide(is_registered: bool, is_allow_list_enabled: bool, is_listed: bool) -> Self	remote-daemon-msg-create
+pub const fn fraktor_remote_domain::remote_provider::ActorOfRoute::decide(is_system_actor: bool, scope: MergedScope, is_local_only: bool, allows_unsafe_use: bool, is_permitted: bool) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_domain::remote_provider::AddressMatch::decide(is_own: bool, is_known_to_transport: bool, has_host: bool, is_protocol_accepted: bool) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_domain::remote_provider::ExternalAddressRoute::decide(is_own: bool, has_host: bool, has_port: bool, is_known_to_transport: bool) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_domain::remote_provider::ResolveRoute::of_path(address: AddressMatch) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_domain::remote_provider::ResolveRoute::of_text(text: PathText) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_domain::remote_provider::RootGuardianRoute::decide(address: AddressMatch) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_domain::remote_provider::StartupPolicy::decide(has_cluster: bool, uses_unsafe: bool, warns_of_unsafe_watch: bool, warns_of_direct_use: bool, security: TransportSecurity) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_domain::remote_provider::WatchRoute::decide(is_watch: bool, is_own_watchee: bool, is_by_remote_watcher: bool, has_remote_watcher: bool) -> Self	remote-actor-ref-provider
+pub const fn fraktor_remote_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::RemoteWatchEligibility::decide(has_cluster: bool, allow_unsafe_outside_cluster: bool) -> Self	remote-watch-eligibility
+pub const fn fraktor_remote_domain::remote_watcher::UnreachableDecision::emits_address_terminated(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::UnreachableDecision::triggers_quarantine(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::mark_unreachable(&self, has_known_uid: bool) -> (Self, UnreachableDecision)	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::new() -> Self	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::reachability(&self) -> NodeReachability	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::register_watch(&self) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::should_send_heartbeat(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::unregister_watch(&self) -> (Self, bool)	remote-watcher-domain
+pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::watched_count(&self) -> u32	remote-watcher-domain
+pub const fn fraktor_remote_domain::settings::SettingBound::admits(self, value: u128) -> bool	remote-setting-bound
+pub const fn fraktor_remote_domain::shutdown::RemotingTerminatorPhase::transition(self, event: RemotingTerminatorEvent) -> (Self, RemotingTerminatorAction)	remote-remoting-terminator
+pub const fn fraktor_remote_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryPhase::on_reply_drained(self, advanced: bool, all_acked: bool) -> Self	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryPhase::on_upstream_finished(self, has_pending: bool) -> Option<Self>	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::acked(&self) -> SeqNo	stored-value
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::apply_reply(self, reply_seq: SeqNo) -> (Self, bool)	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::capacity(&self) -> u64	stored-value
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::clear(self) -> (Self, u64)	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::highest(&self) -> SeqNo	stored-value
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::is_empty(&self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::is_full(&self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::is_reply_uid_valid(peer_uid: u64, reply_uid: u64) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::new(capacity: u64) -> Self	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::should_clear_for_incarnation(observed_incarnation: u32, announced_incarnation: u32) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::try_allocate(self) -> Option<(Self, SeqNo)>	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::DeliveryWindow::unacknowledged_count(&self) -> u64	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::ReceiptDecision::delivered(&self) -> bool	stored-value
+pub const fn fraktor_remote_domain::system_message::ReceiptDecision::evaluate(last_received: SeqNo, incoming: SeqNo) -> Option<Self>	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::ReceiptDecision::next_last_received(&self) -> SeqNo	stored-value
+pub const fn fraktor_remote_domain::system_message::ReceiptDecision::reply_kind(&self) -> ReplyKind	stored-value
+pub const fn fraktor_remote_domain::system_message::ReceiptDecision::reply_seq(&self) -> SeqNo	stored-value
+pub const fn fraktor_remote_domain::system_message::SeqNo::distance_from(self, earlier: Self) -> u64	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::SeqNo::is_after(self, other: Self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::SeqNo::is_at_most(self, other: Self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::SeqNo::new(raw: u64) -> Self	data-value
+pub const fn fraktor_remote_domain::system_message::SeqNo::next(self) -> Option<Self>	remote-system-message-domain
+pub const fn fraktor_remote_domain::system_message::SeqNo::raw(self) -> u64	stored-value
+pub const fn fraktor_remote_domain::throwable::ThrowableVerdict::of(class: ReceivedClass, cause: ReceivedCause) -> Self	remote-throwable-verdict
+pub const fn fraktor_remote_domain::timer::FiringVerdict::of(active: Option<u64>, fired: u64, repeating: bool) -> Self	remote-firing-verdict
+pub const fn fraktor_remote_domain::wire_codec::CompressionTableVersion::from_wire(raw: u64) -> Option<Self>	remote-wire-table-version
+pub const fn fraktor_remote_domain::wire_codec::CompressionTableVersion::new(value: i8) -> Self	remote-wire-table-version
+pub const fn fraktor_remote_domain::wire_codec::CompressionTableVersion::to_wire(self) -> u64	remote-wire-table-version
+pub const fn fraktor_remote_domain::wire_codec::CompressionTableVersion::value(self) -> i8	remote-wire-table-version
+pub const fn fraktor_remote_domain::wire_codec::SelectionPatternTag::from_wire(raw: u64) -> Option<Self>	remote-wire-selection-pattern-tag
+pub const fn fraktor_remote_domain::wire_codec::SelectionPatternTag::to_wire(self) -> u64	remote-wire-selection-pattern-tag
+pub const fn fraktor_remote_domain::wire_codec::SystemMessageTag::from_wire(raw: u64) -> Option<Self>	remote-wire-system-message-tag
+pub const fn fraktor_remote_domain::wire_codec::SystemMessageTag::to_wire(self) -> u64	remote-wire-system-message-tag
+pub const fn fraktor_remote_domain::wire_codec::WireDuration::decode_to_nanos(self) -> Option<u64>	remote-wire-duration
+pub const fn fraktor_remote_domain::wire_codec::WireDuration::encode_nanos(nanos: u128) -> Option<Self>	remote-wire-duration
+pub const fn fraktor_remote_domain::wire_codec::WireDuration::new(value: i64, unit: WireDurationUnit) -> Self	remote-wire-duration
+pub const fn fraktor_remote_domain::wire_codec::WireDuration::unit(self) -> WireDurationUnit	remote-wire-duration
+pub const fn fraktor_remote_domain::wire_codec::WireDuration::value(self) -> i64	remote-wire-duration
+pub const fn fraktor_remote_domain::wire_codec::WireDurationUnit::from_wire(raw: u64) -> Option<Self>	remote-wire-duration
+pub const fn fraktor_remote_domain::wire_codec::WireDurationUnit::largest_exact(nanos: u128) -> Self	remote-wire-duration
+pub const fn fraktor_remote_domain::wire_codec::WireDurationUnit::nanos(self) -> u128	remote-wire-duration
+pub const fn fraktor_remote_domain::wire_codec::WireDurationUnit::to_wire(self) -> u64	remote-wire-duration
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::empty() -> Self	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::is_empty(&self) -> bool	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::size(&self) -> usize	remote-artery-immutable-long-map
@@ -1399,225 +1618,6 @@ pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMess
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::waiting_replies(&self) -> &VecDeque<AdmittedReply>	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::window(&self) -> DeliveryWindow	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::timer::RemoteTimerSignal::key(&self) -> TimerKey	remote-timer
-pub const fn fraktor_remote_kernel_domain::PathHash::value(self) -> i32	remote-actor-ref-resolve-cache
-pub const fn fraktor_remote_kernel_domain::PathHash::with(self, code_point: u32) -> Self	remote-actor-ref-resolve-cache
-pub const fn fraktor_remote_kernel_domain::ResolvedReference::is_cacheable(self) -> bool	remote-actor-ref-resolve-cache
-pub const fn fraktor_remote_kernel_domain::ResolvedReference::is_temporary(self) -> bool	remote-actor-ref-resolve-cache
-pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> i32	remote-restart-counter
-pub const fn fraktor_remote_kernel_domain::RestartWindow::deadline_nanos(&self) -> u64	remote-restart-counter
-pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) -> i32	remote-restart-counter
-pub const fn fraktor_remote_kernel_domain::RestartWindow::new(max_restarts: i32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
-pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, now_nanos: u64) -> (Self, bool)	remote-restart-counter
-pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
-pub const fn fraktor_remote_kernel_domain::allow_list::ClassStanding::is_allowed(self) -> bool	remote-allow-list
-pub const fn fraktor_remote_kernel_domain::allow_list::ParseVerdict::of(class: ManifestClass, has_parser: bool) -> Self	remote-allow-list
-pub const fn fraktor_remote_kernel_domain::artery_codec_stage::duplication_count(lanes: usize, is_handshake_req: bool, is_flush: bool) -> usize	remote-artery-codec-routing
-pub const fn fraktor_remote_kernel_domain::artery_codec_stage::forgets_banned_recipients(banned: usize) -> bool	remote-artery-recipient-retry
-pub const fn fraktor_remote_kernel_domain::artery_codec_stage::on_decoded_recipient(unresolved: bool, banned: bool) -> RecipientRetryAction	remote-artery-recipient-retry
-pub const fn fraktor_remote_kernel_domain::artery_codec_stage::on_retried_recipient(unresolved: bool, attempts_left: u32) -> RecipientRetryAction	remote-artery-recipient-retry
-pub const fn fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane(lanes: usize, recipient_hash: u64, origin_uid: u64) -> usize	remote-artery-codec-routing
-pub const fn fraktor_remote_kernel_domain::artery_control_stage::delivery_expired(pending: bool, elapsed: i64, limit: i64) -> bool	remote-artery-control-stages
-pub const fn fraktor_remote_kernel_domain::artery_control_stage::incarnation_step(numbered: bool, observed: u32, current: u32) -> IncarnationStep	remote-artery-control-stages
-pub const fn fraktor_remote_kernel_domain::artery_control_stage::next_outbound_slot(has_queued_control: bool, has_upstream_sysmsg: bool) -> OutboundControlPick	remote-artery-control-stages
-pub const fn fraktor_remote_kernel_domain::artery_control_stage::route_inbound_control(is_control_msg: bool, has_observers: bool) -> InboundControlAction	remote-artery-control-stages
-pub const fn fraktor_remote_kernel_domain::artery_control_stage::route_unsequenced(handshake: bool, outlet_available: bool, resending: bool) -> UnsequencedRoute	remote-artery-control-stages
-pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::decide_inbound_gate(handshake_complete: bool, is_handshake_msg: bool, is_quarantined: bool, _in_control_stream: bool) -> InboundGateAction	remote-artery-handshake-stages
-pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::notify_quarantine(harmless: bool, propagate: bool, heartbeat: bool, notice: bool) -> bool	remote-artery-handshake-stages
-pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::on_termination_hint(in_control_stream: bool, has_sender: bool) -> TerminationHintAction	remote-artery-handshake-stages
-pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::peer_uid(&self) -> Option<u64>	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::uid_state(&self, quarantine_status: UidQuarantineStatus) -> RemoteUidState	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::evaluate(owner_status: Option<UidQuarantineStatus>) -> Self	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::is_delivered(&self) -> bool	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::IncarnationTransition::renews_last_used(&self) -> bool	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::OutboundMessageKind::pierces_quarantine(self) -> bool	remote-unified-association
-pub const fn fraktor_remote_kernel_domain::association_state::OutboundSendDecision::evaluate(kind: OutboundMessageKind, is_quarantined: bool, is_priority_destination: bool, large_channel_enabled: bool, is_large_destination: bool, outbound_lanes: usize, lane_hash: u64) -> Self	remote-unified-association
-pub const fn fraktor_remote_kernel_domain::association_state::OutboundSendDecision::select_lane(outbound_lanes: usize, lane_hash: u64) -> usize	remote-unified-association
-pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_harmless(&self) -> bool	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_quarantined(&self) -> bool	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::evaluate(same_as_local_address: bool, target_association: u32, existing_owner: Option<u32>) -> Self	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::permits_completion(&self) -> bool	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::sends_quarantined(&self) -> bool	remote-association-state
-pub const fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
-pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::adjusted_max(&self) -> u32	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::is_disabled(&self) -> bool	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::max(&self) -> u32	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::new(max: u32) -> Option<Self>	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::qualifies_new(count: i64, lowest_hitter_weight: i64) -> bool	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::table_capacity(&self) -> u32	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::heavy_hitter_mask(&self) -> u64	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::mask_for_rate(rate_per_sec: u64) -> u64	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::message_count(&self) -> u64	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::new(now_nanos: u64) -> Self	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::on_tick(&self, now_nanos: u64) -> Self	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::rate_per_second(delta_messages: u64, elapsed_nanos: u64) -> u64	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::record_message(&self, enabled: bool) -> (Self, bool)	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::should_record(enabled: bool, message_count: u64, mask: u64) -> bool	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::tick_message_count(&self) -> u64	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::tick_timestamp_nanos(&self) -> u64	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
-pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
-pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::new() -> Self	remote-compression-inbound-versions
-pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::next_version(&self) -> TableVersion	remote-compression-inbound-versions
-pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::on_resend_tick(self) -> Self	remote-compression-inbound-versions
-pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::promote(self) -> Self	remote-compression-inbound-versions
-pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::resends(&self) -> u8	remote-compression-inbound-versions
-pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::start_advertisement(self) -> Option<Self>	remote-compression-inbound-versions
-pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::depth(&self) -> u32	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::new(depth: u32, width: u32) -> Option<Self>	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::width(&self) -> u32	remote-heavy-hitters
-pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::from_wire(byte: u8) -> Option<Self>	remote-compression-version-input
-pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::new(value: u8) -> Option<Self>	remote-compression-version-input
-pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::next(self) -> Self	remote-compression-version-cycle
-pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::value(self) -> u8	stored-value
-pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::from_byte(byte: u8) -> Option<Self>	remote-control-manifest
-pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::has_destination(self) -> bool	remote-envelope-control-fields
-pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::has_unique_destination(self) -> bool	remote-envelope-control-fields
-pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::required_outer(self) -> KeySet	remote-envelope-control-fields
-pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::sender_field(self) -> u32	remote-envelope-control-fields
-pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::to_byte(self) -> u8	remote-control-manifest
-pub const fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::has_metadata(&self) -> bool	remote-envelope-literals
-pub const fn fraktor_remote_kernel_domain::envelope_header::HeaderTag::is_compressed(tag: u32) -> bool	remote-envelope-tags
-pub const fn fraktor_remote_kernel_domain::envelope_header::KeySet::contains_all(self, required: Self) -> bool	remote-envelope-control-fields
-pub const fn fraktor_remote_kernel_domain::envelope_header::KeySet::from_bits(bits: u64) -> Self	data-value
-pub const fn fraktor_remote_kernel_domain::envelope_header::ProtoKey::field(self) -> u32	stored-value
-pub const fn fraktor_remote_kernel_domain::envelope_header::ProtoKey::new(field: u32, wire_type: WireType) -> Option<Self>	remote-control-wire-write
-pub const fn fraktor_remote_kernel_domain::envelope_header::ProtoKey::wire_type(self) -> WireType	stored-value
-pub const fn fraktor_remote_kernel_domain::envelope_header::WireType::bits(self) -> u64	remote-protobuf-wire-type
-pub const fn fraktor_remote_kernel_domain::envelope_header::WireType::from_bits(bits: u64) -> Option<Self>	remote-protobuf-wire-type
-pub const fn fraktor_remote_kernel_domain::flush::OwedAcks::after_ack(self) -> Option<Self>	remote-owed-acks
-pub const fn fraktor_remote_kernel_domain::flush::OwedAcks::count(self) -> u32	remote-owed-acks
-pub const fn fraktor_remote_kernel_domain::flush::OwedAcks::new(count: u32) -> Self	remote-owed-acks
-pub const fn fraktor_remote_kernel_domain::framing::FrameBodyPart::capacity(self) -> usize	remote-frame-body-part
-pub const fn fraktor_remote_kernel_domain::framing::FrameBodyPart::next(declared: usize, buffered: usize, capacity: usize, available: usize) -> Self	remote-frame-body-part
-pub const fn fraktor_remote_kernel_domain::framing::FrameBodyPart::taken(self) -> usize	remote-frame-body-part
-pub const fn fraktor_remote_kernel_domain::framing::FrameLength::value(self) -> u32	stored-value
-pub const fn fraktor_remote_kernel_domain::framing::FrameLimits::limit_for(self, stream: StreamId) -> u32	remote-framing-stream-limit
-pub const fn fraktor_remote_kernel_domain::framing::FrameLimits::new(maximum_frame_size: u32, maximum_large_frame_size: u32) -> Self	data-value
-pub const fn fraktor_remote_kernel_domain::framing::FrameLimits::remaining_after(remaining: Option<usize>, bytes: usize) -> Option<usize>	remote-outbound-size-limit
-pub const fn fraktor_remote_kernel_domain::framing::StreamId::from_byte(byte: u8) -> Option<Self>	remote-framing-stream-id
-pub const fn fraktor_remote_kernel_domain::framing::StreamId::to_byte(self) -> u8	remote-framing-stream-id
-pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::bytes(self) -> [u8; 4]	stored-value
-pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::connection_header(self, stream: StreamId) -> [u8; 5]	remote-framing-connection-header
-pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::from_setting(bytes: &[u8]) -> Option<Self>	remote-tcp-magic-settings
-pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::new(bytes: [u8; 4]) -> Self	data-value
-pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::left(self) -> usize	remote-tls-record-boundary
-pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::next(left: usize, length: Option<[u8; 2]>, available: usize) -> Option<Self>	remote-tls-record-boundary
-pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::record_length(length: [u8; 2]) -> usize	remote-tls-record-boundary
-pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::taken(self) -> usize	remote-tls-record-boundary
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::completes(kind: HandshakeKind, control_stream: bool, targets_local_address: bool, from_peer_address: bool) -> bool	remote-handshake-admission
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::records_use(kind: HandshakeKind, control_stream: bool, from_peer_address: bool) -> bool	remote-handshake-admission
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::renews(registered_uid: Option<u64>, uid: u64) -> bool	remote-handshake-admission
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::callback_action(self, demand: bool, deferred_deadline: bool) -> CallbackAction	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::callback_deadline(self, demand: bool, deferred_deadline: bool) -> bool	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::deadline_armed(self) -> bool	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::input_disposition(self, in_callback: bool, demand: bool, input_after_probe: bool, inject: bool) -> Option<InputDisposition>	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::is_running(self) -> bool	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::on_deadline(self) -> Option<Self>	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::on_first_pull(self, peer_known: bool) -> Option<Self>	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::on_peer_known(self) -> Self	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::on_stop(self) -> Option<Self>	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::passes_user_messages(self) -> bool	remote-handshake-runtime
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_armed(self) -> bool	remote-handshake-phase
-pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
-pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::decide(local: InstrumentId, entry: InstrumentId) -> Self	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::new(value: u8) -> Option<Self>	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::value(self) -> u8	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::data_end(self, start: usize, limit: usize) -> Option<usize>	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::from_word(word: u32) -> Option<Self>	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::id(self) -> InstrumentId	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::length(self) -> u32	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Self	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::word(self) -> u32	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport::of(threshold: i32, known: Option<i32>, size: i32) -> Self	remote-payload-size-report
-pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::at(now_nanos: u64, last_used_nanos: u64, uid_state: RemoteUidState) -> Self	remote-idle-association
-pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::is_removable(self, remove_after_nanos: u64) -> bool	remote-idle-association
-pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::on_tick(self, stop_after_nanos: u64, quarantine_after_nanos: u64) -> IdleAction	remote-idle-association
-pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::stops_without_uid(self, quarantine_after_nanos: u64) -> bool	remote-idle-association
-pub const fn fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::quarantines(self, is_control: bool, is_closed: bool) -> bool	remote-outbound-stream-end
-pub const fn fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::restart(self, is_closed: bool) -> OutboundRestart	remote-outbound-stream-end
-pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
-pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::evaluate(address_matches: bool, local_uid: u64, target_uid: u64) -> Self	remote-quarantine-admission
-pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::should_publish(self) -> bool	remote-quarantine-admission
-pub const fn fraktor_remote_kernel_domain::remote_daemon::ChildMatch::of(requested_uid: i32, child_uid: i32) -> Self	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::of(request: CreateRequest, is_terminating: bool) -> Self	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::HookProgress::of(is_terminating: bool, has_children: bool) -> Self	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::on_added(is_known: bool) -> Self	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::on_removed(is_known: bool, has_children_left: bool) -> Self	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::of(args: usize, manifests: usize, serializer_ids: usize, has_manifest: usize) -> Self	remote-daemon-msg-create
-pub const fn fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::decide(is_registered: bool, is_allow_list_enabled: bool, is_listed: bool) -> Self	remote-daemon-msg-create
-pub const fn fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::decide(is_system_actor: bool, scope: MergedScope, is_local_only: bool, allows_unsafe_use: bool, is_permitted: bool) -> Self	remote-actor-ref-provider
-pub const fn fraktor_remote_kernel_domain::remote_provider::AddressMatch::decide(is_own: bool, is_known_to_transport: bool, has_host: bool, is_protocol_accepted: bool) -> Self	remote-actor-ref-provider
-pub const fn fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute::decide(is_own: bool, has_host: bool, has_port: bool, is_known_to_transport: bool) -> Self	remote-actor-ref-provider
-pub const fn fraktor_remote_kernel_domain::remote_provider::ResolveRoute::of_path(address: AddressMatch) -> Self	remote-actor-ref-provider
-pub const fn fraktor_remote_kernel_domain::remote_provider::ResolveRoute::of_text(text: PathText) -> Self	remote-actor-ref-provider
-pub const fn fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute::decide(address: AddressMatch) -> Self	remote-actor-ref-provider
-pub const fn fraktor_remote_kernel_domain::remote_provider::StartupPolicy::decide(has_cluster: bool, uses_unsafe: bool, warns_of_unsafe_watch: bool, warns_of_direct_use: bool, security: TransportSecurity) -> Self	remote-actor-ref-provider
-pub const fn fraktor_remote_kernel_domain::remote_provider::WatchRoute::decide(is_watch: bool, is_own_watchee: bool, is_by_remote_watcher: bool, has_remote_watcher: bool) -> Self	remote-actor-ref-provider
-pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility::decide(has_cluster: bool, allow_unsafe_outside_cluster: bool) -> Self	remote-watch-eligibility
-pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::emits_address_terminated(&self) -> bool	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::triggers_quarantine(&self) -> bool	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_unreachable(&self, has_known_uid: bool) -> (Self, UnreachableDecision)	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::new() -> Self	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::reachability(&self) -> NodeReachability	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::register_watch(&self) -> Self	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::should_send_heartbeat(&self) -> bool	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::unregister_watch(&self) -> (Self, bool)	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::watched_count(&self) -> u32	remote-watcher-domain
-pub const fn fraktor_remote_kernel_domain::settings::SettingBound::admits(self, value: u128) -> bool	remote-setting-bound
-pub const fn fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::transition(self, event: RemotingTerminatorEvent) -> (Self, RemotingTerminatorAction)	remote-remoting-terminator
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::on_reply_drained(self, advanced: bool, all_acked: bool) -> Self	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::on_upstream_finished(self, has_pending: bool) -> Option<Self>	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::acked(&self) -> SeqNo	stored-value
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::apply_reply(self, reply_seq: SeqNo) -> (Self, bool)	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::capacity(&self) -> u64	stored-value
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::clear(self) -> (Self, u64)	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::highest(&self) -> SeqNo	stored-value
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_empty(&self) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_full(&self) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_reply_uid_valid(peer_uid: u64, reply_uid: u64) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::new(capacity: u64) -> Self	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::should_clear_for_incarnation(observed_incarnation: u32, announced_incarnation: u32) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::try_allocate(self) -> Option<(Self, SeqNo)>	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::unacknowledged_count(&self) -> u64	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::delivered(&self) -> bool	stored-value
-pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::evaluate(last_received: SeqNo, incoming: SeqNo) -> Option<Self>	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::next_last_received(&self) -> SeqNo	stored-value
-pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::reply_kind(&self) -> ReplyKind	stored-value
-pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::reply_seq(&self) -> SeqNo	stored-value
-pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::distance_from(self, earlier: Self) -> u64	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::is_after(self, other: Self) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::is_at_most(self, other: Self) -> bool	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::new(raw: u64) -> Self	data-value
-pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::next(self) -> Option<Self>	remote-system-message-domain
-pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u64	stored-value
-pub const fn fraktor_remote_kernel_domain::throwable::ThrowableVerdict::of(class: ReceivedClass, cause: ReceivedCause) -> Self	remote-throwable-verdict
-pub const fn fraktor_remote_kernel_domain::timer::FiringVerdict::of(active: Option<u64>, fired: u64, repeating: bool) -> Self	remote-firing-verdict
-pub const fn fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion::from_wire(raw: u64) -> Option<Self>	remote-wire-table-version
-pub const fn fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion::new(value: i8) -> Self	remote-wire-table-version
-pub const fn fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion::to_wire(self) -> u64	remote-wire-table-version
-pub const fn fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion::value(self) -> i8	remote-wire-table-version
-pub const fn fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::from_wire(raw: u64) -> Option<Self>	remote-wire-selection-pattern-tag
-pub const fn fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::to_wire(self) -> u64	remote-wire-selection-pattern-tag
-pub const fn fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::from_wire(raw: u64) -> Option<Self>	remote-wire-system-message-tag
-pub const fn fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::to_wire(self) -> u64	remote-wire-system-message-tag
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::decode_to_nanos(self) -> Option<u64>	remote-wire-duration
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::encode_nanos(nanos: u128) -> Option<Self>	remote-wire-duration
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::new(value: i64, unit: WireDurationUnit) -> Self	remote-wire-duration
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::unit(self) -> WireDurationUnit	remote-wire-duration
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::value(self) -> i64	remote-wire-duration
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::from_wire(raw: u64) -> Option<Self>	remote-wire-duration
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::largest_exact(nanos: u128) -> Self	remote-wire-duration
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::nanos(self) -> u128	remote-wire-duration
-pub const fn fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::to_wire(self) -> u64	remote-wire-duration
 pub const fn fraktor_remote_port::tls::TlsSession::new(protocol: String, cipher_suite: String, peer_certificates: Vec<Vec<u8>>) -> Self	remote-tls-session
 pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
@@ -2397,6 +2397,52 @@ pub const fraktor_persistence_typed::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SI
 pub const fraktor_persistence_typed::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
 pub const fraktor_persistence_typed_domain::StateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_typed_domain::durable_state::SideEffectOutcome::NONE: Self	persistence-durable-state-behavior
+pub const fraktor_remote_domain::PathHash::EMPTY: Self	data-value
+pub const fraktor_remote_domain::artery_codec_stage::BANNED_RECIPIENT_CAPACITY: usize	remote-artery-recipient-retry
+pub const fraktor_remote_domain::artery_codec_stage::RECIPIENT_RETRY_ATTEMPTS: u32	remote-artery-recipient-retry
+pub const fraktor_remote_domain::artery_codec_stage::RECIPIENT_RETRY_INTERVAL_MILLIS: u64	remote-artery-codec-lanes
+pub const fraktor_remote_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
+pub const fraktor_remote_domain::association_state::OutboundSendDecision::CONTROL_QUEUE_INDEX: usize	remote-unified-association
+pub const fraktor_remote_domain::association_state::OutboundSendDecision::CONTROL_STREAM_ID: u8	remote-unified-association
+pub const fraktor_remote_domain::association_state::OutboundSendDecision::LARGE_QUEUE_INDEX: usize	remote-unified-association
+pub const fraktor_remote_domain::association_state::OutboundSendDecision::LARGE_STREAM_ID: u8	remote-unified-association
+pub const fraktor_remote_domain::association_state::OutboundSendDecision::ORDINARY_QUEUE_INDEX: usize	remote-unified-association
+pub const fraktor_remote_domain::association_state::OutboundSendDecision::ORDINARY_STREAM_ID: u8	remote-unified-association
+pub const fraktor_remote_domain::compression_table::HeavyHitterCapacity::MAX_SUPPORTED: u32	remote-heavy-hitters
+pub const fraktor_remote_domain::compression_table::HitSampler::MASK_128: u64	remote-compression-sampling
+pub const fraktor_remote_domain::compression_table::HitSampler::MASK_256: u64	remote-compression-sampling
+pub const fraktor_remote_domain::compression_table::HitSampler::MASK_64: u64	remote-compression-sampling
+pub const fraktor_remote_domain::compression_table::HitSampler::MASK_NONE: u64	remote-compression-sampling
+pub const fraktor_remote_domain::compression_table::HitSampler::NANOS_PER_SECOND: u64	remote-compression-sampling
+pub const fraktor_remote_domain::compression_table::HitSampler::RATE_THRESHOLD_128: u64	remote-compression-sampling
+pub const fraktor_remote_domain::compression_table::HitSampler::RATE_THRESHOLD_256: u64	remote-compression-sampling
+pub const fraktor_remote_domain::compression_table::HitSampler::RATE_THRESHOLD_64: u64	remote-compression-sampling
+pub const fraktor_remote_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
+pub const fraktor_remote_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
+pub const fraktor_remote_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
+pub const fraktor_remote_domain::compression_table::TableVersion::FIRST: Self	data-value
+pub const fraktor_remote_domain::compression_table::TableVersion::MAX: u8	data-value
+pub const fraktor_remote_domain::envelope_header::ControlManifest::ARTERY_SERIALIZER: u32	data-value
+pub const fraktor_remote_domain::envelope_header::FixedHeader::HIGHEST_VERSION: u8	data-value
+pub const fraktor_remote_domain::envelope_header::FixedHeader::METADATA_PRESENT_FLAG: u8	data-value
+pub const fraktor_remote_domain::envelope_header::FixedHeader::WIDTH: usize	data-value
+pub const fraktor_remote_domain::envelope_header::HeaderTag::TYPE_MASK: u32	data-value
+pub const fraktor_remote_domain::envelope_header::KeySet::ADDRESS: Self	data-value
+pub const fraktor_remote_domain::envelope_header::KeySet::EMPTY: Self	data-value
+pub const fraktor_remote_domain::envelope_header::KeySet::UNIQUE_ADDRESS: Self	data-value
+pub const fraktor_remote_domain::envelope_header::ProtoField::MAX_GROUP_DEPTH: usize	remote-envelope-control-fields
+pub const fraktor_remote_domain::envelope_header::ProtoKey::MAX_FIELD: u32	data-value
+pub const fraktor_remote_domain::envelope_header::Varint::MAX_WIDTH: usize	data-value
+pub const fraktor_remote_domain::framing::FrameLength::WIDTH: usize	data-value
+pub const fraktor_remote_domain::framing::FrameLimits::DEFAULT: Self	data-value
+pub const fraktor_remote_domain::framing::TcpMagic::DEFAULT: Self	data-value
+pub const fraktor_remote_domain::framing::TcpMagic::LEGACY: Self	data-value
+pub const fraktor_remote_domain::framing::TcpMagic::LENGTH: usize	data-value
+pub const fraktor_remote_domain::framing::TlsRecordPart::HEADER: usize	remote-tls-record-boundary
+pub const fraktor_remote_domain::instrument_metadata::InstrumentId::MAX: u8	remote-instrument-entry
+pub const fraktor_remote_domain::instrument_metadata::MetadataEntry::LENGTH_LIMIT: u32	remote-instrument-entry
+pub const fraktor_remote_domain::system_message::SeqNo::FIRST: Self	data-value
+pub const fraktor_remote_domain::system_message::SeqNo::ZERO: Self	data-value
 pub const fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::VERSION: u8	data-value
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_BUFFERS: usize	data-value
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_LARGE_BUFFERS: usize	data-value
@@ -2447,52 +2493,6 @@ pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRe
 pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::GENERATED_MESSAGE: &'static str	data-value
 pub const fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer::DEFAULT_ID: SerializerId	remote-daemon-msg-create
 pub const fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer::NAME: &'static str	remote-daemon-msg-create
-pub const fraktor_remote_kernel_domain::PathHash::EMPTY: Self	data-value
-pub const fraktor_remote_kernel_domain::artery_codec_stage::BANNED_RECIPIENT_CAPACITY: usize	remote-artery-recipient-retry
-pub const fraktor_remote_kernel_domain::artery_codec_stage::RECIPIENT_RETRY_ATTEMPTS: u32	remote-artery-recipient-retry
-pub const fraktor_remote_kernel_domain::artery_codec_stage::RECIPIENT_RETRY_INTERVAL_MILLIS: u64	remote-artery-codec-lanes
-pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
-pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_QUEUE_INDEX: usize	remote-unified-association
-pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_STREAM_ID: u8	remote-unified-association
-pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::LARGE_QUEUE_INDEX: usize	remote-unified-association
-pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::LARGE_STREAM_ID: u8	remote-unified-association
-pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::ORDINARY_QUEUE_INDEX: usize	remote-unified-association
-pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::ORDINARY_STREAM_ID: u8	remote-unified-association
-pub const fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::MAX_SUPPORTED: u32	remote-heavy-hitters
-pub const fraktor_remote_kernel_domain::compression_table::HitSampler::MASK_128: u64	remote-compression-sampling
-pub const fraktor_remote_kernel_domain::compression_table::HitSampler::MASK_256: u64	remote-compression-sampling
-pub const fraktor_remote_kernel_domain::compression_table::HitSampler::MASK_64: u64	remote-compression-sampling
-pub const fraktor_remote_kernel_domain::compression_table::HitSampler::MASK_NONE: u64	remote-compression-sampling
-pub const fraktor_remote_kernel_domain::compression_table::HitSampler::NANOS_PER_SECOND: u64	remote-compression-sampling
-pub const fraktor_remote_kernel_domain::compression_table::HitSampler::RATE_THRESHOLD_128: u64	remote-compression-sampling
-pub const fraktor_remote_kernel_domain::compression_table::HitSampler::RATE_THRESHOLD_256: u64	remote-compression-sampling
-pub const fraktor_remote_kernel_domain::compression_table::HitSampler::RATE_THRESHOLD_64: u64	remote-compression-sampling
-pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
-pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
-pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
-pub const fraktor_remote_kernel_domain::compression_table::TableVersion::FIRST: Self	data-value
-pub const fraktor_remote_kernel_domain::compression_table::TableVersion::MAX: u8	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::ControlManifest::ARTERY_SERIALIZER: u32	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::FixedHeader::HIGHEST_VERSION: u8	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::FixedHeader::METADATA_PRESENT_FLAG: u8	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::FixedHeader::WIDTH: usize	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::HeaderTag::TYPE_MASK: u32	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::KeySet::ADDRESS: Self	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::KeySet::EMPTY: Self	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::KeySet::UNIQUE_ADDRESS: Self	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::ProtoField::MAX_GROUP_DEPTH: usize	remote-envelope-control-fields
-pub const fraktor_remote_kernel_domain::envelope_header::ProtoKey::MAX_FIELD: u32	data-value
-pub const fraktor_remote_kernel_domain::envelope_header::Varint::MAX_WIDTH: usize	data-value
-pub const fraktor_remote_kernel_domain::framing::FrameLength::WIDTH: usize	data-value
-pub const fraktor_remote_kernel_domain::framing::FrameLimits::DEFAULT: Self	data-value
-pub const fraktor_remote_kernel_domain::framing::TcpMagic::DEFAULT: Self	data-value
-pub const fraktor_remote_kernel_domain::framing::TcpMagic::LEGACY: Self	data-value
-pub const fraktor_remote_kernel_domain::framing::TcpMagic::LENGTH: usize	data-value
-pub const fraktor_remote_kernel_domain::framing::TlsRecordPart::HEADER: usize	remote-tls-record-boundary
-pub const fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::MAX: u8	remote-instrument-entry
-pub const fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::LENGTH_LIMIT: u32	remote-instrument-entry
-pub const fraktor_remote_kernel_domain::system_message::SeqNo::FIRST: Self	data-value
-pub const fraktor_remote_kernel_domain::system_message::SeqNo::ZERO: Self	data-value
 pub const fraktor_stream::dsl::Compression::MAX_BYTES_PER_CHUNK_DEFAULT: i32	data-value
 pub const fraktor_stream::dsl::Compression::ZSTD_DECOMPRESS_MAX_BLOCK_SIZE: i32	data-value
 pub const fraktor_stream::dsl::Compression::ZSTD_DEFAULT_COMPRESSION_LEVEL: i32	data-value
@@ -2860,6 +2860,72 @@ pub enum fraktor_remote_adaptor_std::tcp::TcpTransportError	remote-adaptor-std-t
 pub enum fraktor_remote_adaptor_tokio::TokioBindConfigError	remote-bind-config-refusal
 pub enum fraktor_remote_adaptor_tokio::TokioTransportError	remote-adaptor-tokio-tcp
 pub enum fraktor_remote_adaptor_tokio::TokioTransportKind	remote-adaptor-tokio-tcp
+pub enum fraktor_remote_domain::ResolvedReference	data-value
+pub enum fraktor_remote_domain::allow_list::ManifestClass	remote-allow-list
+pub enum fraktor_remote_domain::allow_list::ParseVerdict	remote-allow-list
+pub enum fraktor_remote_domain::artery_codec_stage::RecipientRetryAction	remote-artery-recipient-retry
+pub enum fraktor_remote_domain::artery_control_stage::InboundControlAction	remote-artery-control-stages
+pub enum fraktor_remote_domain::artery_control_stage::IncarnationStep	remote-artery-control-stages
+pub enum fraktor_remote_domain::artery_control_stage::OutboundControlPick	remote-artery-control-stages
+pub enum fraktor_remote_domain::artery_control_stage::UnsequencedRoute	remote-artery-control-stages
+pub enum fraktor_remote_domain::artery_handshake_stage::InboundGateAction	remote-artery-handshake-stages
+pub enum fraktor_remote_domain::artery_handshake_stage::TerminationHintAction	remote-artery-handshake-stages
+pub enum fraktor_remote_domain::association_state::InboundDeliveryDecision	remote-association-state
+pub enum fraktor_remote_domain::association_state::IncarnationTransition	remote-association-state
+pub enum fraktor_remote_domain::association_state::OutboundMessageKind	remote-unified-association
+pub enum fraktor_remote_domain::association_state::OutboundSendDecision	remote-unified-association
+pub enum fraktor_remote_domain::association_state::RemoteUidState	remote-association-state
+pub enum fraktor_remote_domain::association_state::UidQuarantineStatus	remote-association-state
+pub enum fraktor_remote_domain::association_state::UidRegistrationDecision	remote-association-state
+pub enum fraktor_remote_domain::compression_table::TableSlot	data-value
+pub enum fraktor_remote_domain::envelope_header::ControlManifest	data-value
+pub enum fraktor_remote_domain::envelope_header::EnvelopeHeaderError	data-value
+pub enum fraktor_remote_domain::envelope_header::WireType	data-value
+pub enum fraktor_remote_domain::framing::FrameLengthError	data-value
+pub enum fraktor_remote_domain::framing::StreamId	data-value
+pub enum fraktor_remote_domain::handshake::CallbackAction	remote-handshake-phase
+pub enum fraktor_remote_domain::handshake::HandshakeKind	data-value
+pub enum fraktor_remote_domain::handshake::HandshakePhase	data-value
+pub enum fraktor_remote_domain::handshake::InputDisposition	remote-handshake-phase
+pub enum fraktor_remote_domain::instrument_metadata::EntryMatch	data-value
+pub enum fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport	remote-payload-size-report
+pub enum fraktor_remote_domain::outbound_stream::IdleAction	remote-idle-association
+pub enum fraktor_remote_domain::outbound_stream::OutboundRestart	remote-outbound-stream-end
+pub enum fraktor_remote_domain::outbound_stream::OutboundStreamEnd	remote-outbound-stream-end
+pub enum fraktor_remote_domain::quarantine::QuarantineStreamState	data-value
+pub enum fraktor_remote_domain::quarantine::QuarantinedNoticeDecision	data-value
+pub enum fraktor_remote_domain::remote_daemon::ChildMatch	remote-system-daemon
+pub enum fraktor_remote_domain::remote_daemon::CreateVerdict	remote-system-daemon
+pub enum fraktor_remote_domain::remote_daemon::HookProgress	remote-system-daemon
+pub enum fraktor_remote_domain::remote_daemon::SupervisorWatch	remote-system-daemon
+pub enum fraktor_remote_domain::remote_deployment::ArgumentLayout	remote-daemon-msg-create
+pub enum fraktor_remote_domain::remote_deployment::DeploymentAdmission	remote-daemon-msg-create
+pub enum fraktor_remote_domain::remote_provider::ActorOfRoute	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::AddressMatch	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::ExternalAddressRoute	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::MergedScope	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::PathText	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::ResolveRoute	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::RootGuardianRoute	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::TransportSecurity	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::UnsafeUseNotice	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_provider::WatchRoute	remote-actor-ref-provider
+pub enum fraktor_remote_domain::remote_watcher::NodeReachability	remote-watcher-domain
+pub enum fraktor_remote_domain::remote_watcher::RemoteWatchEligibility	remote-watch-eligibility
+pub enum fraktor_remote_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
+pub enum fraktor_remote_domain::settings::SettingBound	remote-setting-bound
+pub enum fraktor_remote_domain::shutdown::RemotingTerminatorAction	remote-remoting-terminator
+pub enum fraktor_remote_domain::shutdown::RemotingTerminatorEvent	remote-remoting-terminator
+pub enum fraktor_remote_domain::shutdown::RemotingTerminatorPhase	remote-remoting-terminator
+pub enum fraktor_remote_domain::system_message::DeliveryPhase	remote-system-message-domain
+pub enum fraktor_remote_domain::system_message::ReplyKind	data-value
+pub enum fraktor_remote_domain::throwable::ReceivedCause	remote-throwable-verdict
+pub enum fraktor_remote_domain::throwable::ReceivedClass	remote-throwable-verdict
+pub enum fraktor_remote_domain::throwable::ThrowableVerdict	remote-throwable-verdict
+pub enum fraktor_remote_domain::timer::FiringVerdict	remote-firing-verdict
+pub enum fraktor_remote_domain::wire_codec::SelectionPatternTag	remote-wire-selection-pattern-tag
+pub enum fraktor_remote_domain::wire_codec::SystemMessageTag	remote-wire-system-message-tag
+pub enum fraktor_remote_domain::wire_codec::WireDurationUnit	remote-wire-duration
 pub enum fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport	data-value
 pub enum fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch	data-value
 pub enum fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting	data-value
@@ -2914,72 +2980,6 @@ pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryItem<T
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::QueuedControl<T>	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::SendRefusal	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome<T>	remote-system-message-runtime
-pub enum fraktor_remote_kernel_domain::ResolvedReference	data-value
-pub enum fraktor_remote_kernel_domain::allow_list::ManifestClass	remote-allow-list
-pub enum fraktor_remote_kernel_domain::allow_list::ParseVerdict	remote-allow-list
-pub enum fraktor_remote_kernel_domain::artery_codec_stage::RecipientRetryAction	remote-artery-recipient-retry
-pub enum fraktor_remote_kernel_domain::artery_control_stage::InboundControlAction	remote-artery-control-stages
-pub enum fraktor_remote_kernel_domain::artery_control_stage::IncarnationStep	remote-artery-control-stages
-pub enum fraktor_remote_kernel_domain::artery_control_stage::OutboundControlPick	remote-artery-control-stages
-pub enum fraktor_remote_kernel_domain::artery_control_stage::UnsequencedRoute	remote-artery-control-stages
-pub enum fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction	remote-artery-handshake-stages
-pub enum fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction	remote-artery-handshake-stages
-pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
-pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
-pub enum fraktor_remote_kernel_domain::association_state::OutboundMessageKind	remote-unified-association
-pub enum fraktor_remote_kernel_domain::association_state::OutboundSendDecision	remote-unified-association
-pub enum fraktor_remote_kernel_domain::association_state::RemoteUidState	remote-association-state
-pub enum fraktor_remote_kernel_domain::association_state::UidQuarantineStatus	remote-association-state
-pub enum fraktor_remote_kernel_domain::association_state::UidRegistrationDecision	remote-association-state
-pub enum fraktor_remote_kernel_domain::compression_table::TableSlot	data-value
-pub enum fraktor_remote_kernel_domain::envelope_header::ControlManifest	data-value
-pub enum fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError	data-value
-pub enum fraktor_remote_kernel_domain::envelope_header::WireType	data-value
-pub enum fraktor_remote_kernel_domain::framing::FrameLengthError	data-value
-pub enum fraktor_remote_kernel_domain::framing::StreamId	data-value
-pub enum fraktor_remote_kernel_domain::handshake::CallbackAction	remote-handshake-phase
-pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
-pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
-pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
-pub enum fraktor_remote_kernel_domain::instrument_metadata::EntryMatch	data-value
-pub enum fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport	remote-payload-size-report
-pub enum fraktor_remote_kernel_domain::outbound_stream::IdleAction	remote-idle-association
-pub enum fraktor_remote_kernel_domain::outbound_stream::OutboundRestart	remote-outbound-stream-end
-pub enum fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd	remote-outbound-stream-end
-pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
-pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	data-value
-pub enum fraktor_remote_kernel_domain::remote_daemon::ChildMatch	remote-system-daemon
-pub enum fraktor_remote_kernel_domain::remote_daemon::CreateVerdict	remote-system-daemon
-pub enum fraktor_remote_kernel_domain::remote_daemon::HookProgress	remote-system-daemon
-pub enum fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch	remote-system-daemon
-pub enum fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout	remote-daemon-msg-create
-pub enum fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission	remote-daemon-msg-create
-pub enum fraktor_remote_kernel_domain::remote_provider::ActorOfRoute	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::AddressMatch	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::MergedScope	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::PathText	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::ResolveRoute	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::TransportSecurity	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_provider::WatchRoute	remote-actor-ref-provider
-pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
-pub enum fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility	remote-watch-eligibility
-pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
-pub enum fraktor_remote_kernel_domain::settings::SettingBound	remote-setting-bound
-pub enum fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction	remote-remoting-terminator
-pub enum fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent	remote-remoting-terminator
-pub enum fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase	remote-remoting-terminator
-pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
-pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
-pub enum fraktor_remote_kernel_domain::throwable::ReceivedCause	remote-throwable-verdict
-pub enum fraktor_remote_kernel_domain::throwable::ReceivedClass	remote-throwable-verdict
-pub enum fraktor_remote_kernel_domain::throwable::ThrowableVerdict	remote-throwable-verdict
-pub enum fraktor_remote_kernel_domain::timer::FiringVerdict	remote-firing-verdict
-pub enum fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag	remote-wire-selection-pattern-tag
-pub enum fraktor_remote_kernel_domain::wire_codec::SystemMessageTag	remote-wire-system-message-tag
-pub enum fraktor_remote_kernel_domain::wire_codec::WireDurationUnit	remote-wire-duration
 pub enum fraktor_remote_port::FrameDecodeError	remote-framing-sink
 pub enum fraktor_remote_port::TimerKey	data-value
 pub enum fraktor_remote_port::tcp::ConnectionCloseCommand	remote-stream-connection
@@ -6412,6 +6412,31 @@ pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind_host(&self) -> 
 pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::canonical_host(&self) -> &str	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::tcp::stream::TokioBoundListener::new(listener: TokioTcpListener, recorder: Recorder, handle: Handle) -> Self	remote-inbound-transport
+pub fn fraktor_remote_domain::compression_table::CompressionIndex::is_gapless(ids: &[u32]) -> bool	remote-compression-invert
+pub fn fraktor_remote_domain::compression_table::CountMinBucket::index(hash1: i32, hash2: i32, row: i32, width: u32) -> u32	remote-compression-bucket
+pub fn fraktor_remote_domain::compression_table::HeavyHitterCapacity::hash_slot(&self, hash_code: i32) -> u32	remote-heavy-hitters
+pub fn fraktor_remote_domain::compression_table::HeavyHitterCapacity::next_slot(&self, slot: u32) -> u32	remote-heavy-hitters
+pub fn fraktor_remote_domain::compression_table::InboundTableVersions::confirm(self, version: TableVersion) -> Self	remote-compression-inbound-versions
+pub fn fraktor_remote_domain::compression_table::InboundTableVersions::old_versions(&self) -> &[TableVersion]	remote-compression-inbound-versions
+pub fn fraktor_remote_domain::compression_table::InboundTableVersions::resolve(self, version: TableVersion) -> (Self, Option<TableSlot>)	remote-compression-inbound-versions
+pub fn fraktor_remote_domain::compression_table::InboundTableVersions::select(&self, version: TableVersion) -> Option<TableSlot>	remote-compression-inbound-versions
+pub fn fraktor_remote_domain::compression_table::SketchDimensions::bucket_index(&self, hash1: i32, hash2: i32, row: i32) -> u32	remote-heavy-hitters
+pub fn fraktor_remote_domain::envelope_header::FixedHeader::decode(bytes: &[u8]) -> Result<Self, EnvelopeHeaderError>	remote-envelope-fixed
+pub fn fraktor_remote_domain::envelope_header::FixedHeader::encode(&self) -> [u8; 28]	remote-envelope-fixed
+pub fn fraktor_remote_domain::envelope_header::HeaderTag::compressed(index: u16) -> u32	remote-envelope-tags
+pub fn fraktor_remote_domain::envelope_header::HeaderTag::compressed_index(tag: u32) -> u16	remote-envelope-tags
+pub fn fraktor_remote_domain::envelope_header::KeySet::with(self, key: ProtoKey) -> Self	remote-envelope-control-fields
+pub fn fraktor_remote_domain::envelope_header::LeWord::decode(bytes: [u8; 4]) -> u32	remote-envelope-words
+pub fn fraktor_remote_domain::envelope_header::LeWord::encode(value: u32) -> [u8; 4]	remote-envelope-words
+pub fn fraktor_remote_domain::envelope_header::ProtoField::read(bytes: &[u8], start: usize) -> Option<Self>	remote-envelope-control-fields
+pub fn fraktor_remote_domain::envelope_header::ProtoKey::decode(raw: u64) -> Option<Self>	remote-protobuf-key-read
+pub fn fraktor_remote_domain::envelope_header::ProtoKey::raw(self) -> u64	remote-control-wire-write
+pub fn fraktor_remote_domain::envelope_header::Varint::decode(bytes: &[u8], start: usize) -> Option<VarintRead>	remote-protobuf-varint
+pub fn fraktor_remote_domain::envelope_header::Varint::encode(value: u64, out: &mut [u8; 10]) -> usize	remote-protobuf-varint
+pub fn fraktor_remote_domain::framing::FrameLength::decode(bytes: [u8; 4], limit: u32) -> Result<Self, FrameLengthError>	remote-framing-length
+pub fn fraktor_remote_domain::framing::FrameLength::encode_header(length: u32) -> [u8; 4]	remote-framing-length-wire
+pub fn fraktor_remote_domain::framing::TcpMagic::is_accepted_by(self, accepted: &[TcpMagic]) -> bool	remote-framing-magic
+pub fn fraktor_remote_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::contains(&self, key: i64) -> bool	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::get(&self, key: i64) -> Option<&V>	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::keys_iter(&self) -> Copied<Iter<'_, i64>>	remote-artery-immutable-long-map
@@ -6955,31 +6980,6 @@ pub fn fraktor_remote_kernel::kernel::timer::SchedulerRemoteTimer::accept(&mut s
 pub fn fraktor_remote_kernel::kernel::timer::SchedulerRemoteTimer::is_active(&self, key: TimerKey) -> bool	remote-timer
 pub fn fraktor_remote_kernel::kernel::timer::SchedulerRemoteTimer::new(scheduler: Arc<dyn Scheduler>, executor: Arc<dyn TaskExecutor>, owner: ActorRef) -> Self	remote-timer
 pub fn fraktor_remote_kernel::kernel::timer::SchedulerRemoteTimer::of(context: &ActorContext<'_>) -> Self	remote-timer
-pub fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::is_gapless(ids: &[u32]) -> bool	remote-compression-invert
-pub fn fraktor_remote_kernel_domain::compression_table::CountMinBucket::index(hash1: i32, hash2: i32, row: i32, width: u32) -> u32	remote-compression-bucket
-pub fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::hash_slot(&self, hash_code: i32) -> u32	remote-heavy-hitters
-pub fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::next_slot(&self, slot: u32) -> u32	remote-heavy-hitters
-pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::confirm(self, version: TableVersion) -> Self	remote-compression-inbound-versions
-pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::old_versions(&self) -> &[TableVersion]	remote-compression-inbound-versions
-pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::resolve(self, version: TableVersion) -> (Self, Option<TableSlot>)	remote-compression-inbound-versions
-pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::select(&self, version: TableVersion) -> Option<TableSlot>	remote-compression-inbound-versions
-pub fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::bucket_index(&self, hash1: i32, hash2: i32, row: i32) -> u32	remote-heavy-hitters
-pub fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::decode(bytes: &[u8]) -> Result<Self, EnvelopeHeaderError>	remote-envelope-fixed
-pub fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::encode(&self) -> [u8; 28]	remote-envelope-fixed
-pub fn fraktor_remote_kernel_domain::envelope_header::HeaderTag::compressed(index: u16) -> u32	remote-envelope-tags
-pub fn fraktor_remote_kernel_domain::envelope_header::HeaderTag::compressed_index(tag: u32) -> u16	remote-envelope-tags
-pub fn fraktor_remote_kernel_domain::envelope_header::KeySet::with(self, key: ProtoKey) -> Self	remote-envelope-control-fields
-pub fn fraktor_remote_kernel_domain::envelope_header::LeWord::decode(bytes: [u8; 4]) -> u32	remote-envelope-words
-pub fn fraktor_remote_kernel_domain::envelope_header::LeWord::encode(value: u32) -> [u8; 4]	remote-envelope-words
-pub fn fraktor_remote_kernel_domain::envelope_header::ProtoField::read(bytes: &[u8], start: usize) -> Option<Self>	remote-envelope-control-fields
-pub fn fraktor_remote_kernel_domain::envelope_header::ProtoKey::decode(raw: u64) -> Option<Self>	remote-protobuf-key-read
-pub fn fraktor_remote_kernel_domain::envelope_header::ProtoKey::raw(self) -> u64	remote-control-wire-write
-pub fn fraktor_remote_kernel_domain::envelope_header::Varint::decode(bytes: &[u8], start: usize) -> Option<VarintRead>	remote-protobuf-varint
-pub fn fraktor_remote_kernel_domain::envelope_header::Varint::encode(value: u64, out: &mut [u8; 10]) -> usize	remote-protobuf-varint
-pub fn fraktor_remote_kernel_domain::framing::FrameLength::decode(bytes: [u8; 4], limit: u32) -> Result<Self, FrameLengthError>	remote-framing-length
-pub fn fraktor_remote_kernel_domain::framing::FrameLength::encode_header(length: u32) -> [u8; 4]	remote-framing-length-wire
-pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_accepted_by(self, accepted: &[TcpMagic]) -> bool	remote-framing-magic
-pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
 pub fn fraktor_remote_port::FrameDecoderPort::cancel(&mut self)	remote-framing-sink
 pub fn fraktor_remote_port::FrameDecoderPort::end_of_input(&mut self) -> Result<(), FrameDecodeError>	remote-framing-sink
 pub fn fraktor_remote_port::FrameDecoderPort::offer_and_drain(&mut self, chunk: &[u8], sink: &mut dyn FrameSinkPort) -> Result<usize, FrameDecodeError>	remote-framing-sink
@@ -10425,6 +10425,268 @@ pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTcp	remote-adaptor-t
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTlsTcp	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettySsl	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettyTcp	remote-adaptor-tokio-tcp
+pub fraktor_remote_domain::ResolvedReference::EmptyLocal	data-value
+pub fraktor_remote_domain::ResolvedReference::Local { is_ask_reply: bool }	data-value
+pub fraktor_remote_domain::ResolvedReference::Remote { is_below_temp: bool }	data-value
+pub fraktor_remote_domain::allow_list::ClassStanding::has_listed_parent: bool	remote-allow-list
+pub fraktor_remote_domain::allow_list::ClassStanding::is_bound: bool	remote-allow-list
+pub fraktor_remote_domain::allow_list::ClassStanding::is_listed: bool	remote-allow-list
+pub fraktor_remote_domain::allow_list::ManifestClass::Absent	remote-allow-list
+pub fraktor_remote_domain::allow_list::ManifestClass::Known(ClassStanding)	remote-allow-list
+pub fraktor_remote_domain::allow_list::ManifestClass::Unknown	remote-allow-list
+pub fraktor_remote_domain::allow_list::ParseVerdict::NoManifest	remote-allow-list
+pub fraktor_remote_domain::allow_list::ParseVerdict::NoParser	remote-allow-list
+pub fraktor_remote_domain::allow_list::ParseVerdict::NotAllowed	remote-allow-list
+pub fraktor_remote_domain::allow_list::ParseVerdict::Parses	remote-allow-list
+pub fraktor_remote_domain::allow_list::ParseVerdict::UnknownClass	remote-allow-list
+pub fraktor_remote_domain::artery_codec_stage::RecipientRetryAction::Ban	remote-artery-recipient-retry
+pub fraktor_remote_domain::artery_codec_stage::RecipientRetryAction::Forward	remote-artery-recipient-retry
+pub fraktor_remote_domain::artery_codec_stage::RecipientRetryAction::Wait { attempts_left: u32 }	remote-artery-recipient-retry
+pub fraktor_remote_domain::artery_control_stage::InboundControlAction::DropUnobservedControl	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::InboundControlAction::ForwardToNextStage	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::InboundControlAction::NotifyObservers	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::IncarnationStep::Adopt	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::IncarnationStep::Clear	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::IncarnationStep::Keep	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::OutboundControlPick::EmitControl	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::OutboundControlPick::EmitSysMsg	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::OutboundControlPick::Wait	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::UnsequencedRoute::Discard	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::UnsequencedRoute::Push	remote-artery-control-stages
+pub fraktor_remote_domain::artery_control_stage::UnsequencedRoute::Queue	remote-artery-control-stages
+pub fraktor_remote_domain::artery_handshake_stage::InboundGateAction::CompleteHandshake	remote-artery-handshake-stages
+pub fraktor_remote_domain::artery_handshake_stage::InboundGateAction::DropAndNotifyQuarantined	remote-artery-handshake-stages
+pub fraktor_remote_domain::artery_handshake_stage::InboundGateAction::DropUnauthenticated	remote-artery-handshake-stages
+pub fraktor_remote_domain::artery_handshake_stage::InboundGateAction::Forward	remote-artery-handshake-stages
+pub fraktor_remote_domain::artery_handshake_stage::TerminationHintAction::LogMissingSender	remote-artery-handshake-stages
+pub fraktor_remote_domain::artery_handshake_stage::TerminationHintAction::ReplyAndScheduleHarmlessQuarantine	remote-artery-handshake-stages
+pub fraktor_remote_domain::artery_handshake_stage::TerminationHintAction::ReplyOnly	remote-artery-handshake-stages
+pub fraktor_remote_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
+pub fraktor_remote_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
+pub fraktor_remote_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
+pub fraktor_remote_domain::association_state::InboundDeliveryDecision::DropUnknownOrigin	remote-association-state
+pub fraktor_remote_domain::association_state::IncarnationTransition::InitialRegistration	remote-association-state
+pub fraktor_remote_domain::association_state::IncarnationTransition::NewIncarnation { previous_uid: u64 }	remote-association-state
+pub fraktor_remote_domain::association_state::IncarnationTransition::Unchanged	remote-association-state
+pub fraktor_remote_domain::association_state::OutboundMessageKind::ActorSelectionOrdinary	remote-unified-association
+pub fraktor_remote_domain::association_state::OutboundMessageKind::ActorSelectionPriority	remote-unified-association
+pub fraktor_remote_domain::association_state::OutboundMessageKind::ClearSystemMessageDelivery	remote-unified-association
+pub fraktor_remote_domain::association_state::OutboundMessageKind::ControlMessage	remote-unified-association
+pub fraktor_remote_domain::association_state::OutboundMessageKind::DaemonMsgCreate	remote-unified-association
+pub fraktor_remote_domain::association_state::OutboundMessageKind::SystemMessage	remote-unified-association
+pub fraktor_remote_domain::association_state::OutboundMessageKind::UserMessage	remote-unified-association
+pub fraktor_remote_domain::association_state::OutboundSendDecision::DropQuarantined	remote-unified-association
+pub fraktor_remote_domain::association_state::OutboundSendDecision::Route { stream_id: u8, queue_index: usize }	remote-unified-association
+pub fraktor_remote_domain::association_state::RemoteUidState::UidKnown	remote-association-state
+pub fraktor_remote_domain::association_state::RemoteUidState::UidQuarantined	remote-association-state
+pub fraktor_remote_domain::association_state::RemoteUidState::UidUnknown	remote-association-state
+pub fraktor_remote_domain::association_state::UidQuarantineStatus::HarmlessQuarantined	remote-association-state
+pub fraktor_remote_domain::association_state::UidQuarantineStatus::NotQuarantined	remote-association-state
+pub fraktor_remote_domain::association_state::UidQuarantineStatus::Quarantined	remote-association-state
+pub fraktor_remote_domain::association_state::UidRegistrationDecision::AlreadyOwned	remote-association-state
+pub fraktor_remote_domain::association_state::UidRegistrationDecision::Collision { existing_owner: u32 }	remote-association-state
+pub fraktor_remote_domain::association_state::UidRegistrationDecision::Registered	remote-association-state
+pub fraktor_remote_domain::association_state::UidRegistrationDecision::RejectedSelfAddress	remote-association-state
+pub fraktor_remote_domain::compression_table::TableSlot::Active	data-value
+pub fraktor_remote_domain::compression_table::TableSlot::Old(u8)	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::ActorRefAdvertisementAck	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::HandshakeReq	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::HandshakeRsp	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::ManifestAdvertisement	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::ManifestAdvertisementAck	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::Quarantined	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::SystemMessageDeliveryAck	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::SystemMessageDeliveryNack	data-value
+pub fraktor_remote_domain::envelope_header::ControlManifest::SystemMessageEnvelope	data-value
+pub fraktor_remote_domain::envelope_header::EnvelopeHeaderError::TooShort	data-value
+pub fraktor_remote_domain::envelope_header::EnvelopeHeaderError::UnsupportedVersion	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::actor_ref_table_version: u8	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::flags: u8	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::manifest_table_version: u8	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::manifest_tag: u32	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::origin_uid: u64	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::recipient_tag: u32	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::sender_tag: u32	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::serializer: u32	data-value
+pub fraktor_remote_domain::envelope_header::FixedHeader::version: u8	data-value
+pub fraktor_remote_domain::envelope_header::ProtoField::key: ProtoKey	data-value
+pub fraktor_remote_domain::envelope_header::ProtoField::value: u64	data-value
+pub fraktor_remote_domain::envelope_header::ProtoField::value_end: usize	data-value
+pub fraktor_remote_domain::envelope_header::ProtoField::value_start: usize	data-value
+pub fraktor_remote_domain::envelope_header::VarintRead::next: usize	data-value
+pub fraktor_remote_domain::envelope_header::VarintRead::value: u64	data-value
+pub fraktor_remote_domain::envelope_header::WireType::EndGroup	remote-handshake-admission
+pub fraktor_remote_domain::envelope_header::WireType::Fixed32	data-value
+pub fraktor_remote_domain::envelope_header::WireType::Fixed64	data-value
+pub fraktor_remote_domain::envelope_header::WireType::LengthDelimited	data-value
+pub fraktor_remote_domain::envelope_header::WireType::StartGroup	remote-handshake-admission
+pub fraktor_remote_domain::envelope_header::WireType::Varint	data-value
+pub fraktor_remote_domain::framing::FrameLengthError::Negative	data-value
+pub fraktor_remote_domain::framing::FrameLengthError::TooLarge	data-value
+pub fraktor_remote_domain::framing::StreamId::Control	data-value
+pub fraktor_remote_domain::framing::StreamId::Large	data-value
+pub fraktor_remote_domain::framing::StreamId::Ordinary	data-value
+pub fraktor_remote_domain::handshake::CallbackAction::Continue	remote-handshake-phase
+pub fraktor_remote_domain::handshake::CallbackAction::FirstPull	remote-handshake-phase
+pub fraktor_remote_domain::handshake::CallbackAction::TimeOut	remote-handshake-phase
+pub fraktor_remote_domain::handshake::HandshakeKind::Request	data-value
+pub fraktor_remote_domain::handshake::HandshakeKind::Response	data-value
+pub fraktor_remote_domain::handshake::HandshakePhase::Completed	data-value
+pub fraktor_remote_domain::handshake::HandshakePhase::Start	data-value
+pub fraktor_remote_domain::handshake::HandshakePhase::Stopped	data-value
+pub fraktor_remote_domain::handshake::HandshakePhase::TimedOut	data-value
+pub fraktor_remote_domain::handshake::HandshakePhase::Waiting	data-value
+pub fraktor_remote_domain::handshake::InputDisposition::Deliver	remote-handshake-phase
+pub fraktor_remote_domain::handshake::InputDisposition::Retain	remote-handshake-phase
+pub fraktor_remote_domain::instrument_metadata::EntryMatch::Read	remote-instrument-entry
+pub fraktor_remote_domain::instrument_metadata::EntryMatch::SkipEntry	remote-instrument-entry
+pub fraktor_remote_domain::instrument_metadata::EntryMatch::SkipLocal	remote-instrument-entry
+pub fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport::First { maximum: i32 }	remote-payload-size-report
+pub fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport::NewMaximum { maximum: i32 }	remote-payload-size-report
+pub fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport::Silent	remote-payload-size-report
+pub fraktor_remote_domain::outbound_stream::IdleAction::Nothing	remote-idle-association
+pub fraktor_remote_domain::outbound_stream::IdleAction::Quarantine	remote-idle-association
+pub fraktor_remote_domain::outbound_stream::IdleAction::StopStreams	remote-idle-association
+pub fraktor_remote_domain::outbound_stream::OutboundRestart::Counted	remote-outbound-stream-end
+pub fraktor_remote_domain::outbound_stream::OutboundRestart::Lazy	remote-outbound-stream-end
+pub fraktor_remote_domain::outbound_stream::OutboundRestart::Never	remote-outbound-stream-end
+pub fraktor_remote_domain::outbound_stream::OutboundStreamEnd::Completed	remote-outbound-stream-end
+pub fraktor_remote_domain::outbound_stream::OutboundStreamEnd::Failed	remote-outbound-stream-end
+pub fraktor_remote_domain::outbound_stream::OutboundStreamEnd::StoppedIdle	remote-outbound-stream-end
+pub fraktor_remote_domain::outbound_stream::OutboundStreamEnd::StoppedQuarantined	remote-outbound-stream-end
+pub fraktor_remote_domain::outbound_stream::OutboundStreamEnd::Terminated	remote-outbound-stream-end
+pub fraktor_remote_domain::outbound_stream::OutboundStreamEnd::TransportShutdown	remote-outbound-stream-end
+pub fraktor_remote_domain::quarantine::QuarantineStreamState::Active	data-value
+pub fraktor_remote_domain::quarantine::QuarantineStreamState::Idle	data-value
+pub fraktor_remote_domain::quarantine::QuarantineStreamState::Removed	data-value
+pub fraktor_remote_domain::quarantine::QuarantinedNoticeDecision::Ignore	data-value
+pub fraktor_remote_domain::quarantine::QuarantinedNoticeDecision::Publish	data-value
+pub fraktor_remote_domain::remote_daemon::ChildMatch::OtherIncarnation	data-value
+pub fraktor_remote_domain::remote_daemon::ChildMatch::Same	data-value
+pub fraktor_remote_domain::remote_daemon::CreateRequest::is_class_allowed: bool	data-value
+pub fraktor_remote_domain::remote_daemon::CreateRequest::is_remote_path: bool	data-value
+pub fraktor_remote_domain::remote_daemon::CreateRequest::is_untrusted: bool	data-value
+pub fraktor_remote_domain::remote_daemon::CreateVerdict::ClassNotAllowed	data-value
+pub fraktor_remote_domain::remote_daemon::CreateVerdict::Create	data-value
+pub fraktor_remote_domain::remote_daemon::CreateVerdict::OtherPath	data-value
+pub fraktor_remote_domain::remote_daemon::CreateVerdict::Terminating	data-value
+pub fraktor_remote_domain::remote_daemon::CreateVerdict::Untrusted	data-value
+pub fraktor_remote_domain::remote_daemon::HookProgress::Done	data-value
+pub fraktor_remote_domain::remote_daemon::HookProgress::Pending	data-value
+pub fraktor_remote_domain::remote_daemon::SupervisorWatch::Keep	data-value
+pub fraktor_remote_domain::remote_daemon::SupervisorWatch::Unwatch	data-value
+pub fraktor_remote_domain::remote_daemon::SupervisorWatch::Watch	data-value
+pub fraktor_remote_domain::remote_deployment::ArgumentLayout::ClassNames	remote-daemon-msg-create
+pub fraktor_remote_domain::remote_deployment::ArgumentLayout::SerializerIds	remote-daemon-msg-create
+pub fraktor_remote_domain::remote_deployment::ArgumentLayout::Uneven	remote-daemon-msg-create
+pub fraktor_remote_domain::remote_deployment::DeploymentAdmission::Admitted	remote-daemon-msg-create
+pub fraktor_remote_domain::remote_deployment::DeploymentAdmission::NotAllowed	remote-daemon-msg-create
+pub fraktor_remote_domain::remote_deployment::DeploymentAdmission::NotRegistered	remote-daemon-msg-create
+pub fraktor_remote_domain::remote_provider::ActorOfRoute::Local	data-value
+pub fraktor_remote_domain::remote_provider::ActorOfRoute::LocalWithNotice	data-value
+pub fraktor_remote_domain::remote_provider::ActorOfRoute::Refused	data-value
+pub fraktor_remote_domain::remote_provider::ActorOfRoute::Remote	data-value
+pub fraktor_remote_domain::remote_provider::AddressMatch::Own	data-value
+pub fraktor_remote_domain::remote_provider::AddressMatch::Reachable	data-value
+pub fraktor_remote_domain::remote_provider::AddressMatch::Refused	data-value
+pub fraktor_remote_domain::remote_provider::ExternalAddressRoute::Local	data-value
+pub fraktor_remote_domain::remote_provider::ExternalAddressRoute::OfTransport	data-value
+pub fraktor_remote_domain::remote_provider::ExternalAddressRoute::Unreachable	data-value
+pub fraktor_remote_domain::remote_provider::MergedScope::NotRemote	data-value
+pub fraktor_remote_domain::remote_provider::MergedScope::RemoteElsewhere	data-value
+pub fraktor_remote_domain::remote_provider::MergedScope::RemoteHere	data-value
+pub fraktor_remote_domain::remote_provider::PathText::Ignore	data-value
+pub fraktor_remote_domain::remote_provider::PathText::Invalid	data-value
+pub fraktor_remote_domain::remote_provider::PathText::Path(AddressMatch)	data-value
+pub fraktor_remote_domain::remote_provider::ResolveRoute::DeadLetters	data-value
+pub fraktor_remote_domain::remote_provider::ResolveRoute::Empty	data-value
+pub fraktor_remote_domain::remote_provider::ResolveRoute::Ignore	data-value
+pub fraktor_remote_domain::remote_provider::ResolveRoute::Local	data-value
+pub fraktor_remote_domain::remote_provider::ResolveRoute::Remote	data-value
+pub fraktor_remote_domain::remote_provider::RootGuardianRoute::Empty	data-value
+pub fraktor_remote_domain::remote_provider::RootGuardianRoute::Remote	data-value
+pub fraktor_remote_domain::remote_provider::RootGuardianRoute::RootGuardian	data-value
+pub fraktor_remote_domain::remote_provider::StartupPolicy::starts_watchers: bool	data-value
+pub fraktor_remote_domain::remote_provider::StartupPolicy::unsafe_use: UnsafeUseNotice	data-value
+pub fraktor_remote_domain::remote_provider::StartupPolicy::warns_of_direct_use: bool	data-value
+pub fraktor_remote_domain::remote_provider::StartupPolicy::warns_of_dropped_use: bool	data-value
+pub fraktor_remote_domain::remote_provider::StartupPolicy::warns_of_plain_text: bool	data-value
+pub fraktor_remote_domain::remote_provider::TransportSecurity::PlainTcp	data-value
+pub fraktor_remote_domain::remote_provider::TransportSecurity::PlainUdp	data-value
+pub fraktor_remote_domain::remote_provider::TransportSecurity::Tls	data-value
+pub fraktor_remote_domain::remote_provider::UnsafeUseNotice::ClusterRecommended	data-value
+pub fraktor_remote_domain::remote_provider::UnsafeUseNotice::EnabledAnyway	data-value
+pub fraktor_remote_domain::remote_provider::UnsafeUseNotice::Silent	data-value
+pub fraktor_remote_domain::remote_provider::WatchRoute::DropSilently	data-value
+pub fraktor_remote_domain::remote_provider::WatchRoute::DropWithNotice	data-value
+pub fraktor_remote_domain::remote_provider::WatchRoute::RemoteWatcher	data-value
+pub fraktor_remote_domain::remote_provider::WatchRoute::Wire	data-value
+pub fraktor_remote_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
+pub fraktor_remote_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
+pub fraktor_remote_domain::remote_watcher::RemoteWatchEligibility::Allowed	remote-watch-eligibility
+pub fraktor_remote_domain::remote_watcher::RemoteWatchEligibility::DeniedOutsideCluster	remote-watch-eligibility
+pub fraktor_remote_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
+pub fraktor_remote_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
+pub fraktor_remote_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain
+pub fraktor_remote_domain::settings::SettingBound::AtLeast(u128)	data-value
+pub fraktor_remote_domain::settings::SettingBound::LessThan(u128)	data-value
+pub fraktor_remote_domain::settings::SettingBound::MoreThan(u128)	data-value
+pub fraktor_remote_domain::settings::SettingBound::Within(u128, u128)	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorAction::CompleteHook { failed: bool }	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorAction::NotifyDaemon	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorAction::RegisterHook	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorAction::ShutDownTransport	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorAction::Unhandled	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorEvent::DaemonDone	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorEvent::InternalsReceived	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorEvent::Other	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorEvent::TerminationRequested	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorEvent::TransportDone	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorEvent::TransportFailed	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorPhase::Finished	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorPhase::Idle	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorPhase::Uninitialized	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorPhase::WaitDaemonShutdown	data-value
+pub fraktor_remote_domain::shutdown::RemotingTerminatorPhase::WaitTransportShutdown	data-value
+pub fraktor_remote_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
+pub fraktor_remote_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
+pub fraktor_remote_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
+pub fraktor_remote_domain::system_message::ReplyKind::Ack	data-value
+pub fraktor_remote_domain::system_message::ReplyKind::Nack	data-value
+pub fraktor_remote_domain::throwable::ReceivedCause::Absent	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ReceivedCause::Failure	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ReceivedCause::Unreadable	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ReceivedClass::Bound { takes_text: bool, takes_cause: bool }	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ReceivedClass::Unbound	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ReceivedClass::Unknown	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ThrowableVerdict::Rebuilt	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ThrowableVerdict::RebuiltWithCause	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ThrowableVerdict::ReplacedUnderItsName	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ThrowableVerdict::ReplacedUnderNoName	remote-throwable-verdict
+pub fraktor_remote_domain::timer::FiringVerdict::Last	data-value
+pub fraktor_remote_domain::timer::FiringVerdict::Repeats	data-value
+pub fraktor_remote_domain::timer::FiringVerdict::Stale	data-value
+pub fraktor_remote_domain::wire_codec::SelectionPatternTag::ChildName	remote-wire-selection-pattern-tag
+pub fraktor_remote_domain::wire_codec::SelectionPatternTag::ChildPattern	remote-wire-selection-pattern-tag
+pub fraktor_remote_domain::wire_codec::SelectionPatternTag::Parent	remote-wire-selection-pattern-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Create	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::DeathWatchNotification	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Failed	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Recreate	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Resume	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Supervise	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Suspend	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Terminate	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Unwatch	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::SystemMessageTag::Watch	remote-wire-system-message-tag
+pub fraktor_remote_domain::wire_codec::WireDurationUnit::Days	remote-wire-duration
+pub fraktor_remote_domain::wire_codec::WireDurationUnit::Hours	remote-wire-duration
+pub fraktor_remote_domain::wire_codec::WireDurationUnit::Microseconds	remote-wire-duration
+pub fraktor_remote_domain::wire_codec::WireDurationUnit::Milliseconds	remote-wire-duration
+pub fraktor_remote_domain::wire_codec::WireDurationUnit::Minutes	remote-wire-duration
+pub fraktor_remote_domain::wire_codec::WireDurationUnit::Nanoseconds	remote-wire-duration
+pub fraktor_remote_domain::wire_codec::WireDurationUnit::Seconds	remote-wire-duration
 pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::aeron: AeronValues	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::buffer_pool_size: usize	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedValues::compression: CompressionValues	data-value
@@ -10737,268 +10999,6 @@ pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::ClearH
 pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::Expired	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::OverflowQuarantined	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::Sent(SystemMessageEnvelope<T>)	remote-system-message-runtime
-pub fraktor_remote_kernel_domain::ResolvedReference::EmptyLocal	data-value
-pub fraktor_remote_kernel_domain::ResolvedReference::Local { is_ask_reply: bool }	data-value
-pub fraktor_remote_kernel_domain::ResolvedReference::Remote { is_below_temp: bool }	data-value
-pub fraktor_remote_kernel_domain::allow_list::ClassStanding::has_listed_parent: bool	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ClassStanding::is_bound: bool	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ClassStanding::is_listed: bool	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ManifestClass::Absent	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ManifestClass::Known(ClassStanding)	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ManifestClass::Unknown	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NoManifest	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NoParser	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NotAllowed	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::Parses	remote-allow-list
-pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::UnknownClass	remote-allow-list
-pub fraktor_remote_kernel_domain::artery_codec_stage::RecipientRetryAction::Ban	remote-artery-recipient-retry
-pub fraktor_remote_kernel_domain::artery_codec_stage::RecipientRetryAction::Forward	remote-artery-recipient-retry
-pub fraktor_remote_kernel_domain::artery_codec_stage::RecipientRetryAction::Wait { attempts_left: u32 }	remote-artery-recipient-retry
-pub fraktor_remote_kernel_domain::artery_control_stage::InboundControlAction::DropUnobservedControl	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::InboundControlAction::ForwardToNextStage	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::InboundControlAction::NotifyObservers	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::IncarnationStep::Adopt	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::IncarnationStep::Clear	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::IncarnationStep::Keep	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::OutboundControlPick::EmitControl	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::OutboundControlPick::EmitSysMsg	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::OutboundControlPick::Wait	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::UnsequencedRoute::Discard	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::UnsequencedRoute::Push	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_control_stage::UnsequencedRoute::Queue	remote-artery-control-stages
-pub fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction::CompleteHandshake	remote-artery-handshake-stages
-pub fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction::DropAndNotifyQuarantined	remote-artery-handshake-stages
-pub fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction::DropUnauthenticated	remote-artery-handshake-stages
-pub fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction::Forward	remote-artery-handshake-stages
-pub fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction::LogMissingSender	remote-artery-handshake-stages
-pub fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction::ReplyAndScheduleHarmlessQuarantine	remote-artery-handshake-stages
-pub fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction::ReplyOnly	remote-artery-handshake-stages
-pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUnknownOrigin	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::InitialRegistration	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::NewIncarnation { previous_uid: u64 }	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::Unchanged	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::ActorSelectionOrdinary	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::ActorSelectionPriority	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::ClearSystemMessageDelivery	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::ControlMessage	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::DaemonMsgCreate	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::SystemMessage	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::UserMessage	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::OutboundSendDecision::DropQuarantined	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::OutboundSendDecision::Route { stream_id: u8, queue_index: usize }	remote-unified-association
-pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidKnown	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidQuarantined	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidUnknown	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::HarmlessQuarantined	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::NotQuarantined	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::Quarantined	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::AlreadyOwned	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::Collision { existing_owner: u32 }	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::Registered	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::RejectedSelfAddress	remote-association-state
-pub fraktor_remote_kernel_domain::compression_table::TableSlot::Active	data-value
-pub fraktor_remote_kernel_domain::compression_table::TableSlot::Old(u8)	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisementAck	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::HandshakeReq	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::HandshakeRsp	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ManifestAdvertisement	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ManifestAdvertisementAck	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::Quarantined	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::SystemMessageDeliveryAck	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::SystemMessageDeliveryNack	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::SystemMessageEnvelope	data-value
-pub fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError::TooShort	data-value
-pub fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError::UnsupportedVersion	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::actor_ref_table_version: u8	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::flags: u8	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::manifest_table_version: u8	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::manifest_tag: u32	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::origin_uid: u64	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::recipient_tag: u32	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::sender_tag: u32	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::serializer: u32	data-value
-pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::version: u8	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ProtoField::key: ProtoKey	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ProtoField::value: u64	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ProtoField::value_end: usize	data-value
-pub fraktor_remote_kernel_domain::envelope_header::ProtoField::value_start: usize	data-value
-pub fraktor_remote_kernel_domain::envelope_header::VarintRead::next: usize	data-value
-pub fraktor_remote_kernel_domain::envelope_header::VarintRead::value: u64	data-value
-pub fraktor_remote_kernel_domain::envelope_header::WireType::EndGroup	remote-handshake-admission
-pub fraktor_remote_kernel_domain::envelope_header::WireType::Fixed32	data-value
-pub fraktor_remote_kernel_domain::envelope_header::WireType::Fixed64	data-value
-pub fraktor_remote_kernel_domain::envelope_header::WireType::LengthDelimited	data-value
-pub fraktor_remote_kernel_domain::envelope_header::WireType::StartGroup	remote-handshake-admission
-pub fraktor_remote_kernel_domain::envelope_header::WireType::Varint	data-value
-pub fraktor_remote_kernel_domain::framing::FrameLengthError::Negative	data-value
-pub fraktor_remote_kernel_domain::framing::FrameLengthError::TooLarge	data-value
-pub fraktor_remote_kernel_domain::framing::StreamId::Control	data-value
-pub fraktor_remote_kernel_domain::framing::StreamId::Large	data-value
-pub fraktor_remote_kernel_domain::framing::StreamId::Ordinary	data-value
-pub fraktor_remote_kernel_domain::handshake::CallbackAction::Continue	remote-handshake-phase
-pub fraktor_remote_kernel_domain::handshake::CallbackAction::FirstPull	remote-handshake-phase
-pub fraktor_remote_kernel_domain::handshake::CallbackAction::TimeOut	remote-handshake-phase
-pub fraktor_remote_kernel_domain::handshake::HandshakeKind::Request	data-value
-pub fraktor_remote_kernel_domain::handshake::HandshakeKind::Response	data-value
-pub fraktor_remote_kernel_domain::handshake::HandshakePhase::Completed	data-value
-pub fraktor_remote_kernel_domain::handshake::HandshakePhase::Start	data-value
-pub fraktor_remote_kernel_domain::handshake::HandshakePhase::Stopped	data-value
-pub fraktor_remote_kernel_domain::handshake::HandshakePhase::TimedOut	data-value
-pub fraktor_remote_kernel_domain::handshake::HandshakePhase::Waiting	data-value
-pub fraktor_remote_kernel_domain::handshake::InputDisposition::Deliver	remote-handshake-phase
-pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-handshake-phase
-pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::Read	remote-instrument-entry
-pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipEntry	remote-instrument-entry
-pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipLocal	remote-instrument-entry
-pub fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport::First { maximum: i32 }	remote-payload-size-report
-pub fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport::NewMaximum { maximum: i32 }	remote-payload-size-report
-pub fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport::Silent	remote-payload-size-report
-pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::Nothing	remote-idle-association
-pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::Quarantine	remote-idle-association
-pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::StopStreams	remote-idle-association
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundRestart::Counted	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundRestart::Lazy	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundRestart::Never	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::Completed	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::Failed	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::StoppedIdle	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::StoppedQuarantined	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::Terminated	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::TransportShutdown	remote-outbound-stream-end
-pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Active	data-value
-pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-value
-pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
-pub fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::Ignore	data-value
-pub fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::Publish	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::ChildMatch::OtherIncarnation	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::ChildMatch::Same	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::CreateRequest::is_class_allowed: bool	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::CreateRequest::is_remote_path: bool	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::CreateRequest::is_untrusted: bool	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::ClassNotAllowed	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::Create	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::OtherPath	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::Terminating	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::Untrusted	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::HookProgress::Done	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::HookProgress::Pending	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::Keep	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::Unwatch	data-value
-pub fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::Watch	data-value
-pub fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::ClassNames	remote-daemon-msg-create
-pub fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::SerializerIds	remote-daemon-msg-create
-pub fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::Uneven	remote-daemon-msg-create
-pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::Admitted	remote-daemon-msg-create
-pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::NotAllowed	remote-daemon-msg-create
-pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::NotRegistered	remote-daemon-msg-create
-pub fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::Local	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::LocalWithNotice	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::Refused	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ActorOfRoute::Remote	data-value
-pub fraktor_remote_kernel_domain::remote_provider::AddressMatch::Own	data-value
-pub fraktor_remote_kernel_domain::remote_provider::AddressMatch::Reachable	data-value
-pub fraktor_remote_kernel_domain::remote_provider::AddressMatch::Refused	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute::Local	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute::OfTransport	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ExternalAddressRoute::Unreachable	data-value
-pub fraktor_remote_kernel_domain::remote_provider::MergedScope::NotRemote	data-value
-pub fraktor_remote_kernel_domain::remote_provider::MergedScope::RemoteElsewhere	data-value
-pub fraktor_remote_kernel_domain::remote_provider::MergedScope::RemoteHere	data-value
-pub fraktor_remote_kernel_domain::remote_provider::PathText::Ignore	data-value
-pub fraktor_remote_kernel_domain::remote_provider::PathText::Invalid	data-value
-pub fraktor_remote_kernel_domain::remote_provider::PathText::Path(AddressMatch)	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::DeadLetters	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::Empty	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::Ignore	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::Local	data-value
-pub fraktor_remote_kernel_domain::remote_provider::ResolveRoute::Remote	data-value
-pub fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute::Empty	data-value
-pub fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute::Remote	data-value
-pub fraktor_remote_kernel_domain::remote_provider::RootGuardianRoute::RootGuardian	data-value
-pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::starts_watchers: bool	data-value
-pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::unsafe_use: UnsafeUseNotice	data-value
-pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::warns_of_direct_use: bool	data-value
-pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::warns_of_dropped_use: bool	data-value
-pub fraktor_remote_kernel_domain::remote_provider::StartupPolicy::warns_of_plain_text: bool	data-value
-pub fraktor_remote_kernel_domain::remote_provider::TransportSecurity::PlainTcp	data-value
-pub fraktor_remote_kernel_domain::remote_provider::TransportSecurity::PlainUdp	data-value
-pub fraktor_remote_kernel_domain::remote_provider::TransportSecurity::Tls	data-value
-pub fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice::ClusterRecommended	data-value
-pub fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice::EnabledAnyway	data-value
-pub fraktor_remote_kernel_domain::remote_provider::UnsafeUseNotice::Silent	data-value
-pub fraktor_remote_kernel_domain::remote_provider::WatchRoute::DropSilently	data-value
-pub fraktor_remote_kernel_domain::remote_provider::WatchRoute::DropWithNotice	data-value
-pub fraktor_remote_kernel_domain::remote_provider::WatchRoute::RemoteWatcher	data-value
-pub fraktor_remote_kernel_domain::remote_provider::WatchRoute::Wire	data-value
-pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
-pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
-pub fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility::Allowed	remote-watch-eligibility
-pub fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility::DeniedOutsideCluster	remote-watch-eligibility
-pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
-pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
-pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain
-pub fraktor_remote_kernel_domain::settings::SettingBound::AtLeast(u128)	data-value
-pub fraktor_remote_kernel_domain::settings::SettingBound::LessThan(u128)	data-value
-pub fraktor_remote_kernel_domain::settings::SettingBound::MoreThan(u128)	data-value
-pub fraktor_remote_kernel_domain::settings::SettingBound::Within(u128, u128)	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::CompleteHook { failed: bool }	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::NotifyDaemon	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::RegisterHook	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::ShutDownTransport	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::Unhandled	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::DaemonDone	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::InternalsReceived	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::Other	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::TerminationRequested	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::TransportDone	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::TransportFailed	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::Finished	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::Idle	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::Uninitialized	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::WaitDaemonShutdown	data-value
-pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::WaitTransportShutdown	data-value
-pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
-pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
-pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
-pub fraktor_remote_kernel_domain::system_message::ReplyKind::Ack	data-value
-pub fraktor_remote_kernel_domain::system_message::ReplyKind::Nack	data-value
-pub fraktor_remote_kernel_domain::throwable::ReceivedCause::Absent	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ReceivedCause::Failure	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ReceivedCause::Unreadable	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ReceivedClass::Bound { takes_text: bool, takes_cause: bool }	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ReceivedClass::Unbound	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ReceivedClass::Unknown	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::Rebuilt	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::RebuiltWithCause	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::ReplacedUnderItsName	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::ReplacedUnderNoName	remote-throwable-verdict
-pub fraktor_remote_kernel_domain::timer::FiringVerdict::Last	data-value
-pub fraktor_remote_kernel_domain::timer::FiringVerdict::Repeats	data-value
-pub fraktor_remote_kernel_domain::timer::FiringVerdict::Stale	data-value
-pub fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::ChildName	remote-wire-selection-pattern-tag
-pub fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::ChildPattern	remote-wire-selection-pattern-tag
-pub fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::Parent	remote-wire-selection-pattern-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Create	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::DeathWatchNotification	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Failed	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Recreate	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Resume	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Supervise	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Suspend	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Terminate	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Unwatch	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Watch	remote-wire-system-message-tag
-pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Days	remote-wire-duration
-pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Hours	remote-wire-duration
-pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Microseconds	remote-wire-duration
-pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Milliseconds	remote-wire-duration
-pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Minutes	remote-wire-duration
-pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Nanoseconds	remote-wire-duration
-pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Seconds	remote-wire-duration
 pub fraktor_remote_port::FrameDecodeError::FrameTooLarge	remote-framing-sink
 pub fraktor_remote_port::FrameDecodeError::InvalidFrameLength	remote-framing-sink
 pub fraktor_remote_port::FrameDecodeError::InvalidMagic	remote-framing-sink
@@ -11943,6 +11943,30 @@ pub mod fraktor_remote_adaptor_std::tcp::stream	remote-stream-connection
 pub mod fraktor_remote_adaptor_std::tls	namespace
 pub mod fraktor_remote_adaptor_tokio::tcp	namespace
 pub mod fraktor_remote_adaptor_tokio::tcp::stream	remote-stream-connection
+pub mod fraktor_remote_domain::allow_list	namespace
+pub mod fraktor_remote_domain::artery_codec_stage	remote-artery-codec-routing
+pub mod fraktor_remote_domain::artery_control_stage	remote-artery-control-stages
+pub mod fraktor_remote_domain::artery_handshake_stage	remote-artery-handshake-stages
+pub mod fraktor_remote_domain::association_state	remote-association-state
+pub mod fraktor_remote_domain::compression_table	namespace
+pub mod fraktor_remote_domain::envelope_header	namespace
+pub mod fraktor_remote_domain::flush	namespace
+pub mod fraktor_remote_domain::framing	namespace
+pub mod fraktor_remote_domain::handshake	namespace
+pub mod fraktor_remote_domain::instrument_metadata	data-value
+pub mod fraktor_remote_domain::logging_remote_instrument	namespace
+pub mod fraktor_remote_domain::outbound_stream	namespace
+pub mod fraktor_remote_domain::quarantine	namespace
+pub mod fraktor_remote_domain::remote_daemon	namespace
+pub mod fraktor_remote_domain::remote_deployment	remote-daemon-msg-create
+pub mod fraktor_remote_domain::remote_provider	namespace
+pub mod fraktor_remote_domain::remote_watcher	namespace
+pub mod fraktor_remote_domain::settings	namespace
+pub mod fraktor_remote_domain::shutdown	namespace
+pub mod fraktor_remote_domain::system_message	namespace
+pub mod fraktor_remote_domain::throwable	namespace
+pub mod fraktor_remote_domain::timer	namespace
+pub mod fraktor_remote_domain::wire_codec	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::artery::artery_settings	namespace
@@ -11991,30 +12015,6 @@ pub mod fraktor_remote_kernel::kernel::system_message	namespace
 pub mod fraktor_remote_kernel::kernel::system_message::acker	namespace
 pub mod fraktor_remote_kernel::kernel::system_message::delivery	namespace
 pub mod fraktor_remote_kernel::kernel::timer	namespace
-pub mod fraktor_remote_kernel_domain::allow_list	namespace
-pub mod fraktor_remote_kernel_domain::artery_codec_stage	remote-artery-codec-routing
-pub mod fraktor_remote_kernel_domain::artery_control_stage	remote-artery-control-stages
-pub mod fraktor_remote_kernel_domain::artery_handshake_stage	remote-artery-handshake-stages
-pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
-pub mod fraktor_remote_kernel_domain::compression_table	namespace
-pub mod fraktor_remote_kernel_domain::envelope_header	namespace
-pub mod fraktor_remote_kernel_domain::flush	namespace
-pub mod fraktor_remote_kernel_domain::framing	namespace
-pub mod fraktor_remote_kernel_domain::handshake	namespace
-pub mod fraktor_remote_kernel_domain::instrument_metadata	data-value
-pub mod fraktor_remote_kernel_domain::logging_remote_instrument	namespace
-pub mod fraktor_remote_kernel_domain::outbound_stream	namespace
-pub mod fraktor_remote_kernel_domain::quarantine	namespace
-pub mod fraktor_remote_kernel_domain::remote_daemon	namespace
-pub mod fraktor_remote_kernel_domain::remote_deployment	remote-daemon-msg-create
-pub mod fraktor_remote_kernel_domain::remote_provider	namespace
-pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
-pub mod fraktor_remote_kernel_domain::settings	namespace
-pub mod fraktor_remote_kernel_domain::shutdown	namespace
-pub mod fraktor_remote_kernel_domain::system_message	namespace
-pub mod fraktor_remote_kernel_domain::throwable	namespace
-pub mod fraktor_remote_kernel_domain::timer	namespace
-pub mod fraktor_remote_kernel_domain::wire_codec	namespace
 pub mod fraktor_remote_port::tcp	remote-stream-connection
 pub mod fraktor_remote_port::tls	namespace
 pub mod fraktor_remote_testkit::testconductor	remote-testkit-barrier
@@ -12876,6 +12876,44 @@ pub struct fraktor_remote_adaptor_tokio::tcp::TokioTlsHandshake	remote-tls-sessi
 pub struct fraktor_remote_adaptor_tokio::tcp::stream::TokioBoundListener	remote-inbound-transport
 pub struct fraktor_remote_adaptor_tokio::tcp::stream::TokioIncomingConnection	remote-stream-connection
 pub struct fraktor_remote_adaptor_tokio::tcp::stream::TokioTcpConnector	remote-stream-connection
+pub struct fraktor_remote_domain::PathHash	data-value
+pub struct fraktor_remote_domain::RestartWindow	remote-restart-counter
+pub struct fraktor_remote_domain::allow_list::ClassStanding	remote-allow-list
+pub struct fraktor_remote_domain::association_state::AssociationIncarnation	remote-association-state
+pub struct fraktor_remote_domain::compression_table::CompressionIndex	data-value
+pub struct fraktor_remote_domain::compression_table::CountMinBucket	data-value
+pub struct fraktor_remote_domain::compression_table::HeavyHitterCapacity	remote-heavy-hitters
+pub struct fraktor_remote_domain::compression_table::HitSampler	remote-compression-sampling
+pub struct fraktor_remote_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
+pub struct fraktor_remote_domain::compression_table::SketchDimensions	remote-heavy-hitters
+pub struct fraktor_remote_domain::compression_table::TableVersion	remote-compression-version-input
+pub struct fraktor_remote_domain::envelope_header::FixedHeader	remote-envelope-fixed
+pub struct fraktor_remote_domain::envelope_header::HeaderTag	data-value
+pub struct fraktor_remote_domain::envelope_header::KeySet	data-value
+pub struct fraktor_remote_domain::envelope_header::LeWord	data-value
+pub struct fraktor_remote_domain::envelope_header::ProtoField	data-value
+pub struct fraktor_remote_domain::envelope_header::ProtoKey	remote-protobuf-key-read
+pub struct fraktor_remote_domain::envelope_header::Varint	data-value
+pub struct fraktor_remote_domain::envelope_header::VarintRead	data-value
+pub struct fraktor_remote_domain::flush::OwedAcks	remote-owed-acks
+pub struct fraktor_remote_domain::framing::FrameBodyPart	remote-frame-body-part
+pub struct fraktor_remote_domain::framing::FrameLength	remote-framing-length
+pub struct fraktor_remote_domain::framing::FrameLimits	data-value
+pub struct fraktor_remote_domain::framing::TcpMagic	data-value
+pub struct fraktor_remote_domain::framing::TlsRecordPart	remote-tls-record-boundary
+pub struct fraktor_remote_domain::handshake::HandshakeAcceptance	data-value
+pub struct fraktor_remote_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
+pub struct fraktor_remote_domain::instrument_metadata::InstrumentId	data-value
+pub struct fraktor_remote_domain::instrument_metadata::MetadataEntry	data-value
+pub struct fraktor_remote_domain::outbound_stream::IdleAssociation	remote-idle-association
+pub struct fraktor_remote_domain::remote_daemon::CreateRequest	remote-system-daemon
+pub struct fraktor_remote_domain::remote_provider::StartupPolicy	remote-actor-ref-provider
+pub struct fraktor_remote_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
+pub struct fraktor_remote_domain::system_message::DeliveryWindow	remote-system-message-domain
+pub struct fraktor_remote_domain::system_message::ReceiptDecision	remote-system-message-domain
+pub struct fraktor_remote_domain::system_message::SeqNo	data-value
+pub struct fraktor_remote_domain::wire_codec::CompressionTableVersion	remote-wire-table-version
+pub struct fraktor_remote_domain::wire_codec::WireDuration	remote-wire-duration
 pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
 pub struct fraktor_remote_kernel::kernel::artery::RestartCounter<C: RemoteClockPort>	remote-restart-counter
 pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
@@ -13058,44 +13096,6 @@ pub struct fraktor_remote_kernel::kernel::system_message::delivery::AdmittedRepl
 pub struct fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery<T>	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::timer::RemoteTimerSignal	remote-timer
 pub struct fraktor_remote_kernel::kernel::timer::SchedulerRemoteTimer	remote-timer
-pub struct fraktor_remote_kernel_domain::PathHash	data-value
-pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
-pub struct fraktor_remote_kernel_domain::allow_list::ClassStanding	remote-allow-list
-pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
-pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
-pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
-pub struct fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity	remote-heavy-hitters
-pub struct fraktor_remote_kernel_domain::compression_table::HitSampler	remote-compression-sampling
-pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
-pub struct fraktor_remote_kernel_domain::compression_table::SketchDimensions	remote-heavy-hitters
-pub struct fraktor_remote_kernel_domain::compression_table::TableVersion	remote-compression-version-input
-pub struct fraktor_remote_kernel_domain::envelope_header::FixedHeader	remote-envelope-fixed
-pub struct fraktor_remote_kernel_domain::envelope_header::HeaderTag	data-value
-pub struct fraktor_remote_kernel_domain::envelope_header::KeySet	data-value
-pub struct fraktor_remote_kernel_domain::envelope_header::LeWord	data-value
-pub struct fraktor_remote_kernel_domain::envelope_header::ProtoField	data-value
-pub struct fraktor_remote_kernel_domain::envelope_header::ProtoKey	remote-protobuf-key-read
-pub struct fraktor_remote_kernel_domain::envelope_header::Varint	data-value
-pub struct fraktor_remote_kernel_domain::envelope_header::VarintRead	data-value
-pub struct fraktor_remote_kernel_domain::flush::OwedAcks	remote-owed-acks
-pub struct fraktor_remote_kernel_domain::framing::FrameBodyPart	remote-frame-body-part
-pub struct fraktor_remote_kernel_domain::framing::FrameLength	remote-framing-length
-pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
-pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value
-pub struct fraktor_remote_kernel_domain::framing::TlsRecordPart	remote-tls-record-boundary
-pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-value
-pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
-pub struct fraktor_remote_kernel_domain::instrument_metadata::InstrumentId	data-value
-pub struct fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry	data-value
-pub struct fraktor_remote_kernel_domain::outbound_stream::IdleAssociation	remote-idle-association
-pub struct fraktor_remote_kernel_domain::remote_daemon::CreateRequest	remote-system-daemon
-pub struct fraktor_remote_kernel_domain::remote_provider::StartupPolicy	remote-actor-ref-provider
-pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
-pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
-pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
-pub struct fraktor_remote_kernel_domain::system_message::SeqNo	data-value
-pub struct fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion	remote-wire-table-version
-pub struct fraktor_remote_kernel_domain::wire_codec::WireDuration	remote-wire-duration
 pub struct fraktor_remote_port::tcp::ConnectTarget	remote-stream-connection
 pub struct fraktor_remote_port::tls::TlsSession	remote-tls-session
 pub struct fraktor_remote_testkit::FakeClock	remote-testkit

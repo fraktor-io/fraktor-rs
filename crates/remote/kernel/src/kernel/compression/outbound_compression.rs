@@ -19,7 +19,7 @@
 
 use core::borrow::Borrow;
 
-use fraktor_remote_kernel_domain::compression_table::TableVersion;
+use fraktor_remote_domain::compression_table::TableVersion;
 
 use super::CompressionTable;
 

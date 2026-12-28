@@ -18,7 +18,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_remote_kernel_domain::compression_table::{CompressionIndex, TableVersion};
+use fraktor_remote_domain::compression_table::{CompressionIndex, TableVersion};
 
 use super::UnknownCompressionId;
 

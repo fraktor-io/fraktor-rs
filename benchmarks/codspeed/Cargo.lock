@@ -295,8 +295,8 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "fraktor-actor-typed",
+ "fraktor-remote-domain",
  "fraktor-remote-kernel",
- "fraktor-remote-kernel-domain",
  "fraktor-remote-port",
  "fraktor-stream-kernel",
 ]
@@ -313,6 +313,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-remote-domain"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-remote-kernel"
 version = "0.0.0"
 dependencies = [
@@ -320,16 +324,12 @@ dependencies = [
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "fraktor-config-kernel",
- "fraktor-remote-kernel-domain",
+ "fraktor-remote-domain",
  "fraktor-remote-port",
  "fraktor-stream-kernel",
  "fraktor-stream-port",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-remote-kernel-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-remote-port"

@@ -18,7 +18,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_remote_kernel_domain::envelope_header::{ProtoKey, Varint, WireType};
+use fraktor_remote_domain::envelope_header::{ProtoKey, Varint, WireType};
 
 #[cfg(test)]
 #[path = "proto_writer_test.rs"]

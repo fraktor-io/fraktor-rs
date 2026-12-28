@@ -26,7 +26,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   association_state::{
     AssociationIncarnation, IncarnationTransition, OutboundMessageKind, OutboundSendDecision, RemoteUidState,
     UidQuarantineStatus,

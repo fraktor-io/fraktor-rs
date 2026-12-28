@@ -27,6 +27,10 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_remote_domain::{
+  association_state::AssociationIncarnation,
+  system_message::{ReplyKind, SeqNo},
+};
 use fraktor_remote_kernel::kernel::{
   artery::control_stages::{
     handles::ControlMessageSubject, DeliveryContext, DeliveryInput, InboundControlJunctionStage,
@@ -35,10 +39,6 @@ use fraktor_remote_kernel::kernel::{
   control_junction::JunctionMessage,
   handshake::OutboundItem,
   system_message::{delivery::DeliveryItem, SystemMessageEnvelope, SystemMessageReply},
-};
-use fraktor_remote_kernel_domain::{
-  association_state::AssociationIncarnation,
-  system_message::{ReplyKind, SeqNo},
 };
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},

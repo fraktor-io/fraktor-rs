@@ -63,7 +63,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | Crate | Role | Environment |
 |:---|:---|:---|
 | `fraktor-remote-port` | Zero-dependency sans-IO boundary traits for remoting | `no_std` |
-| `fraktor-remote-kernel-domain` | Pure remote protocol models and decision logic for Lean 4 verification | `no_std` |
+| `fraktor-remote-domain` | Pure remote protocol models and decision logic for Lean 4 verification | `no_std` |
 | `fraktor-remote-kernel` | Artery-style remote protocol kernel | `no_std` + `alloc` |
 | `fraktor-remote-adaptor-std` | TCP, clocks, timers, and flight recorders | `std` |
 | `fraktor-remote-adaptor-tokio` | Async TCP, clocks, and timers | `std` + Tokio |

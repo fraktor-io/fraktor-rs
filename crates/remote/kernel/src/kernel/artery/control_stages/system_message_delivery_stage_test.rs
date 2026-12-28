@@ -21,7 +21,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use fraktor_actor_kernel::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_port::sync::{LockFactory, RawLock};
-use fraktor_remote_kernel_domain::system_message::{
+use fraktor_remote_domain::system_message::{
   ReplyKind::{Ack, Nack},
   SeqNo,
 };

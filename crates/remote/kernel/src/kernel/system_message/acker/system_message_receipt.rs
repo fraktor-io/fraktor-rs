@@ -16,7 +16,7 @@
 
 //! Inbound receipt record produced by `SystemMessageAcker`.
 
-use fraktor_remote_kernel_domain::system_message::{ReceiptDecision, ReplyKind, SeqNo};
+use fraktor_remote_domain::system_message::{ReceiptDecision, ReplyKind, SeqNo};
 
 /// Result of evaluating one inbound system message in [`super::SystemMessageAcker`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

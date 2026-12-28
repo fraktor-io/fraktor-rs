@@ -1,5 +1,5 @@
 /-
-Proofs about `crates/remote/kernel-domain/src/remote_provider/` (#453, #2500) against the Spec translated
+Proofs about `crates/remote/domain/src/remote_provider/` (#453, #2500) against the Spec translated
 from `crates/remote/kernel/specs/interface/remote_actor_ref_provider_contract.qnt`, and against Pekko v2.0.0,
 `remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala`, for the decisions about new
 actors and the start, which the contract leaves out. Every theorem covers all inputs.
@@ -18,7 +18,7 @@ import RemoteActorRefProvider.Spec
 
 namespace RemoteActorRefProvider.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_remote_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_remote_domain
 
 abbrev Match := remote_provider.address_match.AddressMatch
 abbrev Text := remote_provider.path_text.PathText

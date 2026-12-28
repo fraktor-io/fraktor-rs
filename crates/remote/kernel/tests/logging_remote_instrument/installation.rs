@@ -33,6 +33,11 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc as KernelArc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  compression_table::TableVersion,
+  instrument_metadata::InstrumentId,
+  system_message::{ReplyKind, SeqNo},
+};
 use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, CompressionTable, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
@@ -42,11 +47,6 @@ use fraktor_remote_kernel::kernel::{
   },
   quarantine::Quarantined,
   system_message::{SystemDeliveryMessage, SystemMessageEnvelope},
-};
-use fraktor_remote_kernel_domain::{
-  compression_table::TableVersion,
-  instrument_metadata::InstrumentId,
-  system_message::{ReplyKind, SeqNo},
 };
 use fraktor_remote_testkit::FakeClock;
 

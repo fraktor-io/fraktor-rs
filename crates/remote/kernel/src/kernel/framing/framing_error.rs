@@ -16,7 +16,7 @@
 
 //! Why the framing stage failed its connection (`FramingException`, `TcpFraming.scala:94-125`).
 
-use fraktor_remote_kernel_domain::framing::FrameLengthError;
+use fraktor_remote_domain::framing::FrameLengthError;
 
 /// A framing failure; it tears down the connection only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

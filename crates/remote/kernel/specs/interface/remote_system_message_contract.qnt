@@ -47,7 +47,7 @@
 // Model bounds: the send buffer and the control queue hold two entries, as in the replay. The walk stops
 // adding replies at three (`replyBound`); the code has no such limit.
 module remote_system_message {
-  // delivery.phase tracks fraktor_remote_kernel_domain::system_message::DeliveryPhase.
+  // delivery.phase tracks fraktor_remote_domain::system_message::DeliveryPhase.
   // One sending stage and one receiving stage with two sender UIDs. The wire is a lossy,
   // unordered set of copies; copies may arrive more than once. Sequence numbers 1..3 exercise holes and
   // overflow.

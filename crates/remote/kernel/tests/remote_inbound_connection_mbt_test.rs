@@ -29,16 +29,16 @@ use std::borrow::Cow;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  envelope_header::{EnvelopeHeaderError, FixedHeader},
+  framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
+};
 use fraktor_remote_kernel::kernel::{
   compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OutboundConnection},
   control::{ControlCodec, HandshakeReq, ProtoWriter, UniqueAddress},
   envelope::{EnvelopeError, EnvelopeHeader, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, HandshakeMessage, HandshakeTransportSettings},
-};
-use fraktor_remote_kernel_domain::{
-  envelope_header::{EnvelopeHeaderError, FixedHeader},
-  framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
 use serde::Deserialize;

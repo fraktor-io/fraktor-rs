@@ -44,6 +44,11 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  compression_table::HitSampler,
+  envelope_header::FixedHeader,
+  framing::{FrameLength, StreamId, TcpMagic},
+};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::{AdvertisementValues, CompressionValues, HeavyHitterSketch},
   compression::{CompressionMessage, CompressionTable, InboundSampling, TableKind},
@@ -55,11 +60,6 @@ use fraktor_remote_kernel::kernel::{
     HandshakeTransportSettings, OutboundItem,
   },
   timer::{RemoteTimerSignal, SchedulerRemoteTimer},
-};
-use fraktor_remote_kernel_domain::{
-  compression_table::HitSampler,
-  envelope_header::FixedHeader,
-  framing::{FrameLength, StreamId, TcpMagic},
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort, TimerKey};
 use fraktor_remote_testkit::{FakeClock, FakeTimer};

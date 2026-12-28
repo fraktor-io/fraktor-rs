@@ -21,7 +21,7 @@ use core::{marker::PhantomData, mem};
 
 use fraktor_actor_kernel::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::artery_control_stage::{route_inbound_control, InboundControlAction as Route};
+use fraktor_remote_domain::artery_control_stage::{route_inbound_control, InboundControlAction as Route};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},

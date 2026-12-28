@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_remote_kernel_domain::instrument_metadata::InstrumentId;
+use fraktor_remote_domain::instrument_metadata::InstrumentId;
 
 use super::{InstrumentError, InstrumentedMessage};
 

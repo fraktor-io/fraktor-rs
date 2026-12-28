@@ -39,9 +39,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::remote_daemon::{
-  ChildMatch, CreateRequest, CreateVerdict, HookProgress, SupervisorWatch,
-};
+use fraktor_remote_domain::remote_daemon::{ChildMatch, CreateRequest, CreateVerdict, HookProgress, SupervisorWatch};
 
 use super::{
   child_record::ChildRecord, daemon_error::DaemonError, daemon_table::DaemonTable, panic_keeper::PanicKeeper,

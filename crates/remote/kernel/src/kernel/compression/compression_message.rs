@@ -17,7 +17,7 @@
 //! The control messages that share compression tables (`CompressionProtocol.scala:27-73`).
 
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::compression_table::TableVersion;
+use fraktor_remote_domain::compression_table::TableVersion;
 
 use super::{CompressionTable, TableKind};
 use crate::kernel::control::UniqueAddress;

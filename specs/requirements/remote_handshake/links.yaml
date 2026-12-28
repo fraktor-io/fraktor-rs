@@ -351,7 +351,7 @@ scenarios:
     rust_tests:
     - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
-    - crates/remote/kernel-domain/src/handshake_test.rs::inbound_admission
+    - crates/remote/domain/src/handshake_test.rs::inbound_admission
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
@@ -369,7 +369,7 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/remote/kernel-domain/src/handshake_test.rs::probed_input_waits_until_demand_returns
+    - crates/remote/domain/src/handshake_test.rs::probed_input_waits_until_demand_returns
     - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:
@@ -389,7 +389,7 @@ scenarios:
     - mbt-replays/remote-handshake.json
     - mbt-replays/remote-handshake-mutants.json
     rust_tests:
-    - crates/remote/kernel-domain/src/handshake_test.rs::callback_timers_preserve_the_order_of_deadline_and_pull
+    - crates/remote/domain/src/handshake_test.rs::callback_timers_preserve_the_order_of_deadline_and_pull
     - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_runs_replay
     - crates/remote/kernel/tests/remote_handshake_mbt_test.rs::remote_handshake_rejects_each_mutant
     pekko_sources:

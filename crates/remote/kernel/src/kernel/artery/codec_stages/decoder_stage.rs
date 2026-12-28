@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::compression_table::HitSampler;
+use fraktor_remote_domain::compression_table::HitSampler;
 use fraktor_stream_kernel::{
   async_time::{TimerHandler, TimerKey},
   kernel::{

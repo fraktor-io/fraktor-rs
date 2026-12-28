@@ -30,6 +30,7 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{framing::StreamId, handshake::HandshakePhase};
 use fraktor_remote_kernel::kernel::{
   compression::CompressionMessage,
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
@@ -38,7 +39,6 @@ use fraktor_remote_kernel::kernel::{
     HandshakeTransportSettings, OutboundItem,
   },
 };
-use fraktor_remote_kernel_domain::{framing::StreamId, handshake::HandshakePhase};
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

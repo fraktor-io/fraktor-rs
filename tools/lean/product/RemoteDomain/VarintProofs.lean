@@ -1,6 +1,6 @@
 /-
 Round trips of the Protobuf wire format that every remote serializer writes with
-(`fraktor_remote_kernel_domain::envelope_header`). The codecs have no state between two calls. The
+(`fraktor_remote_domain::envelope_header`). The codecs have no state between two calls. The
 statements come from the arithmetic of the format: a varint holds a number in groups of seven bits, least
 significant first, and all bytes but the last have the high bit set; a key is
 `field_number * 8 + wire_type`. Apache Pekko v2.0.0 reaches the format through the messages of
@@ -15,7 +15,7 @@ import RemoteDomain.Types
 import RemoteDomain.Funs
 
 open Aeneas Aeneas.Std Result
-open fraktor_remote_kernel_domain
+open fraktor_remote_domain
 
 namespace RemoteDomain.VarintProofs
 

@@ -30,13 +30,13 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::ActorRef, address::AddressFromUriString, supervision::ActorError,
 };
+use fraktor_remote_domain::{association_state::RemoteUidState, framing::StreamId};
 use fraktor_remote_kernel::kernel::{
   artery::{outbound::TimedAssociation, transport::TransportAssociation},
   control::UniqueAddress,
   flush::FlushedAssociation,
   serialization::artery::ActorSystemTerminatingAck,
 };
-use fraktor_remote_kernel_domain::{association_state::RemoteUidState, framing::StreamId};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;

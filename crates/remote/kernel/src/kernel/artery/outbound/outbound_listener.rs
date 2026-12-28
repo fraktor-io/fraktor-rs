@@ -18,7 +18,7 @@
 
 use alloc::{string::String, vec::Vec};
 
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_domain::framing::StreamId;
 use fraktor_stream_kernel::kernel::error::StreamError;
 
 /// The association behind [`OutboundStreams`](super::OutboundStreams).

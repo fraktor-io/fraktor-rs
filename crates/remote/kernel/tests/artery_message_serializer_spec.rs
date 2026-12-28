@@ -41,6 +41,10 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  compression_table::TableVersion,
+  envelope_header::{Varint, WireType},
+};
 use fraktor_remote_kernel::kernel::{
   compression::CompressionTable,
   control::{ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
@@ -53,10 +57,6 @@ use fraktor_remote_kernel::kernel::{
     },
     ArteryMessageSerializer, ArterySerializationSetup, CompressionLimits,
   },
-};
-use fraktor_remote_kernel_domain::{
-  compression_table::TableVersion,
-  envelope_header::{Varint, WireType},
 };
 
 #[derive(Default)]

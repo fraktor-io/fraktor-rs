@@ -63,7 +63,7 @@
 | クレート | 役割 | 実行環境 |
 |:---|:---|:---|
 | `fraktor-remote-port` | 依存を持たない sans-IO リモート境界トレイト | `no_std` |
-| `fraktor-remote-kernel-domain` | Lean 4 検証向けの純粋なリモートプロトコルモデルと判定ロジック | `no_std` |
+| `fraktor-remote-domain` | Lean 4 検証向けの純粋なリモートプロトコルモデルと判定ロジック | `no_std` |
 | `fraktor-remote-kernel` | Artery 方式のリモートプロトコルカーネル | `no_std` + `alloc` |
 | `fraktor-remote-adaptor-std` | TCP、時計、タイマー、フライトレコーダー | `std` |
 | `fraktor-remote-adaptor-tokio` | 非同期 TCP、時計、タイマー | `std` + Tokio |

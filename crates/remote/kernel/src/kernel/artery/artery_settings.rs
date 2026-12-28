@@ -31,7 +31,7 @@ mod tcp_values;
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::setup::ActorProtocol;
-use fraktor_remote_kernel_domain::envelope_header::FixedHeader;
+use fraktor_remote_domain::envelope_header::FixedHeader;
 
 pub use advanced_settings::AdvancedSettings;
 use advanced_settings::{above_zero, first_refusal};

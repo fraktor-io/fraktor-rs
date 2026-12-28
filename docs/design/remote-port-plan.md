@@ -7,13 +7,13 @@
   - 先行計画（`pekko-stream`）: [stream-port-plan.md](stream-port-plan.md)・[stream-stage10-verification-design.md](stream-stage10-verification-design.md)
   - crate 境界と依存の向き: [issue-931-crate-split.md](issue-931-crate-split.md)・[issue-930-actor-dependency-directions.md](issue-930-actor-dependency-directions.md)
   - 関連 Issue: `#1759`（Serialization）、`#1756`〜`#1758`（IO TCP/UDP/DNS）、`#1881`（`ClassicActorSystemProvider`）、`#1842` / `#1900`（`stream` 段 10 TCP/TLS・バンドル）
-- **Lean 対象外（厳格 4 類 ③）**: 本 PR は棚卸しと設計文書のみであり、製品コードも Lean 証明も含まない。§4.4 の純粋判定は段 1 以降で `fraktor-remote-kernel-domain` へ切り出し、実装と同一 PR で Lean 4 証明（`sorry 0`）する。
+- **Lean 対象外（厳格 4 類 ③）**: 本 PR は棚卸しと設計文書のみであり、製品コードも Lean 証明も含まない。§4.4 の純粋判定は段 1 以降で `fraktor-remote-domain` へ切り出し、実装と同一 PR で Lean 4 証明（`sorry 0`）する。
 
 ---
 
 ## 結論
 
-1. **案 A（`no_std` 核＋`sans-IO port`＋`adaptor`＋バンドル）を第一案に固定する。** `fraktor-remote-kernel-domain`（`no_std`・依存ゼロ・Lean 4 対象）、`fraktor-remote-port`（`no_std`・依存ゼロ・sans-IO）、`fraktor-remote-kernel`（既定は `no_std`＋`alloc`、`std` feature は crate ルートで切り替える）、`fraktor-remote-adaptor-std`、`fraktor-remote-adaptor-tokio`、`fraktor-remote` バンドル、`fraktor-remote-testkit` の 7 crate 構成とする（§1）。依存方向は一方向、外部依存最小、`parking_lot` 禁止、`syn-check: allow` 0 件とする。
+1. **案 A（`no_std` 核＋`sans-IO port`＋`adaptor`＋バンドル）を第一案に固定する。** `fraktor-remote-domain`（`no_std`・依存ゼロ・Lean 4 対象）、`fraktor-remote-port`（`no_std`・依存ゼロ・sans-IO）、`fraktor-remote-kernel`（既定は `no_std`＋`alloc`、`std` feature は crate ルートで切り替える）、`fraktor-remote-adaptor-std`、`fraktor-remote-adaptor-tokio`、`fraktor-remote` バンドル、`fraktor-remote-testkit` の 7 crate 構成とする（§1）。依存方向は一方向、外部依存最小、`parking_lot` 禁止、`syn-check: allow` 0 件とする。
 2. **判断点 1（案 1A 確定・オーナー承認：オーナー承認、2026-12-10 23:33 JST）**: Artery TCP/TLS を主軸の移植対象（118 ファイル・461 ケース）とし、Classic Remoting / Netty（27 ファイル・129 ケース）および Artery Aeron（5 ファイル・9 ケース）は後回し（`RemoteTransportPort` の sans-IO 境界で将来の別 adaptor 追加余地を維持）、JVM 固有 7 ファイル・30 ケースは条件付き除外（12/06 原則・代替試験付き、段 0 で承認根拠と代替試験を `ledger/nodes.yaml` へ記録）とする。原典 `remote/src/main/resources/reference.conf:303` で Classic は deprecated、`reference.conf:784-790` で Artery `transport = tcp` が既定であり、`RemoteActorRefProvider.scala:288-305` で Netty・Aeron はともに optional classpath である（§3.1）。
 3. **判断点 2〜4（案 2A・案 3A・段 0→段 1〜3 構成確定・オーナー裁定）**: ワイヤフォーマットは外部依存ゼロ・`no_std` の軽量エンコーダ（`prost` 不使用・Lean 4 証明対象）で Artery 28B ヘッダ＋Protobuf wire format 完全互換（fraktor 間・Pekko JVM 双方互換）、multi-jvm は 2 層ハイブリッド（標準は同一プロセス複数 `ActorSystem`＋`SimulatedNetwork`＋`FRAKTOR_TEST_TIME_FACTOR`、`SIGKILL`・ポート再バインド系 3〜4 Spec のみ実子プロセス起動）、今着手可は段 0 と段 1A までとし段 1B〜の製品コード実装は段 1A 完了後にオーナー承認を得て着手する（§3.2〜§3.4）。
 4. **順方向仕様鎖（SRS → EARS → Gherkin → クリーンルーム Quint → 1:1 MBT＋負の対照 → Lean 4 `sorry 0` → Pekko Spec 移植）を `ledger/nodes.yaml` 単一正本へ接続する。** Quint 仕様には Rust 固有異常遷移 3 観点（2026-12-10 承認）に加え、不正フレーム・フレーム上限超過・旧 UID 遅延パケット（クォランティン）境界を必須で組み込む（§4）。
@@ -27,7 +27,7 @@
 ### 1.1 crate 一覧と依存の向き
 
 ```text
-fraktor-remote (バンドル) ──┬──> fraktor-remote-kernel ──┬──> fraktor-remote-kernel-domain
+fraktor-remote (バンドル) ──┬──> fraktor-remote-kernel ──┬──> fraktor-remote-domain
                             │                            ├──> fraktor-remote-port
                             │                            ├──> fraktor-actor-kernel ──> (actor port・domain)
                             │                            ├──> fraktor-actor-kernel-domain (actor の公開値型)
@@ -43,9 +43,9 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 
 | crate | 本番依存（fraktor 内） | 環境 | 作成段 | 責務（置くもの / 置かないもの） |
 |---|---|---|---|---|
-| `fraktor-remote-kernel-domain` | なし（外部・dev・build 依存ゼロ） | `no_std` | 段 1 | 純粋判定と値オブジェクト（§1.2）。`publish = false`・Lean 4 証明対象。状態・I/O・時刻取得・ロックを置かない |
+| `fraktor-remote-domain` | なし（外部・dev・build 依存ゼロ） | `no_std` | 段 1 | 純粋判定と値オブジェクト（§1.2）。`publish = false`・Lean 4 証明対象。状態・I/O・時刻取得・ロックを置かない |
 | `fraktor-remote-port` | なし（外部依存ゼロ） | `no_std` | 段 1 | sans-IO の境界トレイト群（`RemoteTransportPort`・`RemoteTcpConnectorPort`・`RemoteTcpIncomingPort`・`RemoteTcpConnectionPort`・`RemoteTimerPort`・`RemoteSerializerPort`・`RemoteTlsEnginePort`・`RemoteFlightRecorderPort`）。`std`・具体実装を置かない |
-| `fraktor-remote-kernel` | `remote-kernel-domain`, `remote-port`, `actor-kernel`, `actor-kernel-domain`（`actor` の公開値型）、`actor-port`, `config-kernel`（メッセージで届く `Config` の構文解析、#3101）（段 5 以降 `stream-kernel`・`stream-port`） | 既定は `no_std`＋`alloc`、`std` feature で標準ライブラリを使う | 段 1 | Artery 状態機械（Framing・Envelope・Handshake・Association・Quarantine・SystemMessageDelivery・Compression・Inbound/Outbound lanes）、`RemoteActorRefProvider` 核、`RemoteActorRef`、`RemoteWatcher`、`PhiAccrualFailureDetector`。状態機械は両構成で共通。OS ソケット・スレッド待機は adaptor が担う |
+| `fraktor-remote-kernel` | `remote-domain`, `remote-port`, `actor-kernel`, `actor-kernel-domain`（`actor` の公開値型）、`actor-port`, `config-kernel`（メッセージで届く `Config` の構文解析、#3101）（段 5 以降 `stream-kernel`・`stream-port`） | 既定は `no_std`＋`alloc`、`std` feature で標準ライブラリを使う | 段 1 | Artery 状態機械（Framing・Envelope・Handshake・Association・Quarantine・SystemMessageDelivery・Compression・Inbound/Outbound lanes）、`RemoteActorRefProvider` 核、`RemoteActorRef`、`RemoteWatcher`、`PhiAccrualFailureDetector`。状態機械は両構成で共通。OS ソケット・スレッド待機は adaptor が担う |
 | `fraktor-remote-adaptor-std` | `remote-port` | `std` | 段 5 | `std::net` TCP トランスポート、TLS エンジン実装（`#1900` 試行結果と統一）、OS 時刻・タイマ、`tracing` フライトレコーダ。`parking_lot` 禁止・状態機械を置かない |
 | `fraktor-remote-adaptor-tokio` | `remote-port` | `std` / `tokio` | 段 5（判断次第） | `tokio::net` 非同期 TCP/TLS アダプタ。状態機械を置かない |
 | `fraktor-remote`（バンドル） | `remote-kernel`, `remote-port`, `remote-adaptor-std`, `remote-adaptor-tokio`（feature）, `fraktor-actor` | 既定 `std` | 段 5 | adaptor の port を kernel に配線する利用者向け入口。再エクスポートは置かない（オーナー方針） |
@@ -54,7 +54,7 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 - **依存検査（`scripts/check_crate_dependencies.py`）**: 段 1 の PR で全 7 crate の依存表と未作成 crate 予約を登録し、`ALLOWED` 違反・逆依存を機械的に落とす。
 - **ファイル配置と `syn-check` 規約**: `fraktor-remote-kernel` は `src/kernel.rs`・`src/kernel/**`（1 型 1 ファイル・`kernel/sync.rs` のみ `Arc`/`Weak` 別名定義・`cfg-std-forbid` 対象・`lock-callback` 対象・`syn-check: allow` 0 件）を `fraktor-actor-kernel` / `fraktor-stream-kernel` と完全に揃える。
 
-### 1.2 `fraktor-remote-kernel-domain` に入れる純粋判定（Lean 4 証明対象）
+### 1.2 `fraktor-remote-domain` に入れる純粋判定（Lean 4 証明対象）
 
 `fraktor-actor-kernel-domain`（`#1760`）と同じく `no_std`・依存ゼロ・Charon/Aeneas で全モジュールを Lean 4 へ翻訳し `sorry 0` で証明する。
 
@@ -209,7 +209,7 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 
 ### 4.4 Lean 4 証明（`sorry 0`）
 
-- 対象は §1.2 の `fraktor-remote-kernel-domain` 全 8 モジュール。
+- 対象は §1.2 の `fraktor-remote-domain` 全 8 モジュール。
 - Charon / Aeneas で `tools/lean/` へ翻訳し、段ごとの実装 PR 内で定理を `sorry 0` で証明する。ローカル検証は `heavy-queue run --kind lean -- tools/lean/scripts/build.sh` で実行する。
 
 ---
@@ -230,7 +230,7 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 | 段 | 範囲・主な成果物 | Spec ファイル / 静的ケース | うち `ledger_scala_cases` 未確認 | 外部依存・先行段 |
 |---|---|---:|---:|---|
 | **段 0** | `ledger/nodes.yaml` へ未登録 47 ノードを `unported` で同期・条件付き除外 7 件へ承認根拠（オーナー承認）と代替試験の紐付けを記録、`scripts/check_crate_dependencies.py` へ `fraktor-remote-*` 予約登録 | — | — | なし（**今着手可**、`#1846` パーサ拡張は継続連携） |
-| **段 1** | **最初の 1 本目（段 1A：順方向仕様鎖・クリーンルーム Quint・製品コードなし［今着手可］→ 段 1B：オーナー承認後に製品コード実装）**：`fraktor-remote-kernel-domain`・`fraktor-remote-port`・`fraktor-remote-kernel`・`fraktor-remote-testkit`（最小）作成。Framing・EnvelopeBuffer・Handshake 基本・ArterySettings・`ImmutableLongMap`・`LruBoundedCache`・`SendQueue`・`RestartCounter`・`SystemUid`（`remote_framing.qnt`・`remote_handshake.qnt`＋Lean 4＋MBT） | **10 / 68** | 2 / 14 | 段 0（段 1A は今着手可、段 1B は段 1A 完了後のオーナー承認後。`#1759`・`#1900` 不要） |
+| **段 1** | **最初の 1 本目（段 1A：順方向仕様鎖・クリーンルーム Quint・製品コードなし［今着手可］→ 段 1B：オーナー承認後に製品コード実装）**：`fraktor-remote-domain`・`fraktor-remote-port`・`fraktor-remote-kernel`・`fraktor-remote-testkit`（最小）作成。Framing・EnvelopeBuffer・Handshake 基本・ArterySettings・`ImmutableLongMap`・`LruBoundedCache`・`SendQueue`・`RestartCounter`・`SystemUid`（`remote_framing.qnt`・`remote_handshake.qnt`＋Lean 4＋MBT） | **10 / 68** | 2 / 14 | 段 0（段 1A は今着手可、段 1B は段 1A 完了後のオーナー承認後。`#1759`・`#1900` 不要） |
 | **段 2** | Association 状態機械・Handshake 異常系（重複/拒否/失敗/リトライ）・Quarantine（`HarmlessQuarantine`・`InboundQuarantineCheck`・`Flush`・`IdleShutdown`）・`SystemMessageDelivery` / `Acker`・`LargeMessagesStream`（`remote_quarantine.qnt`・`remote_system_message.qnt`＋Lean 4＋MBT） | **18 / 48** | 5 / 20 | 段 1 |
 | **段 3** | `PhiAccrualFailureDetector`・`DeadlineFailureDetector`・`FailureDetectorRegistry`・`RemoteWatcher`・`RemoteDeathWatch`・`ReliableDeliverySupervisor`（`remote_failure_detector.qnt`＋Lean 4＋MBT） | **6 / 37** | 1 / 3 | 段 2 |
 | **段 4** | Serialization 連携・`MessageSerializer`・`ArteryMessageSerializer`・`MiscMessageSerializer`・`SystemMessageSerialization`・`MessageContainerSerializer`・`ProtobufSerializer`・`NestedPayloadDepth`・`DaemonMsgCreateSerializerAllowList`・`RemoteInstruments` / `MetadataCarrying` | **16 / 75** | 9 / 43 | 段 1、`#1759`（Serialization） |
@@ -246,5 +246,5 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 ### 5.3 各段の入口条件と完了条件
 
 - **入口条件**: (a) 先行段および外部依存 Issue の完了、(b) 対象領域の SRS・EARS・Gherkin・クリーンルーム `.qnt`（Apalache 48s 以内・異常遷移 3 観点＋リモート 3 境界・`links.yaml` 穴 0）・`mbt-replays/*.json`（`selection_tracking_issue` 付き）が揃っていること。
-- **完了条件**: (a) 対象原典 Spec が RED 先行で移植され全件 GREEN（またはオーナー承認済み除外）、(b) `selection_tracking_issue` 解除済み・実経路 MBT＋負の対照通過、(c) `fraktor-remote-kernel-domain` の対象定理が Lean 4 `sorry 0` で通過、(d) `check_crate_dependencies.py`・`syn-check`（`allow` 0）・`FRAKTOR_TEST_TIME_FACTOR=2.0` 全通過。
+- **完了条件**: (a) 対象原典 Spec が RED 先行で移植され全件 GREEN（またはオーナー承認済み除外）、(b) `selection_tracking_issue` 解除済み・実経路 MBT＋負の対照通過、(c) `fraktor-remote-domain` の対象定理が Lean 4 `sorry 0` で通過、(d) `check_crate_dependencies.py`・`syn-check`（`allow` 0）・`FRAKTOR_TEST_TIME_FACTOR=2.0` 全通過。
 - **子 Issue 分割**: 確定した 4 判断点に基づき、まず **段 0** および **段 1A**（製品コードなし）を `#2348` の GitHub Sub-issue として起票し着手する。製品コード実装（段 1B〜段 8）は、段 1A の検証鎖が揃った段階で数を添えてオーナー承認経由でオーナー承認を得てから順次起票・着手する。

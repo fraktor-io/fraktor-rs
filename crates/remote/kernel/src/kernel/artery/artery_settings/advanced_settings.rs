@@ -19,7 +19,7 @@
 use alloc::{string::ToString, vec, vec::Vec};
 use core::time::Duration;
 
-use fraktor_remote_kernel_domain::{framing::TcpMagic, settings::SettingBound};
+use fraktor_remote_domain::{framing::TcpMagic, settings::SettingBound};
 use fraktor_stream_kernel::kernel::attributes::Attributes;
 
 use super::{AdvancedValues, InvalidArterySetting};

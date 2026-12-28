@@ -16,7 +16,7 @@
 
 //! Fanout of flush markers before partitioning (Codecs.scala:725-857).
 
-use fraktor_remote_kernel_domain::artery_codec_stage::duplication_count;
+use fraktor_remote_domain::artery_codec_stage::duplication_count;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
