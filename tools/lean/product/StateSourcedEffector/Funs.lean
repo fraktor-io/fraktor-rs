@@ -115,6 +115,33 @@ def state_effector.state_effector_machine.StateEffectorMachine.admit_command
   | state_effector.state_effector_phase.StateEffectorPhase.Stopped =>
     ok state_effector.state_command_admit.StateCommandAdmit.Stopped
 
+/-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::admit_question]:
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 97:2-110:3
+    Visibility: public -/
+def state_effector.state_effector_machine.StateEffectorMachine.admit_question
+  (self : state_effector.state_effector_machine.StateEffectorMachine)
+  (stashed : Std.U64) (capacity : Std.U64) :
+  Result state_effector.state_command_admit.StateCommandAdmit
+  := do
+  match self.phase with
+  | state_effector.state_effector_phase.StateEffectorPhase.RequestingPermit =>
+    state_effector.state_effector_machine.StateEffectorMachine.admit_command
+      self stashed capacity
+  | state_effector.state_effector_phase.StateEffectorPhase.Recovering =>
+    if stashed < capacity
+    then ok state_effector.state_command_admit.StateCommandAdmit.Stash
+    else ok state_effector.state_command_admit.StateCommandAdmit.Overflow
+  | state_effector.state_effector_phase.StateEffectorPhase.Running =>
+    state_effector.state_effector_machine.StateEffectorMachine.admit_command
+      self stashed capacity
+  | state_effector.state_effector_phase.StateEffectorPhase.Persisting =>
+    if stashed < capacity
+    then ok state_effector.state_command_admit.StateCommandAdmit.Stash
+    else ok state_effector.state_command_admit.StateCommandAdmit.Overflow
+  | state_effector.state_effector_phase.StateEffectorPhase.Stopped =>
+    state_effector.state_effector_machine.StateEffectorMachine.admit_command
+      self stashed capacity
+
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_step::{fraktor_persistence_typed_domain::state_effector::state_effector_step::StateEffectorStep}::IGNORED]
     Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_step.rs', lines 44:2-53:4 -/
 @[global_simps, irreducible]
@@ -143,7 +170,7 @@ def state_effector.state_effector_step.StateEffectorStep.ACCEPTED
   }
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::ended]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 219:2-224:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 240:2-245:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.ended
   (self : state_effector.state_effector_machine.StateEffectorMachine) :
   Result (state_effector.state_effector_machine.StateEffectorMachine ×
@@ -164,7 +191,7 @@ def state_effector.state_effector_machine.StateEffectorMachine.ended
     })
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::stash_drained]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 208:2-216:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 229:2-237:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.stash_drained
   (self : state_effector.state_effector_machine.StateEffectorMachine) :
   Result (state_effector.state_effector_machine.StateEffectorMachine ×
@@ -198,7 +225,7 @@ def state_effector.state_effector_machine.StateEffectorMachine.stash_drained
     ok (self, state_effector.state_effector_step.StateEffectorStep.IGNORED)
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::poison_pill]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 193:2-205:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 214:2-226:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.poison_pill
   (self : state_effector.state_effector_machine.StateEffectorMachine)
   (idle : Bool) :
@@ -242,7 +269,7 @@ def state_effector.state_effector_machine.StateEffectorMachine.poison_pill
       state_effector.state_effector_step.StateEffectorStep.ACCEPTED)
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::write_failed]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 182:2-190:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 203:2-211:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.write_failed
   (self : state_effector.state_effector_machine.StateEffectorMachine) :
   Result (state_effector.state_effector_machine.StateEffectorMachine ×
@@ -272,7 +299,7 @@ def state_effector.state_effector_machine.StateEffectorMachine.write_failed
     ok (self, state_effector.state_effector_step.StateEffectorStep.IGNORED)
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::written]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 171:2-179:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 192:2-200:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.written
   (self : state_effector.state_effector_machine.StateEffectorMachine) :
   Result (state_effector.state_effector_machine.StateEffectorMachine ×
@@ -310,7 +337,7 @@ def state_revision.StateRevision.next
   | some raw => ok (some { raw })
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::begin_write]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 160:2-168:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 181:2-189:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.begin_write
   (self : state_effector.state_effector_machine.StateEffectorMachine) :
   Result (state_effector.state_effector_machine.StateEffectorMachine ×
@@ -346,7 +373,7 @@ def state_effector.state_effector_machine.StateEffectorMachine.begin_write
     ok (self, state_effector.state_effector_step.StateEffectorStep.IGNORED)
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::recovery_failed]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 142:2-157:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 163:2-178:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.recovery_failed
   (self : state_effector.state_effector_machine.StateEffectorMachine) :
   Result (state_effector.state_effector_machine.StateEffectorMachine ×
@@ -380,7 +407,7 @@ def state_effector.state_effector_machine.StateEffectorMachine.recovery_failed
     ok (self, state_effector.state_effector_step.StateEffectorStep.IGNORED)
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::recovered]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 119:2-139:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 140:2-160:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.recovered
   (self : state_effector.state_effector_machine.StateEffectorMachine)
   (revision : state_revision.StateRevision) :
@@ -416,7 +443,7 @@ def state_effector.state_effector_machine.StateEffectorMachine.recovered
     ok (self, state_effector.state_effector_step.StateEffectorStep.IGNORED)
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::permit_granted]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 108:2-116:3 -/
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 129:2-137:3 -/
 def state_effector.state_effector_machine.StateEffectorMachine.permit_granted
   (self : state_effector.state_effector_machine.StateEffectorMachine) :
   Result (state_effector.state_effector_machine.StateEffectorMachine ×
@@ -462,7 +489,7 @@ def state_effector.state_effector_machine.StateEffectorMachine.permit_granted
       })
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::{fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine}::step]:
-    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 93:2-105:3
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 114:2-126:3
     Visibility: public -/
 def state_effector.state_effector_machine.StateEffectorMachine.step
   (self : state_effector.state_effector_machine.StateEffectorMachine)

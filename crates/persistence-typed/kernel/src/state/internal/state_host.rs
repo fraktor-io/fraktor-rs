@@ -192,7 +192,10 @@ where
     match admitted {
       | AdmitOutcome::Handle(input, current) => {
         return self.run(ctx, |ctx| {
-          let next = self.interpret(ctx, &current, input)?;
+          if self.answers(&input)? {
+            return Ok(Behaviors::same());
+          }
+          let next = Self::interpret(ctx, &current, input)?;
           self.advance(ctx, next)
         });
       },
@@ -205,13 +208,19 @@ where
     Ok(Behaviors::same())
   }
 
-  fn interpret(&self, ctx: &mut dyn ActorContext<M>, current: &Behavior<M>, input: Input<M>) -> Outcome<M> {
-    if let Input::Erased(message) = &input {
-      if let Some(query) = message.downcast_ref::<Message>().and_then(Message::downcast_ref::<StateQuery<S>>) {
-        self.cell.lend(|state| query.answer(self.cell.persistence_id(), state)).ok_or(EffectorError::NotReady)?;
-        return Ok(current.clone());
-      }
-    }
+  /// Answers `input` when it is a question of a test kit (`Running.scala:184-198`).
+  fn answers(&self, input: &Input<M>) -> Result<bool, EffectorError> {
+    let Input::Erased(message) = input else {
+      return Ok(false);
+    };
+    let Some(query) = message.downcast_ref::<Message>().and_then(Message::downcast_ref::<StateQuery<S>>) else {
+      return Ok(false);
+    };
+    self.cell.lend(|state| query.answer(self.cell.persistence_id(), state)).ok_or(EffectorError::NotReady)?;
+    Ok(true)
+  }
+
+  fn interpret(ctx: &mut dyn ActorContext<M>, current: &Behavior<M>, input: Input<M>) -> Outcome<M> {
     EffectorScope::with_current(ctx, current, |ctx| {
       let next = match input {
         | Input::Command(command) => ctx.try_delegate(current.clone(), command)?,
@@ -244,6 +253,11 @@ where
 
   /// Installs `next` and handles what waits, until a write begins or nothing is left
   /// (`StashManagement.scala:77-105`).
+  ///
+  /// Only a command takes the next input out of the stash after it. An answered question leaves the
+  /// rest there until the next command, and leaves a poisoned aggregate alive
+  /// (`Running.scala:174-181,184-198,379-382`). A stop that waits in the stash has no counterpart in
+  /// Pekko, and goes on past a question.
   fn advance(&self, ctx: &mut dyn ActorContext<M>, mut next: Behavior<M>) -> Outcome<M> {
     loop {
       let requests = ctx.effector_scope().map(EffectorScope::take_unstashes);
@@ -258,7 +272,13 @@ where
           unstash.handle_next(ctx, &current)?.canonicalize(&current, ctx)?.start(ctx)
         })?
       } else if let Some(input) = self.cell.next_ready() {
-        self.interpret(ctx, &current, input)?
+        if !self.answers(&input)? {
+          Self::interpret(ctx, &current, input)?
+        } else if self.cell.awaits_stop() {
+          current
+        } else {
+          return Ok(Behaviors::same());
+        }
       } else {
         return Ok(if self.stops_when_idle() { Behaviors::stopped() } else { Behaviors::same() });
       };
@@ -393,8 +413,8 @@ where
       return self.run(ctx, |ctx| self.on_permit_granted(ctx));
     }
     if StateQuery::<S>::is_in(&classic) {
-      let query = Input::Erased(Box::new(classic));
-      return self.on_admitted(ctx, self.cell.admit_query(query));
+      let question = Input::Erased(Box::new(classic));
+      return self.on_admitted(ctx, self.cell.admit_question(question));
     }
     if let Some(IncarnationReply { actor_instance_id, payload }) = classic.downcast_ref::<IncarnationReply>() {
       return match payload.downcast_ref::<StateReply>() {

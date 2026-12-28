@@ -51,17 +51,27 @@ fn counters(fixture: &Fixture) -> [Behavior<u64>; 2] {
   [by_effects.into_behavior(), by_effector]
 }
 
-/// Asks for the ID and the state. The answers go to the log.
-fn ask(fixture: &Fixture, actor: &ActorRef<u64>) {
-  let (ids, states) = (fixture.log.clone(), fixture.log.clone());
+/// Asks for the ID. The answer goes to the log.
+fn ask_id(fixture: &Fixture, actor: &ActorRef<u64>) {
+  let ids = fixture.log.clone();
   let reply_to = fixture.kit.spawn(Behaviors::receive_message(move |id: String| {
     ids.note(format!("ID {id}"));
     Behaviors::same()
   }));
   assert!(StateQuery::<Total>::PersistenceId(reply_to).ask(actor));
+  run_until_idle(&fixture.kit);
+}
+
+/// Asks for the state. The answer goes to the log.
+fn ask_state(fixture: &Fixture, actor: &ActorRef<u64>) {
+  let states = fixture.log.clone();
   let read = move |total: &Total| states.note(format!("state {}", total.0));
   assert!(StateQuery::State(Arc::new(read)).ask(actor));
   run_until_idle(&fixture.kit);
+}
+
+fn has_stopped(fixture: &Fixture, actor: &ActorRef<u64>) -> bool {
+  fixture.kit.system().classic().is_actor_terminated(&actor.to_classic().expect("classic"))
 }
 
 fn poison(fixture: &Fixture, actor: &ActorRef<u64>) {
@@ -81,22 +91,25 @@ fn a_question_waits_for_the_recovery_and_for_the_write_before_it() {
   for (counter, id) in counters(&fixture).into_iter().zip(["ID effects", "ID effector"]) {
     let actor = fixture.kit.spawn(counter);
     run_until_idle(&fixture.kit);
-    ask(&fixture, &actor);
+    ask_id(&fixture, &actor);
     assert!(fixture.log.take().is_empty(), "the state is not loaded");
     fixture.answer();
-    assert_eq!(sorted(&fixture), [id, "RecoveryCompleted sees 0", "state 0"]);
+    assert_eq!(sorted(&fixture), [id, "RecoveryCompleted sees 0"]);
 
     actor.tell(3);
-    ask(&fixture, &actor);
+    ask_state(&fixture, &actor);
     assert_eq!(fixture.log.take(), [""; 0], "the write is open");
     fixture.answer();
-    assert_eq!(sorted(&fixture), [id, "state 3"]);
+    assert_eq!(fixture.log.take(), ["state 3"]);
 
-    ask(&fixture, &actor);
-    assert_eq!(sorted(&fixture), [id, "state 3"]);
+    ask_id(&fixture, &actor);
+    ask_state(&fixture, &actor);
+    assert_eq!(fixture.log.take(), [id, "state 3"]);
   }
 }
 
+/// An answered question takes nothing out of the stash and does not stop the aggregate
+/// (`Running.scala:184-198`). The next command does both.
 #[test]
 fn a_question_after_a_poison_pill_is_answered_before_the_aggregate_stops() {
   let fixture = Fixture::new();
@@ -108,10 +121,21 @@ fn a_question_after_a_poison_pill_is_answered_before_the_aggregate_stops() {
     run_until_idle(&fixture.kit);
     fixture.log.take();
     poison(&fixture, &actor);
-    ask(&fixture, &actor);
+    ask_id(&fixture, &actor);
+    ask_state(&fixture, &actor);
     assert_eq!(fixture.log.take(), [""; 0], "the write is open");
     fixture.answer();
-    assert_eq!(sorted(&fixture), [id, "PostStop sees 3", "state 3"]);
-    assert!(fixture.kit.system().classic().is_actor_terminated(&actor.to_classic().expect("classic")));
+    assert_eq!(fixture.log.take(), [id], "the second question waits for a command");
+    assert!(!has_stopped(&fixture, &actor));
+
+    actor.tell(4);
+    run_until_idle(&fixture.kit);
+    fixture.answer();
+    assert_eq!(fixture.log.take(), ["state 7"]);
+    actor.tell(1);
+    run_until_idle(&fixture.kit);
+    fixture.answer();
+    assert_eq!(fixture.log.take(), ["PostStop sees 8"]);
+    assert!(has_stopped(&fixture, &actor));
   }
 }

@@ -1040,6 +1040,7 @@ pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBa
 pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff::with_max_restarts(mut self, max_restarts: NonZeroU32) -> Self	persistence-failure-backoff
 pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailurePolicy::next_restart(self, restarts: u32, stop_requested: bool) -> Option<PendingRestart>	persistence-failure-backoff
 pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::admit_command(self, stashed: u64, capacity: u64) -> StateCommandAdmit	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::admit_question(self, stashed: u64, capacity: u64) -> StateCommandAdmit	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::committed_revision(self) -> StateRevision	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::current_revision(self) -> StateRevision	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::is_poisoned(self) -> bool	persistence-state-sourced-effector

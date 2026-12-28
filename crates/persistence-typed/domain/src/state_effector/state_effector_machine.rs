@@ -88,6 +88,27 @@ impl StateEffectorMachine {
     }
   }
 
+  /// The same for a question of a test kit, which the aggregate answers by itself.
+  ///
+  /// A poison pill refuses it only while the actor has no permit
+  /// (`RequestingRecoveryPermit.scala:59-66`). Later it waits as a command did before the pill, and
+  /// takes a place in the stash (`Recovering.scala:101-103`, `Running.scala:299-301`).
+  #[must_use]
+  pub const fn admit_question(self, stashed: u64, capacity: u64) -> StateCommandAdmit {
+    match self.phase {
+      | StateEffectorPhase::Recovering | StateEffectorPhase::Persisting => {
+        if stashed < capacity {
+          StateCommandAdmit::Stash
+        } else {
+          StateCommandAdmit::Overflow
+        }
+      },
+      | StateEffectorPhase::RequestingPermit | StateEffectorPhase::Running | StateEffectorPhase::Stopped => {
+        self.admit_command(stashed, capacity)
+      },
+    }
+  }
+
   /// Returns the machine after `event`, and what the host has to do.
   #[must_use]
   pub const fn step(self, event: StateEffectorEvent) -> (Self, StateEffectorStep) {

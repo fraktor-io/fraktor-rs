@@ -11,6 +11,7 @@ the Spec translated from
 | `conflict`, `failWrite` | `cas_conflict_and_write_failure_always_fail_actor` |
 | `poison` | `poison_pill_defers_while_busy`, `a_deferred_stop_follows_the_last_command` |
 | `admit` | `commands_stashed_only_under_capacity` |
+| `admitQuestion` | `questions_wait_until_the_store_answers`, `a_poison_pill_spares_questions_after_the_permit` |
 
 Every theorem holds for all machines, also those that no actor reaches, for all 64-bit revisions and
 for all sizes of the stash.
@@ -29,6 +30,11 @@ def waitOf : StateEffectorPhase → Wait
   | .Running => .handling
   | .Stopped => .stopped
   | .RequestingPermit | .Recovering | .Persisting => .busy
+
+/-- Whether the actor still waits for its recovery permit. -/
+def withoutPermit : StateEffectorPhase → Bool
+  | .RequestingPermit => true
+  | .Recovering | .Running | .Persisting | .Stopped => false
 
 /-- The verdict of the Spec that a verdict of the machine stands for. -/
 def verdictOf : state_effector.state_command_admit.StateCommandAdmit → Verdict
@@ -170,5 +176,29 @@ theorem commands_stashed_only_under_capacity (m : StateEffectorMachine) (stashed
   obtain ⟨phase, committed, current, holding, poisoned⟩ := m
   cases phase <;> cases poisoned <;> by_cases hroom : stashed.val < capacity.val <;>
     simp [StateEffectorMachine.admit_command, waitOf, verdictOf, verdict, hroom]
+
+/- Informal: the machine and `admitQuestion` of the contract agree in every phase, for every size
+(`RequestingRecoveryPermit.scala:59-66`, `Recovering.scala:101-103`, `Running.scala:116-118,299-301`). -/
+theorem questions_wait_until_the_store_answers (m : StateEffectorMachine) (stashed capacity : U64) :
+    StateEffectorMachine.admit_question m stashed capacity ⦃ v =>
+      verdictOf v = questionVerdict (waitOf m.phase) (withoutPermit m.phase = true)
+        (m.poisoned = true) stashed.val capacity.val ⦄ := by
+  obtain ⟨phase, committed, current, holding, poisoned⟩ := m
+  cases phase <;> cases poisoned <;> by_cases hroom : stashed.val < capacity.val <;>
+    simp [StateEffectorMachine.admit_question, StateEffectorMachine.admit_command, waitOf, withoutPermit,
+      verdictOf, questionVerdict, hroom]
+
+/- Informal: once the actor has its permit, a poison pill changes nothing for a question as long as the
+actor stays in its phase (`Recovering.scala:101-103,113-115`, `Running.scala:299-301,357-361`). -/
+theorem a_poison_pill_spares_questions_after_the_permit (m : StateEffectorMachine) (idle : Bool)
+    (stashed capacity : U64) (hphase : m.phase ≠ .RequestingPermit) :
+    StateEffectorMachine.step m (.PoisonPill idle) ⦃ next _ =>
+      next.phase = m.phase →
+        StateEffectorMachine.admit_question next stashed capacity =
+          StateEffectorMachine.admit_question m stashed capacity ⦄ := by
+  obtain ⟨phase, committed, current, holding, poisoned⟩ := m
+  cases phase <;> cases idle <;>
+    simp_all [StateEffectorMachine.step, StateEffectorMachine.poison_pill, StateEffectorStep.ACCEPTED,
+      StateEffectorStep.IGNORED, StateEffectorMachine.admit_question, StateEffectorMachine.admit_command]
 
 end StateSourcedEffector.Proofs
