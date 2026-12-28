@@ -39,5 +39,5 @@ use core::any::Any;
 ///
 /// Mirrors `org.apache.pekko.actor.typed.Extension` (`Extensions.scala:26`).
 /// Each registered extension has at most one instance per actor system per
-/// [`ExtensionId`](crate::extension::ExtensionId) key and must be thread-safe.
+/// [`ExtensionId`] key and must be thread-safe.
 pub trait Extension: Any + Send + Sync {}
