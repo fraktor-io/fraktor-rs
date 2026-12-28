@@ -49,12 +49,33 @@ use crate::storage::{
 
 const SPEC: &str = "specs/impl/file_event_order_impl.qnt";
 
+/// Whether the reader has got the event at each offset.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+struct Got {
+  o1: bool,
+  o2: bool,
+  o3: bool,
+  o4: bool,
+}
+
+impl Got {
+  fn at(&mut self, offset: u64) -> &mut bool {
+    match offset {
+      | 1 => &mut self.o1,
+      | 2 => &mut self.o2,
+      | 3 => &mut self.o3,
+      | 4 => &mut self.o4,
+      | other => panic!("offset {other} is outside the model"),
+    }
+  }
+}
+
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 struct Observed {
   last: u64,
   highest: u64,
   cursor: u64,
-  got: BTreeMap<u64, bool>,
+  got: Got,
 }
 
 /// How the file work of an open write ends.
@@ -101,13 +122,13 @@ struct Scene {
   writes: BTreeMap<String, OpenWrite>,
   sequence_nr: u64,
   cursor: u64,
-  got: BTreeMap<u64, bool>,
+  got: Got,
   dir: TempDir,
 }
 
 impl Scene {
   fn new() -> Self {
-    let (dir, got) = (TempDir::new("event-order-mbt"), (1..=6).map(|offset| (offset, false)).collect());
+    let (dir, got) = (TempDir::new("event-order-mbt"), Got::default());
     let mut scene = Self { journal: None, writes: BTreeMap::new(), sequence_nr: 0, cursor: 0, got, dir };
     scene.reopen();
     scene
@@ -144,7 +165,7 @@ impl Scene {
   fn follow(&mut self) {
     for row in self.page(self.cursor).rows {
       self.cursor = position(&row.offset);
-      assert_eq!(self.got.insert(self.cursor, true), Some(false), "an event comes once");
+      assert!(!mem::replace(self.got.at(self.cursor), true), "an event comes once");
     }
   }
 }
@@ -195,7 +216,7 @@ impl ReplayDriver for Scene {
 
   fn observe_state(&self) -> ReplayResult<Observed> {
     let last = self.journal().0.core.meta.lock().expect("meta").events.last();
-    Ok(Observed { last, highest: position(&self.page(0).highest), cursor: self.cursor, got: self.got.clone() })
+    Ok(Observed { last, highest: position(&self.page(0).highest), cursor: self.cursor, got: self.got })
   }
 }
 
@@ -215,9 +236,9 @@ fn file_event_order_rejects_mutants() {
   assert_eq!(
     divergences,
     [
-      "mutantFollowPastOpen cursor: model 3, storage 1",
-      "mutantFailHoldsBack highest: model 1, storage 4",
-      "mutantReopenForgets last: model 0, storage 1",
+      "mutantFollowPastOpen cursor: model 2, storage 0",
+      "mutantFailHoldsBack highest: model 0, storage 2",
+      "mutantReopenForgets last: model 0, storage 2",
     ]
   );
 }
