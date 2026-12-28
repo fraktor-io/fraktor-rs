@@ -19,7 +19,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef;
 use fraktor_remote_port::tcp::{ConnectionAcceptor, ConnectionCloseCommand, ConnectionEvent, RemoteTcpObserver};
 
-use super::{Endpoint, NodeKey, Notifications};
+use super::{Endpoint, NodeKey, Notifications, Stage};
 use crate::testconductor::throttle_domain::{Direction, ThrottleMode};
 
 const RESET: &str = "Connection reset by peer";
@@ -37,48 +37,53 @@ pub(super) struct Switchboard {
 }
 
 impl Switchboard {
-  /// Connects two nodes, and returns the numbers of both ends
+  /// Connects `from` to `to`, and returns the number of the end of `from`, or nothing if nobody listens
   /// (`ThrottlerTransportAdapter.scala:305-311,339-342`).
   pub(super) fn connect(
     &mut self,
     now: u64,
-    (from, client): (NodeKey, Arc<dyn RemoteTcpObserver>),
-    (to, server): (NodeKey, Arc<dyn RemoteTcpObserver>),
-  ) -> (u64, u64) {
-    let (near, far) = (self.last_number + 1, self.last_number + 2);
-    self.last_number = far;
-    let ends =
-      [(near, Endpoint::new(from.clone(), to.clone(), far, client)), (far, Endpoint::new(to, from, near, server))];
-    for (number, mut end) in ends {
-      if let Some((mode, direction)) = self.rules.get(&(end.node.clone(), end.peer.clone())) {
-        // Nothing waits at a new end, so it has nothing to tell.
-        end.rule(now, *mode, *direction, &mut Notifications::default());
-      }
-      self.ends.insert(number, end);
-    }
-    (near, far)
-  }
-
-  /// Ends a connection of `from` that `to` does not get, as it drops what it receives from `from`. Returns
-  /// the number of the one end, which reads that the peer has closed
-  /// (`ThrottlerTransportAdapter.scala:339-342,499-515`).
-  pub(super) fn turn_away(
-    &mut self,
     (from, client): (&NodeKey, &Arc<dyn RemoteTcpObserver>),
     to: &NodeKey,
-  ) -> Option<u64> {
-    let (mode, direction) = self.rules.get(&(to.clone(), from.clone()))?;
-    if *mode != ThrottleMode::Blackhole || !direction.includes(Direction::Receive) {
+  ) -> Option<(u64, Notifications)> {
+    if !self.listeners.contains_key(to) {
       return None;
     }
-    // Nobody has the number of the other end.
+    let mut told = Notifications::default();
     let (near, far) = (self.last_number + 1, self.last_number + 2);
     self.last_number = far;
-    let mut end = Endpoint::new(from.clone(), to.clone(), far, Arc::clone(client));
-    // No read waits at a new end, so it has nothing to tell.
-    end.peer_closes(&mut Notifications::default());
-    self.ends.insert(near, end);
-    Some(near)
+    self.ends.insert(near, Endpoint::outbound(from.clone(), to.clone(), far, Arc::clone(client)));
+    self.ends.insert(far, Endpoint::inbound(to.clone(), from.clone(), near));
+    for (number, key) in [(near, (from.clone(), to.clone())), (far, (to.clone(), from.clone()))] {
+      let (mode, direction) = self.rules.get(&key).copied().unwrap_or((ThrottleMode::Unthrottled, Direction::Both));
+      self.command(now, number, (mode, direction), &mut told);
+    }
+    Some((near, told))
+  }
+
+  /// `ThrottlerTransportAdapter.scala:367-377`. A new connection to a node waits for the first command for
+  /// what the node receives, which hands it to the listener or ends it (`:499-515`).
+  fn command(&mut self, now: u64, number: u64, (mode, direction): (ThrottleMode, Direction), told: &mut Notifications) {
+    let Some(end) = self.ends.get_mut(&number) else { return };
+    end.rule(now, mode, direction, told);
+    if end.stage != Stage::WaitMode || !direction.includes(Direction::Receive) {
+      return;
+    }
+    match self.listeners.get(&end.node).filter(|_| mode != ThrottleMode::Blackhole) {
+      | Some(acceptor) => {
+        end.stage = Stage::WaitUpstreamListener;
+        told.accept(Arc::clone(acceptor), number);
+      },
+      | None => self.end(number, ConnectionEvent::Closed, told),
+    }
+  }
+
+  /// Gives the end that a listener has got to its stream (`ThrottlerTransportAdapter.scala:517-525`).
+  pub(super) fn register(&mut self, now: u64, number: u64, observer: Arc<dyn RemoteTcpObserver>) -> Notifications {
+    let mut told = Notifications::default();
+    if let Some(end) = self.ends.get_mut(&number) {
+      end.register(now, observer, &mut told);
+    }
+    told
   }
 
   fn between(&self, node: &NodeKey, peer: &NodeKey) -> Vec<u64> {
@@ -97,9 +102,7 @@ impl Switchboard {
     let mut told = Notifications::default();
     self.rules.insert((node.clone(), peer.clone()), (mode, direction));
     for number in self.between(node, peer) {
-      if let Some(end) = self.ends.get_mut(&number) {
-        end.rule(now, mode, direction, &mut told);
-      }
+      self.command(now, number, (mode, direction), &mut told);
       self.retry(now, number, &mut told);
     }
     told
@@ -206,8 +209,17 @@ impl Switchboard {
     }
     end.output_closed = true;
     let other = end.other;
-    if let Some(peer) = self.ends.get_mut(&other) {
-      peer.peer_closes(told);
+    self.peer_closes(other, told);
+  }
+
+  /// Tells the end `number` that its peer has ended its output. A connection that waits for a command is over
+  /// with that, and its node never sees it (`ThrottlerTransportAdapter.scala:473,570-571`).
+  fn peer_closes(&mut self, number: u64, told: &mut Notifications) {
+    let Some(end) = self.ends.get_mut(&number) else { return };
+    if end.stage == Stage::WaitMode {
+      self.end(number, ConnectionEvent::Closed, told);
+    } else {
+      end.peer_closes(told);
     }
   }
 
@@ -217,11 +229,17 @@ impl Switchboard {
     let Some(end) = self.ends.get_mut(&number).filter(|end| !end.finished) else { return };
     let (other, is_reset) = (end.other, event == ConnectionEvent::Aborted);
     end.finish(event, told);
-    let Some(peer) = self.ends.get_mut(&other) else { return };
-    if is_reset {
+    if end.stage == Stage::WaitMode {
+      // No stream has this end, so none can let it go.
+      self.ends.remove(&number);
+    }
+    if !is_reset {
+      self.peer_closes(other, told);
+    } else if let Some(peer) = self.ends.get_mut(&other) {
       peer.finish(ConnectionEvent::ErrorClosed(RESET.to_owned()), told);
-    } else {
-      peer.peer_closes(told);
+      if peer.stage == Stage::WaitMode {
+        self.ends.remove(&other);
+      }
     }
   }
 
@@ -238,8 +256,8 @@ impl Switchboard {
   pub(super) fn forget(&mut self, number: u64) -> Notifications {
     let mut told = Notifications::default();
     self.end(number, ConnectionEvent::Aborted, &mut told);
-    if let Some(end) = self.ends.remove(&number) {
-      told.release(end.into_observer());
+    if let Some(observer) = self.ends.remove(&number).and_then(Endpoint::into_observer) {
+      told.release(observer);
     }
     told
   }

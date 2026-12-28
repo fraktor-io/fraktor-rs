@@ -18,19 +18,19 @@ use std::sync::Arc;
 
 use fraktor_remote_port::tcp::{RemoteTcpIncomingPort, RemoteTcpObserver};
 
-use super::{NodeKey, SimulatedConnection, SimulatedNetwork, WeakNetwork};
+use super::{SimulatedConnection, SimulatedNetwork, WeakNetwork};
 
-/// A connection that waits for the stream of the node that has accepted it.
+/// A connection that waits for the stream of the node that has accepted it (`WaitUpstreamListener`).
+/// Dropping it resets the connection.
 pub(super) struct SimulatedIncoming {
   network: WeakNetwork,
-  /// Who connects, until the connection is there.
-  client: Option<(NodeKey, Arc<dyn RemoteTcpObserver>)>,
-  node: NodeKey,
+  /// The number of the end, until a stream has it.
+  number: Option<u64>,
 }
 
 impl SimulatedIncoming {
-  pub(super) const fn new(network: WeakNetwork, client: (NodeKey, Arc<dyn RemoteTcpObserver>), node: NodeKey) -> Self {
-    Self { network, client: Some(client), node }
+  pub(super) const fn new(network: WeakNetwork, number: u64) -> Self {
+    Self { network, number: Some(number) }
   }
 }
 
@@ -41,19 +41,19 @@ impl RemoteTcpIncomingPort for SimulatedIncoming {
       server.connect_failed("the network is gone".to_owned());
       return;
     };
-    let Some((from, client)) = self.client.take() else { return };
+    let Some(number) = self.number.take() else { return };
     let now = network.now();
-    let (near, far) =
-      network.board().connect(now, (from, Arc::clone(&client)), (self.node.clone(), Arc::clone(&server)));
-    server.connected(Box::new(SimulatedConnection::new(self.network.clone(), far)));
-    client.connected(Box::new(SimulatedConnection::new(self.network.clone(), near)));
+    let told = network.board().register(now, number, Arc::clone(&server));
+    server.connected(Box::new(SimulatedConnection::new(self.network.clone(), number)));
+    told.send(&network);
   }
 }
 
 impl Drop for SimulatedIncoming {
   fn drop(&mut self) {
-    if let Some((_, client)) = self.client.take() {
-      client.connect_failed("Connection reset by peer".to_owned());
+    // The end goes as that of a connection whose stream has dropped it.
+    if let Some(number) = self.number.take() {
+      drop(SimulatedConnection::new(self.network.clone(), number));
     }
   }
 }

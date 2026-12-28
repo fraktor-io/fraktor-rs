@@ -112,7 +112,7 @@ impl Side {
 
   fn poll(&mut self) {
     let mut slot = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
-    let connection = slot.as_mut().expect("the nodes have been connected");
+    let Some(connection) = slot.as_mut() else { return };
     while let Some(event) = connection.poll_event() {
       let end = match event {
         | ConnectionEvent::Received(bytes) => {
@@ -164,8 +164,10 @@ impl ConnectionHost {
     self.open("a", "b", self.a.connection.clone());
   }
 
-  /// `b` connects to `a`, which may not get the connection.
+  /// `b` connects to `a`, which lets go of its earlier connection, and may not get this one.
   pub(crate) fn peer_connects(&mut self) {
+    let earlier = self.a.connection.lock().unwrap_or_else(PoisonError::into_inner).take();
+    drop(earlier);
     self.open("b", "a", self.b.connection.clone());
   }
 

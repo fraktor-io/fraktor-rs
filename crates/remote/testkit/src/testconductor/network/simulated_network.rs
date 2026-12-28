@@ -71,26 +71,26 @@ impl SimulatedNetwork {
   pub fn set_throttle(&self, node: &NodeKey, peer: &NodeKey, direction: Direction, mode: ThrottleMode) {
     let now = self.now();
     let told = self.board().set_throttle(now, (node, peer), direction, mode);
-    told.send();
+    told.send(self);
   }
 
   /// Closes the connections of `node` to `peer`. The peer reads the end of the stream.
   pub fn disconnect(&self, node: &NodeKey, peer: &NodeKey) {
     let told = self.board().end_between(node, peer, &ConnectionEvent::Closed);
-    told.send();
+    told.send(self);
   }
 
   /// Resets the connections of `node` to `peer`. What has not been read is lost.
   pub fn abort(&self, node: &NodeKey, peer: &NodeKey) {
     let told = self.board().end_between(node, peer, &ConnectionEvent::Aborted);
-    told.send();
+    told.send(self);
   }
 
   /// Passes on what is due by now, and tries refused writes again.
   pub fn run_due(&self) {
     let now = self.now();
     let told = self.board().run_due(now);
-    told.send();
+    told.send(self);
   }
 
   /// Returns when the next payload that a node holds back is due, in nanoseconds of the clock. A write that

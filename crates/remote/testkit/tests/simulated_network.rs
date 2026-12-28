@@ -22,13 +22,18 @@ mod support {
   mod connection_pair;
   mod test_nodes;
 
-  pub(super) use connection_pair::{events, read, ConnectionPair};
+  pub(super) use connection_pair::{connect_a, events, read, take, ConnectionPair, Observer, Slot};
   pub(super) use test_nodes::TestNodes;
 }
 
-use std::{sync::Arc, time::Duration};
+use std::{
+  sync::{Arc, Mutex},
+  time::Duration,
+};
 
-use fraktor_remote_port::tcp::{ConnectionCloseCommand, ConnectionEvent};
+use fraktor_remote_port::tcp::{
+  ConnectionAcceptor, ConnectionCloseCommand, ConnectionEvent, RemoteTcpConnectionPort, RemoteTcpIncomingPort,
+};
 use fraktor_remote_testkit::{
   testconductor::{
     network::{NodeKey, SimulatedNetwork},
@@ -37,7 +42,7 @@ use fraktor_remote_testkit::{
   FakeClock,
 };
 
-use support::{events, read, ConnectionPair, TestNodes};
+use support::{connect_a, events, read, take, ConnectionPair, Observer, Slot, TestNodes};
 
 fn open() -> (Arc<FakeClock>, SimulatedNetwork, ConnectionPair) {
   let clock = Arc::new(FakeClock::new(2_000_000_000));
@@ -163,9 +168,8 @@ fn a_node_does_not_get_a_connection_from_a_node_that_it_drops() {
   let (a, b) = (NodeKey::new("a", 1), NodeKey::new("b", 1));
   for direction in [Direction::Receive, Direction::Both] {
     network.set_throttle(&b, &a, direction, ThrottleMode::Blackhole);
-    let (near, far, _) = ConnectionPair::connect(&network);
-    assert!(far.is_none(), "`b` gets a connection that it drops: {direction:?}");
-    let mut near = near.expect("`a` is connected before `b` knows who connects");
+    let (mut near, far, _) = ConnectionPair::connect(&network);
+    assert!(take(&far).is_none(), "`b` gets a connection that it drops: {direction:?}");
     assert_eq!(read(&mut near), [ConnectionEvent::PeerClosed]);
     near.write(vec![1]);
     let told = events(&mut near);
@@ -176,6 +180,117 @@ fn a_node_does_not_get_a_connection_from_a_node_that_it_drops() {
     pair.a.write(vec![2]);
     assert_eq!(read(&mut pair.b), [ConnectionEvent::Received(vec![2])]);
   }
+}
+
+/// The last command to `b` is for what it sends alone, so it does not get the connection of `a` yet.
+fn connect_and_wait(network: &SimulatedNetwork) -> (Box<dyn RemoteTcpConnectionPort>, Slot) {
+  rule_b(network, Direction::Send, ThrottleMode::Unthrottled);
+  let (near, far, _) = ConnectionPair::connect(network);
+  assert!(take(&far).is_none(), "`b` gets a connection before a command for what it receives");
+  (near, far)
+}
+
+fn rule_b(network: &SimulatedNetwork, direction: Direction, mode: ThrottleMode) {
+  network.set_throttle(&NodeKey::new("b", 1), &NodeKey::new("a", 1), direction, mode);
+}
+
+#[test]
+fn a_new_connection_waits_for_a_command_for_what_the_node_receives() {
+  let clock = Arc::new(FakeClock::new(0));
+  let network = SimulatedNetwork::new(clock.clone());
+  let (mut near, far) = connect_and_wait(&network);
+  for byte in [1, 2] {
+    near.write(vec![byte; 100]);
+    assert_eq!(events(&mut near), [ConnectionEvent::WriteAck]);
+  }
+  rule_b(&network, Direction::Send, ThrottleMode::Blackhole);
+  network.run_due();
+  assert_eq!(network.next_due_nanos(), None);
+  assert!(take(&far).is_none(), "one more command for what `b` sends");
+
+  // The first payload does not wait for tokens, and the second one does.
+  rule_b(&network, Direction::Receive, ThrottleMode::from_bits_per_second(8000));
+  let mut far = take(&far).expect("`b` gets the connection");
+  assert_eq!(read(&mut far), [ConnectionEvent::Received(vec![1; 100])]);
+  assert_eq!(read(&mut far), []);
+  clock.advance(Duration::from_millis(100));
+  network.run_due();
+  assert_eq!(events(&mut far), [ConnectionEvent::Received(vec![2; 100])]);
+
+  // The command for what `b` sends has been kept.
+  far.write(vec![3]);
+  assert_eq!(events(&mut far), [ConnectionEvent::WriteAck]);
+  assert_eq!(read(&mut near), []);
+}
+
+#[test]
+fn a_connection_that_waits_ends_when_the_node_drops_the_peer() {
+  for direction in [Direction::Receive, Direction::Both] {
+    let network = SimulatedNetwork::new(Arc::new(FakeClock::new(2_000_000_000)));
+    let (mut near, far) = connect_and_wait(&network);
+    near.write(vec![1]);
+    rule_b(&network, direction, ThrottleMode::Blackhole);
+    assert_eq!(read(&mut near), [ConnectionEvent::WriteAck, ConnectionEvent::PeerClosed]);
+    rule_b(&network, direction, ThrottleMode::Unthrottled);
+    assert!(take(&far).is_none(), "`b` gets a connection that it has dropped: {direction:?}");
+  }
+}
+
+/// Ends the connection to which it gets the end of `a`.
+type Ending<'a> = &'a dyn Fn(&mut Box<dyn RemoteTcpConnectionPort>);
+
+#[test]
+fn a_connection_that_ends_while_it_waits_is_never_seen() {
+  let (a, b) = (NodeKey::new("a", 1), NodeKey::new("b", 1));
+  let network = SimulatedNetwork::new(Arc::new(FakeClock::new(2_000_000_000)));
+  let ends: [Ending; 5] = [
+    &|near| near.close(ConnectionCloseCommand::Close),
+    &|near| near.close(ConnectionCloseCommand::ConfirmedClose),
+    &|near| near.close(ConnectionCloseCommand::Abort),
+    &|_| network.disconnect(&b, &a),
+    &|_| network.abort(&b, &a),
+  ];
+  let mut told = Vec::new();
+  for end in ends {
+    let (mut near, far) = connect_and_wait(&network);
+    end(&mut near);
+    told.extend(read(&mut near));
+    rule_b(&network, Direction::Both, ThrottleMode::Unthrottled);
+    assert!(take(&far).is_none(), "`b` gets a connection that has ended");
+  }
+  let [closed, confirmed, aborted, by_peer, reset] = &told[..] else { panic!("one end each: {told:?}") };
+  assert_eq!((closed, confirmed), (&ConnectionEvent::Closed, &ConnectionEvent::ConfirmedClosed));
+  assert_eq!((aborted, by_peer), (&ConnectionEvent::Aborted, &ConnectionEvent::PeerClosed));
+  assert!(matches!(reset, ConnectionEvent::ErrorClosed(_)), "{reset:?}");
+}
+
+/// Keeps a connection that nobody has registered for.
+struct LateAcceptor(Arc<Mutex<Option<Box<dyn RemoteTcpIncomingPort>>>>);
+
+impl ConnectionAcceptor for LateAcceptor {
+  fn accepted(&self, connection: Box<dyn RemoteTcpIncomingPort>) {
+    *self.0.lock().expect("no panic") = Some(connection);
+  }
+}
+
+#[test]
+fn a_peer_is_connected_before_anybody_registers_for_the_connection() {
+  let network = SimulatedNetwork::new(Arc::new(FakeClock::new(2_000_000_000)));
+  let incoming = Arc::new(Mutex::new(None));
+  let take_incoming = || incoming.lock().expect("no panic").take().expect("`b` accepts `a`");
+  network.listen(NodeKey::new("b", 1), Box::new(LateAcceptor(incoming.clone())));
+
+  let mut near = connect_a(&network);
+  near.write(vec![1]);
+  let far = Slot::default();
+  take_incoming().register(Box::new(Observer(far.clone())));
+  let mut far = take(&far).expect("`b` has registered");
+  assert_eq!(read(&mut far), [ConnectionEvent::Received(vec![1])]);
+
+  let mut near = connect_a(&network);
+  drop(take_incoming());
+  let told = read(&mut near);
+  assert!(matches!(told[..], [ConnectionEvent::ErrorClosed(_)]), "{told:?}");
 }
 
 #[test]

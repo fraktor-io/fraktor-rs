@@ -24,6 +24,7 @@ mod simulated_connection;
 mod simulated_connector;
 mod simulated_incoming;
 mod simulated_network;
+mod stage;
 mod switchboard;
 
 use endpoint::Endpoint;
@@ -31,6 +32,7 @@ use notifications::Notifications;
 use simulated_connection::SimulatedConnection;
 use simulated_incoming::SimulatedIncoming;
 use simulated_network::WeakNetwork;
+use stage::Stage;
 use switchboard::Switchboard;
 
 pub use node_key::NodeKey;
