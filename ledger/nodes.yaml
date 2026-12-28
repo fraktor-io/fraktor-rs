@@ -23115,6 +23115,10 @@ nodes:
   rust:
     crate: fraktor-persistence-testkit
     test_file: crates/persistence/testkit/tests/durable_state_behavior_test_kit_spec.rs
+    tests_not_counted:
+    - test: clear_the_state_for_good_while_a_write_is_open
+      kind: auxiliary
+      reason: 'Regression test verifying that clearing the in-memory store ignores writes started before the clear (#950).'
   goal: null
   verified_against: v2.0.0
 - id: persistence-testkit/src/test/scala/org/apache/pekko/persistence/testkit/scaladsl/EventSourcedBehaviorTestKitSpec.scala
