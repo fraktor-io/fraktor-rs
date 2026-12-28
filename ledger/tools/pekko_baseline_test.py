@@ -255,10 +255,7 @@ def test_find_stale_refs_allows_only_history_directory_paths() -> None:
         (root / "docs").mkdir()
         (root / "docs" / "old-goal.md").write_text(f"{OLD}\n", encoding="utf-8")
         hits = pekko_baseline.find_stale_refs(root, baseline())
-        assert [h.split(": ", 1)[0] for h in hits] == [
-            "tools/pekko-source/x.md:3",
-            "tools/pekko-source/x.md:4",
-        ], hits
+        assert [h.split(": ", 1)[0] for h in hits] == ["tools/pekko-source/x.md:3", "tools/pekko-source/x.md:4"], hits
         # 同じ行を現役の経路に追跡ファイルとして置けば検出する
         git("add", "tools/pekko-source/x.md", cwd=root)
         tracked = root / "tools" / "pekko-source" / "y.md"
@@ -734,6 +731,22 @@ def test_rust_parser_handles_block_comments_attrs_char_literals_and_modules() ->
         assert str((src / "only_in_main.rs").resolve()) not in mod_map, mod_map
 
 
+def test_module_map_looks_beside_a_file_loaded_by_a_path_attribute() -> None:
+    """`#[path]` で読んだファイルの子モジュールは、mod.rs と同じく、そのファイルの隣から探す。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "crate/src"
+        _write(src / "lib.rs", "mod list;\n")
+        _write(src / "list.rs", "mod value;\n")
+        _write(src / "list/value.rs", '#[cfg(test)]\n#[path = "value_test.rs"]\nmod tests;\n')
+        _write(src / "list/value_test.rs", "mod list_spec_test;\n")
+        _write(src / "list/list_spec_test.rs", "")
+        _write(src / "list/value_test/list_spec_test.rs", "")
+        mod_map = build_module_map(src)
+        beside = str((src / "list/list_spec_test.rs").resolve())
+        assert mod_map.get(beside) == [["list", "value", "tests", "list_spec_test"]], mod_map
+        assert str((src / "list/value_test/list_spec_test.rs").resolve()) not in mod_map, mod_map
+
+
 def test_comment_attribution_preserves_section_heading_and_rejects_ambiguous_bare_quote() -> None:
     """#463 A5: 空行を跨ぐ節見出し引き継ぎ・見出し無し引用の拒否・曖昧主テストの拒否。"""
     assert case_from_comments([' "overflow"']) is None, "A5c: bare quoted comment without heading must return None"
@@ -987,10 +1000,7 @@ def test_open_difference_issues_recognizes_english_temporary_category() -> None:
                 "resolution_plan": "plan",
                 "status": status,
             }
-            _write(
-                root / "docs/pekko-differences" / filename,
-                yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
-            )
+            _write(root / "docs/pekko-differences" / filename, yaml.safe_dump(doc, allow_unicode=True, sort_keys=False))
 
         assert _open_difference_issues(root) == {101, 102, 103, 104, 105}
 
@@ -1305,6 +1315,7 @@ def main() -> int:
         test_check_node_normalizes_carried_and_outside_paths,
         test_check_node_checks_each_outside_file_against_its_own_crate,
         test_rust_parser_handles_block_comments_attrs_char_literals_and_modules,
+        test_module_map_looks_beside_a_file_loaded_by_a_path_attribute,
         test_comment_attribution_preserves_section_heading_and_rejects_ambiguous_bare_quote,
         test_scala_parser_handles_inline_braces_interpolated_duplicates_helpers_and_headingless,
         test_check_node_rejects_category_overlap_and_non_list_when_unported,

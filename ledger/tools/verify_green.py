@@ -31,7 +31,9 @@ all_pass=false・rust_build_paused=true と理由を出して止める（gates �
 終了コードは常に 0 で、合否は JSON の all_pass が持つ。
 
 ゲート:
-  test     cargo test -p <crate>（クレート全体。既存テストの退行検出を含む）
+  test     cargo test -p <crate>（クレート全体。既存テストの退行検出を含む）。lib の試験を
+           自分のパッケージで走らせないクレート（ledger_test_runs.TEST_RUNS の行）は、
+           その行の実行も続けて走らせ、どちらかが失敗すれば fail
   clippy   cargo clippy -p <crate> --all-targets -- -D warnings
   fmt      cargo fmt --check
   syn_checker  tools/syn-check を対象クレートのディレクトリに対して実行する。
@@ -167,6 +169,18 @@ def run(cmd: list[str], timeout: int = 840) -> dict:
         return {"result": "pass" if proc.returncode == 0 else "fail", "detail": (proc.stdout + proc.stderr)[-800:]}
     except Exception as e:  # 起動できない・タイムアウト等は fail として報告する
         return {"result": "fail", "detail": f"{type(e).__name__}: {e}"}
+
+
+def run_tests(crate: str) -> dict:
+    """クレートの試験をすべて走らせる。最初に失敗した実行の結果を返す。"""
+    import ledger_test_runs
+
+    result = {"result": "fail", "detail": "no test command"}
+    for command in ledger_test_runs.crate_test_commands(crate, crate_dir(crate)):
+        result = run(command)
+        if result["result"] != "pass":
+            break
+    return result
 
 
 def crate_dir(crate: str) -> str | None:
@@ -412,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         completion = completion or payload
     gates = {
-        "test": run(["cargo", "test", "-p", crate]),
+        "test": run_tests(crate),
         "clippy": run(["cargo", "clippy", "-p", crate, "--all-targets", "--", "-D", "warnings"]),
         "fmt": run(["cargo", "fmt", "--check"]),
         "syn_checker": run_syn_checker(crate),

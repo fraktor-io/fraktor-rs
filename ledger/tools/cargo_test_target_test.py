@@ -11,6 +11,7 @@ result names as if the file were its own binary. `ConsolidatedHarness` runs
 verify_red and verify_green with the real cargo on such a crate.
 """
 
+import os
 import sys
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cargo_test_target import CargoTarget, resolve, scope_output
+from ledger_test_runs import TEST_RUNS, TestRun
 from mixed_completion_test_fixture import CompletionTest
 from mixed_completion_test_workspace import MAIN, NODE, RESPONSE, UNFILLED, not_built, row, rust_tests, scala
 from verify_red import parse_passed
@@ -135,6 +137,67 @@ class ResolveTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.assertEqual(resolve(Path(temporary.name) / "tests" / "s.rs"), CargoTarget("s"))
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+KERNEL_SRC = "crates/actor/kernel/src/kernel"
+KERNEL_RUN = TEST_RUNS["crates/actor/kernel"]
+
+
+class ResolveSourceTest(unittest.TestCase):
+    """A file under `src/` runs in the lib test run of its crate (ledger_test_runs)."""
+
+    def at_root(self, root: Path) -> None:
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(root)
+
+    def crate(self, lib: str, manifest: str = AUTOTESTS_MANIFEST) -> Crate:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        crate = Crate(Path(temporary.name), manifest, {"src/lib.rs": lib, "src/a_test.rs": "\n"})
+        self.at_root(Path(temporary.name))
+        return crate
+
+    def test_kernel_specs_of_the_ledger_run_through_kernel_source_tests(self):
+        self.at_root(REPO_ROOT)
+        for file, module in (
+            (
+                "collections/double_linked_list/list_spec_test.rs",
+                "collections::double_linked_list::double_linked_list_value::tests::list_spec_test",
+            ),
+            ("collections/immutable_int_map/int_map_spec_test.rs", "collections::immutable_int_map::int_map_spec_test"),
+            ("sync/system_message_list_spec_test.rs", "sync::atomic_list::tests::system_message_list_spec_test"),
+        ):
+            with self.subTest(file):
+                command = resolve(f"{KERNEL_SRC}/{file}").command("fraktor-actor-kernel")
+                self.assertEqual(
+                    command,
+                    [
+                        *("cargo", "test", "--manifest-path", "tools/kernel-source-tests/Cargo.toml", "--lib"),
+                        *("--no-default-features", "--features", "test-support,blocking-api"),
+                        f"kernel_crate::kernel::{module}::",
+                    ],
+                )
+
+    def test_bundle_integration_modules_keep_their_harness(self):
+        self.at_root(REPO_ROOT)
+        target = resolve("crates/actor/bundle/tests/frequency_list_spec.rs")
+        self.assertEqual(target, CargoTarget("integration", "frequency_list_spec"))
+
+    def test_source_file_of_another_crate_runs_its_own_lib_tests(self):
+        target = self.crate("#[cfg(test)]\nmod a_test;\n").resolve("src/a_test.rs")
+        self.assertEqual(target, CargoTarget("a_test", "a_test", TestRun(package="c")))
+        self.assertEqual(target.command("c"), ["cargo", "test", "-p", "c", "--lib", "a_test::"])
+
+    def test_source_file_that_no_module_path_or_no_run_reaches_keeps_the_stem(self):
+        self.assertEqual(self.crate("\n").resolve("src/a_test.rs"), CargoTarget("a_test"))
+        without_run = self.crate("#[cfg(test)]\nmod a_test;\n", AUTOTESTS_MANIFEST + "\n[lib]\ntest = false\n")
+        self.assertEqual(without_run.resolve("src/a_test.rs"), CargoTarget("a_test"))
+
+    def test_nested_module_results_read_as_the_file_own_binary(self):
+        module = KERNEL_RUN.full_name(["kernel", "a"], "a_test")
+        output = f"test {module}::one ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured\n"
+        self.assertIn("test one ... ok", scope_output(0, output, module)[1].splitlines())
 
 
 class ScopeOutputTest(unittest.TestCase):
