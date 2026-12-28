@@ -61,7 +61,6 @@ const WAITING_HOST_PARTS_AT: &str = "secondJoins";
 const LIMIT: Duration = Duration::from_secs(10);
 const SETTLE: Duration = Duration::from_secs(1);
 const FACTORY_FAILED: &str = "the factory failed";
-const REJECTED_TWICE: &str = "executeTask was rejected twice!";
 
 /// Scales `duration` by `FRAKTOR_TEST_TIME_FACTOR`, as CI slows the runner's
 /// clock down.
@@ -259,25 +258,24 @@ impl ShardBoundary for FactoryBoundary {
 }
 
 /// Submits a task to `context`: the caller got the executor when the task
-/// ran, and was refused when the submission was rejected.
+/// ran, and was refused when the executor returned the task.
 fn submit_on(context: &dyn TaskExecutor) -> &'static str {
   let ran = Arc::new(AtomicBool::new(false));
   let flag = Arc::clone(&ran);
-  let submitted = catch_unwind(AssertUnwindSafe(|| {
-    context.execute(Box::new(move || flag.store(true, Ordering::SeqCst)));
-  }));
+  let submitted =
+    catch_unwind(AssertUnwindSafe(|| context.execute(Box::new(move || flag.store(true, Ordering::SeqCst)))));
   match submitted {
-    | Ok(()) if ran.load(Ordering::SeqCst) => "got",
-    | Ok(()) => "lost",
+    | Ok(Ok(())) if ran.load(Ordering::SeqCst) => "got",
+    | Ok(Ok(())) => "lost",
+    | Ok(Err(ExecutionFailure::Rejected(_))) => "refused",
+    | Ok(Err(ExecutionFailure::NoThread(_))) => "no thread",
     | Err(payload) => {
       let text = payload
         .downcast_ref::<String>()
         .cloned()
         .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_string()))
         .unwrap_or_default();
-      if text.contains(REJECTED_TWICE) {
-        "refused"
-      } else if text.contains(FACTORY_FAILED) {
+      if text.contains(FACTORY_FAILED) {
         "panicked"
       } else {
         "other panic"
