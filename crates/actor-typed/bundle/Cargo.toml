@@ -1,0 +1,54 @@
+[package]
+name = "fraktor-actor-typed"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Typed actor bundle for fraktor-rs that starts typed actor systems on std and Tokio"
+keywords = ["actor", "typed", "concurrency", "pekko", "fraktor"]
+categories = ["concurrency", "asynchronous", "no-std"]
+publish = false
+autotests = false
+exclude = ["**/*.qnt"]
+
+[lints]
+workspace = true
+
+# No `links` here: `fraktor-actor` alone defines the execution host of the
+# binary, and these features only choose which host it defines (#999).
+[features]
+default = ["std"]
+std = ["fraktor-actor/std", "fraktor-actor-typed-kernel/blocking-api"]
+tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
+wasm = ["fraktor-actor/wasm"]
+embassy = ["fraktor-actor/embassy"]
+tracing = ["std", "fraktor-actor/tracing"]
+test-support = ["fraktor-actor/test-support"]
+
+[dependencies]
+# A path of its own: the workspace entry has the default features on, and a
+# member that inherits it cannot turn them off.
+fraktor-actor = { path = "../../actor/bundle", version = "0.0.0", default-features = false }
+fraktor-actor-kernel = { workspace = true }
+fraktor-actor-typed-kernel = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
+
+[dev-dependencies]
+fraktor-actor-adaptor-std = { workspace = true }
+fraktor-actor-port = { workspace = true }
+fraktor-testkit = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time"] }
+
+[[test]]
+name = "typed_actor_bundle_spec"
+path = "tests/typed_actor_bundle_spec.rs"
+required-features = ["std"]
+
+[[test]]
+name = "typed_actor_bundle_tokio_spec"
+path = "tests/typed_actor_bundle_tokio_spec.rs"
+required-features = ["tokio"]

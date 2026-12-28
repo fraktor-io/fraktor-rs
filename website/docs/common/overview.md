@@ -44,6 +44,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-actor-adaptor-wasm` | Single-threaded WebAssembly host for a browser or Node event loop | Wasm without threads |
 | `fraktor-actor-adaptor-embassy` | Embassy single-executor host for Cortex-M microcontrollers | `no_std` + `alloc` |
 | `fraktor-actor` | Public bundle that links the execution host (`std` default, optional `tokio`, `tracing`, `wasm`, and `embassy`) | Optional `std` |
+| `fraktor-actor-typed` | `TypedActorBundle`: starts typed actor systems on `std` by default, plus typed actors on Tokio with `tokio` | Optional `std` |
 
 ### Stream subsystem
 

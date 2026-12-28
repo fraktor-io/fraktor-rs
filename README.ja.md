@@ -136,6 +136,7 @@ fn main() {
 | `fraktor-actor-adaptor-std` | 標準ライブラリ上でアクター用の実行ホストと port を実装するアダプター。 | `std` |
 | `fraktor-actor-adaptor-tokio` | Tokio ランタイム上でアクター用の実行ホストと port を実装するアダプター。 | Tokio |
 | `fraktor-actor` | `std` 環境でアクターシステムを組み立てるバンドル。`adaptor` モジュールを持ち、`std`・`tokio`・`tracing` の feature を提供する。 | 任意 |
+| `fraktor-actor-typed` | 型付きアクターのバンドル。`TypedActorBundle` が `std` 上で型付きアクターシステムを起動し、`tokio` の feature では Tokio 上で型付きアクターを起動する。 | 任意 |
 | `fraktor-stream-port` | リアクティブストリームカーネル向けの sans-IO port trait 群。 | `no_std` |
 | `fraktor-stream-domain` | ストリームカーネルから切り出した純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-stream-kernel` | `no_std` + `alloc` で動くリアクティブストリームの実行カーネル。 | `no_std` |

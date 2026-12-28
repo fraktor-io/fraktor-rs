@@ -57,6 +57,7 @@ KERNEL = "fraktor-actor-kernel"
 KERNEL_DOMAIN = "fraktor-actor-domain"
 CONFIG_KERNEL = "fraktor-config-kernel"
 BUNDLE = "fraktor-actor"
+TYPED_BUNDLE = "fraktor-actor-typed"
 TYPED = "fraktor-actor-typed-kernel"
 TYPED_DOMAIN = "fraktor-actor-typed-domain"
 EDGE_DOMAIN = "fraktor-edge-domain"
@@ -127,6 +128,8 @@ ALLOWED = {
     KERNEL_DOMAIN: set(),
     KERNEL: {PORT, KERNEL_DOMAIN},
     BUNDLE: {PORT, KERNEL, ADAPTOR_EMBASSY, ADAPTOR_STD, ADAPTOR_TOKIO, ADAPTOR_WASM},
+    # The bundle starts typed systems on the runtimes of the actor bundle, and names the setups of the kernel (#3425).
+    TYPED_BUNDLE: {BUNDLE, KERNEL, TYPED},
     TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED_DOMAIN},
     TYPED_DOMAIN: set(),
     EDGE_DOMAIN: set(),
@@ -190,6 +193,8 @@ DEV_ONLY = {
     ADAPTOR_TOKIO: {TESTKIT_ITF},
     BUNDLE: {"fraktor-testkit", TESTKIT_ITF, TESTKIT_PBT},
     KERNEL: {TESTKIT_ITF, TESTKIT_PBT},
+    # The test of the caller's prerequisites counts the locks that the std adaptor makes.
+    TYPED_BUNDLE: {ADAPTOR_STD, PORT, TESTKIT},
     TYPED: {TESTKIT_ITF},
     TESTKIT: {TESTKIT_ITF},
     TESTKIT_TYPED: {TESTKIT_ITF},

@@ -173,6 +173,15 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-testkit", "dev"),
             ),
             package("fraktor-testkit", ("fraktor-actor", None)),
+            package(
+                "fraktor-actor-typed",
+                ("fraktor-actor", None),
+                ("fraktor-actor-kernel", None),
+                ("fraktor-actor-typed-kernel", None),
+                ("fraktor-actor-adaptor-std", "dev"),
+                ("fraktor-actor-port", "dev"),
+                ("fraktor-testkit", "dev"),
+            ),
             package("fraktor-actor-typed-kernel", ("fraktor-actor-kernel", None), ("fraktor-actor-typed-domain", None)),
             package("fraktor-actor-typed-domain"),
             package("fraktor-edge-domain"),
@@ -371,6 +380,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-actor-adaptor-wasm is missing from Cargo metadata",
                 "fraktor-actor-domain is missing from Cargo metadata",
                 "fraktor-actor-kernel is missing from Cargo metadata",
+                "fraktor-actor-typed is missing from Cargo metadata",
                 "fraktor-actor-typed-domain is missing from Cargo metadata",
                 "fraktor-actor-typed-kernel is missing from Cargo metadata",
                 "fraktor-edge is missing from Cargo metadata",
@@ -457,7 +467,12 @@ class CrateDependenciesTest(unittest.TestCase):
         # `fraktor-actor-typed-kernel` is built on the kernel, never the other way round (#3425).
         classic = ("port", "domain", "kernel", *(f"adaptor-{name}" for name in ("embassy", "std", "tokio", "wasm")))
         for source in ("fraktor-actor", "fraktor-testkit", *(f"fraktor-actor-{role}" for role in classic)):
-            for target in ("fraktor-actor-typed-domain", "fraktor-actor-typed-kernel", "fraktor-testkit-typed"):
+            for target in (
+                "fraktor-actor-typed",
+                "fraktor-actor-typed-domain",
+                "fraktor-actor-typed-kernel",
+                "fraktor-testkit-typed",
+            ):
                 for kind in KINDS:
                     with self.subTest(source=source, target=target, kind=kind):
                         metadata = workspace(package("fraktor-actor-adaptor-std"))
@@ -829,10 +844,22 @@ class CrateDependenciesTest(unittest.TestCase):
             ]
         self.assertEqual(violations(metadata), [])
 
+    def test_the_typed_bundle_reaching_a_domain_or_a_runtime_adaptor_fails(self) -> None:
+        for target in ("fraktor-actor-kernel-domain", "fraktor-actor-typed-domain", "fraktor-actor-adaptor-tokio"):
+            for kind in KINDS:
+                with self.subTest(target=target, kind=kind):
+                    metadata = workspace(package("fraktor-actor-adaptor-std"))
+                    bundle = next(entry for entry in metadata["packages"] if entry["name"] == "fraktor-actor-typed")
+                    bundle["dependencies"].append({"name": target, "kind": kind})
+                    self.assertEqual(
+                        violations(metadata), [f"fraktor-actor-typed depends on {target} ({kind or 'normal'})"]
+                    )
+
     def test_the_typed_crate_reaching_a_test_kit_the_bundle_or_an_adaptor_fails_in_every_kind(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
         targets = (
             "fraktor-actor",
+            "fraktor-actor-typed",
             "fraktor-actor-adaptor-std",
             "fraktor-actor-adaptor-tokio",
             "fraktor-testkit",

@@ -136,6 +136,7 @@ The workspace contains 26 library crates under `crates/` (plus the runnable `exa
 | `fraktor-actor-adaptor-std` | Standard library execution host and port adaptors for actors. | `std` |
 | `fraktor-actor-adaptor-tokio` | Tokio runtime execution host and port adaptors for actors. | Tokio |
 | `fraktor-actor` | Actor runtime bundle that assembles a system on `std`. Holds the `adaptor` module and exposes the `std`, `tokio`, and `tracing` features. | Optional |
+| `fraktor-actor-typed` | Typed actor bundle. `TypedActorBundle` starts typed actor systems on `std` and, with the `tokio` feature, typed actors on Tokio. | Optional |
 | `fraktor-stream-port` | Sans-IO port traits for the reactive stream kernel. | `no_std` |
 | `fraktor-stream-domain` | Pure value objects and decision logic extracted from the stream kernel for Lean 4 / Aeneas verification. | `no_std` |
 | `fraktor-stream-kernel` | Reactive stream execution kernel built on `no_std` + `alloc`. | `no_std` |

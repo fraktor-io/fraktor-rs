@@ -439,6 +439,19 @@ name = "fraktor-actor-port"
 version = "0.2.0"
 
 [[package]]
+name = "fraktor-actor-typed"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-adaptor-std",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "fraktor-actor-typed-kernel",
+ "fraktor-testkit",
+ "tokio",
+]
+
+[[package]]
 name = "fraktor-actor-typed-domain"
 version = "0.0.0"
 
