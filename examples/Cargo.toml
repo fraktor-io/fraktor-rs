@@ -57,13 +57,22 @@ workspace = true
 [features]
 default = ["std"]
 # Without `std` only the library builds (the thumbv7em check); the examples and tests need `std`.
-std = ["dep:fraktor-actor-typed", "fraktor-actor-kernel/blocking-api"]
+std = [
+  "dep:fraktor-actor-typed",
+  "dep:fraktor-edge-kernel",
+  "dep:fraktor-edge-kernel-domain",
+  "dep:fraktor-edge-port",
+  "fraktor-actor-kernel/blocking-api",
+]
 tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
 
 [dependencies]
 fraktor-actor-kernel = { path = "../crates/actor/kernel" }
 fraktor-actor-port = { path = "../crates/actor/port" }
 fraktor-actor-typed = { path = "../crates/actor/typed", optional = true }
+fraktor-edge-kernel = { path = "../crates/edge/kernel", optional = true }
+fraktor-edge-kernel-domain = { path = "../crates/edge/kernel-domain", optional = true }
+fraktor-edge-port = { path = "../crates/edge/port", optional = true }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
 tokio = { version = "1", default-features = false, features = ["rt", "time"], optional = true }
 
@@ -369,6 +378,10 @@ path = "examples/actor/typed/typed_tail_chopping.rs"
 [[example]]
 name = "typed_timer_buncher"
 path = "examples/actor/typed/typed_timer_buncher.rs"
+
+[[example]]
+name = "edge_gateway_lifecycle"
+path = "examples/edge/edge_gateway_lifecycle.rs"
 
 [[example]]
 name = "remote_actor_selection"

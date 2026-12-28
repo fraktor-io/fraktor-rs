@@ -1,0 +1,10 @@
+[register] sensor id=1 device=Active hub=Active
+[register] display id=2 device=Active hub=Active
+[forward] sensor=Sent hub=[(EdgeActorId(2), Sent)] display=["reading-1"]
+[reply] display=Sent hub=[(EdgeActorId(1), Sent)] sensor=["ack-1"]
+[offline] display=Reconnecting hub=Reconnecting
+[offline] display_tell=Queued waiting_in_device=1
+[offline] forward=[(EdgeActorId(2), Queued), (EdgeActorId(2), Queued)] waiting_in_hub=2
+[reconnect] dialed_before_delay=false dialed_at=500ms display=Active
+[reconnect] display=["reading-2", "reading-3"] sensor=["ack-2"] waiting_in_hub=0
+[shutdown] undelivered=["lost-1", "reading-4"] sensor=Reconnecting
