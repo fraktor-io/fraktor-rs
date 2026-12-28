@@ -54,11 +54,11 @@ fn test_behavior(probe: ActorRef<String>) -> Behavior<String> {
             Effect::none().into()
           },
           | "cmd-0" => {
-            timers.start_single_timer("key", SCHEDULED.to_owned(), Duration::ZERO);
+            timers.start_single_timer("key", SCHEDULED.to_owned(), Duration::ZERO).expect("timer start must succeed");
             Effect::none().into()
           },
           | command => {
-            timers.start_single_timer("key", SCHEDULED.to_owned(), Duration::ZERO);
+            timers.start_single_timer("key", SCHEDULED.to_owned(), Duration::ZERO).expect("timer start must succeed");
             persist_and_report(command, &probe)
           },
         }
@@ -72,7 +72,7 @@ fn test_timer_from_setup_behavior(probe: ActorRef<String>) -> Behavior<String> {
   Behaviors::setup(move |_| {
     let probe = probe.clone();
     Behaviors::with_timers(move |timers| {
-      timers.start_single_timer("key", SCHEDULED.to_owned(), Duration::ZERO);
+      timers.start_single_timer("key", SCHEDULED.to_owned(), Duration::ZERO).expect("timer start must succeed");
       let probe = probe.clone();
       let on_command = move |_: &String, command: &String| -> Effect<String, String> {
         if command == SCHEDULED {
