@@ -17,9 +17,12 @@
 //! What a consumer controller does when its consumer starts again, stops or
 //! confirms too often.
 
-use std::sync::{
-  atomic::{AtomicBool, Ordering},
-  Arc,
+use std::{
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
+  time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
@@ -37,7 +40,10 @@ use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::Logg
 
 use super::{
   reliable_delivery_chunked_path::letters,
-  reliable_delivery_path::{asked, flow_control_path, settings, DeliveryPath, Inbox},
+  reliable_delivery_path::{
+    asked, flow_control_path, read_all, registration, request, settings, ConsumerEnd, DeliveryPath, Ends, Heard, Inbox,
+    ProducerEnd, NEVER, TICK,
+  },
 };
 
 struct Pair {
@@ -471,4 +477,331 @@ fn sends_request_after_half_window_size_when_many_chunks() {
 
   path.pass(5);
   path.confirm(&path.receive(25, "1234567890123456789012345"));
+}
+
+/// The settings of `ConsumerControllerSpec.scala:33-38`, with the longest interval of Pekko's
+/// `reference.conf`.
+const SPEC_SETTINGS: ConsumerControllerSettings = ConsumerControllerSettings {
+  flow_control_window: 20,
+  resend_interval_min: RESEND_MIN,
+  resend_interval_max: Duration::from_secs(30),
+  only_flow_control: false,
+};
+const RESEND_MIN: Duration = Duration::from_secs(1);
+/// How long `expectNoMessage()` waits.
+const QUIET: Duration = Duration::from_millis(100);
+
+/// Sends the message `seq_nr` and passes it on.
+fn transfer(producer: &ProducerEnd<'_>, consumer: &ConsumerEnd<'_>, seq_nr: u64) {
+  producer.send(seq_nr);
+  consumer.pass(&producer.sent());
+}
+
+/// A started consumer controller that has confirmed the first message.
+fn after_first(ends: &Ends) -> (ProducerEnd<'_>, ConsumerEnd<'_>) {
+  let (producer, consumer) = (ends.producer(NEVER), ends.consumer(SPEC_SETTINGS));
+  consumer.start();
+  transfer(&producer, &consumer, 1);
+  consumer.confirm(&consumer.receive(1));
+  assert_eq!(producer.heard(), vec![request(0, 20, false), request(1, 20, false)]);
+  (producer, consumer)
+}
+
+// ConsumerControllerSpec.scala:55-67
+// under "ConsumerController must"
+// "resend RegisterConsumer"
+#[test]
+fn resends_register_consumer() {
+  let ends = Ends::new("ReliableDeliveryRegister");
+  let (producer, consumer) = (ends.producer(NEVER), ends.consumer(SPEC_SETTINGS));
+  consumer.command(ConsumerController::register_to_producer_controller(producer.controller.clone()));
+  assert_eq!(producer.heard(), vec![registration(&consumer)]);
+  ends.elapse(RESEND_MIN + TICK);
+  assert_eq!(producer.heard(), vec![registration(&consumer)]);
+}
+
+// ConsumerControllerSpec.scala:69-90
+// under "ConsumerController must"
+// "resend RegisterConsumer when changed to different ProducerController"
+#[test]
+fn resends_register_consumer_when_changed_to_different_producer_controller() {
+  let ends = Ends::new("ReliableDeliveryRegisterChanged");
+  let (first, second) = (ends.producer(NEVER), ends.producer(NEVER));
+  let consumer = ends.consumer(SPEC_SETTINGS);
+  consumer.start();
+  consumer.command(ConsumerController::register_to_producer_controller(first.controller.clone()));
+  assert_eq!(first.heard(), vec![registration(&consumer)]);
+  transfer(&first, &consumer, 1);
+
+  consumer.command(ConsumerController::register_to_producer_controller(second.controller.clone()));
+  assert_eq!(second.heard(), vec![registration(&consumer)]);
+  consumer.confirm(&consumer.receive(1));
+  ends.elapse(RESEND_MIN + TICK);
+  assert_eq!(second.heard(), vec![registration(&consumer)]);
+}
+
+// ConsumerControllerSpec.scala:92-111
+// under "ConsumerController must"
+// "resend initial Request"
+#[test]
+fn resends_initial_request() {
+  let ends = Ends::new("ReliableDeliveryInitialRequest");
+  let (producer, consumer) = (ends.producer(NEVER), ends.consumer(SPEC_SETTINGS));
+  transfer(&producer, &consumer, 1);
+  assert_eq!(producer.heard(), Vec::new(), "the message waits for Start");
+
+  consumer.start();
+  assert_eq!(producer.heard(), vec![request(0, 20, false)]);
+  consumer.confirm(&consumer.receive(1));
+  assert_eq!(producer.heard(), vec![request(1, 20, false)]);
+  ends.elapse(RESEND_MIN + TICK);
+  assert_eq!(producer.heard(), vec![request(1, 20, true)]);
+}
+
+// ConsumerControllerSpec.scala:113-147
+// under "ConsumerController must"
+// "send Request after half window size"
+#[test]
+fn sends_request_after_half_window_size() {
+  let ends = Ends::new("ReliableDeliveryHalfWindow");
+  let (producer, consumer) = (ends.producer(NEVER), ends.consumer(SPEC_SETTINGS));
+  consumer.start();
+  for seq_nr in 1..10 {
+    transfer(&producer, &consumer, seq_nr);
+  }
+  assert_eq!(producer.heard(), vec![request(0, 20, false)]);
+  for seq_nr in 1..10 {
+    consumer.confirm(&consumer.receive(seq_nr));
+    let expected = if seq_nr == 1 { vec![request(1, 20, false)] } else { Vec::new() };
+    assert_eq!(producer.heard(), expected, "after the confirmation of {seq_nr}");
+  }
+  ends.elapse(QUIET);
+  assert_eq!(producer.heard(), Vec::new());
+
+  transfer(&producer, &consumer, 10);
+  let tenth = consumer.receive(10);
+  ends.elapse(QUIET);
+  assert_eq!(producer.heard(), Vec::new(), "10 is not confirmed");
+  consumer.confirm(&tenth);
+  assert_eq!(producer.heard(), vec![request(10, 30, false)]);
+}
+
+// ConsumerControllerSpec.scala:149-185
+// under "ConsumerController must"
+// "detect lost message"
+#[test]
+fn detects_lost_message() {
+  let ends = Ends::new("ReliableDeliveryDetectLost");
+  let (producer, consumer) = after_first(&ends);
+  transfer(&producer, &consumer, 2);
+  consumer.confirm(&consumer.receive(2));
+
+  for seq_nr in 3..=5 {
+    producer.send(seq_nr);
+  }
+  let sent = producer.sent();
+  assert_eq!(read_all(&sent[2..]), vec![(5, false, false)]);
+  consumer.pass(&sent[2..]);
+  assert_eq!(producer.heard(), vec![Heard::Resend(3)]);
+  assert!(consumer.is_idle(), "5 is not delivered before 3 and 4");
+
+  consumer.pass(&producer.sent());
+  for seq_nr in 3..=5 {
+    consumer.confirm(&consumer.receive(seq_nr));
+  }
+}
+
+// ConsumerControllerSpec.scala:187-219
+// under "ConsumerController must"
+// "resend Request"
+#[test]
+fn resends_request() {
+  let ends = Ends::new("ReliableDeliveryResendRequest");
+  let (producer, consumer) = after_first(&ends);
+  for seq_nr in 2..=3 {
+    transfer(&producer, &consumer, seq_nr);
+    consumer.confirm(&consumer.receive(seq_nr));
+    assert_eq!(producer.heard(), Vec::new(), "only the timer asks again");
+    ends.elapse(RESEND_MIN + TICK);
+    assert_eq!(producer.heard(), vec![request(seq_nr, 20, true)]);
+  }
+
+  // The interval has grown to 1.5 seconds.
+  ends.elapse(Duration::from_millis(1100));
+  assert_eq!(producer.heard(), Vec::new());
+  ends.elapse(Duration::from_millis(400) + TICK);
+  assert_eq!(producer.heard(), vec![request(3, 20, true)]);
+}
+
+// ConsumerControllerSpec.scala:221-272
+// under "ConsumerController must"
+// "stash while waiting for consumer confirmation"
+#[test]
+fn stashes_while_waiting_for_consumer_confirmation() {
+  let ends = Ends::new("ReliableDeliveryStash");
+  let (producer, consumer) = after_first(&ends);
+  for seq_nr in 2..=4 {
+    transfer(&producer, &consumer, seq_nr);
+  }
+  let second = consumer.receive(2);
+  ends.elapse(QUIET);
+  assert!(consumer.is_idle(), "2 is not confirmed");
+  consumer.confirm(&second);
+  for seq_nr in 3..=4 {
+    consumer.confirm(&consumer.receive(seq_nr));
+  }
+
+  for seq_nr in 5..=7 {
+    producer.send(seq_nr);
+  }
+  let unconfirmed = producer.sent();
+  assert_eq!(read_all(&unconfirmed), vec![(5, false, false), (6, false, false), (7, false, false)]);
+  consumer.pass(&unconfirmed);
+  // The producer controller may send unconfirmed messages again.
+  consumer.pass(&unconfirmed);
+  transfer(&producer, &consumer, 8);
+  for seq_nr in 5..=8 {
+    consumer.confirm(&consumer.receive(seq_nr));
+  }
+  ends.elapse(QUIET);
+  assert!(consumer.is_idle(), "the copies are not delivered");
+}
+
+// ConsumerControllerSpec.scala:274-310
+// under "ConsumerController must"
+// "optionally ack messages"
+#[test]
+fn optionally_acks_messages() {
+  let ends = Ends::new("ReliableDeliveryOptionalAck");
+  let (producer, consumer) = (ends.producer(NEVER), ends.consumer(SPEC_SETTINGS));
+  let replies = Inbox::<u64>::new(&ends.kit);
+  consumer.start();
+  let ask = |seq_nr| {
+    producer.ask(seq_nr, &replies.actor_ref);
+    consumer.pass(&producer.sent());
+  };
+  ask(1);
+  consumer.confirm(&consumer.receive(1));
+  assert_eq!(producer.heard(), vec![request(0, 20, false), request(1, 20, false)]);
+  ask(2);
+  consumer.confirm(&consumer.receive(2));
+  assert_eq!(producer.heard(), vec![Heard::Ack(2)]);
+
+  ask(3);
+  transfer(&producer, &consumer, 4);
+  ask(5);
+  for (seq_nr, expected) in [(3, vec![Heard::Ack(3)]), (4, Vec::new()), (5, vec![Heard::Ack(5)])] {
+    consumer.confirm(&consumer.receive(seq_nr));
+    assert_eq!(producer.heard(), expected, "after the confirmation of {seq_nr}");
+  }
+}
+
+// ConsumerControllerSpec.scala:350-367
+// under "ConsumerController must"
+// "stop ConsumerController when consumer is stopped"
+#[test]
+fn stops_when_consumer_is_stopped() {
+  let ends = Ends::new("ReliableDeliveryConsumerStopped");
+  let (_producer, consumer) = after_first(&ends);
+  assert!(!consumer.has_stopped(), "the consumer runs");
+  consumer.stop_destination();
+  assert!(consumer.has_stopped(), "the controller stops with its consumer");
+}
+
+// ConsumerControllerSpec.scala:369-380
+// under "ConsumerController must"
+// "stop ConsumerController when consumer is stopped before first message"
+#[test]
+fn stops_when_consumer_is_stopped_before_first_message() {
+  let ends = Ends::new("ReliableDeliveryConsumerStoppedEarly");
+  let consumer = ends.consumer(SPEC_SETTINGS);
+  consumer.start();
+  assert!(!consumer.has_stopped(), "the consumer runs");
+  consumer.stop_destination();
+  assert!(consumer.has_stopped(), "the controller stops with its consumer");
+}
+
+// ConsumerControllerSpec.scala:382-410
+// under "ConsumerController must"
+// "deduplicate resend of first message"
+#[test]
+fn deduplicates_resend_of_first_message() {
+  let ends = Ends::new("ReliableDeliveryDuplicateFirst");
+  let (producer, consumer) = (ends.producer(NEVER), ends.consumer(SPEC_SETTINGS));
+  consumer.start();
+  producer.send(1);
+  let first = producer.sent();
+  consumer.pass(&first);
+  assert_eq!(producer.heard(), vec![request(0, 20, false)]);
+  consumer.pass(&first);
+  consumer.confirm(&consumer.receive(1));
+  assert_eq!(producer.heard(), vec![request(1, 20, false)]);
+  consumer.pass(&first);
+  ends.elapse(QUIET);
+  assert!(consumer.is_idle(), "the copy is not delivered");
+
+  // The first message of another producer controller is not a copy.
+  let second = ends.producer(NEVER);
+  transfer(&second, &consumer, 1);
+  assert_eq!(second.heard(), vec![request(0, 20, false)]);
+  consumer.confirm(&consumer.receive(1));
+  assert_eq!(second.heard(), vec![request(1, 20, false)]);
+}
+
+// ConsumerControllerSpec.scala:412-438
+// under "ConsumerController must"
+// "request window after first"
+#[test]
+fn requests_window_after_first() {
+  let ends = Ends::new("ReliableDeliveryWindowAfterFirst");
+  let consumer = ends.consumer(SPEC_SETTINGS);
+  consumer.start();
+  for first in [1, 23, 7] {
+    let producer = if first == 1 { ends.producer(NEVER) } else { ends.producer_after(first - 1) };
+    producer.send(first);
+    let sent = producer.sent();
+    assert_eq!(read_all(&sent), vec![(first, true, false)]);
+    consumer.pass(&sent);
+    assert_eq!(producer.heard(), vec![request(0, first + 20 - 1, false)]);
+    consumer.confirm(&consumer.receive(first));
+  }
+}
+
+// ConsumerControllerSpec.scala:440-485
+// under "ConsumerController must"
+// "handle first message when waiting for lost (resending)"
+#[test]
+fn handles_first_message_when_waiting_for_lost() {
+  let ends = Ends::new("ReliableDeliveryFirstWhileResending");
+  let producer = ends.producer_after(40);
+  let consumer = ends.consumer(SPEC_SETTINGS);
+  for seq_nr in 41..=45 {
+    producer.send(seq_nr);
+  }
+  let sent = producer.sent();
+  let expected: Vec<_> = (41..=45).map(|seq_nr| (seq_nr, seq_nr == 41, false)).collect();
+  assert_eq!(read_all(&sent), expected);
+  // The messages wait for Start.
+  for index in [3, 0, 4] {
+    consumer.pass(&sent[index..=index]);
+  }
+  assert_eq!(producer.heard(), Vec::new());
+
+  // 44 is not the first one, so everything is sent again and the waiting messages are dropped.
+  consumer.start();
+  assert_eq!(producer.heard(), vec![Heard::Resend(0)]);
+  assert!(consumer.is_idle(), "41 was dropped");
+  let resent = producer.sent();
+  assert_eq!(read_all(&resent), expected);
+  consumer.pass(&resent);
+  assert_eq!(producer.heard(), vec![request(0, 60, false)]);
+
+  consumer.confirm(&consumer.receive(41));
+  assert_eq!(producer.heard(), vec![request(41, 60, false)]);
+  for seq_nr in 42..=45 {
+    consumer.confirm(&consumer.receive(seq_nr));
+  }
+  producer.sent();
+  transfer(&producer, &consumer, 46);
+  consumer.confirm(&consumer.receive(46));
 }
