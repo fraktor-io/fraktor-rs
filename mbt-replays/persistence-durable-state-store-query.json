@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/query/specs/interface/durable_state_store_query_contract.qnt",
+  "source": "crates/persistence/query/tests/durable_state_store_query_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-query",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-durable-state-store-query-mutants"
+  ],
+  "package": "fraktor-persistence-query",
+  "target": "durable_state_store_query_mbt_test",
+  "test": "durable_state_changes_match_quint",
+  "job": "quint",
+  "step": "Persistence durable state query MBT"
+}

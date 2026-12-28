@@ -192,7 +192,7 @@ impl ReadJournalPort for Port {
   type EventsByIdFuture<'a> = Ready<Page<ReadJournalEnvelope, u64>>;
   type EventsByTagFuture<'a> = Pin<Box<dyn Future<Output = Page<ReadJournalEnvelope>> + Send + 'a>>;
   type IdsFuture<'a> = Ready<Page<String>>;
-  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
+  type ChangesFuture<'a> = Ready<Page<ReadJournalChange>>;
 
   fn events_by_persistence_id(&self, id: &str, from: u64, to: u64, limit: usize) -> Self::EventsByIdFuture<'_> {
     assert_eq!(limit, 2);
@@ -233,7 +233,13 @@ impl ReadJournalPort for Port {
     ready(Ok(page(names.take(limit).map(|(id, _)| String::from(*id)).collect(), ids.len() as u64)))
   }
 
-  fn durable_state_changes(&self, _: &str, _: &ReadJournalOffset, _: usize) -> Self::ChangesFuture<'_> {
+  fn durable_state_changes(
+    &self,
+    _: &str,
+    _: &ReadJournalOffset,
+    _: Option<&ReadJournalOffset>,
+    _: usize,
+  ) -> Self::ChangesFuture<'_> {
     ready(Err(ReadJournalError::UnsupportedQuery("changes".into())))
   }
 }

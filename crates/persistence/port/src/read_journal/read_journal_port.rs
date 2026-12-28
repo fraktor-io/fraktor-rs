@@ -16,7 +16,7 @@
 
 //! Bounded read-journal queries.
 
-use alloc::{string::String, vec::Vec};
+use alloc::string::String;
 
 use crate::{
   read_journal::{QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
@@ -40,7 +40,8 @@ pub trait ReadJournalPort: Send + Sync + 'static {
   where
     Self: 'a;
   /// Result of [`Self::durable_state_changes`].
-  type ChangesFuture<'a>: PortFuture<Output = Result<Vec<ReadJournalChange>, ReadJournalError>> + 'a
+  type ChangesFuture<'a>: PortFuture<Output = Result<QueryPage<ReadJournalChange, ReadJournalOffset>, ReadJournalError>>
+    + 'a
   where
     Self: 'a;
 
@@ -73,11 +74,16 @@ pub trait ReadJournalPort: Send + Sync + 'static {
     limit: usize,
   ) -> Self::IdsFuture<'a>;
 
-  /// Queries up to `limit` durable state upserts and deletions for `tag` strictly after `offset`.
+  /// Queries up to `limit` durable state upserts and deletions for `tag` strictly after `offset` and up to
+  /// `to_offset`, inclusive.
+  ///
+  /// A page holds the most recent change of each entity only, in offset order. A deletion keeps the tag
+  /// of the state it deleted. An entity that has changed after `to_offset` has no row.
   fn durable_state_changes<'a>(
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to_offset: Option<&'a ReadJournalOffset>,
     limit: usize,
   ) -> Self::ChangesFuture<'a>;
 }
