@@ -19,7 +19,7 @@
 
 use std::collections::BTreeSet;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::PropsAdapter,
   behavior::Behaviors,
   props::{ActorTags, MailboxSelector, Props},

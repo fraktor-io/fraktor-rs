@@ -14,9 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Request message for standalone [`AskPattern::ask`](fraktor_actor_typed::pattern::AskPattern::ask).
+//! Request message for standalone [`AskPattern::ask`](fraktor_actor_typed_kernel::pattern::AskPattern::ask).
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::CookieJarReply;
 

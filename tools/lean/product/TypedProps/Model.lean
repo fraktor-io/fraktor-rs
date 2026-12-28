@@ -1,4 +1,4 @@
-/-! Pure model of `fraktor-actor-typed` `Props` linked-chain resolution and
+/-! Pure model of `fraktor-actor-typed-kernel` `Props` linked-chain resolution and
 `DispatcherSelector` / `MailboxSelector` first-wins precedence
 (`crates/actor-typed/kernel/src/{props.rs,props/props_lookup.rs,props/dispatcher_selector.rs}`,
 Pekko v2.0.0 `Props.scala:26-235`, #1337). -/

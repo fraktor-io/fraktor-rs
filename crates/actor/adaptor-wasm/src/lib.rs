@@ -28,7 +28,7 @@
 //! # Blocking waits
 //!
 //! The `blocking-api` feature of `fraktor-actor-kernel` and
-//! `fraktor-actor-typed` turns on the standalone `AskPattern`, and with it
+//! `fraktor-actor-typed-kernel` turns on the standalone `AskPattern`, and with it
 //! waits such as `await_result` and `try_await_result` with a non-zero limit.
 //! **Never call a blocking wait on the browser main thread**, nor on any other
 //! thread that pumps the [`Driver`]. The reply and the ask's own deadline both

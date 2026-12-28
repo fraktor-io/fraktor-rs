@@ -18,7 +18,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 All workspace crates currently set `publish = false` while pre-release APIs stabilize. Import types directly from their defining crate path rather than assuming umbrella re-exports:
 
-- Typed actors: `fraktor_actor_typed::{actor_ref, actor_system, behavior, context, stash, timer, ...}`
+- Typed actors: `fraktor_actor_typed_kernel::{actor_ref, actor_system, behavior, context, stash, timer, ...}`
 - Classic actors: `fraktor_actor_kernel::kernel::actor::...`
 - Standard-library and Tokio adaptors: `fraktor_actor::adaptor::...`, `fraktor_actor_adaptor_std::...`, `fraktor_actor_adaptor_tokio::...`
 - Streams: `fraktor_stream_kernel::kernel::{attributes, boundary, dsl, error, materializer}` and `fraktor_stream::dsl`
@@ -30,8 +30,8 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 | Crate | `no_std` | Primary public modules |
 | :--- | :--- | :--- |
-| `fraktor-actor-typed` | Yes (`alloc`) | `actor_ref`, `actor_system`, `adapter`, `behavior`, `context`, `delivery`, `eventstream`, `extension`, `logging`, `pattern`, `props`, `pubsub`, `receptionist`, `routing`, `scheduler`, `spawn_protocol`, `stash`, `timer` |
-| `fraktor-actor-typed-domain` | Yes (no Cargo dependencies, uses `alloc`) | Pure decision logic extracted from `fraktor-actor-typed` for Lean 4 verification |
+| `fraktor-actor-typed-kernel` | Yes (`alloc`) | `actor_ref`, `actor_system`, `adapter`, `behavior`, `context`, `delivery`, `eventstream`, `extension`, `logging`, `pattern`, `props`, `pubsub`, `receptionist`, `routing`, `scheduler`, `spawn_protocol`, `stash`, `timer` |
+| `fraktor-actor-typed-domain` | Yes (no Cargo dependencies, uses `alloc`) | Pure decision logic extracted from `fraktor-actor-typed-kernel` for Lean 4 verification |
 
 ### Actor core and ports
 

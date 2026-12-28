@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef as ClassicActorRef, dead_letter::DeadLetter},
   event::EventClass,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::{ActorContext, PipedFailure},

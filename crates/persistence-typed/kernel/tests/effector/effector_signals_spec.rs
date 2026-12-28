@@ -21,7 +21,7 @@
 
 use std::marker::PhantomData;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorRefOps,
   behavior::{poison_pill::PoisonPill, Behaviors, Signal},
   context::ActorContext,

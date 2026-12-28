@@ -20,7 +20,7 @@
 use std::panic::{self, AssertUnwindSafe};
 
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behaviors, Signal},
   context::ActorContext,
   logging::LogLevel,

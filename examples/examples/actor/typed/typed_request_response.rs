@@ -25,7 +25,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 
 use fraktor_examples::run_example;
 type Transcript = Arc<Mutex<Vec<String>>>;
@@ -37,7 +37,7 @@ fn record(transcript: &Transcript, line: String) {
 }
 
 mod printer {
-  use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+  use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
   use super::{record, Transcript};
 
@@ -54,7 +54,7 @@ mod printer {
 }
 
 mod cookie_fabric {
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors},
   };
@@ -77,7 +77,7 @@ mod cookie_fabric {
 }
 
 mod requester {
-  use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+  use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
   use super::{cookie_fabric, record, Transcript};
 

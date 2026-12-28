@@ -18,7 +18,7 @@
 
 use std::convert::Infallible;
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 /// A message to the actor of a test probe.
 ///

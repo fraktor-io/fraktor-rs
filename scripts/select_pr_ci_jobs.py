@@ -76,7 +76,7 @@ DOCS_ONLY_EXCLUDED += ("docs/design/spec-kind.md", "docs/design/spec-kind.ja.md"
 # Dependencies are verified directly from workspace and tools/*/Cargo.toml,
 # tools/kernel-source-tests/src/kernel_src symlink, and include_str! reads:
 # - tools/no-std-reentry-verify -> fraktor-actor-adaptor-std, fraktor-actor-kernel,
-#   fraktor-actor-domain, fraktor-actor-port, fraktor-actor-typed,
+#   fraktor-actor-domain, fraktor-actor-port, fraktor-actor-typed-kernel,
 #   fraktor-stream-kernel, fraktor-stream-domain, fraktor-stream-port
 # - tools/kernel-source-tests -> fraktor-actor-kernel (symlink),
 #   fraktor-actor-domain, fraktor-actor-port, tools/kernel-test-host,
@@ -102,7 +102,7 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     # Direct and transitive dependencies of tools/no-std-reentry-verify.
     (
         (
-            "crates/fraktor-actor-typed/*",
+            "crates/fraktor-actor-typed-kernel/*",
             "crates/fraktor-stream-kernel/*",
             "crates/fraktor-stream-domain/*",
             "crates/fraktor-stream-port/*",

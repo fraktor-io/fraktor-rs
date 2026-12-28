@@ -11,7 +11,7 @@
 
 ## 依存関係を追加する
 
-`fraktor-rs` の各クレートはまだ crates.io に公開されていません（`publish = false`）。新しいバイナリクレートを作成し、`fraktor-actor` と `fraktor-actor-typed` を Git 依存として追加します。
+`fraktor-rs` の各クレートはまだ crates.io に公開されていません（`publish = false`）。新しいバイナリクレートを作成し、`fraktor-actor` と `fraktor-actor-typed-kernel` を Git 依存として追加します。
 
 ```sh
 cargo new fraktor-hello
@@ -23,7 +23,7 @@ cd fraktor-hello
 ```toml
 [dependencies]
 fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
-fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
 ```
 
 `fraktor-actor` は既定で `std` フィーチャを有効にします。これにより `fraktor-actor-adaptor-std` がリンクされ、標準ライブラリ向けの実行ホストと `ChannelBoundary` が利用可能になります。
@@ -36,7 +36,7 @@ fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},

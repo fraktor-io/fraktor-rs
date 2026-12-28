@@ -20,7 +20,7 @@ use alloc::format;
 use core::{any::type_name, num::NonZeroU64};
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
-use fraktor_actor_typed::{context::ActorContext, stash::StashOverflowError};
+use fraktor_actor_typed_kernel::{context::ActorContext, stash::StashOverflowError};
 use fraktor_persistence_typed_domain::effector::{
   decide_typed_stash_overflow, TypedStashOverflowOutcome, TypedStashOverflowStrategy,
 };

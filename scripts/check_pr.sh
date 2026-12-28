@@ -746,8 +746,8 @@ fi
 if in_scope fraktor-actor; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf
 fi
-if in_scope fraktor-actor-typed; then
-  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p 'fraktor-actor-typed*' --no-default-features --target thumbv7em-none-eabihf
+if in_scope fraktor-actor-typed-kernel; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p 'fraktor-actor-typed-kernel*' --no-default-features --target thumbv7em-none-eabihf
 fi
 if in_scope fraktor-stream-kernel; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-stream-kernel --target thumbv7em-none-eabihf

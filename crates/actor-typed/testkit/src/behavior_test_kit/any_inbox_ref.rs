@@ -19,7 +19,7 @@
 use std::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
-use fraktor_actor_typed::internal::actor_ref::ActorRefImpl;
+use fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl;
 
 use crate::behavior_test_kit::message_queue::MessageQueue;
 

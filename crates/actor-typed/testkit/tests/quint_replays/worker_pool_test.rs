@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors, props::Props};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors, props::Props};
 use fraktor_testkit_typed::TestKitSettings;
 
 use crate::{runs::Runs, worker_pool::WorkerPool};

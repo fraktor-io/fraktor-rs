@@ -10,7 +10,7 @@ pub use device_command::DeviceCommand;
 pub use respond_temperature::RespondTemperature;
 pub use temperature_recorded::TemperatureRecorded;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, Signal},
   context::ActorContext,
 };

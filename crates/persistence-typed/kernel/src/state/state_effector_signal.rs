@@ -16,7 +16,7 @@
 
 //! Every signal that a state-sourced aggregate hands to its signal handler.
 
-use fraktor_actor_typed::behavior::Signal;
+use fraktor_actor_typed_kernel::behavior::Signal;
 
 use super::DurableStateSignal;
 

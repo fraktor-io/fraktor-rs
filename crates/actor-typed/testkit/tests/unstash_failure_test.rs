@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::{
   setup::ActorSystemSetup,
   supervision::{ActorError, FailureDescriptions},
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{
     Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget, SupervisorStrategy,

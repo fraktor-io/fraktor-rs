@@ -3,7 +3,7 @@
 //! Bank coordinator actor that spawns one child per account.
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
 use super::{Account, BankCommand, BankReply};
 

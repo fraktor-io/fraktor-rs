@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, SupervisorStrategy};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, SupervisorStrategy};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError};
 use quint_connect::{

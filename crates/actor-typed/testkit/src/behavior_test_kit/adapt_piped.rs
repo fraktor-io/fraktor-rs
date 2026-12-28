@@ -18,7 +18,7 @@
 
 use std::any::Any;
 
-use fraktor_actor_typed::context::PipedAdaptation;
+use fraktor_actor_typed_kernel::context::PipedAdaptation;
 
 /// Envelope queued in a `StubbedActorContext`'s self inbox, holding the
 /// unrun function applied to a piped result, for `BehaviorTestKit::run_one`

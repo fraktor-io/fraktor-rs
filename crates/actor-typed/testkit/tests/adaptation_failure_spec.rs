@@ -20,12 +20,12 @@
 //! Covers all 8 `Behaviors::*` cases and the `ExtensibleBehavior` handling
 //! `MessageAdaptionFailure` case directly, plus 2 Rust alternative tests for
 //! `ExtensibleBehavior` propagating `MessageAdaptionFailure` (since
-//! `fraktor-actor-typed` intentionally omits `AbstractBehavior`).
+//! `fraktor-actor-typed-kernel` intentionally omits `AbstractBehavior`).
 
 use std::{panic::panic_any, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, PartialReceive, Signal},
   context::ActorContext,
 };

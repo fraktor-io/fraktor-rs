@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   actor::dead_letter::{AllDeadLetters, AnyDeadLetter, DeadLetter as ClassicDeadLetter},
   event::EventClass,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorContextOps,
   behavior::{Behavior, Behaviors},

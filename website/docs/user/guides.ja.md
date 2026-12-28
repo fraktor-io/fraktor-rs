@@ -93,7 +93,7 @@ system.when_terminated().await_result(Duration::MAX);
 別のアクターから型付きの応答を受け取るには、リクエストに `reply_to: ActorRef<Response>` を含め、受信側で `ctx.message_adapter` を使って自アクターのコマンド型へ変換します。
 
 ```rust
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };
@@ -136,7 +136,7 @@ fn requester(worker: ActorRef<Request>) -> Behavior<Command> {
 ```rust
 use std::{io, num::TryFromIntError, time::Duration};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
 };
@@ -183,7 +183,7 @@ fn supervised_counter() -> Behavior<Command> {
 ```rust
 use std::{num::NonZeroUsize, time::Duration};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   timer::TimerScheduler,
@@ -235,7 +235,7 @@ fn collect(
 初期状態の読み込み中や書き込み完了待ちの間に届いたメッセージを一時退避するには、`Behaviors::with_stash` を使い、準備が整ったら `buffer.unstash_all(ctx, next_behavior)` で到着順に再生します。
 
 ```rust
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   stash::StashBuffer,
 };

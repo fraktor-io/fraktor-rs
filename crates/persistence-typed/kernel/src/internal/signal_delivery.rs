@@ -22,7 +22,7 @@ use alloc::format;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_port::execution_host;
-use fraktor_actor_typed::context::ActorContext;
+use fraktor_actor_typed_kernel::context::ActorContext;
 
 use crate::{
   internal::EffectorCell,

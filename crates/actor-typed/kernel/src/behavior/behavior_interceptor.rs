@@ -71,7 +71,7 @@ pub trait BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + S
   ///
   /// ```
   /// use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-  /// use fraktor_actor_typed::{
+  /// use fraktor_actor_typed_kernel::{
   ///   behavior::{BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
   ///   context::ActorContext,
   /// };

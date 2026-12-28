@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::{
   supervision::FailureDescriptions,
   Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::Behavior,

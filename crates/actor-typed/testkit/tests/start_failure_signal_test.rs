@@ -25,7 +25,7 @@
 //! for the first case.
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,

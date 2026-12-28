@@ -27,7 +27,7 @@ and `crates/actor-typed/kernel/specs/interface/typed_behavior_interceptor_contra
 
 namespace TypedInterceptor.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_typed
+open Aeneas Aeneas.Std Result fraktor_actor_typed_kernel
 open internal.behavior.interceptor_decision
 
 /-! ### 1. `decide_message_routing` -/

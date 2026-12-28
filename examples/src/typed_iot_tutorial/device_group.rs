@@ -8,7 +8,7 @@ pub use device_group_command::DeviceGroupCommand;
 
 use std::{collections::BTreeMap, time::Duration};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal},
   context::ActorContext,

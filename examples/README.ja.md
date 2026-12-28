@@ -3,7 +3,7 @@
 [English](README.md) | 日本語
 
 `fraktor-examples` は、`crates/` の外に独立して配置したサンプル専用ワークスペースクレートです。
-各サンプルは再エクスポートに頼らず、型を定義元のクレートパス（`fraktor_actor_port::...`・`fraktor_actor_kernel::...`・`fraktor_actor_adaptor_std::...`・`fraktor_actor_typed::...` 等）から直接 import します。
+各サンプルは再エクスポートに頼らず、型を定義元のクレートパス（`fraktor_actor_port::...`・`fraktor_actor_kernel::...`・`fraktor_actor_adaptor_std::...`・`fraktor_actor_typed_kernel::...` 等）から直接 import します。
 
 ## フォルダ構成
 

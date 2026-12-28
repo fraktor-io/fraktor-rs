@@ -2,7 +2,7 @@
 
 //! Protocol for the typed graceful-stop coordinator.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::JobReply;
 

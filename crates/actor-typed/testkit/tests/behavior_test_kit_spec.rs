@@ -29,7 +29,7 @@ use std::{
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, Terminated},
   context::ActorContext,

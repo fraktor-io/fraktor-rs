@@ -20,7 +20,7 @@
 
 use std::{cell::RefCell, collections::BTreeSet, io, mem, path::Path, rc::Rc};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
 };

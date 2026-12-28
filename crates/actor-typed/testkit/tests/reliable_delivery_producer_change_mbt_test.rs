@@ -26,7 +26,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},

@@ -107,7 +107,7 @@ fn typed_crates_can_use_the_kernel_and_the_typed_layer() {
   fixture.write(
     TESTKIT_TYPED,
     "src/lib.rs",
-    "pub fn run() {\n  fraktor_actor_typed::start();\n  fraktor_actor_kernel::kernel::actor::actor_system::drive();\n  fraktor_actor::start();\n}\n",
+    "pub fn run() {\n  fraktor_actor_typed_kernel::start();\n  fraktor_actor_kernel::kernel::actor::actor_system::drive();\n  fraktor_actor::start();\n}\n",
   );
   assert_eq!(fixture.violations(), Vec::<String>::new());
 }

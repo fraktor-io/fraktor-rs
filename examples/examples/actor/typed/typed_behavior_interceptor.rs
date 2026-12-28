@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSet
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{
     AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, PreStartTarget, ReceiveTarget,

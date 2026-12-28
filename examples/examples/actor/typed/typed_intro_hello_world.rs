@@ -24,7 +24,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 
 use fraktor_examples::run_example;
 type Transcript = Arc<Mutex<Vec<String>>>;
@@ -36,7 +36,7 @@ fn record(transcript: &Transcript, line: String) {
 }
 
 mod hello_world {
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors},
   };
@@ -63,7 +63,7 @@ mod hello_world {
 }
 
 mod hello_world_bot {
-  use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+  use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
   use super::{hello_world, record, Transcript};
 
@@ -86,7 +86,7 @@ mod hello_world_bot {
 }
 
 mod hello_world_main {
-  use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+  use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
   use super::{hello_world, hello_world_bot, Transcript};
 

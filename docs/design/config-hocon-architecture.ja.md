@@ -293,7 +293,7 @@ let config = ConfigFactory::new()
 - `tools/xtask/xtask` の `crate-boundary` サブコマンドは `cargo metadata --no-deps` を読み、すべてのパッケージに、2.2 節の承認済みの 2 つの例外を含めて、2.1 節と 2.2 節を強制する。新しいロックファイルは作らない。9.3 節の順方向仕様の追跡も同じ形にする。`forward-trace-domain` のメンバーと `forward-trace` のサブコマンドで、YAML は `pr-signal-yaml` と同じく `serde-saphyr` 3.1.0（`default-features = false, features = ["deserialize"]`）で読む。
 - `.github/workflows/ci.yml` と `scripts/check_pr.sh` は、既存の Python の検査の隣でこれを呼ぶ。これは CI の変更なので、CI の変更のレビューを通す。
 - Phase 1 では Python の台本は変えない。`ALLOWED` の表に無いパッケージは `DOMAIN_USERS` に対してだけ確かめるので、config の crate はそのまま通る。
-- Phase 2 は違う。`ALLOWED` には `fraktor-actor`、`fraktor-actor-typed`、`fraktor-stream` の行があり、行に無いローカルの `fraktor-*` の依存は、省略可能なものでも違反になる。そこで Phase 2 の各ファサードのスライスは、その行に config の crate を足す（OD-17）。
+- Phase 2 は違う。`ALLOWED` には `fraktor-actor`、`fraktor-actor-typed-kernel`、`fraktor-stream` の行があり、行に無いローカルの `fraktor-*` の依存は、省略可能なものでも違反になる。そこで Phase 2 の各ファサードのスライスは、その行に config の crate を足す（OD-17）。
 - `scripts/select_pr_ci_jobs.py` とその `xtask-domain` の影（`selection.rs`）は、変わったパスを PR の重いジョブに対応させ、知らない `crates/` のパスでは安全側に全部を選ぶ。どの重いジョブも config の crate を組み立てないので、ツールの前提のスライスで `crates/config/*/` を重いジョブなしに対応させる。これが無いと、config の PR ごとに重いジョブ 6 本がすべて流れる。
 
 ### 9.2 crate ごとのそのほかの変更
@@ -312,7 +312,7 @@ let config = ConfigFactory::new()
 | `deny.toml` | 変えない。この系は外部の crate を足さない。 |
 | PR のジョブの選択 | ツールの前提のスライスで、`scripts/select_pr_ci_jobs.py`、`tools/xtask/xtask-domain/src/selection.rs`、`scripts/select_fast_gates_parity_cases.json` の一致の例に、`crates/config/*/` の規則を 1 つ足す。 |
 | `.github/workflows/codspeed.yml` | 変えない。`crates/*/src/**` と `crates/*/Cargo.toml` で動き、`benchmarks/codspeed/Cargo.toml` が宣言するすべての `[[bench]]` を `--locked` で組み立てる。 |
-| 独立したロックファイル | `fuzz/Cargo.lock` と `benchmarks/codspeed/Cargo.lock` は、届く config の crate が依存を得るたびに変わる（カーネルがポートを得るときなど）。Phase 2 では、独立したパッケージがファサードの既定の feature を使うところだけロックファイルが変わる。どの feature も有効にしない省略可能な依存は独立したロックファイルに入らないことを確かめた。そのため `fraktor-actor` では `benchmarks/actor-compare/Cargo.lock` と `benchmarks/codspeed/Cargo.lock` が、`fraktor-actor-typed` では `tools/no-std-reentry-verify/Cargo.lock` が変わる。 |
+| 独立したロックファイル | `fuzz/Cargo.lock` と `benchmarks/codspeed/Cargo.lock` は、届く config の crate が依存を得るたびに変わる（カーネルがポートを得るときなど）。Phase 2 では、独立したパッケージがファサードの既定の feature を使うところだけロックファイルが変わる。どの feature も有効にしない省略可能な依存は独立したロックファイルに入らないことを確かめた。そのため `fraktor-actor` では `benchmarks/actor-compare/Cargo.lock` と `benchmarks/codspeed/Cargo.lock` が、`fraktor-actor-typed-kernel` では `tools/no-std-reentry-verify/Cargo.lock` が変わる。 |
 
 ### 9.3 順方向の仕様
 

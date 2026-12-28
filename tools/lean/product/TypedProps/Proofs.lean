@@ -38,7 +38,7 @@ Source Quint specification:
 
 namespace TypedProps.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_typed
+open Aeneas Aeneas.Std Result fraktor_actor_typed_kernel
 open props.props_entry_kind props.props_lookup
 
 private lemma props_entry_kind_eq_self (a : PropsEntryKind) :

@@ -19,7 +19,7 @@
 
 use std::panic::{self, AssertUnwindSafe};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{error::BehaviorProtocolError, Behavior, Behaviors},
   context::ActorContext,

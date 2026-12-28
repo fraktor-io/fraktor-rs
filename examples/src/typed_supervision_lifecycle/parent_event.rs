@@ -16,7 +16,7 @@
 
 //! What the parent reports in the typed supervision lifecycle example.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::ChildCommand;
 

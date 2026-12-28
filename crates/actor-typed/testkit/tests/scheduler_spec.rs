@@ -102,8 +102,8 @@ fn typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked() {
   use fraktor_actor_port::{
     DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
   };
-  use fraktor_actor_typed::behavior::Behaviors;
-  use fraktor_actor_typed::props::Props;
+  use fraktor_actor_typed_kernel::behavior::Behaviors;
+  use fraktor_actor_typed_kernel::props::Props;
   use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
   struct SingleThreadExecutor {

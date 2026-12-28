@@ -23,14 +23,14 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext as ClassicActorContext, Props as ClassicProps};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::{
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::adapter::{
   classic::{ClassicActorContextOps, ClassicActorSystemOps},
   typed::TypedActorRefOps,
   PropsAdapter,
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy};
-use fraktor_actor_typed::props::Props;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy};
+use fraktor_actor_typed_kernel::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit_typed::TestError;

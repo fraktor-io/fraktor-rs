@@ -23,7 +23,7 @@ const PROMOTED_CRATES: &[&str] = &[
   "fraktor-actor-domain",
   "fraktor-actor-kernel",
   "fraktor-actor-port",
-  "fraktor-actor-typed",
+  "fraktor-actor-typed-kernel",
   "fraktor-persistence-domain",
   "fraktor-persistence-kernel",
   "fraktor-persistence-typed-domain",

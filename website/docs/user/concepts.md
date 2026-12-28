@@ -6,7 +6,7 @@ This page explains the core architecture and runtime concepts of `fraktor-rs`.
 
 ## Typed-first actor model
 
-`fraktor-actor-typed` is the primary API for application code. Every actor is defined by a `Behavior<T>` that accepts messages of a single type `T`, and callers communicate with it through a typed `ActorRef<T>`. Because the message type is checked at compile time, sending an unsupported message fails during compilation rather than at runtime.
+`fraktor-actor-typed-kernel` is the primary API for application code. Every actor is defined by a `Behavior<T>` that accepts messages of a single type `T`, and callers communicate with it through a typed `ActorRef<T>`. Because the message type is checked at compile time, sending an unsupported message fails during compilation rather than at runtime.
 
 Common `Behaviors` constructors cover state transitions and setup:
 
@@ -15,13 +15,13 @@ Common `Behaviors` constructors cover state transitions and setup:
 - `Behaviors::receive_signal` and `Behaviors::receive_with_signal` handle lifecycle signals such as `Signal::PreRestart`, `Signal::PostStop`, and `Signal::Terminated`.
 - `Behaviors::try_receive_message` accepts fallible handlers that return `Result<Behavior<T>, ActorError>` so supervision strategies can react to typed errors.
 
-Underneath `fraktor-actor-typed`, the classic actor kernel (`fraktor-actor-kernel`) manages actor cells, mailboxes, paths, dispatchers, and lifecycle transitions. You can interact with the classic layer directly when needed, or access it from a typed system via `ActorSystem::classic`.
+Underneath `fraktor-actor-typed-kernel`, the classic actor kernel (`fraktor-actor-kernel`) manages actor cells, mailboxes, paths, dispatchers, and lifecycle transitions. You can interact with the classic layer directly when needed, or access it from a typed system via `ActorSystem::classic`.
 
 ## Actor hierarchy and supervision
 
 Every `ActorSystem<T>` starts with a user guardian running the root `Behavior<T>`. Actors spawn child actors through `ActorContext::spawn` or `ActorContext::spawn_anonymous`, forming a supervision tree.
 
-In `fraktor-actor-typed`, an uncaught failure stops the failing actor by default. To recover from expected errors, wrap the behavior in `Behaviors::supervise` and attach a `SupervisorStrategy`:
+In `fraktor-actor-typed-kernel`, an uncaught failure stops the failing actor by default. To recover from expected errors, wrap the behavior in `Behaviors::supervise` and attach a `SupervisorStrategy`:
 
 - `SupervisorStrategy::restart()` resets the actor to its initial behavior (optionally bounded by `with_limit` or delayed by `restart_with_backoff`).
 - `SupervisorStrategy::resume()` keeps the current state and continues processing subsequent messages.
@@ -31,7 +31,7 @@ By default, restarting a typed actor stops its children before recreating state.
 
 ## Port & Adaptor and the `no_std` kernel
 
-The actor and stream kernels (`fraktor-actor-kernel`, `fraktor-actor-typed`, `fraktor-stream-kernel`) are `#![no_std]` crates that use `alloc` and their corresponding port crates (`fraktor-actor-port`, `fraktor-stream-port`). They never import `std` or an async runtime directly.
+The actor and stream kernels (`fraktor-actor-kernel`, `fraktor-actor-typed-kernel`, `fraktor-stream-kernel`) are `#![no_std]` crates that use `alloc` and their corresponding port crates (`fraktor-actor-port`, `fraktor-stream-port`). They never import `std` or an async runtime directly.
 
 This separation keeps the same kernel code portable across standard-library servers, Tokio applications, and bare-metal embedded targets such as `thumbv7em-none-eabihf`. Concrete runtime capabilities live in adaptor crates:
 

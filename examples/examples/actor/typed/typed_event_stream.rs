@@ -16,7 +16,7 @@
 //!
 //! Teaches:
 //! - Subscribing a typed actor to `DeadLetter` events and unwrapping typed payloads via
-//!   `fraktor_actor_typed::eventstream::DeadLetter::with_message` (`#listen-to-dead-letters`)
+//!   `fraktor_actor_typed_kernel::eventstream::DeadLetter::with_message` (`#listen-to-dead-letters`)
 //! - Subscribing to the `AllDeadLetters` superclass channel to handle `DeadLetter`, `Dropped`,
 //!   `SuppressedDeadLetter`, and `UnhandledMessage` (`#listen-to-super-class`)
 //! - Bridging kernel `EventStream` deliveries into a typed behavior using `TypedActorContextOps`
@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::Dropped as ClassicDropped;
-use fraktor_actor_typed::{adapter::typed::TypedActorRefOps, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{adapter::typed::TypedActorRefOps, behavior::Behaviors};
 use fraktor_examples::{
   run_example,
   typed_event_stream::{all_dead_letter_listener, dead_letter_listener, unhandled_worker, DemoMessage},

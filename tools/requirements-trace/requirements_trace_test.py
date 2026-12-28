@@ -260,7 +260,7 @@ class FindingsTests(unittest.TestCase):
         contract = "stash-buffer-lending"
         self.fx.write(
             "docs/verification/public-api-coverage.tsv",
-            f"api\tprofile\npub fn fraktor_actor_typed::stash::StashBuffer::exists(&self) -> bool\t{contract}\n",
+            f"api\tprofile\npub fn fraktor_actor_typed_kernel::stash::StashBuffer::exists(&self) -> bool\t{contract}\n",
         )
         self.fx.write("docs/verification/public-api-evidence.json", json.dumps({contract: {"mbt": [contract]}}))
         (ctx,) = rt.contexts(Tree(self.fx.root))

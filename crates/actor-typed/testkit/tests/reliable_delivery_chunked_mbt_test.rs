@@ -16,7 +16,7 @@
 
 //! Replays the contract for messages in chunks on the producer and consumer controllers (#433).
 
-use fraktor_actor_typed::delivery::Delivery;
+use fraktor_actor_typed_kernel::delivery::Delivery;
 use fraktor_testkit_itf::replay::ReplayDriver;
 use quint_connect::{
   runner::{run_test, Config, RunConfig},

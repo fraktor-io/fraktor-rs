@@ -10,7 +10,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},
 };

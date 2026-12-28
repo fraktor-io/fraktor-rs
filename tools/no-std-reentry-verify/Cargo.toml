@@ -22,7 +22,7 @@ std = ["dep:fraktor-actor-adaptor-std", "fraktor-actor-kernel/blocking-api"]
 fraktor-actor-adaptor-std = { path = "../../crates/actor/adaptor-std", optional = true }
 fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
 fraktor-actor-port = { path = "../../crates/actor/port" }
-fraktor-actor-typed = { path = "../../crates/actor-typed/kernel" }
+fraktor-actor-typed-kernel = { path = "../../crates/actor-typed/kernel" }
 fraktor-stream-kernel = { path = "../../crates/stream/kernel" }
 spin = { version = "0.9", default-features = false, features = ["mutex", "spin_mutex"] }
 

@@ -20,7 +20,7 @@ use alloc::{collections::VecDeque, sync::Arc, vec::Vec};
 use core::mem;
 
 use fraktor_actor_kernel::kernel::{actor::scheduler::Cancellable, sync::Arc as KernelArc};
-use fraktor_actor_typed::{behavior::Behavior, stash::EffectorUnstash};
+use fraktor_actor_typed_kernel::{behavior::Behavior, stash::EffectorUnstash};
 use spin::Mutex;
 
 use crate::{

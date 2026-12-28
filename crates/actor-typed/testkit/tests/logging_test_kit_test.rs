@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
   event::{EventClass, EventStream},
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
   logging::{LogLevel, LogOptions, TraceLogEvent},

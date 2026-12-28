@@ -31,7 +31,7 @@ pub use command::Command;
 pub use customer::Customer;
 pub use customer_data_access::{CustomerDataAccess, UpdateFuture};
 pub use done::Done;
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 pub use update_result::UpdateResult;
 pub use wrapped_update_result_payload::WrappedUpdateResultPayload;
 

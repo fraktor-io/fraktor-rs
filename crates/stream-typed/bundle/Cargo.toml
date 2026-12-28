@@ -24,7 +24,7 @@ config = ["dep:fraktor-config-kernel", "fraktor-stream/config"]
 
 [dependencies]
 fraktor-actor-kernel = { workspace = true }
-fraktor-actor-typed = { workspace = true }
+fraktor-actor-typed-kernel = { workspace = true }
 fraktor-config-kernel = { workspace = true, optional = true }
 fraktor-stream = { workspace = true, default-features = false }
 fraktor-stream-kernel = { workspace = true }

@@ -19,7 +19,7 @@
 use super::Spawned;
 use std::convert::Infallible;
 
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behavior, context::ChildBehavior, props::Props};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behavior, context::ChildBehavior, props::Props};
 
 impl Spawned {
   /// Expects a child named `child_name` that runs `behavior` with

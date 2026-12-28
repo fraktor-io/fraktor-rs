@@ -17,7 +17,7 @@
 //! The behavior against an aggregate that calls the effector by itself: both have to notify, reply and
 //! ask the store alike.
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors},

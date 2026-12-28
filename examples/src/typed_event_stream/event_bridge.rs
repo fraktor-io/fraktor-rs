@@ -20,7 +20,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext as ClassicActorContext, Props},
   message::Message,
 };
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 /// Bridges kernel `EventStream` deliveries into a typed [`ActorRef`].
 pub(crate) struct EventBridge<M, F> {

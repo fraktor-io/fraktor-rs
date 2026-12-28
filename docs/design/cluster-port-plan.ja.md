@@ -82,7 +82,7 @@ Pekko Management のほかのモジュールは予定に無い。Kubernetes の�
 ```mermaid
 flowchart TD
   AK["fraktor-actor-kernel"]
-  AT["fraktor-actor-typed"]
+  AT["fraktor-actor-typed-kernel"]
   RK["fraktor-remote-kernel"]
   CFG["fraktor-config-kernel"]
   CO["fraktor-coordination"]

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of `crates/actor-typed/kernel/specs/interface/behavior_or_else_contract.qnt`
-//! directly against real `fraktor-actor-typed` composed `Behavior`s and
+//! directly against real `fraktor-actor-typed-kernel` composed `Behavior`s and
 //! delegating `BehaviorInterceptor` (#1552).
 
 use std::{
@@ -27,7 +27,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{
     AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal,
@@ -628,7 +628,7 @@ fn behavior_or_else_rejects_mutant_controls() {
     assert!(!traces.is_empty(), "mutant `{label}` must have at least one run");
     for (run_name, rows) in &traces {
       let err = replay_interceptor(rows)
-        .expect_err(&format!("mutant `{label}` ({run_name}) must diverge from real fraktor-actor-typed"));
+        .expect_err(&format!("mutant `{label}` ({run_name}) must diverge from real fraktor-actor-typed-kernel"));
       assert_eq!(
         err.step, expected_step,
         "mutant `{label}` ({run_name}) diverged at `{}` instead of `{expected_step}`: {err:?}",

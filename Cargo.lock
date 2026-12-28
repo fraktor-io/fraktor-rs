@@ -439,7 +439,11 @@ name = "fraktor-actor-port"
 version = "0.2.0"
 
 [[package]]
-name = "fraktor-actor-typed"
+name = "fraktor-actor-typed-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fraktor-actor-typed-kernel"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor-domain",
@@ -451,10 +455,6 @@ dependencies = [
  "serde",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-actor-typed-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-cluster-domain"
@@ -562,7 +562,7 @@ dependencies = [
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-actor-typed",
+ "fraktor-actor-typed-kernel",
  "fraktor-edge",
  "fraktor-edge-kernel",
  "fraktor-edge-port",
@@ -699,7 +699,7 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-actor-typed",
+ "fraktor-actor-typed-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
@@ -902,7 +902,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
- "fraktor-actor-typed",
+ "fraktor-actor-typed-kernel",
  "fraktor-config-kernel",
  "fraktor-stream",
  "fraktor-stream-kernel",
@@ -917,7 +917,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
- "fraktor-actor-typed",
+ "fraktor-actor-typed-kernel",
  "fraktor-stream-domain",
  "fraktor-stream-kernel",
  "fraktor-stream-testkit",
@@ -971,7 +971,7 @@ dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-actor-typed",
+ "fraktor-actor-typed-kernel",
  "fraktor-testkit",
  "fraktor-testkit-itf",
  "quint-connect",

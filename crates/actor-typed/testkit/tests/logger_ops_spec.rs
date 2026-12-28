@@ -19,7 +19,7 @@
 
 use std::fmt;
 
-use fraktor_actor_typed::logging::LoggerOps;
+use fraktor_actor_typed_kernel::logging::LoggerOps;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
 struct Value1(i32);

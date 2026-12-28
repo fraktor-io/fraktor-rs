@@ -572,7 +572,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/supervision/actor_error.rs:29` | `ErrorVTable`、`MessageError`、`PanicPayloadHolder`、`BoxedActorError`、`ActorError` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/supervision/cause_read_busy.rs:33` | `CauseReadBusy` | ランタイム機構 | kernel 残置 | — | — | — | 借用中を表す失敗の標識。ランタイムの借用の仕組みに属する |
 | `crates/actor/kernel/src/kernel/actor/supervision/describing_catcher.rs:35` | `DescribingCatcher` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/actor/supervision/directive.rs:32` | `Directive` | VO | 移設対象 W3 | `fraktor_actor_domain::supervision::directive` | fraktor-actor-kernel、fraktor-actor、fraktor-actor-typed、fraktor-testkit、tools/no-std-reentry-verify | 判定なし。`FailureKind` の定理が結果の値として使う（単独の定理は作らない） | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/actor/supervision/directive.rs:32` | `Directive` | VO | 移設対象 W3 | `fraktor_actor_domain::supervision::directive` | fraktor-actor-kernel、fraktor-actor、fraktor-actor-typed-kernel、fraktor-testkit、tools/no-std-reentry-verify | 判定なし。`FailureKind` の定理が結果の値として使う（単独の定理は作らない） | 核の切り出し（公開型） |
 | `crates/actor/kernel/src/kernel/actor/supervision/error_cause.rs:33` | `Payload`、`ErrorCause`、`CauseLoan` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/supervision/failure_cause.rs:62` | `FailureCause`、`CauseLink` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/actor/supervision/failure_descriptions.rs:44` | `FailureDescriptions` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
@@ -899,4 +899,4 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 - 製品コード・`tools/lean/`・`.github/workflows/` の変更。5 節の各 Wave の PR で行う。
 - LoggerInit・PermitAcquire・ResizerBounds を手書きの模型から抽出へ切り替えること（3 節）。#2164 の残りとして追う。
-- `fraktor-actor-typed` など kernel の外の crate の棚卸し。
+- `fraktor-actor-typed-kernel` など kernel の外の crate の棚卸し。

@@ -82,7 +82,7 @@ A bundle wires a kernel to its adaptors. A kernel depends on other kernels, neve
 ```mermaid
 flowchart TD
   AK["fraktor-actor-kernel"]
-  AT["fraktor-actor-typed"]
+  AT["fraktor-actor-typed-kernel"]
   RK["fraktor-remote-kernel"]
   CFG["fraktor-config-kernel"]
   CO["fraktor-coordination"]

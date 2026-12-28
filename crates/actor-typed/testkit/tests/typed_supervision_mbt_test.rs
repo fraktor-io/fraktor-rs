@@ -49,7 +49,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
   behavior::{

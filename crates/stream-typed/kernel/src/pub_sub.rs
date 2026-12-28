@@ -18,7 +18,7 @@
 //!
 //! ```
 //! # extern crate fraktor_actor;
-//! use fraktor_actor_typed::{actor_ref::ActorRef, pubsub::topic::TopicCommand};
+//! use fraktor_actor_typed_kernel::{actor_ref::ActorRef, pubsub::topic::TopicCommand};
 //! use fraktor_stream_kernel::kernel::operators::OverflowStrategy;
 //! use fraktor_stream_typed_kernel::pub_sub::PubSub;
 //!

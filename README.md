@@ -25,7 +25,7 @@ See [GitHub Actions](https://github.com/fraktor-io/fraktor-rs/actions) for all w
 
 ## Highlights
 
-- **Typed-first actor model.** `fraktor-actor-typed` models actors with `Behavior<T>`, `Behaviors`, and `ActorRef<T>` so message protocols are checked at compile time. Supervision, timers, and stash live in the same `no_std` typed layer.
+- **Typed-first actor model.** `fraktor-actor-typed-kernel` models actors with `Behavior<T>`, `Behaviors`, and `ActorRef<T>` so message protocols are checked at compile time. Supervision, timers, and stash live in the same `no_std` typed layer.
 - **Reactive stream runtime.** `fraktor-stream-kernel` provides a `no_std` reactive stream execution kernel with `fraktor-stream-typed-kernel` for typed materialization, `fraktor-stream-adaptor-deflate` and `fraktor-stream-adaptor-zstd` for compression codecs, `fraktor-stream` as the `std` bundle, and `fraktor-stream-testkit` for stream probes.
 - **Sans-IO remoting and persistence foundations.** `fraktor-remote-kernel`, `fraktor-remote-port`, and `fraktor-remote-adaptor-std` implement Artery remoting with deterministic fakes in `fraktor-remote-testkit`. `fraktor-persistence-port` defines the `no_std` sans-IO plugin SPI, and `fraktor-persistence-domain` and `fraktor-persistence-typed-domain` hold the pure persistence domain rules.
 - **Port and Adaptor with `no_std` kernels.** Kernels never call the standard library or an async runtime directly. They talk to the outside world through `*-port` traits, while `*-adaptor-std` and `fraktor-actor-adaptor-tokio` supply concrete host implementations. The final binary links one execution host.
@@ -46,7 +46,7 @@ Add the dependencies to `Cargo.toml` from Git. The crates are not published to c
 ```toml
 [dependencies]
 fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
-fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
 ```
 
 ### Run
@@ -72,7 +72,7 @@ Each typed actor declares the message type it accepts in `Behavior<T>` and is ad
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},
@@ -132,7 +132,7 @@ The workspace contains 26 library crates under `crates/` (plus the runnable `exa
 | `fraktor-actor-domain` | Pure domain models and decision logic extracted from the actor kernel for Lean 4 / Aeneas verification. | `no_std` |
 | `fraktor-actor-kernel` | Actor execution kernel written against `fraktor-actor-port`. | `no_std` |
 | `fraktor-actor-typed-domain` | Pure domain models and decision logic extracted from the typed actor layer for Lean 4 / Aeneas verification. | `no_std` |
-| `fraktor-actor-typed` | Typed actor layer (`Behavior`, `Behaviors`, `ActorContext`, `ActorSystem`, supervision, timers, stash) built on `fraktor-actor-kernel` and `fraktor-actor-port`. | `no_std` |
+| `fraktor-actor-typed-kernel` | Typed actor layer (`Behavior`, `Behaviors`, `ActorContext`, `ActorSystem`, supervision, timers, stash) built on `fraktor-actor-kernel` and `fraktor-actor-port`. | `no_std` |
 | `fraktor-actor-adaptor-std` | Standard library execution host and port adaptors for actors. | `std` |
 | `fraktor-actor-adaptor-tokio` | Tokio runtime execution host and port adaptors for actors. | Tokio |
 | `fraktor-actor` | Actor runtime bundle that assembles a system on `std`. Holds the `adaptor` module and exposes the `std`, `tokio`, and `tracing` features. | Optional |

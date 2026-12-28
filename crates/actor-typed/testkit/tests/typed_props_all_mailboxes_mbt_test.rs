@@ -21,7 +21,7 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_actor_typed::props::{DispatcherSelector, MailboxSelector, Props, PropsEntry};
+use fraktor_actor_typed_kernel::props::{DispatcherSelector, MailboxSelector, Props, PropsEntry};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]

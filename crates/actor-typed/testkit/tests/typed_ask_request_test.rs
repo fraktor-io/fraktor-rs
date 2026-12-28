@@ -33,7 +33,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::pattern::AskError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behaviors, SupervisorStrategy},
   context::ActorContext,

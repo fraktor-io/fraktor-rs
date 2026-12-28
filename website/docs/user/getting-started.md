@@ -11,7 +11,7 @@ This tutorial walks you through creating a small typed actor application with `f
 
 ## Add dependencies
 
-The `fraktor-rs` crates are not published to crates.io yet (`publish = false`). Create a new binary crate and add `fraktor-actor` and `fraktor-actor-typed` from Git.
+The `fraktor-rs` crates are not published to crates.io yet (`publish = false`). Create a new binary crate and add `fraktor-actor` and `fraktor-actor-typed-kernel` from Git.
 
 ```sh
 cargo new fraktor-hello
@@ -23,7 +23,7 @@ Replace the empty `[dependencies]` section in `Cargo.toml` with the following:
 ```toml
 [dependencies]
 fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
-fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
 ```
 
 `fraktor-actor` enables the `std` feature by default, which links `fraktor-actor-adaptor-std` and supplies the standard-library execution host and `ChannelBoundary`.
@@ -36,7 +36,7 @@ Replace `src/main.rs` with the following program. It defines a `greeter` actor t
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},

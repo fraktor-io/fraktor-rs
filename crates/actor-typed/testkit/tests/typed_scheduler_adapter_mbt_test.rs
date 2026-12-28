@@ -29,10 +29,10 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
   TaskExecutor,
 };
 use fraktor_actor_port::{Clock, ExecutionFailure};
-use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::adapter::ClassicSchedulerOps;
-use fraktor_actor_typed::behavior::Behaviors;
-use fraktor_actor_typed::scheduler::Scheduler;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::adapter::ClassicSchedulerOps;
+use fraktor_actor_typed_kernel::behavior::Behaviors;
+use fraktor_actor_typed_kernel::scheduler::Scheduler;
 use serde::Deserialize;
 use serde_json::from_str;
 

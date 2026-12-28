@@ -2,7 +2,7 @@
 
 //! Events sent from the chat room and its sessions to a client.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::SessionCommand;
 

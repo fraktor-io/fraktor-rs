@@ -36,7 +36,7 @@ mod stubbed {
   use std::{collections::BTreeSet, error::Error, fmt, time::Duration};
 
   use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
     internal::supervision::SupervisorSignal,
@@ -348,7 +348,7 @@ mod supervised_actor {
   };
 
   use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   };
@@ -1115,7 +1115,7 @@ mod backoff {
   };
 
   use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
     eventstream::Dropped,
@@ -1806,7 +1806,7 @@ mod nesting {
   };
 
   use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{
       Behavior, BehaviorInterceptor, Behaviors, DeathPactError, ExtensibleBehavior, PartialReceive, ReceiveTarget,

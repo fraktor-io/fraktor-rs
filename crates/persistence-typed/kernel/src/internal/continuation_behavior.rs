@@ -21,7 +21,7 @@ use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_port::execution_host;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope, EffectorTurn},
 };

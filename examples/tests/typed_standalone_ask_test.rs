@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
 use fraktor_actor_kernel::kernel::pattern::StatusAskError;
-use fraktor_actor_typed::{behavior::Behaviors, pattern::AskPattern};
+use fraktor_actor_typed_kernel::{behavior::Behaviors, pattern::AskPattern};
 use fraktor_examples::typed_standalone_ask::{
   cookie_fabric, cookie_fabric_with_status, request_cookies_ignoring_reply, CookieJarReply, Cookies, GiveMeCookies,
   GiveMeCookiesWithStatus, TOO_MANY_COOKIES_REASON, TOO_MANY_COOKIES_THRESHOLD,

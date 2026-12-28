@@ -19,7 +19,7 @@
 use alloc::sync::Arc;
 use core::any::Any;
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_stream_domain::actor_interop::TerminalSignal;
 use fraktor_stream_kernel::kernel::{
   error::{AbruptStageTerminationError, StreamError},

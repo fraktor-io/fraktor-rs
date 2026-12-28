@@ -19,7 +19,7 @@
 //! Run:
 //! `cargo test -p fraktor-examples --test typed_receptionist_test`
 
-use fraktor_actor_typed::receptionist::{Listing, Receptionist};
+use fraktor_actor_typed_kernel::receptionist::{Listing, Receptionist};
 use fraktor_examples::typed_receptionist::{
   guardian, ping_coordinator, ping_responder, ping_service_key, PingCommand, PingCoordinatorCommand,
 };

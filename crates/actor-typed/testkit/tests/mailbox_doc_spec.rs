@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{dispatch_settings::DispatchSettings, setup::ActorSystemSetup},
   dispatch::DEFAULT_DISPATCHER_ID,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
   props::{MailboxSelector, Props},

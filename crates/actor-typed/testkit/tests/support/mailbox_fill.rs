@@ -31,7 +31,7 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout,
 };
-use fraktor_actor_typed::{behavior::Behaviors, props::Props};
+use fraktor_actor_typed_kernel::{behavior::Behaviors, props::Props};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 use crate::support::thread_name;

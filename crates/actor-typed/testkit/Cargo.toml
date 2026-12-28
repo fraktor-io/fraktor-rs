@@ -244,7 +244,7 @@ fraktor-actor = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
-fraktor-actor-typed = { workspace = true, features = ["blocking-api"] }
+fraktor-actor-typed-kernel = { workspace = true, features = ["blocking-api"] }
 fraktor-testkit = { workspace = true }
 regex-lite = "=0.1.9"
 

@@ -25,7 +25,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 
 use fraktor_examples::run_example;
 type Transcript = Arc<Mutex<Vec<String>>>;
@@ -38,7 +38,7 @@ fn record(transcript: &Transcript, line: String) {
 
 /// Sealed command/response protocol and functional-style counter (`#message-protocol`, `#fun-style`).
 mod counter {
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors},
   };
@@ -90,7 +90,7 @@ mod counter {
 
 /// Public vs private messages enforced by Rust module visibility (`#public-private-messages-1`, `#public-private-messages-2`).
 mod background_counter {
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors},
   };
@@ -143,7 +143,7 @@ mod background_counter {
 
 /// Behavior factory method hiding internal state (`#behavior-factory-method`, `#messages-sealed`).
 mod count_down {
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors},
   };
@@ -179,7 +179,7 @@ mod count_down {
 }
 
 mod demo_guardian {
-  use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+  use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
   use super::{background_counter, count_down, counter, record, Transcript};
 

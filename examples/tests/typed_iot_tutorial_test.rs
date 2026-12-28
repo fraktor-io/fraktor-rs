@@ -13,7 +13,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_typed::behavior::Signal;
+use fraktor_actor_typed_kernel::behavior::Signal;
 use fraktor_examples::typed_iot_tutorial::{
   device::{Device, DeviceCommand, RespondTemperature, TemperatureRecorded},
   device_coordinator::{

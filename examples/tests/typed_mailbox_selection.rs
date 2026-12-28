@@ -19,7 +19,7 @@
 use std::sync::{mpsc, Arc};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 use fraktor_examples::typed_props::{mailbox_selection_parent, mailbox_selection_setup};
 
 #[test]

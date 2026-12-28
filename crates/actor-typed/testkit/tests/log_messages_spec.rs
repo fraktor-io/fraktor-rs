@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel as KernelLogLevel;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   logging::{LogLevel, LogOptions},
 };

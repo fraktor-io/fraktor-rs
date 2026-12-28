@@ -15,9 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Success payload for standalone
-//! [`AskPattern::ask_with_status`](fraktor_actor_typed::pattern::AskPattern::ask_with_status).
+//! [`AskPattern::ask_with_status`](fraktor_actor_typed_kernel::pattern::AskPattern::ask_with_status).
 
 /// Granted cookie count wrapped inside a successful
-/// [`StatusReply`](fraktor_actor_typed::pattern::StatusReply).
+/// [`StatusReply`](fraktor_actor_typed_kernel::pattern::StatusReply).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cookies(pub i32);

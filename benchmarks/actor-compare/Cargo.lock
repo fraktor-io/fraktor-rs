@@ -398,7 +398,7 @@ dependencies = [
  "fraktor-actor-adaptor-tokio",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-actor-typed",
+ "fraktor-actor-typed-kernel",
  "futures",
  "kameo",
  "ractor",
@@ -428,7 +428,11 @@ name = "fraktor-actor-port"
 version = "0.2.0"
 
 [[package]]
-name = "fraktor-actor-typed"
+name = "fraktor-actor-typed-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fraktor-actor-typed-kernel"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor-domain",
@@ -437,10 +441,6 @@ dependencies = [
  "fraktor-actor-typed-domain",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-actor-typed-domain"
-version = "0.0.0"
 
 [[package]]
 name = "futures"

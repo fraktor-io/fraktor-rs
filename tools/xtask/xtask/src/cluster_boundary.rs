@@ -84,7 +84,7 @@ fn cluster_target(dependency: &Dependency) -> ClusterTarget {
     | "fraktor-actor-domain" => ClusterTarget::ActorKernelDomain,
     | "fraktor-actor-kernel" => ClusterTarget::ActorKernel,
     | "fraktor-actor" => ClusterTarget::ActorBundle,
-    | "fraktor-actor-typed" => ClusterTarget::ActorTyped,
+    | "fraktor-actor-typed-kernel" => ClusterTarget::ActorTyped,
     | "fraktor-remote-kernel" => ClusterTarget::RemoteKernel,
     | "fraktor-remote" => ClusterTarget::RemoteBundle,
     | "fraktor-config-kernel" => ClusterTarget::ConfigKernel,

@@ -5,7 +5,7 @@ product	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor-
 actor	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor/tests/x.json
 std	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor-adaptor-std/src/lib.rs
 tokio	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor-adaptor-tokio/src/lib.rs
-typed	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor-typed/src/lib.rs
+typed	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor-typed-kernel/src/lib.rs
 config	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-config-domain/src/lib.rs	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-config/src/lib.rs
 docs	docs	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:docs/guide.md
 generated	both	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:tools/lean/Generated/Actor.lean

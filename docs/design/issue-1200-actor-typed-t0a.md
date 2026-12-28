@@ -25,14 +25,14 @@ Following Option B in §3.2 of the plan, we add two crates. Dependencies follow 
 
 | Crate | Kind | Allowed actor crate dependencies | Dependencies used in PR 1 |
 |:--|:--|:--|:--|
-| `fraktor-actor-typed` | `no_std` (`alloc`) | `fraktor-actor-kernel`, `fraktor-actor-port` | kernel (`ActorPath` only) |
-| `fraktor-testkit-typed` | `std` | `fraktor-actor-kernel`, `fraktor-actor-port`, `fraktor-actor-typed` | kernel (`ActorPath`, `Address`), typed |
+| `fraktor-actor-typed-kernel` | `no_std` (`alloc`) | `fraktor-actor-kernel`, `fraktor-actor-port` | kernel (`ActorPath` only) |
+| `fraktor-testkit-typed` | `std` | `fraktor-actor-kernel`, `fraktor-actor-port`, `fraktor-actor-typed-kernel` | kernel (`ActorPath`, `Address`), typed |
 
 In §3.3 of the plan, `fraktor-testkit-typed` also depends on the bundle and `fraktor-testkit` to assemble a system. Because T0 tests do not create a system, PR 1 omits those dependencies. We will expand the dependencies and both allow tables together when T1 needs them.
 
 Modules are grouped by responsibility rather than laid out flat. Re-exports appear only when a parent wires a direct leaf child via `mod x; pub use x::X;`. Code and tests inside the crates import from the defining module path.
 
-### `fraktor-actor-typed`
+### `fraktor-actor-typed-kernel`
 
 | Module | Public types | Upstream |
 |:--|:--|:--|
@@ -57,7 +57,7 @@ Upstream `ActorRef[-T]` is a trait whose implementations mix in `internal/ActorR
 - `ActorRef<T>`: user-facing handle holding `Arc<dyn ActorRefImpl<T>>` and delegating `tell` and `path`.
 - `ActorRefImpl<T>`: delivery trait providing `tell`, `path`, and `uid`. Corresponds to upstream `ActorRefImpl`.
 
-Implementations fall into two families. The kernel-wrapping implementation will live in `fraktor-actor-typed` in T1 when systems are added. Test implementations live in `fraktor-testkit-typed` (`InboxRef` in PR 1). Because kernel `ActorRef` constructors are `pub(crate)` (§2, row 3 of the plan), test implementations do not construct kernel `ActorRef` values.
+Implementations fall into two families. The kernel-wrapping implementation will live in `fraktor-actor-typed-kernel` in T1 when systems are added. Test implementations live in `fraktor-testkit-typed` (`InboxRef` in PR 1). Because kernel `ActorRef` constructors are `pub(crate)` (§2, row 3 of the plan), test implementations do not construct kernel `ActorRef` values.
 
 **Equality.** Upstream `ActorRefImpl.equals` compares `path` and `uid` and ignores the message type. `ActorRef<T>` likewise compares `ActorRefImpl::path` and `ActorRefImpl::uid`, implementing `PartialEq<ActorRef<U>>` across message types. Kernel `ActorPath` carries no `uid` (in kernel, `uid` lives on `ActorRef` behind a `pub(crate)` accessor), so `ActorRefImpl` returns `uid` separately. Wrapping kernel `ActorRef` in T1 will need a public `uid` accessor on kernel `ActorRef`; we record that as a candidate kernel addition for T1.
 
@@ -123,13 +123,13 @@ Items not yet ported are listed below. None of them is exercised by the 17 T0a c
 
 Per Decision 1 in §5.2 of the plan, typed's lib keeps only pure tests that need no host. PR 1 adds no lib tests. All 17 cases use the test kit and live in `crates/actor-typed/testkit/tests/`, one file per node (`terminated_spec.rs`, `or_else_spec.rs`, and `stash_buffer_spec.rs` in PR 2). (Migrated directly under Cargo auto-discovered `tests/` in #1830.)
 
-The test binaries use kernel `ActorPath` and `Address`, but they create no system and therefore do not reference execution host symbols. This mirrors how kernel doctests link without a host. We added `fraktor-actor-typed` to the CI `thumbv7em` `cargo check` to verify `no_std` compilation.
+The test binaries use kernel `ActorPath` and `Address`, but they create no system and therefore do not reference execution host symbols. This mirrors how kernel doctests link without a host. We added `fraktor-actor-typed-kernel` to the CI `thumbv7em` `cargo check` to verify `no_std` compilation.
 
 ## PR 2: StashBuffer
 
 PR 2 covers `StashBuffer` and the 13 cases of `StashBufferSpec`.
 
-- **Location.** `StashBuffer<T>` and `StashOverflowError` live in the `stash` module of `fraktor-actor-typed`, along with `Behaviors::with_stash`.
+- **Location.** `StashBuffer<T>` and `StashOverflowError` live in the `stash` module of `fraktor-actor-typed-kernel`, along with `Behaviors::with_stash`.
 - **Sharing and reentrancy.** Upstream tests call `stash` and `clear` on the same buffer from a behavior running inside `unstash` (3 cases). The buffer is therefore a cloneable handle (`Arc` plus `spin::Mutex`). It locks only while reading or mutating messages and holds neither a lock nor a borrow while interpreting a behavior. When reading a message, the buffer takes it out under the lock, lends it while unlocked to run `Clone`, `PartialEq`, or user closures, and puts it back under a second lock (#1312). No user code runs under any lock, and `T: Send` alone suffices for the buffer to be `Send + Sync`. Sharing via `Arc<T>` would require `T: Sync`, and per-message locking would deadlock on reentrant reads of the same message. Reading an already-lent message panics with a reason naming the slot instead of deadlocking. That divergence is recorded as an environment difference in `docs/pekko-differences.md` (covered by `stash_buffer_lock_test.rs`). Lending state is specified in `crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt`, with the invariant that no message is lost except via `clear` or dequeue. The Rust replay `stash_buffer_lending_mbt_test` replays `lend(i)` steps recursively inside `exists` and rejects a broken variant that drops the lent head before rejecting. The dequeue count is fixed at call entry as `min(n, size)`, rechecking emptiness on each item (upstream `take(math.min(numberOfMessages, size))` and `hasNext = nonEmpty`). Where upstream restores the in-progress unstash behavior in `finally`, Rust restores it on drop.
 - **Passing context as an argument.** Upstream `StashBuffer` stores the context at creation, which in Rust overlaps with the context borrow passed to a behavior. Instead, `unstash` and `unstash_all` accept the context as a parameter.
 - **Methods added to `ActorContext`.** Added `current_behavior` (the behavior resumed when `unstash` starts from `same`), `on_unhandled`, and `send_to_dead_letters` (for leftovers when a behavior stops). The stub context tracks the current behavior, unhandled messages, and a dead-letters inbox. A context created via `StubbedActorContext::new(name)` has no running behavior and panics if `current_behavior` is queried (matching the uninvoked provider passed in upstream tests).

@@ -25,8 +25,8 @@ use core::{
 use std::collections::hash_map::DefaultHasher;
 use std::panic;
 
-use fraktor_actor_typed::receptionist::ServiceKey;
-use fraktor_actor_typed::timer::TimerKey;
+use fraktor_actor_typed_kernel::receptionist::ServiceKey;
+use fraktor_actor_typed_kernel::timer::TimerKey;
 
 struct Fnv1aHasher(u64);
 

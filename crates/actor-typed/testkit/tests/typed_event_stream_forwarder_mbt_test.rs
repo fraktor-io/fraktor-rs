@@ -26,7 +26,7 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_actor_typed::eventstream::EventStream;
+use fraktor_actor_typed_kernel::eventstream::EventStream;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::Deserialize;
 

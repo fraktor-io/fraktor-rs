@@ -2,7 +2,7 @@
   "spec": "crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt",
   "source": "crates/actor-typed/testkit/tests/quint_replays/restart_stash_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor-typed",
+  "target_crate": "fraktor-actor-typed-kernel",
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [

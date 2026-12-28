@@ -19,7 +19,7 @@
 use super::ActorSource;
 use core::any::Any;
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy, error::StreamError, operators::OverflowStrategy,
 };

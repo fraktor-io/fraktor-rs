@@ -26,7 +26,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
-use fraktor_actor_typed::behavior::Behaviors;
+use fraktor_actor_typed_kernel::behavior::Behaviors;
 
 use crate::{actor_test_kit::ActorTestKit, ManualTime};
 

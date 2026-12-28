@@ -17,7 +17,7 @@
 //! Port of Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/GracefulStopSpec.scala`.
 
-use fraktor_actor_typed::behavior::{Behaviors, Signal};
+use fraktor_actor_typed_kernel::behavior::{Behaviors, Signal};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 const SYSTEM_NAME: &str = "GracefulStopSpec";

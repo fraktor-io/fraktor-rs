@@ -23,7 +23,7 @@ use alloc::{
 use core::num::NonZeroU64;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
@@ -42,7 +42,7 @@ use crate::{behavior::UserStash, internal::SharedStash, EffectorError};
 /// confirmed state and the one that is being written, and never copies either.
 ///
 /// ```
-/// use fraktor_actor_typed::{
+/// use fraktor_actor_typed_kernel::{
 ///   behavior::{Behavior, Behaviors},
 ///   context::ActorContext,
 /// };

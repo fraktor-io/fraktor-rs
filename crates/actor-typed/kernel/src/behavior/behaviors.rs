@@ -50,7 +50,7 @@ impl Behaviors {
   /// Sending the context itself would require a longer borrow.
   ///
   /// ```compile_fail
-  /// use fraktor_actor_typed::{
+  /// use fraktor_actor_typed_kernel::{
   ///   actor_ref::ActorRef,
   ///   behavior::{Behavior, Behaviors},
   ///   context::ActorContext,
@@ -67,7 +67,7 @@ impl Behaviors {
   /// The factory takes a non-null context reference.
   ///
   /// ```compile_fail
-  /// use fraktor_actor_typed::context::ActorContext;
+  /// use fraktor_actor_typed_kernel::context::ActorContext;
   ///
   /// let _context: &mut dyn ActorContext<()> = None;
   /// ```
@@ -75,7 +75,7 @@ impl Behaviors {
   /// The context borrow cannot escape `setup` into an outer binding.
   ///
   /// ```compile_fail
-  /// use fraktor_actor_typed::{
+  /// use fraktor_actor_typed_kernel::{
   ///   behavior::{Behavior, Behaviors},
   ///   context::ActorContext,
   /// };
@@ -216,7 +216,7 @@ impl Behaviors {
   /// message handling.
   ///
   /// ```compile_fail
-  /// use fraktor_actor_typed::{
+  /// use fraktor_actor_typed_kernel::{
   ///   behavior::{Behavior, Behaviors},
   ///   context::ActorContext,
   /// };
@@ -235,7 +235,7 @@ impl Behaviors {
   /// context borrow.
   ///
   /// ```compile_fail
-  /// use fraktor_actor_typed::{
+  /// use fraktor_actor_typed_kernel::{
   ///   behavior::{Behavior, Behaviors},
   ///   context::ActorContext,
   /// };
@@ -388,7 +388,7 @@ impl Behaviors {
   /// [`StashBuffer::try_unstash_all`] there, after this borrow ends.
   ///
   /// ```
-  /// use fraktor_actor_typed::behavior::{Behavior, Behaviors, SupervisorStrategy};
+  /// use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, SupervisorStrategy};
   ///
   /// fn counter() -> Behavior<u32> {
   ///   let initial = Behaviors::setup(|_| {
@@ -409,7 +409,7 @@ impl Behaviors {
   /// when the state itself is `Send`.
   ///
   /// ```compile_fail,E0521
-  /// use fraktor_actor_typed::behavior::Behaviors;
+  /// use fraktor_actor_typed_kernel::behavior::Behaviors;
   ///
   /// Behaviors::receive_mut(None::<&'static str>, |name, ctx, ()| {
   ///   *name = Some(ctx.system().name());

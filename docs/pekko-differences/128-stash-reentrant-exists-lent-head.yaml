@@ -4,7 +4,7 @@ pekko_source: >-
   Pekko v2.0.0 の actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:132-157。
   原典は単一スレッド上でノードの値をそのまま共有参照でき、先頭を読む exists の述語から同じバッファの exists を再入呼び出しできる。
 current_behavior: >-
-  fraktor-actor-typed は #![no_std] かつ unsafe なしで、T: Send（!Sync、例: Cell<u32>）のまま
+  fraktor-actor-typed-kernel は #![no_std] かつ unsafe なしで、T: Send（!Sync、例: Cell<u32>）のまま
   StashBuffer<T>: Send + Sync を保ち、exists に T: Sync や T: Clone の境界を付けない。
   要素を読む間はロック外で述語を呼ぶため Option::take で先頭を貸し出しており、貸し出し中の先頭を内側の exists で再読すると
   位置 0 で panic し、配送は 0 件となる。巻き戻し可能な構成で panic を捕捉して外側の述語が戻ると [1, 2] が順序どおり残り、

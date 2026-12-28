@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{scheduler::ScheduleError, supervision::ActorError},
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorRefOps,
   behavior::{Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,

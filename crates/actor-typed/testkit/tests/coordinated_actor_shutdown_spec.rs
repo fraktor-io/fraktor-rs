@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Tests reaching [`CoordinatedShutdown`] from a running typed [`ActorSystem`]
-//! and from [`ActorContext::system`](fraktor_actor_typed::context::ActorContext::system)
+//! and from [`ActorContext::system`](fraktor_actor_typed_kernel::context::ActorContext::system)
 //! (#2777), including the example from Apache Pekko v2.0.0
 //! `docs/src/test/scala/docs/actor/typed/CoordinatedActorShutdownSpec.scala:29-62`.
 
@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::actor::{
   },
   setup::ActorSystemSetup,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::{ActorSystem, ActorSystemView},
   behavior::{Behavior, Behaviors, Signal},

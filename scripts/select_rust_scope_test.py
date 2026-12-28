@@ -23,10 +23,10 @@ from select_rust_scope import SYN_CHECK, replay_sources, scope_for_paths  # noqa
 GRAPH = {
     "fraktor-actor-port": ("crates/actor/port", set()),
     "fraktor-actor-kernel": ("crates/actor/kernel", {"fraktor-actor-port"}),
-    "fraktor-actor-typed": ("crates/actor-typed/kernel", {"fraktor-actor-kernel"}),
+    "fraktor-actor-typed-kernel": ("crates/actor-typed/kernel", {"fraktor-actor-kernel"}),
     "fraktor-actor": ("crates/actor/bundle", {"fraktor-actor-kernel", "fraktor-actor-port", "fraktor-testkit"}),
     "fraktor-testkit": ("crates/actor/testkit", {"fraktor-actor", "fraktor-actor-kernel"}),
-    "fraktor-testkit-typed": ("crates/actor-typed/testkit", {"fraktor-actor-kernel", "fraktor-actor-typed"}),
+    "fraktor-testkit-typed": ("crates/actor-typed/testkit", {"fraktor-actor-kernel", "fraktor-actor-typed-kernel"}),
 }
 
 
@@ -36,7 +36,7 @@ class SelectRustScopeTest(unittest.TestCase):
             scope_for_paths(["crates/actor/kernel/src/lib.rs"], GRAPH),
             {
                 "fraktor-actor-kernel",
-                "fraktor-actor-typed",
+                "fraktor-actor-typed-kernel",
                 "fraktor-actor",
                 "fraktor-testkit",
                 "fraktor-testkit-typed",
@@ -51,7 +51,7 @@ class SelectRustScopeTest(unittest.TestCase):
     def test_crate_name_prefix_is_not_ownership(self) -> None:
         self.assertEqual(
             scope_for_paths(["crates/actor-typed/kernel/tests/a.rs"], GRAPH),
-            {"fraktor-actor-typed", "fraktor-testkit-typed"},
+            {"fraktor-actor-typed-kernel", "fraktor-testkit-typed"},
         )
 
     def test_non_rust_changes_select_nothing(self) -> None:
@@ -146,7 +146,7 @@ class SelectRustScopeTest(unittest.TestCase):
     def test_a_qnt_spec_is_a_rust_input_of_its_crate(self) -> None:
         self.assertEqual(
             scope_for_paths(["crates/actor-typed/kernel/specs/x.qnt"], GRAPH),
-            {"fraktor-actor-typed", "fraktor-testkit-typed"},
+            {"fraktor-actor-typed-kernel", "fraktor-testkit-typed"},
         )
 
     def test_traces_the_kernel_reads_select_the_kernel(self) -> None:

@@ -32,9 +32,9 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor};
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
-use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
-use fraktor_actor_typed::timer::TimerScheduler;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::timer::TimerScheduler;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use crate::support;

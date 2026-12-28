@@ -17,7 +17,7 @@
 //! Additional local typed PubSub `Topic` tests covering subscriber termination
 //! cleanup and empty-topic `Dropped` events (#432).
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::Behaviors,
   pubsub::topic::{Topic, TopicStats},
 };

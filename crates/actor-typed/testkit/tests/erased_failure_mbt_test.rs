@@ -21,7 +21,7 @@ use std::{
   collections::BTreeMap,
 };
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   internal::context::erased::ErasedActorContext,
 };

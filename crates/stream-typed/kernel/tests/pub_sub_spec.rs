@@ -27,7 +27,7 @@ mod pub_sub {
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
-use fraktor_actor_typed::{actor_ref::ActorRef, pubsub::topic::Topic};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, pubsub::topic::Topic};
 use fraktor_stream_kernel::kernel::{operators::OverflowStrategy, stage_actor::StreamSupervisor};
 use fraktor_stream_typed_kernel::pub_sub::PubSub;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;

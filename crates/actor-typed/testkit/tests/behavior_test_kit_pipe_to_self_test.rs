@@ -41,7 +41,7 @@ use std::{
 };
 
 use crate::support::Promise;
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 use fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit;
 
 /// What the behavior saw and how often the function ran.

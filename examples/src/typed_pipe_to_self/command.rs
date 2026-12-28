@@ -16,7 +16,7 @@
 
 //! Command protocol handled by the customer repository actor.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::{Customer, UpdateResult, WrappedUpdateResultPayload};
 
@@ -25,7 +25,7 @@ use super::{Customer, UpdateResult, WrappedUpdateResultPayload};
 /// External callers cannot forge [`Command::WrappedUpdateResult`]:
 ///
 /// ```compile_fail,E0451
-/// use fraktor_actor_typed::actor_ref::ActorRef;
+/// use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 /// use fraktor_examples::typed_pipe_to_self::{
 ///   Command, UpdateResult, WrappedUpdateResultPayload,
 /// };

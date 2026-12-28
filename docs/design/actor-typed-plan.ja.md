@@ -22,7 +22,7 @@
 
 - **Behavior の核と、同期のテストキットからなら、今すぐ着手できる。** Pekko の `BehaviorTestKit`・`TestInbox`・`StubbedActorContext` は classic の系を使わない（`ActorSystemStub` は classic を持たない作りで、`classicSystem` は例外を投げる）。fraktor でも、この束は kernel の動いている面に触れずに写せる（§4.2）。
 - **系の上で動く試験の大半は、kernel の3つの面を待つ。** 利用者の guardian を与えて系を作る口（#267、#734）、`systemActorOf` に当たる口（無い。`TestProbe` と receptionist が使う）、子の失敗の原因を親が受け取る口（#714）である。どれもまだ着手されていない。
-- **crate は、新しい `fraktor-actor-typed`（no_std、kernel と port だけに依存）を推奨する**（§3、案 B）。typed には外と話す出力が無いので、port と adaptor に分ける理由が無い。
+- **crate は、新しい `fraktor-actor-typed-kernel`（no_std、kernel と port だけに依存）を推奨する**（§3、案 B）。typed には外と話す出力が無いので、port と adaptor に分ける理由が無い。
 - 監督の Restart・Resume・Stop は、typed の中で port の `execution_host().catch` を使って子の中で捕まえられる。この部分は kernel の動いている面に依存しない（§2 の 5 行目）。ただし panic を捕まえるのは std の host だけである。no_std のバンドルの `NoopExecutionHost::catch` は panic を捕まえずに `body()` を呼ぶ（`crates/actor/bundle/src/lib.rs`）。no_std では panic が target の決める unwind か abort で外へ出るので、`Behaviors::supervise` は働かない（§5.2 の判断 3）。
 
 ## 1. typed が classic に頼る面（Pekko v2.0.0）
@@ -111,7 +111,7 @@ Pekko の typed は classic の上の「適応の層」（`actor-typed/src/main/
 | 形 | `fraktor-actor-kernel` に `kernel::typed` を足す | `crates/actor-typed/kernel`（no_std）。依存は `fraktor-actor-kernel` と `fraktor-actor-port` だけ | `fraktor-actor-typed-port`・`-kernel`・`-adaptor-*`・バンドル |
 | 原典との対応 | 原典では actor-typed は classic と別のモジュールで、classic の公開の口と internal の口だけを使う。その境界が消える | 原典と同じく、kernel の上の別の層になる | 原典に無い分け方 |
 | 足りない口 | kernel の `pub(crate)`（`children_snapshot` など）を直接使えるので、口を足さずに済む | 足りない口は kernel の公開 API として足す。どれも原典の classic の公開面を写すもので、classic の移植で要るものと重なる（#714、#715、#267、#734） | 案 B と同じ |
-| 依存の向きの検査 | 変わらない | `scripts/check_crate_dependencies.py` の `ALLOWED` に `fraktor-actor-typed: {kernel, port}` を足す。#930 で main に入った `tools/actor-architecture` の依存の向きの試験にも、同じ向きを足す | typed の port と adaptor は中身が空になる |
+| 依存の向きの検査 | 変わらない | `scripts/check_crate_dependencies.py` の `ALLOWED` に `fraktor-actor-typed-kernel: {kernel, port}` を足す。#930 で main に入った `tools/actor-architecture` の依存の向きの試験にも、同じ向きを足す | typed の port と adaptor は中身が空になる |
 | 試験の host | kernel の `tools/kernel-source-tests` に乗る | typed の lib の単体試験は kernel と同じ問題を持つ（§5 の判断 1） | 同じ |
 | 欠点 | kernel がさらに大きくなる。typed の都合で kernel の内部を使うと、classic を直すたびに typed も壊れうる | crate が1つ増える | typed には外と話す出力が無い。時間も実行も kernel を通すので、port と adaptor に入れるものが無い |
 
@@ -143,9 +143,9 @@ Pekko の typed は classic の上の「適応の層」（`actor-typed/src/main/
 
 scaladsl と javadsl は分けない。Rust の DSL は1つにする。
 
-**`crates/actor-typed/testkit`（std）**。原典の actor-testkit-typed に当たる。依存は `fraktor-actor-typed`、`fraktor-actor-kernel`、`fraktor-actor-port`、系を std で組むためのバンドル `fraktor-actor`（バンドルが定義している `adaptor` のモジュールを使う。再エクスポートではない）、`fraktor-testkit`。モジュールは `behavior_test_kit`（`BehaviorTestKit`、`TestInbox`、`Effect`、stub の context と系）、`actor_test_kit`、`test_probe`、`manual_time`、`logging_test_kit` に分ける。
+**`crates/actor-typed/testkit`（std）**。原典の actor-testkit-typed に当たる。依存は `fraktor-actor-typed-kernel`、`fraktor-actor-kernel`、`fraktor-actor-port`、系を std で組むためのバンドル `fraktor-actor`（バンドルが定義している `adaptor` のモジュールを使う。再エクスポートではない）、`fraktor-testkit`。モジュールは `behavior_test_kit`（`BehaviorTestKit`、`TestInbox`、`Effect`、stub の context と系）、`actor_test_kit`、`test_probe`、`manual_time`、`logging_test_kit` に分ける。
 
-**試験の置き場所**。原典の actor-typed-tests の 120 ノードと actor-testkit-typed の 26 ノードは、いずれも Cargo が自動検出する `crates/actor-typed/testkit/tests/` 直下に置く（#1830 で `Cargo.toml` の手動 `[[test]]` 競合をなくすためフラット化した）。`fraktor-actor-typed` は試験のための dev-dependency でテストキットやバンドルに戻らない（#931 の kernel と同じ決まり）。
+**試験の置き場所**。原典の actor-typed-tests の 120 ノードと actor-testkit-typed の 26 ノードは、いずれも Cargo が自動検出する `crates/actor-typed/testkit/tests/` 直下に置く（#1830 で `Cargo.toml` の手動 `[[test]]` 競合をなくすためフラット化した）。`fraktor-actor-typed-kernel` は試験のための dev-dependency でテストキットやバンドルに戻らない（#931 の kernel と同じ決まり）。
 
 **旧実装（j5ik2o/fraktor-rs の `modules/actor-core-typed`）から学ぶこと**。読んだ範囲は `Cargo.toml`、`src/` の並び、`src/actor/typed_actor.rs`、`src/dsl/supervise.rs`、`docs/rfc/0008-actor-typed-layer.md`。
 
@@ -204,7 +204,7 @@ T1 のノードには、timers を使うケースがある（例：`TestProbeSpe
 
 ### 5.2 着手の前に決めること（運用担当への判断の依頼）
 
-1. **typed の crate の単体試験の host。** `fraktor-actor-typed` は kernel にリンクするので、lib の単体試験のバイナリにも実行の host の記号が要る。kernel は `tools/kernel-source-tests`（別の workspace、#1021 の T1'）でこれを解いた。担当の案は、typed の lib の中には host を要らない純粋な試験だけを置き、系を使う試験はすべて `fraktor-testkit-typed` の `tests/` に置くことである。純粋な試験で足りなくなったら、kernel と同じ別の workspace を作る。
+1. **typed の crate の単体試験の host。** `fraktor-actor-typed-kernel` は kernel にリンクするので、lib の単体試験のバイナリにも実行の host の記号が要る。kernel は `tools/kernel-source-tests`（別の workspace、#1021 の T1'）でこれを解いた。担当の案は、typed の lib の中には host を要らない純粋な試験だけを置き、系を使う試験はすべて `fraktor-testkit-typed` の `tests/` に置くことである。純粋な試験で足りなくなったら、kernel と同じ別の workspace を作る。
 2. **Java の DSL、docs の例、JUnit・ScalaTest の結合の試験の移し方。** 146 ノードのうち Java の試験は 51、docs の例は 45 ある（重なりあり）。束 H の 11 ノードは JUnit・ScalaTest・Scala の版・JVM のクラスファイルに固有である（`StashBufferInstrumentationPointsSpec` はコンパイルしたクラスファイルを読んで hook の呼び出しを確かめる）。Rust の DSL は1つなので、Scala と Java の両方を写すと同じ振る舞いを2回確かめることになる。移すか、移し方を変えるか、外すかは人の判断であり、この計画では決めない。
 3. **typed の Behavior の失敗の表し方。** 原典は例外で表す。kernel の classic の `Actor::receive` も、失敗を panic で表して `FailureCatcher` が捕まえる。担当の案は、typed も panic で表し、`Behaviors::supervise` は port の `execution_host().catch` で捕まえることである。`Result` で返す形も考えられるが、原典と kernel のどちらとも形が違ってしまう。panic で表すと、監督が働くのは panic を捕まえる host（std）の範囲に限られる。no_std の `NoopExecutionHost` では捕まえられないので、no_std での失敗の表し方（監督を std に限ると書くか、no_std でも働く形を別に持つか）もあわせて決める。
 4. **kernel に足す口の issue。** `systemActorOf` に当たる口（面 2・20）には issue が無い。#267 の範囲に含めるか、別の issue にするかを決める。

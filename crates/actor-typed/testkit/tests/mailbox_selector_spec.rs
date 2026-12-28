@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   actor::dispatch_settings::{DispatchSettings, MailboxKind},
   dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::Behaviors,
   props::{MailboxSelector, Props},
 };

@@ -25,7 +25,7 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 
 ## 主な特徴
 
-- **Typed ファーストのアクターモデル。** `fraktor-actor-typed` は `Behavior<T>`・`Behaviors`・`ActorRef<T>` を提供し、メッセージのプロトコルをコンパイル時に検査します。監督・タイマー・stash も同じ `no_std` の型付き層に収めています。
+- **Typed ファーストのアクターモデル。** `fraktor-actor-typed-kernel` は `Behavior<T>`・`Behaviors`・`ActorRef<T>` を提供し、メッセージのプロトコルをコンパイル時に検査します。監督・タイマー・stash も同じ `no_std` の型付き層に収めています。
 - **リアクティブストリームランタイム。** `fraktor-stream-kernel` は `no_std` で動くリアクティブストリームの実行カーネルを提供します。型付きマテリアライズ用の `fraktor-stream-typed-kernel`、圧縮コーデック用の `fraktor-stream-adaptor-deflate` と `fraktor-stream-adaptor-zstd`、`std` 向けバンドルの `fraktor-stream`、テスト用プローブの `fraktor-stream-testkit` を備えています。
 - **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` は `no_std` の sans-IO プラグイン SPI を定義し、`fraktor-persistence-domain` と `fraktor-persistence-typed-domain` は純粋な永続化ドメインロジックを持ちます。
 - **`no_std` カーネルと Port & Adaptor 構成。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` と `fraktor-actor-adaptor-tokio` が実行環境ごとの実装を提供します。最終的なバイナリは実行ホストを 1 つリンクします。
@@ -46,7 +46,7 @@ crate は crates.io に公開していないため、`Cargo.toml` に Git 依存
 ```toml
 [dependencies]
 fraktor-actor = { git = "https://github.com/fraktor-io/fraktor-rs" }
-fraktor-actor-typed = { git = "https://github.com/fraktor-io/fraktor-rs" }
+fraktor-actor-typed-kernel = { git = "https://github.com/fraktor-io/fraktor-rs" }
 ```
 
 ### 実行
@@ -72,7 +72,7 @@ Greeting confirmed for fraktor.
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},
@@ -132,7 +132,7 @@ fn main() {
 | `fraktor-actor-domain` | アクターカーネルから切り出した純粋なドメインモデルと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-actor-kernel` | `fraktor-actor-port` の trait だけを参照して実装したアクターカーネル本体。 | `no_std` |
 | `fraktor-actor-typed-domain` | 型付きアクター層から切り出した純粋なドメインモデルと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
-| `fraktor-actor-typed` | `fraktor-actor-kernel` と `fraktor-actor-port` の上に載る型付きアクター層（`Behavior`・`Behaviors`・`ActorContext`・`ActorSystem`・監督・タイマー・stash）。 | `no_std` |
+| `fraktor-actor-typed-kernel` | `fraktor-actor-kernel` と `fraktor-actor-port` の上に載る型付きアクター層（`Behavior`・`Behaviors`・`ActorContext`・`ActorSystem`・監督・タイマー・stash）。 | `no_std` |
 | `fraktor-actor-adaptor-std` | 標準ライブラリ上でアクター用の実行ホストと port を実装するアダプター。 | `std` |
 | `fraktor-actor-adaptor-tokio` | Tokio ランタイム上でアクター用の実行ホストと port を実装するアダプター。 | Tokio |
 | `fraktor-actor` | `std` 環境でアクターシステムを組み立てるバンドル。`adaptor` モジュールを持ち、`std`・`tokio`・`tracing` の feature を提供する。 | 任意 |

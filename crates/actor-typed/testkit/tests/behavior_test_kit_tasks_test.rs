@@ -25,7 +25,7 @@ use std::{
 
 use crate::support::Promise;
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, Signal},
   context::ActorContext,
 };

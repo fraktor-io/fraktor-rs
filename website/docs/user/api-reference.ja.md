@@ -18,7 +18,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 リリース前の API 安定化期間中は、すべてのワークスペースクレートで `publish = false` を設定しています。便宜的な一括再エクスポートに頼らず、各型を定義元のクレートパスから直接インポートしてください。
 
-- 型付きアクター: `fraktor_actor_typed::{actor_ref, actor_system, behavior, context, stash, timer, ...}`
+- 型付きアクター: `fraktor_actor_typed_kernel::{actor_ref, actor_system, behavior, context, stash, timer, ...}`
 - クラシックアクター: `fraktor_actor_kernel::kernel::actor::...`
 - 標準ライブラリ / Tokio アダプター: `fraktor_actor::adaptor::...`、`fraktor_actor_adaptor_std::...`、`fraktor_actor_adaptor_tokio::...`
 - ストリーム: `fraktor_stream_kernel::kernel::{attributes, boundary, dsl, error, materializer}` および `fraktor_stream::dsl`
@@ -30,8 +30,8 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 | クレート | `no_std` | 主な公開モジュール |
 | :--- | :--- | :--- |
-| `fraktor-actor-typed` | 対応（`alloc`） | `actor_ref`、`actor_system`、`adapter`、`behavior`、`context`、`delivery`、`eventstream`、`extension`、`logging`、`pattern`、`props`、`pubsub`、`receptionist`、`routing`、`scheduler`、`spawn_protocol`、`stash`、`timer` |
-| `fraktor-actor-typed-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-typed` から抽出した純粋な判定ロジック |
+| `fraktor-actor-typed-kernel` | 対応（`alloc`） | `actor_ref`、`actor_system`、`adapter`、`behavior`、`context`、`delivery`、`eventstream`、`extension`、`logging`、`pattern`、`props`、`pubsub`、`receptionist`、`routing`、`scheduler`、`spawn_protocol`、`stash`、`timer` |
+| `fraktor-actor-typed-domain` | 対応（Cargo 依存なし、`alloc` 使用） | Lean 4 検証のために `fraktor-actor-typed-kernel` から抽出した純粋な判定ロジック |
 
 ### アクターコア・ポート層
 

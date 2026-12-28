@@ -30,7 +30,7 @@ module cluster_family_rules {
       Set("fraktor-cluster-domain", "fraktor-remote-kernel", "fraktor-coordination", "fraktor-config-kernel"),
     "fraktor-cluster" -> Set("fraktor-cluster-kernel", "fraktor-remote"),
     "fraktor-cluster-tools" -> Set("fraktor-cluster-kernel", "fraktor-coordination"),
-    "fraktor-cluster-typed" -> Set("fraktor-actor-typed", "fraktor-cluster-kernel", "fraktor-cluster-tools",
+    "fraktor-cluster-typed" -> Set("fraktor-actor-typed-kernel", "fraktor-cluster-kernel", "fraktor-cluster-tools",
       "fraktor-distributed-data-kernel"),
     "fraktor-distributed-data-domain" -> Set(),
     "fraktor-distributed-data-port" -> Set(),
@@ -60,7 +60,7 @@ module cluster_family_rules {
     "fraktor-actor-kernel" -> 1,
     "fraktor-distributed-data-adaptor-lmdb" -> 1,
     "fraktor-actor" -> 2,
-    "fraktor-actor-typed" -> 2,
+    "fraktor-actor-typed-kernel" -> 2,
     "fraktor-remote-kernel" -> 2,
     "fraktor-coordination" -> 2,
     "fraktor-remote" -> 3,
@@ -172,7 +172,7 @@ module cluster_family_boundary {
     "fraktor-cluster-tools" -> ACTOR_LAYERS.union(Set("fraktor-remote-kernel", "fraktor-cluster-domain",
       "fraktor-cluster-kernel", "fraktor-coordination")),
     "fraktor-cluster-typed" ->
-      CLASSIC.union(Set("fraktor-actor-typed", "fraktor-remote-kernel", "fraktor-coordination")),
+      CLASSIC.union(Set("fraktor-actor-typed-kernel", "fraktor-remote-kernel", "fraktor-coordination")),
     "fraktor-distributed-data-domain" -> Set(),
     "fraktor-distributed-data-port" -> Set(),
     "fraktor-distributed-data-kernel" -> ACTOR_LAYERS.union(Set("fraktor-remote-kernel", "fraktor-cluster-domain",
@@ -187,7 +187,7 @@ module cluster_family_boundary {
     "fraktor-cluster-sharding" -> Set("fraktor-actor-kernel", "fraktor-config-kernel",
       "fraktor-cluster-sharding-kernel", "fraktor-cluster-tools", "fraktor-cluster-kernel", "fraktor-cluster",
       "fraktor-distributed-data-kernel", "fraktor-distributed-data"),
-    "fraktor-cluster-sharding-typed" -> CLASSIC.union(Set("fraktor-actor-typed", "fraktor-cluster-typed",
+    "fraktor-cluster-sharding-typed" -> CLASSIC.union(Set("fraktor-actor-typed-kernel", "fraktor-cluster-typed",
       "fraktor-cluster-sharding-domain", "fraktor-cluster-sharding-kernel"))
   )
 

@@ -75,7 +75,7 @@ CLUSTER_DIRECTIONS = {
     },
     "fraktor-cluster-typed": {
         *ACTOR_KERNEL_LAYER,
-        "fraktor-actor-typed",
+        "fraktor-actor-typed-kernel",
         "fraktor-cluster-domain",
         "fraktor-cluster-kernel",
         "fraktor-cluster-tools",
@@ -108,7 +108,7 @@ CLUSTER_DIRECTIONS = {
     },
     "fraktor-cluster-sharding-typed": {
         *ACTOR_KERNEL_LAYER,
-        "fraktor-actor-typed",
+        "fraktor-actor-typed-kernel",
         "fraktor-cluster-domain",
         "fraktor-cluster-kernel",
         "fraktor-cluster-tools",
@@ -123,7 +123,7 @@ CLUSTER_DIRECTIONS = {
 CLUSTER_NEIGHBOURS = (
     *sorted(ACTOR_KERNEL_LAYER),
     "fraktor-actor",
-    "fraktor-actor-typed",
+    "fraktor-actor-typed-kernel",
     "fraktor-config",
     "fraktor-config-kernel",
     "fraktor-persistence-kernel",
@@ -173,7 +173,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-testkit", "dev"),
             ),
             package("fraktor-testkit", ("fraktor-actor", None)),
-            package("fraktor-actor-typed", ("fraktor-actor-kernel", None), ("fraktor-actor-typed-domain", None)),
+            package("fraktor-actor-typed-kernel", ("fraktor-actor-kernel", None), ("fraktor-actor-typed-domain", None)),
             package("fraktor-actor-typed-domain"),
             package("fraktor-edge-domain"),
             package("fraktor-edge-port"),
@@ -242,7 +242,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             package(
                 "fraktor-stream-typed",
                 ("fraktor-actor-kernel", None),
-                ("fraktor-actor-typed", None),
+                ("fraktor-actor-typed-kernel", None),
                 ("fraktor-config-kernel", None),
                 ("fraktor-stream", None),
                 ("fraktor-stream-kernel", None),
@@ -254,7 +254,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             package(
                 "fraktor-stream-typed-kernel",
                 ("fraktor-actor-kernel", None),
-                ("fraktor-actor-typed", None),
+                ("fraktor-actor-typed-kernel", None),
                 ("fraktor-stream-kernel", None),
                 ("fraktor-actor", "dev"),
                 ("fraktor-stream-testkit", "dev"),
@@ -275,7 +275,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             package(
                 "fraktor-persistence-typed",
                 ("fraktor-actor-kernel", None),
-                ("fraktor-actor-typed", None),
+                ("fraktor-actor-typed-kernel", None),
                 ("fraktor-persistence-kernel", None),
                 ("fraktor-persistence-domain", None),
                 ("fraktor-persistence-typed-domain", None),
@@ -306,7 +306,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             ),
             package("fraktor-testkit-itf"),
             package("fraktor-testkit-pbt"),
-            package("fraktor-testkit-typed", ("fraktor-actor-kernel", None), ("fraktor-actor-typed", None)),
+            package("fraktor-testkit-typed", ("fraktor-actor-kernel", None), ("fraktor-actor-typed-kernel", None)),
         ]
     }
 
@@ -373,6 +373,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-actor-kernel is missing from Cargo metadata",
                 "fraktor-actor-typed is missing from Cargo metadata",
                 "fraktor-actor-typed-domain is missing from Cargo metadata",
+                "fraktor-actor-typed-kernel is missing from Cargo metadata",
                 "fraktor-edge is missing from Cargo metadata",
                 "fraktor-edge-adaptor-tokio is missing from Cargo metadata",
                 "fraktor-edge-domain is missing from Cargo metadata",
@@ -433,7 +434,7 @@ class CrateDependenciesTest(unittest.TestCase):
     def test_typed_crates_may_use_the_kernel_domain(self) -> None:
         metadata = workspace(package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None)))
         for entry in metadata["packages"]:
-            if entry["name"] in {"fraktor-actor-typed", "fraktor-testkit", "fraktor-testkit-typed"}:
+            if entry["name"] in {"fraktor-actor-typed-kernel", "fraktor-testkit", "fraktor-testkit-typed"}:
                 entry["dependencies"].append({"name": "fraktor-actor-domain", "kind": None})
         self.assertEqual(violations(metadata), [])
 
@@ -454,10 +455,10 @@ class CrateDependenciesTest(unittest.TestCase):
                 )
 
     def test_the_classic_actor_crates_never_reach_the_typed_ones(self) -> None:
-        # `fraktor-actor-typed` is built on the kernel, never the other way round (#3425).
+        # `fraktor-actor-typed-kernel` is built on the kernel, never the other way round (#3425).
         classic = ("port", "domain", "kernel", *(f"adaptor-{name}" for name in ("embassy", "std", "tokio", "wasm")))
         for source in ("fraktor-actor", "fraktor-testkit", *(f"fraktor-actor-{role}" for role in classic)):
-            for target in ("fraktor-actor-typed-domain", "fraktor-actor-typed", "fraktor-testkit-typed"):
+            for target in ("fraktor-actor-typed-domain", "fraktor-actor-typed-kernel", "fraktor-testkit-typed"):
                 for kind in KINDS:
                     with self.subTest(source=source, target=target, kind=kind):
                         metadata = workspace(package("fraktor-actor-adaptor-std"))
@@ -484,7 +485,7 @@ class CrateDependenciesTest(unittest.TestCase):
             "fraktor-persistence-adaptor-std",
             "fraktor-persistence-testkit",
             "fraktor-persistence",
-            "fraktor-actor-typed",
+            "fraktor-actor-typed-kernel",
         ):
             for kind in KINDS:
                 with self.subTest(source=source, kind=kind):
@@ -808,13 +809,13 @@ class CrateDependenciesTest(unittest.TestCase):
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
         metadata = workspace(adaptor)
         for name, dependencies in (
-            ("fraktor-actor-typed", ("fraktor-actor-kernel", "fraktor-actor-port")),
+            ("fraktor-actor-typed-kernel", ("fraktor-actor-kernel", "fraktor-actor-port")),
             (
                 "fraktor-testkit-typed",
                 (
                     "fraktor-actor-kernel",
                     "fraktor-actor-port",
-                    "fraktor-actor-typed",
+                    "fraktor-actor-typed-kernel",
                     "fraktor-actor",
                     "fraktor-testkit",
                 ),
@@ -839,10 +840,10 @@ class CrateDependenciesTest(unittest.TestCase):
             for kind in (None, "dev", "build"):
                 with self.subTest(target=target, kind=kind):
                     metadata = workspace(adaptor)
-                    typed = next(p for p in metadata["packages"] if p["name"] == "fraktor-actor-typed")
+                    typed = next(p for p in metadata["packages"] if p["name"] == "fraktor-actor-typed-kernel")
                     typed["dependencies"].append({"name": target, "kind": kind})
                     self.assertEqual(
-                        violations(metadata), [f"fraktor-actor-typed depends on {target} ({kind or 'normal'})"]
+                        violations(metadata), [f"fraktor-actor-typed-kernel depends on {target} ({kind or 'normal'})"]
                     )
 
     def test_the_typed_test_kit_reaching_an_adaptor_fails(self) -> None:

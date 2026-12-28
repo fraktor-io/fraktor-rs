@@ -16,7 +16,7 @@
 
 //! Unified signal delivered to an effector's configured signal handler.
 
-use fraktor_actor_typed::behavior::Signal;
+use fraktor_actor_typed_kernel::behavior::Signal;
 
 use super::EventSourcedSignal;
 

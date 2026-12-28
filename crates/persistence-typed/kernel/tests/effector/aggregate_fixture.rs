@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{setup::ActorSystemSetup, supervision::ActorError},
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   adapter::typed::TypedActorRefOps,

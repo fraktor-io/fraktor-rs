@@ -25,7 +25,7 @@ mod ready_to_leave_home;
 mod session_message;
 mod wallet;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };

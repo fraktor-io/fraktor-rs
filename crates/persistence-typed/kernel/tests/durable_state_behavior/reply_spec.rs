@@ -25,7 +25,7 @@ use std::sync::{
   Arc,
 };
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors},

@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
   event::{EventClass, EventStream},
   message::Message,
 };
-use fraktor_actor_typed::logging::TraceLogEvent;
+use fraktor_actor_typed_kernel::logging::TraceLogEvent;
 
 use crate::logging_test_kit::{armed_filter::ArmedFilter, listener_state::ListenerState};
 

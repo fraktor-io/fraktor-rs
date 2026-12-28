@@ -31,12 +31,14 @@ use fraktor_actor_kernel::kernel::actor::extension::{
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::library_extension;
-use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::adapter::classic::ClassicActorSystemOps;
-use fraktor_actor_typed::behavior::Behaviors;
-use fraktor_actor_typed::extension::{Extension, ExtensionId, ExtensionKey, ExtensionSetup, TypedExtensionsSetup};
-use fraktor_actor_typed::logging::LogLevel;
-use fraktor_actor_typed::receptionist::{Receptionist, ServiceKey};
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::adapter::classic::ClassicActorSystemOps;
+use fraktor_actor_typed_kernel::behavior::Behaviors;
+use fraktor_actor_typed_kernel::extension::{
+  Extension, ExtensionId, ExtensionKey, ExtensionSetup, TypedExtensionsSetup,
+};
+use fraktor_actor_typed_kernel::logging::LogLevel;
+use fraktor_actor_typed_kernel::receptionist::{Receptionist, ServiceKey};
 use fraktor_testkit_typed::TestKitSettings;
 
 #[derive(Debug, PartialEq, Eq)]

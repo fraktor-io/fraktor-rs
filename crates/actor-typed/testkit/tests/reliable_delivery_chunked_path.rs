@@ -28,7 +28,7 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   delivery::{
     Confirmed, ConsumerController, ConsumerControllerSettings, Delivery, MessageWithConfirmation, ProducerController,

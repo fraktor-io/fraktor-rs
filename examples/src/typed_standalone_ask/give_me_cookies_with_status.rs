@@ -15,9 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Request message for standalone
-//! [`AskPattern::ask_with_status`](fraktor_actor_typed::pattern::AskPattern::ask_with_status).
+//! [`AskPattern::ask_with_status`](fraktor_actor_typed_kernel::pattern::AskPattern::ask_with_status).
 
-use fraktor_actor_typed::{actor_ref::ActorRef, pattern::StatusReply};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, pattern::StatusReply};
 
 use super::Cookies;
 

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! MBT replay of `crates/actor-typed/kernel/specs/interface/typed_classic_adapter_contract.qnt`
-//! (#1882) against the public adapter of `fraktor-actor-typed`.
+//! (#1882) against the public adapter of `fraktor-actor-typed-kernel`.
 //!
 //! A typed parent started through `ClassicActorContextOps::spawn_anonymous`,
 //! next to a classic sibling under an all-for-one strategy, starts a classic
@@ -34,14 +34,14 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause, RestartWindow, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext as ClassicActorContext, Props as ClassicProps};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::{
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::adapter::{
   classic::{ClassicActorContextOps, ClassicActorRefOps},
   typed::{TypedActorContextOps, TypedActorRefOps},
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy as TypedStrategy};
-use fraktor_actor_typed::context::ActorContext;
-use fraktor_actor_typed::props::Props;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy as TypedStrategy};
+use fraktor_actor_typed_kernel::context::ActorContext;
+use fraktor_actor_typed_kernel::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit_typed::TestError;
 use serde::Deserialize;

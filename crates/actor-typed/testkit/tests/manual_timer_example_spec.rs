@@ -19,7 +19,7 @@
 
 use std::time::Duration;
 
-use fraktor_actor_typed::behavior::Behaviors;
+use fraktor_actor_typed_kernel::behavior::Behaviors;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
 
 const SYSTEM_NAME: &str = "ManualTimerExampleSpec";

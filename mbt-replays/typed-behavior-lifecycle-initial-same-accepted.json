@@ -9,7 +9,7 @@
   "fixture": "crates/actor-typed/testkit/tests/typed_behavior_lifecycle_initial_same_accepted_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "layer": "runtime",
-  "target_crate": "fraktor-actor-typed",
+  "target_crate": "fraktor-actor-typed-kernel",
   "role": "negative",
   "mode": "fixture"
 }

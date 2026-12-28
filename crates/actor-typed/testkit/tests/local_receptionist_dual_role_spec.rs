@@ -27,7 +27,7 @@
 use std::any::type_name;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel as KernelLogLevel;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   internal::receptionist::LocalReceptionist,

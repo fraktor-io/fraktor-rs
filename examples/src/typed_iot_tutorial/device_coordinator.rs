@@ -16,7 +16,7 @@ pub use temperature_reading::TemperatureReading;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal},
   context::ActorContext,

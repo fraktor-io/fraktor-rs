@@ -21,7 +21,7 @@ use std::{
   sync::{Arc, Mutex, PoisonError},
 };
 
-use fraktor_actor_typed::context::PipedAdaptation;
+use fraktor_actor_typed_kernel::context::PipedAdaptation;
 
 use crate::behavior_test_kit::stubbed::StubbedPipe;
 

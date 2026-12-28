@@ -24,7 +24,7 @@
 mod subscriber_event;
 mod topic_message;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   pubsub::topic::{Topic, TopicCommand},

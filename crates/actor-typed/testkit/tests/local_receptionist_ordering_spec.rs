@@ -22,7 +22,7 @@
 //! (`:195-206`, `DeathWatch.scala:68-76`), and each termination message
 //! removes only its own role (`:239-253`).
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behaviors, Signal},
   internal::receptionist::LocalReceptionist,

@@ -2,7 +2,7 @@
 
 //! Reply to a track-device request.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use crate::typed_iot_tutorial::device::DeviceCommand;
 

@@ -28,7 +28,7 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, executor::ShardBoundary, message::Envelope};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   behavior::{
     error::BehaviorProtocolError, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal,

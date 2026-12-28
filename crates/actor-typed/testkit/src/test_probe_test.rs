@@ -27,7 +27,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_typed::behavior::Behaviors;
+use fraktor_actor_typed_kernel::behavior::Behaviors;
 
 use super::TestProbe;
 use crate::{actor_test_kit::ActorTestKit, test_kit_settings::TestKitSettings, FishingOutcome};

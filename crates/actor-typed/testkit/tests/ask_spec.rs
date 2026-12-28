@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::{AskError, ErrorMessage, NonPositiveAskTimeoutError, StatusAskError},
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::{ActorRef, ActorRefResolver},
   adapter::{classic::ClassicActorRefOps, typed::TypedActorRefOps, ClassicSchedulerOps},
   behavior::{Behavior, Behaviors},

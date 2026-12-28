@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy},

@@ -16,7 +16,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::WeakActorRef, actor_system::ActorSystem},
   pattern::AskError,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::{classic::ClassicActorSystemOps, typed::TypedActorRefOps, ClassicSchedulerOps},
   behavior::Behaviors,

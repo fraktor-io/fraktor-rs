@@ -19,7 +19,7 @@
 
 use std::time::Duration;
 
-use fraktor_actor_typed::{actor_ref::ActorRef, eventstream::EventStream};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, eventstream::EventStream};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 #[derive(Debug, PartialEq)]

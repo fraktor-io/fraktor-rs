@@ -4,7 +4,7 @@ English | [日本語](./README.ja.md)
 
 This crate drives a classic `ActorSystem` on a single-threaded WebAssembly host, a browser main thread or the Node event loop, through the kernel's existing ports (#765). The design and the decisions behind it are in [the design document](../../docs/design/issue-765-browser-wasm-actor-system.md).
 
-The crate is outside the root workspace and has no runtime dependency beyond the actor crates of this repository. `fraktor-actor-typed` is built with `blocking-api`, which gates the standalone `AskPattern` (#3109).
+The crate is outside the root workspace and has no runtime dependency beyond the actor crates of this repository. `fraktor-actor-typed-kernel` is built with `blocking-api`, which gates the standalone `AskPattern` (#3109).
 
 ## How it works
 

@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
   },
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behaviors, SupervisorStrategy},
   delivery::{
     Confirmed, ConsumerController, Delivery, DeliveryStateError, ProducerController, ProducerControllerSettings,

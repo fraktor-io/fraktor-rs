@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::dispatch::Throughput;
 use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_port::{DispatcherExecutorFactory, WakeSignalFactory};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},

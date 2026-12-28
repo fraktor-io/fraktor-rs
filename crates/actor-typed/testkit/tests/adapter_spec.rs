@@ -42,18 +42,18 @@ use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 use fraktor_actor_kernel::kernel::actor::Terminated as ClassicTerminated;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::library_extension;
-use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::adapter::scheduler::TypedSchedulerOps;
-use fraktor_actor_typed::adapter::{
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::adapter::scheduler::TypedSchedulerOps;
+use fraktor_actor_typed_kernel::adapter::{
   classic::{ClassicActorContextOps, ClassicActorRefOps, ClassicActorSystemOps},
   typed::{TypedActorContextOps, TypedActorRefOps, TypedActorSystemOps},
   ClassicSchedulerOps, PropsAdapter,
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal};
-use fraktor_actor_typed::context::ActorContext;
-use fraktor_actor_typed::props::Props;
-use fraktor_actor_typed::scheduler::Scheduler;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, Signal};
+use fraktor_actor_typed_kernel::context::ActorContext;
+use fraktor_actor_typed_kernel::props::Props;
+use fraktor_actor_typed_kernel::scheduler::Scheduler;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;

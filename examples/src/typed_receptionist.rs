@@ -25,7 +25,7 @@ mod ping_command;
 mod ping_coordinator_command;
 mod pong;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   receptionist::{Listing, Receptionist, ServiceKey},

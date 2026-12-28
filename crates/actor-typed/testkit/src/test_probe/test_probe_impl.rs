@@ -30,7 +30,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors, Signal, Terminated},

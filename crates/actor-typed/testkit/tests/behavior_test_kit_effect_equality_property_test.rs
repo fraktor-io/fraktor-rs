@@ -23,7 +23,7 @@
 
 use std::{any::TypeId, convert::Infallible, time::Duration};
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_testkit_typed::behavior_test_kit::{
   effect::{AskInitiated, Scheduled, WatchedWithErased},
   TestInbox,

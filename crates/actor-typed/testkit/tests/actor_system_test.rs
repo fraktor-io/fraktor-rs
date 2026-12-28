@@ -23,7 +23,7 @@
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
 
 // ActorSystemTest.java L28-34: testGetWhenTerminated
 #[test]

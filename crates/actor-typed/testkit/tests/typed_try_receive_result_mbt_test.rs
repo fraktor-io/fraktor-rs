@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of `crates/actor-typed/kernel/specs/interface/typed_try_receive_result_contract.qnt`
-//! directly against real `fraktor-actor-typed` behaviors, interceptors, and
+//! directly against real `fraktor-actor-typed-kernel` behaviors, interceptors, and
 //! `ActorAdapter` (#2195).
 
 use std::sync::{
@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::classic::ClassicActorContextOps,
   behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget},
   context::ActorContext,

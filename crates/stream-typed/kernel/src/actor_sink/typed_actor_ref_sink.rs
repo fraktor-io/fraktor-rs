@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{
   logging::{LogClass, LogLevel, LogPublisher},
   Terminated,
 };
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::SinkStage,

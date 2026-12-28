@@ -28,7 +28,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
   stash::StashBuffer,

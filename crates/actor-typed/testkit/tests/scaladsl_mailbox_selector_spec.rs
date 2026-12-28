@@ -25,7 +25,7 @@
 
 use crate::support::{assert_mailbox_holds, define_non_blocking_bounded_mailbox, dispatchers, setup};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
-use fraktor_actor_typed::props::{DispatcherSelector, MailboxSelector, Props};
+use fraktor_actor_typed_kernel::props::{DispatcherSelector, MailboxSelector, Props};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 const SPECIFIC_MAILBOX: &str = "specific-mailbox";

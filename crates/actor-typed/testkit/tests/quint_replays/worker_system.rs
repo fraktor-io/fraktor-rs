@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
 };
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behavior};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behavior};
 use fraktor_testkit_typed::TestKitSettings;
 use quint_connect::Result;
 

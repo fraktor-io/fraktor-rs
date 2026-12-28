@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::SerializationExtension,
   sync::Arc as KernelArc,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::typed::{TypedActorContextOps, TypedActorRefOps},
   behavior::Behavior,
   context::ActorContext,

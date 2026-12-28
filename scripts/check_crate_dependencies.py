@@ -6,8 +6,8 @@ The kernel's domain crate declares no dependency at all, of any kind and on
 any crate (#1760): the whole crate is translated to Lean with Charon and Aeneas.
 The stream, typed actor, persistence, and reserved remote domain crates do the same.
 
-The classic actor crates never use the typed ones (#3425): `fraktor-actor-typed` is built on the kernel, never the
-other way round. Only `fraktor-actor-typed` may use `fraktor-actor-typed-domain`, which lives in the group
+The classic actor crates never use the typed ones (#3425): `fraktor-actor-typed-kernel` is built on the kernel, never the
+other way round. Only `fraktor-actor-typed-kernel` may use `fraktor-actor-typed-domain`, which lives in the group
 `crates/actor-typed`.
 
 The classic persistence crates never use the typed ones (#3410): an `EventSourcedBehavior` is built on the
@@ -57,7 +57,7 @@ KERNEL = "fraktor-actor-kernel"
 KERNEL_DOMAIN = "fraktor-actor-domain"
 CONFIG_KERNEL = "fraktor-config-kernel"
 BUNDLE = "fraktor-actor"
-TYPED = "fraktor-actor-typed"
+TYPED = "fraktor-actor-typed-kernel"
 TYPED_DOMAIN = "fraktor-actor-typed-domain"
 EDGE_DOMAIN = "fraktor-edge-domain"
 EDGE_PORT = "fraktor-edge-port"

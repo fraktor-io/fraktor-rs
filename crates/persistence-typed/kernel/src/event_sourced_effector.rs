@@ -26,7 +26,7 @@ use alloc::{
 use core::num::NonZeroU64;
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, sync::Arc as KernelArc};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
@@ -53,7 +53,7 @@ use crate::{
 /// logging is available.
 ///
 /// ```
-/// use fraktor_actor_typed::{
+/// use fraktor_actor_typed_kernel::{
 ///   behavior::{Behavior, Behaviors},
 ///   context::ActorContext,
 /// };

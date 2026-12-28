@@ -20,7 +20,7 @@ mod command;
 
 use std::{num::NonZeroUsize, time::Duration};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   timer::TimerScheduler,

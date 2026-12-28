@@ -23,7 +23,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_typed::{behavior::Behaviors, timer::TimerScheduler};
+use fraktor_actor_typed_kernel::{behavior::Behaviors, timer::TimerScheduler};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, FishingOutcome, TestKitSettings};
 
 /// TestProbeSpec.scala L27: `shortDuration`.

@@ -23,7 +23,7 @@ use std::{
   time::{SystemTime, UNIX_EPOCH},
 };
 
-use fraktor_actor_typed::logging::LogLevel;
+use fraktor_actor_typed_kernel::logging::LogLevel;
 use fraktor_testkit_typed::logging_test_kit::{LoggingEvent, LoggingTestKit};
 
 /// `AnError`.

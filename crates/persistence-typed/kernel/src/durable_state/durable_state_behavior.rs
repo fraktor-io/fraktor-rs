@@ -20,7 +20,7 @@ use alloc::{string::String, sync::Arc};
 use core::num::NonZeroU64;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
 };
@@ -46,7 +46,7 @@ type Handler<M, S> = dyn Fn(&S, &M, &StateSourcedEffector<S, M>) -> Effect<S> + 
 /// ```
 /// use std::sync::Arc;
 ///
-/// use fraktor_actor_typed::behavior::Behavior;
+/// use fraktor_actor_typed_kernel::behavior::Behavior;
 /// use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
 /// use fraktor_persistence_typed::durable_state::{DurableStateBehavior, Effect};
 ///

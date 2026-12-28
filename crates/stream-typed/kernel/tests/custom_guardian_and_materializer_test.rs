@@ -26,7 +26,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_stream_kernel::kernel::{
   boundary::{ActorOutputBoundary, Subscriber, Subscription},
   dsl::{Sink, Source},

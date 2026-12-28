@@ -20,7 +20,7 @@
 use std::{marker::PhantomData, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{poison_pill::PoisonPill, Behavior, Behaviors, Signal, SupervisorStrategy},

@@ -25,7 +25,7 @@ All kernel prerequisites are in place. Kernel now provides `ActorSystem::with_gu
 
 ### Adapter (upstream `internal/adapter/ActorAdapter.scala`, `ActorContextAdapter.scala`, `ActorRefAdapter.scala`)
 
-Lives in the `adapter` module of `fraktor-actor-typed` (§3.3 of the plan).
+Lives in the `adapter` module of `fraktor-actor-typed-kernel` (§3.3 of the plan).
 
 | Upstream | fraktor |
 |:--|:--|
@@ -65,7 +65,7 @@ The `message` field of `UnhandledMessage` and `DeadLetter` holds this carrier bo
 
 ### System (upstream `ActorSystem.scala`, `ActorSystemAdapter.scala`)
 
-`ActorSystem<T>` lives in the `system` module of `fraktor-actor-typed`. It calls kernel `ActorSystem::with_guardian` with `Props` for the guardian's `ActorAdapter<T>`. The caller supplies the boundary (typed is `no_std`, and the bundle builds the boundary).
+`ActorSystem<T>` lives in the `system` module of `fraktor-actor-typed-kernel`. It calls kernel `ActorSystem::with_guardian` with `Props` for the guardian's `ActorAdapter<T>`. The caller supplies the boundary (typed is `no_std`, and the bundle builds the boundary).
 
 - `tell` sends to the guardian (upstream `ActorSystem[T]` is an `ActorRef[T]`).
 - `system_actor_of(behavior, name)` delegates to kernel `system_actor_of`.
@@ -85,7 +85,7 @@ Lives in the `actor_test_kit` and `test_probe` modules of `fraktor-testkit-typed
 
 ## Dependency direction
 
-`fraktor-testkit-typed` depends on the `fraktor-actor` bundle to assemble a system (§3.3 of the plan, and `issue-1200-actor-typed-t0a.md`: expand the dependency and both tables together when T1 needs them). Add the same line to `ALLOWED` in `scripts/check_crate_dependencies.py` and `allowed_crates` in `tools/actor-architecture`, and update the negative control to reject `testkit-typed` touching an adaptor directly. `fraktor-actor-typed` still depends only on kernel and port. Neither depends on classic `fraktor-testkit`.
+`fraktor-testkit-typed` depends on the `fraktor-actor` bundle to assemble a system (§3.3 of the plan, and `issue-1200-actor-typed-t0a.md`: expand the dependency and both tables together when T1 needs them). Add the same line to `ALLOWED` in `scripts/check_crate_dependencies.py` and `allowed_crates` in `tools/actor-architecture`, and update the negative control to reject `testkit-typed` touching an adaptor directly. `fraktor-actor-typed-kernel` still depends only on kernel and port. Neither depends on classic `fraktor-testkit`.
 
 Kernel `sync::Arc` aliases `alloc::sync::Arc` on targets with pointer-width atomics and `portable_atomic_util::Arc` otherwise (`crates/actor/kernel/src/kernel/sync.rs`). Typed passes `alloc::sync::Arc` into public kernel entry points such as `with_guardian`'s boundary. The CI `no_std` target `thumbv7em` has pointer-width atomics, so both types match. When adding `thumbv6m` without atomics (#243), typed will need to adopt the same alias as kernel.
 

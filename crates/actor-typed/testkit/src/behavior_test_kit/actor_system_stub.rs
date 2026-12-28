@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::{
   scheduler::TaskExecutor,
   setup::ActorProtocol,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef, actor_system::ActorSystemView, eventstream::EventStreamCommand,
   receptionist::ReceptionistCommand,
 };

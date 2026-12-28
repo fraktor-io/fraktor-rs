@@ -28,7 +28,7 @@ mod open_pod_bay_doors;
 use std::time::Duration;
 
 pub use adapted_response::AdaptedResponse;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };

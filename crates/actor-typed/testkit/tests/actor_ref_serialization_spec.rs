@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
     Serializer, SerializerId,
   },
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::{ActorRef, ActorRefResolver},
   behavior::Behaviors,
 };

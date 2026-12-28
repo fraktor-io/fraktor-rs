@@ -18,7 +18,7 @@
 // actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/TerminatedSpec.scala.
 
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
-use fraktor_actor_typed::behavior::{ChildFailed, Signal};
+use fraktor_actor_typed_kernel::behavior::{ChildFailed, Signal};
 use fraktor_testkit_typed::behavior_test_kit::TestInbox;
 
 // Child Failed must "should be pattern matchable".

@@ -19,7 +19,7 @@
 use alloc::{string::String, sync::Arc, vec::Vec};
 use core::num::NonZeroU64;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
 };

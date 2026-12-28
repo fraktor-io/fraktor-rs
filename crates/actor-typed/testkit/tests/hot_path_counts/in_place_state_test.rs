@@ -19,7 +19,7 @@
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::classic::ClassicActorContextOps,
   behavior::{Behavior, Behaviors},

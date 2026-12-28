@@ -17,7 +17,7 @@
 use fraktor_actor_kernel::kernel::actor::logging::{
   empty_mdc, Debug, Error, Info, LogEvent, LogLevel as KernelLogLevel, Mdc, Warning,
 };
-use fraktor_actor_typed::logging::LogLevel;
+use fraktor_actor_typed_kernel::logging::LogLevel;
 use fraktor_testkit_typed::logging_test_kit::{LoggingEvent, LoggingTestKit};
 
 const SOURCE: &str = "pekko://LoggingEventMissingMessage/user/subject";

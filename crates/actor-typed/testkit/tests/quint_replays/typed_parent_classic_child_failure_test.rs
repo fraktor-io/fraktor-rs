@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, behavior::Behaviors, context::ActorContext};
+use fraktor_actor_typed_kernel::{adapter::typed::TypedActorContextOps, behavior::Behaviors, context::ActorContext};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
 
 use crate::assertion_error::AssertionErrorSource;

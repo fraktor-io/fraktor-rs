@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
 
 #[test]
 fn execution_context_runs_task_on_dispatcher_thread_without_blocking_caller() {

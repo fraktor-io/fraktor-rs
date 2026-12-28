@@ -2,7 +2,7 @@
 
 //! Account actor holding its balance in immutable behavior state.
 
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
 use super::{AccountCommand, AccountReply};
 

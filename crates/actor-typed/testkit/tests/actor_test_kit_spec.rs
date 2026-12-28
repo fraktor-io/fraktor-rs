@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
 use fraktor_testkit::test_kit::TestProbe as ClassicTestProbe;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestKitSettings};
 

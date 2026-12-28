@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 /// A type the setup of the system lists.

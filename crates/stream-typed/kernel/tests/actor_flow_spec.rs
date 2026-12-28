@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
 use fraktor_actor_kernel::kernel::actor::Status;
 use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,

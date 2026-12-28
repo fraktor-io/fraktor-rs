@@ -25,7 +25,7 @@ use std::{
   task::{Context, Poll},
 };
 
-use fraktor_actor_typed::context::PipedAdaptation;
+use fraktor_actor_typed_kernel::context::PipedAdaptation;
 
 type PipedFuture = Pin<Box<dyn Future<Output = PipedAdaptation<Box<dyn Any + Send>>> + Send>>;
 
