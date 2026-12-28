@@ -73,8 +73,8 @@ class ManifestCheckTest(unittest.TestCase):
     def test_a_workspace_dependency_path_mismatch_fails(self) -> None:
         self.edit(
             Path("Cargo.toml"),
-            'fraktor-actor-port = { version = "0.2.0", path = "crates/actor/port" }',
-            'fraktor-actor-port = { version = "0.2.0", path = "crates/actor/domain" }',
+            'fraktor-actor-port = { version = "0.0.0", path = "crates/actor/port" }',
+            'fraktor-actor-port = { version = "0.0.0", path = "crates/actor/domain" }',
         )
         self.assertEqual(check.main(["--repo", str(self.root)]), 1)
 
