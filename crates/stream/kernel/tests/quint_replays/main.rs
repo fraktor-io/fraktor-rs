@@ -29,6 +29,7 @@ mod compare_test;
 mod connection_cell_mbt_test;
 mod drive;
 mod dsl_materialization_mbt_test;
+mod element_batch_ownership_mbt_test;
 mod element_blocks;
 mod fanout_rejection_mbt_test;
 mod flatten_stage_mbt_test;
