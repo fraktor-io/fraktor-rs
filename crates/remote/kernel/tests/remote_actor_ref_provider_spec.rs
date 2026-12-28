@@ -33,6 +33,8 @@ mod support {
 }
 
 mod remote_actor_ref_provider {
+  mod consistent_hashing_router_spec;
+  mod consistent_routee;
   mod life_cycle;
   mod provider_host;
   mod remote_references;

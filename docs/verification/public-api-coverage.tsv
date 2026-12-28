@@ -490,8 +490,11 @@ pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::new(
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::start(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::empty() -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::virtual_nodes_factor(&self) -> u32	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentRoutee::new(routee: Routee, self_address: Address) -> Self	consistent-hashing-routing
+pub const fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentRoutee::routee(&self) -> &Routee	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize::change(&self) -> i32	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize::new(change: i32) -> Self	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::routee_placement(&self) -> Option<&Arc<dyn PoolRouteePlacement>>	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic::new(within: Duration) -> Self	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic::within(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::interval(&self) -> Duration	stored-value
@@ -1272,6 +1275,9 @@ pub const fn fraktor_remote_domain::remote_daemon::CreateVerdict::of(request: Cr
 pub const fn fraktor_remote_domain::remote_daemon::HookProgress::of(is_terminating: bool, has_children: bool) -> Self	remote-system-daemon
 pub const fn fraktor_remote_domain::remote_daemon::SupervisorWatch::on_added(is_known: bool) -> Self	remote-system-daemon
 pub const fn fraktor_remote_domain::remote_daemon::SupervisorWatch::on_removed(is_known: bool, has_children_left: bool) -> Self	remote-system-daemon
+pub const fn fraktor_remote_domain::remote_deployer::DeployParseVerdict::of(remote: RemoteNodeName, nodes: TargetNodes, router: RouterShape) -> Self	remote-deployer
+pub const fn fraktor_remote_domain::remote_deployer::RemotePathStrip::of(head: PathHead, is_below_hop: bool) -> Self	remote-deployer
+pub const fn fraktor_remote_domain::remote_deployer::RouterFallbackVerdict::of(is_remote: bool, wraps_remote: bool) -> Self	remote-deployer
 pub const fn fraktor_remote_domain::remote_deployment::ArgumentLayout::of(args: usize, manifests: usize, serializer_ids: usize, has_manifest: usize) -> Self	remote-daemon-msg-create
 pub const fn fraktor_remote_domain::remote_deployment::DeploymentAdmission::decide(is_registered: bool, is_allow_list_enabled: bool, is_listed: bool) -> Self	remote-daemon-msg-create
 pub const fn fraktor_remote_domain::remote_provider::ActorOfRoute::decide(is_system_actor: bool, scope: MergedScope, is_local_only: bool, allows_unsafe_use: bool, is_permitted: bool) -> Self	remote-actor-ref-provider
@@ -1576,6 +1582,7 @@ pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watchi
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching_nodes(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp::address_uid(self) -> i32	remote-misc-messages
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp::new(address_uid: i32) -> Self	remote-misc-messages
+pub const fn fraktor_remote_kernel::kernel::routing::RemoteRouterConfig::local(&self) -> &RouterConfig	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::default_address(&self) -> Option<&Address>	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::limits(&self) -> CompressionLimits	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::new(system: WeakActorSystem) -> Self	data-value
@@ -2514,6 +2521,7 @@ pub const fraktor_remote_domain::framing::TcpMagic::LENGTH: usize	data-value
 pub const fraktor_remote_domain::framing::TlsRecordPart::HEADER: usize	remote-tls-record-boundary
 pub const fraktor_remote_domain::instrument_metadata::InstrumentId::MAX: u8	remote-instrument-entry
 pub const fraktor_remote_domain::instrument_metadata::MetadataEntry::LENGTH_LIMIT: u32	remote-instrument-entry
+pub const fraktor_remote_domain::remote_deployer::RemotePathStrip::HOP_ELEMENTS: usize	remote-deployer
 pub const fraktor_remote_domain::system_message::SeqNo::FIRST: Self	data-value
 pub const fraktor_remote_domain::system_message::SeqNo::ZERO: Self	data-value
 pub const fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::VERSION: u8	data-value
@@ -2982,6 +2990,13 @@ pub enum fraktor_remote_domain::remote_daemon::ChildMatch	remote-system-daemon
 pub enum fraktor_remote_domain::remote_daemon::CreateVerdict	remote-system-daemon
 pub enum fraktor_remote_domain::remote_daemon::HookProgress	remote-system-daemon
 pub enum fraktor_remote_domain::remote_daemon::SupervisorWatch	remote-system-daemon
+pub enum fraktor_remote_domain::remote_deployer::DeployParseVerdict	data-value
+pub enum fraktor_remote_domain::remote_deployer::PathHead	data-value
+pub enum fraktor_remote_domain::remote_deployer::RemoteNodeName	data-value
+pub enum fraktor_remote_domain::remote_deployer::RemotePathStrip	data-value
+pub enum fraktor_remote_domain::remote_deployer::RouterFallbackVerdict	data-value
+pub enum fraktor_remote_domain::remote_deployer::RouterShape	data-value
+pub enum fraktor_remote_domain::remote_deployer::TargetNodes	data-value
 pub enum fraktor_remote_domain::remote_deployment::ArgumentLayout	remote-daemon-msg-create
 pub enum fraktor_remote_domain::remote_deployment::DeploymentAdmission	remote-daemon-msg-create
 pub enum fraktor_remote_domain::remote_provider::ActorOfRoute	remote-actor-ref-provider
@@ -3847,11 +3862,13 @@ pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::as_default(
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::as_optimal_size_exploring(&self) -> Option<&DefaultOptimalSizeExploringResizer>	resizer-variant-view
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::lower_bound(&self) -> u32	resizer-variant-view
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::upper_bound(&self) -> u32	resizer-variant-view
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::in_code(&self) -> DeployedRouter	remote-deployer
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::deploy(&mut self, deploy: Deploy) -> Result<(), DeployError>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::from_sections(sections: impl IntoIterator<Item = (String, DeploymentSection)>) -> Result<Self, DeployError>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::from_sections_with_routers(sections: impl IntoIterator<Item = (String, DeploymentSection)>, routers: &CustomRouterRegistry) -> Result<Self, DeployError>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup(&self, elements: &[& str]) -> Option<&Deploy>	deployer-look-up
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup_path(&self, path: &str) -> Option<&Deploy>	deployer-look-up
+pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::parse_section(key: String, section: DeploymentSection, routers: &CustomRouterRegistry) -> Result<Option<Deploy>, DeployError>	remote-deployer
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::empty() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::with_fallback(mut self, mut other: DeploymentSection) -> Self	deploy-setting
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_boolean(&self) -> Result<Option<bool>, DeploymentValueError>	remote-daemon-msg-create
@@ -4795,7 +4812,7 @@ pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHash
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::hash_key(&self) -> &ConsistentHashKey	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::message(&self) -> &Message	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope::new<M: Send + Sync + 'static>(payload: M, hash_key: impl Into<ConsistentHashKey>) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::new(virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self	consistent-hashing-routing
+pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::new(self_address: Address, virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self	consistent-hashing-routing
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::listeners::Subscribe::actor(&self) -> &ActorRef	stored-value
@@ -4825,6 +4842,10 @@ pub fn fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig::
 pub fn fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig::new(kind: GroupKind, paths: Vec<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig::with_hash_mapping(mut self, hash_mapping: ConsistentHashMapping) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig::with_router_dispatcher(mut self, dispatcher: impl Into<String>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::router_config::PoolRouteePlacement::downcast_ref<T: PoolRouteePlacement>(&self) -> Option<&T>	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::router_config::PoolRouteePlacement::equals(&self, other: &dyn PoolRouteePlacement) -> bool	remote-deployer
+pub fn fraktor_actor_kernel::kernel::routing::router_config::PoolRouteePlacement::next_routee_deploy(&self, routee_router: DeployedRouter) -> (String, Deploy)	remote-deployer
+pub fn fraktor_actor_kernel::kernel::routing::router_config::PoolRouteePlacement::with_fallback(&self, other: Option<&Arc<dyn PoolRouteePlacement>>) -> Result<Arc<dyn PoolRouteePlacement>, ConfigurationError>	remote-deployer
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::hash_mapping(&self) -> Option<&ConsistentHashMapping>	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::negative_nr_of_instances(&self) -> Option<i32>	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::new(pool: PoolKind, nr_of_instances: usize) -> Self	data-value
@@ -4835,6 +4856,7 @@ pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::use_p
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_hash_mapping(mut self, hash_mapping: ConsistentHashMapping) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_pool_dispatcher(mut self, use_pool_dispatcher: bool) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_resizer(mut self, resizer: impl Resizer) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_routee_placement(mut self, routee_placement: Option<Arc<dyn PoolRouteePlacement>>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_router_dispatcher(mut self, dispatcher: &str) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_supervisor_strategy(mut self, strategy: SupervisorStrategy) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_written_size(pool: PoolKind, nr_of_instances: i32) -> Self	remote-actor-message-serializers
@@ -6946,6 +6968,8 @@ pub fn fraktor_remote_kernel::kernel::remote_daemon::RemoteDaemonHost::unwatch_s
 pub fn fraktor_remote_kernel::kernel::remote_daemon::RemoteDaemonHost::watch_supervisor(&self, supervisor: &ActorRef, daemon: &ActorRef)	remote-system-daemon
 pub fn fraktor_remote_kernel::kernel::remote_daemon::RemoteSystemDaemon::address_terminated(&self, address: &Address)	remote-system-daemon
 pub fn fraktor_remote_kernel::kernel::remote_daemon::RemoteSystemDaemon::start(system: &WeakActorSystem, terminator: ActorRef, allow_list: RemoteDeploymentAllowList, is_untrusted: bool, host: impl RemoteDaemonHost) -> Self	remote-system-daemon
+pub fn fraktor_remote_kernel::kernel::remote_deployer::RemoteDeployer::from_sections(sections: impl IntoIterator<Item = (String, DeploymentSection)>, routers: &CustomRouterRegistry) -> Result<Deployer, DeployError>	remote-deployer
+pub fn fraktor_remote_kernel::kernel::remote_deployer::RemoteDeployer::lookup_remotes<'d>(deployer: &'d Deployer, elements: &[& str]) -> Option<&'d Deploy>	remote-deployer
 pub fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProvider::quarantine(&self, address: &Address, uid: Option<i64>, reason: &str) -> Result<(), RemoteTransportError>	remote-actor-ref-provider
 pub fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProvider::resolve_actor_ref_with_local_address(&self, path: &str, local_address: &Address) -> ActorRef	remote-actor-ref-provider
 pub fn fraktor_remote_kernel::kernel::remote_provider::RemoteActorRefProviderFactory::new<F>(settings: RemoteSettings, transport: F) -> Self where F: Fn(WeakActorSystem) -> Result<Arc<dyn RemoteTransport>, RemoteTransportError> + Send + Sync + 'static	remote-actor-ref-provider
@@ -6984,6 +7008,9 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::watch_remot
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherActor::props(settings: RemoteWatcherSettings, registry: impl Fn() -> FailureDetectorRegistry<Address, F, D> + Send + Sync + 'static, sink: S) -> Props where S: Clone	remote-watcher-actor
 pub fn fraktor_remote_kernel::kernel::remote_watcher::WatcherEffectSink::apply(&self, context: &mut ActorContext<'_>, effect: WatcherEffect)	remote-watcher-actor
 pub fn fraktor_remote_kernel::kernel::remote_watcher::WatcherEffectSink::warn_disabled(&self, watchee: &ActorRef, watcher: &ActorRef, watching: bool)	remote-watcher-actor
+pub fn fraktor_remote_kernel::kernel::routing::RemoteRouterConfig::from_pool(pool: &RouterConfig) -> Option<Self>	remote-deployer
+pub fn fraktor_remote_kernel::kernel::routing::RemoteRouterConfig::new(local: RouterConfig, nodes: Vec<Address>) -> Result<Self, ConfigurationError>	remote-deployer
+pub fn fraktor_remote_kernel::kernel::routing::RemoteRouterConfig::nodes(&self) -> &[Address]	stored-value
 pub fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::manifest_for(&self, message: &Message) -> Result<&'static str, SerializationError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::with_default_address(mut self, address: Address) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::setup() -> SerializationSetup	remote-connection-transfer
@@ -9351,6 +9378,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::router: DeployedRouter	
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::scope: DeploySetting<Arc<dyn Scope>>	deploy-fallback
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::section: DeploymentSection	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::tags: BTreeSet<String>	data-value
+pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::Configuration(ConfigurationError)	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::Index(WildcardIndexError)	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidName(InvalidActorNameError)	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidResizer { reason: String }	gap-actor-config
@@ -10740,6 +10768,31 @@ pub fraktor_remote_domain::remote_daemon::HookProgress::Pending	data-value
 pub fraktor_remote_domain::remote_daemon::SupervisorWatch::Keep	data-value
 pub fraktor_remote_domain::remote_daemon::SupervisorWatch::Unwatch	data-value
 pub fraktor_remote_domain::remote_daemon::SupervisorWatch::Watch	data-value
+pub fraktor_remote_domain::remote_deployer::DeployParseVerdict::KeepLocal	data-value
+pub fraktor_remote_domain::remote_deployer::DeployParseVerdict::RefuseNodeName	data-value
+pub fraktor_remote_domain::remote_deployer::DeployParseVerdict::RefuseTargetNodes	data-value
+pub fraktor_remote_domain::remote_deployer::DeployParseVerdict::UseRemoteScope	data-value
+pub fraktor_remote_domain::remote_deployer::DeployParseVerdict::WrapPool	data-value
+pub fraktor_remote_domain::remote_deployer::PathHead::End	data-value
+pub fraktor_remote_domain::remote_deployer::PathHead::Other	data-value
+pub fraktor_remote_domain::remote_deployer::PathHead::Remote	data-value
+pub fraktor_remote_domain::remote_deployer::PathHead::System	data-value
+pub fraktor_remote_domain::remote_deployer::PathHead::User	data-value
+pub fraktor_remote_domain::remote_deployer::RemoteNodeName::Address	data-value
+pub fraktor_remote_domain::remote_deployer::RemoteNodeName::Blank	data-value
+pub fraktor_remote_domain::remote_deployer::RemoteNodeName::Unparseable	data-value
+pub fraktor_remote_domain::remote_deployer::RemotePathStrip::DropHop	data-value
+pub fraktor_remote_domain::remote_deployer::RemotePathStrip::LookUpBelow	data-value
+pub fraktor_remote_domain::remote_deployer::RemotePathStrip::NoDeployment	data-value
+pub fraktor_remote_domain::remote_deployer::RouterFallbackVerdict::LayerOverIt	data-value
+pub fraktor_remote_domain::remote_deployer::RouterFallbackVerdict::LayerOverItsLocal	data-value
+pub fraktor_remote_domain::remote_deployer::RouterFallbackVerdict::RefuseNested	data-value
+pub fraktor_remote_domain::remote_deployer::RouterShape::NoRouter	data-value
+pub fraktor_remote_domain::remote_deployer::RouterShape::Other	data-value
+pub fraktor_remote_domain::remote_deployer::RouterShape::Pool	data-value
+pub fraktor_remote_domain::remote_deployer::TargetNodes::Addresses	data-value
+pub fraktor_remote_domain::remote_deployer::TargetNodes::Empty	data-value
+pub fraktor_remote_domain::remote_deployer::TargetNodes::Malformed	data-value
 pub fraktor_remote_domain::remote_deployment::ArgumentLayout::ClassNames	remote-daemon-msg-create
 pub fraktor_remote_domain::remote_deployment::ArgumentLayout::SerializerIds	remote-daemon-msg-create
 pub fraktor_remote_domain::remote_deployment::ArgumentLayout::Uneven	remote-daemon-msg-create
@@ -12128,6 +12181,7 @@ pub mod fraktor_remote_domain::logging_remote_instrument	namespace
 pub mod fraktor_remote_domain::outbound_stream	namespace
 pub mod fraktor_remote_domain::quarantine	namespace
 pub mod fraktor_remote_domain::remote_daemon	namespace
+pub mod fraktor_remote_domain::remote_deployer	data-value
 pub mod fraktor_remote_domain::remote_deployment	remote-daemon-msg-create
 pub mod fraktor_remote_domain::remote_provider	namespace
 pub mod fraktor_remote_domain::remote_watcher	namespace
@@ -12176,6 +12230,7 @@ pub mod fraktor_remote_kernel::kernel::remote_provider	namespace
 pub mod fraktor_remote_kernel::kernel::remote_provider::transport	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message	namespace
+pub mod fraktor_remote_kernel::kernel::routing	data-value
 pub mod fraktor_remote_kernel::kernel::serialization	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::artery	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::protobuf	namespace
@@ -12663,6 +12718,7 @@ pub struct fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak	data-va
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping	consistent-hashing-routing
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope	consistent-hashing-routing
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic	consistent-hashing-routing
+pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentRoutee	consistent-hashing-routing
 pub struct fraktor_actor_kernel::kernel::routing::listeners::Subscribe	listeners-order
 pub struct fraktor_actor_kernel::kernel::routing::listeners::Subscribers	listeners-order
 pub struct fraktor_actor_kernel::kernel::routing::listeners::Unsubscribe	listeners-order
@@ -13224,6 +13280,7 @@ pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::
 pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::remote_daemon::RemoteSystemDaemon	remote-system-daemon
+pub struct fraktor_remote_kernel::kernel::remote_deployer::RemoteDeployer	remote-deployer
 pub struct fraktor_remote_kernel::kernel::remote_deployer::RemoteScope	deployment-scope-types
 pub struct fraktor_remote_kernel::kernel::remote_deployment_watcher::RemoteDeploymentWatcher	remote-deployment-watcher
 pub struct fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment	remote-deployment-watcher
@@ -13246,6 +13303,7 @@ pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-valu
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStatsQuery	remote-watcher-actor
 pub struct fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeat	remote-misc-messages
 pub struct fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp	remote-misc-messages
+pub struct fraktor_remote_kernel::kernel::routing::RemoteRouterConfig	remote-deployer
 pub struct fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::CompressionLimits	data-value
@@ -13847,6 +13905,7 @@ pub trait fraktor_actor_kernel::kernel::routing::Resizer: Any + Send + Sync	gap-
 pub trait fraktor_actor_kernel::kernel::routing::RoutingLogic: Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashable: Send + Sync	consistent-hashing-routing
 pub trait fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig: Send + Sync	deploy-fallback
+pub trait fraktor_actor_kernel::kernel::routing::router_config::PoolRouteePlacement: Any + Debug + Send + Sync	remote-deployer
 pub trait fraktor_actor_kernel::kernel::serialization::AsyncSerializer: Send + Sync + 'static	serialization-async-interface
 pub trait fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest: AsyncSerializer	serialization-async-interface
 pub trait fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer: Serializer	serialization-byte-arrays

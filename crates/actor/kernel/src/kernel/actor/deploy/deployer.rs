@@ -109,34 +109,50 @@ impl Deployer {
   ) -> Result<Self, DeployError> {
     let mut deployer = Self { index: WildcardIndex::new() };
     for (key, section) in sections {
-      let section = section.without_replaced_substitutions();
-      if let Some(path) = section.unresolved_path() {
-        return Err(DeployError::NotResolved { path: String::from(path), key });
+      if let Some(deploy) = Self::parse_section(key, section, routers)? {
+        deployer.deploy(deploy)?;
       }
-      if key == "default" {
-        continue;
-      }
-      // `parseConfig` keeps the configuration with the reference.conf defaults
-      // filled in (`Deployer.scala:271, 275`), and `createRouterConfig` builds
-      // the router from it with `resizer.enabled = on` layered over it when the
-      // section as written holds any of `resizer` (`Deployer.scala:288-292`).
-      let resizer_written = section.read_resizer().is_some();
-      let section = section.with_fallback(DeploymentSection::default());
-      let construction =
-        if resizer_written { resizer_enabled().with_fallback(section.clone()) } else { section.clone() };
-      let router = interpret(&construction, &key, routers)?;
-      let deploy = Deploy {
-        path: key,
-        dispatcher: section.dispatcher.clone().name(),
-        mailbox: section.mailbox.clone().name(),
-        section,
-        router,
-        scope: DeploySetting::NotGiven,
-        ..Deploy::default()
-      };
-      deployer.deploy(deploy)?;
     }
     Ok(deployer)
+  }
+
+  /// Interprets one section, or returns `None` for the key `"default"`, which names no deployment.
+  ///
+  /// Mirrors `Deployer.parseConfig` (`Deployer.scala:269-286`), which another deployer extends by what it reads
+  /// in addition, such as `RemoteDeployer`. It then registers the result by [`deploy`](Self::deploy).
+  ///
+  /// # Errors
+  ///
+  /// As [`from_sections_with_routers`](Self::from_sections_with_routers), for the values of the section.
+  pub fn parse_section(
+    key: String,
+    section: DeploymentSection,
+    routers: &CustomRouterRegistry,
+  ) -> Result<Option<Deploy>, DeployError> {
+    let section = section.without_replaced_substitutions();
+    if let Some(path) = section.unresolved_path() {
+      return Err(DeployError::NotResolved { path: String::from(path), key });
+    }
+    if key == "default" {
+      return Ok(None);
+    }
+    // `parseConfig` keeps the configuration with the reference.conf defaults
+    // filled in (`Deployer.scala:271, 275`), and `createRouterConfig` builds
+    // the router from it with `resizer.enabled = on` layered over it when the
+    // section as written holds any of `resizer` (`Deployer.scala:288-292`).
+    let resizer_written = section.read_resizer().is_some();
+    let section = section.with_fallback(DeploymentSection::default());
+    let construction = if resizer_written { resizer_enabled().with_fallback(section.clone()) } else { section.clone() };
+    let router = interpret(&construction, &key, routers)?;
+    Ok(Some(Deploy {
+      path: key,
+      dispatcher: section.dispatcher.clone().name(),
+      mailbox: section.mailbox.clone().name(),
+      section,
+      router,
+      scope: DeploySetting::NotGiven,
+      ..Deploy::default()
+    }))
   }
 
   /// Registers an already interpreted deployment.

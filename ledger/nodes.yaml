@@ -26893,7 +26893,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: 'Ten of the twelve cases (lines 180, 187, 210, 274 and 289, #2803, lines 216, 231, 246 and 260, #2933, and line 163, #445) are ported. The scenarios of lines 153 and 158 run for every message that the workspace has, with Optional, Done, NotUsed, the classic heartbeats and the exceptions of ThrowableSupport among them. They are not counted because RemoteRouterConfig (manifest RORRC) comes with #455.'
+    reason: 'Ten of the twelve cases (lines 180, 187, 210, 274 and 289, #2803, lines 216, 231, 246 and 260, #2933, and line 163, #445) are ported. The scenarios of lines 153 and 158 have round trips for the messages of the module, with Optional, Done, NotUsed, the classic heartbeats, RemoteRouterConfig and the exceptions of ThrowableSupport among them. They are not counted yet because no test runs both cases over the whole list of scenarios (#455).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor']
     premise_flags: ['java-serialization']
@@ -26948,6 +26948,12 @@ nodes:
     - test: what_pekko_does_not_read_of_a_pool
       kind: auxiliary
       reason: 'MiscMessageSerializer.scala:568-573,608-620 (#2803).'
+    - test: a_remote_router_config_encloses_its_local_pool
+      kind: auxiliary
+      reason: 'The RemoteRouterConfig scenario of lines 145-147, and MiscMessageSerializer.scala:269-274,638-643 (#455).'
+    - test: an_unfit_remote_router_config_is_refused
+      kind: auxiliary
+      reason: 'RemoteRouterConfig.scala:44, and MiscMessageSerializer.scala:269-274,638-643 (#455).'
     - test: from_config_and_the_default_resizer
       kind: auxiliary
       reason: 'The FromConfig and DefaultResizer scenarios of lines 100-150 (#2803).'
@@ -27508,7 +27514,7 @@ nodes:
     module: remote
     class: RemoteConsistentHashingRouterSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -27519,14 +27525,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/remote_actor_ref_provider/consistent_hashing_router_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala
   name: remote:RemoteDeathWatchSpec
   kind: test
@@ -27596,10 +27603,10 @@ nodes:
     module: remote
     class: RemoteDeployerSpec
     test_cases_approx: 2
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'One of the two cases (line 50) is ported (#455). The other one (line 63) needs a provider that creates actors on other nodes, which is the next slice of #455.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -27607,13 +27614,41 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/remote_deployer_spec.rs
+    tests_not_counted:
+    - test: target_nodes_wrap_a_pool_and_keep_their_order_and_repeats
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:45-49 (#455).'
+    - test: a_remote_node_wins_over_target_nodes_that_are_not_even_read
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:42 (#455).'
+    - test: a_remote_that_is_no_address_is_refused_with_target_nodes_too
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:43 (#455).'
+    - test: a_group_and_no_router_keep_their_deployment
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:46,50 (#455).'
+    - test: a_target_node_that_is_no_address_is_refused_for_every_router
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:45 (#455).'
+    - test: blank_values_deploy_locally
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:44-46 (#455).'
+    - test: values_of_another_type_are_refused
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:41,45 (#455).'
+    - test: the_rest_of_a_section_is_read_as_the_local_deployer_reads_it
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:39-40,53 (#455).'
+    - test: a_path_is_looked_up_behind_the_hops_that_it_took
+      kind: auxiliary
+      reason: 'RemoteActorRefProvider.scala:456-471 (#455).'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeployerSpec.scala
   name: remote:RemoteDeployerSpec

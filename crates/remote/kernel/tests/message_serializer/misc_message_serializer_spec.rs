@@ -16,8 +16,8 @@
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala`.
 //!
-//! Left out is `RemoteRouterConfig`, which another issue brings (#455). More of `Config` is in
-//! `daemon_msg_create/config_spec.rs`, and the exceptions are in `throwable_support_spec.rs`.
+//! More of `Config` is in `daemon_msg_create/config_spec.rs`, and the exceptions are in
+//! `throwable_support_spec.rs`.
 
 use std::{
   borrow::Cow,
@@ -45,6 +45,7 @@ use fraktor_remote_kernel::kernel::{
   control::{ProtoWriter, UniqueAddress},
   remote_deployer::RemoteScope,
   remote_watcher::heartbeat_message::{RemoteWatcherHeartbeat, RemoteWatcherHeartbeatRsp},
+  routing::RemoteRouterConfig,
   serialization::{remote_deployment::Config, JavaOptional, MiscMessageSerializer, ThrowableNotSerializableError},
 };
 use fraktor_stream_kernel::kernel::traversal::NotUsed;
@@ -380,6 +381,62 @@ fn what_pekko_does_not_read_of_a_pool() {
   let gathering = pool(&round_trip(&fixture, "ROSGP", full(PoolKind::ScatterGatherFirstCompleted { within })));
   assert_eq!((gathering.use_pool_dispatcher, gathering.resizes), (false, true));
   assert_eq!(gathering.kind, PoolKind::ScatterGatherFirstCompleted { within });
+}
+
+/// The `RemoteRouterConfig` scenario of lines 145-147, and pools that the example does not show.
+#[test]
+fn a_remote_router_config_encloses_its_local_pool() {
+  let fixture = Fixture::new();
+  let on = |host: &str| Address::with_host_port("pekko", "system", host, 2525);
+  let remote = |local, nodes| RouterConfig::from(RemoteRouterConfig::new(local, nodes).expect("there are nodes"));
+  let random = RouterConfig::new(PoolKind::Random, 25);
+  for router in [
+    remote(random.clone(), vec![on("localhost")]),
+    remote(random.clone().with_router_dispatcher("my-dispatcher"), vec![on("b"), on("a"), on("b")]),
+    remote(remote(random.clone(), vec![on("a")]), vec![on("b")]),
+  ] {
+    assert_eq!(round_trip(&fixture, "RORRC", router.clone()), router);
+  }
+
+  // `WireFormats.proto:217-221`: field 1 is the payload of the pool, and field 2 repeats the nodes.
+  let written = fixture.serialize(NAME, &Message::new(remote(random.clone(), vec![on("a")])));
+  let pool = fixture.serialize(NAME, &Message::new(random));
+  let mut payload = ProtoWriter::new();
+  payload.bytes::<1>(pool.message());
+  payload.varint::<2>(16);
+  payload.bytes::<4>(b"RORP");
+  let mut expected = ProtoWriter::new();
+  expected.bytes::<1>(&payload.finish());
+  expected.bytes::<2>(fixture.serialize(NAME, &Message::new(on("a"))).message());
+  assert_eq!(written.message(), expected.finish());
+}
+
+/// A pool that the wire does not know, a node without a host, and bytes without a node.
+#[test]
+fn an_unfit_remote_router_config_is_refused() {
+  let fixture = Fixture::new();
+  let refuse = |local: PoolKind, node: Address| {
+    let router = RemoteRouterConfig::new(RouterConfig::new(local, 2), vec![node]).expect("there is a node");
+    let message = Message::new(RouterConfig::from(router));
+    fixture.serialization.serialize(&message).expect_err("not writable").kind()
+  };
+  assert_eq!(refuse(PoolKind::SmallestMailbox, address()), SerializationErrorKind::IllegalArgument);
+  assert_eq!(refuse(PoolKind::Random, Address::new("pekko", "system")), SerializationErrorKind::IllegalArgument);
+
+  let read = |local: &Message| {
+    let written = fixture.serialize(NAME, local);
+    let mut payload = ProtoWriter::new();
+    payload.bytes::<1>(written.message());
+    payload.varint::<2>(16);
+    payload.bytes::<4>(written.manifest().as_bytes());
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(&payload.finish());
+    fixture.serialization.deserialize(&writer.finish(), MiscMessageSerializer::DEFAULT_ID, "RORRC")
+  };
+  let error = read(&Message::new(RouterConfig::new(PoolKind::Random, 2))).expect_err("no nodes");
+  assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
+  assert!(error.to_string().contains("Must specify list of remote target.nodes"), "{error}");
+  assert_eq!(read(&Message::new(Kill)).expect_err("no pool").kind(), SerializationErrorKind::ClassCast);
 }
 
 #[test]

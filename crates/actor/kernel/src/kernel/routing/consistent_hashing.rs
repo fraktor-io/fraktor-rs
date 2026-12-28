@@ -26,10 +26,11 @@ mod consistent_hashable;
 mod consistent_hashable_envelope;
 mod consistent_hashing_routing_logic;
 mod routee;
+mod self_address;
 
 pub use consistent_hash_key::ConsistentHashKey;
 pub use consistent_hash_mapping::ConsistentHashMapping;
 pub use consistent_hashable::ConsistentHashable;
 pub use consistent_hashable_envelope::ConsistentHashableEnvelope;
 pub use consistent_hashing_routing_logic::ConsistentHashingRoutingLogic;
-pub(crate) use routee::ConsistentRoutee;
+pub use routee::ConsistentRoutee;

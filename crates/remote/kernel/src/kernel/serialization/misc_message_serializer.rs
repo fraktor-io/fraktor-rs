@@ -54,6 +54,7 @@ use crate::kernel::{
   control::{ControlPayload, ProtoWriter, UniqueAddress},
   remote_deployer::RemoteScope,
   remote_watcher::heartbeat_message::{RemoteWatcherHeartbeat, RemoteWatcherHeartbeatRsp},
+  routing::RemoteRouterConfig,
 };
 
 /// Wire serializer of the small messages of the actor module (`serializer id = 16`).
@@ -91,6 +92,7 @@ impl MiscMessageSerializer {
   const OPTIONAL: &'static str = "H";
   const POISON_PILL: &'static str = "P";
   const RANDOM_POOL: &'static str = "RORP";
+  const REMOTE_ROUTER_CONFIG: &'static str = "RORRC";
   const REMOTE_SCOPE: &'static str = "RS";
   const REMOTE_WATCHER_HEARTBEAT: &'static str = "RWHB";
   const REMOTE_WATCHER_HEARTBEAT_RSP: &'static str = "RWHR";
@@ -209,7 +211,7 @@ impl MiscMessageSerializer {
     if message.is::<DefaultResizer>() {
       return Some(Self::DEFAULT_RESIZER);
     }
-    message.downcast_ref::<RouterConfig>().and_then(Self::pool_manifest)
+    message.downcast_ref::<RouterConfig>().and_then(Self::router_manifest)
   }
 
   fn status_reply_manifest(reply: &StatusReply) -> &'static str {
@@ -221,7 +223,17 @@ impl MiscMessageSerializer {
     }
   }
 
-  /// Returns the manifest of the pools the wire knows. A smallest mailbox pool is bound to this
+  /// Returns the manifest of a pool. Pekko asks for each class. A remote pool is a class of its own there, and here
+  /// a pool that knows its nodes, so it is asked for first (`MiscMessageSerializer.scala:390`).
+  fn router_manifest(router: &RouterConfig) -> Option<&'static str> {
+    if RemoteRouterConfig::from_pool(router).is_some() {
+      Some(Self::REMOTE_ROUTER_CONFIG)
+    } else {
+      Self::pool_manifest(router)
+    }
+  }
+
+  /// Returns the manifest of the local pools the wire knows. A smallest mailbox pool is bound to this
   /// serializer, which then refuses it (`reference.conf`, `MiscMessageSerializer.scala:429-430`).
   const fn pool_manifest(router: &RouterConfig) -> Option<&'static str> {
     match &router.pool {
@@ -298,6 +310,9 @@ impl MiscMessageSerializer {
       return Some(Ok(RouterFormat::encode_default_resizer(resizer)));
     }
     let router = message.downcast_ref::<RouterConfig>()?;
+    if let Some(remote) = RemoteRouterConfig::from_pool(router) {
+      return Some(self.routers().encode_remote_router(&remote, Self::encode_address));
+    }
     Self::pool_manifest(router).map(|_| self.routers().encode_pool(router))
   }
 
@@ -453,6 +468,9 @@ impl MiscMessageSerializer {
       | Self::BROADCAST_POOL => RouterFormat::decode_generic_pool(PoolKind::Broadcast, bytes, cx).map(Message::new),
       | Self::RANDOM_POOL => RouterFormat::decode_generic_pool(PoolKind::Random, bytes, cx).map(Message::new),
       | Self::ROUND_ROBIN_POOL => RouterFormat::decode_generic_pool(PoolKind::RoundRobin, bytes, cx).map(Message::new),
+      | Self::REMOTE_ROUTER_CONFIG => {
+        RouterFormat::decode_remote_router(bytes, cx, Self::decode_address).map(Message::new)
+      },
       | Self::SCATTER_GATHER_POOL => RouterFormat::decode_scatter_gather_pool(bytes, cx).map(Message::new),
       | Self::TAIL_CHOPPING_POOL => RouterFormat::decode_tail_chopping_pool(bytes, cx).map(Message::new),
       | _ => Err(SerializationError::new(

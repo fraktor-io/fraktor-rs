@@ -19,6 +19,7 @@
 use alloc::{format, vec::Vec};
 use core::{any::Any, time::Duration};
 
+use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::WeakActorSystem, deploy::DefaultResizer},
   dispatch::DEFAULT_DISPATCHER_ID,
@@ -32,7 +33,10 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_remote_domain::wire_codec::{WireDuration, WireDurationUnit};
 
 use super::{payload_support::PayloadSupport, wire_fields::WireFields};
-use crate::kernel::control::{ControlPayload, ProtoWriter};
+use crate::kernel::{
+  control::{ControlPayload, ProtoWriter},
+  routing::RemoteRouterConfig,
+};
 
 /// Writes and reads pools, `FromConfig`, and the default resizer
 /// (`MiscMessageSerializer.scala:214-305, 558-668`).
@@ -61,6 +65,36 @@ impl<'a> RouterFormat<'a> {
       | _ => return Ok(generic),
     }
     Ok(writer.finish())
+  }
+
+  /// Writes a remote pool, whose nodes `encode_node` writes (`MiscMessageSerializer.scala:269-274`).
+  pub(super) fn encode_remote_router(
+    &self,
+    router: &RemoteRouterConfig,
+    encode_node: impl Fn(&Address) -> Result<Vec<u8>, SerializationError>,
+  ) -> Result<Vec<u8>, SerializationError> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(&self.payloads.encode(&Message::new(router.local().clone()))?);
+    for node in router.nodes() {
+      writer.bytes::<2>(&encode_node(node)?);
+    }
+    Ok(writer.finish())
+  }
+
+  /// Reads a remote pool, whose nodes `decode_node` reads (`MiscMessageSerializer.scala:638-643`).
+  pub(super) fn decode_remote_router(
+    bytes: &[u8],
+    cx: &mut DeserializeContext<'_>,
+    decode_node: impl Fn(&[u8]) -> Result<Address, SerializationError>,
+  ) -> Result<RouterConfig, SerializationError> {
+    let payload = ControlPayload::Message(bytes);
+    let fields = WireFields::new("RemoteRouterConfig", &payload);
+    fields.bytes(1, "local")?;
+    let local = PayloadSupport::decode(&payload.nested(1), cx)?;
+    let local = local.downcast_ref::<RouterConfig>().ok_or_else(|| Self::class_cast(&local, "Pool"))?;
+    let nodes = fields.repeated_bytes(2)?.into_iter().map(decode_node).collect::<Result<_, _>>()?;
+    let router = RemoteRouterConfig::new(local.clone(), nodes);
+    router.map(RouterConfig::from).map_err(|error| Self::illegal(&format!("{error}")))
   }
 
   fn encode_generic_pool(&self, router: &RouterConfig) -> Result<Vec<u8>, SerializationError> {
@@ -208,12 +242,14 @@ impl<'a> RouterFormat<'a> {
     cx: &mut DeserializeContext<'_>,
   ) -> Result<DefaultResizer, SerializationError> {
     let message = PayloadSupport::decode(payload, cx)?;
-    message.downcast_ref::<DefaultResizer>().cloned().ok_or_else(|| {
-      SerializationError::new(
-        SerializationErrorKind::ClassCast,
-        format!("class [{}] cannot be cast to class [Resizer]", message.payload_type_name()),
-      )
-    })
+    message.downcast_ref::<DefaultResizer>().cloned().ok_or_else(|| Self::class_cast(&message, "Resizer"))
+  }
+
+  fn class_cast(message: &Message, class: &str) -> SerializationError {
+    SerializationError::new(
+      SerializationErrorKind::ClassCast,
+      format!("class [{}] cannot be cast to class [{class}]", message.payload_type_name()),
+    )
   }
 
   fn encode_duration(duration: Duration) -> Result<Vec<u8>, SerializationError> {

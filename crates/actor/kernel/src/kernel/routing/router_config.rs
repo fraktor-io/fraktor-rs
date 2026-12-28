@@ -20,6 +20,7 @@ mod custom_router_config;
 mod from_config;
 mod group_router_config;
 mod pool_kind;
+mod pool_routee_placement;
 #[cfg(test)]
 mod router_config_test;
 
@@ -27,6 +28,7 @@ pub use custom_router_config::CustomRouterConfig;
 pub use from_config::FromConfig;
 pub use group_router_config::GroupRouterConfig;
 pub use pool_kind::PoolKind;
+pub use pool_routee_placement::PoolRouteePlacement;
 
 use alloc::{format, string::String};
 
@@ -66,6 +68,7 @@ pub struct RouterConfig {
   use_pool_dispatcher: bool,
   hash_mapping: Option<ConsistentHashMapping>,
   negative_nr_of_instances: Option<i32>,
+  routee_placement: Option<Arc<dyn PoolRouteePlacement>>,
 }
 
 impl RouterConfig {
@@ -84,6 +87,7 @@ impl RouterConfig {
       use_pool_dispatcher: false,
       hash_mapping: None,
       negative_nr_of_instances: None,
+      routee_placement: None,
     }
   }
 
@@ -167,6 +171,20 @@ impl RouterConfig {
   #[must_use]
   pub fn hash_mapping(&self) -> Option<&ConsistentHashMapping> {
     self.hash_mapping.as_ref()
+  }
+
+  /// Returns a copy of this configuration whose routees are deployed as `routee_placement` says, or as the
+  /// routees of a local pool for `None`.
+  #[must_use]
+  pub fn with_routee_placement(mut self, routee_placement: Option<Arc<dyn PoolRouteePlacement>>) -> Self {
+    self.routee_placement = routee_placement;
+    self
+  }
+
+  /// Returns the placement of the routees, when a provider decides it.
+  #[must_use]
+  pub const fn routee_placement(&self) -> Option<&Arc<dyn PoolRouteePlacement>> {
+    self.routee_placement.as_ref()
   }
 
   /// Returns the dispatcher of the router head: the one named, or the
@@ -287,6 +305,7 @@ impl PartialEq for RouterConfig {
       && <dyn Resizer>::options_equal_as_pekko(self.resizer(), other.resizer())
       && self.use_pool_dispatcher == other.use_pool_dispatcher
       && self.hash_mapping == other.hash_mapping
+      && self.routee_placement.as_deref() == other.routee_placement.as_deref()
       && self.routee_supervisor_strategy().equals_as_pekko(&other.routee_supervisor_strategy())
   }
 }
