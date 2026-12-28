@@ -29,23 +29,26 @@ mod tests;
 /// A queue of elements whose type is not known here.
 ///
 /// Pekko queues references to objects that exist already. A push of a typed element makes no such
-/// object here, so the elements of one type lie side by side in a run. An element that came in a box
-/// keeps its box, and so does every element behind it until the queue is empty again.
+/// object here, so the elements of one type lie side by side in a run. Every other element stays in
+/// the box or cell in which it came, and does not move the run.
 pub(crate) struct ElementBatch {
   /// Room for so many elements is allocated with the first one.
   capacity: usize,
   run: Option<Box<dyn ElementRun>>,
-  /// Holds every element of the queue, or none.
-  mixed: VecDeque<ElementPayload>,
+  /// The elements that are not in the run, each with the number of elements of the run between it and
+  /// the one before it. What is left of the run comes behind them all.
+  others: VecDeque<(usize, ElementPayload)>,
+  /// The sum of the numbers in `others`.
+  counted: usize,
 }
 
 impl ElementBatch {
   pub(crate) const fn new(capacity: usize) -> Self {
-    Self { capacity, run: None, mixed: VecDeque::new() }
+    Self { capacity, run: None, others: VecDeque::new(), counted: 0 }
   }
 
   pub(crate) fn len(&self) -> usize {
-    self.mixed.len() + self.run.as_ref().map_or(0, |run| run.len())
+    self.others.len() + self.run_len()
   }
 
   pub(crate) fn is_empty(&self) -> bool {
@@ -61,7 +64,7 @@ impl ElementBatch {
   /// Appends `payload`, and returns its cell if the element has moved out of it. No element is dropped.
   pub(crate) fn push(&mut self, payload: ElementPayload) -> Option<Box<dyn ElementCell>> {
     let payload = match payload {
-      | ElementPayload::Cell(mut cell) if self.mixed.is_empty() => {
+      | ElementPayload::Cell(mut cell) => {
         if cell.append_to(&mut self.run, self.capacity) {
           return Some(cell);
         }
@@ -69,41 +72,60 @@ impl ElementBatch {
       },
       | payload => payload,
     };
-    self.push_mixed(payload);
+    self.push_other(payload);
     None
   }
 
-  /// Moves the first element of `other` to the end of this queue. No element is dropped.
+  /// Moves the first element of `other` to the end of this queue. It goes from run to run, or keeps
+  /// its box or cell. No element is dropped.
   pub(crate) fn push_first_of(&mut self, other: &mut Self) {
-    if other.mixed.is_empty() && self.mixed.is_empty() {
+    if other.starts_with_run() {
       if let Some(run) = &mut other.run {
         if run.move_first(&mut self.run, self.capacity) {
+          other.count_off();
           return;
         }
       }
     }
     if let Some(payload) = other.pop(&mut None) {
-      drop(self.push(payload));
+      self.push_other(payload);
     }
   }
 
-  /// Removes the first element. It moves into `spare` if that is an empty cell for its type.
+  /// Removes the first element. One from the run moves into `spare` if that is an empty cell for its
+  /// type.
   pub(crate) fn pop(&mut self, spare: &mut Option<Box<dyn ElementCell>>) -> Option<ElementPayload> {
-    match self.mixed.pop_front() {
-      | Some(payload) => Some(payload),
-      | None => self.run.as_mut()?.pop(spare),
+    if !self.starts_with_run() {
+      return self.others.pop_front().map(|(_, payload)| payload);
+    }
+    let payload = self.run.as_mut()?.pop(spare)?;
+    self.count_off();
+    Some(payload)
+  }
+
+  fn run_len(&self) -> usize {
+    self.run.as_ref().map_or(0, |run| run.len())
+  }
+
+  /// Whether the first element is in the run, if there is one.
+  fn starts_with_run(&self) -> bool {
+    self.others.front().is_none_or(|(ahead, _)| *ahead > 0)
+  }
+
+  /// The first element of the run has left.
+  fn count_off(&mut self) {
+    if let Some((ahead, _)) = self.others.front_mut() {
+      *ahead -= 1;
+      self.counted -= 1;
     }
   }
 
-  fn push_mixed(&mut self, payload: ElementPayload) {
-    if self.mixed.capacity() == 0 {
-      self.mixed.reserve(self.capacity);
+  fn push_other(&mut self, payload: ElementPayload) {
+    if self.others.capacity() == 0 {
+      self.others.reserve(self.capacity);
     }
-    if let Some(run) = &mut self.run {
-      while let Some(earlier) = run.pop(&mut None) {
-        self.mixed.push_back(earlier);
-      }
-    }
-    self.mixed.push_back(payload);
+    let run_len = self.run_len();
+    self.others.push_back((run_len - self.counted, payload));
+    self.counted = run_len;
   }
 }
