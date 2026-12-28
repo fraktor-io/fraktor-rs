@@ -45,6 +45,8 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 
+mod execution_context_refusal_mbt_test;
+
 fn inline() -> ExecutionContextExecutor {
   ExecutionContextExecutor::new(Arc::new(InlineTaskExecutor::new()), &SpinLockFactory)
 }
