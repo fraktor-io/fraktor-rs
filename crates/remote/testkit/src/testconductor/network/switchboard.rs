@@ -83,9 +83,12 @@ impl Switchboard {
     told
   }
 
+  /// A side that closes writes nothing more (`TcpConnection.scala:125-158`).
   pub(super) fn write(&mut self, now: u64, number: u64, bytes: Vec<u8>) -> Notifications {
     let mut told = Notifications::default();
-    self.pass(now, number, bytes, &mut told);
+    if self.ends.get(&number).is_some_and(|end| end.closing.is_none() && !end.output_closed) {
+      self.pass(now, number, bytes, &mut told);
+    }
     told
   }
 
@@ -109,6 +112,9 @@ impl Switchboard {
     let other = end.other;
     if let Some(peer) = self.ends.get_mut(&other).filter(|_| !is_dropped) {
       peer.arrive(now, bytes, told);
+    }
+    if let Some(command) = self.ends.get_mut(&number).and_then(|end| end.closing.take()) {
+      self.close_now(number, command, told);
     }
   }
 
@@ -146,20 +152,33 @@ impl Switchboard {
     self.ends.get_mut(&number).and_then(Endpoint::poll_event)
   }
 
-  /// `TcpConnection.scala:315-344`.
+  /// A write that the throttle has refused goes on first, unless the connection is reset
+  /// (`TcpConnection.scala:125-148,315-344`).
   pub(super) fn close(&mut self, number: u64, command: ConnectionCloseCommand) -> Notifications {
     let mut told = Notifications::default();
-    match command {
-      | ConnectionCloseCommand::Abort => self.end(number, ConnectionEvent::Aborted, &mut told),
-      | ConnectionCloseCommand::Close => self.end(number, ConnectionEvent::Closed, &mut told),
-      | ConnectionCloseCommand::ConfirmedClose => self.end_output(number, &mut told),
+    let writing = self.ends.get_mut(&number).filter(|end| end.refused.is_some());
+    match writing.filter(|_| command != ConnectionCloseCommand::Abort) {
+      | Some(end) => {
+        end.closing.get_or_insert(command);
+      },
+      | None => self.close_now(number, command, &mut told),
     }
     told
   }
 
+  fn close_now(&mut self, number: u64, command: ConnectionCloseCommand, told: &mut Notifications) {
+    match command {
+      | ConnectionCloseCommand::Abort => self.end(number, ConnectionEvent::Aborted, told),
+      | ConnectionCloseCommand::Close => self.end(number, ConnectionEvent::Closed, told),
+      | ConnectionCloseCommand::ConfirmedClose => self.end_output(number, told),
+    }
+  }
+
+  /// Only a side that has read the end of the peer is done at once. Another one reads what has arrived
+  /// first (`TcpConnection.scala:326-338`).
   fn end_output(&mut self, number: u64, told: &mut Notifications) {
-    let Some(end) = self.ends.get_mut(&number).filter(|end| !end.finished) else { return };
-    if end.peer_closed {
+    let Some(end) = self.ends.get_mut(&number).filter(|end| !end.finished && !end.output_closed) else { return };
+    if end.peer_end_read {
       self.end(number, ConnectionEvent::ConfirmedClosed, told);
       return;
     }
@@ -170,7 +189,8 @@ impl Switchboard {
     }
   }
 
-  /// Ends the connection for the end `number` with `event`, and tells the other end.
+  /// Ends the connection for the end `number` with `event`, and tells the other end, which still reads what
+  /// has arrived unless the connection is reset.
   fn end(&mut self, number: u64, event: ConnectionEvent, told: &mut Notifications) {
     let Some(end) = self.ends.get_mut(&number).filter(|end| !end.finished) else { return };
     let (other, is_reset) = (end.other, event == ConnectionEvent::Aborted);
@@ -178,8 +198,6 @@ impl Switchboard {
     let Some(peer) = self.ends.get_mut(&other) else { return };
     if is_reset {
       peer.finish(ConnectionEvent::ErrorClosed(RESET.to_owned()), told);
-    } else if peer.output_closed {
-      peer.finish(ConnectionEvent::ConfirmedClosed, told);
     } else {
       peer.peer_closes(told);
     }
