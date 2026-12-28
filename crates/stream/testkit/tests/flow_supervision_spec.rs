@@ -29,6 +29,7 @@ use std::{
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  error::{MessageStreamError, NullElementError, StreamError},
   operators::{FlowStage, MapStage},
   supervision::SupervisionDecider,
   traversal::NotUsed,
@@ -43,15 +44,15 @@ fn source_elements() -> Vec<i32> {
 }
 
 fn run(map: MapStage<i32, i32>) -> Result<Vec<i32>, String> {
-  run_elements(source_elements(), map)
+  run_elements(source_elements(), map).map_err(|e| e.to_string())
 }
 
 fn run_elements<T: Debug + PartialEq + Send + 'static>(
   elements: Vec<T>,
   map: MapStage<T, T>,
-) -> Result<Vec<T>, String> {
+) -> Result<Vec<T>, StreamError> {
   let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> = vec![Arc::new(map)];
-  LinearStreamProbe::<T, T>::from_elements(elements, operators).run_to_seq().map_err(|e| e.to_string())
+  LinearStreamProbe::<T, T>::from_elements(elements, operators).run_to_seq()
 }
 
 #[test]
@@ -74,12 +75,19 @@ fn support_restart() {
 #[test]
 fn complete_stream_with_npe_failure_when_null_is_emitted() {
   let map = MapStage::new_optional(|_: &str| None);
-  assert_eq!(run_elements(vec!["a", "b"], map), Err(String::from("Element must not be null, rule 2.13")));
+  let failure = run_elements(vec!["a", "b"], map).expect_err("the first null stops the stream");
+  assert_eq!(failure.to_string(), "Element must not be null, rule 2.13");
+  assert_eq!(failure.downcast_ref::<NullElementError>(), Some(&NullElementError));
+
+  // Pekko intercepts a `NullPointerException`: the text alone does not make an error one.
+  assert!(failure.downcast_ref::<MessageStreamError>().is_none());
+  let same_text = StreamError::from_message(failure.to_string());
+  assert!(same_text.downcast_ref::<NullElementError>().is_none());
 }
 
 #[test]
 fn resume_stream_when_null_is_emitted() {
   let null_map = MapStage::new_optional(|elem: &str| if elem == "b" { None } else { Some(elem) })
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  assert_eq!(run_elements(vec!["a", "b", "c"], null_map), Ok(vec!["a", "c"]));
+  assert_eq!(run_elements(vec!["a", "b", "c"], null_map).expect("the null is dropped"), vec!["a", "c"]);
 }
