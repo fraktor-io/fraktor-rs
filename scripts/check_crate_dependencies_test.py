@@ -440,12 +440,7 @@ class CrateDependenciesTest(unittest.TestCase):
 
     def test_the_classic_actor_crates_never_reach_the_typed_ones(self) -> None:
         # `fraktor-actor-typed` is built on the kernel, never the other way round (#3425).
-        classic = (
-            "port",
-            "domain",
-            "kernel",
-            *(f"adaptor-{name}" for name in ("embassy", "std", "tokio", "wasm")),
-        )
+        classic = ("port", "domain", "kernel", *(f"adaptor-{name}" for name in ("embassy", "std", "tokio", "wasm")))
         for source in ("fraktor-actor", "fraktor-testkit", *(f"fraktor-actor-{role}" for role in classic)):
             for target in ("fraktor-actor-typed-domain", "fraktor-actor-typed", "fraktor-testkit-typed"):
                 for kind in KINDS:
