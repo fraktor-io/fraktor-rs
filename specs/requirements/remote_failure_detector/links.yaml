@@ -251,128 +251,94 @@ source_cases:
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: use good enough cumulative distribution function
   gaps:
-  - GAP-RFD-001
   - GAP-RFD-002
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: handle outliers without losing precision or hitting exceptions
   gaps:
-  - GAP-RFD-001
   - GAP-RFD-002
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: return realistic phi values
   gaps:
-  - GAP-RFD-001
   - GAP-RFD-002
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: return phi value of 0.0 on startup for each address, when no heartbeats
   scenarios:
   - SCN-RFD-001
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: return phi based on guess when only one heartbeat
   scenarios:
   - SCN-RFD-003
   gaps:
-  - GAP-RFD-001
   - GAP-RFD-002
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: return phi value using first interval after second heartbeat
   scenarios:
   - SCN-RFD-003
   gaps:
-  - GAP-RFD-001
   - GAP-RFD-002
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: mark node as monitored after a series of successful heartbeats
   scenarios:
   - SCN-RFD-003
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: mark node as dead if heartbeat are missed
   scenarios:
   - SCN-RFD-002
   - SCN-RFD-004
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: mark node as available if it starts heartbeat again after being marked dead due to detection of failure
   scenarios:
   - SCN-RFD-005
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: accept some configured missing heartbeats
   scenarios:
   - SCN-RFD-004
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: fail after configured acceptable missing heartbeats
   scenarios:
   - SCN-RFD-004
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: use maxSampleSize heartbeats
   scenarios:
   - SCN-RFD-003
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: calculate correct mean and variance
   gaps:
-  - GAP-RFD-001
   - GAP-RFD-002
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: have 0.0 variance for one sample
   gaps:
-  - GAP-RFD-001
   - GAP-RFD-002
 - node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
   case: be capped by the specified maxSampleSize
   scenarios:
   - SCN-RFD-003
   gaps:
-  - GAP-RFD-001
   - GAP-RFD-002
 - node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
   case: mark node as available after a series of successful heartbeats
   scenarios:
   - SCN-RFD-003
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
   case: mark node as dead if heartbeat are missed
   scenarios:
   - SCN-RFD-002
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
   case: accept some configured missing heartbeats
   scenarios:
   - SCN-RFD-004
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
   case: fail after configured acceptable missing heartbeats
   scenarios:
   - SCN-RFD-004
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
   case: mark node as available after explicit removal of connection
   scenarios:
   - SCN-RFD-006
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
   case: mark node as available after explicit removal of connection and receiving heartbeat again
   scenarios:
   - SCN-RFD-006
-  gaps:
-  - GAP-RFD-001
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
   case: have correct interaction when watching
   scenarios:
@@ -398,24 +364,20 @@ source_cases:
   - GAP-RFD-001
 gaps:
 - id: GAP-RFD-001
-  issue: '#1'
-  reason: '段 3 の #179 で原典 Spec を移植し、時計とタイマを差し替えた RemoteWatcher の実経路 MBT と負の対照を作る。 複数アドレスの監視に加え、最後の解除の直後に同じアドレスを監視し直して、解除前の
-    ExpectedFirstHeartbeat が新しい監視を開始しうる経路を扱う。再接続の後の再切断で AddressTerminated を再び通知する原典ケースは、通知を見るシナリオと
-    Quint の run が無いので、この GAP で扱う。'
-  ears_ids:
-  - EARS-RFD-001
-  - EARS-RFD-002
-  - EARS-RFD-003
-  - EARS-RFD-004
-  - EARS-RFD-005
-  - EARS-RFD-006
-  - EARS-RFD-007
-  - EARS-RFD-008
-  - EARS-RFD-009
+  issue: '#453'
+  reason: >-
+    The ports of the RemoteWatcherSpec cases drive RemoteWatcher without a second system, so they are not
+    counted as ported until they run through the real path. The case that is cut off, re-established, and cut
+    off again also has no scenario or Quint run for the second AddressTerminated. A watch that starts again
+    right after the last unwatch, while an earlier ExpectedFirstHeartbeat is pending, needs a check on the
+    same path.
 - id: GAP-RFD-002
-  issue: '#1'
-  reason: このモデルでは2標本と1つの閾値で判定の境界を確かめる。原典の Double の φ 値、標本数全域での統計、数値範囲の扱いは段 3 の数値試験と Lean 4 で検証する。
+  issue: '#438'
+  reason: >-
+    The model decides with two samples and one threshold. AccrualFailureDetectorSpec is ported, but no Quint
+    run covers the phi values as Double, the statistics over all sample counts, or the numeric range, and no
+    Quint run violates these EARS requirements yet. The remote roadmap requires negative controls for all
+    remote specs.
   ears_ids:
   - EARS-RFD-003
-  - EARS-RFD-004
-  - EARS-RFD-005
+  - EARS-RFD-008

@@ -534,12 +534,18 @@ source_cases:
   - SCN-RQU-011
 gaps:
 - id: GAP-RQU-001
-  issue: '#1'
-  reason: 'The quarantine state machine and its MBT replays with negative controls (#265) run against QuarantineAssociation, which no production code constructs. HarmlessQuarantineSpec and ActorRefResolveCacheQuarantineSpec are therefore not counted as ported, nor is OutboundIdleShutdownSpec, which runs against OutboundIdleAssociation. Quarantine on the real outbound path, multi-node transport integration, ActorRefResolveCache reuse, and closing the send queue and timers of a removed association (EARS-RQU-009) remain open; the outbound path is tracked under #453.'
+  issue: '#453'
+  reason: >-
+    The quarantine state machine and its MBT replays with negative controls (#265) run against
+    QuarantineAssociation, which no production code constructs. HarmlessQuarantineSpec and
+    ActorRefResolveCacheQuarantineSpec are therefore not counted as ported, nor is OutboundIdleShutdownSpec,
+    which runs against OutboundIdleAssociation. Quarantine on the real outbound path, multi-node transport
+    integration, ActorRefResolveCache reuse, and closing the send queue and timers of a removed association
+    (EARS-RQU-009) remain open.
+- id: GAP-RQU-002
+  issue: '#438'
+  reason: >-
+    No Quint run violates this EARS requirement yet. The remote roadmap requires negative controls for all
+    remote specs.
   ears_ids:
   - EARS-RQU-002
-  - EARS-RQU-003
-  - EARS-RQU-004
-  - EARS-RQU-005
-  - EARS-RQU-006
-  - EARS-RQU-009

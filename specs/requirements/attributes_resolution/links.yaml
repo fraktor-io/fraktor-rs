@@ -325,20 +325,14 @@ source_cases:
   gaps:
   - GAP-SAR-004
 gaps:
-- id: GAP-SAR-001
-  issue: '#1'
-  ears_ids:
-  - EARS-SAR-006
-  description: >-
-    AttributesSpec.scala:379-398 is pendingUntilFixed in Pekko v2.0.0.
-    Rust's Source::from_publisher does not use the supplied attributes, and whether the surrounding InputBuffer is reflected is unverified.
 - id: GAP-SAR-002
-  issue: '#1'
+  issue: '#34'
   description: >-
-    FlowSectionSpec.scala:69-76 is pending in Pekko v2.0.0.
-    nested_sections_isolate_dispatcher_and_name_scopes verifies the attribute name. The string representation of a composed Flow is unverified.
+    FlowSectionSpec.scala:69-76 is pending in Pekko v2.0.0, so it asserts nothing upstream and has no Quint
+    run to trace to. nested_sections_isolate_dispatcher_and_name_scopes verifies the attribute name. The
+    string representation of a composed Flow is unverified.
 - id: GAP-SAR-003
-  issue: '#1'
+  issue: '#679'
   description: >-
     RunnableGraphSpec.scala:37-45 confirms that a graph can be materialized after conversion between the Scala DSL and the Java DSL.
     Rust has a single DSL. A replacement materialization test is still needed for the conditional exclusion of RunnableGraphTest.java in the ledger.
@@ -346,8 +340,9 @@ gaps:
   issue: '#17'
   description: 'The custom/blocking-io dispatcher verification in StreamDispatcherSpec.scala and FlowDispatcherSpec.scala depends on #256 (dispatcher infrastructure)'
 - id: GAP-SAR-005
-  issue: '#1'
+  issue: '#679'
   description: >-
-    from_materialization_spec.rs verifies errors from the Source, Flow, and Sink factories.
-    Verification remains for the original error propagation checked by FromMaterializationSpec.scala:104-124,204-224,302-318
-    and for failures that occur during materialized value transformation of the graph returned by the factory.
+    from_materialization_spec.rs ports the factory failures of the Source, Flow, and Sink
+    (FromMaterializationSpec.scala:104-113,204-213,302-309). The materialization failures
+    (FromMaterializationSpec.scala:115-124,215-224,311-318), where the materialized value transformation of
+    the created graph fails, are not ported, and no Quint run covers either case.

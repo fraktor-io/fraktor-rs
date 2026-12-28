@@ -653,10 +653,9 @@ source_cases:
   - SCN-RHS-008
 gaps:
 - id: GAP-RHS-001
-  issue: '#1'
-  reason: OutboundHandshakeSpec と InboundHandshakeSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-handshake*.json に登録した。これらの EARS を破る Quint の負の対照 run は段 1A の仕様に無く、追加と隔離台帳・多ノード経路の接続を段 2 と
+  issue: '#438'
+  reason: >-
+    InboundHandshakeSpec is ported and replayed, but no Quint run violates this EARS requirement yet. The
+    remote roadmap requires negative controls for all remote specs.
   ears_ids:
   - EARS-RHS-003
-  - EARS-RHS-008
-  - EARS-RHS-009
-  - EARS-RHS-010

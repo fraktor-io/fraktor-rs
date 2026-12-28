@@ -338,12 +338,16 @@ source_cases:
   - SCN-SAI-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/SystemMaterializerSpec.scala
   case: be implicitly provided when implicit actor system is in scope
-  gaps:
-  - GAP-SAI-001
+  other_domain:
+    domain: system_materializer_guardian
+    spec: crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt
+    reason: materializeOnDefault runs a graph on the materializer that the actor system alone provides; is_provided_when_an_actor_system_is_in_scope ports the case
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/SystemMaterializerSpec.scala
   case: be eagerly started on system startup
-  gaps:
-  - GAP-SAI-001
+  other_domain:
+    domain: system_materializer_guardian
+    spec: crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt
+    reason: inv_eager_loaded states the eager start; is_eagerly_started_on_system_startup ports the case
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
   case: snapshot a running stream
   scenarios:
@@ -377,9 +381,6 @@ source_cases:
   scenarios:
   - SCN-SAI-003
 gaps:
-- id: GAP-SAI-001
-  issue: '#1'
-  description: ClassicActorSystemProvider は #1881 で移植済み。InternalDispatcherId（#256）への接続後、Stage 3B で SystemMaterializerSpec.scala を移植する（#179）。
 - id: GAP-SAI-002
   issue: '#79'
   description: MaterializerStateSpec.scala:62（TLSActor を含むスナップショット）は段 10（#1900 TLS 移植）依存のため GAP として追跡する
