@@ -22,10 +22,10 @@
 //! (`AbstractDispatcher.scala:220-224`, `reference.conf:971-975`).
 
 use std::any::Any;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock, Weak};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
@@ -157,6 +157,12 @@ impl TaskExecutor for FailingReports {
   }
 }
 
+thread_local! {
+  /// The thread of a [`Stuck`] scheduler drops this when it ends, after it has logged
+  /// its uncaught failure.
+  static LIFETIME: RefCell<Option<mpsc::Sender<()>>> = const { RefCell::new(None) };
+}
+
 /// A system that has ended while a task still held the thread of its scheduler.
 struct Stuck {
   /// Owns the subscriber that writes `uncaught`, so it is ended after `system`.
@@ -168,6 +174,8 @@ struct Stuck {
   filter: Weak<OpenFilter>,
   /// The task holds this until it has unwound.
   task: Weak<()>,
+  /// Disconnected once the thread of the scheduler has ended.
+  lifetime: mpsc::Receiver<()>,
 }
 
 impl Stuck {
@@ -203,6 +211,7 @@ impl Stuck {
     let (started, in_tick) = mpsc::channel();
     let (fail, failing) = mpsc::channel::<()>();
     let (started, failing) = (Mutex::new(started), Mutex::new(failing));
+    let (alive, lifetime) = mpsc::channel();
     let limit = settings.dilated(Duration::from_secs(10));
     let mark = Arc::new(());
     let task = Arc::downgrade(&mark);
@@ -211,6 +220,7 @@ impl Stuck {
         Duration::from_millis(10),
         Arc::new(FnSchedulerTask::new(move || {
           let _mark = &mark;
+          LIFETIME.set(Some(alive.clone()));
           started.lock().unwrap().send(()).unwrap();
           failing.lock().unwrap().recv_timeout(limit).unwrap_or_default();
           panic!("the task failed late");
@@ -220,16 +230,20 @@ impl Stuck {
       .expect("the blocking task is scheduled");
     in_tick.recv_timeout(settings.dilated(Duration::from_secs(5))).expect("the scheduler runs the blocking task");
     system.terminate_and_run();
-    Self { probe, settings, system: Some(system), fail, uncaught, filter, task }
+    Self { probe, settings, system: Some(system), fail, uncaught, filter, task, lifetime }
   }
 
-  /// Lets the task fail, and waits until it is gone and `done` holds.
-  fn fail_late(&self, done: impl Fn(&Self) -> bool) {
+  /// Lets the task fail, and waits until the thread of the scheduler has ended.
+  ///
+  /// The thread takes the log of the system back while it logs its failure, so a line in
+  /// `uncaught` does not yet mean that it has let go of the filter.
+  fn fail_late(&self) {
     self.fail.send(()).expect("the task still holds the thread");
-    let deadline = Instant::now() + self.settings.dilated(Duration::from_secs(5));
-    while (self.task.strong_count() > 0 || !done(self)) && Instant::now() < deadline {
-      thread::sleep(self.settings.dilated(Duration::from_millis(1)));
-    }
+    assert_eq!(
+      self.lifetime.recv_timeout(self.settings.dilated(Duration::from_secs(5))),
+      Err(mpsc::RecvTimeoutError::Disconnected),
+      "the thread of the scheduler ends after the failure"
+    );
     assert_eq!(self.task.strong_count(), 0, "the thread of the scheduler has let go of its task");
   }
 }
@@ -241,7 +255,7 @@ impl Stuck {
 fn a_thread_that_fails_after_the_shutdown_timeout_is_logged_as_long_as_the_system_lives() {
   let mut stuck = Stuck::new("StuckSchedulerLives");
 
-  stuck.fail_late(|stuck| !stuck.uncaught.lock().unwrap().is_empty());
+  stuck.fail_late();
 
   assert_eq!(*stuck.uncaught.lock().unwrap(), ["Uncaught error from thread [StuckSchedulerLives-scheduler-1]"]);
   drop(stuck.system.take());
@@ -259,7 +273,7 @@ fn a_thread_stuck_in_the_scheduler_does_not_keep_a_dropped_system() {
 
   assert_eq!(stuck.task.strong_count(), 1, "the task still holds the thread");
   assert!(stuck.filter.upgrade().is_none(), "the stuck thread keeps the logging filter");
-  stuck.fail_late(|_| true);
+  stuck.fail_late();
   assert!(stuck.uncaught.lock().unwrap().is_empty());
   drop(stuck.probe.terminate());
 }
