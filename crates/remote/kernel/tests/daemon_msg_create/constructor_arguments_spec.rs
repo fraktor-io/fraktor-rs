@@ -14,12 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/DaemonMsgCreateSerializerAllowJavaSerializationSpec.scala`,
-//! and the `DaemonMsgCreate` case of `MessageContainerSerializerSpec.scala:50-55`.
+//! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/DaemonMsgCreateSerializerAllowJavaSerializationSpec.scala`.
 //!
 //! Left out are the closures that only Java serialization carries (lines 98-112).
 
-use std::{collections::BTreeSet, time::Duration};
+use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -170,18 +169,6 @@ fn daemon_msg_create_with_a_config_as_an_argument() {
     let read = node.round_trip(&sent);
     assert_eq!(read.props().args()[0].downcast_ref::<Config>(), Some(&config));
   }
-}
-
-/// `MessageContainerSerializerSpec.scala:50-55`.
-#[test]
-fn daemon_msg_create_with_a_tagged_actor() {
-  let node = node();
-  let tags: BTreeSet<String> = ["one", "two"].map(String::from).into();
-  let deploy = Deploy::default().with_tags(tags.clone());
-  let props = props(&node, MY_ACTOR, vec![]).with_tags(tags.clone());
-  let read = node.round_trip(&DaemonMsgCreate::new(props, deploy, "/user/some/path", node.system.dead_letters()));
-  assert_eq!((read.deploy().tags.clone(), read.props().props().tags().clone()), (tags.clone(), tags));
-  assert_eq!((read.path(), read.supervisor()), ("/user/some/path", &node.system.dead_letters()));
 }
 
 /// `Props(deploy, actorClass, args)` has the deployment of the message and nothing else

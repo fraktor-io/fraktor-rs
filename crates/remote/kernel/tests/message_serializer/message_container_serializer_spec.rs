@@ -15,10 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/MessageContainerSerializerSpec.scala`.
-//!
-//! Its `DaemonMsgCreate` case (lines 50-55) is in `daemon_msg_create/constructor_arguments_spec.rs`.
 
 use std::{
+  collections::BTreeSet,
   mem,
   sync::{Arc, Mutex},
 };
@@ -27,15 +26,25 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_selection::{ActorSelectionMessage, InvalidSelectionElementError, SelectChildPattern, SelectionPathElement},
+    deploy::Deploy,
+    setup::ActorSystemSetup,
     supervision::{ActorError, Directive, SupervisorStrategy},
     Actor, ActorContext, Kill, Props,
   },
   message::Message,
   serialization::SerializationErrorKind,
 };
-use fraktor_remote_kernel::kernel::{control::ProtoWriter, serialization::MessageContainerSerializer};
+use fraktor_remote_kernel::kernel::{
+  control::ProtoWriter,
+  serialization::{
+    remote_deployment::{ActorFactoryRegistry, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList},
+    ArterySerializationSetup, CompressionLimits, MessageContainerSerializer,
+  },
+};
 
-use crate::{EmptyActor, Fixture};
+use crate::{start_system_from, EmptyActor, Fixture};
+
+const ECHO_ACTOR: &str = "org.apache.pekko.testkit.TestActors$EchoActor";
 
 fn selection(message: Message, wildcard_fan_out: bool) -> ActorSelectionMessage {
   let name = |name: &str| SelectionPathElement::ChildName(name.to_owned());
@@ -70,6 +79,35 @@ fn serialize_and_deserialize_actor_selection_message() {
     assert_eq!(read.message().downcast_ref::<String>().map(String::as_str), Some("hello"));
     assert_eq!((read.elements(), read.wildcard_fan_out()), (sent.elements(), wildcard_fan_out));
   }
+}
+
+/// Lines 50-55.
+#[test]
+fn serialize_and_deserialize_daemon_msg_create_with_tagged_actor() {
+  let mut factories = ActorFactoryRegistry::new();
+  let echo = |args: &[Message]| args.is_empty().then(|| Props::new(|| EmptyActor));
+  factories.register(ECHO_ACTOR, echo).expect("a free name");
+  let known = factories.clone();
+  let fixture = Fixture::of(start_system_from(ActorSystemSetup::empty(), move |address| {
+    let allow_list = RemoteDeploymentAllowList::disabled();
+    ArterySerializationSetup::with_remote_deployment(CompressionLimits::default(), Some(address), known, allow_list)
+  }));
+  let tags: BTreeSet<String> = ["one", "two"].map(String::from).into();
+  let props = factories.props(ECHO_ACTOR, vec![]).expect("a registered class").with_tags(tags.clone());
+  let deploy = Deploy::default().with_tags(tags.clone());
+  let sent = DaemonMsgCreate::new(props, deploy, "/user/some/path", fixture.system.dead_letters());
+
+  let wire = fixture.serialize(DaemonMsgCreateSerializer::NAME, &Message::new(sent.clone()));
+  assert_eq!(wire.serializer_id().value(), 3);
+  let read = fixture.deserialize(&wire);
+  let read = read.downcast_ref::<DaemonMsgCreate>().expect("a deployment");
+  assert_eq!(read.deploy().tags, tags);
+  assert_eq!(read.deploy(), sent.deploy());
+  assert_eq!(read.props().class_name(), sent.props().class_name());
+  assert!(read.props().args().is_empty());
+  assert_eq!(read.props().props().deploy(), sent.props().props().deploy());
+  assert_eq!(read.props().props().tags(), &tags);
+  assert_eq!((read.path(), read.supervisor()), (sent.path(), sent.supervisor()));
 }
 
 /// `wildcardFanOut` is optional on the wire (`MessageContainerSerializer.scala:93`).

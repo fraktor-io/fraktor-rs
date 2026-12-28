@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::{Serialization, SerializationExtension, Serializers},
 };
 use fraktor_remote_kernel::kernel::serialization::{SerializedMessage, ThrowableNotSerializableError};
-use support::{start_system, start_system_with};
+use support::{start_system, start_system_from, start_system_with};
 
 mod support {
   mod bound_error;
@@ -41,7 +41,7 @@ mod support {
 
   pub(super) use bound_error::BoundError;
   pub(super) use failure_setup::failure_setup;
-  pub(super) use serializing_system::{start_system, start_system_with};
+  pub(super) use serializing_system::{start_system, start_system_from, start_system_with};
   pub(super) use unbound_error::UnboundError;
 }
 
