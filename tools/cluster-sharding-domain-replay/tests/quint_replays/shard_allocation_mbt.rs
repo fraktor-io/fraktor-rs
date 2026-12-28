@@ -266,7 +266,7 @@ fn walks_config() -> TestRunner<RunConfig> {
     gen_config: RunConfig {
       spec: SPEC.to_string(),
       main: Some(MAIN.to_string()),
-      init: Some("init".to_string()),
+      init: Some("start".to_string()),
       step: Some("step".to_string()),
       max_samples: Some(40),
       max_steps: Some(16),
@@ -281,7 +281,7 @@ fn rounds_config() -> TestRunner<RunConfig> {
     gen_config: RunConfig {
       spec: SPEC.to_string(),
       main: Some(MAIN.to_string()),
-      init: Some("init".to_string()),
+      init: Some("start".to_string()),
       step: Some("stepOfRounds".to_string()),
       max_samples: Some(40),
       max_steps: Some(16),

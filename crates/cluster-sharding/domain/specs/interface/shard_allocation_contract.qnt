@@ -5,6 +5,9 @@
 // Which region takes a new shard, when the coordinator may move shards, and which shards one round moves,
 // with the current strategy and with the deprecated one.
 //
+// `quint verify` proves the invariant by induction: one call in any state that has it leads to a state that has
+// it. So no number of calls limits the proof. Runs and replays walk from `start`.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:41-62, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:77-97, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:57-132, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/AbstractLeastShardAllocationStrategy.scala:80-84, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/ShardCoordinator.scala:335-363
 // spec: cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:123-325, cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/DeprecatedLeastShardAllocationStrategySpec.scala:58-271
@@ -14,13 +17,26 @@ module shard_allocation_contract {
   pure val REGIONS = 0.to(2)
 
   // fraktor-added: enough shards for both phases of a round.
-  pure val SHARDS = 1.to(9)
+  pure val SHARDS = 1.to(6)
+
+  // fraktor-added: the places that a shard can have in its region.
+  pure val PLACES = 0.to(5)
 
   // fraktor-added: fractions of all shards that a float holds exactly, in percent.
   pure val PERCENTS = Set(0, 25, 50, 100)
 
   // fraktor-added: limits of a round.
   pure val LIMITS = Set(0, 1, 2, 9)
+
+  // fraktor-added: thresholds of the deprecated strategy.
+  pure val THRESHOLDS = Set(1, 2)
+
+  // fraktor-added: two versions, the old one and the new one.
+  pure val VERSIONS = Set(1, 2)
+
+  // fraktor-added: every status of a member.
+  pure val STATUSES: Set[Status] = Set(Joining, WeaklyUp, Up, Leaving, Exiting, Down, Removed,
+    PreparingForShutdown, ReadyForShutdown)
 
   // fraktor-added: the statuses of `cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:243-251`.
   type Status =
@@ -36,6 +52,9 @@ module shard_allocation_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:44
   type Region = { status: Status, version: int, shards: List[int] }
+
+  // fraktor-added: what the comparison of two regions reads.
+  type Load = { status: Status, version: int, count: int }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:88-93
   type Other = { status: Status, sameDataCenter: bool, unreachable: bool }
@@ -78,33 +97,36 @@ module shard_allocation_contract {
   pure def joins(status: Status): bool = Set(Joining, WeaklyUp).contains(status)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:46-62
-  pure def better(x: Region, y: Region): bool =
+  pure def better(x: Load, y: Load): bool =
     if (x.status != y.status) (not(leaves(x.status)) and leaves(y.status))
     else if (x.version != y.version) x.version > y.version
-    else x.shards.length() < y.shards.length()
+    else x.count < y.count
+
+  // fraktor-added: the comparison counts the shards and does not look at them.
+  pure def loadsOf(regions: List[Region]): List[Load] = [
+    { status: regions[0].status, version: regions[0].version, count: regions[0].shards.length() },
+    { status: regions[1].status, version: regions[1].version, count: regions[1].shards.length() },
+    { status: regions[2].status, version: regions[2].version, count: regions[2].shards.length() },
+  ]
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/AbstractLeastShardAllocationStrategy.scala:80-84
-  pure def mostSuitable(regions: List[Region], order: List[int]): int =
-    order.foldl(order[0], (best, i) => if (better(regions[i], regions[best])) i else best)
-
-  // fraktor-added: the first elements of a list.
-  pure def take(l: List[int], count: int): List[int] =
-    if (count >= l.length()) l else l.slice(0, count)
-
-  // fraktor-added: how many of the sorted regions stay before region i: all up to the last one that is not worse.
-  pure def placeOf(regions: List[Region], sorted: List[int], i: int): int =
-    sorted.foldl({ seen: 0, place: 0 }, (acc, other) => {
-      seen: acc.seen + 1,
-      place: if (better(regions[i], regions[other])) acc.place else acc.seen + 1,
-    }).place
+  pure def mostSuitable(loads: List[Load], order: List[int]): int =
+    order.foldl(order[0], (best, i) => if (better(loads[i], loads[best])) i else best)
 
   // fraktor-added: `sorted` of LeastShardAllocationStrategy.scala:109 for regions that have a consistent order. For the others
-  // fraktor-added: its documentation promises nothing, and the model takes the result of an insertion from the left.
-  pure def sortedRegions(regions: List[Region]): List[int] =
-    [0, 1, 2].foldl([], (sorted, i) => {
-      val place = placeOf(regions, sorted, i)
-      take(sorted, place).append(i).concat(sorted.slice(place, sorted.length()))
-    })
+  // fraktor-added: its documentation promises nothing, and the model takes the result of an insertion from the left:
+  // fraktor-added: every region goes behind the last one that is not worse.
+  pure def sortedRegions(loads: List[Load]): List[int] = {
+    val first = if (better(loads[1], loads[0])) 1 else 0
+    val second = 1 - first
+    if (not(better(loads[2], loads[second]))) [first, second, 2]
+    else if (not(better(loads[2], loads[first]))) [first, 2, second]
+    else [2, first, second]
+  }
+
+  // fraktor-added: the place of a region in the order.
+  pure def placeIn(order: List[int], region: int): int =
+    if (order[0] == region) 0 else if (order[1] == region) 1 else 2
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:83-84
   pure def oneVersion(regions: List[Region]): bool =
@@ -126,21 +148,36 @@ module shard_allocation_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:63-64
   pure def limitOf(regions: List[Region], absolute: int, percent: int): int = {
-    val relative = percent * countShards(regions) / 100
+    val count = countShards(regions)
+    val relative = if (percent == 100) count else if (percent == 50) count / 2 else if (percent == 25) count / 4 else 0
     val lower = if (relative < absolute) relative else absolute
     if (lower < 1) 1 else lower
   }
 
-  // fraktor-added: the elements of a list.
-  pure def elements(l: List[int]): Set[int] = l.indices().map(i => l[i])
+  // fraktor-added: the shards of a region.
+  pure def elements(shards: List[int]): Set[int] =
+    SHARDS.filter(shard => PLACES.exists(place => place < shards.length() and shards[place] == shard))
+
+  // fraktor-added: `selected.take(limit)`, where the sorted regions put their first shards into `selected` one after the
+  // fraktor-added: other, and `counts` says how many each region puts.
+  pure def selection(regions: List[Region], counts: List[int], limit: int): Set[int] = {
+    val order = sortedRegions(loadsOf(regions))
+    pure def ahead(region: int, other: int): int =
+      if (placeIn(order, other) < placeIn(order, region)) counts[other] else 0
+    pure def before(region: int): int = ahead(region, 0) + ahead(region, 1) + ahead(region, 2)
+    SHARDS.filter(shard => REGIONS.exists(region => PLACES.exists(place => and {
+      place < counts[region],
+      before(region) + place < limit,
+      regions[region].shards[place] == shard,
+    })))
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:66-79
   pure def excess(regions: List[Region], limit: int): Set[int] = {
     val optimal = optimalOf(regions)
-    elements(take(sortedRegions(regions).foldl([], (selected, i) => {
-      val shards = regions[i].shards
-      if (shards.length() > optimal) selected.concat(take(shards, shards.length() - optimal)) else selected
-    }), limit))
+    pure def above(region: int): int =
+      if (regions[region].shards.length() > optimal) regions[region].shards.length() - optimal else 0
+    selection(regions, [above(0), above(1), above(2)], limit)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:88-89
@@ -154,10 +191,9 @@ module shard_allocation_contract {
   pure def fillUp(regions: List[Region], limit: int): Set[int] = {
     val optimal = optimalOf(regions)
     val count = if (missing(regions) < limit) missing(regions) else limit
-    elements(take(sortedRegions(regions).foldl([], (selected, i) => {
-      val shards = regions[i].shards
-      if (shards.length() > 0 and shards.length() >= optimal) selected.append(shards[0]) else selected
-    }), count))
+    pure def first(region: int): int =
+      if (regions[region].shards.length() > 0 and regions[region].shards.length() >= optimal) 1 else 0
+    selection(regions, [first(0), first(1), first(2)], count)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:112-130
@@ -167,16 +203,21 @@ module shard_allocation_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/ShardCoordinator.scala:347-351
-  pure def mostMovable(regions: List[Region], inProgress: Set[int]): Set[int] =
-    sortedRegions(regions).foldl(Set(), (most, i) => {
-      val movable = elements(regions[i].shards).exclude(inProgress)
-      if (movable.size() > most.size()) movable else most
-    })
+  pure def mostMovable(regions: List[Region], inProgress: Set[int]): Set[int] = {
+    val order = sortedRegions(loadsOf(regions))
+    val movable = [
+      elements(regions[0].shards).exclude(inProgress),
+      elements(regions[1].shards).exclude(inProgress),
+      elements(regions[2].shards).exclude(inProgress),
+    ]
+    val counts = [movable[0].size(), movable[1].size(), movable[2].size()]
+    movable[order.foldl(order[0], (most, i) => if (counts[i] > counts[most]) i else most)]
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/ShardCoordinator.scala:345-358
   pure def deprecatedRoundOf(regions: List[Region], inProgress: Set[int], threshold: int, free: int): Set[int] = {
     val most = mostMovable(regions, inProgress)
-    val fewest = regions[mostSuitable(regions, sortedRegions(regions))].shards.length()
+    val fewest = loadsOf(regions)[mostSuitable(loadsOf(regions), sortedRegions(loadsOf(regions)))].count
     val above = most.size() - fewest - threshold
     val step = if (above < threshold) above else threshold
     val count = if (step < free) step else free
@@ -207,10 +248,75 @@ module shard_allocation_contract {
 
   // fraktor-added: every shard that a region has.
   pure def allShards(regions: List[Region]): Set[int] =
-    regions.indices().map(i => elements(regions[i].shards)).flatten()
+    elements(regions[0].shards).union(elements(regions[1].shards)).union(elements(regions[2].shards))
+
+  // fraktor-added: what every call needs from the regions, and leaves behind: every shard is in one place.
+  pure def hasOneHomePerShard(regions: List[Region]): bool = and {
+    regions.length() == 3,
+    REGIONS.forall(region => PLACES.forall(place => place < regions[region].shards.length() implies and {
+      SHARDS.contains(regions[region].shards[place]),
+      PLACES.forall(other => (place < other and other < regions[region].shards.length()) implies
+        regions[region].shards[place] != regions[region].shards[other]),
+      REGIONS.forall(later => region < later implies PLACES.forall(other =>
+        other < regions[later].shards.length() implies
+          regions[region].shards[place] != regions[later].shards[other])),
+    })),
+    REGIONS.forall(region => regions[region].shards.length() <= 6),
+  }
 
   // fraktor-added: starts with three regions that have no shards.
-  action init: bool = all { state' = initial, lastAction' = Init }
+  action start: bool = all { state' = initial, lastAction' = Init }
+
+  // fraktor-added: any state that keeps the invariant, reachable or not: all shards in any order, cut into the shards of
+  // fraktor-added: the three regions and the shards without a region, and any shards that are moving. The answer is the last
+  // fraktor-added: round, because `startMoves` reads it. No other call reads the answer, and no call reads the last action.
+  action anywhere: bool = {
+    nondet first = SHARDS.oneOf()
+    nondet second = SHARDS.exclude(Set(first)).oneOf()
+    nondet third = SHARDS.exclude(Set(first, second)).oneOf()
+    nondet fourth = SHARDS.exclude(Set(first, second, third)).oneOf()
+    nondet fifth = SHARDS.exclude(Set(first, second, third, fourth)).oneOf()
+    nondet sixth = SHARDS.exclude(Set(first, second, third, fourth, fifth)).oneOf()
+    nondet cutOne = 0.to(6).oneOf()
+    nondet cutTwo = 0.to(6).filter(cut => cutOne <= cut).oneOf()
+    nondet cutThree = 0.to(6).filter(cut => cutTwo <= cut).oneOf()
+    nondet statusOne = STATUSES.oneOf()
+    nondet statusTwo = STATUSES.oneOf()
+    nondet statusThree = STATUSES.oneOf()
+    nondet versionOne = VERSIONS.oneOf()
+    nondet versionTwo = VERSIONS.oneOf()
+    nondet versionThree = VERSIONS.oneOf()
+    nondet otherStatus = STATUSES.oneOf()
+    nondet sameDataCenter = Set(true, false).oneOf()
+    nondet unreachable = Set(true, false).oneOf()
+    nondet inProgress = SHARDS.powerset().oneOf()
+    nondet last = SHARDS.powerset().oneOf()
+    val shards = [first, second, third, fourth, fifth, sixth]
+    val regions = [
+      { status: statusOne, version: versionOne, shards: shards.slice(0, cutOne) },
+      { status: statusTwo, version: versionTwo, shards: shards.slice(cutOne, cutTwo) },
+      { status: statusThree, version: versionThree, shards: shards.slice(cutTwo, cutThree) },
+    ]
+    val other = { status: otherStatus, sameDataCenter: sameDataCenter, unreachable: unreachable }
+    val canMove = and {
+      last.subseteq(allShards(regions)),
+      last.intersect(inProgress) == Set(),
+      oneVersion(regions),
+      nobodyInTheWay(regions, other),
+    }
+    all {
+      state' = {
+        regions: regions,
+        other: other,
+        inProgress: inProgress,
+        answer: if (canMove) Moved(last) else Nothing,
+      },
+      lastAction' = Init,
+    }
+  }
+
+  // fraktor-added: the states that the induction starts from.
+  action init: bool = any { start, anywhere }
 
   // fraktor-added: a member changes its status or comes back with another version.
   action changeRegion(region: int, status: Status, version: int): bool = all {
@@ -271,7 +377,7 @@ module shard_allocation_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/AbstractLeastShardAllocationStrategy.scala:65-78
   action allocate: bool = all {
-    state' = { ...state, answer: Chosen(mostSuitable(state.regions, [0, 1, 2])) },
+    state' = { ...state, answer: Chosen(mostSuitable(loadsOf(state.regions), [0, 1, 2])) },
     lastAction' = Allocate,
   }
 
@@ -302,14 +408,14 @@ module shard_allocation_contract {
   // fraktor-added: next-state relation of the model.
   action step: bool = {
     nondet region = REGIONS.oneOf()
-    nondet status = Set(Joining, WeaklyUp, Up, Leaving, Exiting, Down, Removed,
-      PreparingForShutdown, ReadyForShutdown).oneOf()
-    nondet version = Set(1, 2).oneOf()
+    nondet status = STATUSES.oneOf()
+    nondet version = VERSIONS.oneOf()
     nondet sameDataCenter = Set(true, false).oneOf()
     nondet unreachable = Set(true, false).oneOf()
     nondet shard = SHARDS.oneOf()
     nondet absolute = LIMITS.oneOf()
     nondet percent = PERCENTS.oneOf()
+    nondet threshold = THRESHOLDS.oneOf()
     any {
       changeRegion(region, status, version),
       changeOther(status, sameDataCenter, unreachable),
@@ -318,8 +424,7 @@ module shard_allocation_contract {
       finishMoves,
       allocate,
       rebalance(absolute, percent),
-      rebalanceDeprecated(1, absolute),
-      rebalanceDeprecated(2, absolute),
+      rebalanceDeprecated(threshold, absolute),
     }
   }
 
@@ -406,7 +511,7 @@ module shard_allocation_contract {
     | Chosen(chosen) => {
         val home = state.regions[chosen]
         and {
-          state.regions.indices().forall(i => i > chosen implies not(better(state.regions[i], home))),
+          state.regions.indices().forall(i => i > chosen implies not(better(loadsOf(state.regions)[i], loadsOf(state.regions)[chosen]))),
           leaves(home.status) implies state.regions.indices().forall(i => leaves(state.regions[i].status)),
           state.regions.indices().forall(i => state.regions[i].status == home.status) implies
             state.regions.indices().forall(i => state.regions[i].version <= home.version),
@@ -462,8 +567,16 @@ module shard_allocation_contract {
     | _ => true
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/ShardCoordinator.scala:539-547
+  val everyShardHasOneHome: bool = and {
+    hasOneHomePerShard(state.regions),
+    state.inProgress.subseteq(SHARDS),
+    moved.subseteq(SHARDS),
+  }
+
   // fraktor-added: everything that a coordinator can rely on.
   val invariant: bool = and {
+    everyShardHasOneHome,
     aNewShardAvoidsTheWorseRegion,
     noRoundAtABadTime,
     noRoundIsLongerThanItsLimit,
@@ -474,7 +587,7 @@ module shard_allocation_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:124-137
-  run leastShardsTest = init
+  run leastShardsTest = start
     .then(addShard(0, 1)).then(addShard(1, 2))
     .then(allocate).expect(state.answer == Chosen(2) and invariant)
     .then(addShard(1, 3))
@@ -484,12 +597,12 @@ module shard_allocation_contract {
     .then(finishMoves).expect(state.regions[1].shards == [3] and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:168-176
-  run secondPhaseTest = init
+  run secondPhaseTest = start
     .then(addShard(0, 1)).then(addShard(0, 2)).then(addShard(1, 3)).then(addShard(1, 4))
     .then(rebalance(9, 100)).expect(state.answer == Moved(Set(1)) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:209-226
-  run limitsTest = init
+  run limitsTest = start
     .then(addShard(1, 1)).then(addShard(1, 2)).then(addShard(1, 3)).then(addShard(1, 4))
     .then(addShard(1, 5)).then(addShard(1, 6))
     .then(rebalance(9, 100)).expect(state.answer == Moved(Set(1, 2, 3, 4)) and invariant)
@@ -498,21 +611,21 @@ module shard_allocation_contract {
     .then(rebalance(0, 0)).expect(state.answer == Moved(Set(1)) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:233-271
-  run suitabilityTest = init
+  run suitabilityTest = start
     .then(changeRegion(0, Leaving, 1)).then(changeRegion(1, Up, 1)).then(changeRegion(2, Up, 2)).then(addShard(2, 1))
     .then(allocate).expect(state.answer == Chosen(2) and invariant)
     .then(changeRegion(2, Down, 2)).then(allocate).expect(state.answer == Chosen(1) and invariant)
     .then(changeRegion(1, Exiting, 1)).then(allocate).expect(state.answer == Chosen(0) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:50-54
-  run inconsistentOrderTest = init
+  run inconsistentOrderTest = start
     .then(changeRegion(0, Joining, 1)).then(changeRegion(2, Up, 2))
     .then(allocate).expect(state.answer == Chosen(0) and invariant)
     .then(changeRegion(0, Up, 1)).then(changeRegion(1, Joining, 1))
     .then(allocate).expect(state.answer == Chosen(2) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:272-324
-  run badTimesTest = init
+  run badTimesTest = start
     .then(addShard(0, 1)).then(addShard(0, 2)).then(addShard(0, 3))
     .then(changeRegion(1, Up, 2)).then(rebalance(9, 100)).expect(state.answer == Moved(Set()) and invariant)
     .then(rebalanceDeprecated(1, 9)).expect(state.answer == Moved(Set()) and invariant)
@@ -523,7 +636,7 @@ module shard_allocation_contract {
     .then(changeOther(Joining, false, true)).then(rebalance(9, 100)).expect(state.answer == Moved(Set(1, 2)) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/DeprecatedLeastShardAllocationStrategySpec.scala:65-94
-  run deprecatedThresholdTest = init
+  run deprecatedThresholdTest = start
     .then(addShard(0, 3)).then(rebalanceDeprecated(1, 9)).expect(state.answer == Moved(Set()) and invariant)
     .then(addShard(0, 1)).then(addShard(0, 2))
     .then(rebalanceDeprecated(1, 9)).expect(state.answer == Moved(Set(1)) and invariant)
@@ -533,7 +646,7 @@ module shard_allocation_contract {
     .then(rebalanceDeprecated(1, 9)).expect(state.answer == Moved(Set()) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/DeprecatedLeastShardAllocationStrategySpec.scala:165-177
-  run deprecatedLimitTest = init
+  run deprecatedLimitTest = start
     .then(addShard(1, 1)).then(addShard(1, 2)).then(addShard(1, 3)).then(addShard(1, 4)).then(addShard(1, 5))
     .then(rebalanceDeprecated(2, 9)).expect(state.answer == Moved(Set(1, 2)) and invariant)
     .then(rebalanceDeprecated(2, 1)).expect(state.answer == Moved(Set(1)) and invariant)
@@ -542,30 +655,30 @@ module shard_allocation_contract {
     .then(rebalanceDeprecated(2, 2)).expect(state.answer == Moved(Set(2)) and invariant)
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantAllocateToOldVersionTest = init.then(changeRegion(1, Up, 2)).then(mutantAllocateToOldVersion)
+  run mutantAllocateToOldVersionTest = start.then(changeRegion(1, Up, 2)).then(mutantAllocateToOldVersion)
     .expect(not(aNewShardAvoidsTheWorseRegion))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantAllocateToLeavingTest = init.then(changeRegion(0, Leaving, 1)).then(mutantAllocateToLeaving)
+  run mutantAllocateToLeavingTest = start.then(changeRegion(0, Leaving, 1)).then(mutantAllocateToLeaving)
     .expect(not(aNewShardAvoidsTheWorseRegion))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantRebalanceDuringUpdateTest = init.then(addShard(0, 1)).then(addShard(0, 2)).then(changeRegion(1, Up, 2))
+  run mutantRebalanceDuringUpdateTest = start.then(addShard(0, 1)).then(addShard(0, 2)).then(changeRegion(1, Up, 2))
     .then(mutantRebalanceDuringUpdate(9, 100)).expect(not(noRoundAtABadTime))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantRebalanceAgainstUnreachableTest = init.then(addShard(0, 1)).then(addShard(0, 2))
+  run mutantRebalanceAgainstUnreachableTest = start.then(addShard(0, 1)).then(addShard(0, 2))
     .then(changeOther(Up, true, true)).then(mutantRebalanceAgainstUnreachable(9, 100)).expect(not(noRoundAtABadTime))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantRebalanceTwiceTest = init.then(addShard(0, 1)).then(addShard(0, 2)).then(rebalance(9, 100))
+  run mutantRebalanceTwiceTest = start.then(addShard(0, 1)).then(addShard(0, 2)).then(rebalance(9, 100))
     .then(startMoves).then(mutantRebalanceTwice(9, 100)).expect(not(oneRoundAtATime))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantRebalanceWithoutLimitTest = init.then(addShard(0, 1)).then(addShard(0, 2)).then(addShard(0, 3))
+  run mutantRebalanceWithoutLimitTest = start.then(addShard(0, 1)).then(addShard(0, 2)).then(addShard(0, 3))
     .then(mutantRebalanceWithoutLimit(1, 100)).expect(not(noRoundIsLongerThanItsLimit))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantDeprecatedAtThresholdTest = init.then(addShard(0, 1)).then(addShard(0, 2))
+  run mutantDeprecatedAtThresholdTest = start.then(addShard(0, 1)).then(addShard(0, 2))
     .then(mutantDeprecatedAtThreshold(2, 9)).expect(not(aDeprecatedRoundTakesTheSmallestOfOneRegion))
 }
