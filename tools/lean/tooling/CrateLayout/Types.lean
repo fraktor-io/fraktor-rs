@@ -47,7 +47,7 @@ inductive crate_layout.freeze_notice.FreezeNotice where
 inductive crate_layout.layout_verdict.LayoutVerdict where
 | Accepted : crate_layout.layout_verdict.LayoutVerdict
 | WrongDepth : crate_layout.layout_verdict.LayoutVerdict
-| WrongDomainRole : crate_layout.layout_verdict.LayoutVerdict
+| WrongRole : crate_layout.layout_verdict.LayoutVerdict
 | WrongName :
   crate_layout.expected_name.ExpectedName →
   crate_layout.layout_verdict.LayoutVerdict

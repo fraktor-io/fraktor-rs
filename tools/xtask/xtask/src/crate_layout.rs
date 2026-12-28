@@ -77,7 +77,7 @@ fn judged(verdict: LayoutVerdict<'_>) -> Judged {
   let (code, expected) = match verdict {
     | LayoutVerdict::Accepted => (None, None),
     | LayoutVerdict::WrongDepth => (Some("crate-layout"), None),
-    | LayoutVerdict::WrongDomainRole => (Some("domain-role"), None),
+    | LayoutVerdict::WrongRole => (Some("crate-role"), None),
     | LayoutVerdict::WrongName(expected) => (Some("package-name-mismatch"), Some(package_name(expected))),
   };
   Judged { code, expected }

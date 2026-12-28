@@ -24,9 +24,9 @@ const SPEC: &str = "specs/boundary/crate_layout_boundary.qnt";
 const MAIN: &str = "crate_layout_boundary";
 const SEED: &str = "0x3362";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 3] = [("depthTest", 4), ("nameTest", 5), ("domainRoleTest", 8)];
+const RUNS: [(&str, usize); 3] = [("depthTest", 4), ("nameTest", 5), ("roleTest", 11)];
 /// Every path of the model, which the random walks must reach.
-const PATHS: usize = 14;
+const PATHS: usize = 16;
 
 /// Words that are joined by `-`.
 type Words = Vec<String>;
@@ -150,7 +150,7 @@ fn judge(tree: &Tree) -> Answer {
   let verdict = match code.as_deref() {
     | None => "Accepted",
     | Some("crate-layout") => "WrongDepth",
-    | Some("domain-role") => "WrongDomainRole",
+    | Some("crate-role") => "WrongRole",
     | Some("package-name-mismatch") => "WrongName",
     | Some(other) => panic!("{tree:?}: unknown code `{other}`"),
   };
@@ -288,7 +288,7 @@ fn replays_every_run_and_random_walks() {
   let judged: BTreeSet<&str> = calls.iter().map(|call| call.tree.path.as_str()).collect();
   assert_eq!(judged.len(), PATHS, "the walks must judge every path: {judged:?}");
   let verdicts: BTreeSet<&str> = calls.iter().map(|call| call.answer.verdict.0.as_str()).collect();
-  assert_eq!(verdicts, BTreeSet::from(["Accepted", "WrongDepth", "WrongDomainRole", "WrongName"]));
+  assert_eq!(verdicts, BTreeSet::from(["Accepted", "WrongDepth", "WrongRole", "WrongName"]));
 }
 
 #[test]
@@ -301,14 +301,26 @@ fn accept_one_level_diverges() {
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn accept_role_outside_the_list_diverges() {
+  let answer = departs(
+    "mutantOpenRolePassesTest",
+    "MutantOpenRolePasses",
+    "crates/actor/typed-kernel",
+    "fraktor-actor-typed-kernel",
+  );
+  assert_eq!(answer.verdict, ("WrongRole".to_owned(), None), "the command knows no other role than those of the list");
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn accept_frozen_role_of_another_group_diverges() {
   let answer = departs(
     "mutantFreezeCoversTheGroupTest",
     "MutantFreezeCoversTheGroup",
-    "crates/stream/domain",
-    "fraktor-stream-domain",
+    "crates/stream/kernel-domain",
+    "fraktor-stream-kernel-domain",
   );
-  assert_eq!(answer.verdict, ("WrongDomainRole".to_owned(), None), "the freeze covers the listed path only");
+  assert_eq!(answer.verdict, ("WrongRole".to_owned(), None), "the freeze covers the listed path only");
 }
 
 #[test]
@@ -330,10 +342,10 @@ fn accept_other_name_of_frozen_crate_diverges() {
   let answer = departs(
     "mutantFrozenNameIsFreeTest",
     "MutantFrozenNameIsFree",
-    "crates/cluster/domain",
-    "fraktor-cluster-kernel-domain",
+    "crates/cluster/kernel-domain",
+    "fraktor-cluster-domain",
   );
-  let expected = ("WrongName".to_owned(), Some("fraktor-cluster-domain".to_owned()));
+  let expected = ("WrongName".to_owned(), Some("fraktor-cluster-kernel-domain".to_owned()));
   assert_eq!(answer.verdict, expected, "a frozen crate keeps the name of its path");
 }
 
@@ -342,6 +354,6 @@ fn accept_other_name_of_frozen_crate_diverges() {
 fn keep_stale_row_diverges() {
   let answer =
     departs("mutantStaleRowIsKeptTest", "MutantStaleRowIsKept", "crates/coordination/bundle", "fraktor-coordination");
-  let stale = BTreeSet::from(["crates/cluster/domain".to_owned()]);
+  let stale = BTreeSet::from(["crates/cluster/kernel-domain".to_owned()]);
   assert_eq!(answer.stale_frozen, stale, "the command reports the row whose crate is gone");
 }

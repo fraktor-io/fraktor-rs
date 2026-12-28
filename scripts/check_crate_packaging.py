@@ -5,12 +5,13 @@
 Every `Cargo.toml` under `crates/`, whether or not it is a workspace member, sits
 at `crates/<group>/<role>/Cargo.toml`, and the path decides the package name:
 `crates/<group>/bundle` holds `fraktor-<group>`, and every other
-`crates/<group>/<role>` holds `fraktor-<group>-<role>`. A pure domain crate has the
-role `kernel-domain` or `typed-domain`. The crates in `LEGACY_DOMAIN_CRATES` still have
-the bare role `domain`, and every run warns about each of them until it has moved. This script finds the
-manifests, holds the two tables of exceptions, and words the messages. The verdicts
-come from `xtask crate-layout`, whose rules (`crate-boundary-domain::crate_layout`)
-are proven in `tools/lean/tooling/CrateLayout`.
+`crates/<group>/<role>` holds `fraktor-<group>-<role>`. The roles are a closed list:
+`domain`, `kernel`, `port`, `testkit`, `bundle` and `adaptor-<name>`. The crates in
+`LEGACY_ROLE_CRATES` still have another role, and every run warns about each of them
+until it has moved. This script finds the manifests, holds the two tables of
+exceptions, and words the messages. The verdicts come from `xtask crate-layout`,
+whose rules (`crate-boundary-domain::crate_layout`) are proven in
+`tools/lean/tooling/CrateLayout`.
 
 Uses offline Cargo metadata to identify all publishable crates under
 `crates/` and checks that each crate:
@@ -41,25 +42,42 @@ REQUIRED_ROOT_FILES: tuple[str, ...] = ("LICENSE-APACHE", "NOTICE")
 REQUIRED_EXCLUDE_PATTERNS: tuple[str, ...] = ("**/*.qnt",)
 CRATE_LAYOUT = "crates/<group>/<role>/Cargo.toml"
 BUNDLE_ROLE = "bundle"
-DOMAIN_ROLES: tuple[str, ...] = ("kernel-domain", "typed-domain")
+ROLES: tuple[str, ...] = ("domain", "kernel", "port", "testkit", "bundle", "adaptor-<name>")
 # Permanent public names that follow Pekko's modules (docs/guides/porting-and-design.md:140).
 # No other name is accepted at these paths, and the check fails when a path is gone.
 PINNED_PACKAGE_NAMES: dict[str, str] = {
     "crates/actor/testkit": "fraktor-testkit",
     "crates/actor/testkit-typed": "fraktor-testkit-typed",
 }
-# Domain crates that still have to move to `crates/<group>/kernel-domain`. Never add a row, and delete
-# the row of a crate in the change that moves it.
-LEGACY_DOMAIN_CRATES: tuple[str, ...] = ("crates/config/domain",)
+# Crates whose role is not in the closed list yet, with the path that each one moves to. Never add a row, and
+# delete the row of a crate in the change that moves it.
+LEGACY_ROLE_CRATES: dict[str, str] = {
+    "crates/actor/kernel-domain": "crates/actor/domain",
+    "crates/actor/testkit-typed": "crates/actor-typed/testkit",
+    "crates/actor/typed": "crates/actor-typed/kernel",
+    "crates/actor/typed-domain": "crates/actor-typed/domain",
+    "crates/cluster-sharding/kernel-domain": "crates/cluster-sharding/domain",
+    "crates/cluster/kernel-domain": "crates/cluster/domain",
+    "crates/coordination/kernel-domain": "crates/coordination/domain",
+    "crates/distributed-data/kernel-domain": "crates/distributed-data/domain",
+    "crates/edge/kernel-domain": "crates/edge/domain",
+    "crates/persistence/kernel-domain": "crates/persistence/domain",
+    "crates/persistence/query": "a path that is not decided yet",
+    "crates/persistence/typed": "crates/persistence-typed/kernel",
+    "crates/persistence/typed-domain": "crates/persistence-typed/domain",
+    "crates/remote/kernel-domain": "crates/remote/domain",
+    "crates/stream/kernel-domain": "crates/stream/domain",
+    "crates/stream/typed": "crates/stream-typed/kernel",
+}
 # The words for each code of `xtask crate-layout`.
 LAYOUT_MESSAGES: dict[str, str] = {
     "crate-layout": (
         "{path}/Cargo.toml (package {name!r}) must be exactly two directories below crates/: "
         f"{CRATE_LAYOUT}, with the bundle crate at crates/<group>/{BUNDLE_ROLE}"
     ),
-    "domain-role": (
-        "{path}/Cargo.toml (package {name!r}): pure domain crates must be "
-        + " or ".join(f"crates/<group>/{role} (fraktor-<group>-{role})" for role in DOMAIN_ROLES)
+    "crate-role": (
+        f"{{path}}/Cargo.toml (package {{name!r}}): the role must be one of {', '.join(ROLES)}, "
+        "and neither the group nor <name> may end in a role"
     ),
     "package-name-mismatch": (
         "{path}/Cargo.toml must hold package {expected!r}, found {name!r}: fraktor-<group> lives at "
@@ -149,7 +167,7 @@ def judge_layout(names: dict[str, object], present: list[str]) -> dict:
         "crates": [{"path": path, "name": name if isinstance(name, str) else None} for path, name in names.items()],
         "present": present,
         "pinned": [{"path": path, "name": name} for path, name in PINNED_PACKAGE_NAMES.items()],
-        "frozen": list(LEGACY_DOMAIN_CRATES),
+        "frozen": list(LEGACY_ROLE_CRATES),
     }
     command = ["cargo", "run", "--quiet", "--locked", "--manifest-path", str(ROOT / "tools/xtask/Cargo.toml")]
     command += ["-p", "xtask", "--", "crate-layout"]
@@ -188,7 +206,7 @@ def layout_report(root: Path) -> PackagingReport:
         if code is not None:
             message = LAYOUT_MESSAGES[code].format(path=crate_rel, name=name, expected=verdict["expected"])
             violations.append(Violation(crate_rel, code, message))
-    for table, stale in (("PINNED_PACKAGE_NAMES", "stale_pinned"), ("LEGACY_DOMAIN_CRATES", "stale_frozen")):
+    for table, stale in (("PINNED_PACKAGE_NAMES", "stale_pinned"), ("LEGACY_ROLE_CRATES", "stale_frozen")):
         violations.extend(
             Violation(crate_rel, "stale-layout-row", f"no crate is left here; delete its row from {table}")
             for crate_rel in report[stale]
@@ -196,19 +214,19 @@ def layout_report(root: Path) -> PackagingReport:
     return PackagingReport(violations, report["freeze_notice"])
 
 
-def legacy_domain_message(crate_rel: str) -> str:
+def legacy_role_message(crate_rel: str, target: str) -> str:
     return (
-        f"{crate_rel}: frozen legacy domain crate; it belongs at crates/<group>/{DOMAIN_ROLES[0]}, "
-        "and the change that moves it deletes its row from LEGACY_DOMAIN_CRATES"
+        f"{crate_rel}: frozen legacy role; the crate moves to {target}, "
+        "and the change that moves it deletes its row from LEGACY_ROLE_CRATES"
     )
 
 
-def warn_legacy_domain_crates(freeze_notice: str) -> None:
+def warn_legacy_role_crates(freeze_notice: str) -> None:
     """Print one diagnostic per crate on stderr, and its GitHub Actions annotation on stdout."""
-    warnings = [("legacy-domain-crate-name", legacy_domain_message(crate_rel)) for crate_rel in LEGACY_DOMAIN_CRATES]
+    warnings = [("legacy-crate-role", legacy_role_message(*row)) for row in LEGACY_ROLE_CRATES.items()]
     if freeze_notice == "empty-table":
-        message = "LEGACY_DOMAIN_CRATES has 0 rows; delete it and the code that reads it"
-        warnings = [("empty-legacy-domain-crates", message)]
+        message = "LEGACY_ROLE_CRATES has 0 rows; delete it and the code that reads it"
+        warnings = [("empty-legacy-role-crates", message)]
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
     for rule, message in warnings:
         sys.stderr.write(f"warning[{rule}]: {message}\n")
@@ -330,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 
-    warn_legacy_domain_crates(report.freeze_notice)
+    warn_legacy_role_crates(report.freeze_notice)
     violations = report.violations
     for violation in violations:
         sys.stderr.write(f"{format_violation(violation)}\n")

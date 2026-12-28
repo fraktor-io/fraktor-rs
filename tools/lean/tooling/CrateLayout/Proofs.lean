@@ -10,10 +10,11 @@ The statements translate `tools/xtask/specs/boundary/crate_layout_boundary.qnt`:
 
 | Of the `.qnt` | Theorem |
 |---|---|
-| `verdictHolds` | `accepted_iff`, `wrong_depth_iff`, `wrong_domain_role_iff`, `wrong_name_iff` |
+| `verdictHolds` | `accepted_iff`, `wrong_depth_iff`, `wrong_role_iff`, `wrong_name_iff` |
 | `tablesHold` | `lists_iff`, `notice_iff` |
 | `mutantOneLevelPasses` | `one_level_is_wrong_depth` |
-| `mutantFreezeCoversTheGroup` | `freeze_covers_listed_paths_only`, `bare_domain_needs_a_row` |
+| `mutantOpenRolePasses` | `freeze_covers_listed_paths_only` |
+| `mutantFreezeCoversTheGroup` | `freeze_covers_listed_paths_only`, `compound_role_needs_a_row` |
 | `mutantPinnedPathKeepsBothNames` | `one_name_for_one_path` |
 
 Outline: each helper gets a lemma in terms of lists of bytes. `judge_cases` runs through the branches of
@@ -96,23 +97,6 @@ private theorem strip_prefix_cases (text start : Slice U8) :
     refine ⟨by simp [c], fun rest whole => h ?_⟩
     rw [whole, List.length_append]
     exact Nat.le_add_right _ _
-
-private theorem ends_with_eq (text last : Slice U8) :
-    crate_layout.ends_with text last = ok (decide (last.val <:+ text.val)) := by
-  unfold crate_layout.ends_with
-  by_cases h : last.val.length ≤ text.val.length
-  · have c : ¬ Slice.len last > Slice.len text := by scalar_tac
-    obtain ⟨at', e, hat⟩ :=
-      ok_of (Usize.sub_spec (x := Slice.len text) (y := Slice.len last) (by scalar_tac))
-    obtain ⟨⟨a, b⟩, es, _, _, _, hb⟩ :=
-      ok_of (core.slice.Slice.split_at.spec text at' (by scalar_tac))
-    have hlen : at'.val = text.val.length - last.val.length := by scalar_tac
-    simp only [c, ite_false, e, es, bind_ok, uncurry_apply_pair, equal_eq]
-    rw [hb, hlen]
-    exact congrArg ok (decide_eq_decide.mpr (eq_comm.trans List.suffix_iff_eq_drop.symm))
-  · have c : Slice.len last > Slice.len text := by scalar_tac
-    have : ¬ last.val <:+ text.val := fun s => h s.length_le
-    simp [c, this]
 
 /-! ### Paths -/
 
@@ -264,26 +248,29 @@ private theorem bundle_eq : (Array.to_slice crate_layout.BUNDLE).val = ascii "bu
   simp only [crate_layout.BUNDLE]
   decide
 
-private theorem domain_eq : (Array.to_slice crate_layout.DOMAIN_SUFFIX).val = ascii "-domain" := by
-  rw [Array.val_to_slice]
-  simp only [crate_layout.DOMAIN_SUFFIX]
-  decide
-
-private theorem bare_domain_eq : (Array.to_slice crate_layout.DOMAIN).val = ascii "domain" := by
+private theorem domain_eq : (Array.to_slice crate_layout.DOMAIN).val = ascii "domain" := by
   rw [Array.val_to_slice]
   simp only [crate_layout.DOMAIN]
   decide
 
-private theorem kernel_domain_eq :
-    (Array.to_slice crate_layout.KERNEL_DOMAIN).val = ascii "kernel-domain" := by
+private theorem kernel_eq : (Array.to_slice crate_layout.KERNEL).val = ascii "kernel" := by
   rw [Array.val_to_slice]
-  simp only [crate_layout.KERNEL_DOMAIN]
+  simp only [crate_layout.KERNEL]
   decide
 
-private theorem typed_domain_eq :
-    (Array.to_slice crate_layout.TYPED_DOMAIN).val = ascii "typed-domain" := by
+private theorem port_eq : (Array.to_slice crate_layout.PORT).val = ascii "port" := by
   rw [Array.val_to_slice]
-  simp only [crate_layout.TYPED_DOMAIN]
+  simp only [crate_layout.PORT]
+  decide
+
+private theorem testkit_eq : (Array.to_slice crate_layout.TESTKIT).val = ascii "testkit" := by
+  rw [Array.val_to_slice]
+  simp only [crate_layout.TESTKIT]
+  decide
+
+private theorem adaptor_eq : (Array.to_slice crate_layout.ADAPTOR_PREFIX).val = ascii "adaptor-" := by
+  rw [Array.val_to_slice]
+  simp only [crate_layout.ADAPTOR_PREFIX]
   decide
 
 private theorem fraktor_eq : (Array.to_slice crate_layout.NAME_PREFIX).val = ascii "fraktor-" := by
@@ -499,37 +486,101 @@ private theorem is_named_eq (crate_name : Slice U8) (expected : crate_layout.exp
     · rw [fraktor_eq] at h
       simp [e, h (group.val ++ (ascii "-" ++ role.val))]
 
-private theorem ends_in_domain_iff (directory : List U8) :
-    EndsInDomain directory ↔ ascii "-domain" <:+ directory :=
-  ⟨fun ⟨stem, h⟩ => ⟨stem, h.symm⟩, fun ⟨stem, h⟩ => ⟨stem, h.symm⟩⟩
+/-! ### Roles -/
 
-private theorem is_domain_role_cases (role : Slice U8) :
-    ∃ answer, crate_layout.is_domain_role role = ok answer ∧ (answer = true ↔ IsDomainRole role.val) := by
-  unfold crate_layout.is_domain_role IsDomainRole
-  simp only [lift, bind_ok, equal_eq, ends_with_eq, bare_domain_eq, domain_eq, ends_in_domain_iff]
-  by_cases h : role.val = ascii "domain"
-  · exact ⟨true, by simp [h], by simp [h]⟩
-  · exact ⟨decide (ascii "-domain" <:+ role.val), by simp [h], by simp [h]⟩
+private theorem is_adaptor_cases (directory : Slice U8) :
+    ∃ answer, crate_layout.is_adaptor directory = ok answer ∧
+      (answer = true ↔ ∃ adaptor, adaptor ≠ [] ∧ directory.val = ascii "adaptor-" ++ adaptor) := by
+  unfold crate_layout.is_adaptor
+  simp only [lift, bind_ok]
+  rcases strip_prefix_cases directory (Array.to_slice crate_layout.ADAPTOR_PREFIX) with ⟨rest, e, h⟩ | ⟨e, h⟩
+  · rw [adaptor_eq] at h
+    refine ⟨decide (rest.val ≠ []), by simp [e, core.slice.Slice.is_empty, Slice.length], ?_⟩
+    simp [h]
+  · rw [adaptor_eq] at h
+    exact ⟨false, by simp [e], by simpa using fun adaptor _ => h adaptor⟩
 
-private theorem is_allowed_domain_role_cases (role : Slice U8) :
-    ∃ answer, crate_layout.is_allowed_domain_role role = ok answer ∧
-      (answer = true ↔ role.val ∈ domainRoles) := by
-  unfold crate_layout.is_allowed_domain_role domainRoles
-  simp only [lift, bind_ok, equal_eq, kernel_domain_eq, typed_domain_eq]
-  by_cases h : role.val = ascii "kernel-domain"
-  · exact ⟨true, by simp [h], by simp [h]⟩
-  · exact ⟨decide (role.val = ascii "typed-domain"), by simp [h], by simp [h]⟩
+private theorem is_role_cases (directory : Slice U8) :
+    ∃ answer, crate_layout.is_role directory = ok answer ∧ (answer = true ↔ IsRole directory.val) := by
+  obtain ⟨adaptor, ea, ha⟩ := is_adaptor_cases directory
+  refine ⟨decide (directory.val ∈ namedRoles) || adaptor, ?_, by simp [IsRole, ha]⟩
+  unfold crate_layout.is_role
+  simp only [lift, bind_ok, equal_eq, domain_eq, kernel_eq, port_eq, testkit_eq, bundle_eq, ea,
+    decide_eq_true_eq]
+  split_ifs <;> simp_all [namedRoles]
 
-private theorem is_misplaced_domain_cases (group role : Slice U8) :
-    ∃ answer, crate_layout.is_misplaced_domain group role = ok answer ∧
-      (answer = true ↔ EndsInDomain group.val ∨ (IsDomainRole role.val ∧ role.val ∉ domainRoles)) := by
-  obtain ⟨domain, ed, hd⟩ := is_domain_role_cases role
-  obtain ⟨allowed, ea, ha⟩ := is_allowed_domain_role_cases role
-  unfold crate_layout.is_misplaced_domain
-  simp only [lift, bind_ok, ends_with_eq, domain_eq, ed, ea, ← hd, ← ha, ends_in_domain_iff]
-  by_cases h : ascii "-domain" <:+ group.val
-  · exact ⟨true, by simp [h], by simp [h]⟩
-  · exact ⟨domain && !allowed, by cases domain <;> simp [h], by simp [h]⟩
+private theorem ends_in_role_cons (u : U8) (l : List U8) :
+    EndsInRole (u :: l) ↔ (∃ role, u :: l = ascii "-" ++ role ∧ IsRole role) ∨ EndsInRole l := by
+  constructor
+  · rintro ⟨stem, role, h, r⟩
+    cases stem with
+    | nil => exact Or.inl ⟨role, h, r⟩
+    | cons v stem =>
+      rw [List.cons_append, List.cons.injEq] at h
+      exact Or.inr ⟨stem, role, h.2, r⟩
+  · rintro (⟨role, h, r⟩ | ⟨stem, role, h, r⟩)
+    · exact ⟨[], role, h, r⟩
+    · exact ⟨u :: stem, role, by rw [h, List.cons_append], r⟩
+
+private theorem nothing_ends_in_role : ¬ EndsInRole [] := by
+  rintro ⟨stem, role, h, _⟩
+  have : ascii "-" = [] := (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.symm).2).1
+  exact absurd this (by decide)
+
+private theorem is_role_suffix_cases (text : Slice U8) :
+    ∃ answer, crate_layout.is_role_suffix text = ok answer ∧
+      (answer = true ↔ ∃ role, text.val = ascii "-" ++ role ∧ IsRole role) := by
+  unfold crate_layout.is_role_suffix
+  simp only [lift, bind_ok]
+  rcases strip_prefix_cases text (Array.to_slice crate_layout.HYPHEN) with ⟨rest, e, h⟩ | ⟨e, h⟩
+  · obtain ⟨answer, er, hr⟩ := is_role_cases rest
+    rw [hyphen_eq] at h
+    exact ⟨answer, by simp [e, er], by simp [h, hr]⟩
+  · rw [hyphen_eq] at h
+    exact ⟨false, by simp [e], by simpa using fun role whole => absurd whole (h role)⟩
+
+private theorem ends_in_role_loop_cases (directory : Slice U8) (index : Usize) :
+    ∃ answer, crate_layout.ends_in_role_loop directory index = ok answer ∧
+      (answer = true ↔ EndsInRole (directory.val.drop index.val)) := by
+  unfold crate_layout.ends_in_role_loop
+  by_cases hi : index.val < directory.val.length
+  · have ci : index < Slice.len directory := by scalar_tac
+    obtain ⟨⟨a, b⟩, es, _, _, _, hb⟩ :=
+      ok_of (core.slice.Slice.split_at.spec directory index (by scalar_tac))
+    obtain ⟨here, eh, hh⟩ := is_role_suffix_cases b
+    obtain ⟨next, en, hn⟩ := ok_of (Usize.add_spec (x := index) (y := 1#usize) (by scalar_tac))
+    have hn : next.val = index.val + 1 := by scalar_tac
+    simp only [ci, ite_true, es, bind_ok, uncurry_apply_pair, eh, en]
+    rw [hb, List.drop_eq_getElem_cons hi] at hh
+    rw [List.drop_eq_getElem_cons hi, ends_in_role_cons, ← hh]
+    cases here with
+    | true => exact ⟨true, by simp, by simp⟩
+    | false =>
+      obtain ⟨answer, e, h⟩ := ends_in_role_loop_cases directory next
+      exact ⟨answer, by simp [e], by simp [h, hn]⟩
+  · have ci : ¬ index < Slice.len directory := by scalar_tac
+    refine ⟨false, by simp [ci], ?_⟩
+    simp [List.drop_eq_nil_of_le (not_lt.mp hi), nothing_ends_in_role]
+termination_by directory.val.length - index.val
+decreasing_by scalar_tac
+
+private theorem ends_in_role_cases (directory : Slice U8) :
+    ∃ answer, crate_layout.ends_in_role directory = ok answer ∧
+      (answer = true ↔ EndsInRole directory.val) := by
+  simpa [crate_layout.ends_in_role] using ends_in_role_loop_cases directory 0#usize
+
+private theorem follows_roles_cases (group role : Slice U8) :
+    ∃ answer, crate_layout.follows_roles group role = ok answer ∧
+      (answer = true ↔ FollowsRoles group.val role.val) := by
+  obtain ⟨is, ei, hi⟩ := is_role_cases role
+  obtain ⟨twice, et, ht⟩ := ends_in_role_cases role
+  obtain ⟨group_ends, eg, hg⟩ := ends_in_role_cases group
+  unfold crate_layout.follows_roles
+  refine ⟨is && !twice && !group_ends, ?_, ?_⟩
+  · simp only [ei, et, eg, bind_ok]
+    cases is <;> cases twice <;> simp
+  · simp only [FollowsRoles, ← hi, ← ht, ← hg]
+    simp [and_assoc]
 
 /-! ### Verdicts -/
 
@@ -538,7 +589,7 @@ private def Justified (path : List U8) (crate_name : Option (List U8)) (pinned :
     (frozen : List (List U8)) (verdict : LayoutVerdict) : Prop :=
   match verdict with
   | .WrongDepth => ¬ ∃ group role, Placed path group role
-  | .WrongDomainRole => ∃ group role, Placed path group role ∧ ¬ MayKeepRole frozen path group role
+  | .WrongRole => ∃ group role, Placed path group role ∧ ¬ MayKeepRole frozen path group role
   | .Accepted => ∃ group role, Placed path group role ∧ MayKeepRole frozen path group role ∧
       crate_name = some (requiredName pinned path group role)
   | .WrongName expected => ∃ group role, Placed path group role ∧ MayKeepRole frozen path group role ∧
@@ -552,7 +603,7 @@ private theorem judge_cases (path : Slice U8) (crate_name : Option (Slice U8))
       Justified path.val (crate_name.map (·.val)) (pinsOf pinned) (rowsOf frozen) verdict := by
   unfold crate_layout.judge_crate
   rcases placement_cases path with ⟨group, role, e, placed⟩ | ⟨e, nowhere⟩
-  · obtain ⟨misplaced, es, hs⟩ := is_misplaced_domain_cases group role
+  · obtain ⟨follows, es, hs⟩ := follows_roles_cases group role
     obtain ⟨found, expected, ef, ee, hn⟩ := expected_name_cases pinned path group role
     have named : MayKeepRole (rowsOf frozen) path.val group.val role.val →
         ∃ verdict, (match crate_name with
@@ -571,19 +622,13 @@ private theorem judge_cases (path : Slice U8) (crate_name : Option (Slice U8))
         · exact ⟨.WrongName expected, by simp [is_named_eq, h], group.val, role.val, placed, may,
             by simpa [← hn] using h, hn⟩
     simp only [e, es, bind_ok, uncurry_apply_pair, lists_eq, ef, ee]
-    cases misplaced with
+    cases follows with
+    | true => cases crate_name <;> simpa using named (Or.inr (hs.mp rfl))
     | false =>
-      have free : ¬ EndsInDomain group.val ∧ (IsDomainRole role.val → role.val ∈ domainRoles) := by
-        simpa using hs
-      cases crate_name <;> simpa using named (Or.inr free)
-    | true =>
-      have wrong := hs.mp rfl
       by_cases listed : path.val ∈ rowsOf frozen
       · cases crate_name <;> simpa [listed] using named (Or.inl listed)
-      · refine ⟨.WrongDomainRole, by simp [listed], group.val, role.val, placed, ?_⟩
-        rintro (h | ⟨group_free, allowed⟩)
-        · exact listed h
-        · exact wrong.elim group_free fun ⟨domain, other⟩ => other (allowed domain)
+      · refine ⟨.WrongRole, by simp [listed], group.val, role.val, placed, ?_⟩
+        exact not_or.mpr ⟨listed, fun rule => Bool.false_ne_true (hs.mpr rule)⟩
   · exact ⟨.WrongDepth, by simp [e], nowhere⟩
 
 /-- A crate passes exactly when it is two directories below `crates/`, its role is not one that only the
@@ -603,7 +648,7 @@ theorem accepted_iff (path : Slice U8) (crate_name : Option (Slice U8))
     cases verdict with
     | Accepted => rfl
     | WrongDepth => exact absurd ⟨g, r, p⟩ h
-    | WrongDomainRole =>
+    | WrongRole =>
       obtain ⟨g', r', p', no⟩ := h
       obtain ⟨rfl, rfl⟩ := placed_unique p p'
       exact absurd may no
@@ -625,23 +670,23 @@ theorem wrong_depth_iff (path : Slice U8) (crate_name : Option (Slice U8))
   · intro no
     cases verdict with
     | WrongDepth => rfl
-    | Accepted | WrongDomainRole | WrongName =>
+    | Accepted | WrongRole | WrongName =>
       obtain ⟨g, r, p, _⟩ := h
       exact absurd ⟨g, r, p⟩ no
 
-/-- The role is wrong exactly when the path has no frozen row, and the group ends in `-domain` or the role
-is a domain role other than `kernel-domain` and `typed-domain`. The name and the pinned rows have no say. -/
-theorem wrong_domain_role_iff (path : Slice U8) (crate_name : Option (Slice U8))
+/-- The role is wrong exactly when the path has no frozen row, and the last directory is no role of the
+closed list, or it or the group ends in one. The name and the pinned rows have no say. -/
+theorem wrong_role_iff (path : Slice U8) (crate_name : Option (Slice U8))
     (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8)) :
-    crate_layout.judge_crate path crate_name pinned frozen = ok .WrongDomainRole ↔
+    crate_layout.judge_crate path crate_name pinned frozen = ok .WrongRole ↔
       path.val ∉ rowsOf frozen ∧
         ∃ group role, Placed path.val group role ∧
-          (EndsInDomain group ∨ (IsDomainRole role ∧ role ∉ domainRoles)) := by
+          (¬ IsRole role ∨ EndsInRole role ∨ EndsInRole group) := by
   have split : ∀ group role, ¬ MayKeepRole (rowsOf frozen) path.val group role ↔
-      path.val ∉ rowsOf frozen ∧ (EndsInDomain group ∨ (IsDomainRole role ∧ role ∉ domainRoles)) := by
+      path.val ∉ rowsOf frozen ∧ (¬ IsRole role ∨ EndsInRole role ∨ EndsInRole group) := by
     intro group role
-    unfold MayKeepRole
-    rw [not_or, not_and_or, not_not, Classical.not_imp]
+    unfold MayKeepRole FollowsRoles
+    rw [not_or, not_and_or, not_and_or, not_not, not_not]
   obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned frozen
   rw [e, ok.injEq]
   constructor
@@ -651,7 +696,7 @@ theorem wrong_domain_role_iff (path : Slice U8) (crate_name : Option (Slice U8))
   · rintro ⟨unlisted, g, r, p, ends⟩
     have no := (split g r).mpr ⟨unlisted, ends⟩
     cases verdict with
-    | WrongDomainRole => rfl
+    | WrongRole => rfl
     | WrongDepth => exact absurd ⟨g, r, p⟩ h
     | Accepted | WrongName =>
       obtain ⟨g', r', p', may, _⟩ := h
@@ -680,7 +725,7 @@ theorem wrong_name_iff (path : Slice U8) (crate_name : Option (Slice U8))
   · rintro ⟨g, r, p, may, rfl, no⟩
     cases verdict with
     | WrongDepth => exact absurd ⟨g, r, p⟩ h
-    | WrongDomainRole =>
+    | WrongRole =>
       obtain ⟨g', r', p', no'⟩ := h
       obtain ⟨rfl, rfl⟩ := placed_unique p p'
       exact absurd may no'
@@ -717,35 +762,46 @@ theorem one_name_for_one_path (path crate_name crate_name' : Slice U8)
   obtain ⟨rfl, rfl⟩ := placed_unique p p'
   simpa using e.trans e'.symm
 
-/-- The freeze covers the paths that it lists and no other crate: elsewhere the group of an accepted crate
-does not end in `-domain`, and a domain role is `kernel-domain` or `typed-domain`. -/
+/-- The freeze covers the paths that it lists and no other crate: elsewhere an accepted crate has a role of
+the closed list, and neither its group nor the name of an adaptor ends in one. -/
 theorem freeze_covers_listed_paths_only (path : Slice U8) (crate_name : Option (Slice U8))
     (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8))
     (unlisted : path.val ∉ rowsOf frozen)
     (h : crate_layout.judge_crate path crate_name pinned frozen = ok .Accepted) :
-    ∃ group role, Placed path.val group role ∧ ¬ EndsInDomain group ∧
-      (IsDomainRole role → role = ascii "kernel-domain" ∨ role = ascii "typed-domain") := by
+    ∃ group role, Placed path.val group role ∧ IsRole role ∧ ¬ EndsInRole role ∧ ¬ EndsInRole group := by
   obtain ⟨g, r, p, may, _⟩ := (accepted_iff _ _ _ _).mp h
-  obtain ⟨group_free, allowed⟩ := may.resolve_left unlisted
-  exact ⟨g, r, p, group_free, fun domain => by simpa [domainRoles] using allowed domain⟩
+  exact ⟨g, r, p, may.resolve_left unlisted⟩
 
-/-- A crate with the bare role `domain` passes at a path that the table lists, and nowhere else. -/
-theorem bare_domain_needs_a_row (path group : Slice U8) (crate_name : Option (Slice U8))
+/-- A crate with a role such as `kernel-domain`, `typed-domain` or `typed-kernel` passes at a path that the
+table lists, and nowhere else. -/
+theorem compound_role_needs_a_row (path group : Slice U8) (stem role : List U8) (crate_name : Option (Slice U8))
     (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8))
-    (placed : Placed path.val group.val (ascii "domain")) (unlisted : path.val ∉ rowsOf frozen) :
-    crate_layout.judge_crate path crate_name pinned frozen = ok .WrongDomainRole :=
-  (wrong_domain_role_iff _ _ _ _).mpr
-    ⟨unlisted, group.val, _, placed, Or.inr ⟨Or.inl rfl, by unfold domainRoles; decide⟩⟩
+    (placed : Placed path.val group.val (stem ++ (ascii "-" ++ role))) (is_role : IsRole role)
+    (unlisted : path.val ∉ rowsOf frozen) :
+    crate_layout.judge_crate path crate_name pinned frozen = ok .WrongRole :=
+  (wrong_role_iff _ _ _ _).mpr
+    ⟨unlisted, group.val, _, placed, Or.inr (Or.inl ⟨stem, role, rfl, is_role⟩)⟩
 
-/-- The definitions of `Spec` on names of this repository. The roles `domain` and `kernel-domain` are domain
-roles, `subdomain` is none, and one hyphen is part of a group name. -/
+private theorem is_role_iff (directory : List U8) :
+    IsRole directory ↔ directory ∈ namedRoles ∨
+      (ascii "adaptor-" <+: directory ∧ directory ≠ ascii "adaptor-") := by
+  refine or_congr_right ⟨?_, ?_⟩
+  · rintro ⟨adaptor, some, rfl⟩
+    exact ⟨List.prefix_append _ _, by simpa using some⟩
+  · rintro ⟨⟨adaptor, rfl⟩, more⟩
+    exact ⟨adaptor, by simpa using more, rfl⟩
+
+/-- The definitions of `Spec` on names of this repository. The role of a typed domain crate is `domain`, an
+adaptor has a name, and `typed`, `kernel-domain` and `query` are no roles. -/
 theorem spec_examples :
     Placed (ascii "crates/coordination/bundle") (ascii "coordination") (ascii "bundle") ∧
       nameOfPath (ascii "coordination") (ascii "bundle") = ascii "fraktor-coordination" ∧
-      nameOfPath (ascii "distributed-data") (ascii "domain") = ascii "fraktor-distributed-data-domain" ∧
-      IsDomainRole (ascii "domain") ∧ ¬ IsDomainRole (ascii "subdomain") ∧
-      IsDomainRole (ascii "kernel-domain") ∧ EndsInDomain (ascii "foo-domain") := by
-  refine ⟨⟨by decide, by decide, by decide, by decide, by decide⟩, by decide, by decide, ?_, ?_, ?_, ?_⟩ <;>
-    simp only [IsDomainRole, ends_in_domain_iff] <;> decide
+      nameOfPath (ascii "actor-typed") (ascii "domain") = ascii "fraktor-actor-typed-domain" ∧
+      IsRole (ascii "domain") ∧ IsRole (ascii "adaptor-tokio") ∧ ¬ IsRole (ascii "adaptor-") ∧
+      ¬ IsRole (ascii "typed") ∧ ¬ IsRole (ascii "kernel-domain") ∧ ¬ IsRole (ascii "query") ∧
+      EndsInRole (ascii "typed-kernel") := by
+  refine ⟨⟨by decide, by decide, by decide, by decide, by decide⟩, by decide, by decide, ?_, ?_, ?_, ?_, ?_, ?_,
+    ascii "typed", ascii "kernel", by decide, ?_⟩ <;>
+    rw [is_role_iff] <;> decide
 
 end CrateLayout.Proofs
