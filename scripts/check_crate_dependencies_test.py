@@ -9,6 +9,7 @@ import sys
 import tomllib
 import unittest
 import unittest.mock
+from itertools import product
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -239,6 +240,18 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             ),
             package("fraktor-stream-testkit", ("fraktor-stream-kernel", None), ("fraktor-actor", None)),
             package(
+                "fraktor-stream-typed",
+                ("fraktor-actor-kernel", None),
+                ("fraktor-actor-typed", None),
+                ("fraktor-config-kernel", None),
+                ("fraktor-stream", None),
+                ("fraktor-stream-kernel", None),
+                ("fraktor-stream-typed-kernel", None),
+                ("fraktor-actor", "dev"),
+                ("fraktor-stream-testkit", "dev"),
+                ("fraktor-testkit-typed", "dev"),
+            ),
+            package(
                 "fraktor-stream-typed-kernel",
                 ("fraktor-actor-kernel", None),
                 ("fraktor-actor-typed", None),
@@ -380,6 +393,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-stream-kernel is missing from Cargo metadata",
                 "fraktor-stream-port is missing from Cargo metadata",
                 "fraktor-stream-testkit is missing from Cargo metadata",
+                "fraktor-stream-typed is missing from Cargo metadata",
                 "fraktor-stream-typed-kernel is missing from Cargo metadata",
                 "fraktor-testkit is missing from Cargo metadata",
                 "fraktor-testkit-itf is missing from Cargo metadata",
@@ -953,14 +967,34 @@ class CrateDependenciesTest(unittest.TestCase):
         directory = Path(__file__).resolve().parents[1] / "crates/stream"
         names = [tomllib.loads(path.read_text())["package"]["name"] for path in directory.glob("*/Cargo.toml")]
         self.assertIn("fraktor-stream", names)
-        for name in sorted(names):
+        for name, target in product(sorted(names), ("fraktor-stream-typed", "fraktor-stream-typed-kernel")):
             for kind in KINDS:
-                with self.subTest(name=name, kind=kind):
+                with self.subTest(name=name, target=target, kind=kind):
                     metadata = workspace(package("fraktor-actor-adaptor-std"))
                     source = next(p for p in metadata["packages"] if p["name"] == name)
-                    source["dependencies"].append({"name": "fraktor-stream-typed-kernel", "kind": kind})
+                    source["dependencies"].append({"name": target, "kind": kind})
+                    self.assertEqual(violations(metadata), [f"{name} depends on {target} ({kind or 'normal'})"])
+
+    def test_the_typed_stream_kernel_does_not_reach_its_bundle(self) -> None:
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                metadata = workspace(package("fraktor-actor-adaptor-std"))
+                kernel = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream-typed-kernel")
+                kernel["dependencies"].append({"name": "fraktor-stream-typed", "kind": kind})
+                self.assertEqual(
+                    violations(metadata),
+                    [f"fraktor-stream-typed-kernel depends on fraktor-stream-typed ({kind or 'normal'})"],
+                )
+
+    def test_the_typed_stream_bundle_takes_the_testkits_only_for_tests(self) -> None:
+        for target in ("fraktor-actor", "fraktor-stream-testkit", "fraktor-testkit-typed"):
+            for kind in (None, "build"):
+                with self.subTest(target=target, kind=kind):
+                    metadata = workspace(package("fraktor-actor-adaptor-std"))
+                    bundle = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream-typed")
+                    bundle["dependencies"].append({"name": target, "kind": kind})
                     self.assertEqual(
-                        violations(metadata), [f"{name} depends on fraktor-stream-typed-kernel ({kind or 'normal'})"]
+                        violations(metadata), [f"fraktor-stream-typed depends on {target} ({kind or 'normal'})"]
                     )
 
     def test_the_stream_bundle_takes_the_testkit_only_for_tests(self) -> None:

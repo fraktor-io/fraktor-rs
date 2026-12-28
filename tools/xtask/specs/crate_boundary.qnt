@@ -11,8 +11,8 @@ module crate_boundary {
   pure val CONFIG = Set("fraktor-config-domain", "fraktor-config-port", "fraktor-config-kernel",
     "fraktor-config-adaptor-std", "fraktor-config")
   pure val ENTRIES = Set("fraktor-config-kernel", "fraktor-config")
-  pure val FACADES = Set("fraktor-actor", "fraktor-actor-typed", "fraktor-stream", "fraktor-remote",
-    "fraktor-persistence").union(CLUSTER_FACADES)
+  pure val FACADES = Set("fraktor-actor", "fraktor-actor-typed", "fraktor-stream", "fraktor-stream-typed",
+    "fraktor-remote", "fraktor-persistence").union(CLUSTER_FACADES)
   // The bundles of the cluster family (docs/design/cluster-port-plan.md section 2).
   pure val CLUSTER_FACADES = Set("fraktor-cluster", "fraktor-distributed-data", "fraktor-cluster-sharding")
   // The cluster crates without the approved exception: one of each layer.

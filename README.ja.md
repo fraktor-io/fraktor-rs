@@ -144,6 +144,7 @@ fn main() {
 | `fraktor-stream-adaptor-deflate` | ストリーム向けの純 Rust 製 deflate・gzip コーデックアダプター。 | `no_std` |
 | `fraktor-stream-adaptor-zstd` | ストリーム向けの Zstandard（`zstd`）コーデックアダプター。 | `std` |
 | `fraktor-stream` | `std` アダプターとコーデックアダプターをストリームカーネルに組み込むバンドル。 | `std` |
+| `fraktor-stream-typed` | 型付きストリームのバンドル。`StreamTypedBundle` が型付きアクターシステムを設定し、ストリームのマテリアライザーを作る。 | `std` |
 | `fraktor-remote-port` | Artery リモートカーネル向けの sans-IO port trait 群。 | `no_std` |
 | `fraktor-remote-domain` | Artery リモートカーネルから切り出した純粋なドメインモデルと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-remote-kernel` | Sans-IO の Artery リモート通信カーネル。 | `no_std`（任意で `std`） |

@@ -4,10 +4,11 @@ use serde::Deserialize;
 use std::process::Command;
 
 const ROOT_MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../Cargo.toml");
-const FACADES: [&str; 8] = [
+const FACADES: [&str; 9] = [
   "fraktor-actor",
   "fraktor-actor-typed",
   "fraktor-stream",
+  "fraktor-stream-typed",
   "fraktor-remote",
   "fraktor-persistence",
   "fraktor-cluster",

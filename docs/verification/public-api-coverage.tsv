@@ -8330,6 +8330,9 @@ pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::ev
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
+pub fn fraktor_stream_typed::StreamTypedBundle::actor_materializer<T: 'static>(context: &mut dyn ActorContext<T>) -> Result<TypedMaterializer, StreamError>	stream-typed-bundle
+pub fn fraktor_stream_typed::StreamTypedBundle::actor_system_setup(config: &Config) -> Result<ActorSystemSetup, StreamError>	stream-typed-bundle
+pub fn fraktor_stream_typed::StreamTypedBundle::system_materializer(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<TypedMaterializer, SystemMaterializerError>	stream-typed-bundle
 pub fn fraktor_stream_typed_kernel::actor_flow::ActorFlow::ask<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_typed_kernel::actor_flow::ActorFlow::ask_with_context<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static, C: Send + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<ContextFlow<I, A, C>, StreamError>	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_typed_kernel::actor_flow::ActorFlow::ask_with_status<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow
@@ -13534,6 +13537,7 @@ pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-test
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult<T>	stream-blueprint-test-harness
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource<T>	stream-graph-terminal-source
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup	stream-testkit-state-pending
+pub struct fraktor_stream_typed::StreamTypedBundle	stream-typed-bundle
 pub struct fraktor_stream_typed_kernel::actor_flow::ActorFlow	stream-typed-actor-flow-ordering
 pub struct fraktor_stream_typed_kernel::actor_sink::ActorSink	stream-typed-actor-source-sink
 pub struct fraktor_stream_typed_kernel::actor_sink::TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
