@@ -314,7 +314,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/diagnostic_actor_logging.rs:40` | `DiagnosticActorLogging` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor/dropped.rs:33` | `Dropped` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
-| `crates/actor/kernel/src/kernel/actor/extension.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/actor/extension.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と、マーカートレイト `Extension`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/routing/router_config/from_config.rs:34` | `FromConfig` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/fsm/fsm_value.rs:73` | `StateFunction`、`PlainTransitionHandler`、`ViewTransitionHandler`、`TransitionHandler`、`ListenerTerminated`、`Fsm` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/fsm/construction.rs:1` | — | 配線 | kernel 残置 | — | — | — | 項目を持たない |
@@ -373,7 +373,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/timer/mode.rs:23` | `TimerMode` | VO（判定なし） | kernel 残置 | — | — | — | 時間の列挙で判定を持たない。使う判定はランタイムのタイマ（`timer_scheduler_impl.rs`）に埋まる。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/actor/timer/msg_header.rs:25` | `TimerMsgHeader` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`timer::owner_id` |
 | `crates/actor/kernel/src/kernel/actor/timer/owner_id.rs:28` | `TimerOwnerId` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc） |
-| `crates/actor/kernel/src/kernel/actor/timer/scheduler.rs:29` | `TimerScheduler` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
+| `crates/actor/kernel/src/kernel/actor/timer/timer_scheduler.rs:29` | `TimerScheduler` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler_impl.rs:38` | `NotInfluenceCheck`、`TimerSchedulerImpl` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/fsm/transition.rs:25` | `Transition` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
 | `crates/actor/kernel/src/kernel/actor/unhandled_message.rs:29` | `UnhandledMessage` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
@@ -501,7 +501,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/extension/extension_error.rs:30` | `ExtensionError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/extension/extension_id.rs:34` | `ExtensionId` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/extension/extension_startup.rs:27` | `RegisterStep`、`ExtensionStartup` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/actor/extension/extension_trait.rs:25` | `Extension` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
+| `crates/actor/kernel/src/kernel/actor/extension.rs:65` | `Extension` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:59` | `RegisterFn`、`LibraryExtension` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_system_value` |
 
 ### 8.10 `kernel/actor/logging`（26 ファイル）
@@ -521,14 +521,14 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/logging/log_event.rs:32` | `LogEvent` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/logging/log_level.rs:29` | `LogLevel` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`debug`、`error`、`info`。順序の判定は純粋だが、`event_class` が `TypeId` でログの型を名指しする |
 | `crates/actor/kernel/src/kernel/actor/logging/log_marker.rs:50` | `LogMarker` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
-| `crates/actor/kernel/src/kernel/actor/logging/marker/adapter.rs:38` | `LogMarkerAdapter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`default_logging_filter`、`error`、`event_stream`、`info`ほか |
+| `crates/actor/kernel/src/kernel/actor/logging/marker/log_marker_adapter.rs:38` | `LogMarkerAdapter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`default_logging_filter`、`error`、`event_stream`、`info`ほか |
 | `crates/actor/kernel/src/kernel/actor/logging/log_publisher.rs:64` | `LogPublisher` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_initialization_error.rs:31` | `LoggerInitializationError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_initialized.rs:25` | `LoggerInitialized` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor`、`default_logger`、`props` |
 | `crates/actor/kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`logger_spec`、`setup_trait` |
 | `crates/actor/kernel/src/kernel/actor/logging/filter/logging_filter.rs:34` | `LoggingFilter` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/actor/kernel/src/kernel/actor/logging/filter/setup.rs:27` | `Factory`、`LoggingFilterSetup` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/actor/logging/filter/logging_filter_setup.rs:27` | `Factory`、`LoggingFilterSetup` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/logging/logging_receive.rs:48` | `LoggingReceive` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/logging/mdc_value.rs:26` | `Value`、`Comparison`、`MdcValue` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/logging/std_out/standard_out_logger.rs:43` | `StandardOutLogger` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |

@@ -22,8 +22,8 @@
 
 mod default_logging_filter;
 mod logging_filter;
-mod setup;
+mod logging_filter_setup;
 
 pub use default_logging_filter::DefaultLoggingFilter;
 pub use logging_filter::LoggingFilter;
-pub use setup::LoggingFilterSetup;
+pub use logging_filter_setup::LoggingFilterSetup;
