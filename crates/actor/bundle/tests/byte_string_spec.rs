@@ -80,7 +80,7 @@ use std::{
   sync::Arc,
 };
 
-use fraktor_actor_kernel::kernel::bytes::byte_string::{ByteString, IndexOutOfBoundsError};
+use fraktor_actor_kernel::kernel::bytes::byte_string::{ByteString, IndexOutOfBoundsError, SerializationProxyError};
 
 // ---------------------------------------------------------------------------
 // Inputs
@@ -1541,6 +1541,86 @@ mod group1_properties {
     assert!(short_group > 0, "no input tells a dropped short group apart");
     assert!(loose_bound > 0, "no input tells a bound that is one byte too loose apart");
     assert!(cut_part > 0, "no input tells a long part cut at eight bytes apart");
+  }
+
+  // What Pekko's `SerializationProxy` writes for the fragments of a model
+  // (`ByteString.scala:2151-2154`, `:555-558`, `:1216-1219`, `:1785-1788`).
+  fn serialized_model(model: &Model) -> Vec<u8> {
+    let mut out = match shape_of(model) {
+      | Shape::Empty => vec![1, 0, 0, 0, 0],
+      | Shape::WholeArray => vec![1],
+      | Shape::PartOfArray => vec![0],
+      | Shape::TwoFragments => vec![3],
+      | Shape::ManyFragments => [&[2][..], &(model.pieces.len() as u32).to_be_bytes()].concat(),
+    };
+    let mut rest = model.bytes.as_slice();
+    for piece in &model.pieces {
+      let (part, after) = rest.split_at(piece.len);
+      out.extend_from_slice(&(piece.len as u32).to_be_bytes());
+      out.extend_from_slice(part);
+      rest = after;
+    }
+    out
+  }
+
+  // The bytes written are those of Pekko's proxy for every shape, and reading
+  // them gives the bytes and the lengths of the fragments back.
+  #[test]
+  fn serialized_bytes_match_the_model_of_the_proxy() {
+    check("serialized bytes match the model of the proxy", |input| {
+      let a = input.byte_string();
+      let serialized = a.value.to_serialized_bytes().unwrap();
+      assert_eq!(serialized, serialized_model(&a.model));
+      let restored = ByteString::from_serialized_bytes(&serialized).unwrap();
+      assert_eq!(content(&restored), a.bytes());
+      assert_eq!(slice_lengths(&restored), slice_lengths(&a.value));
+    });
+  }
+
+  // Damaged input is an error that names the damage, never a panic.
+  #[test]
+  fn damaged_serialized_bytes_are_rejected() {
+    check("damaged serialized bytes are rejected", |input| {
+      let serialized = serialized_model(&input.byte_string().model);
+      let cut = input.below(serialized.len());
+      let read = |bytes: &[u8]| ByteString::from_serialized_bytes(bytes).unwrap_err();
+      assert_eq!(read(&serialized[..cut]), SerializationProxyError::EndOfStream, "cut={cut}");
+
+      let mut unknown = serialized;
+      unknown[0] = input.choose(4, 255) as u8;
+      assert_eq!(read(&unknown), SerializationProxyError::InvalidIdentity(unknown[0]));
+
+      let length = i32::MIN + input.below(i32::MAX as usize) as i32;
+      let negative = [&[input.below(2) as u8][..], &length.to_be_bytes()].concat();
+      assert_eq!(read(&negative), SerializationProxyError::NegativeLength(length));
+
+      let parts = input.choose(3, 9);
+      let empty_parts = [&[2][..], &(parts as u32).to_be_bytes(), &vec![0; 4 * parts]].concat();
+      assert_eq!(read(&empty_parts), SerializationProxyError::EmptyFirstPart, "parts={parts}");
+    });
+  }
+
+  // The negative control of the two properties above: on the same generator,
+  // each broken model below differs from the bytes under test.
+  #[test]
+  fn broken_models_of_the_serialized_bytes_are_told_apart() {
+    let (mut one_identity, mut contiguous, mut little_endian) = (0, 0, 0);
+    check("broken models of the serialized bytes are told apart", |input| {
+      let a = input.byte_string();
+      let serialized = a.value.to_serialized_bytes().unwrap();
+      let len = a.len() as u32;
+      // Writes every representation as a whole array.
+      let whole = [&[1][..], &len.to_be_bytes(), a.bytes()].concat();
+      one_identity += usize::from(shape_of(&a.model) == Shape::PartOfArray && serialized != whole);
+      // Joins the fragments of a concatenation.
+      contiguous += usize::from(a.model.pieces.len() > 1 && serialized != whole);
+      // Writes the length with the low byte first.
+      let swapped = [&[1][..], &len.to_le_bytes(), a.bytes()].concat();
+      little_endian += usize::from(shape_of(&a.model) == Shape::WholeArray && serialized != swapped);
+    });
+    assert!(one_identity > 0, "no input tells one identity for every representation apart");
+    assert!(contiguous > 0, "no input tells joined fragments apart");
+    assert!(little_endian > 0, "no input tells a little-endian length apart");
   }
 
   // Properties 1, 3 and 4: `grouped` gives the chunks of the flat array, each
@@ -3577,6 +3657,107 @@ mod fixed_cases {
         assert_eq!(bs2.compact(), reference, "{clue}");
         assert!(bs2.compact().is_compact(), "{clue}");
       }
+    }
+  }
+
+  // "A ByteString" must "serialize correctly" when (L2461).
+  //
+  // The original's `serialize` and `deserialize` (L92-L103) run an object
+  // through `ObjectOutputStream` and `ObjectInputStream`, where every
+  // representation replaces itself with a `SerializationProxy`
+  // (`ByteString.scala:2150-2163`). The port calls the counterpart of that
+  // proxy: `to_serialized_bytes` and `from_serialized_bytes`.
+  mod serialize_correctly {
+    use super::super::{check, expect_byte_string2, slice_lengths};
+    use super::{copy_of, join, ranged, shared, whole, ByteString};
+
+    fn serialize(value: &ByteString) -> Vec<u8> {
+      value.to_serialized_bytes().expect("every part fits the length field")
+    }
+
+    fn deserialize(bytes: &[u8]) -> ByteString {
+      ByteString::from_serialized_bytes(bytes).expect("the bytes come from `serialize`")
+    }
+
+    // "given all types of ByteString" (L2462)
+    #[test]
+    fn given_all_types_of_byte_string() {
+      check("A ByteString serialize correctly given all types of ByteString", |input| {
+        let bs = input.byte_string().value;
+        assert_eq!(deserialize(&serialize(&bs)), bs);
+      });
+    }
+
+    // "with a large concatenated bytestring" (L2468)
+    #[test]
+    fn with_a_large_concatenated_byte_string() {
+      let original = copy_of(&[1; 1000]).concat(&copy_of(&[2; 1000]));
+      assert_eq!(deserialize(&serialize(&original)), original);
+    }
+
+    // "ByteString1C serializes via SerializationProxy not directly" (L2475).
+    // The original looks for the class name in the stream, because a value
+    // written directly would carry its class descriptor. The port compares the
+    // whole output with what the proxy writes: the identity of `ByteString1C`,
+    // the length, and the bytes. That leaves no room for a class name.
+    #[test]
+    fn byte_string1c_serializes_via_serialization_proxy_not_directly() {
+      let bs1c = whole(&[1, 2, 3]);
+      let serialized = serialize(&bs1c);
+      assert_eq!(serialized, [1, 0, 0, 0, 3, 1, 2, 3]);
+      let restored = deserialize(&serialized);
+      assert_eq!(restored, bs1c);
+      assert!(restored.is_compact());
+    }
+
+    // "CompactByteString instances serialize via SerializationProxy" (L2486),
+    // with the same comparison as the case above.
+    #[test]
+    fn compact_byte_string_instances_serialize_via_serialization_proxy() {
+      let via_apply = copy_of(&[10, 20, 30]);
+      let via_string = ByteString::from_string("hello");
+      let serialized_apply = serialize(&via_apply);
+      let serialized_string = serialize(&via_string);
+      assert_eq!(serialized_apply, [1, 0, 0, 0, 3, 10, 20, 30]);
+      assert_eq!(serialized_string, *b"\x01\0\0\0\x05hello");
+      assert_eq!(deserialize(&serialized_apply), via_apply);
+      assert_eq!(deserialize(&serialized_string), via_string);
+    }
+
+    // "each ByteString concrete type round-trips via serialization" (L2497)
+    #[test]
+    fn each_byte_string_concrete_type_round_trips_via_serialization() {
+      let bs1c = whole(&[1, 2, 3]);
+      let bs1 = ranged(&[1, 2, 3]);
+      let bss = bs1.concat(&whole(&[4, 5, 6]));
+      for value in [&bs1c, &bs1, &bss] {
+        assert_eq!(&deserialize(&serialize(value)), value);
+      }
+    }
+
+    // "given ByteString2" (L2506)
+    #[test]
+    fn given_byte_string2() {
+      let original = whole(&[1, 2, 3]).concat(&whole(&[4, 5]));
+      expect_byte_string2(&original);
+
+      let deserialized = deserialize(&serialize(&original));
+      expect_byte_string2(&deserialized);
+      assert_eq!(deserialized, original);
+    }
+
+    // "given ByteString2 with sliced fragments" (L2515)
+    #[test]
+    fn given_byte_string2_with_sliced_fragments() {
+      let left = ByteString::from_shared_range(shared(&[0, 1, 2, 3]), 1, 2);
+      let right = ByteString::from_shared_range(shared(&[4, 5, 6, 0]), 0, 3);
+      let original = join([left, right]);
+      expect_byte_string2(&original);
+
+      let deserialized = deserialize(&serialize(&original));
+      expect_byte_string2(&deserialized);
+      assert_eq!(deserialized, copy_of(&[1, 2, 4, 5, 6]));
+      assert_eq!(slice_lengths(&deserialized), [2, 3]);
     }
   }
 

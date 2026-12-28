@@ -514,6 +514,14 @@
     ],
     "scope": "ByteString::grouped, the six numeric reads, and ByteStringBuilder::put_long_part against independent flat models: every positive group size, every offset including usize::MAX with IndexOutOfBoundsError past the end, and long parts of 0 to 1024 bytes, whose bytes repeat past eight as in Pekko 2.0.0. The negative control tells a dropped short group, a bound that is one byte too loose, and a part cut at eight bytes apart."
   },
+  "byte-string-serialization-proxy": {
+    "pbt": [
+      "crates/actor/bundle/tests/byte_string_spec.rs#serialized_bytes_match_the_model_of_the_proxy",
+      "crates/actor/bundle/tests/byte_string_spec.rs#damaged_serialized_bytes_are_rejected",
+      "crates/actor/bundle/tests/byte_string_spec.rs#broken_models_of_the_serialized_bytes_are_told_apart"
+    ],
+    "scope": "ByteString::to_serialized_bytes and from_serialized_bytes against an independent model of what Pekko's SerializationProxy writes: the identity of each representation, the big-endian lengths and the bytes of every fragment, and the fragments that reading restores. A cut at any place, an unknown identity, a negative length and an empty first fragment each give their own error. The negative control tells one identity for every representation, joined fragments, and a little-endian length apart. LengthOverflow needs a fragment of more than 2 GiB and is not reached by a test."
+  },
   "calling-thread-lock": {
     "lean": [
       "tools/lean/product/CallingThreadLock/Proofs.lean#decide_refines"
