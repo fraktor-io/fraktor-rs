@@ -19,7 +19,7 @@
 use alloc::string::String;
 
 use fraktor_persistence_port::{
-  read_journal::{ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
+  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
   registry::ErasedReadJournal,
   PersistencePluginId, PersistencePluginRegistry,
 };
@@ -72,6 +72,16 @@ impl<P: ReadJournalPort> Pages for PortReadJournal<P> {
     self.port.events_by_tag(tag, offset, to, limit).await
   }
 
+  async fn changes(
+    &self,
+    tag: &str,
+    offset: &ReadJournalOffset,
+    to: Upper<'_>,
+    limit: usize,
+  ) -> Rows<ReadJournalChange> {
+    self.port.durable_state_changes(tag, offset, to, limit).await
+  }
+
   async fn ids(&self, cursor: Option<&str>, to: Upper<'_>, limit: usize) -> Rows<String> {
     self.port.persistence_ids(cursor, to, limit).await
   }
@@ -109,6 +119,16 @@ impl<R: PersistencePluginRegistry> Pages for RegistryReadJournal<R> {
     limit: usize,
   ) -> Rows<ReadJournalEnvelope> {
     self.plugin()?.events_by_tag_erased(tag, offset, to, limit).await
+  }
+
+  async fn changes(
+    &self,
+    tag: &str,
+    offset: &ReadJournalOffset,
+    to: Upper<'_>,
+    limit: usize,
+  ) -> Rows<ReadJournalChange> {
+    self.plugin()?.durable_state_changes_erased(tag, offset, to, limit).await
   }
 
   async fn ids(&self, cursor: Option<&str>, to: Upper<'_>, limit: usize) -> Rows<String> {

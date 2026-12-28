@@ -20,7 +20,7 @@ use alloc::{collections::VecDeque, string::String, vec::Vec};
 
 use fraktor_persistence_domain::{PersistenceIdScan, QueryCursor};
 use fraktor_persistence_port::{
-  read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
+  read_journal::{QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
   PortFuture,
 };
 use fraktor_stream_kernel::kernel::dsl::Source;
@@ -29,7 +29,7 @@ use crate::{
   delivered_ids::DeliveredIds,
   query_cursor_stage::{source, Page},
   resume::Resume,
-  EventEnvelope, Offset, PersistenceId, ReadJournalSettings,
+  DurableStateChange, EventEnvelope, Offset, PersistenceId, ReadJournalSettings,
 };
 
 /// Marker for a plugin implementing any subset of the query capabilities.
@@ -54,6 +54,13 @@ pub(crate) trait Pages: ReadJournal + Clone + Send + Sync + 'static {
     to: Upper<'_>,
     limit: usize,
   ) -> impl PortFuture<Output = Rows<ReadJournalEnvelope>>;
+  fn changes(
+    &self,
+    tag: &str,
+    offset: &ReadJournalOffset,
+    to: Upper<'_>,
+    limit: usize,
+  ) -> impl PortFuture<Output = Rows<ReadJournalChange>>;
   fn ids(&self, cursor: Option<&str>, to: Upper<'_>, limit: usize) -> impl PortFuture<Output = Rows<String>>;
 }
 
@@ -115,30 +122,75 @@ fn by_id<P: Pages>(port: P, live: bool, id: PersistenceId, from: u64, to: u64) -
 }
 
 fn by_tag<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<EventEnvelope> {
-  source((offset, None), live, port.settings(), move |(mut previous, bound), limit| {
+  let settings = port.settings();
+  after_offset(settings, live, offset, move |offset, bound, limit| {
     let (p, tag) = (port.clone(), tag.clone());
+    async move { p.by_tag(&tag, &offset, bound.as_ref(), limit).await }
+  })
+}
+
+pub(crate) fn changes<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<DurableStateChange> {
+  let settings = port.settings();
+  after_offset(settings, live, offset, move |offset, bound, limit| {
+    let (p, tag) = (port.clone(), tag.clone());
+    async move { p.changes(&tag, &offset, bound.as_ref(), limit).await }
+  })
+}
+
+/// An element that a query can resume after.
+trait Positioned<Row>: TryFrom<Row, Error = ReadJournalError> + Send + 'static {
+  fn position(&self) -> &Offset;
+}
+
+impl Positioned<ReadJournalEnvelope> for EventEnvelope {
+  fn position(&self) -> &Offset {
+    &self.offset
+  }
+}
+
+impl Positioned<ReadJournalChange> for DurableStateChange {
+  fn position(&self) -> &Offset {
+    self.offset()
+  }
+}
+
+/// Reads pages strictly after an offset, up to the bound that a finite query has captured.
+fn after_offset<T, Row, F>(
+  settings: ReadJournalSettings,
+  live: bool,
+  start: Offset,
+  read: impl Fn(ReadJournalOffset, Bound, usize) -> F + Send + Sync + 'static,
+) -> Source<T>
+where
+  T: Positioned<Row>,
+  Row: Send + 'static,
+  F: PortFuture<Output = Rows<Row>> + 'static,
+{
+  source((start, None), live, settings, move |(previous, bound), limit| {
+    let raw = ReadJournalOffset::from(previous);
+    let page = read(raw.clone(), bound.clone(), limit);
     async move {
-      let raw = ReadJournalOffset::from(previous);
-      previous = Offset::try_from(raw.clone())?;
-      let page = p.by_tag(&tag, &raw, bound.as_ref(), limit).await?;
+      let mut previous = Offset::try_from(raw)?;
+      let page = page.await?;
       let bound = capture(bound, &page, live)?;
       let last = bound.clone().map(Offset::try_from).transpose()?;
       page
         .rows
         .into_iter()
         .map(|row| {
-          let row = EventEnvelope::try_from(row)?;
-          let opaque = matches!((&previous, &row.offset), (Offset::Opaque(a), Offset::Opaque(b)) if a != b);
+          let row = T::try_from(row)?;
+          let offset = row.position();
+          let opaque = matches!((&previous, offset), (Offset::Opaque(a), Offset::Opaque(b)) if a != b);
           if !QueryCursor::advances(
             previous == Offset::NoOffset,
-            row.offset != Offset::NoOffset,
-            previous < row.offset,
+            *offset != Offset::NoOffset,
+            previous < *offset,
             opaque,
-            last.as_ref().is_some_and(|last| row.offset > *last),
+            last.as_ref().is_some_and(|last| *offset > *last),
           ) {
             return Err(invalid());
           }
-          previous = row.offset.clone();
+          previous = offset.clone();
           let upper = last.as_ref() == Some(&previous);
           Ok((row, (previous.clone(), bound.clone()), upper))
         })

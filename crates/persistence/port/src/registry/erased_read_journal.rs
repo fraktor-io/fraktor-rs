@@ -16,7 +16,7 @@
 
 //! Dynamic dispatch for read journals.
 
-use alloc::{string::String, vec::Vec};
+use alloc::string::String;
 
 use crate::{
   read_journal::{
@@ -58,8 +58,9 @@ pub trait ErasedReadJournal: Send + Sync + 'static {
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to_offset: Option<&'a ReadJournalOffset>,
     limit: usize,
-  ) -> RegistryFuture<'a, Result<Vec<ReadJournalChange>, ReadJournalError>>;
+  ) -> RegistryFuture<'a, Result<QueryPage<ReadJournalChange, ReadJournalOffset>, ReadJournalError>>;
 }
 
 impl<J: ReadJournalPort> ErasedReadJournal for J {
@@ -96,8 +97,9 @@ impl<J: ReadJournalPort> ErasedReadJournal for J {
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to_offset: Option<&'a ReadJournalOffset>,
     limit: usize,
-  ) -> RegistryFuture<'a, Result<Vec<ReadJournalChange>, ReadJournalError>> {
-    RegistryFuture::erase(self.durable_state_changes(tag, offset, limit))
+  ) -> RegistryFuture<'a, Result<QueryPage<ReadJournalChange, ReadJournalOffset>, ReadJournalError>> {
+    RegistryFuture::erase(self.durable_state_changes(tag, offset, to_offset, limit))
   }
 }

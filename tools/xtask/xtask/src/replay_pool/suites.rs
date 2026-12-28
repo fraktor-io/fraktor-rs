@@ -312,6 +312,13 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(1),
     group:  Group::Persistence,
+    step:   "Persistence durable state query MBT",
+    args:   &["-p", "fraktor-persistence-query", "--test", "durable_state_store_query_mbt_test"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
+    group:  Group::Persistence,
     step:   "Persistence query MBT",
     args:   &["-p", "fraktor-persistence-query", "--test", "persistence_query_cursor_mbt_test"],
     filter: None,

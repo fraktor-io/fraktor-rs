@@ -178,7 +178,7 @@ impl ReadJournalPort for Journal {
   type EventsByIdFuture<'a> = Marked<'a, ReadJournalEnvelope, u64>;
   type EventsByTagFuture<'a> = Marked<'a, ReadJournalEnvelope, ReadJournalOffset>;
   type IdsFuture<'a> = Marked<'a, String, ReadJournalOffset>;
-  type ChangesFuture<'a> = Page<'a, ReadJournalChange>;
+  type ChangesFuture<'a> = Marked<'a, ReadJournalChange, ReadJournalOffset>;
 
   fn events_by_persistence_id<'a>(
     &'a self,
@@ -215,9 +215,11 @@ impl ReadJournalPort for Journal {
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to: Option<&'a ReadJournalOffset>,
     limit: usize,
   ) -> Self::ChangesFuture<'a> {
-    self.page(&self.changes, Filter::Tag(tag, offset), limit)
+    assert_eq!(to, None);
+    Marked(self.page(&self.changes, Filter::Tag(tag, offset), limit), ReadJournalOffset::Sequence(3))
   }
 }
 
@@ -288,13 +290,15 @@ impl Route {
       }
       .map(|page| events(page, ReadJournalOffset::Sequence(3))),
       | "changes" => {
-        let rows = if self.registry {
-          self.run(lookup(journal).durable_state_changes_erased(&tag, &offset, limit))
+        let page = if self.registry {
+          self.run(lookup(journal).durable_state_changes_erased(&tag, &offset, None, limit))
         } else {
-          self.run(journal.durable_state_changes(&tag, &offset, limit))
+          self.run(journal.durable_state_changes(&tag, &offset, None, limit))
         }?;
+        assert_eq!(page.highest, ReadJournalOffset::Sequence(3), "page.highest");
         Ok(
-          rows
+          page
+            .rows
             .into_iter()
             .map(|row| {
               assert_eq!(row, change(row.revision), "page.change");

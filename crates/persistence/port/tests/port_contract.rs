@@ -147,7 +147,7 @@ impl ReadJournalPort for StubPlugins {
   type EventsByIdFuture<'a> = Ready<Result<QueryPage<ReadJournalEnvelope, u64>, ReadJournalError>>;
   type EventsByTagFuture<'a> = Ready<Result<QueryPage<ReadJournalEnvelope, ReadJournalOffset>, ReadJournalError>>;
   type IdsFuture<'a> = Ready<Result<QueryPage<String, ReadJournalOffset>, ReadJournalError>>;
-  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
+  type ChangesFuture<'a> = Ready<Result<QueryPage<ReadJournalChange, ReadJournalOffset>, ReadJournalError>>;
 
   fn events_by_persistence_id<'a>(&'a self, _: &'a str, _: u64, _: u64, _: usize) -> Self::EventsByIdFuture<'a> {
     ready(Ok(QueryPage { rows: vec![], highest: 0 }))
@@ -169,8 +169,14 @@ impl ReadJournalPort for StubPlugins {
   ) -> Self::IdsFuture<'a> {
     ready(Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }))
   }
-  fn durable_state_changes<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::ChangesFuture<'a> {
-    ready(Ok(Vec::new()))
+  fn durable_state_changes<'a>(
+    &'a self,
+    _: &'a str,
+    _: &'a ReadJournalOffset,
+    _: Option<&'a ReadJournalOffset>,
+    _: usize,
+  ) -> Self::ChangesFuture<'a> {
+    ready(Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }))
   }
 }
 
@@ -407,8 +413,8 @@ fn read_journal_allows_overlapping_queries_through_shared_lookups() {
   let first = journal.events_by_persistence_id_erased(&key, 1, 9, 10);
   let tags = journal.events_by_tag_erased(&key, &offset, Some(&offset), 2);
   let ids = journal.persistence_ids_erased(Some(&key), None, 1);
-  let changes = reg.read_journal(&id).unwrap().durable_state_changes_erased(&key, &offset, 10);
-  assert_eq!(immediate(changes), Ok(vec![]));
+  let changes = reg.read_journal(&id).unwrap().durable_state_changes_erased(&key, &offset, Some(&offset), 10);
+  assert_eq!(immediate(changes), Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }));
   assert_eq!(immediate(ids), Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }));
   assert_eq!(immediate(tags), Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }));
   assert_eq!(immediate(first), Ok(QueryPage { rows: vec![], highest: 0 }));

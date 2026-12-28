@@ -22,6 +22,8 @@
 extern crate alloc;
 
 mod delivered_ids;
+mod durable_state_change;
+mod durable_state_store_query;
 mod event_envelope;
 mod offset;
 mod page_call;
@@ -33,6 +35,8 @@ mod read_journal;
 mod read_journal_settings;
 mod resume;
 
+pub use durable_state_change::DurableStateChange;
+pub use durable_state_store_query::DurableStateStoreQuery;
 pub use event_envelope::EventEnvelope;
 pub use offset::Offset;
 pub use persistence_id::PersistenceId;

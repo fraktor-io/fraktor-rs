@@ -8683,6 +8683,28 @@
       "qnt_closure_hash": "6897f20cc7b48f7dd71d8053f646d3f45f4510552f82c23ef3de6f25c8aa64b4",
       "itf_json_hash": "bd5b21c74c7ecc00e2194f9f45cca22d3b5f72e014a8c21e3de2e4acde015a64"
     },
+    "durable_state_store_query_contract/changesTest": {
+      "spec": "crates/persistence/query/specs/interface/durable_state_store_query_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_store_query_contract/changesTest.itf.json",
+      "kind": "test",
+      "main": "durable_state_store_query_contract",
+      "test": "changesTest",
+      "seed": "0x952",
+      "max_samples": 1,
+      "qnt_closure_hash": "a935f34b0580f13e0208fcfaeefeb9cededf671739fa245f50bd1a1c31c12c98",
+      "itf_json_hash": "18b478a533b85a3baf187820f3ccfc54a250f3d781352ab164fdfda3215d0de3"
+    },
+    "durable_state_store_query_contract/currentChangesTest": {
+      "spec": "crates/persistence/query/specs/interface/durable_state_store_query_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_store_query_contract/currentChangesTest.itf.json",
+      "kind": "test",
+      "main": "durable_state_store_query_contract",
+      "test": "currentChangesTest",
+      "seed": "0x952",
+      "max_samples": 1,
+      "qnt_closure_hash": "a935f34b0580f13e0208fcfaeefeb9cededf671739fa245f50bd1a1c31c12c98",
+      "itf_json_hash": "65c869a17d3d201c11e99f27733dc00cfb8551988fa361afe838716ba493eb4f"
+    },
     "edge_frame_stream/init": {
       "spec": "crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt",
       "trace": "itf-cache/traces/edge_frame_stream/init.itf.json",
