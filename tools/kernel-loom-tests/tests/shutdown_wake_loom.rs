@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fraktor_actor_port::{ExecutionHost, PanicPayload, WakeSignal};
+use kernel_loom_tests::loom_lock_factory::LoomLock;
 use kernel_loom_tests::shutdown_wake::{self, Version};
 
 /// The host of the model. The shutdown neither waits on a signal nor reads
@@ -59,7 +60,12 @@ fn explore(name: &str, model: fn()) -> Option<String> {
       model();
     });
   }));
-  println!("{name}: {} interleavings, {:?}", iterations.load(Ordering::Relaxed), started.elapsed());
+  println!(
+    "{name} on {:?}: {} interleavings, {:?}",
+    LoomLock::in_use(),
+    iterations.load(Ordering::Relaxed),
+    started.elapsed()
+  );
   outcome.err().map(|payload| {
     payload
       .downcast_ref::<String>()
@@ -71,17 +77,28 @@ fn explore(name: &str, model: fn()) -> Option<String> {
 
 #[test]
 fn the_run_ends_in_every_order_of_its_driving_and_a_wake_from_another_thread() {
-  let failure = explore("complete_a_task_while_the_run_is_driven(Current)", || {
-    shutdown_wake::complete_a_task_while_the_run_is_driven(Version::Current);
-  });
-  assert_eq!(failure, None);
+  for lock in LoomLock::SOUND {
+    let failure = lock.run(|| {
+      explore("complete_a_task_while_the_run_is_driven(Current)", || {
+        shutdown_wake::complete_a_task_while_the_run_is_driven(Version::Current);
+      })
+    });
+
+    assert_eq!(failure, None, "{lock:?}");
+  }
 }
 
 #[test]
 fn loom_finds_the_wake_under_the_lock_of_1229() {
-  let failure = explore("complete_a_task_while_the_run_is_driven(WakeUnderTheLock)", || {
-    shutdown_wake::complete_a_task_while_the_run_is_driven(Version::WakeUnderTheLock);
-  });
-  let message = failure.expect("loom finds the order in which the wake drives the run and polls on the waking thread");
-  assert!(message.contains("the wake polls under the lock its own thread holds"), "{message}");
+  for lock in LoomLock::SOUND {
+    let failure = lock.run(|| {
+      explore("complete_a_task_while_the_run_is_driven(WakeUnderTheLock)", || {
+        shutdown_wake::complete_a_task_while_the_run_is_driven(Version::WakeUnderTheLock);
+      })
+    });
+
+    let message =
+      failure.expect("loom finds the order in which the wake drives the run and polls on the waking thread");
+    assert!(message.contains("the wake polls under the lock its own thread holds"), "{lock:?}: {message}");
+  }
 }

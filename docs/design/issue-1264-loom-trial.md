@@ -15,7 +15,7 @@
 | ファイル | 役目 |
 |---|---|
 | `tools/kernel-loom-tests/Cargo.toml` | ワークスペースを持つ独立の crate。kernel のソースを `kernel_src`（`tools/kernel-source-tests` と同じ symlink）で自分の lib として組む。`loom = "0.7"`。`cfg(loom)` は `check-cfg` で宣言する |
-| `src/loom_lock_factory.rs` | port の `LockFactory` と `RawLock` を `loom::sync::Mutex` で実装する |
+| `src/loom_lock_factory.rs` | port の `LockFactory` と `RawLock` を `loom::sync::Mutex` で実装する。ロックは 2 種類ある（[#2457](#2457-the-locks-that-the-tests-run-on)） |
 | `src/bounded_wait.rs` | 本物の `Mailbox` と `BlockingBoundedQueue` を `LoomLockFactory` で組み、筋書きを2つ置く。負の対照の `QueueBeforeA79cb2f`（a79cb2f の前の `wait_for_room`）もここに置く |
 | `tests/bounded_wait_loom.rs` | loom の execution host（`define_execution_host!`）と試験 3 件。host の signal は `src/loom_wait_signal.rs` が作る |
 | `src/atomics.rs`（#95） | kernel のソースが `portable_atomic` という名前で見つけるもの。筋書きが選んだファイルの atomic と、すべての fence を loom のものにする。順序の指定を 1 種類だけ抜くこともできる（負の対照） |
@@ -142,6 +142,30 @@ fence を抜いた版が落ちるのは、次の順序である。送信者は�
 
 - `LeftOut::TotalOrder` は 1 つ目と 3 つ目を「だれも起こさない呼び手」の deadlock で、5 つ目と 6 つ目を「席を返した側が見つけない終わり」で退ける。
 - `LeftOut::Fences` は 1 つ目から 3 つ目を、同じ deadlock で退ける。
+
+## #2457: the locks that the tests run on
+
+`src/loom_lock_factory.rs` has two locks that keep the contract of the port. `LoomLock::run` chooses the one that `LoomLockFactory` makes.
+
+- `SectionsOnly` writes only `lock` and `try_lock`, on `loom::sync::Mutex<()>`. The kernel runs every section inside one of the two.
+- `TakeAndRelease` also writes `try_acquire` and `release`, on `loom::sync::Mutex<bool>` and `loom::sync::Condvar`. The kernel takes a free lock with them, as it does with the locks that the crates ship. The mutex is held only to look at the flag or to change it. So no guard lives while a section runs, and a section that unwinds does not poison loom's mutex.
+
+The six tests of `tests/bounded_wait_loom.rs` and `tests/shutdown_wake_loom.rs` run on both. The other test files run on `SectionsOnly`, or on no lock of the port at all.
+
+The counts are those of 2026-12-28 with loom 0.7.3. For `SectionsOnly` they replace the ones in the table of the trial above, which the kernel has outgrown since.
+
+| Test | `SectionsOnly` | `TakeAndRelease` |
+|---|---|---|
+| `a_sender_on_a_queue_of_capacity_zero_is_refused_in_every_order_with_the_close` | 142 | 12,947 |
+| `loom_finds_the_sender_left_waiting_by_the_queue_before_a79cb2f` (negative control) | deadlock at the 19th | deadlock at the 913th |
+| `every_envelope_ends_once_when_a_waiting_sender_meets_a_take_and_a_close` | 63,909 | 111,821 with at most 4 switches |
+| `a_loom_lock_runs_the_next_section_after_one_unwinds` | 1 | 1 |
+| `the_run_ends_in_every_order_of_its_driving_and_a_wake_from_another_thread` | 82 | 30,022 |
+| `loom_finds_the_wake_under_the_lock_of_1229` (negative control) | fails at the 1st | fails at the 1st |
+
+One cell is not a complete search. `TakeAndRelease` goes through loom's mutex twice for each section, and with three threads the search of every order had not ended after nine minutes. There loom tries the orders that take the processor from a thread that could go on at most 4 times, which takes about 9 seconds. All other cells that pass are complete.
+
+`loom_finds_the_thread_that_a_release_does_not_wake` shows that loom reaches the two calls. Its lock, `ReleaseWakesNobody`, is `TakeAndRelease` with a `release` that wakes no waiting thread; the end of a closed section still wakes one. The first model of the table then ends in a deadlock at the 3rd interleaving.
 
 ## #1191 と #1229 を対象にしなかった理由
 
