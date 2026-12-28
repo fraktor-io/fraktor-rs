@@ -16,6 +16,9 @@
 
 //! Port of Pekko v2.0.0 `DurableStateBehaviorTestKitSpec`
 //! (`persistence-testkit/src/test/scala/org/apache/pekko/persistence/testkit/scaladsl/`).
+//!
+//! The case "detect a non-serializable state" is not ported yet: the write of the aggregate refuses
+//! such a state before the test kit can name it.
 
 use std::{
   panic::{catch_unwind, AssertUnwindSafe},
@@ -46,7 +49,6 @@ use fraktor_persistence_typed_kernel::{
   state::StateSourcedEffectorConfig,
   SnapshotAdapter,
 };
-use fraktor_persistence_typed_domain::PersistenceMode;
 use fraktor_testkit_typed::{
   actor_test_kit::{ActorTestKit, TestKitCommand},
   TestKitSettings,
@@ -71,11 +73,12 @@ enum Command {
 
 #[derive(Clone, Debug, PartialEq)]
 enum State {
-  /// `null` in the original.
-  Null,
   Real(i32),
   NotSerializable(i32),
 }
+
+/// The state of an aggregate that starts with none, which is `null` in the original.
+type OptionalState = Option<State>;
 
 /// Writes what the original marks with `CborSerializable`, and refuses the rest.
 struct TestSerializer(Arc<ActorRefResolver>);
@@ -90,9 +93,12 @@ impl TestSerializer {
         Some(format!("confirm {}", resolver.to_serialization_format(to)))
       },
       | (Some(Command::ReplyNotSerializable(to)), _) => Some(format!("reply {}", resolver.to_serialization_format(to))),
-      | (_, Some(State::Null)) => Some("null".into()),
       | (_, Some(State::Real(value))) => Some(format!("real {value}")),
-      | _ => message.is::<Done>().then(|| "done".into()),
+      | _ => match message.downcast_ref::<OptionalState>() {
+        | Some(None) => Some("none".into()),
+        | Some(Some(State::Real(value))) => Some(format!("some {value}")),
+        | _ => message.is::<Done>().then(|| "done".into()),
+      },
     }
   }
 
@@ -103,8 +109,9 @@ impl TestSerializer {
       | ("persist", _) => Message::new(Command::PersistNotSerializableState),
       | ("confirm", to) => Message::new(Command::IncrementWithConfirmation(resolver.resolve_actor_ref(to))),
       | ("reply", to) => Message::new(Command::ReplyNotSerializable(resolver.resolve_actor_ref(to))),
-      | ("null", _) => Message::new(State::Null),
       | ("real", value) => Message::new(State::Real(value.parse().ok()?)),
+      | ("none", _) => Message::new(OptionalState::None),
+      | ("some", value) => Message::new(Some(State::Real(value.parse().ok()?))),
       | ("done", _) => Message::new(Done),
       | _ => return None,
     })
@@ -146,8 +153,12 @@ impl Serializer for TestSerializer {
 fn actors() -> ActorTestKit {
   let serialization = SerializationSetup::new(|cx| {
     let types = cx.types();
-    let bound =
-      vec![types.register::<Command>("Command"), types.register::<State>("State"), types.register::<Done>("Done")];
+    let bound = vec![
+      types.register::<Command>("Command"),
+      types.register::<State>("State"),
+      types.register::<OptionalState>("OptionalState"),
+      types.register::<Done>("Done"),
+    ];
     let serializer = Arc::new(TestSerializer(ActorRefResolver::get(cx.system())));
     vec![SerializerDetails::new("test", serializer, bound)]
   });
@@ -164,7 +175,6 @@ type Kit<'a> = DurableStateBehaviorTestKit<'a, Command, State, TestKitCommand>;
 fn on_command(state: &State, command: &Command) -> Effect<State> {
   match (state, command) {
     | (State::Real(value), Command::Increment) => Effect::persist(State::Real(value + 1)).into(),
-    | (State::Null, Command::Increment) => Effect::persist(State::Real(1)).into(),
     | (State::Real(value), Command::IncrementWithConfirmation(to)) => {
       Effect::persist(State::Real(value + 1)).then_reply(to.clone(), |_| Done).into()
     },
@@ -192,11 +202,13 @@ fn create(actors: &ActorTestKit) -> Kit<'_> {
   create_with(actors, State::Real(0), SerializationSettings::ENABLED)
 }
 
-struct AsItIs;
+/// Stores [`State::NotSerializable`] as a number, which has a serializer.
+struct AsNumber;
 
-impl SnapshotAdapter<State> for AsItIs {
+impl SnapshotAdapter<State> for AsNumber {
   fn adapt_to_journal(&self, state: &State) -> Message {
-    Message::new(state.clone())
+    let (State::Real(value) | State::NotSerializable(value)) = state;
+    Message::new(State::Real(*value))
   }
 
   fn adapt_from_journal(&self, payload: &Message) -> Result<State, ActorError> {
@@ -256,10 +268,15 @@ fn expose_the_current_state() {
 
 #[test]
 fn handle_a_null_empty_state() {
-  let actors = actors();
-  let mut kit = create_with(&actors, State::Null, SerializationSettings::ENABLED);
-  assert_eq!(kit.state(), State::Null);
-  assert_eq!(kit.run_command(Command::Increment).state(), &State::Real(1));
+  let (actors, store) = (actors(), Arc::new(InMemoryDurableStateStore::new()));
+  let start = |state: &OptionalState, command: &Command| match (state, command) {
+    | (None, Command::Increment) => Effect::persist(Some(State::Real(1))),
+    | (state, command) => panic!("Unexpected state [{state:?}] and command [{command:?}]"),
+  };
+  let behavior = DurableStateBehavior::new("durable-state-test", None, store.clone(), start).into_behavior();
+  let mut kit = DurableStateBehaviorTestKit::<Command, OptionalState, _>::new(&actors, store, behavior);
+  assert_eq!(kit.state(), None);
+  assert_eq!(kit.run_command(Command::Increment).state(), &Some(State::Real(1)));
 }
 
 #[test]
@@ -320,17 +337,18 @@ fn detect_a_non_serializable_command() {
   assert!(message.contains("no serializer for"), "{message}");
 }
 
-/// The store of the original keeps any object. Here the aggregate serializes for its store and
-/// would fail first, so its state stays in the memory of the actor system.
+/// Not the case "detect a non-serializable state" of the original, whose store keeps any object.
+/// Here the aggregate serializes each state for its store, so a state without a serializer fails that
+/// write. The test kit sees such a state only when an adapter stores it in another form.
 #[test]
-fn detect_a_non_serializable_state() {
+fn detect_a_non_serializable_state_that_an_adapter_stores() {
   let (actors, store) = (actors(), Arc::new(InMemoryDurableStateStore::new()));
-  let config = StateSourcedEffectorConfig::new("ephemeral", || State::Real(0), store.clone(), AsItIs)
-    .with_mode(PersistenceMode::Ephemeral);
+  let config = StateSourcedEffectorConfig::new("adapted", || State::Real(0), store.clone(), AsNumber);
   let behavior = DurableStateBehavior::from_config(config, |state, command, _| on_command(state, command));
-  let mut kit = Kit::new(&actors, store, behavior.into_behavior());
+  let mut kit = Kit::new(&actors, store.clone(), behavior.into_behavior());
   let message = failure(|| kit.run_command(Command::PersistNotSerializableState));
   assert_starts_with(&message, "State [NotSerializable(1)] isn't serializable: ");
+  assert_eq!(store.stored_revision("adapted"), 1, "the store has the state");
 }
 
 #[test]

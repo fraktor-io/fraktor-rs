@@ -10,7 +10,7 @@ the other way round. Only that crate may use `fraktor-actor-typed-domain` of the
 
 The classic persistence crates never use the typed ones (#3410): an `EventSourcedBehavior` is built on the classic
 journal and snapshot store, never the other way round. Only `fraktor-persistence-typed-kernel` may use
-`fraktor-persistence-typed-domain`. The test kit may use the typed kernel, and the typed domain in its tests alone.
+`fraktor-persistence-typed-domain`. The test kit may use the typed kernel.
 Likewise, no crate of `crates/stream/` uses one of `crates/stream-typed/` (#3426).
 
 The stream kernel and its std adaptor take no new external crate, the compression codecs live in their own adaptor
@@ -225,7 +225,7 @@ DEV_ONLY = {
     # The projection tests of the file read journal run the public queries as streams (#952).
     PERSISTENCE_ADAPTOR_STD: {BUNDLE, ADAPTOR_STD, PERSISTENCE_TESTKIT, TESTKIT, TESTKIT_ITF}
     | {PERSISTENCE_QUERY, STREAM_KERNEL, STREAM_TESTKIT},
-    PERSISTENCE_TESTKIT: {TESTKIT, PERSISTENCE_TYPED_DOMAIN},
+    PERSISTENCE_TESTKIT: {TESTKIT},
     PERSISTENCE_TYPED: {BUNDLE, PERSISTENCE_TESTKIT, TESTKIT_TYPED, TESTKIT_ITF},
     PERSISTENCE_TYPED_BUNDLE: {BUNDLE, ADAPTOR_STD, KERNEL, TYPED, PERSISTENCE_TESTKIT, TESTKIT_TYPED},
 }
