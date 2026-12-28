@@ -57,7 +57,7 @@ use super::{
     ActorFactoryRegistry, Config, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList,
   },
   throwable::ThrowableTypeRegistry,
-  ArteryMessageSerializer, CompressionLimits, MessageContainerSerializer, MiscMessageSerializer,
+  ArteryMessageSerializer, CompressionLimits, JavaOptional, MessageContainerSerializer, MiscMessageSerializer,
   SystemMessageSerializer, ThrowableNotSerializableError,
 };
 use crate::kernel::{
@@ -213,6 +213,7 @@ impl ArterySerializationSetup {
       types.register::<Identify>("org.apache.pekko.actor.Identify"),
       types.register::<ActorIdentity>("org.apache.pekko.actor.ActorIdentity"),
       types.register::<Option<Message>>("scala.Option"),
+      types.register::<JavaOptional>("java.util.Optional"),
       types.register::<Status>("org.apache.pekko.actor.Status$Status"),
       types.register::<ActorRef>("org.apache.pekko.actor.ActorRef"),
       types.register::<PoisonPill>("org.apache.pekko.actor.PoisonPill$"),

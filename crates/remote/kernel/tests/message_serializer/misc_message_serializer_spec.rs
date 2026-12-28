@@ -16,9 +16,8 @@
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala`.
 //!
-//! Left out is `RemoteRouterConfig`, which another issue brings (#455). An `Optional` can only be read, because
-//! Rust has one `Option`. More of `Config` is in `daemon_msg_create/config_spec.rs`, and the exceptions are in
-//! `throwable_support_spec.rs`.
+//! Left out is `RemoteRouterConfig`, which another issue brings (#455). More of `Config` is in
+//! `daemon_msg_create/config_spec.rs`, and the exceptions are in `throwable_support_spec.rs`.
 
 use std::{
   borrow::Cow,
@@ -39,14 +38,14 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::{ErrorMessage, StatusReply, StatusReplyAck},
   routing::router_config::{FromConfig, PoolKind, RouterConfig},
-  serialization::{SerializationErrorKind, SerializerWithStringManifest},
+  serialization::{NullSerializer, SerializationErrorKind, SerializerWithStringManifest},
   Done,
 };
 use fraktor_remote_kernel::kernel::{
   control::{ProtoWriter, UniqueAddress},
   remote_deployer::RemoteScope,
   remote_watcher::heartbeat_message::{RemoteWatcherHeartbeat, RemoteWatcherHeartbeatRsp},
-  serialization::{remote_deployment::Config, MiscMessageSerializer, ThrowableNotSerializableError},
+  serialization::{remote_deployment::Config, JavaOptional, MiscMessageSerializer, ThrowableNotSerializableError},
 };
 use fraktor_stream_kernel::kernel::traversal::NotUsed;
 
@@ -108,20 +107,48 @@ fn options_and_actor_refs() {
   assert!(path.starts_with("pekko://serializers@127.0.0.1:25520/user/"), "{path}");
 }
 
-/// Lines 115-116. A Pekko node writes a `java.util.Optional` like an `Option`, with a manifest of its own
-/// (`MiscMessageSerializer.scala:114-119, 473-480`).
+/// Lines 115-116. An `Optional` has the bytes of an `Option` and a manifest of its own, which it keeps when it is
+/// sent back (`MiscMessageSerializer.scala:114-119, 396-397, 473-480`).
 #[test]
-fn an_optional_of_a_pekko_node_is_read_as_an_option() {
+fn optionals_keep_their_manifest() {
   let fixture = Fixture::new();
-  let sent = Message::new(Some(Message::new(String::from("value2"))));
-  let read = |bytes: &[u8]| {
-    let read = fixture.serialization.deserialize(bytes, MiscMessageSerializer::DEFAULT_ID, "H").expect("an Optional");
-    assert_eq!(fixture.serialize(NAME, &read).manifest(), "C");
-    read.downcast_ref::<Option<Message>>().expect("an option").clone()
-  };
-  let present = read(fixture.serialize(NAME, &sent).message()).expect("a value");
-  assert_eq!(text(&present), Some("value2"));
-  assert!(read(b"").is_none());
+  let value = Message::new(String::from("value2"));
+  let present = Message::new(JavaOptional::of(value.clone()));
+  let bound = fixture.serialization.find_serializer_for(&present).expect("a bound serializer");
+  assert_eq!(bound.class_name(), NAME);
+  let option = fixture.serialize(NAME, &Message::new(Some(value)));
+  let written = fixture.serialize(NAME, &present);
+  assert_eq!((option.manifest(), written.manifest()), ("C", "H"));
+  assert_eq!(written.message(), option.message());
+
+  let read = read_back(&fixture, "H", &present);
+  let again = round_trip(&fixture, "H", read.downcast_ref::<JavaOptional>().expect("an Optional").clone());
+  assert_eq!(again.get().and_then(text), Some("value2"));
+  assert!(fixture.serialize(NAME, &Message::new(JavaOptional::empty())).message().is_empty());
+  assert!(round_trip(&fixture, "H", JavaOptional::empty()).get().is_none());
+}
+
+/// `Optional.of` refuses null, and `Some` does not (`MiscMessageSerializer.scala:469, 478`).
+#[test]
+fn only_an_option_holds_null() {
+  let fixture = Fixture::new();
+  let written = fixture.serialize(NAME, &Message::new(Some(NullSerializer::null_message())));
+  // The second one is an `Option` message without its field 1.
+  for bytes in [written.message(), b"\x10\x01"] {
+    let read = |manifest| fixture.serialization.deserialize(bytes, MiscMessageSerializer::DEFAULT_ID, manifest);
+    let option = read("C").expect("an Option");
+    let value = option.downcast_ref::<Option<Message>>().expect("an option").as_ref().expect("a value");
+    assert!(NullSerializer::is_null_message(value));
+    let error = read("H").expect_err("no Optional holds null");
+    assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
+    assert!(error.message().contains("null"), "{error}");
+  }
+}
+
+#[test]
+#[should_panic(expected = "an Optional cannot hold null")]
+fn an_optional_of_null_is_refused() {
+  drop(JavaOptional::of(NullSerializer::null_message()));
 }
 
 /// Line 120. `setUid` widens the `Int` with its sign, and `getUid.toInt` keeps the low 32 bits
