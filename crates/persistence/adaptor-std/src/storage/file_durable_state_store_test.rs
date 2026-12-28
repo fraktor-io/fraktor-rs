@@ -36,6 +36,8 @@ use fraktor_persistence_testkit::{
 use super::FileDurableStateStore;
 use crate::storage::{atomic_io::sync_dir, tag_index::Window};
 
+mod file_state_change_order_mbt_test;
+
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
 struct TempDir(PathBuf);

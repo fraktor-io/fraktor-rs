@@ -359,18 +359,6 @@ impl FileJournalCore {
     }
   }
 
-  fn append_log_frame(&self, pid: &str, frame: &[u8]) -> io::Result<()> {
-    self.append_log_frame_with(
-      pid,
-      frame,
-      |file, bytes| {
-        file.write_all(bytes)?;
-        file.sync_all()
-      },
-      sync_dir,
-    )
-  }
-
   fn append_log_frame_with(
     &self,
     pid: &str,
@@ -408,6 +396,14 @@ impl FileJournalCore {
   }
 
   fn exec_write(&self, batches: Vec<JournalWriteBatch>) -> WriteResult {
+    self.exec_write_with(batches, write_and_sync)
+  }
+
+  fn exec_write_with(
+    &self,
+    batches: Vec<JournalWriteBatch>,
+    persist: impl Fn(&mut File, &[u8]) -> io::Result<()>,
+  ) -> WriteResult {
     let mut guard = self.take_write_scratch();
     let scratch = &mut guard.scratch;
     let mut decisions = Vec::with_capacity(batches.len());
@@ -423,7 +419,7 @@ impl FileJournalCore {
       let offsets = self.reserve_offsets(records.len()).map_err(io_err)?;
       scratch.frame.clear();
       scratch.append_batch(records.len(), (offsets.first..).zip(&records)).map_err(io_err)?;
-      self.append_log_frame(&pid, &scratch.frame).map_err(io_err)?;
+      self.append_log_frame_with(&pid, &scratch.frame, &persist, sync_dir).map_err(io_err)?;
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
       let entry = meta.highest.entry(pid.clone()).or_insert(0);
       *entry = (*entry).max(max_seq);
@@ -639,6 +635,11 @@ fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, JournalError> {
     | Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
     | Err(err) => Err(io_err(err)),
   }
+}
+
+fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+  file.write_all(bytes)?;
+  file.sync_all()
 }
 
 fn truncate_and_sync(file: &mut File, len: u64) -> io::Result<()> {

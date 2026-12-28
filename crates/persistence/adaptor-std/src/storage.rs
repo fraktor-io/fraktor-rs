@@ -24,6 +24,8 @@ mod file_durable_state_store;
 mod file_journal;
 mod file_read_journal;
 mod local_snapshot_store;
+#[cfg(test)]
+mod mbt_support_test;
 mod snapshot_load_failure;
 mod tag_index;
 
