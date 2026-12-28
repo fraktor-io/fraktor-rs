@@ -21,5 +21,6 @@ mod host;
 mod lease_construction_mbt_test;
 mod lease_contract_mbt_test;
 mod lease_health_check_spec;
+mod lease_ownership_spec;
 mod lease_provider_spec;
 mod timeout_settings_spec;

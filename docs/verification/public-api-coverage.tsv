@@ -695,7 +695,9 @@ pub const fn fraktor_coordination::lease::config::LeaseConfig::lease_operation_t
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_interval(mut self, interval: HeartbeatInterval) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_timeout(mut self, timeout: Duration) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_lease_operation_timeout(mut self, timeout: Duration) -> Self	data-value
+pub const fn fraktor_coordination_domain::can_acquire(holder: LeaseHolder) -> bool	coordination-lease-ownership
 pub const fn fraktor_coordination_domain::heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128>	coordination-lease
+pub const fn fraktor_coordination_domain::holds_lease(holder: LeaseHolder) -> bool	coordination-lease-ownership
 pub const fn fraktor_distributed_data_domain::lww_register::DefaultClock::at(now_millis: i64) -> Self	ddata-lww-clock
 pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::from_parts(node: N, value: A, timestamp: i64) -> Self	data-value
 pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::timestamp(&self) -> i64	stored-value
@@ -2775,6 +2777,7 @@ pub enum fraktor_coordination::lease::LeaseError	data-value
 pub enum fraktor_coordination::lease::TimeoutSettingsError	data-value
 pub enum fraktor_coordination::lease::config::HeartbeatInterval	data-value
 pub enum fraktor_coordination::lease::provider::LeaseProviderError	data-value
+pub enum fraktor_coordination_domain::LeaseHolder	data-value
 pub enum fraktor_distributed_data_domain::pruning_state::PruningState<N: AddressedNode>	data-value
 pub enum fraktor_distributed_data_domain::version_vector::VersionOrdering	data-value
 pub enum fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent	edge-tokio-hub
@@ -5776,6 +5779,7 @@ pub fn fraktor_coordination::lease::LeaseUsageSettings::lease_name(&self) -> &st
 pub fn fraktor_coordination::lease::LeaseUsageSettings::new(lease_implementation: &str, lease_retry_interval: Duration) -> Self	data-value
 pub fn fraktor_coordination::lease::LeaseUsageSettings::with_lease_name(mut self, name: &str) -> Self	data-value
 pub fn fraktor_coordination::lease::TimeoutSettings::from_config(config: &LeaseConfig) -> Result<Self, TimeoutSettingsError>	coordination-lease
+pub fn fraktor_coordination::lease::can_acquire(holder: Option<&str>, owner: &str) -> bool	coordination-lease-ownership
 pub fn fraktor_coordination::lease::config::CoordinationSetup::lease_config(&self, config_path: &str) -> Option<LeaseConfig>	coordination-lease
 pub fn fraktor_coordination::lease::config::CoordinationSetup::new() -> Self	data-value
 pub fn fraktor_coordination::lease::config::CoordinationSetup::with_implementation<F>(mut self, name: &str, create: F) -> Self where F: Fn(LeaseSettings, &WeakActorSystem) -> Result<Arc<dyn Lease>, LeaseError> + Send + Sync + 'static	coordination-lease
@@ -5787,6 +5791,7 @@ pub fn fraktor_coordination::lease::config::LeaseConfig::reference() -> Self	coo
 pub fn fraktor_coordination::lease::config::LeaseConfig::with_fallback(mut self, fallback: &Self) -> Self	coordination-lease
 pub fn fraktor_coordination::lease::config::LeaseConfig::with_lease_class(mut self, name: &str) -> Self	data-value
 pub fn fraktor_coordination::lease::config::LeaseConfig::with_property(mut self, key: &str, value: &str) -> Self	data-value
+pub fn fraktor_coordination::lease::holds_lease(holder: Option<&str>, owner: &str) -> bool	coordination-lease-ownership
 pub fn fraktor_coordination::lease::provider::LeaseProvider::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	coordination-lease
 pub fn fraktor_coordination::lease::provider::LeaseProvider::get_lease(&self, lease_name: &str, config_path: &str, owner_name: &str) -> Result<Arc<dyn Lease>, LeaseProviderError>	coordination-lease
 pub fn fraktor_distributed_data_domain::lww_register::LwwRegister::merge(&mut self, that: Self) -> bool	ddata-lww-merge
@@ -9910,6 +9915,9 @@ pub fraktor_coordination::lease::provider::LeaseProviderError::Extension(Extensi
 pub fraktor_coordination::lease::provider::LeaseProviderError::InvalidTimeouts(TimeoutSettingsError)	coordination-lease
 pub fraktor_coordination::lease::provider::LeaseProviderError::RecursiveLookup	coordination-lease
 pub fraktor_coordination::lease::provider::LeaseProviderError::UnknownLeaseClass { lease_class: String }	coordination-lease
+pub fraktor_coordination_domain::LeaseHolder::OtherOwner	data-value
+pub fraktor_coordination_domain::LeaseHolder::SameOwner	data-value
+pub fraktor_coordination_domain::LeaseHolder::Vacant	data-value
 pub fraktor_distributed_data_domain::pruning_state::PruningState::Initialized(PruningInitialized<N>)	data-value
 pub fraktor_distributed_data_domain::pruning_state::PruningState::Performed(PruningPerformed)	data-value
 pub fraktor_distributed_data_domain::version_vector::VersionOrdering::After	data-value

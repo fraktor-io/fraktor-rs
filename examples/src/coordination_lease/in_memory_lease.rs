@@ -2,7 +2,7 @@
 
 use std::future;
 
-use fraktor_coordination::lease::{Lease, LeaseFuture, LeaseLostCallback, LeaseSettings};
+use fraktor_coordination::lease::{holds_lease, Lease, LeaseFuture, LeaseLostCallback, LeaseSettings};
 
 use super::LeaseCoordinator;
 
@@ -47,6 +47,6 @@ impl Lease for InMemoryLease {
   }
 
   fn check_lease(&self) -> bool {
-    self.coordinator.holder(self.settings.lease_name()).as_deref() == Some(self.settings.owner_name())
+    holds_lease(self.coordinator.holder(self.settings.lease_name()).as_deref(), self.settings.owner_name())
   }
 }

@@ -1,0 +1,9 @@
+import LeaseOwnership
+#print axioms LeaseOwnership.Proofs.every_input_is_a_view
+#print axioms LeaseOwnership.Proofs.can_acquire_refines_acquired
+#print axioms LeaseOwnership.Proofs.holds_lease_refines_released
+#print axioms LeaseOwnership.Proofs.can_acquire_iff
+#print axioms LeaseOwnership.Proofs.holds_lease_iff
+#print axioms LeaseOwnership.Proofs.acquire_never_takes_a_held_lease
+#print axioms LeaseOwnership.Proofs.release_frees_iff_holder
+#print axioms LeaseOwnership.Proofs.released_lease_goes_to_any_owner

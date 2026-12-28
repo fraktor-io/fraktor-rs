@@ -5,7 +5,7 @@ use std::{
   sync::{Arc, Mutex, MutexGuard},
 };
 
-use fraktor_coordination::lease::{LeaseError, LeaseLostCallback};
+use fraktor_coordination::lease::{can_acquire, holds_lease, LeaseError, LeaseLostCallback};
 
 struct Holding {
   owner: String,
@@ -35,7 +35,7 @@ impl LeaseCoordinator {
     lease_lost: Option<LeaseLostCallback>,
   ) -> Result<bool, LeaseError> {
     let mut holdings = self.holdings()?;
-    if holdings.get(lease).is_some_and(|holding| holding.owner != owner) {
+    if !can_acquire(holdings.get(lease).map(|holding| holding.owner.as_str()), owner) {
       return Ok(false);
     }
     let replaced = holdings.insert(lease.to_owned(), Holding { owner: owner.to_owned(), lease_lost });
@@ -50,7 +50,7 @@ impl LeaseCoordinator {
   /// Returns `true`, because `owner` does not hold the lease in either case.
   pub(super) fn release(&self, lease: &str, owner: &str) -> Result<bool, LeaseError> {
     let mut holdings = self.holdings()?;
-    let is_holder = holdings.get(lease).is_some_and(|holding| holding.owner == owner);
+    let is_holder = holds_lease(holdings.get(lease).map(|holding| holding.owner.as_str()), owner);
     let released = if is_holder { holdings.remove(lease) } else { None };
     drop(holdings);
     drop(released);
