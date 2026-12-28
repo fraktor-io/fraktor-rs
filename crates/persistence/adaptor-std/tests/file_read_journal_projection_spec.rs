@@ -36,6 +36,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
+use fraktor_actor_port::ExecutionFailure;
 use fraktor_persistence_adaptor_std::storage::{FileDurableStateStore, FileJournal, FileReadJournal};
 use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
@@ -451,9 +452,9 @@ struct CountedReads {
 }
 
 impl TaskExecutor for CountedReads {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.count.fetch_add(1, Ordering::SeqCst);
-    self.dispatcher.execute(task);
+    self.dispatcher.execute(task)
   }
 }
 
