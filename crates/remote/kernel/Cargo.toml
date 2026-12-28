@@ -138,3 +138,7 @@ path = "tests/remote_actor_ref_provider_spec.rs"
 [[test]]
 name = "remote_actor_ref_provider_mbt_test"
 path = "tests/remote_actor_ref_provider_mbt_test.rs"
+
+[[test]]
+name = "log_source_spec"
+path = "tests/log_source_spec.rs"

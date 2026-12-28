@@ -116,6 +116,12 @@
     ],
     "scope": "The start of a system selects its provider and calls the factory beside the running scheduler. A selection without a factory, a factory that fails and one that panics end the start and close the scheduler, and no other provider steps in. The parent of a new actor asks the provider while the name is reserved, and the name is free again after a refusal or a panic of the provider. The actor-ref-provider-lifecycle replay takes these steps on real actor systems (#2500)."
   },
+  "actor-log-source": {
+    "pbt": [
+      "crates/remote/kernel/tests/log_source_spec.rs#every_kind_of_log_names_its_actor_as_in_pekko"
+    ],
+    "scope": "The log source of an actor for all four combinations of its log (LogPublisher::for_actor or the log of a diagnostic actor) and its system (with or without remoting). Only LogPublisher::for_actor in a system with remoting names host and port."
+  },
   "actor-ref-provider-seam": {
     "exclude": "pending-issue:#2500",
     "reason": "The addresses of a provider and its path resolution are checked by actor_ref_provider_test, local_actor_ref_provider_test and the existing local provider specs. The Quint model of path resolution and its replay come with the remote provider, the first provider that decides differently from the local one."

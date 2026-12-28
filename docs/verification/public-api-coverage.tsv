@@ -4013,6 +4013,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::security() -> Se
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::with_properties(name: &str, properties: Mdc) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::clear_mdc(&mut self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::error<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::for_actor(context: &ActorContext<'_>) -> Self	actor-log-source
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_debug_enabled(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_enabled(&self, level: LogLevel) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::is_error_enabled(&self) -> bool	gap-actor-event
