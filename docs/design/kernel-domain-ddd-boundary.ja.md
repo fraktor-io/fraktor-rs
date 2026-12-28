@@ -90,6 +90,7 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 
 | domain のファイル | 型 | Lean のターゲット | 証明の種類 |
 |---|---|---|---|
+| `dispatch/mailbox/system_stash_level.rs` | `SystemStashLevel` | SystemStashLevel | 抽出 |
 | `event/logger_init_reply.rs`・`event/logger_init_verdict.rs` | `LoggerInitReply`・`LoggerInitVerdict` | LoggerInit | 手書きの模型（`rust_paths` が空） |
 | `executor/calling_thread_lock_decision.rs` | `CallingThreadLockDecision` | CallingThreadLock | 抽出 |
 | `executor/calling_thread_queue_visits.rs` | `CallingThreadQueueVisits` | CallingThreadQueueVisits | 抽出 |

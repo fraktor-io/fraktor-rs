@@ -368,6 +368,10 @@ pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_scheduled(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::can_stash(kind: ClosedSystemMessageKind) -> bool	system-stash-level
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::is_below(self, before: Self) -> bool	system-stash-level
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::new(waits_for_children: bool, mailbox_suspended: bool) -> Self	system-stash-level
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::should_stash(self, kind: ClosedSystemMessageKind) -> bool	system-stash-level
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::enter_table(self) -> Self	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::from_raw(word: u32) -> Self	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::is_in_table(self) -> bool	waiting-run
@@ -2639,6 +2643,7 @@ pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRou
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage	empty-reference-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel	system-stash-level
 pub enum fraktor_actor_kernel_domain::event::CauseClass	stack-trace-decision
 pub enum fraktor_actor_kernel_domain::event::CausePayload	stack-trace-decision
 pub enum fraktor_actor_kernel_domain::event::EventFilterSource	dead-letter-warning-subscription
@@ -9338,6 +9343,9 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapI
 pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Direct	empty-reference-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::FannedOut	empty-reference-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Selected	empty-reference-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::Default	system-stash-level
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::Suspended	system-stash-level
+pub fraktor_actor_kernel_domain::dispatch::mailbox::SystemStashLevel::WaitingForChildren	system-stash-level
 pub fraktor_actor_kernel_domain::event::CauseClass::ActorInitialization	stack-trace-decision
 pub fraktor_actor_kernel_domain::event::CauseClass::ActorKilled	stack-trace-decision
 pub fraktor_actor_kernel_domain::event::CauseClass::AskTimeout	stack-trace-decision

@@ -120,7 +120,7 @@ impl SystemMessage {
     Self::Failed { failure, uid }
   }
 
-  /// Classifies this system message for closed-mailbox routing decisions.
+  /// Classifies this system message for the decisions of the domain.
   pub(crate) const fn closed_kind(&self) -> ClosedSystemMessageKind {
     match self {
       | Self::Create { .. } => ClosedSystemMessageKind::Create,

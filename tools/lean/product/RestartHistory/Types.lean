@@ -475,6 +475,15 @@ inductive dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute where
 | PublishPlainDeadLetter :
   dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
 
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::system_stash_level::SystemStashLevel]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/system_stash_level.rs', lines 29:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.mailbox.system_stash_level.SystemStashLevel where
+| Default : dispatch.mailbox.system_stash_level.SystemStashLevel
+| Suspended : dispatch.mailbox.system_stash_level.SystemStashLevel
+| WaitingForChildren : dispatch.mailbox.system_stash_level.SystemStashLevel
+
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord]
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 36:0-36:31
     Visibility: public -/

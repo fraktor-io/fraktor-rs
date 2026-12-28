@@ -32,7 +32,10 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::{
   actor::{Address, SelectionAnchor, SystemTerminateDecision},
-  dispatch::{mailbox::ClosedSystemMessageRoute, ActorExecutorPlacement, DefaultDispatcherPolicy},
+  dispatch::{
+    mailbox::{ClosedSystemMessageRoute, SystemStashLevel},
+    ActorExecutorPlacement, DefaultDispatcherPolicy,
+  },
   executor::{CallingThreadLockDecision, PoolDrainDecision, PoolDrainInput},
   supervision::{
     RestartHistory, RetryLimit, StrategySelection, StrategySelectionInput, SupervisionDirective, SupervisionFailureKind,
@@ -2707,7 +2710,7 @@ impl SharedTables {
       }
       // Only this loop sets messages aside for `cell`, so a cell that has
       // none before a message has none after it.
-      let before = cell.has_system_stash().then(|| Self::stash_state(cell, mailbox));
+      let before = cell.has_system_stash().then(|| Self::stash_level(cell, mailbox));
       self.handle_system(cell, mailbox, message);
       if queue.is_empty() && before.is_none() {
         return;
@@ -2722,7 +2725,7 @@ impl SharedTables {
         self.send_all_system_to_dead_letters(queue);
         return;
       }
-      if before.is_some_and(|before| Self::stash_state(cell, mailbox) < before) {
+      if before.is_some_and(|before| Self::stash_level(cell, mailbox).is_below(before)) {
         let stashed = cell.drain_system_stash();
         for message in stashed.into_iter().rev() {
           queue.push_front(message);
@@ -2744,29 +2747,16 @@ impl SharedTables {
   }
 
   /// Returns how much of its system queue `cell` must set aside.
-  fn stash_state(cell: &ActorCell, mailbox: &Mailbox<ActorCell>) -> u8 {
+  fn stash_level(cell: &ActorCell, mailbox: &Mailbox<ActorCell>) -> SystemStashLevel {
     let waits = cell.self_ref().children_hub().is_some_and(|hub| hub.waits_for_children());
-    if waits {
-      2
-    } else if mailbox.suspend_count() > 0 {
-      1
-    } else {
-      0
-    }
+    SystemStashLevel::new(waits, mailbox.is_suspended())
   }
 
-  /// Returns whether `message` is set aside in the state `cell` is in.
-  ///
-  /// `Watch`, `Unwatch`, and `DeathWatchNotification` are never set aside:
-  /// Pekko's versions implement neither `StashWhenFailed` nor
-  /// `StashWhenWaitingForChildren`, so a suspended actor still takes them.
+  /// Returns whether `message` is set aside in the state `cell` is in. The
+  /// state is read only for a kind that some state sets aside.
   fn should_stash(cell: &ActorCell, mailbox: &Mailbox<ActorCell>, message: &SystemMessage) -> bool {
-    let set_aside_from = match message {
-      | SystemMessage::Failed { .. } => 1,
-      | SystemMessage::Suspend | SystemMessage::Resume { .. } | SystemMessage::Recreate { .. } => 2,
-      | _ => return false,
-    };
-    Self::stash_state(cell, mailbox) >= set_aside_from
+    let kind = message.closed_kind();
+    SystemStashLevel::can_stash(kind) && Self::stash_level(cell, mailbox).should_stash(kind)
   }
 
   /// Handles one system message that the run of `cell` takes.

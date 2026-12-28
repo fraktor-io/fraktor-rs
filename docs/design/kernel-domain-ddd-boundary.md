@@ -90,6 +90,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 
 | Domain file | Types | Lean target | Proof kind |
 |---|---|---|---|
+| `dispatch/mailbox/system_stash_level.rs` | `SystemStashLevel` | SystemStashLevel | Extracted |
 | `event/logger_init_reply.rs`, `event/logger_init_verdict.rs` | `LoggerInitReply`, `LoggerInitVerdict` | LoggerInit | Hand-written model (`rust_paths` empty) |
 | `executor/calling_thread_lock_decision.rs` | `CallingThreadLockDecision` | CallingThreadLock | Extracted |
 | `executor/calling_thread_queue_visits.rs` | `CallingThreadQueueVisits` | CallingThreadQueueVisits | Extracted |

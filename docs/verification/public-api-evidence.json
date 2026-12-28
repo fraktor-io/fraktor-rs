@@ -5457,6 +5457,27 @@
     ],
     "scope": "1\u30012\u30013 \u306e\u9806\u306b\u683c\u7d0d\u3059\u308b\u3068 for_each \u306e\u30b3\u30fc\u30eb\u30d0\u30c3\u30af\u306f [1, 2, 3] \u306e\u9806\u306b\u547c\u3070\u308c\u308b\u3002unstash \u3067 1 \u4ef6\u3092\u8981\u6c42\u3059\u308b\u3068 Behavior \u304c 1 \u3092\u53d7\u3051\u53d6\u308a\u3001for_each \u3067\u89b3\u6e2c\u3059\u308b\u6b8b\u308a\u306f [2, 3] \u306b\u306a\u308b\u3002unstash_all \u3067 Behavior \u304c 2\u30013 \u306e\u9806\u306b\u53d7\u3051\u53d6\u308a\u3001\u30d0\u30c3\u30d5\u30a1\u306f\u7a7a\u306b\u306a\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_fifo \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e pop_front() \u3092 remove(0) \u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
   },
+  "system-stash-level": {
+    "lean": [
+      "tools/lean/product/SystemStashLevel/Proofs.lean#new_refines",
+      "tools/lean/product/SystemStashLevel/Proofs.lean#should_stash_refines",
+      "tools/lean/product/SystemStashLevel/Proofs.lean#is_below_refines",
+      "tools/lean/product/SystemStashLevel/Proofs.lean#default_stashes_nothing",
+      "tools/lean/product/SystemStashLevel/Proofs.lean#suspended_stashes_only_failed",
+      "tools/lean/product/SystemStashLevel/Proofs.lean#a_higher_level_stashes_strictly_more",
+      "tools/lean/product/SystemStashLevel/Proofs.lean#six_kinds_are_never_stashed",
+      "tools/lean/product/SystemStashLevel/Proofs.lean#can_stash_iff_some_level_stashes",
+      "tools/lean/product/SystemStashLevel/Proofs.lean#can_stash_guard_changes_nothing"
+    ],
+    "mbt": [
+      "actor-termination"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/impl/actor_termination_impl.qnt#stateOf",
+      "crates/actor/kernel/specs/impl/actor_termination_impl.qnt#shouldStash"
+    ],
+    "scope": "Which system messages an actor sets aside while its mailbox is suspended or while it waits for children (ActorCell.scala:501-520, 548). The Lean proofs cover every pair of booleans, level and kind of SystemStashLevel, and the actor-termination replay runs it in ActorCell.systemInvoke of real actors (#115)."
+  },
   "stash-buffer-lending": {
     "mbt": [
       "stash-buffer-lending"

@@ -1,0 +1,10 @@
+import SystemStashLevel
+#print axioms SystemStashLevel.Proofs.new_refines
+#print axioms SystemStashLevel.Proofs.should_stash_refines
+#print axioms SystemStashLevel.Proofs.is_below_refines
+#print axioms SystemStashLevel.Proofs.default_stashes_nothing
+#print axioms SystemStashLevel.Proofs.suspended_stashes_only_failed
+#print axioms SystemStashLevel.Proofs.a_higher_level_stashes_strictly_more
+#print axioms SystemStashLevel.Proofs.six_kinds_are_never_stashed
+#print axioms SystemStashLevel.Proofs.can_stash_iff_some_level_stashes
+#print axioms SystemStashLevel.Proofs.can_stash_guard_changes_nothing
