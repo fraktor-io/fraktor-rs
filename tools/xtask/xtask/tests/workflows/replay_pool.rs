@@ -13,7 +13,8 @@ use tempfile::TempDir;
 
 use super::ROOT;
 
-/// Names the package of `-p`, or `kernel` for `--manifest-path`, and prints its test binary.
+/// Names the package of `-p`, or `kernel` for `--manifest-path`, and prints its test binary, which
+/// has a name of its own for each suite.
 const CARGO: &str = r#"#!/bin/sh
 unit=kernel
 while [ $# -gt 0 ]; do
@@ -24,15 +25,20 @@ echo "$unit" >> "$STUB/built"
 [ "$unit" = "$BROKEN_BUILD" ] && { echo 'error: it does not compile' >&2; exit 101; }
 mkdir -p "$STUB/repo/$unit"
 printf '[package]\nname = "%s"\n' "$unit" > "$STUB/repo/$unit/Cargo.toml"
+binary="$STUB/bin/libtest-$(grep -c '' "$STUB/built")"
+ln -s libtest "$binary"
 echo '{"reason":"build-script-executed"}'
 printf '{"reason":"compiler-artifact","profile":{"test":true},"executable":"%s","manifest_path":"%s","target":{"name":"%s","kind":["test"]}}\n' \
-  "$STUB/bin/libtest" "$STUB/repo/$unit/Cargo.toml" "$unit"
+  "$binary" "$STUB/repo/$unit/Cargo.toml" "$unit"
 "#;
 
-/// `a_plain_test` is not ignored. The last test of a package and each kernel test end only after a
-/// test of another package has started, which needs two processes at once.
+/// `a_plain_test` is not ignored. The last test of a suite and each kernel test end only after a
+/// test of another suite has started, which needs two processes at once. Another package would not
+/// do: the first two suites of a shard can share one, and their last tests would block both
+/// processes.
 const LIBTEST: &str = r#"#!/bin/sh
 unit=$(basename "$PWD")
+suite=$(basename "$0")
 case "$*" in
   *--list*)
     case "$*" in *--ignored*) ;; *) echo 'a_plain_test: test' ;; esac
@@ -40,12 +46,12 @@ case "$*" in
     exit 0 ;;
 esac
 echo "$3 $FRAKTOR_MBT_TEST_NAME $CARGO_MANIFEST_DIR $PWD $1 $2" >> "$STUB/ran"
-touch "$STUB/started-$unit"
+touch "$STUB/started-$suite"
 case "$3" in kernel_*|*::t7)
   tries=0
-  until ls "$STUB" | grep '^started-' | grep -qvx "started-$unit"; do
+  until ls "$STUB" | grep '^started-' | grep -qvx "started-$suite"; do
     tries=$((tries + 1))
-    [ $tries -gt 200 ] && { echo 'no other package started' >&2; exit 9; }
+    [ $tries -gt 200 ] && { echo 'no other suite started' >&2; exit 9; }
     sleep 0.1
   done ;;
 esac
