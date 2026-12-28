@@ -16,6 +16,14 @@
 
 //! The judgments on the bytes of a byte string.
 
+mod fragment_length_verdict;
+mod fragment_verdict;
 mod numeric_read_verdict;
+mod proxy_identity;
+mod written_length_verdict;
 
+pub use fragment_length_verdict::FragmentLengthVerdict;
+pub use fragment_verdict::FragmentVerdict;
 pub use numeric_read_verdict::NumericReadVerdict;
+pub use proxy_identity::ProxyIdentity;
+pub use written_length_verdict::WrittenLengthVerdict;

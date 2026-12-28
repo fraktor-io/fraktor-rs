@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt",
+  "source": "crates/actor/bundle/tests/byte_string_serialization_proxy_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "byte_string_serialization_proxy_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "negative",
+  "test": "byte_string_serialization_proxy_rejects_each_mutant"
+}

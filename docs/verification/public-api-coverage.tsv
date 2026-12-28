@@ -109,7 +109,14 @@ pub const fn fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState:
 pub const fn fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction)	system-guardian-hooks
 pub const fn fraktor_actor_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
 pub const fn fraktor_actor_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
+pub const fn fraktor_actor_domain::bytes::FragmentLengthVerdict::decide(length: i32, remaining: usize) -> Self	byte-string-serialization-proxy
+pub const fn fraktor_actor_domain::bytes::FragmentVerdict::decide(count: i32, index: i32, length: usize) -> Self	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::bytes::NumericReadVerdict::decide(len: usize, offset: usize, size: usize) -> Self	numeric-read-bounds
+pub const fn fraktor_actor_domain::bytes::ProxyIdentity::fixed_count(self) -> Option<i32>	byte-string-serialization-proxy
+pub const fn fraktor_actor_domain::bytes::ProxyIdentity::from_byte(identity: u8) -> Option<Self>	byte-string-serialization-proxy
+pub const fn fraktor_actor_domain::bytes::ProxyIdentity::of_fragments(fragments: usize, is_whole_array: bool) -> Self	byte-string-serialization-proxy
+pub const fn fraktor_actor_domain::bytes::ProxyIdentity::to_byte(self) -> u8	byte-string-serialization-proxy
+pub const fn fraktor_actor_domain::bytes::WrittenLengthVerdict::decide(length: usize) -> Self	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
@@ -2571,7 +2578,11 @@ pub enum fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState	bubb
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction	system-guardian-hooks
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent	system-guardian-hooks
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase	system-guardian-hooks
+pub enum fraktor_actor_domain::bytes::FragmentLengthVerdict	byte-string-serialization-proxy
+pub enum fraktor_actor_domain::bytes::FragmentVerdict	byte-string-serialization-proxy
 pub enum fraktor_actor_domain::bytes::NumericReadVerdict	numeric-read-bounds
+pub enum fraktor_actor_domain::bytes::ProxyIdentity	byte-string-serialization-proxy
+pub enum fraktor_actor_domain::bytes::WrittenLengthVerdict	byte-string-serialization-proxy
 pub enum fraktor_actor_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
 pub enum fraktor_actor_domain::dispatch::ApplicationClaim	setup-default-dispatchers
 pub enum fraktor_actor_domain::dispatch::CreationJoin	dispatcher-creation-join
@@ -8905,8 +8916,20 @@ pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::UserTe
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Running	system-guardian-hooks
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Stopped	system-guardian-hooks
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Terminating	system-guardian-hooks
+pub fraktor_actor_domain::bytes::FragmentLengthVerdict::Complete(usize)	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::FragmentLengthVerdict::EndOfStream	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::FragmentLengthVerdict::Negative	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::FragmentVerdict::Keep	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::FragmentVerdict::LeaveOut	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::FragmentVerdict::Refuse	byte-string-serialization-proxy
 pub fraktor_actor_domain::bytes::NumericReadVerdict::OutOfBounds	numeric-read-bounds
 pub fraktor_actor_domain::bytes::NumericReadVerdict::Readable	numeric-read-bounds
+pub fraktor_actor_domain::bytes::ProxyIdentity::ByteString1	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::ProxyIdentity::ByteString1C	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::ProxyIdentity::ByteString2	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::ProxyIdentity::ByteStrings	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::WrittenLengthVerdict::Fits(i32)	byte-string-serialization-proxy
+pub fraktor_actor_domain::bytes::WrittenLengthVerdict::Overflow	byte-string-serialization-proxy
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain

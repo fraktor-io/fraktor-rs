@@ -19,18 +19,14 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_domain::bytes::{FragmentLengthVerdict, FragmentVerdict, ProxyIdentity, WrittenLengthVerdict};
+
 use super::{ByteChunk, ByteString, SerializationProxyError};
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
 #[path = "serialization_proxy_test.rs"]
 mod tests;
-
-// The `SerializationIdentity` of each representation in Pekko.
-const BYTE_STRING1: u8 = 0;
-const BYTE_STRING1C: u8 = 1;
-const BYTE_STRINGS: u8 = 2;
-const BYTE_STRING2: u8 = 3;
 
 impl ByteString {
   /// Writes the byte string so that
@@ -64,18 +60,13 @@ impl ByteString {
   /// `i32::MAX` bytes, the longest array Pekko can hold.
   pub fn to_serialized_bytes(&self) -> Result<Vec<u8>, SerializationProxyError> {
     let parts = self.arrays();
+    let is_whole_array = parts.first().is_some_and(ByteChunk::is_full);
+    let identity = ProxyIdentity::of_fragments(parts.len(), is_whole_array);
     let mut out = Vec::new();
-    match parts {
-      | [] => {
-        out.push(BYTE_STRING1C);
-        write_length(&mut out, 0)?;
-      },
-      | [part] => out.push(if part.is_full() { BYTE_STRING1C } else { BYTE_STRING1 }),
-      | [_, _] => out.push(BYTE_STRING2),
-      | _ => {
-        out.push(BYTE_STRINGS);
-        write_length(&mut out, parts.len())?;
-      },
+    out.push(identity.to_byte());
+    // The number of parts, or the length of the one empty part.
+    if identity.fixed_count().is_none() || parts.is_empty() {
+      write_length(&mut out, parts.len())?;
     }
     for part in parts {
       write_length(&mut out, part.len())?;
@@ -97,35 +88,39 @@ impl ByteString {
   /// representation, a negative length, an end before the last part is
   /// complete, or three or more parts of which the first is empty.
   pub fn from_serialized_bytes(bytes: &[u8]) -> Result<Self, SerializationProxyError> {
-    let (&identity, mut input) = bytes.split_first().ok_or(SerializationProxyError::EndOfStream)?;
-    let count = match identity {
-      | BYTE_STRING1 | BYTE_STRING1C => 1,
-      | BYTE_STRING2 => 2,
-      | BYTE_STRINGS => read_int(&mut input)?,
-      | other => return Err(SerializationProxyError::InvalidIdentity(other)),
+    let (&first, mut input) = bytes.split_first().ok_or(SerializationProxyError::EndOfStream)?;
+    let identity = ProxyIdentity::from_byte(first).ok_or(SerializationProxyError::InvalidIdentity(first))?;
+    let count = match identity.fixed_count() {
+      | Some(count) => count,
+      | None => read_int(&mut input)?,
     };
     let mut parts = Vec::new();
-    // As in Pekko, a negative number of parts reads none.
+    let mut is_refused = false;
+    // As in Pekko, a negative number of parts reads none, and every part is read
+    // before an empty first one is refused.
     for index in 0..count {
       let part = read_part(&mut input)?;
-      if !part.is_empty() {
-        parts.push(ByteChunk::full(Arc::from(part)));
-      } else if index == 0 && count > 2 {
-        // Pekko reads every part before it rejects an empty first one.
-        for _ in 1..count {
-          read_part(&mut input)?;
-        }
-        return Err(SerializationProxyError::EmptyFirstPart);
+      match FragmentVerdict::decide(count, index, part.len()) {
+        | FragmentVerdict::Refuse => is_refused = true,
+        | FragmentVerdict::Keep if !is_refused => parts.push(ByteChunk::full(Arc::from(part))),
+        | FragmentVerdict::Keep | FragmentVerdict::LeaveOut => {},
       }
+    }
+    if is_refused {
+      return Err(SerializationProxyError::EmptyFirstPart);
     }
     Ok(Self::from_chunks(parts))
   }
 }
 
 fn write_length(out: &mut Vec<u8>, length: usize) -> Result<(), SerializationProxyError> {
-  let length = i32::try_from(length).map_err(|_| SerializationProxyError::LengthOverflow(length))?;
-  out.extend_from_slice(&length.to_be_bytes());
-  Ok(())
+  match WrittenLengthVerdict::decide(length) {
+    | WrittenLengthVerdict::Fits(length) => {
+      out.extend_from_slice(&length.to_be_bytes());
+      Ok(())
+    },
+    | WrittenLengthVerdict::Overflow => Err(SerializationProxyError::LengthOverflow(length)),
+  }
 }
 
 fn read_int(input: &mut &[u8]) -> Result<i32, SerializationProxyError> {
@@ -137,8 +132,13 @@ fn read_int(input: &mut &[u8]) -> Result<i32, SerializationProxyError> {
 // Checks the length against the input before anything is allocated for it.
 fn read_part<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], SerializationProxyError> {
   let length = read_int(input)?;
-  let length = usize::try_from(length).map_err(|_| SerializationProxyError::NegativeLength(length))?;
-  let (part, rest) = input.split_at_checked(length).ok_or(SerializationProxyError::EndOfStream)?;
-  *input = rest;
-  Ok(part)
+  match FragmentLengthVerdict::decide(length, input.len()) {
+    | FragmentLengthVerdict::Complete(length) => {
+      let (part, rest) = input.split_at(length);
+      *input = rest;
+      Ok(part)
+    },
+    | FragmentLengthVerdict::Negative => Err(SerializationProxyError::NegativeLength(length)),
+    | FragmentLengthVerdict::EndOfStream => Err(SerializationProxyError::EndOfStream),
+  }
 }

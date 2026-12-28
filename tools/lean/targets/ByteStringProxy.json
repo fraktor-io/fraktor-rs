@@ -1,0 +1,30 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/bytes/fragment_length_verdict.rs",
+    "crates/actor/domain/src/bytes/fragment_verdict.rs",
+    "crates/actor/domain/src/bytes/proxy_identity.rs",
+    "crates/actor/domain/src/bytes/written_length_verdict.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ByteStringProxy.lean",
+    "tools/lean/product/ByteStringProxy/*"
+  ],
+  "axioms_file": "product/ByteStringProxy/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::bytes::proxy_identity::ProxyIdentity::from_byte,crate::bytes::proxy_identity::ProxyIdentity::to_byte,crate::bytes::proxy_identity::ProxyIdentity::of_fragments,crate::bytes::proxy_identity::ProxyIdentity::fixed_count,crate::bytes::fragment_length_verdict::FragmentLengthVerdict::decide,crate::bytes::fragment_verdict::FragmentVerdict::decide,crate::bytes::written_length_verdict::WrittenLengthVerdict::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "ByteStringProxy.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "ByteStringProxy.lean",
+        "committed": "tools/lean/product/ByteStringProxy/Generated.lean"
+      }
+    ]
+  }
+}

@@ -250,6 +250,24 @@ structure actor.wheel_turn.WheelTurn where
   holder : Option Std.Usize
   turned_away : Bool
 
+/-- [fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict]
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 29:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive bytes.fragment_length_verdict.FragmentLengthVerdict where
+| Complete : Std.Usize → bytes.fragment_length_verdict.FragmentLengthVerdict
+| Negative : bytes.fragment_length_verdict.FragmentLengthVerdict
+| EndOfStream : bytes.fragment_length_verdict.FragmentLengthVerdict
+
+/-- [fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict]
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 30:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive bytes.fragment_verdict.FragmentVerdict where
+| Keep : bytes.fragment_verdict.FragmentVerdict
+| LeaveOut : bytes.fragment_verdict.FragmentVerdict
+| Refuse : bytes.fragment_verdict.FragmentVerdict
+
 /-- [fraktor_actor_domain::bytes::numeric_read_verdict::NumericReadVerdict]
     Source: 'crates/actor/domain/src/bytes/numeric_read_verdict.rs', lines 30:0-36:1
     Visibility: public -/
@@ -257,6 +275,24 @@ structure actor.wheel_turn.WheelTurn where
 inductive bytes.numeric_read_verdict.NumericReadVerdict where
 | Readable : bytes.numeric_read_verdict.NumericReadVerdict
 | OutOfBounds : bytes.numeric_read_verdict.NumericReadVerdict
+
+/-- [fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity]
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 29:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive bytes.proxy_identity.ProxyIdentity where
+| ByteString1 : bytes.proxy_identity.ProxyIdentity
+| ByteString1C : bytes.proxy_identity.ProxyIdentity
+| ByteStrings : bytes.proxy_identity.ProxyIdentity
+| ByteString2 : bytes.proxy_identity.ProxyIdentity
+
+/-- [fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict]
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 30:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive bytes.written_length_verdict.WrittenLengthVerdict where
+| Fits : Std.I32 → bytes.written_length_verdict.WrittenLengthVerdict
+| Overflow : bytes.written_length_verdict.WrittenLengthVerdict
 
 /-- [fraktor_actor_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
     Source: 'crates/actor/domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
