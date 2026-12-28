@@ -1,0 +1,40 @@
+{
+  "rust_paths": [
+    "crates/remote/domain/src/remote_deployer.rs",
+    "crates/remote/domain/src/remote_deployer/deploy_parse_verdict.rs",
+    "crates/remote/domain/src/remote_deployer/path_head.rs",
+    "crates/remote/domain/src/remote_deployer/remote_node_name.rs",
+    "crates/remote/domain/src/remote_deployer/remote_path_strip.rs",
+    "crates/remote/domain/src/remote_deployer/router_fallback_verdict.rs",
+    "crates/remote/domain/src/remote_deployer/router_shape.rs",
+    "crates/remote/domain/src/remote_deployer/target_nodes.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/RemoteDeployer.lean",
+    "tools/lean/product/RemoteDeployer/*"
+  ],
+  "axioms_file": "product/RemoteDeployer/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/remote/domain",
+    "start_from": "crate::remote_deployer::deploy_parse_verdict::DeployParseVerdict::of,crate::remote_deployer::router_fallback_verdict::RouterFallbackVerdict::of,crate::remote_deployer::remote_path_strip::RemotePathStrip::of,crate::remote_deployer::remote_path_strip::RemotePathStrip::HOP_ELEMENTS",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RemoteDeployer.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/RemoteDeployer/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/RemoteDeployer/Funs.lean"
+      }
+    ]
+  }
+}
