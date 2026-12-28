@@ -1,0 +1,9 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_misc_messages_contract.qnt",
+  "main": "remote_misc_messages_contract",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 120,
+  "full_max_steps": 6,
+  "full_timeout_sec": 240
+}

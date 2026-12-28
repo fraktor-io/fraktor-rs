@@ -1520,8 +1520,8 @@ pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::new(f
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::counts(watching: usize, watching_nodes: usize) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching_nodes(&self) -> usize	stored-value
-pub const fn fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp::address_uid(self) -> i32	stored-value
-pub const fn fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp::new(address_uid: i32) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp::address_uid(self) -> i32	remote-misc-messages
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp::new(address_uid: i32) -> Self	remote-misc-messages
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::default_address(&self) -> Option<&Address>	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::limits(&self) -> CompressionLimits	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::new(system: WeakActorSystem) -> Self	data-value
@@ -1529,8 +1529,8 @@ pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializ
 pub const fn fraktor_remote_kernel::kernel::serialization::CompressionLimits::max_actor_ref_entries(self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::CompressionLimits::max_class_manifest_entries(self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::CompressionLimits::new(max_actor_ref_entries: usize, max_class_manifest_entries: usize) -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::serialization::JavaOptional::empty() -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::serialization::JavaOptional::get(&self) -> Option<&Message>	stored-value
+pub const fn fraktor_remote_kernel::kernel::serialization::JavaOptional::empty() -> Self	remote-misc-messages
+pub const fn fraktor_remote_kernel::kernel::serialization::JavaOptional::get(&self) -> Option<&Message>	remote-misc-messages
 pub const fn fraktor_remote_kernel::kernel::serialization::MessageContainerSerializer::new(system: WeakActorSystem, identifier: SerializerId) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer::new(system: WeakActorSystem, identifier: SerializerId, default_address: Option<Address>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::serialization::SerializedMessage::new(message: Vec<u8>, serializer_id: SerializerId, manifest: String) -> Self	data-value
@@ -6924,7 +6924,7 @@ pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::w
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_default_address(default_address: Address) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_limits(limits: CompressionLimits) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_remote_deployment(limits: CompressionLimits, default_address: Option<Address>, factories: ActorFactoryRegistry, allow_list: RemoteDeploymentAllowList) -> SerializationSetup	remote-daemon-msg-create
-pub fn fraktor_remote_kernel::kernel::serialization::JavaOptional::of(value: Message) -> Result<Self, SerializationError>	data-value
+pub fn fraktor_remote_kernel::kernel::serialization::JavaOptional::of(value: Message) -> Result<Self, SerializationError>	remote-misc-messages
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::deserialize(&self, message: &SerializedMessage) -> Result<Message, SerializationError>	remote-message-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::new(system: WeakActorSystem, maximum_payload: usize) -> Self	remote-message-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError>	remote-message-serializer
@@ -13106,12 +13106,12 @@ pub struct fraktor_remote_kernel::kernel::remote_watcher::UnwatchRemote	remote-w
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatchRemote	remote-watcher-actor
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-value
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStatsQuery	remote-watcher-actor
-pub struct fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeat	data-value
-pub struct fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp	data-value
+pub struct fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeat	remote-misc-messages
+pub struct fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp	remote-misc-messages
 pub struct fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::CompressionLimits	data-value
-pub struct fraktor_remote_kernel::kernel::serialization::JavaOptional	data-value
+pub struct fraktor_remote_kernel::kernel::serialization::JavaOptional	remote-misc-messages
 pub struct fraktor_remote_kernel::kernel::serialization::MessageContainerSerializer	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::MessageSerializer	remote-message-serializer
 pub struct fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer	data-value
