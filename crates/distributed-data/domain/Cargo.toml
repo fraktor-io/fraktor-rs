@@ -15,7 +15,7 @@ exclude = ["**/*.qnt"]
 
 # No dependencies, of any kind: the crate is translated to Lean 4 with Charon and Aeneas, and
 # scripts/check_crate_dependencies.py keeps it so. The replays of `specs/` run in
-# tools/distributed-data-domain-replay.
+# tools/actor-architecture.
 
 [lints]
 workspace = true
