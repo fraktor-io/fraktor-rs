@@ -42,6 +42,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
   Done,
 };
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 
 use super::{
   actor_ref_resolve_caches::ActorRefResolveCachesId,
@@ -62,6 +63,7 @@ use super::{
 use crate::kernel::{
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   remote_deployer::RemoteScope,
+  remote_watcher::heartbeat_message::{RemoteWatcherHeartbeat, RemoteWatcherHeartbeatRsp},
 };
 
 /// Builds a [`SerializationSetup`] that installs the serializers of remoting: the one of the Artery
@@ -215,7 +217,10 @@ impl ArterySerializationSetup {
       types.register::<ActorRef>("org.apache.pekko.actor.ActorRef"),
       types.register::<PoisonPill>("org.apache.pekko.actor.PoisonPill$"),
       types.register::<Kill>("org.apache.pekko.actor.Kill$"),
+      types.register::<RemoteWatcherHeartbeat>("org.apache.pekko.remote.RemoteWatcher$Heartbeat$"),
+      types.register::<RemoteWatcherHeartbeatRsp>("org.apache.pekko.remote.RemoteWatcher$HeartbeatRsp"),
       types.register::<Done>("org.apache.pekko.Done"),
+      types.register::<NotUsed>("org.apache.pekko.NotUsed"),
       types.register::<Address>("org.apache.pekko.actor.Address"),
       types.register::<UniqueAddress>("org.apache.pekko.remote.UniqueAddress"),
       types.register::<ActorInitializationError>("org.apache.pekko.actor.ActorInitializationException"),

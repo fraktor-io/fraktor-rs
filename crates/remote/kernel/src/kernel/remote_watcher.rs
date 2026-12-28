@@ -26,6 +26,7 @@
 
 mod death_watch_event;
 mod expected_first_heartbeat;
+pub mod heartbeat_message;
 mod heartbeat_tick;
 mod reap_unreachable_tick;
 mod remote_actor_ref_id;

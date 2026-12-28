@@ -1534,6 +1534,8 @@ pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::new(f
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::counts(watching: usize, watching_nodes: usize) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::WatcherStats::watching_nodes(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp::address_uid(self) -> i32	stored-value
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp::new(address_uid: i32) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::default_address(&self) -> Option<&Address>	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::limits(&self) -> CompressionLimits	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::new(system: WeakActorSystem) -> Self	data-value
@@ -12097,6 +12099,7 @@ pub mod fraktor_remote_kernel::kernel::remote_deployment_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::remote_provider	namespace
 pub mod fraktor_remote_kernel::kernel::remote_provider::transport	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
+pub mod fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message	namespace
 pub mod fraktor_remote_kernel::kernel::serialization	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::artery	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::protobuf	namespace
@@ -13151,6 +13154,8 @@ pub struct fraktor_remote_kernel::kernel::remote_watcher::UnwatchRemote	remote-w
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatchRemote	remote-watcher-actor
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-value
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStatsQuery	remote-watcher-actor
+pub struct fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeat	data-value
+pub struct fraktor_remote_kernel::kernel::remote_watcher::heartbeat_message::RemoteWatcherHeartbeatRsp	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::CompressionLimits	data-value

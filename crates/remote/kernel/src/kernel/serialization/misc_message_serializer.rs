@@ -43,6 +43,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
   Done,
 };
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 
 use super::{
   actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, payload_support::PayloadSupport,
@@ -52,12 +53,14 @@ use super::{
 use crate::kernel::{
   control::{ControlPayload, ProtoWriter, UniqueAddress},
   remote_deployer::RemoteScope,
+  remote_watcher::heartbeat_message::{RemoteWatcherHeartbeat, RemoteWatcherHeartbeatRsp},
 };
 
 /// Wire serializer of the small messages of the actor module (`serializer id = 16`).
 ///
 /// Mirrors `org.apache.pekko.remote.serialization.MiscMessageSerializer` for the types this
-/// workspace has. Scala's `Option[Any]` is an `Option<Message>`.
+/// workspace has. Scala's `Option[Any]` is an `Option<Message>`. A `java.util.Optional` of a Pekko node is read
+/// as one too, and is written back as an `Option`.
 #[derive(Clone)]
 pub struct MiscMessageSerializer {
   system: WeakActorSystem,
@@ -84,10 +87,14 @@ impl MiscMessageSerializer {
   const LOCAL_SCOPE: &'static str = "LS";
   /// Upstream class name used in serialization configuration.
   pub const NAME: &'static str = "org.apache.pekko.remote.serialization.MiscMessageSerializer";
+  const NOT_USED: &'static str = "NU";
   const OPTION: &'static str = "C";
+  const OPTIONAL: &'static str = "H";
   const POISON_PILL: &'static str = "P";
   const RANDOM_POOL: &'static str = "RORP";
   const REMOTE_SCOPE: &'static str = "RS";
+  const REMOTE_WATCHER_HEARTBEAT: &'static str = "RWHB";
+  const REMOTE_WATCHER_HEARTBEAT_RSP: &'static str = "RWHR";
   const ROUND_ROBIN_POOL: &'static str = "RORRP";
   const SCATTER_GATHER_POOL: &'static str = "ROSGP";
   const STATUS_FAILURE: &'static str = "E";
@@ -167,14 +174,23 @@ impl MiscMessageSerializer {
     if message.is::<Kill>() {
       return Some(Self::KILL);
     }
+    if message.is::<RemoteWatcherHeartbeat>() {
+      return Some(Self::REMOTE_WATCHER_HEARTBEAT);
+    }
     if message.is::<Done>() {
       return Some(Self::DONE);
+    }
+    if message.is::<NotUsed>() {
+      return Some(Self::NOT_USED);
     }
     if message.is::<Address>() {
       return Some(Self::ADDRESS);
     }
     if message.is::<UniqueAddress>() {
       return Some(Self::UNIQUE_ADDRESS);
+    }
+    if message.is::<RemoteWatcherHeartbeatRsp>() {
+      return Some(Self::REMOTE_WATCHER_HEARTBEAT_RSP);
     }
     if message.is::<LocalScope>() {
       return Some(Self::LOCAL_SCOPE);
@@ -249,8 +265,17 @@ impl MiscMessageSerializer {
   }
 
   fn encode_value(&self, message: &Message) -> Option<Result<Vec<u8>, SerializationError>> {
-    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Done>() || message.is::<LocalScope>() {
+    if message.is::<PoisonPill>()
+      || message.is::<Kill>()
+      || message.is::<RemoteWatcherHeartbeat>()
+      || message.is::<LocalScope>()
+      || message.is::<NotUsed>()
+      || message.is::<Done>()
+    {
       return Some(Ok(Vec::new()));
+    }
+    if let Some(response) = message.downcast_ref::<RemoteWatcherHeartbeatRsp>() {
+      return Some(Ok(Self::encode_heartbeat_rsp(*response)));
     }
     if let Some(address) = message.downcast_ref::<Address>() {
       return Some(Self::encode_address(address));
@@ -336,6 +361,13 @@ impl MiscMessageSerializer {
     writer.finish()
   }
 
+  /// Writes the `Int` as a `uint64`, widened with its sign (`MiscMessageSerializer.scala:124-126`).
+  fn encode_heartbeat_rsp(response: RemoteWatcherHeartbeatRsp) -> Vec<u8> {
+    let mut writer = ProtoWriter::new();
+    writer.varint::<1>(i64::from(response.address_uid()).cast_unsigned());
+    writer.finish()
+  }
+
   fn encode_address(address: &Address) -> Result<Vec<u8>, SerializationError> {
     let (host, port) = address.host().zip(address.port()).ok_or_else(|| Self::incomplete_address(address))?;
     let mut writer = ProtoWriter::new();
@@ -363,8 +395,8 @@ impl MiscMessageSerializer {
     match manifest {
       | Self::IDENTIFY => Ok(Message::new(Identify::from_message(PayloadSupport::decode(&payload.nested(1), cx)?))),
       | Self::ACTOR_IDENTITY => self.decode_identity(&payload, cx),
-      | Self::OPTION if bytes.is_empty() => Ok(Message::new(None::<Message>)),
-      | Self::OPTION => Self::decode_some(&payload, cx),
+      | Self::OPTION | Self::OPTIONAL if bytes.is_empty() => Ok(Message::new(None::<Message>)),
+      | Self::OPTION | Self::OPTIONAL => Self::decode_some(&payload, cx),
       | Self::ACTOR_REF => self.actor_refs().decode(&payload).map(Message::new),
       | Self::STATUS_SUCCESS => {
         PayloadSupport::decode(&payload, cx).map(|value| Message::new(Status::success_message(value)))
@@ -398,7 +430,10 @@ impl MiscMessageSerializer {
     match manifest {
       | Self::POISON_PILL => Ok(Message::new(PoisonPill)),
       | Self::KILL => Ok(Message::new(Kill)),
+      | Self::REMOTE_WATCHER_HEARTBEAT => Ok(Message::new(RemoteWatcherHeartbeat)),
+      | Self::REMOTE_WATCHER_HEARTBEAT_RSP => Self::decode_heartbeat_rsp(bytes).map(Message::new),
       | Self::DONE => Ok(Message::new(Done)),
+      | Self::NOT_USED => Ok(Message::new(NotUsed)),
       | Self::LOCAL_SCOPE => Ok(Message::new(LocalScope)),
       | Self::REMOTE_SCOPE => Self::decode_remote_scope(bytes).map(Message::new),
       | Self::ADDRESS => Self::decode_address(bytes).map(Message::new),
@@ -460,6 +495,12 @@ impl MiscMessageSerializer {
     let own = text.strip_prefix(&path.to_string()).map(|rest| rest.chars().skip(2).collect());
     let cause = self.throwables().decode_optional_error(&payload.nested(3), cx)?;
     Ok(Message::new(ActorInitializationError::from_parts(actor, own.unwrap_or(text), cause)))
+  }
+
+  /// Keeps the low 32 bits of the UID, as `getUid.toInt` does (`MiscMessageSerializer.scala:523-525`).
+  fn decode_heartbeat_rsp(bytes: &[u8]) -> Result<RemoteWatcherHeartbeatRsp, SerializationError> {
+    let payload = ControlPayload::Message(bytes);
+    WireFields::new("WatcherHeartbeatResponse", &payload).int(1, "uid").map(RemoteWatcherHeartbeatRsp::new)
   }
 
   fn decode_remote_scope(bytes: &[u8]) -> Result<RemoteScope, SerializationError> {
