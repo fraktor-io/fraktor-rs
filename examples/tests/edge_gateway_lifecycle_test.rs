@@ -43,7 +43,7 @@ fn the_hub_forwards_messages_in_both_directions() {
 
   assert_eq!(sensor.tell(&message(DISPLAY, 1)), Ok(EdgeTellOutcome::Sent));
   assert_eq!(display.tell(&message(SENSOR, 2)), Ok(EdgeTellOutcome::Sent));
-  let forwarded = hub.forward().expect("the messages fit");
+  let forwarded = hub.forward();
 
   assert_eq!(forwarded, [(DISPLAY, EdgeTellOutcome::Sent), (SENSOR, EdgeTellOutcome::Sent)]);
   assert_eq!(numbers(&display.poll(&clock).expect("the display is connected")), [1]);
@@ -60,7 +60,7 @@ fn messages_wait_on_both_ends_and_arrive_in_order_after_the_reconnect_delay() {
     assert_eq!(sensor.tell(&message(DISPLAY, number)), Ok(EdgeTellOutcome::Sent));
     assert_eq!(display.tell(&message(SENSOR, number + 10)), Ok(EdgeTellOutcome::Queued));
   }
-  hub.forward().expect("the messages fit");
+  hub.forward();
   assert_eq!(hub.state(DISPLAY), Some(EdgeSessionState::Reconnecting));
   assert_eq!((hub.queued_messages(DISPLAY), display.queued_messages()), (3, 3));
 
@@ -71,7 +71,7 @@ fn messages_wait_on_both_ends_and_arrive_in_order_after_the_reconnect_delay() {
   hub.accept(DISPLAY, link).expect("the display is registered");
 
   assert_eq!(numbers(&display.poll(&clock).expect("the display is connected")), [1, 2, 3]);
-  hub.forward().expect("the messages fit");
+  hub.forward();
   assert_eq!(numbers(&sensor.poll(&clock).expect("the sensor is connected")), [11, 12, 13]);
   assert_eq!((hub.queued_messages(DISPLAY), display.queued_messages()), (0, 0));
   assert_eq!(hub.stop(), []);
@@ -86,7 +86,7 @@ fn a_full_queue_loses_the_message_that_the_policy_selects() {
     display.lose_link(&clock).expect("the display is connected");
     for number in 0..=last {
       assert_eq!(sensor.tell(&message(DISPLAY, number)), Ok(EdgeTellOutcome::Sent), "{policy:?}");
-      hub.forward().expect("the message fits");
+      hub.forward();
       sensor.poll(&clock).expect("the hub gives the sensor credit again");
     }
 
@@ -100,10 +100,10 @@ fn stopping_the_hub_returns_undelivered_messages_and_ends_the_connections() {
   let clock = VirtualClock::default();
   let (mut hub, mut sensor, mut display) = connected(EdgeOfflinePolicy::DropNewest, &clock);
   assert_eq!(sensor.tell(&message(EdgeActorId::new(99), 1)), Ok(EdgeTellOutcome::Sent));
-  assert_eq!(hub.forward().expect("an unknown target is no error"), []);
+  assert_eq!(hub.forward(), []);
   display.lose_link(&clock).expect("the display is connected");
   assert_eq!(sensor.tell(&message(DISPLAY, 2)), Ok(EdgeTellOutcome::Sent));
-  assert_eq!(hub.forward().expect("the message fits"), [(DISPLAY, EdgeTellOutcome::Queued)]);
+  assert_eq!(hub.forward(), [(DISPLAY, EdgeTellOutcome::Queued)]);
 
   assert_eq!(numbers(&hub.stop()), [1, 2]);
 
@@ -122,6 +122,120 @@ fn an_unregistered_device_is_refused() {
   assert_eq!(refused.kind(), io::ErrorKind::NotFound);
   device.poll(&clock).expect("the end of the connection is no error");
   assert_eq!(device.state(), EdgeSessionState::Reconnecting);
+}
+
+#[test]
+fn received_messages_survive_a_full_send_queue() {
+  let clock = VirtualClock::default();
+  let (mut hub, mut sensor, mut display) = connected(EdgeOfflinePolicy::DropNewest, &clock);
+  assert_eq!(display.tell(&message(SENSOR, 1)), Ok(EdgeTellOutcome::Sent));
+  hub.forward();
+  for number in 0..u8::try_from(PROFILE.max_outbound_queue()).expect("the queue is small") {
+    assert_eq!(sensor.tell(&message(DISPLAY, number)), Ok(EdgeTellOutcome::Sent));
+  }
+
+  assert_eq!(numbers(&sensor.poll(&clock).expect("a credit grant that does not fit is no error")), [1]);
+
+  hub.forward();
+  sensor.poll(&clock).expect("the send queue has room again");
+  for number in 0..u8::try_from(PROFILE.initial_credits()).expect("the window is small") {
+    assert_eq!(display.tell(&message(SENSOR, number)), Ok(EdgeTellOutcome::Sent));
+    let forwarded = hub.forward();
+    assert_eq!(forwarded, [(SENSOR, EdgeTellOutcome::Sent)], "the sensor made up for the credit");
+    display.poll(&clock).expect("the hub gives the display credit again");
+  }
+}
+
+#[test]
+fn frames_that_arrived_before_the_link_was_lost_are_delivered() {
+  let mut clock = VirtualClock::default();
+  let (mut hub, mut sensor, mut display) = connected(EdgeOfflinePolicy::DropNewest, &clock);
+  for number in [1, 2] {
+    assert_eq!(sensor.tell(&message(DISPLAY, number)), Ok(EdgeTellOutcome::Sent));
+  }
+  hub.forward();
+
+  display.lose_link(&clock).expect("the display is connected");
+  assert_eq!(display.state(), EdgeSessionState::Reconnecting);
+  clock.set(display.deadline_millis());
+  let link = display.reconnect(&clock).expect("the delay has passed").expect("the display dials");
+  hub.accept(DISPLAY, link).expect("the display is registered");
+
+  assert_eq!(numbers(&display.poll(&clock).expect("the display is connected")), [1, 2]);
+}
+
+#[test]
+fn polling_during_the_reconnect_delay_reports_nothing_and_keeps_the_deadline() {
+  let mut clock = VirtualClock::default();
+  let (hub, mut sensor, mut display) = connected(EdgeOfflinePolicy::DropNewest, &clock);
+  display.lose_link(&clock).expect("the display is connected");
+  assert_eq!(hub.stop(), []);
+
+  for now in [0, 100, 200] {
+    clock.set(now);
+    for device in [&mut sensor, &mut display] {
+      assert_eq!(device.poll(&clock).expect("a closed link is reported once"), []);
+      assert_eq!(device.state(), EdgeSessionState::Reconnecting);
+      assert_eq!(device.deadline_millis(), 500);
+    }
+  }
+}
+
+#[test]
+fn an_answered_handshake_is_not_given_up_at_the_connect_timeout() {
+  let mut clock = VirtualClock::default();
+  let (mut hub, mut sensor, mut display) = connected(EdgeOfflinePolicy::DropNewest, &clock);
+  display.lose_link(&clock).expect("the display is connected");
+  assert_eq!(sensor.tell(&message(DISPLAY, 1)), Ok(EdgeTellOutcome::Sent));
+  hub.forward();
+  clock.set(display.deadline_millis());
+  let link = display.reconnect(&clock).expect("the delay has passed").expect("the display dials");
+  hub.accept(DISPLAY, link).expect("the display is registered");
+
+  clock.set(display.deadline_millis());
+  assert!(display.reconnect(&clock).expect("the answer has arrived").is_none(), "dialed again");
+
+  assert_eq!(display.state(), EdgeSessionState::Active);
+  assert_eq!(numbers(&display.poll(&clock).expect("the display is connected")), [1]);
+}
+
+#[test]
+fn stopping_the_hub_reports_messages_that_it_has_not_forwarded() {
+  let clock = VirtualClock::default();
+  let (mut hub, mut sensor, mut display) = connected(EdgeOfflinePolicy::DropNewest, &clock);
+  display.lose_link(&clock).expect("the display is connected");
+  assert_eq!(sensor.tell(&message(DISPLAY, 1)), Ok(EdgeTellOutcome::Sent));
+  hub.forward();
+  for number in [2, 3] {
+    assert_eq!(sensor.tell(&message(DISPLAY, number)), Ok(EdgeTellOutcome::Sent));
+  }
+
+  let mut undelivered = numbers(&hub.stop());
+
+  undelivered.sort_unstable();
+  assert_eq!(undelivered, [1, 2, 3]);
+}
+
+#[test]
+fn a_message_too_large_for_its_target_costs_only_itself() {
+  let clock = VirtualClock::default();
+  let (mut hub, _sensor, mut display) = connected(EdgeOfflinePolicy::DropNewest, &clock);
+  let camera_id = EdgeActorId::new(3);
+  let mut camera = EdgeDevice::new(EdgeProfile::standard(), EdgeOfflinePolicy::DropNewest);
+  hub.register(camera_id, EdgeProfile::standard(), EdgeOfflinePolicy::DropNewest);
+  hub.accept(camera_id, camera.connect(&clock).expect("a new device can connect")).expect("the camera is registered");
+  camera.poll(&clock).expect("the hub answers the handshake");
+  let oversized = EdgeMessage::new(DISPLAY, vec![0; usize::from(PROFILE.max_frame_bytes())]);
+  for told in [&message(DISPLAY, 1), &oversized, &message(DISPLAY, 2), &message(SENSOR, 3)] {
+    assert_eq!(camera.tell(told), Ok(EdgeTellOutcome::Sent));
+  }
+
+  let forwarded = hub.forward();
+
+  let sent = |target| (target, EdgeTellOutcome::Sent);
+  assert_eq!(forwarded, [sent(DISPLAY), sent(DISPLAY), sent(SENSOR)]);
+  assert_eq!(numbers(&display.poll(&clock).expect("the display is connected")), [1, 2]);
+  assert_eq!(hub.stop(), [oversized]);
 }
 
 #[test]

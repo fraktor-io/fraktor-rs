@@ -9,6 +9,7 @@ use fraktor_edge_kernel::{
   EdgeGatewaySession,
 };
 use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
+use fraktor_edge_port::EdgeLinkPort;
 
 use super::MemoryLink;
 
@@ -19,6 +20,7 @@ use super::MemoryLink;
 #[derive(Debug, Default)]
 pub struct EdgeHub {
   spokes: BTreeMap<EdgeActorId, EdgeGatewaySession<MemoryLink>>,
+  /// Messages that no device gets, which [`Self::stop`] returns.
   dead_letters: Vec<EdgeMessage>,
 }
 
@@ -47,28 +49,37 @@ impl EdgeHub {
   pub fn accept(&mut self, id: EdgeActorId, link: MemoryLink) -> io::Result<()> {
     let session = self.spokes.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
     let delivered = session.open(link);
-    self.route(delivered).map(drop)
+    self.route(delivered);
+    Ok(())
   }
 
   /// Takes the messages that have arrived from every device and forwards them. Returns the target
-  /// and the outcome of each message for a registered device.
+  /// and the outcome of each message that its target can take.
   ///
-  /// # Errors
-  /// Returns an error if a message is too large for its target.
-  pub fn forward(&mut self) -> io::Result<Vec<(EdgeActorId, EdgeTellOutcome)>> {
+  /// A message for an unregistered device, or one too large for its target, has no outcome. It goes
+  /// to the dead letters, and the messages after it are still forwarded.
+  pub fn forward(&mut self) -> Vec<(EdgeActorId, EdgeTellOutcome)> {
     let delivered = self.spokes.values_mut().flat_map(EdgeGatewaySession::exchange).collect();
     self.route(delivered)
   }
 
-  /// Disconnects every device, and returns the messages that reached none.
+  /// Disconnects every device, and returns the messages that reached none. These include the messages
+  /// that have arrived but were not forwarded.
   #[must_use = "the returned messages are lost unless the caller reports them"]
   pub fn stop(mut self) -> Vec<EdgeMessage> {
     let mut undelivered = mem::take(&mut self.dead_letters);
-    undelivered.extend(self.spokes.values_mut().flat_map(EdgeGatewaySession::stop));
+    for session in self.spokes.values_mut() {
+      // A closed link takes no more frames, so the exchange cannot send a message that waits.
+      if let Some(link) = session.link_mut() {
+        link.close();
+      }
+      undelivered.extend(session.exchange());
+      undelivered.extend(session.stop());
+    }
     undelivered
   }
 
-  fn route(&mut self, delivered: Vec<EdgeMessage>) -> io::Result<Vec<(EdgeActorId, EdgeTellOutcome)>> {
+  fn route(&mut self, delivered: Vec<EdgeMessage>) -> Vec<(EdgeActorId, EdgeTellOutcome)> {
     let mut outcomes = Vec::new();
     for message in delivered {
       let target = message.target();
@@ -76,7 +87,10 @@ impl EdgeHub {
         self.dead_letters.push(message);
         continue;
       };
-      let outcome = session.tell(&message).map_err(io::Error::other)?;
+      let Ok(outcome) = session.tell(&message) else {
+        self.dead_letters.push(message);
+        continue;
+      };
       match &outcome {
         | EdgeTellOutcome::Sent | EdgeTellOutcome::Queued => {},
         | EdgeTellOutcome::QueuedAfterEviction(oldest) => self.dead_letters.push(oldest.clone()),
@@ -84,6 +98,6 @@ impl EdgeHub {
       }
       outcomes.push((target, outcome));
     }
-    Ok(outcomes)
+    outcomes
   }
 }

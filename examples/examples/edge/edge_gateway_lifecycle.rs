@@ -64,10 +64,10 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   }
 
   let told = tell(&mut sensor, DISPLAY, "reading-1")?;
-  let forwarded = hub.forward()?;
+  let forwarded = hub.forward();
   writeln!(out, "[forward] sensor={told:?} hub={forwarded:?} display={:?}", texts(&display.poll(&clock)?))?;
   let told = tell(&mut display, SENSOR, "ack-1")?;
-  let forwarded = hub.forward()?;
+  let forwarded = hub.forward();
   writeln!(out, "[reply] display={told:?} hub={forwarded:?} sensor={:?}", texts(&sensor.poll(&clock)?))?;
 
   display.lose_link(&clock)?;
@@ -75,7 +75,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   for reading in ["reading-2", "reading-3"] {
     send(&mut sensor, DISPLAY, reading)?;
   }
-  let forwarded = hub.forward()?;
+  let forwarded = hub.forward();
   writeln!(out, "[offline] display={:?} hub={:?}", display.state(), hub_state(&hub, DISPLAY)?)?;
   writeln!(out, "[offline] display_tell={told:?} waiting_in_device={}", display.queued_messages())?;
   writeln!(out, "[offline] forward={forwarded:?} waiting_in_hub={}", hub.queued_messages(DISPLAY))?;
@@ -86,16 +86,16 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let link = display.reconnect(&clock)?.ok_or(io::ErrorKind::NotConnected)?;
   hub.accept(DISPLAY, link)?;
   let readings = texts(&display.poll(&clock)?);
-  hub.forward()?;
+  hub.forward();
   let acks = texts(&sensor.poll(&clock)?);
   writeln!(out, "[reconnect] dialed_before_delay={early} dialed_at={deadline}ms display={:?}", display.state())?;
   writeln!(out, "[reconnect] display={readings:?} sensor={acks:?} waiting_in_hub={}", hub.queued_messages(DISPLAY))?;
 
   send(&mut sensor, UNREGISTERED, "lost-1")?;
-  hub.forward()?;
+  hub.forward();
   display.lose_link(&clock)?;
   send(&mut sensor, DISPLAY, "reading-4")?;
-  hub.forward()?;
+  hub.forward();
   let undelivered = hub.stop();
   sensor.poll(&clock)?;
   writeln!(out, "[shutdown] undelivered={:?} sensor={:?}", texts(&undelivered), sensor.state())

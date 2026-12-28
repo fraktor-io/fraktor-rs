@@ -2,7 +2,7 @@
 
 //! Host of one edge device.
 
-use std::io;
+use std::{io, mem};
 
 use fraktor_edge_kernel::{
   message::{EdgeMessage, EdgeTellOutcome},
@@ -19,6 +19,8 @@ pub struct EdgeDevice {
   bridge: EdgeClientBridge,
   link: MemoryLink,
   timer: ArmedDeadline,
+  /// Messages taken from the link that [`Self::poll`] has not returned yet.
+  received: Vec<EdgeMessage>,
 }
 
 impl EdgeDevice {
@@ -29,6 +31,7 @@ impl EdgeDevice {
       bridge: EdgeClientBridge::new(profile, policy),
       link: MemoryLink::disconnected(),
       timer: ArmedDeadline::default(),
+      received: Vec::new(),
     }
   }
 
@@ -62,22 +65,33 @@ impl EdgeDevice {
 
   /// Dials again once the reconnect delay has passed, and returns `None` before that.
   ///
+  /// Frames that have arrived are handled first, so an answered handshake is not given up.
+  ///
   /// # Errors
-  /// Returns an error if the bridge refuses the deadline or the new link.
+  /// Returns an error if a frame cannot be handled, or if the bridge refuses the deadline or the new
+  /// link.
   pub fn reconnect(&mut self, clock: &VirtualClock) -> io::Result<Option<MemoryLink>> {
+    self.receive(clock)?;
     match self.bridge.on_deadline(clock, &mut self.timer, &mut self.link).map_err(io::Error::other)? {
       | EdgeSessionState::Connecting => self.dial().map(Some),
       | _ => Ok(None),
     }
   }
 
-  /// Loses the connection, as a device does that leaves radio range.
+  /// Loses the connection, as a device does that leaves radio range. [`Self::poll`] still returns the
+  /// messages that arrived before.
   ///
   /// # Errors
-  /// Returns an error if the device has no connection to lose.
+  /// Returns an error if the device has no connection to lose, or if a frame that arrived before
+  /// cannot be handled. The connection has ended in both cases.
   pub fn lose_link(&mut self, clock: &VirtualClock) -> io::Result<()> {
     self.link.close();
-    self.bridge.on_link_closed(clock, &mut self.timer).map_err(io::Error::other)
+    let arrived = self.take_arrived();
+    self.bridge.on_link_closed(clock, &mut self.timer).map_err(io::Error::other)?;
+    match arrived {
+      | Ok(()) | Err(EdgeLinkError::Closed) => Ok(()),
+      | Err(error) => Err(io::Error::other(error)),
+    }
   }
 
   /// Sends `message` to the gateway, or keeps it while the device is offline.
@@ -90,20 +104,46 @@ impl EdgeDevice {
 
   /// Handles the frames from the gateway, gives it credit again, and returns the messages received.
   ///
+  /// A credit grant that does not fit the send queue is made up for by a later call.
+  ///
   /// # Errors
-  /// Returns an error if a frame cannot be handled. The end of the connection is not an error: it
-  /// starts the reconnect delay.
+  /// Returns an error if a frame cannot be handled. The messages received so far are then returned by
+  /// the next call. The end of the connection is not an error: it starts the reconnect delay.
   pub fn poll(&mut self, clock: &VirtualClock) -> io::Result<Vec<EdgeMessage>> {
-    match self.bridge.poll_link(&mut self.link) {
-      | Ok(_) => {},
-      | Err(EdgeLinkError::Closed) => self.lose_link(clock)?,
-      | Err(error) => return Err(io::Error::other(error)),
-    }
-    let received = self.bridge.drain_received();
+    self.receive(clock)?;
     if self.state() == EdgeSessionState::Active {
-      self.bridge.grant_credits(u16::MAX, &mut self.link).map_err(io::Error::other)?;
+      match self.bridge.grant_credits(u16::MAX, &mut self.link) {
+        | Ok(_) | Err(EdgeLinkError::Backpressure) => {},
+        | Err(error) => return Err(io::Error::other(error)),
+      }
     }
-    Ok(received)
+    Ok(mem::take(&mut self.received))
+  }
+
+  /// Handles the frames that have arrived, and starts the reconnect delay if the connection has ended.
+  /// Without a connection it does nothing, so the end is reported to the bridge only once.
+  fn receive(&mut self, clock: &VirtualClock) -> io::Result<()> {
+    if !matches!(self.state(), EdgeSessionState::Handshaking | EdgeSessionState::Active) {
+      return Ok(());
+    }
+    match self.take_arrived() {
+      | Ok(()) => Ok(()),
+      | Err(EdgeLinkError::Closed) => self.lose_link(clock),
+      | Err(error) => Err(io::Error::other(error)),
+    }
+  }
+
+  /// Moves the messages that have arrived to `received`. A reply that does not fit the send queue
+  /// costs only the frame that asked for it.
+  fn take_arrived(&mut self) -> Result<(), EdgeLinkError> {
+    let polled = loop {
+      match self.bridge.poll_link(&mut self.link) {
+        | Err(EdgeLinkError::Backpressure) => {},
+        | polled => break polled.map(drop),
+      }
+    };
+    self.received.append(&mut self.bridge.drain_received());
+    polled
   }
 
   fn dial(&mut self) -> io::Result<MemoryLink> {
