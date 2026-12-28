@@ -486,15 +486,9 @@ impl MiscMessageSerializer {
     }
   }
 
-  /// Refuses a null value, for which `Optional.of` throws (`MiscMessageSerializer.scala:473-480`).
+  /// Refuses a null value, as `Optional.of` does (`MiscMessageSerializer.scala:473-480`).
   fn decode_optional(bytes: &[u8], cx: &mut DeserializeContext<'_>) -> Result<JavaOptional, SerializationError> {
-    match Self::decode_option(bytes, cx)? {
-      | Some(value) if NullSerializer::is_null_message(&value) => {
-        Err(SerializationError::new(SerializationErrorKind::NotSerializable, "An Optional cannot hold null"))
-      },
-      | Some(value) => Ok(JavaOptional::of(value)),
-      | None => Ok(JavaOptional::empty()),
-    }
+    Self::decode_option(bytes, cx)?.map_or_else(|| Ok(JavaOptional::empty()), JavaOptional::of)
   }
 
   /// Reads the text without the path of the actor, which the exception puts in front of it again. A

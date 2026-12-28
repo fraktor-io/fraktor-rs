@@ -6924,7 +6924,7 @@ pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::w
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_default_address(default_address: Address) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_limits(limits: CompressionLimits) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_remote_deployment(limits: CompressionLimits, default_address: Option<Address>, factories: ActorFactoryRegistry, allow_list: RemoteDeploymentAllowList) -> SerializationSetup	remote-daemon-msg-create
-pub fn fraktor_remote_kernel::kernel::serialization::JavaOptional::of(value: Message) -> Self	data-value
+pub fn fraktor_remote_kernel::kernel::serialization::JavaOptional::of(value: Message) -> Result<Self, SerializationError>	data-value
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::deserialize(&self, message: &SerializedMessage) -> Result<Message, SerializationError>	remote-message-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::new(system: WeakActorSystem, maximum_payload: usize) -> Self	remote-message-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError>	remote-message-serializer

@@ -16,7 +16,10 @@
 
 //! The `java.util.Optional` that `MiscMessageSerializer.scala:114-119, 473-480` sends.
 
-use fraktor_actor_kernel::kernel::{message::Message, serialization::NullSerializer};
+use fraktor_actor_kernel::kernel::{
+  message::Message,
+  serialization::{NullSerializer, SerializationError, SerializationErrorKind},
+};
 
 /// A `java.util.Optional` on the wire, which Pekko keeps apart from a `scala.Option`.
 ///
@@ -35,13 +38,14 @@ impl JavaOptional {
 
   /// Creates an optional with `value`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `value` is the null message, as `Optional.of(null)` throws.
-  #[must_use]
-  pub fn of(value: Message) -> Self {
-    assert!(!NullSerializer::is_null_message(&value), "an Optional cannot hold null");
-    Self { value: Some(value) }
+  /// Returns an error when `value` is the null message, for which `Optional.of` throws.
+  pub fn of(value: Message) -> Result<Self, SerializationError> {
+    if NullSerializer::is_null_message(&value) {
+      return Err(SerializationError::new(SerializationErrorKind::IllegalArgument, "An Optional cannot hold null"));
+    }
+    Ok(Self { value: Some(value) })
   }
 
   /// The value, if there is one.
