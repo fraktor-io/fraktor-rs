@@ -13362,6 +13362,7 @@ pub struct fraktor_stream_kernel::kernel::error::MessageStreamError	gap-stream-r
 pub struct fraktor_stream_kernel::kernel::error::NeverMaterializedError	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::error::NoMoreElementsNeededError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::NormalShutdownError	stream-merge-hub
+pub struct fraktor_stream_kernel::kernel::error::NullElementError	stream-supervision-recovery-optional
 pub struct fraktor_stream_kernel::kernel::error::SpecViolationError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamDetachedError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamError	gap-stream-runtime

@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_port::execution_host;
 use fraktor_stream_domain::{async_slots::MapAsyncParallelismError, port::PortProtocolError};
 
-use super::MessageStreamError;
+use super::{MessageStreamError, NullElementError};
 use crate::kernel::{io::IllegalArgumentError, sync::Arc};
 use core::error;
 
@@ -74,7 +74,7 @@ impl StreamError {
   /// The failure of a `null` element (`ReactiveStreamsCompliance.elementMustNotBeNullException`).
   #[must_use]
   pub(crate) fn element_must_not_be_null() -> Self {
-    Self::from_message("Element must not be null, rule 2.13")
+    Self::from_error(NullElementError)
   }
 
   /// Converts a caught panic payload (`ExecutionHost::catch`) into a `StreamError`.
