@@ -23,9 +23,18 @@ mod support {
   pub(super) use test_nodes::TestNodes;
 }
 
-use std::{sync::Arc, thread, time::Duration};
+use std::{
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
+  thread,
+  time::Duration,
+};
 
-use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::coordinated_shutdown::CoordinatedShutdown, address::AddressFromUriString,
+};
 use fraktor_remote_testkit::{
   testconductor::{extension::TestConductorError, throttle_domain::Direction, RoleName},
   FakeClock,
@@ -114,4 +123,38 @@ fn a_node_that_shuts_down_leaves_the_test() {
   let asked = nodes.conductors[0].get_nodes().expect("the controller runs");
   assert_eq!(nodes.settle(asked).expect("the controller answers"), [RoleName::new("a")].into());
   nodes.finish();
+}
+
+/// Lets `a` shut down `b`, and returns whether `b` has run the tasks of its coordinated shutdown.
+fn cleans_up_when_shut_down(abort: bool) -> bool {
+  let mut nodes = start();
+  let has_cleaned_up = Arc::new(AtomicBool::new(false));
+  let noted = Arc::clone(&has_cleaned_up);
+  let coordinated = CoordinatedShutdown::get(&*nodes.specs[1].system_mut());
+  coordinated
+    .add_task("before-service-unbind", "clean-up", move || {
+      noted.store(true, Ordering::Release);
+      async { Ok(()) }
+    })
+    .expect("the phase is known");
+  let ended = nodes.conductors[0].shutdown(RoleName::new("b"), abort).expect("the controller runs");
+  nodes.settle(ended).expect("`b` ends");
+  while !nodes.specs[1].system_mut().when_terminated().is_completed() {
+    nodes.turn();
+    thread::yield_now();
+  }
+  nodes.finish();
+  has_cleaned_up.load(Ordering::Acquire)
+}
+
+// Player.scala:287-289: `terminate` runs the coordinated shutdown.
+#[test]
+fn a_node_that_shuts_down_cleans_up() {
+  assert!(cleans_up_when_shut_down(false));
+}
+
+// Player.scala:290-292 and ActorSystem.scala:1156-1165: `abort` does not run the coordinated shutdown.
+#[test]
+fn a_node_that_aborts_does_not_clean_up() {
+  assert!(!cleans_up_when_shut_down(true));
 }

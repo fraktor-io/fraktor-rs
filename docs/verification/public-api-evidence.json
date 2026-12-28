@@ -4729,15 +4729,17 @@
       "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#wait_for_tokens"
     ],
     "mbt": [
+      "remote-testconductor-client-end",
       "remote-testconductor-client-startup",
       "remote-testconductor-fault-injection",
       "remote-testconductor-half-close"
     ],
     "quint": [
+      "crates/remote/testkit/specs/interface/remote_testconductor_client_end_contract.qnt#invariant",
       "crates/remote/testkit/specs/interface/remote_testconductor_client_startup_contract.qnt#invariant",
       "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt#invariant"
     ],
-    "scope": "The test conductor, its players, and the simulated network between the nodes. A walk throttles, drops, and passes on what a node sends and receives, ends and opens the connection, closes one side while a write or unread input waits, and compares what each node hears, whether a write is acknowledged, and how the connection ends, with a negative control for each of nine rules. The commands take the way over the controller and the player of two real actor systems, except for the ends of a connection, which the players ignore as in Pekko and which the network does itself. A second walk starts a client before or after the controller, on the real player and the real connection of three actor systems whose clocks the test moves: the client starts with the last participant, or gives up when its last attempt fails, when a wait takes too long, or when its name is taken, with a negative control for each of five rules. The proofs cover the token bucket. The other operations of the conductor are covered by test_conductor_spec.rs."
+    "scope": "The test conductor, its players, and the simulated network between the nodes. A walk throttles, drops, and passes on what a node sends and receives, ends and opens the connection, closes one side while a write or unread input waits, and compares what each node hears, whether a write is acknowledged, and how the connection ends, with a negative control for each of nine rules. The commands take the way over the controller and the player of two real actor systems, except for the ends of a connection, which the players ignore as in Pekko and which the network does itself. A second walk starts a client before or after the controller, on the real player and the real connection of three actor systems whose clocks the test moves: the client starts with the last participant, or gives up when its last attempt fails, when a wait takes too long, or when its name is taken, with a negative control for each of five rules. A third walk closes the control channel of a client while a command waits for it, or shuts the client down with or without an abort, and compares what the requester is told, whether the server of the connection stops, and whether the node cleans up, with a negative control for each of four rules. The proofs cover the token bucket. The other operations of the conductor are covered by test_conductor_spec.rs."
   },
   "remote-throwable": {
     "mbt": [

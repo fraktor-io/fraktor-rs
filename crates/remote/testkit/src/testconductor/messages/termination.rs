@@ -17,9 +17,9 @@
 /// How a node ends (`shutdownOrExit` in `DataTypes.scala:60`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Termination {
-  /// Its actor system terminates.
+  /// Its actor system terminates, and runs its coordinated shutdown first (`Left(false)`).
   Shutdown,
-  /// Its actor system terminates without waiting for anything (`Left(true)`).
+  /// Its actor system terminates without its coordinated shutdown (`Left(true)`).
   Abort,
   /// Its process exits with this code.
   Exit(i32),
