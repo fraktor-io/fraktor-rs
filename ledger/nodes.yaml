@@ -10274,24 +10274,24 @@ nodes:
     module: actor-typed-tests
     class: ReliableDeliveryRandomSpec
     test_cases_approx: 4
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "2 of 4 cases are ported and pass with whole and with chunked messages (L156, L204). The two cases with a flaky DurableProducerQueue (L172, L187) need DurableProducerQueue, which is not implemented yet (#434)."
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: ['random', 'current-time-millis']
   depends_on_impl:
-    modules: []
+    modules: [actor-typed]
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-typed-testkit/bundle/tests/reliable_delivery_random_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/ReliableDeliverySpec.scala
   name: actor-typed-tests:ReliableDeliverySpec
@@ -11199,12 +11199,12 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: "None of the 5 cases (L60, L93, L147, L189, L244) can be ported yet: each one spawns WorkPullingProducerController, which is not implemented (#434)."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'await-assert', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
   depends_on_impl:
-    modules: []
+    modules: [actor-typed]
     coverage: approx
   cases:
     total: null
