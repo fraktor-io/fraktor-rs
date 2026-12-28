@@ -24,12 +24,12 @@ mod dispatched_routing_logic;
 mod reply;
 mod request;
 mod routees;
-mod routing_logic;
 mod state;
+mod tail_chopping_routing_logic;
 
 pub(crate) use dispatched_routing_logic::DispatchedTailChoppingRoutingLogic;
 pub(crate) use reply::TailChoppingReply;
 pub(crate) use request::TailChoppingRequest;
 pub(crate) use routees::TailChoppingRoutees;
-pub use routing_logic::TailChoppingRoutingLogic;
 pub(crate) use state::TailChoppingState;
+pub use tail_chopping_routing_logic::TailChoppingRoutingLogic;

@@ -18,6 +18,6 @@
 //!
 //! Mirrors `org.apache.pekko.event.MarkerLoggingAdapter`.
 
-mod adapter;
+mod log_marker_adapter;
 
-pub use adapter::LogMarkerAdapter;
+pub use log_marker_adapter::LogMarkerAdapter;

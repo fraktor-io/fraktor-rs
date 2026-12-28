@@ -315,7 +315,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/diagnostic_actor_logging.rs:40` | `DiagnosticActorLogging` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/actor/dropped.rs:33` | `Dropped` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
-| `crates/actor/kernel/src/kernel/actor/extension.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/actor/extension.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and the `Extension` marker trait. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/routing/router_config/from_config.rs:34` | `FromConfig` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/fsm/fsm_value.rs:73` | `StateFunction`, `PlainTransitionHandler`, `ViewTransitionHandler`, `TransitionHandler`, `ListenerTerminated`, `Fsm` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/construction.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
@@ -374,7 +374,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/timer/mode.rs:23` | `TimerMode` | VO (no decision) | Keep in kernel | — | — | — | Time enum without decision logic. Consuming logic is embedded in runtime timer (`timer_scheduler_impl.rs`). Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/actor/timer/msg_header.rs:25` | `TimerMsgHeader` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `timer::owner_id` |
 | `crates/actor/kernel/src/kernel/actor/timer/owner_id.rs:28` | `TimerOwnerId` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc) |
-| `crates/actor/kernel/src/kernel/actor/timer/scheduler.rs:29` | `TimerScheduler` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
+| `crates/actor/kernel/src/kernel/actor/timer/timer_scheduler.rs:29` | `TimerScheduler` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler_impl.rs:38` | `NotInfluenceCheck`, `TimerSchedulerImpl` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/transition.rs:25` | `Transition` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/actor/unhandled_message.rs:29` | `UnhandledMessage` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
@@ -502,7 +502,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/extension/extension_error.rs:30` | `ExtensionError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/extension/extension_id.rs:34` | `ExtensionId` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/extension/extension_startup.rs:27` | `RegisterStep`, `ExtensionStartup` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/actor/extension/extension_trait.rs:25` | `Extension` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
+| `crates/actor/kernel/src/kernel/actor/extension.rs:65` | `Extension` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:59` | `RegisterFn`, `LibraryExtension` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_system_value` |
 
 ### 8.10 `kernel/actor/logging` (26 files)
@@ -522,14 +522,14 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/logging/log_event.rs:32` | `LogEvent` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/logging/log_level.rs:29` | `LogLevel` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `debug`, `error`, `info`. Ordering is pure, but `event_class` names log types via `TypeId` |
 | `crates/actor/kernel/src/kernel/actor/logging/log_marker.rs:50` | `LogMarker` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
-| `crates/actor/kernel/src/kernel/actor/logging/marker/adapter.rs:38` | `LogMarkerAdapter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `default_logging_filter`, `error`, `event_stream`, `info`, and others |
+| `crates/actor/kernel/src/kernel/actor/logging/marker/log_marker_adapter.rs:38` | `LogMarkerAdapter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `default_logging_filter`, `error`, `event_stream`, `info`, and others |
 | `crates/actor/kernel/src/kernel/actor/logging/log_publisher.rs:64` | `LogPublisher` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_initialization_error.rs:31` | `LoggerInitializationError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_initialized.rs:25` | `LoggerInitialized` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor`, `default_logger`, `props` |
 | `crates/actor/kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `logger_spec`, `setup_trait` |
 | `crates/actor/kernel/src/kernel/actor/logging/filter/logging_filter.rs:34` | `LoggingFilter` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
-| `crates/actor/kernel/src/kernel/actor/logging/filter/setup.rs:27` | `Factory`, `LoggingFilterSetup` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/actor/logging/filter/logging_filter_setup.rs:27` | `Factory`, `LoggingFilterSetup` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/logging/logging_receive.rs:48` | `LoggingReceive` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
 | `crates/actor/kernel/src/kernel/actor/logging/mdc_value.rs:26` | `Value`, `Comparison`, `MdcValue` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/logging/std_out/standard_out_logger.rs:43` | `StandardOutLogger` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
