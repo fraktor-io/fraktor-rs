@@ -30,7 +30,9 @@ use super::{
 };
 use crate::kernel::{
   attributes::Attributes,
+  dsl::Source,
   error::StreamError,
+  operators::basic_sources_sinks::MaybePromise,
   shape::{Inlet, Outlet, Shape, UniformFanInShape, UniformFanOutShape},
   traversal::{MatValue, NotUsed, SinkModule, SourceModule, TraversalBuilder},
 };
@@ -279,6 +281,29 @@ impl GraphDsl {
       Ok(())
     });
     Mat::new(self.builder_id, slot)
+  }
+
+  /// Adds an outlet that emits the value of `mat` once per materialization and then completes, and
+  /// hands `mat` back (`Builder.materializedValue`, `Graph.scala:1787-1791`).
+  ///
+  /// Call it again with the returned handle for another outlet of the same value. Feeding the
+  /// outlet to the stage that produces the value can deadlock the stream.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`GraphWiringError::BuilderRejected`] if an earlier error rejected the builder, and
+  /// [`GraphWiringError::ForeignMatValue`] if `mat` belongs to another builder.
+  pub fn materialized_value<M: Clone + Send + 'static>(
+    &mut self,
+    mat: Mat<M>,
+  ) -> Result<(Outlet<M>, Mat<M>), GraphWiringError> {
+    let (outlet, promise) = Source::maybe().graph().add_to(self)?;
+    let mat = self.combine(mat, promise, |value: M, promise: MaybePromise<M>| {
+      let first = promise.try_success(Some(value.clone()));
+      debug_assert!(first, "a new materialization has a new promise");
+      value
+    })?;
+    Ok((outlet, mat))
   }
 
   /// Embeds every stage, wire, and value operation of `graph` without additional attributes.

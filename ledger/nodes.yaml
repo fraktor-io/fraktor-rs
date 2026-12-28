@@ -34816,10 +34816,10 @@ nodes:
     module: stream-tests
     class: GraphMatValueSpec
     test_cases_approx: 17
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 2 件を graph_mat_value_spec.rs へ移植。うち reusable_traversal_materializes_independent_values は低層 Traversal の補助試験で移植済みに数えない（原典のケースは #112、残余ケース/GAP 追跡中）。"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'stream-testkit']
     premise_flags: []
@@ -34828,17 +34828,21 @@ nodes:
     coverage: approx
   cases:
     total: 17
-    ported: 1
-    passing: 1
+    ported: 17
+    passing: 17
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/graph_mat_value_spec.rs
     tests_not_counted:
+    - test: transform_side_effect_runs_even_when_result_is_discarded
+      kind: auxiliary
+      reason: "低層 Traversal の変換が、値を捨てても実行されることの補助試験。原典のケース（GraphMatValueSpec.scala:198-218）は公開 DSL の試験で数える（#112）。"
     - test: reusable_traversal_materializes_independent_values
       kind: auxiliary
-      reason: "低層 Traversal を 2 回実体化する補助試験。同一 Source.fromGraph を 2 回 runWith する原典のケース（GraphMatValueSpec.scala:276-293）は、公開 DSL の API が足りず未移植で、#112 で追跡する。"
+      reason: "低層 Traversal を 2 回実体化する補助試験。原典のケース（GraphMatValueSpec.scala:277-294）は公開 DSL の試験で数える（#112）。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeLatestSpec.scala
   name: stream-tests:GraphMergeLatestSpec
   kind: test
