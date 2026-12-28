@@ -15,18 +15,47 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Ports of the typed reverse-arrow cases of ReverseArrowSpec.scala (Pekko v2.0.0).
+//!
+//! `SinkShape` is an [`Inlet`] and `SourceShape` an [`Outlet`] here, and a blueprint joins the
+//! builder before it is wired, which `<~` does upstream in one step (`Graph.scala:1896-1927`). The
+//! arrows that must not compile, `not work from Source` among them, are the `compile_fail` examples
+//! of [`GraphDsl::to`].
 
 extern crate fraktor_actor;
 
 use fraktor_stream_kernel::kernel::{
+  dsl::{Flow, RunnableGraph, Sink, Source},
   graph_ops::{
     junction::{Broadcast, Merge},
     GraphDsl, GraphFlow, Mat,
   },
+  shape::{FlowShape, Inlet, Outlet},
   stage::MaterializationEnv,
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphVecSource};
+use fraktor_stream_testkit::testkit::TestSubscriber;
+
+use super::stream_system::StreamSystem;
+
+fn source() -> Source<i32> {
+  Source::from_vec(vec![1, 2, 3])
+}
+
+/// Adds `source` and drops its materialized value (`Builder.add`).
+fn add_source(b: &mut GraphDsl, source: &Source<i32>) -> Outlet<i32> {
+  let (outlet, mat) = source.graph().add_to(b).unwrap();
+  b.discard(mat).unwrap();
+  outlet
+}
+
+/// Adds `flow` and drops its materialized value (`Builder.add`).
+fn add_flow(b: &mut GraphDsl, flow: &Flow<i32, i32, NotUsed>) -> FlowShape<i32, i32> {
+  let (shape, mat) = flow.graph().add_to(b).unwrap();
+  b.discard(mat).unwrap();
+  shape
+}
 
 fn execute(builder: GraphDsl, observed: Mat<GraphSeqResult<i32>>) {
   let (mut graph, observed) = builder.build(observed).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
@@ -35,6 +64,134 @@ fn execute(builder: GraphDsl, observed: Mat<GraphSeqResult<i32>>) {
   assert_eq!(observed.elements(), [1, 2, 3]);
   assert_eq!(observed.terminal(), Some(Ok(())));
   assert!(graph.is_completed());
+}
+
+/// `ReverseArrowSpec.scala:31-40`.
+#[test]
+fn work_from_inlets() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let inlet: Inlet<i32> = s;
+  let outlet = add_source(&mut b, &source());
+  b.to(inlet).from(outlet).unwrap();
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:42-51`.
+#[test]
+fn work_from_sink_shape() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let outlet = add_source(&mut b, &source());
+  b.to(s).from(outlet).unwrap();
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:53-64`.
+#[test]
+fn work_from_sink() {
+  let mat = StreamSystem::start();
+  let sub = TestSubscriber::manual_probe();
+  let mut b = GraphDsl::new();
+  let (inlet, unused) = Sink::from_subscriber(sub.clone()).graph().add_to(&mut b).unwrap();
+  b.discard(unused).unwrap();
+  let outlet = add_source(&mut b, &source());
+  b.to(inlet).from(outlet).unwrap();
+  RunnableGraph::from_graph(b.build_closed().unwrap()).run(&mat).unwrap();
+  sub.expect_subscription().request(10).unwrap();
+  sub.expect_next_n_elements([1, 2, 3]).expect_complete();
+}
+
+/// `ReverseArrowSpec.scala:66-73`; `o <~ source` is a `compile_fail` example of `GraphDsl::to`.
+#[test]
+fn not_work_from_outlets() {
+  let mut b = GraphDsl::new();
+  let o: Outlet<i32> = add_source(&mut b, &source());
+  let (sink, observed) = b.add_mat(GraphSeqSink::new());
+  b.to(sink).from(o).unwrap();
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:75-82`; `o <~ source` is a `compile_fail` example of `GraphDsl::to`.
+#[test]
+fn not_work_from_source_shape() {
+  let mut b = GraphDsl::new();
+  let o = b.add(GraphVecSource::new([1, 2, 3]));
+  let (sink, observed) = b.add_mat(GraphSeqSink::new());
+  b.to(sink).from(o).unwrap();
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:88-99`.
+#[test]
+fn work_from_flow_shape() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let f = add_flow(&mut b, &Flow::from_graph(GraphFlow::identity()));
+  let outlet = add_source(&mut b, &source());
+  b.to(f.inlet()).from(outlet).unwrap();
+  b.from(f.outlet()).to(s).unwrap();
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:101-113`.
+#[test]
+fn work_from_uniform_fan_in_shape() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let f = b.add(Merge::new(2, false).unwrap());
+  let first = add_source(&mut b, &source());
+  assert_eq!(b.connect_to_fan_in(first, &f).unwrap(), f.in_port(0));
+  let second = add_source(&mut b, &Source::from_vec(Vec::new()));
+  assert_eq!(b.connect_to_fan_in(second, &f).unwrap(), f.in_port(1));
+  b.from(f.outlet()).to(s).unwrap();
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:115-127`.
+#[test]
+fn work_from_uniform_fan_out_shape() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let f = b.add(Broadcast::new(2, false).unwrap());
+  let outlet = add_source(&mut b, &source());
+  b.to(f.inlet()).from(outlet).unwrap();
+  let (ignore, completion) = Sink::ignore().graph().add_to(&mut b).unwrap();
+  b.discard(completion).unwrap();
+  assert_eq!(b.connect_from_fan_out(&f, ignore).unwrap(), f.out(0));
+  assert_eq!(b.connect_from_fan_out(&f, s).unwrap(), f.out(1));
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:141-151`.
+#[test]
+fn work_towards_source_shape() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let o = b.add(GraphVecSource::new([1, 2, 3]));
+  b.to(s).from(o).unwrap();
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:153-162`.
+#[test]
+fn work_towards_source() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let outlet = add_source(&mut b, &source());
+  b.to(s).from(outlet).unwrap();
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:237-246`.
+#[test]
+fn work_across_a_flow() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let flow = add_flow(&mut b, &Flow::from_graph(GraphFlow::identity()));
+  let outlet = add_source(&mut b, &source());
+  b.to(s).from_flow(&flow).unwrap().from(outlet).unwrap();
+  execute(b, observed);
 }
 
 #[test]

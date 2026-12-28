@@ -344,6 +344,104 @@ impl GraphDsl {
   }
 
   /// Starts chained port operations from the target inlet (`<~`).
+  ///
+  /// The arrow starts at an inlet:
+  ///
+  /// ```
+  /// # use fraktor_actor_port::ExecutionHost;
+  /// # struct Host;
+  /// # impl ExecutionHost for Host {
+  /// #   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), Box<dyn core::any::Any + Send>> {
+  /// #     body();
+  /// #     Ok(())
+  /// #   }
+  /// #   fn resume(&self, _payload: Box<dyn core::any::Any + Send>) -> ! {
+  /// #     panic!("resumed")
+  /// #   }
+  /// #   fn context_id(&self) -> Option<usize> {
+  /// #     None
+  /// #   }
+  /// #
+  /// #   fn random_u64(&self) -> u64 {
+  /// #     0x5eed
+  /// #   }
+  /// # }
+  /// # fraktor_actor_port::define_execution_host!(Host);
+  /// use fraktor_stream_kernel::kernel::{
+  ///   dsl::{Sink, Source},
+  ///   graph_ops::GraphDsl,
+  /// };
+  ///
+  /// let mut b = GraphDsl::new();
+  /// let (outlet, _mat) = Source::single(1).graph().add_to(&mut b).unwrap();
+  /// let (inlet, _mat) = Sink::<i32, _>::ignore().graph().add_to(&mut b).unwrap();
+  /// b.to(inlet).from(outlet).unwrap();
+  /// ```
+  ///
+  /// An outlet, which is also the shape of a source, does not compile there:
+  ///
+  /// ```compile_fail
+  /// # use fraktor_actor_port::ExecutionHost;
+  /// # struct Host;
+  /// # impl ExecutionHost for Host {
+  /// #   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), Box<dyn core::any::Any + Send>> {
+  /// #     body();
+  /// #     Ok(())
+  /// #   }
+  /// #   fn resume(&self, _payload: Box<dyn core::any::Any + Send>) -> ! {
+  /// #     panic!("resumed")
+  /// #   }
+  /// #   fn context_id(&self) -> Option<usize> {
+  /// #     None
+  /// #   }
+  /// #
+  /// #   fn random_u64(&self) -> u64 {
+  /// #     0x5eed
+  /// #   }
+  /// # }
+  /// # fraktor_actor_port::define_execution_host!(Host);
+  /// use fraktor_stream_kernel::kernel::{
+  ///   dsl::{Sink, Source},
+  ///   graph_ops::GraphDsl,
+  /// };
+  ///
+  /// let mut b = GraphDsl::new();
+  /// let (outlet, _mat) = Source::single(1).graph().add_to(&mut b).unwrap();
+  /// let (other, _mat) = Source::single(1).graph().add_to(&mut b).unwrap();
+  /// b.to(other).from(outlet).unwrap();
+  /// ```
+  ///
+  /// Neither does a source:
+  ///
+  /// ```compile_fail
+  /// # use fraktor_actor_port::ExecutionHost;
+  /// # struct Host;
+  /// # impl ExecutionHost for Host {
+  /// #   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), Box<dyn core::any::Any + Send>> {
+  /// #     body();
+  /// #     Ok(())
+  /// #   }
+  /// #   fn resume(&self, _payload: Box<dyn core::any::Any + Send>) -> ! {
+  /// #     panic!("resumed")
+  /// #   }
+  /// #   fn context_id(&self) -> Option<usize> {
+  /// #     None
+  /// #   }
+  /// #
+  /// #   fn random_u64(&self) -> u64 {
+  /// #     0x5eed
+  /// #   }
+  /// # }
+  /// # fraktor_actor_port::define_execution_host!(Host);
+  /// use fraktor_stream_kernel::kernel::{
+  ///   dsl::{Sink, Source},
+  ///   graph_ops::GraphDsl,
+  /// };
+  ///
+  /// let mut b = GraphDsl::new();
+  /// let (outlet, _mat) = Source::single(1).graph().add_to(&mut b).unwrap();
+  /// b.to(Source::single(1)).from(outlet).unwrap();
+  /// ```
   pub fn to<T>(&mut self, inlet: Inlet<T>) -> ReversePortOps<'_, T> {
     ReversePortOps::new(self, inlet)
   }
