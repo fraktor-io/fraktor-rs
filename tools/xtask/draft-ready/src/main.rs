@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 use draft_ready::Failure::{Skip, Stop};
 use draft_ready::{
-  count_queued_heavy_runs, parse_merge_queue_depth, reconcile_with_refresh, Failure, Limits, Nodes, PrRunnerCounts,
-  ReconcileOptions, RefreshNeed, ResourceRefresh, RunnerPages, Snapshot,
+  count_queued_heavy_runs, parse_merge_queue_depth, queued_page, reconcile_with_refresh, Failure, Limits, Nodes,
+  PrRunnerCounts, ReconcileOptions, RefreshNeed, ResourceRefresh, RunnerPages, Snapshot,
 };
 use draft_ready_domain::admission::{
   isolate_forbidden, parse_backpressure_limit, parse_runner_headroom_limit, BackpressureLimit, RunnerHeadroomLimit,
 };
-use draft_ready_domain::queued_page::{decide_queued_page, QueuedPageDecision};
+use draft_ready_domain::queued_page::{decide_queued_page, QueuedPageDecision, QUEUED_RUNS_PER_PAGE};
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 use std::{
@@ -21,7 +21,7 @@ use std::{
 const READ_RETRY_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 4_000, 2, 3, Some(3_000));
 const QUEUED_RUNS_RETRY_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 8_000, 2, 5, Some(15_000));
 const TIMEOUT_EXIT_CODE: i32 = 124;
-const QUEUED_RUNS_ENDPOINT: &str = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100";
+const WORKFLOWS_ENDPOINT_PREFIX: &str = "/repos/fraktor-io/fraktor-rs/actions/workflows/";
 const PR_RUNNERS_ENDPOINT_PREFIX: &str = "/repos/fraktor-io/fraktor-rs/actions/runners?per_page=100&page=";
 const LIST: &str = r#"query($cursor:String){
   repository(owner:"fraktor-io", name:"fraktor-rs"){
@@ -144,33 +144,46 @@ fn decode_rest(operation: &'static str, success: bool, stdout: &[u8], stderr: &[
   Ok(body)
 }
 
-fn queued_runs_retry_delay(body: &Value, backoff: &mut BackoffSchedule) -> Option<u64> {
-  let total = body["total_count"].as_u64()?;
-  let runs = body["workflow_runs"].as_array()?;
-  match decide_queued_page(total, runs.is_empty(), backoff.next_delay_ms(None)) {
+/// Asks for one workflow at a time, so the queued runs of light workflows cannot fill the list.
+fn queued_runs_endpoint(workflow_path: &str, pages_before: u32) -> String {
+  let file = workflow_path.rsplit('/').next().unwrap_or(workflow_path);
+  let page = u64::from(pages_before) + 1;
+  format!("{WORKFLOWS_ENDPOINT_PREFIX}{file}/runs?status=queued&per_page={QUEUED_RUNS_PER_PAGE}&page={page}")
+}
+
+fn queued_runs_retry_delay(pages_before: u32, body: &Value, backoff: &mut BackoffSchedule) -> Option<u64> {
+  let (total, runs) = queued_page(body).ok()?;
+  match decide_queued_page(pages_before, total, runs.len() as u64, backoff.next_delay_ms(None)) {
     | QueuedPageDecision::RetryAfter(delay_ms) => Some(delay_ms),
-    | QueuedPageDecision::Count | QueuedPageDecision::Stop => None,
+    | QueuedPageDecision::Count | QueuedPageDecision::ReadNext | QueuedPageDecision::Backpressure => None,
   }
 }
 
-fn rest_with_retry<F, S>(operation: &'static str, mut exec: F, mut sleep_fn: S) -> Result<Value, Failure>
+/// `queued_pages_before` is set for a page of queued runs, which is read again when it is empty
+/// although runs are left.
+fn rest_with_retry<F, S>(
+  operation: &'static str,
+  queued_pages_before: Option<u32>,
+  mut exec: F,
+  mut sleep_fn: S,
+) -> Result<Value, Failure>
 where
   F: FnMut() -> Result<(bool, Option<i32>, Vec<u8>, Vec<u8>), Failure>,
   S: FnMut(Duration),
 {
-  let queued_runs = operation == "queued-runs";
-  let mut backoff = BackoffSchedule::new(if queued_runs { QUEUED_RUNS_RETRY_POLICY } else { READ_RETRY_POLICY });
+  let mut backoff =
+    BackoffSchedule::new(if queued_pages_before.is_some() { QUEUED_RUNS_RETRY_POLICY } else { READ_RETRY_POLICY });
   loop {
     let (success, code, stdout, stderr) = exec()?;
     let delay_ms = match decode_rest(operation, success, &stdout, &stderr) {
-      | Ok(body) if queued_runs => {
-        let Some(delay_ms) = queued_runs_retry_delay(&body, &mut backoff) else {
+      | Ok(body) => {
+        let retry = queued_pages_before.and_then(|pages| queued_runs_retry_delay(pages, &body, &mut backoff));
+        let Some(delay_ms) = retry else {
           return Ok(body);
         };
         eprintln!("draft-ready: queued-runs: retrying incomplete queued runs after {delay_ms} ms");
         delay_ms
       },
-      | Ok(body) => return Ok(body),
       // The first two wait slots also cover transport failures.
       | Err(err @ Stop(_, "REST request failed"))
         if backoff.retries_planned() < READ_RETRY_POLICY.max_attempts - 1
@@ -184,19 +197,21 @@ where
   }
 }
 
-fn queued_heavy_runs(auth: &Credentials) -> Result<u32, Failure> {
-  let body = rest_with_retry(
-    "queued-runs",
-    || {
-      let out = auth
-        .rest_command(QUEUED_RUNS_ENDPOINT)
-        .output()
-        .map_err(|_| Stop("queued-runs", "cannot start gh via timeout"))?;
-      Ok((out.status.success(), out.status.code(), out.stdout, out.stderr))
-    },
-    thread::sleep,
-  )?;
-  count_queued_heavy_runs(&body)
+/// `None` holds regular promotions without failing the run.
+fn queued_heavy_runs(auth: &Credentials) -> Result<Option<u32>, Failure> {
+  count_queued_heavy_runs(|workflow_path, pages_before| {
+    let endpoint = queued_runs_endpoint(workflow_path, pages_before);
+    rest_with_retry(
+      "queued-runs",
+      Some(pages_before),
+      || {
+        let out =
+          auth.rest_command(&endpoint).output().map_err(|_| Stop("queued-runs", "cannot start gh via timeout"))?;
+        Ok((out.status.success(), out.status.code(), out.stdout, out.stderr))
+      },
+      thread::sleep,
+    )
+  })
 }
 
 fn pr_runners(auth: &Credentials) -> Result<PrRunnerCounts, Failure> {
@@ -206,6 +221,7 @@ fn pr_runners(auth: &Credentials) -> Result<PrRunnerCounts, Failure> {
     let endpoint = format!("{PR_RUNNERS_ENDPOINT_PREFIX}{page}");
     let body = rest_with_retry(
       "pr-runners",
+      None,
       || {
         let out = auth
           .rest_runners_command(&endpoint)
@@ -512,7 +528,7 @@ fn refresh_live_resources(auth: &Credentials, need: RefreshNeed, poll_error: &mu
   };
   let queued_heavy_runs = if need.queued_heavy_runs {
     match queued_heavy_runs(auth) {
-      | Ok(count) => Some(count),
+      | Ok(count) => count,
       | Err(err) => {
         record_poll_error(poll_error, err);
         None
@@ -563,7 +579,7 @@ fn run() -> Result<(), Failure> {
   let mut poll_error = None;
   let queued = match parse_backpressure_limit(&raw_max_queued) {
     | BackpressureLimit::Max(_) => match queued_heavy_runs(&auth) {
-      | Ok(count) => Some(count),
+      | Ok(count) => count,
       | Err(err) => {
         record_poll_error(&mut poll_error, err);
         None

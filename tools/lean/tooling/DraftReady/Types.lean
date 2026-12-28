@@ -79,13 +79,14 @@ inductive admission.Verdict where
 | InvalidCap : admission.Verdict
 
 /-- [draft_ready_domain::queued_page::queued_page_decision::QueuedPageDecision]
-    Source: 'src/queued_page/queued_page_decision.rs', lines 5:0-12:1
+    Source: 'src/queued_page/queued_page_decision.rs', lines 5:0-14:1
     Visibility: public -/
 @[discriminant isize]
 inductive queued_page.queued_page_decision.QueuedPageDecision where
 | Count : queued_page.queued_page_decision.QueuedPageDecision
+| ReadNext : queued_page.queued_page_decision.QueuedPageDecision
 | RetryAfter : Std.U64 → queued_page.queued_page_decision.QueuedPageDecision
-| Stop : queued_page.queued_page_decision.QueuedPageDecision
+| Backpressure : queued_page.queued_page_decision.QueuedPageDecision
 
 /-- [draft_ready_domain::queued_run::queued_run_event::QueuedRunEvent]
     Source: 'src/queued_run/queued_run_event.rs', lines 5:0-10:1

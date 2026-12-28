@@ -334,27 +334,77 @@ def admission.isolate_forbidden
        else ok node_path
   else ok false
 
+/-- [draft_ready_domain::queued_page::QUEUED_RUNS_PER_PAGE]
+    Source: 'src/queued_page.rs', lines 8:0-8:42
+    Visibility: public -/
+@[global_simps, irreducible]
+def queued_page.QUEUED_RUNS_PER_PAGE : Std.U64 := 100#u64
+
+/-- [draft_ready_domain::queued_page::MAX_COUNTED_QUEUED_RUNS]
+    Source: 'src/queued_page.rs', lines 11:0-11:45
+    Visibility: public -/
+@[global_simps, irreducible]
+def queued_page.MAX_COUNTED_QUEUED_RUNS : Std.U64 := 500#u64
+
 /-- [draft_ready_domain::queued_page::decide_queued_page]:
-    Source: 'src/queued_page.rs', lines 8:0-19:1
+    Source: 'src/queued_page.rs', lines 18:0-41:1
     Visibility: public -/
 def queued_page.decide_queued_page
-  (total : Std.U64) (runs_empty : Bool) (retry_delay_ms : Option Std.U64) :
+  (pages_before : Std.U32) (total : Std.U64) (listed : Std.U64)
+  (retry_delay_ms : Option Std.U64) :
   Result queued_page.queued_page_decision.QueuedPageDecision
   := do
-  if total > 100#u64
-  then ok queued_page.queued_page_decision.QueuedPageDecision.Stop
+  if total > queued_page.MAX_COUNTED_QUEUED_RUNS
+  then ok queued_page.queued_page_decision.QueuedPageDecision.Backpressure
   else
-    if total = 0#u64
+    let i ← lift (UScalar.cast .U64 pages_before)
+    let listed_before ← i * queued_page.QUEUED_RUNS_PER_PAGE
+    if total <= listed_before
     then ok queued_page.queued_page_decision.QueuedPageDecision.Count
     else
-      if runs_empty
+      if listed = 0#u64
       then
         match retry_delay_ms with
-        | none => ok queued_page.queued_page_decision.QueuedPageDecision.Stop
+        | none =>
+          ok queued_page.queued_page_decision.QueuedPageDecision.Backpressure
         | some delay_ms =>
           ok (queued_page.queued_page_decision.QueuedPageDecision.RetryAfter
             delay_ms)
-      else ok queued_page.queued_page_decision.QueuedPageDecision.Count
+      else
+        if listed >= queued_page.QUEUED_RUNS_PER_PAGE
+        then
+          let i1 ← total - listed_before
+          if i1 > queued_page.QUEUED_RUNS_PER_PAGE
+          then ok queued_page.queued_page_decision.QueuedPageDecision.ReadNext
+          else ok queued_page.queued_page_decision.QueuedPageDecision.Count
+        else ok queued_page.queued_page_decision.QueuedPageDecision.Count
+
+/-- [draft_ready_domain::queued_page::finish_workflow_queued_runs]:
+    Source: 'src/queued_page.rs', lines 49:0-61:1
+    Visibility: public -/
+def queued_page.finish_workflow_queued_runs
+  (pages_before : Std.U32) (total : Std.U64) (seen : Std.U64)
+  (waiting : Std.U32) :
+  Result (Option Std.U32)
+  := do
+  let accounted ←
+    if pages_before = 0#u32
+    then ok seen
+    else ok (UScalar.cast .U64 waiting)
+  let unseen ← if total > accounted
+                 then total - accounted
+                 else ok 0#u64
+  let i ← lift (UScalar.cast .U64 core.num.U32.MAX)
+  if unseen > i
+  then ok none
+  else
+    let i1 ← lift (UScalar.cast .U64 waiting)
+    let sum ← i1 + unseen
+    let i2 ← lift (UScalar.cast .U64 core.num.U32.MAX)
+    if sum > i2
+    then ok none
+    else let i3 ← lift (UScalar.cast .U32 sum)
+         ok (some i3)
 
 /-- [draft_ready_domain::queued_run::waits_for_pr_runners]:
     Source: 'src/queued_run.rs', lines 12:0-17:1

@@ -6,6 +6,7 @@
   "target_files": [
     "tools/xtask/draft-ready/src/main.rs",
     "tools/xtask/draft-ready/src/lib.rs",
+    "tools/xtask/draft-ready/src/queued_runs.rs",
     "tools/xtask/draft-ready-domain/src/queued_page.rs",
     "tools/xtask/draft-ready-domain/src/queued_run.rs",
     "tools/xtask/draft-ready-domain/src/queued_run/queued_run_event.rs"
@@ -17,5 +18,11 @@
   "test": "replays_queued_runs_through_draft_ready",
   "job": "check",
   "step": "Workflow replays",
-  "negative_controls": ["draft-ready-queued-runs-event-blind", "draft-ready-queued-runs-first-page-only"]
+  "negative_controls": [
+    "draft-ready-queued-runs-event-blind",
+    "draft-ready-queued-runs-first-page-only",
+    "draft-ready-queued-runs-single-page",
+    "draft-ready-queued-runs-stop-on-congestion",
+    "draft-ready-queued-runs-subtract-departed-seen"
+  ]
 }

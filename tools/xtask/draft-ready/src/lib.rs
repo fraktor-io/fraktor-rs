@@ -2,13 +2,14 @@
 mod changed_files;
 mod limits;
 mod pr_runner_counts;
+mod queued_runs;
 mod reconcile_options;
 mod refresh_need;
 mod resource_refresh;
 mod review_config;
 mod runner_pages;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 pub use changed_files::{ChangedFiles, ReadyFiles};
 use draft_ready_domain::{
@@ -16,13 +17,12 @@ use draft_ready_domain::{
     classify_ready_slot, exempt, free_pr_runners, BackpressureLimit, Budget, DynamicWipInput, Priority, ReadySlot,
     RunnerHeadroomLimit, Verdict,
   },
-  queued_page::{decide_queued_page, QueuedPageDecision},
-  queued_run::{waits_for_pr_runners, QueuedRunEvent},
   review_gate::{review_gate_allows_promotion, reviewer_check_is_terminal_ok, ReviewGateInput, ReviewerCheckState},
   skip_policy::{allow_ci_success_tag_skip, allow_veil_spec_skip, CiSuccessTagKind, WorkflowOriginCounts},
 };
 pub use limits::Limits;
 pub use pr_runner_counts::PrRunnerCounts;
+pub use queued_runs::{count_queued_heavy_runs, queued_page, HEAVY_WORKFLOW_PATHS};
 pub use reconcile_options::ReconcileOptions;
 pub use refresh_need::RefreshNeed;
 pub use resource_refresh::ResourceRefresh;
@@ -31,13 +31,6 @@ pub use runner_pages::{RunnerPages, MAX_RUNNER_PAGES, PR_RUNNER_LABEL, RUNNERS_P
 use serde_json::{json, Value};
 
 pub type Nodes = BTreeMap<String, Value>;
-
-pub const HEAVY_WORKFLOW_PATHS: &[&str] = &[
-  ".github/workflows/main-pr-ci.yml",
-  ".github/workflows/ci.yml",
-  ".github/workflows/lean-verify.yml",
-  ".github/workflows/quint-verify.yml",
-];
 
 #[derive(Debug, PartialEq)]
 pub struct Snapshot {
@@ -348,43 +341,6 @@ pub fn parse_merge_queue_depth(repo: &Value) -> Result<u32, Failure> {
   let total =
     mq["entries"]["totalCount"].as_u64().ok_or(Failure::Stop("list", "invalid mergeQueue.entries.totalCount"))?;
   u32::try_from(total).map_err(|_| Failure::Stop("list", "mergeQueue.entries.totalCount overflow"))
-}
-
-/// A missing or unknown event is `Other`, so a change in the API never removes the limit.
-fn queued_run_event(run: &Value) -> QueuedRunEvent {
-  if run["event"] == "merge_group" {
-    QueuedRunEvent::MergeGroup
-  } else {
-    QueuedRunEvent::Other
-  }
-}
-
-pub fn count_queued_heavy_runs(body: &Value) -> Result<u32, Failure> {
-  let total = body["total_count"].as_u64().ok_or(Failure::Stop("queued-runs", "invalid total_count"))?;
-  let runs = body["workflow_runs"].as_array().ok_or(Failure::Stop("queued-runs", "invalid workflow_runs"))?;
-  if decide_queued_page(total, runs.is_empty(), None) != QueuedPageDecision::Count {
-    return Err(Failure::Stop("queued-runs", "incomplete queued runs"));
-  }
-  let mut seen = HashSet::with_capacity(runs.len());
-  let mut heavy = 0u32;
-  for run in runs {
-    let id = run["id"].as_u64().ok_or(Failure::Stop("queued-runs", "invalid queued run id"))?;
-    if !seen.insert(id) {
-      return Err(Failure::Stop("queued-runs", "duplicate queued run id"));
-    }
-    let path =
-      run["path"].as_str().filter(|p| !p.is_empty()).ok_or(Failure::Stop("queued-runs", "invalid queued run path"))?;
-    let normalized = path.split('@').next().unwrap_or(path);
-    if waits_for_pr_runners(HEAVY_WORKFLOW_PATHS.contains(&normalized), queued_run_event(run)) {
-      heavy = heavy.checked_add(1).ok_or(Failure::Stop("queued-runs", "queued run count overflow"))?;
-    }
-  }
-  // GitHub computes total_count and workflow_runs in separate queries; if a run left queued
-  // between them (total > runs.len() within one page), count the unseen delta conservatively as
-  // heavy so backpressure never undercounts.
-  let unseen = u32::try_from(total.saturating_sub(runs.len() as u64))
-    .map_err(|_| Failure::Stop("queued-runs", "queued run count overflow"))?;
-  heavy.checked_add(unseen).ok_or(Failure::Stop("queued-runs", "queued run count overflow"))
 }
 
 impl Snapshot {

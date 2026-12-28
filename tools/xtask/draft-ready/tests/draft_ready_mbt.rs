@@ -312,16 +312,13 @@ struct QueueDivergence {
   actual: DetailStep,
 }
 
-fn queued_fixture(fault: &str) -> Value {
-  match fault {
-    | "backpressure" => json!({
-      "total_count": 2,
-      "workflow_runs": [
-        {"id": 10, "path": ".github/workflows/main-pr-ci.yml"},
-        {"id": 11, "path": ".github/workflows/lean-verify.yml"}
-      ]
-    }),
-    | "bad-queued" => json!({"total_count": 101, "workflow_runs": []}),
+/// The first page of the queued runs of one workflow.
+fn queued_fixture(fault: &str, workflow: &str) -> Value {
+  match (fault, workflow) {
+    | ("backpressure", ".github/workflows/main-pr-ci.yml" | ".github/workflows/lean-verify.yml") => {
+      json!({"total_count": 1, "workflow_runs": [{"id": workflow.len(), "path": workflow}]})
+    },
+    | ("bad-queued", _) => json!({"total_count": "unknown", "workflow_runs": []}),
     | _ => json!({"total_count": 0, "workflow_runs": []}),
   }
 }
@@ -366,7 +363,6 @@ fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
   let raw_cap = if fault == "zero" { "0" } else { "1" };
   let raw_max_queued = max_queued_setting(fault);
   let raw_min_free = min_free_setting(fault);
-  let queued_body = queued_fixture(fault);
   let runners_body = runners_fixture(fault);
   let effective_raw_max_queued = match (mutant, parse_backpressure_limit(raw_max_queued)) {
     | (QueueMutant::FailOpenInvalidBackpressure, BackpressureLimit::Invalid) => "",
@@ -377,13 +373,13 @@ fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
     | _ => raw_min_free,
   };
   let queued_result = match parse_backpressure_limit(effective_raw_max_queued) {
-    | BackpressureLimit::Max(_) => count_queued_heavy_runs(&queued_body),
-    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Ok(0),
+    | BackpressureLimit::Max(_) => count_queued_heavy_runs(|workflow, _| Ok(queued_fixture(fault, workflow))),
+    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Ok(Some(0)),
   };
   let (queued_heavy_runs, queued_error) = match (mutant, queued_result) {
     | (QueueMutant::IgnoreBackpressure, Ok(_)) => (Some(0), None),
     | (QueueMutant::FailOpenIncompleteQueuedRuns, Err(Failure::Stop("queued-runs", _))) => (Some(0), None),
-    | (_, Ok(count)) => (Some(count), None),
+    | (_, Ok(count)) => (count, None),
     | (_, Err(err)) => (None, Some(err)),
   };
   let runners_result = match parse_runner_headroom_limit(effective_raw_min_free) {
@@ -1782,6 +1778,8 @@ mod cli {
 
   use serde_json::{json, Value};
 
+  use draft_ready::HEAVY_WORKFLOW_PATHS;
+
   use super::{clean, listing, max_queued_setting, min_free_setting, queued_fixture, runners_fixture, trace};
 
   /// The committed stand-in for `timeout`, which starts `gh`. A test must not run a file it has
@@ -1831,8 +1829,42 @@ mod cli {
       "pullRequests":page(prs.into_values().collect())
     }}});
     fs::write(dir.join("list"), list.to_string()).unwrap();
-    fs::write(dir.join("queued"), queued_fixture(fault).to_string()).unwrap();
+    write_queued(dir, fault);
     fs::write(dir.join("runners-1"), runners_fixture(fault).to_string()).unwrap();
+  }
+
+  fn write_queued(dir: &Path, fault: &str) {
+    for workflow in HEAVY_WORKFLOW_PATHS {
+      let file = workflow.rsplit('/').next().unwrap();
+      fs::write(dir.join(format!("queued-{file}-1")), queued_fixture(fault, workflow).to_string()).unwrap();
+    }
+  }
+
+  /// The first page of a workflow with `total` queued runs, `listed` of them on the page.
+  fn queued_runs(file: &str, listed: u64, total: u64) -> String {
+    let path = format!(".github/workflows/{file}");
+    let runs: Vec<_> = (0..listed).map(|id| json!({"id": id, "path": path, "event": "pull_request"})).collect();
+    json!({"total_count": total, "workflow_runs": runs}).to_string()
+  }
+
+  fn queued_calls(calls: &str) -> Vec<&str> {
+    calls.lines().filter_map(|line| line.strip_prefix("queued ")).collect()
+  }
+
+  /// One poll that finds at most one page of queued runs per workflow.
+  const ONE_POLL: [&str; 4] = ["main-pr-ci.yml 1", "ci.yml 1", "lean-verify.yml 1", "quint-verify.yml 1"];
+
+  fn label_pr_2_as_bug(dir: &Path) {
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    for node in list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap() {
+      if node["id"] == "2" {
+        node["labels"] = json!({"totalCount": 1, "nodes": [{"name": "bug"}]});
+      }
+    }
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    let mut pr2: Value = serde_json::from_str(&fs::read_to_string(dir.join("2")).unwrap()).unwrap();
+    pr2["data"]["node"]["labels"] = page(vec![json!({"id": "bug", "name": "bug"})]);
+    fs::write(dir.join("2"), pr2.to_string()).unwrap();
   }
 
   fn reset_calls(dir: &Path) {
@@ -1860,8 +1892,12 @@ mod cli {
       .output()
       .unwrap();
     let calls = fs::read_to_string(dir.join("calls")).unwrap();
-    let queued_calls = calls.lines().filter(|s| *s == "queued").count();
-    assert_eq!(queued_calls, usize::from(matches!(response, "backpressure" | "bad-queued")));
+    let polled = match response {
+      | "backpressure" => &ONE_POLL[..],
+      | "bad-queued" => &ONE_POLL[..1],
+      | _ => &[],
+    };
+    assert_eq!(queued_calls(&calls), polled);
     let runner_calls = calls.lines().filter(|s| s.starts_with("runners ")).count();
     assert_eq!(runner_calls, usize::from(matches!(response, "runner-headroom" | "bad-runners")));
     let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
@@ -1876,7 +1912,7 @@ mod cli {
       assert!(stdout.contains(r#""verdict":"defer:invalid-cap""#), "missing invalid-cap verdict: {stdout}");
     } else if response == "bad-queued" {
       assert!(
-        stderr.contains("draft-ready: queued-runs: incomplete queued runs"),
+        stderr.contains("draft-ready: queued-runs: invalid total_count"),
         "unexpected stderr for bad-queued: {stderr}"
       );
     } else if response == "bad-runners" {
@@ -1916,12 +1952,8 @@ mod cli {
     fs::create_dir(&dir).unwrap();
     fixtures(&dir, "clean");
     reset_calls(&dir);
-    fs::write(dir.join("queued-first"), r#"{"total_count":19,"workflow_runs":[]}"#).unwrap();
-    fs::write(
-      dir.join("queued"),
-      r#"{"total_count":2,"workflow_runs":[{"id":1,"path":".github/workflows/ci.yml"},{"id":2,"path":".github/workflows/docs-ci.yml"}]}"#,
-    )
-    .unwrap();
+    fs::write(dir.join("queued-ci.yml-1-first"), r#"{"total_count":19,"workflow_runs":[]}"#).unwrap();
+    fs::write(dir.join("queued-ci.yml-1"), queued_runs("ci.yml", 1, 1)).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
       .env_clear()
@@ -1938,7 +1970,11 @@ mod cli {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert_eq!(out.status.code(), Some(0), "queued-runs recovery should exit successfully: {stderr}");
     assert!(stderr.contains("queued-runs: retrying incomplete queued runs after 1000 ms"), "{stderr}");
-    assert_eq!(calls.lines().filter(|line| *line == "queued").count(), 2);
+    assert_eq!(
+      queued_calls(&calls),
+      ["main-pr-ci.yml 1", "ci.yml 1", "ci.yml 1", "lean-verify.yml 1", "quint-verify.yml 1"],
+      "only the inconsistent page is read again"
+    );
     assert!(calls.lines().any(|line| line == "write 1"), "the fresh count should allow the first promotion");
   }
 
@@ -1950,19 +1986,9 @@ mod cli {
     }
     fs::create_dir(&dir).unwrap();
     fixtures(&dir, "clean");
-    // Override PR 2 to carry the exempt `bug` label and poison the queued-runs payload with >100 runs.
-    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
-    let nodes = list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap();
-    for node in nodes {
-      if node["id"] == "2" {
-        node["labels"] = json!({"totalCount": 1, "nodes": [{"name": "bug"}]});
-      }
-    }
-    fs::write(dir.join("list"), list.to_string()).unwrap();
-    let mut pr2: Value = serde_json::from_str(&fs::read_to_string(dir.join("2")).unwrap()).unwrap();
-    pr2["data"]["node"]["labels"] = page(vec![json!({"id": "bug", "name": "bug"})]);
-    fs::write(dir.join("2"), pr2.to_string()).unwrap();
-    fs::write(dir.join("queued"), queued_fixture("bad-queued").to_string()).unwrap();
+    // Override PR 2 to carry the exempt `bug` label and poison the queued-runs payload.
+    label_pr_2_as_bug(&dir);
+    write_queued(&dir, "bad-queued");
 
     for (mode_name, env_val, expected_writes) in
       [("unset", None, vec!["2", "1"]), ("empty", Some(""), vec!["2", "1"]), ("invalid", Some("bad"), vec!["2"])]
@@ -1983,7 +2009,7 @@ mod cli {
       let out = cmd.output().unwrap();
       assert_eq!(out.status.code(), Some(0), "{mode_name}: {out:?}");
       let calls = fs::read_to_string(dir.join("calls")).unwrap();
-      assert_eq!(calls.lines().filter(|s| *s == "queued").count(), 0, "{mode_name} must bypass queued-runs");
+      assert!(queued_calls(&calls).is_empty(), "{mode_name} must bypass queued-runs");
       let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
       assert_eq!(writes, expected_writes, "{mode_name}");
       if mode_name == "invalid" {
@@ -2002,18 +2028,8 @@ mod cli {
     fs::create_dir(&dir).unwrap();
     fixtures(&dir, "clean");
     // Give PR 2 the exempt `bug` label while PR 1 stays regular, and poison queued-runs payload.
-    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
-    let nodes = list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap();
-    for node in nodes {
-      if node["id"] == "2" {
-        node["labels"] = json!({"totalCount": 1, "nodes": [{"name": "bug"}]});
-      }
-    }
-    fs::write(dir.join("list"), list.to_string()).unwrap();
-    let mut pr2: Value = serde_json::from_str(&fs::read_to_string(dir.join("2")).unwrap()).unwrap();
-    pr2["data"]["node"]["labels"] = page(vec![json!({"id": "bug", "name": "bug"})]);
-    fs::write(dir.join("2"), pr2.to_string()).unwrap();
-    fs::write(dir.join("queued"), queued_fixture("bad-queued").to_string()).unwrap();
+    label_pr_2_as_bug(&dir);
+    write_queued(&dir, "bad-queued");
     fs::write(dir.join("calls"), "").unwrap();
 
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
@@ -2029,7 +2045,7 @@ mod cli {
       .unwrap();
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let calls = fs::read_to_string(dir.join("calls")).unwrap();
-    assert_eq!(calls.lines().filter(|s| *s == "queued").count(), 1);
+    assert_eq!(queued_calls(&calls), ONE_POLL[..1]);
     let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
     assert_eq!(writes, vec!["2"], "exempt bug draft must promote even when queued-runs fails");
     assert_eq!(calls.lines().filter(|s| *s == "read").count(), 2, "regular draft must not spend detail reads");
@@ -2038,8 +2054,87 @@ mod cli {
     assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "{stdout}");
     assert!(stdout.contains(r#""queued_heavy_runs":null"#), "{stdout}");
     let stderr = String::from_utf8(out.stderr).unwrap();
-    assert!(stderr.contains("draft-ready: queued-runs: incomplete queued runs"), "{stderr}");
+    assert!(stderr.contains("draft-ready: queued-runs: invalid total_count"), "{stderr}");
     fs::remove_dir_all(dir).unwrap();
+  }
+
+  /// Runs one tick on clean Drafts, of which PR 2 is exempt, and returns the exit code, the writes,
+  /// the calls, stdout and stderr.
+  fn tick_with_queue(name: &str, prepare: impl FnOnce(&Path)) -> (Option<i32>, Vec<String>, String, String, String) {
+    let dir = temp_dir().join(format!("draft-ready-{name}-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    fixtures(&dir, "clean");
+    label_pr_2_as_bug(&dir);
+    reset_calls(&dir);
+    prepare(&dir);
+    let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", STUBS)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "5")
+      .env("DRAFT_READY_MAX_QUEUED_RUNS", "139")
+      .output()
+      .unwrap();
+    let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let writes = calls.lines().filter_map(|line| line.strip_prefix("write ")).map(String::from).collect();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    (out.status.code(), writes, calls, stdout, String::from_utf8(out.stderr).unwrap())
+  }
+
+  #[test]
+  fn queued_runs_on_later_pages_count_against_the_limit() {
+    for (left, writes) in [(39, vec!["2", "1"]), (40, vec!["2"])] {
+      let (code, promoted, calls, stdout, stderr) = tick_with_queue(&format!("pages-{left}"), |dir| {
+        fs::write(dir.join("queued-ci.yml-1"), queued_runs("ci.yml", 100, 100 + left)).unwrap();
+        let mut second: Value = serde_json::from_str(&queued_runs("ci.yml", left, 100 + left)).unwrap();
+        for run in second["workflow_runs"].as_array_mut().unwrap() {
+          run["id"] = json!(run["id"].as_u64().unwrap() + 100);
+        }
+        fs::write(dir.join("queued-ci.yml-2"), second.to_string()).unwrap();
+      });
+      assert_eq!(code, Some(0), "{stderr}");
+      assert_eq!(promoted, writes, "{} queued runs against a limit of 139", 100 + left);
+      assert!(stdout.contains(&format!(r#""queued_heavy_runs":{}"#, 100 + left)), "{stdout}");
+      let polled = queued_calls(&calls);
+      assert_eq!(polled[..5], ["main-pr-ci.yml 1", "ci.yml 1", "ci.yml 2", "lean-verify.yml 1", "quint-verify.yml 1"]);
+    }
+  }
+
+  #[test]
+  fn a_queue_beyond_the_page_bound_holds_regular_drafts_and_exits_successfully() {
+    let (code, promoted, calls, stdout, stderr) = tick_with_queue("congestion", |dir| {
+      fs::write(dir.join("queued-ci.yml-1"), queued_runs("ci.yml", 100, 501)).unwrap();
+    });
+    assert_eq!(code, Some(0), "congestion is no failure: {stderr}");
+    assert_eq!(promoted, ["2"], "only the exempt Draft may pass");
+    assert_eq!(queued_calls(&calls), ONE_POLL[..2]);
+    assert!(stdout.contains(r#""backpressured":true"#), "{stdout}");
+    assert!(stdout.contains(r#""queued_heavy_runs":null"#), "{stdout}");
+    assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "{stdout}");
+    assert!(stderr.contains("holding regular promotions: cannot count the queued runs of .github/workflows/ci.yml"));
+  }
+
+  #[test]
+  fn a_failed_or_broken_read_of_the_queued_runs_still_fails_the_run() {
+    for (name, file, body, reason) in [
+      ("auth", "queued-err", "gh: Bad credentials (HTTP 401)", "HTTP 401"),
+      ("missing", "queued-err", "gh: Not Found (HTTP 404)", "REST request failed"),
+      ("json", "queued-ci.yml-1", "<html>", "invalid JSON response"),
+      ("count", "queued-ci.yml-1", r#"{"workflow_runs":[]}"#, "invalid total_count"),
+    ] {
+      let (code, promoted, _, stdout, stderr) = tick_with_queue(name, |dir| fs::write(dir.join(file), body).unwrap());
+      assert_eq!(code, Some(1), "{name}: {stderr}");
+      assert_eq!(promoted, ["2"], "{name}: only the exempt Draft may pass");
+      assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "{name}: {stdout}");
+      assert!(stderr.contains(&format!("draft-ready: queued-runs: {reason}")), "{name}: {stderr}");
+    }
   }
 
   #[test]
@@ -2050,7 +2145,6 @@ mod cli {
     }
     fs::create_dir(&dir).unwrap();
     fixtures(&dir, "clean");
-    fs::write(dir.join("queued"), json!({"total_count": 0, "workflow_runs": []}).to_string()).unwrap();
     fs::write(dir.join("calls"), "").unwrap();
 
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
@@ -2314,20 +2408,8 @@ mod cli {
 
     // 2) External queued runs spike from 0 to 3 (> max_queued=2) after PR 1 promotes: live refresh
     //    defers PR 2 with defer:backpressure.
-    fs::write(dir.join("queued"), json!({"total_count": 0, "workflow_runs": []}).to_string()).unwrap();
-    fs::write(
-      dir.join("queued-after-write"),
-      json!({
-        "total_count": 3,
-        "workflow_runs": [
-          {"id": 1, "path": ".github/workflows/main-pr-ci.yml"},
-          {"id": 2, "path": ".github/workflows/ci.yml"},
-          {"id": 3, "path": ".github/workflows/lean-verify.yml"}
-        ]
-      })
-      .to_string(),
-    )
-    .unwrap();
+    fs::write(dir.join("queued-main-pr-ci.yml-1-after-write"), queued_runs("main-pr-ci.yml", 1, 1)).unwrap();
+    fs::write(dir.join("queued-lean-verify.yml-1-after-write"), queued_runs("lean-verify.yml", 2, 2)).unwrap();
     reset_calls(&dir);
     let queued_out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(&dir)
@@ -2341,13 +2423,14 @@ mod cli {
       .output()
       .unwrap();
     assert_eq!(queued_out.status.code(), Some(0), "{queued_out:?}");
-    let queued_calls = fs::read_to_string(dir.join("calls")).unwrap();
-    assert_eq!(queued_calls.lines().filter(|s| *s == "queued").count(), 2);
-    let queued_writes: Vec<_> = queued_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    let spike_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(queued_calls(&spike_calls), [ONE_POLL, ONE_POLL].concat());
+    let queued_writes: Vec<_> = spike_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
     assert_eq!(queued_writes, vec!["1"], "external queued spike mid-tick must defer PR 2");
     let queued_stdout = String::from_utf8(queued_out.stdout).unwrap();
     assert!(queued_stdout.contains(r#""verdict":"defer:backpressure""#), "{queued_stdout}");
-    fs::remove_file(dir.join("queued-after-write")).unwrap();
+    fs::remove_file(dir.join("queued-main-pr-ci.yml-1-after-write")).unwrap();
+    fs::remove_file(dir.join("queued-lean-verify.yml-1-after-write")).unwrap();
 
     // 3) Exempt PR 2 promotes first while free=3 > min_free=2, then external work drops free runners
     //    to 2 == min_free before regular PR 1 is inspected: live refresh defers PR 1.
