@@ -13,6 +13,7 @@
 // at the repository root.
 //
 // This file has been modified from the Apache Pekko original.
+
 //! Replays `specs/interface/map_null_element_contract.qnt` on `MapStage::new_optional`, whose
 //! `None` stands for Pekko's `null`, in a live graph interpreter.
 

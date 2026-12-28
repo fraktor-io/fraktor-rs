@@ -28,7 +28,7 @@ module map_null_element_contract {
   }
 
   // fraktor-added: the step that a replay plays.
-  type Action = Start({ strategy: Strategy }) | SenderGives({ toNull: bool }) | SenderCompletes
+  type Action = Start({ strategy: Strategy }) | SenderGives({ toNull: bool }) | SenderCompletes | Rest
 
   // fraktor-added: the one state variable.
   var state: State
@@ -73,8 +73,15 @@ module map_null_element_contract {
     lastAction' = SenderCompletes,
   }
 
+  // fraktor-added: terminal stutter once the receiver has its end, so that Apalache reports no deadlock there.
+  action rest: bool = all {
+    state.receiver != Receiving,
+    state' = state,
+    lastAction' = Rest,
+  }
+
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { senderGives(false), senderGives(true), senderCompletes }
+  action step: bool = any { senderGives(false), senderGives(true), senderCompletes, rest }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:879-887
   val nullIsNeverEmitted: bool = state.got.length() == state.given - state.nulls
