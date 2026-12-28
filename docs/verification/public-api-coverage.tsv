@@ -6448,6 +6448,7 @@ pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_magic(mut s
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_protocols(mut self, protocols: Vec<String>) -> Result<Self, TcpBindConfigError>	remote-bind-config-refusal
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::stream::StdBoundListener::new(listener: StdTcpListener, recorder: Recorder) -> Self	remote-inbound-transport
+pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::from_settings(settings: &SslSettings, credentials: &SslCredentials, cryptography: &CryptoProvider, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TlsError>	remote-tls-settings
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::new(server: Arc<ServerConfig>, client: Arc<ClientConfig>) -> Self	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_client_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_server_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
@@ -10517,6 +10518,14 @@ pub fraktor_remote_adaptor_std::tcp::TcpTransportError::PlaintextRefused	remote-
 pub fraktor_remote_adaptor_std::tcp::TcpTransportError::Tls(TlsError)	remote-tls-session
 pub fraktor_remote_adaptor_std::tcp::TcpTransportError::Truncated	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::tcp::TcpTransportError::UnknownStream(u8)	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::tls::SslCredentials::certificate_chain: Vec<CertificateDer<'static>>	data-value
+pub fraktor_remote_adaptor_std::tls::SslCredentials::private_key: PrivateKeyDer<'static>	data-value
+pub fraktor_remote_adaptor_std::tls::SslCredentials::trusted: Arc<RootCertStore>	data-value
+pub fraktor_remote_adaptor_std::tls::SslSettings::enabled_algorithms: Vec<String>	remote-tls-settings
+pub fraktor_remote_adaptor_std::tls::SslSettings::hostname_verification: bool	remote-tls-settings
+pub fraktor_remote_adaptor_std::tls::SslSettings::protocol: String	remote-tls-settings
+pub fraktor_remote_adaptor_std::tls::SslSettings::random_number_generator: String	remote-tls-settings
+pub fraktor_remote_adaptor_std::tls::SslSettings::require_mutual_authentication: bool	remote-tls-settings
 pub fraktor_remote_adaptor_tokio::TokioBindConfigError::BlankAcceptedProtocol	remote-bind-config-refusal
 pub fraktor_remote_adaptor_tokio::TokioBindConfigError::EmptyAcceptedMagic	remote-bind-config-refusal
 pub fraktor_remote_adaptor_tokio::TokioBindConfigError::EmptyAcceptedProtocols	remote-bind-config-refusal
@@ -12995,6 +13004,8 @@ pub struct fraktor_remote_adaptor_std::tcp::stream::StdBoundListener	remote-inbo
 pub struct fraktor_remote_adaptor_std::tcp::stream::StdIncomingConnection	remote-stream-connection
 pub struct fraktor_remote_adaptor_std::tcp::stream::StdTcpConnector	remote-stream-connection
 pub struct fraktor_remote_adaptor_std::tls::RustlsEngineProvider	remote-tls-session
+pub struct fraktor_remote_adaptor_std::tls::SslCredentials	data-value
+pub struct fraktor_remote_adaptor_std::tls::SslSettings	remote-tls-settings
 pub struct fraktor_remote_adaptor_std::tls::StdTlsHandshake	remote-tls-session
 pub struct fraktor_remote_adaptor_tokio::TokioBindConfig	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::TokioRemoteClock	remote-adaptor-tokio-tcp

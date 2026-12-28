@@ -36,17 +36,17 @@ impl RustlsRecordProcessor {
   }
 }
 
-fn failed(reason: impl ToString) -> TlsError {
+pub(super) fn failed(reason: impl ToString) -> TlsError {
   TlsError::Failed(reason.to_string())
 }
 
 /// The name in the configuration (`TLSv1.3`). `rustls` writes `TLSv1_3`.
-fn protocol_name(version: ProtocolVersion) -> String {
+pub(super) fn protocol_name(version: ProtocolVersion) -> String {
   format!("{version:?}").replace('_', ".")
 }
 
 /// The registered name (`TLS_AES_128_GCM_SHA256`). `rustls` writes `TLS13_AES_128_GCM_SHA256`.
-fn cipher_suite_name(suite: CipherSuite) -> String {
+pub(super) fn cipher_suite_name(suite: CipherSuite) -> String {
   format!("{suite:?}").replacen("TLS13_", "TLS_", 1)
 }
 

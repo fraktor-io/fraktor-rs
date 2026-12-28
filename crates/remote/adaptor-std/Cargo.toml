@@ -24,6 +24,9 @@ socket2 = { version = "0.6", default-features = false }
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1.0"
 
 [[test]]
@@ -38,3 +41,7 @@ path = "tests/artery_failed_to_bind_spec.rs"
 [[test]]
 name = "std_remote_tcp_mbt_test"
 path = "tests/std_remote_tcp_mbt_test.rs"
+
+[[test]]
+name = "ssl_settings_spec"
+path = "tests/ssl_settings_spec.rs"
