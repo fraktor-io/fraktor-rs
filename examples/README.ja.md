@@ -370,6 +370,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `remote_actor_selection_test` は `SelectionEnvelope` の Protobuf 往復、複数パスにわたる `ActorSelectionQueueDistributor` の非定数な送受信レーン分散、および 2 ノード Artery TCP 間での `SelectionEnvelope` による `Identify` / `ActorIdentity` 解決と配信を確かめる（`cargo test -p fraktor-examples --test integration remote_actor_selection_test`）。
 - `remote_association_lifecycle_test` は `PhiAccrualFailureDetector` を伴う `RemoteDeathWatch`、`QuarantineAssociation` の遷移、`ArteryTransportShutdown` の `Terminated` フェーズ収束、および実 TCP 上のクォランティン拒否・置換ピア再生成・終了イベント駆動シャットダウンを確かめる（`cargo test -p fraktor-examples --test integration remote_association_lifecycle_test`）。
 - `edge_gateway_lifecycle_test` はサンプルのハブとデバイスを動かし、双方向の転送、再接続後の順序どおりの配信、ハブのキューが満杯のときに失われるメッセージ、未登録デバイスの拒否、送信キューの満杯・リンクの切断・宛先に大きすぎるメッセージがあってもほかのメッセージを失わないこと、終了時に返る未配信メッセージを確かめる（`cargo test -p fraktor-examples --test integration edge_gateway_lifecycle_test`）。
+- `edge_gateway_lifecycle_mbt_test` は Quint モデル `crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt` の実行列をサンプルのハブとデバイスで再生し、規則を1つずつ壊したモデルとは、その規則の箇所で食い違うことを確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test edge_gateway_lifecycle_mbt_test -- --ignored`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

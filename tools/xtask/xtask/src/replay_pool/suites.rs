@@ -352,6 +352,13 @@ pub(super) const SUITES: &[Suite] = &[
     filter: Some("_mbt_test::"),
   },
   Suite {
+    shards: Shards::One(2),
+    group:  Group::Edge,
+    step:   "Examples MBT",
+    args:   &["-p", "fraktor-examples", "--test", "edge_gateway_lifecycle_mbt_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(3),
     group:  Group::Actor,
     step:   "Actor kernel MBT",

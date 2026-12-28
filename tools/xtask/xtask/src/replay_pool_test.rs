@@ -121,10 +121,11 @@ fn each_registered_replay_is_checked_on_the_cached_shard_that_runs_it() {
   }
 }
 
-/// A crate lies at `crates/<group>/<role>`. The suites with a manifest of their own choose a group.
+/// A crate lies at `crates/<group>/<role>`. The suites with a manifest of their own choose a group,
+/// and the examples, which lie outside `crates/`, replay an edge gateway.
 #[test]
 fn a_suite_names_the_group_of_its_crate() {
-  let mut groups = BTreeMap::new();
+  let mut groups = BTreeMap::from([("fraktor-examples".to_owned(), "edge".to_owned())]);
   for group in fs::read_dir(Path::new(ROOT).join("crates")).unwrap().map(|entry| entry.unwrap().path()) {
     for role in fs::read_dir(&group).into_iter().flatten().map(|entry| entry.unwrap().path()) {
       let Ok(manifest) = fs::read_to_string(role.join("Cargo.toml")) else { continue };
