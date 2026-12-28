@@ -18,6 +18,7 @@
 | `coordination/` | `fraktor-coordination` のリース |
 | `edge/` | エッジのゲートウェイとデバイス |
 | `remote/` | Artery TCP リモート通信 |
+| `config/` | HOCON 設定から起動するアクターシステム |
 
 次のフォルダは予定です。最初のサンプルを追加するときに作ります。
 
@@ -26,7 +27,6 @@
 | `stream/typed/` | Typed のストリーム API |
 | `persistence/classic/` | Classic の永続化 |
 | `persistence/typed/` | Typed の永続化 |
-| `config/` | 設定 |
 | `cluster/` | クラスタ |
 | `wasm/` | WebAssembly |
 
@@ -337,6 +337,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 82 | `remote_association_lifecycle` | Artery TCP のアソシエーション確立、TCP 上のハートビートと決定的 `ManualClock` による `RemoteDeathWatch` / `PhiAccrualFailureDetector`、クォランティン強制、置換 TCP ピアによる再生成、およびトランスポート終了イベント駆動の `ArteryTransportShutdown` | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
 | 83 | `edge_gateway_lifecycle` | 2 台のデバイスをつなぐハブアンドスポーク型のエッジゲートウェイ。登録、`EdgeActorId` による転送、オフライン中の両端でのメッセージ保持、待ち時間後の再接続、終了時の未配信メッセージの報告（`EdgeClientBridge`・`EdgeGatewaySession`・自前の `EdgeLinkPort`） | 中級 | edge | Pekko 原典なし（fraktor の拡張） |
 | 84 | `coordination_lease_lifecycle` | `CoordinationSetup`・`LeaseProvider::get_lease`・メモリ上の `Lease` 実装によるリースの一巡（取得、2 つの所有者の相互排他、`check_lease`、解放、別の所有者への引き継ぎ、リース喪失の通知） | 基本 | coordination | `docs/src/test/scala/docs/coordination/LeaseDocSpec.scala`（`#lease-example`, `#lease-usage`, `#lost-callback`） |
+| 85 | `config_hocon_actor_system` | HOCON の [`application.conf`](src/config_hocon_actor_system/application.conf) を読み、`Config::with_fallback` で既定値に重ね、`${app.batch-size}` を解決して `ActorSystem` を起動する。ログレベル、ディスパッチャーのスループット、スレッド数を `fraktor.*` のキーで決める。`ConfigFactory` と `ActorSystem::from_config` ができるまでは、キーから起動設定への対応付けをサンプル自身が行う | 初級 | config | Pekko 原典なし（fraktor の拡張） |
 
 ### テスト例（`examples/tests/`）
 
@@ -380,6 +381,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `edge_gateway_lifecycle_mbt_test` は Quint モデル `crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt` の実行列をサンプルのハブとデバイスで再生し、規則を1つずつ壊したモデルとは、その規則の箇所で食い違うことを確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test edge_gateway_lifecycle_mbt_test -- --ignored`）。
 - `coordination_lease_test` は `LeaseProvider` からメモリ上のリースを取得し、相互排他、解放と 2 番目の所有者への引き継ぎ、保持者だけがリースを解放できること、リースの喪失が保持者に理由付きで 1 度だけ届くことを確かめる（`cargo test -p fraktor-examples --test integration coordination_lease_test`）。
 - `coordination_lease_mbt_test` は Quint モデル `crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt` の実行列を例のリースと調停役で再生し、規則を 1 つずつ破ったモデルとは、破った規則の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test coordination_lease_mbt_test -- --ignored`）。
+- `config_hocon_actor_system` は、`application.conf` が既定値をキーごとに上書きすること、設定したスループットの件数ずつ各ワーカーが続けて処理すること、ログレベルが動いているアクターに届くこと、不正な値がキー名付きで報告されることを確かめる（`cargo test -p fraktor-examples --test integration config_hocon_actor_system`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

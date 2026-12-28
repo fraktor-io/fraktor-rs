@@ -19,6 +19,7 @@ mod classic_pipe_to_mbt_test;
 mod classic_pipe_to_restart_test;
 mod classic_tail_chopping_mbt_test;
 mod classic_testkit_guide;
+mod config_hocon_actor_system;
 mod coordination_lease_test;
 mod documented_test_commands;
 mod edge_gateway_lifecycle_test;

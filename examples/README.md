@@ -18,6 +18,7 @@ The folders of `examples/examples/` follow the `crates/<group>/<role>` split.
 | `coordination/` | Leases with `fraktor-coordination` |
 | `edge/` | Edge gateway and devices |
 | `remote/` | Artery TCP remoting |
+| `config/` | Actor systems started from HOCON configuration |
 
 These folders are planned. Create each one together with its first example.
 
@@ -26,7 +27,6 @@ These folders are planned. Create each one together with its first example.
 | `stream/typed/` | Typed stream API |
 | `persistence/classic/` | Classic persistence |
 | `persistence/typed/` | Typed persistence |
-| `config/` | Configuration |
 | `cluster/` | Cluster |
 | `wasm/` | WebAssembly |
 
@@ -337,6 +337,7 @@ These have no one-to-one Classic counterpart.
 | 82 | `remote_association_lifecycle` | Artery TCP association establishment, TCP-backed `RemoteDeathWatch` heartbeats with deterministic `ManualClock` `PhiAccrualFailureDetector`, quarantine enforcement, replacement-TCP peer reincarnation, and transport-event-driven `ArteryTransportShutdown` | Intermediate | remote | None (fraktor extension) |
 | 83 | `edge_gateway_lifecycle` | Hub-and-spoke edge gateway with two devices: registration, forwarding by `EdgeActorId`, messages kept on both ends while a device is offline, reconnect after the backoff delay, and undelivered messages at shutdown (`EdgeClientBridge`, `EdgeGatewaySession`, custom `EdgeLinkPort`) | Intermediate | edge | None (fraktor extension) |
 | 84 | `coordination_lease_lifecycle` | Lease lifecycle with `CoordinationSetup`, `LeaseProvider::get_lease`, and an in-memory `Lease`: acquire, mutual exclusion between two owners, `check_lease`, release, takeover, and the lease-lost callback | Basic | coordination | `docs/src/test/scala/docs/coordination/LeaseDocSpec.scala` (`#lease-example`, `#lease-usage`, `#lost-callback`) |
+| 85 | `config_hocon_actor_system` | Reading a HOCON [`application.conf`](src/config_hocon_actor_system/application.conf), layering it over defaults with `Config::with_fallback`, resolving `${app.batch-size}`, and starting an `ActorSystem` whose log level, dispatcher throughput, and thread count come from `fraktor.*` keys. The example maps the keys to setups itself until `ConfigFactory` and `ActorSystem::from_config` exist | Beginner | config | None (fraktor extension) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -380,6 +381,7 @@ These have no one-to-one Classic counterpart.
 - `edge_gateway_lifecycle_mbt_test`: Replays walks of the Quint model `crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt` on the hub and devices of the example, and checks that they differ from each broken model at the rule that it breaks (`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test edge_gateway_lifecycle_mbt_test -- --ignored`).
 - `coordination_lease_test`: Looks up in-memory leases through `LeaseProvider` and verifies mutual exclusion, release and takeover by a second owner, that only the holder can release a lease, and that a lost lease is reported once to its holder with the reason (`cargo test -p fraktor-examples --test integration coordination_lease_test`).
 - `coordination_lease_mbt_test`: Replays walks of the Quint model `crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt` on the leases and the coordinator of the example, and checks that they differ from each broken model at the rule that it breaks (`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test coordination_lease_mbt_test -- --ignored`).
+- `config_hocon_actor_system`: Verifies that `application.conf` overrides the defaults key by key, that the configured throughput sets how many jobs each worker handles in a row, that the log level reaches running actors, and that an invalid value is reported with its key (`cargo test -p fraktor-examples --test integration config_hocon_actor_system`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test integration classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

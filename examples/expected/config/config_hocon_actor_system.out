@@ -1,0 +1,12 @@
+[application.conf]
+greeting: hello from hocon-demo
+system name: hocon-demo
+log level: Warning, info enabled in actors: false
+throughput: 2, threads: 1
+handled: a1 a2 b1 b2 a3 a4 b3 b4
+[app.batch-size = 3]
+greeting: hello from hocon-demo
+system name: hocon-demo
+log level: Warning, info enabled in actors: false
+throughput: 3, threads: 1
+handled: a1 a2 a3 b1 b2 b3 a4 b4
