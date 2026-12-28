@@ -23,11 +23,13 @@ use super::{
   BroadcastHubSource,
 };
 use crate::kernel::{
+  dsl::{Sink, Source},
   error::StreamError,
   io::IllegalArgumentError,
   operators::SinkStage,
   stage::{CreateContext, StageLogic},
   stage_actor::StreamSupervisor,
+  traversal::NotUsed,
 };
 
 const DEFAULT_BUFFER_SIZE: u32 = 256;
@@ -92,6 +94,15 @@ impl<T> BroadcastHub<T> {
       return broken("Buffer size must be a power of two");
     }
     Ok(Self::with_settings(HubSettings { start_after: consumers, buffer_size: buffer_size as u32 }))
+  }
+}
+
+impl<T: Clone + Send + Sync + 'static> BroadcastHub<T> {
+  /// The hub as a sink that materializes the source of its consumers (`BroadcastHub.sink`,
+  /// `Hub.scala:487,512,530`).
+  #[must_use]
+  pub fn sink(self) -> Sink<T, Source<T, NotUsed>> {
+    Sink::from_stage(self).map_materialized_value(|source| Source::from_stage("BroadcastHubSource", source))
   }
 }
 

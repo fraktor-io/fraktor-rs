@@ -38,6 +38,7 @@ mod support {
 }
 
 mod actor_materializer_spec;
+mod broadcast_hub_sink_spec;
 mod byte_string_parser_spec;
 mod compression_spec;
 mod deflate_spec;

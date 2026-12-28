@@ -7576,6 +7576,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::with_eager
 pub fn fraktor_stream_kernel::kernel::graph_ops::junction::Partition::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-fanout-routing-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::zip_unzip::ZipAll::new(this_elem: A, that_elem: B) -> Self	stream-zip-unzip-alignment
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::new(buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
+pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::sink(self) -> Sink<T, Source<T, NotUsed>>	stream-broadcast-hub
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::starting_after(consumers: usize, buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
 pub fn fraktor_stream_kernel::kernel::hub::merge::DrainingControl::drain_and_complete(&self)	stream-merge-hub
 pub fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::new(per_producer_buffer_size: usize) -> Result<Self, StreamError>	stream-merge-hub
