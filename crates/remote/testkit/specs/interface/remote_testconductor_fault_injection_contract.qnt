@@ -17,10 +17,11 @@
 // One unit of time is 100 ms and one token is 100 bytes, at the one rate of the model. A write that
 // the throttle refuses is tried again, as the endpoint writer above the transport does.
 //
-// Left out: a new inbound connection from a node that is dropped, which Pekko ends at once, and
-// `TestConductor.disconnect` and `abort`, which a Pekko client ignores (Player.scala:284-286). A test
-// closes or resets a connection at the network itself. A close of `b` while a write of `a` waits is left
-// out as well.
+// Left out: a new connection of `b` while the last command to `a` is for what it sends alone. Pekko tells
+// such a connection no mode, so `a` does not get it before a command for what it receives
+// (ThrottlerTransportAdapter.scala:360-377,499-515). `TestConductor.disconnect` and `abort`, which a Pekko
+// client ignores (Player.scala:284-286), are left out too: a test closes or resets a connection at the
+// network itself. So is a close of `b` while a write of `a` waits.
 module remote_testconductor_fault_injection_contract {
   // fraktor-added: the two nodes of the connection.
   pure val NODES = Set("a", "b")
@@ -253,6 +254,13 @@ module remote_testconductor_fault_injection_contract {
     ruled(changed, s.ruleDirection, s.ruleMode)
   }
 
+  // `a` does not get a connection of `b` while it drops what it receives from `b`. The connection of `b` is
+  // there before `a` knows who connects, so `b` sees it end.
+  // Also lines 298-303, 339-342, 360-377, 489-494 of the same file.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:499-515
+  pure def peerConnectedIn(s: State): State =
+    if (s.ruleMode == Blackhole) endedIn(s, Over, Open, PeerClosed) else connectedIn(s)
+
   // Also line 363 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:289
   action init: bool = state' = startingAt(START)
@@ -336,9 +344,17 @@ module remote_testconductor_fault_injection_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:305-311
   action connect: bool = all { state.phase == Over, state' = connectedIn(state) }
 
+  // `b` connects to `a`, whose last command is for what it receives as well.
+  // Also lines 339-342, 360-377 of the same file.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:499-515
+  action peerConnects: bool = all {
+    state.phase == Over, includes(state.ruleDirection, Receive), state' = peerConnectedIn(state),
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
-    say, hear, throttle, blackhole, passThrough, later, confirmedClose, read, disconnect, abort, connect,
+    say, hear, throttle, blackhole, passThrough, later, confirmedClose, read, disconnect, abort,
+    any { connect, peerConnects },
   }
 
   // fraktor-added: next-state relation of a connection that is throttled and does not end.
@@ -351,6 +367,9 @@ module remote_testconductor_fault_injection_contract {
   action pendingWriteStep: bool = any {
     say, throttle, passThrough, later, all { state.refused > 0, confirmedClose },
   }
+
+  // fraktor-added: next-state relation of a node that connects to one which drops it or not.
+  action peerConnectsStep: bool = any { say, hear, blackhole, passThrough, disconnect, peerConnects }
 
   // fraktor-added: negative control, a command for one direction that rules both.
   action mutantBothDirections: bool = {
@@ -427,6 +446,14 @@ module remote_testconductor_fault_injection_contract {
 
   // fraktor-added: next-state relation with `mutantForgetsRule`.
   action mutantForgetsRuleStep: bool = any { say, hear, blackhole, disconnect, mutantForgetsRule }
+
+  // fraktor-added: negative control, a node that gets a connection from the node that it drops.
+  action mutantAcceptsDropped: bool = all {
+    state.phase == Over, includes(state.ruleDirection, Receive), state' = connectedIn(state),
+  }
+
+  // fraktor-added: next-state relation with `mutantAcceptsDropped`.
+  action mutantAcceptsDroppedStep: bool = any { say, blackhole, disconnect, mutantAcceptsDropped }
 
   // fraktor-added: negative control, a confirmation that comes before what `a` has not read.
   action mutantLosesUnread: bool = all {
@@ -544,6 +571,19 @@ module remote_testconductor_fault_injection_contract {
     .then(connect)
     .then(state' = saidIn(state, 3))
     .expect(state.refused == 0 and state.heardByB == 0 and invariant)
+
+  // Also lines 339-342, 360-377 of the same file.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:499-515
+  run droppedPeerIsNotAcceptedTest = init
+    .then(state' = ruled(state, Receive, Blackhole))
+    .then(state' = endedIn(state, Over, PeerClosed, Closed))
+    .then(peerConnects)
+    .expect(state.phase == Over and state.endOfA == Open and state.endOfB == PeerClosed and invariant)
+    .then(state' = ruled(state, Both, Unthrottled))
+    .then(peerConnects)
+    .expect(state.phase == Connected and state.endOfB == Open and invariant)
+    .then(state' = heardIn(state, 3))
+    .expect(state.heardByA == 3 and invariant)
 
   // The first payload finds the read that waits.
   // Also lines 150-158 of the same file.
