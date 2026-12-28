@@ -30,6 +30,7 @@ use crate::kernel::actor::logging::{
   empty_mdc, ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, Mdc, Warning,
 };
 use crate::kernel::actor::supervision::ErrorCause;
+use crate::kernel::actor::ActorContext;
 use crate::kernel::event::EventStream;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::event::EventStreamBusWeak;
@@ -136,6 +137,32 @@ impl LogPublisher {
       actor_mdc: None,
       filter: Some(filter),
     }
+  }
+
+  /// Creates the publisher of the running actor, as `ActorLogging` gives one to an actor.
+  ///
+  /// Mirrors `Logging(context.system, this)` (`Actor.scala:348`). The source is the path of the actor with the
+  /// default address of the provider (`LogSource.fromActorRef`, `Logging.scala:339-347`), so the events of a
+  /// system with remoting name its host and port. A provider whose transport has not started yet gives the
+  /// local address, which has neither. The publisher asks the filter of the system.
+  ///
+  /// The log of a [`DiagnosticActorLogging`](crate::kernel::actor::DiagnosticActorLogging) actor stands for
+  /// `Logging(this)` instead, whose source is the path without that address (`Logging.scala:655-659`).
+  ///
+  /// The events of a publisher of a system without an event stream reach no one.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the actor system is gone, because the context does not keep it alive.
+  pub fn for_actor(context: &ActorContext<'_>) -> Self {
+    let executor = context.system().upgrade();
+    let log_source = context.self_ref().path().to_string_with_address(executor.provider().default_address());
+    let Some(event_stream) = context.event_stream() else {
+      return Self { log_source, ..Self::unbound() };
+    };
+    let filter = event_stream.logging_filter();
+    let publisher = Self::with_filter(&event_stream, &log_source, LogClass::new(ACTOR_LOG_CLASS), filter);
+    Self { actor_log_class: context.actor_log_class(), ..publisher }
   }
 
   /// Takes the filter out, the one thing of a system that a publisher holds strongly.
