@@ -1,14 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigMerge.Funs
 
-/-! Formal proofs for `fraktor-config-domain::merge` (`ValueKind`, `MergeDecision`, #1011, #1014).
+/-! Formal proofs for `fraktor-config-kernel-domain::merge` (`ValueKind`, `MergeDecision`, #1011, #1014).
 
 Covers all 8 theorems of `ConfigMerge` per `docs/design/config-forward-specs.md`, including
 `unresolved_winner_delays` for delayed merge stacks (#1014). -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open merge.merge_decision merge.value_kind
 
 /-- The `with_fallback` decision table is total over all pairs of value kinds. -/
@@ -68,4 +68,4 @@ theorem list_never_merges (winner fallback : ValueKind) :
       MergeDecision.decide winner fallback ≠ ok .MergeObjects := by
   cases winner <;> cases fallback <;> simp [MergeDecision.decide]
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

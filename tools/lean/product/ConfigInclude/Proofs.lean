@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigInclude.Ipv6
 
-/-! Formal proofs for `fraktor-config-domain::include` (#3101): for every input, `UrlRule::judge` ends without a
+/-! Formal proofs for `fraktor-config-kernel-domain::include` (#3101): for every input, `UrlRule::judge` ends without a
 panic and gives the verdict of `UrlSpec.judge`. -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open include.authority_rule include.byte_scan include.char_scan include.url_rule include.url_verdict
 
 /-- What a verdict of the Rust code says. -/
@@ -561,4 +561,4 @@ theorem literal_taken_iff (input : Slice Std.U8) (first last : Std.Usize)
       (taken = true ↔ UrlSpec.Literal (part input first.val last.val)) ⦄ :=
   is_literal_spec input first last h hl
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Lazy memoized substitution resolver backed by `fraktor-config-domain::resolve`.
+//! Lazy memoized substitution resolver backed by `fraktor-config-kernel-domain::resolve`.
 
 use alloc::{
   collections::BTreeMap,
@@ -9,7 +9,7 @@ use alloc::{
   vec::Vec,
 };
 
-use fraktor_config_domain::{
+use fraktor_config_kernel_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   merge::ValueKind,
   resolve::{

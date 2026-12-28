@@ -5,7 +5,7 @@
 use alloc::string::ToString;
 use core::time::Duration;
 
-use fraktor_config_domain::{
+use fraktor_config_kernel_domain::{
   literal::NumberShape,
   text::CharClass,
   units::{DecimalQuantity, DurationUnit, MemorySize, MemoryUnit, UnitError},

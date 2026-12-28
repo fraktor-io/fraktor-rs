@@ -1,5 +1,5 @@
 [package]
-name = "fraktor-config-domain"
+name = "fraktor-config-kernel-domain"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true

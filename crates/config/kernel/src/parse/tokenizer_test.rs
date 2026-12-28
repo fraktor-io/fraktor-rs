@@ -9,7 +9,7 @@ use alloc::{
   vec::Vec,
 };
 
-use fraktor_config_domain::text::NestingBudget;
+use fraktor_config_kernel_domain::text::NestingBudget;
 
 use super::{Token, TokenKind, Tokenizer};
 use crate::{

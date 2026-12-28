@@ -12,7 +12,7 @@ members = [
     "crates/actor/typed-domain",
     "crates/cluster/kernel-domain",
     "crates/cluster-sharding/kernel-domain",
-    "crates/config/domain",
+    "crates/config/kernel-domain",
     "crates/config/kernel",
     "crates/coordination/bundle",
     "crates/coordination/kernel-domain",
@@ -76,7 +76,7 @@ fraktor-actor-typed = { version = "0.0.0", path = "crates/actor/typed" }
 fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/actor/typed-domain" }
 fraktor-cluster-kernel-domain = { version = "0.0.0", path = "crates/cluster/kernel-domain" }
 fraktor-cluster-sharding-kernel-domain = { version = "0.0.0", path = "crates/cluster-sharding/kernel-domain" }
-fraktor-config-domain = { version = "0.0.0", path = "crates/config/domain" }
+fraktor-config-kernel-domain = { version = "0.0.0", path = "crates/config/kernel-domain" }
 fraktor-config-kernel = { version = "0.0.0", path = "crates/config/kernel" }
 fraktor-coordination = { version = "0.0.0", path = "crates/coordination/bundle" }
 fraktor-coordination-kernel-domain = { version = "0.0.0", path = "crates/coordination/kernel-domain" }

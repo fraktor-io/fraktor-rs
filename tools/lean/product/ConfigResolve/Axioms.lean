@@ -1,17 +1,17 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigResolve
 
-#print axioms fraktor_config_domain.push_rejects_iff_member
-#print axioms fraktor_config_domain.push_depth_le_capacity
-#print axioms fraktor_config_domain.pop_push_id
-#print axioms fraktor_config_domain.optional_missing_not_error
-#print axioms fraktor_config_domain.required_missing_not_value
-#print axioms fraktor_config_domain.expansion_bytes_le_max
-#print axioms fraktor_config_domain.expansion_steps_le_max
-#print axioms fraktor_config_domain.expansion_exhaust_sticky
-#print axioms fraktor_config_domain.cycle_omits_iff_optional_inside
-#print axioms fraktor_config_domain.cycle_separates_inner_from_leading_links
-#print axioms fraktor_config_domain.cycle_required_link_reports
-#print axioms fraktor_config_domain.omission_final_iff_no_cut_below
-#print axioms fraktor_config_domain.end_visit_keeps_outer_answers
-#print axioms fraktor_config_domain.memoized_iff_settled
+#print axioms fraktor_config_kernel_domain.push_rejects_iff_member
+#print axioms fraktor_config_kernel_domain.push_depth_le_capacity
+#print axioms fraktor_config_kernel_domain.pop_push_id
+#print axioms fraktor_config_kernel_domain.optional_missing_not_error
+#print axioms fraktor_config_kernel_domain.required_missing_not_value
+#print axioms fraktor_config_kernel_domain.expansion_bytes_le_max
+#print axioms fraktor_config_kernel_domain.expansion_steps_le_max
+#print axioms fraktor_config_kernel_domain.expansion_exhaust_sticky
+#print axioms fraktor_config_kernel_domain.cycle_omits_iff_optional_inside
+#print axioms fraktor_config_kernel_domain.cycle_separates_inner_from_leading_links
+#print axioms fraktor_config_kernel_domain.cycle_required_link_reports
+#print axioms fraktor_config_kernel_domain.omission_final_iff_no_cut_below
+#print axioms fraktor_config_kernel_domain.end_visit_keeps_outer_answers
+#print axioms fraktor_config_kernel_domain.memoized_iff_settled

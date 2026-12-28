@@ -17,7 +17,7 @@ libfuzzer-sys = "0.4.13"
 # The bundle links the execution host the kernel's symbols need (#999).
 fraktor-actor = { path = "../crates/actor/bundle" }
 fraktor-actor-kernel = { path = "../crates/actor/kernel" }
-fraktor-config-domain = { path = "../crates/config/domain" }
+fraktor-config-kernel-domain = { path = "../crates/config/kernel-domain" }
 fraktor-config-kernel = { path = "../crates/config/kernel" }
 fraktor-remote-kernel = { path = "../crates/remote/kernel" }
 fraktor-remote-kernel-domain = { path = "../crates/remote/kernel-domain" }

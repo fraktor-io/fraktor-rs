@@ -9,8 +9,8 @@
 
 #![no_main]
 
-use fraktor_config_domain::text::NestingBudget;
 use fraktor_config_kernel::{value::ConfigValue, Config, ConfigError};
+use fraktor_config_kernel_domain::text::NestingBudget;
 use libfuzzer_sys::fuzz_target;
 
 const MAX_INPUT: usize = 64 * 1024;

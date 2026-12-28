@@ -21,7 +21,7 @@ Five crates form one self-contained family. Each crate enters the workspace in t
 
 | Crate | `no_std` | Allocation | Role | Verification |
 |---|---|---|---|---|
-| `fraktor-config-domain` | `#![no_std]` | none (zero-alloc) | Pure value objects and judgments: character classes, path-expression shape, literal decisions (number shape, escapes, keyword prefixes, separators, quoting), concatenation kinds, parse and expansion budgets, duration and memory-size unit arithmetic, merge decisions, visit stacks for cycle detection, `CONFIG_FORCE_` key mangling, include path policy and include budgets | Aeneas extraction and Lean 4 proofs for every source file |
+| `fraktor-config-kernel-domain` | `#![no_std]` | none (zero-alloc) | Pure value objects and judgments: character classes, path-expression shape, literal decisions (number shape, escapes, keyword prefixes, separators, quoting), concatenation kinds, parse and expansion budgets, duration and memory-size unit arithmetic, merge decisions, visit stacks for cycle detection, `CONFIG_FORCE_` key mangling, include path policy and include budgets | Aeneas extraction and Lean 4 proofs for every source file |
 | `fraktor-config-port` | `#![no_std]` | `alloc` | Sans-IO ports: `EnvProvider`, `IncludeResolver`, `ConfigSource`, and the port error model | Contract tests through in-memory implementations |
 | `fraktor-config-kernel` | `#![no_std]` | `alloc` | HOCON 1.0 tokenizer and parser, value tree, object merging, lazy substitution resolver, `with_fallback`, `resolve`, include processing over the port, query API, rendering | Quint specs with 1:1 runtime MBT, conformance tests, fuzz targets |
 | `fraktor-config-adaptor-std` | `std` | `std` | Sandboxed `file(...)` include resolver over `std::fs`, `std::env` provider | Quint spec with 1:1 io-adaptor MBT on real temporary directories |
@@ -32,11 +32,11 @@ Issue #974 decision 1 lists `ConfigFactory::load()`, the `reference.conf` and `a
 ### 2.1 Dependency direction
 
 ```text
-fraktor-config-domain   (no dependencies of any kind)
+fraktor-config-kernel-domain   (no dependencies of any kind)
 fraktor-config-port     (no dependencies of any kind)
         ^         ^
         |         |
-fraktor-config-kernel --> fraktor-config-domain, fraktor-config-port
+fraktor-config-kernel --> fraktor-config-kernel-domain, fraktor-config-port
 fraktor-config-adaptor-std --> fraktor-config-port
 fraktor-config --> fraktor-config-kernel, fraktor-config-port,
                    fraktor-config-adaptor-std (optional, feature "std")
@@ -62,7 +62,7 @@ Both rules are enforced mechanically by a new `xtask` check (section 9.1), not b
 
 `tools/syn-check` `module-wiring` forbids re-exports across crates. The `fraktor-config` facade therefore owns real code and does not re-export kernel types. Users name `fraktor_config_kernel::Config` directly and call `fraktor_config::ConfigFactory` to load it. This matches `fraktor-actor`, which holds the std wiring (`adaptor` module and execution host) and does not re-export the kernel.
 
-## 3. `fraktor-config-domain`
+## 3. `fraktor-config-kernel-domain`
 
 ### 3.1 Constraints
 
@@ -77,7 +77,7 @@ Several Lean targets share one `crate_dir`, as the `StreamStage5`, `StreamStage6
 Cohesion limits from `tools/syn-check` `package-cohesion` apply from day one: at most 20 direct leaves per directory and at most 5 leaves sharing a filename prefix. No new `cohesion.lock` entry is allowed, because the checker rejects new or raised locks.
 
 ```text
-crates/config/domain/src/
+crates/config/kernel-domain/src/
   lib.rs
   text/        char_class.rs, path_expr.rs, path_error.rs, segment_span.rs, nesting_budget.rs
   literal/     number_shape.rs, escape_decoding.rs, keyword_prefix.rs, unquoted_rule.rs,

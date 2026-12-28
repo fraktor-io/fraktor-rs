@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigLiteral.Funs
 
-/-! Formal proofs for `fraktor-config-domain::literal` (`NumberShape`, `EscapeDecoding`, `KeywordPrefix`, `UnquotedRule`, `FieldSeparator`, `BoolWord`, #1005, #1007, #1008). -/
+/-! Formal proofs for `fraktor-config-kernel-domain::literal` (`NumberShape`, `EscapeDecoding`, `KeywordPrefix`, `UnquotedRule`, `FieldSeparator`, `BoolWord`, #1005, #1007, #1008). -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open literal.bool_word literal.escape_decoding literal.field_separator literal.keyword_prefix literal.number_shape literal.unquoted_rule text.char_class
 
 private theorem idx_ok (s : Slice Std.U8) (i : Std.Usize) (h : i.val < s.val.length) :
@@ -1198,4 +1198,4 @@ theorem bool_word_documented (input : Slice Std.U8) :
               · exact h3 (by scalar_tac)
               · exact h5 (by scalar_tac))
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

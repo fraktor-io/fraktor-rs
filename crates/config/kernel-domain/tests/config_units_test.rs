@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit tests and negative controls for `fraktor-config-domain::units` (#1010).
+//! Unit tests and negative controls for `fraktor-config-kernel-domain::units` (#1010).
 
-use fraktor_config_domain::units::{DecimalQuantity, DurationUnit, MemorySize, MemoryUnit, UnitError};
+use fraktor_config_kernel_domain::units::{DecimalQuantity, DurationUnit, MemorySize, MemoryUnit, UnitError};
 
 #[test]
 fn all_documented_duration_spellings_resolve_to_exact_nanoseconds() {

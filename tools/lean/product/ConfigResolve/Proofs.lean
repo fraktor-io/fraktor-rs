@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigResolve.Funs
 
-/-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
+/-! Formal proofs for `fraktor-config-kernel-domain::resolve` (`VisitStack`, `ResolveVerdict`,
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128).
 
 Covers the 11 cycle-detection, cycle-verdict, lookup-verdict, and expansion-budget theorems of `ConfigResolve` per
@@ -10,7 +10,7 @@ in CFG-12 when `StackWindow` is introduced). -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open resolve.cycle_cut resolve.cycle_verdict resolve.expansion_budget resolve.expansion_error
   resolve.field_outcome resolve.resolve_verdict
   resolve.visit_error resolve.visit_stack
@@ -619,4 +619,4 @@ theorem memoized_iff_settled (outcome : FieldOutcome) (places : List Std.Usize)
   | Unresolved => exact ⟨mark, final, rest, false, hmark, hend, rfl, by simp⟩
   | Omitted => exact ⟨mark, final, rest, final, hmark, hend, rfl, by simp [hfinal]⟩
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

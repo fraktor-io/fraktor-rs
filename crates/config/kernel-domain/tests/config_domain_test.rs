@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit tests for `fraktor-config-domain` (`CharClass`, `PathExpr`, `NestingBudget`).
+//! Unit tests for `fraktor-config-kernel-domain` (`CharClass`, `PathExpr`, `NestingBudget`).
 
-use fraktor_config_domain::text::{BudgetError, CharClass, NestingBudget, PathError, PathExpr, SegmentSpan};
+use fraktor_config_kernel_domain::text::{BudgetError, CharClass, NestingBudget, PathError, PathExpr, SegmentSpan};
 
 /// Upstream behavior reference: `UtilTest.scala::definitionOfWhitespace@v1.4.9`.
 #[test]

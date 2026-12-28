@@ -2,11 +2,11 @@
 import ConfigInclude.Funs
 import ConfigInclude.Spec
 
-/-! The searches of `fraktor-config-domain::include` (#3101) against the list functions of `UrlSpec`. -/
+/-! The searches of `fraktor-config-kernel-domain::include` (#3101) against the list functions of `UrlSpec`. -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open include.authority_rule include.byte_scan include.url_rule include.url_verdict
 
 /-- The values of the bytes `first..last`. -/
@@ -261,4 +261,4 @@ theorem authority_end_spec (input : Slice Std.U8) (last idx : Std.Usize)
 termination_by last.val - idx.val
 decreasing_by scalar_decr_tac
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

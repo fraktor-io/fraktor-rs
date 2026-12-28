@@ -302,15 +302,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "fraktor-config-domain"
-version = "0.0.0"
-
-[[package]]
 name = "fraktor-config-kernel"
 version = "0.0.0"
 dependencies = [
- "fraktor-config-domain",
+ "fraktor-config-kernel-domain",
 ]
+
+[[package]]
+name = "fraktor-config-kernel-domain"
+version = "0.0.0"
 
 [[package]]
 name = "fraktor-remote-kernel"

@@ -4,11 +4,11 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_config_domain::text::{NestingBudget, PathExpr};
 use fraktor_config_kernel::{
   value::{BigInt, ConfigObject, ConfigPath, ConfigValue, NonNanF64, Origin},
   Config, ConfigError,
 };
+use fraktor_config_kernel_domain::text::{NestingBudget, PathExpr};
 
 fn finite(value: f64) -> NonNanF64 {
   NonNanF64::new(value).expect("finite double")

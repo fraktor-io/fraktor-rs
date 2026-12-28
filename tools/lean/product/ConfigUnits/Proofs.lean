@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigUnits.Funs
 
-/-! Formal proofs for `fraktor-config-domain::units` (#1010, all 14 theorems of `ConfigUnits`). -/
+/-! Formal proofs for `fraktor-config-kernel-domain::units` (#1010, all 14 theorems of `ConfigUnits`). -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open units.decimal_quantity units.duration_unit units.memory_size units.memory_unit units.unit_error units.unit_suffix
 
 private theorem u64_max_val : core.num.U64.MAX.val = U64.max := by simp [core.num.U64.MAX, U64.rMax, U64.max, U64.numBits, UScalarTy.numBits]
@@ -210,4 +210,4 @@ theorem zero_is_zero (q : DecimalQuantity) (multiplier : Std.U128) (hzero : q.ma
 theorem negative_duration_rejected (q : DecimalQuantity) (unit : DurationUnit) (hneg : q.negative = true) : DecimalQuantity.to_unsigned_duration_nanos q unit = ok (.Err .NegativeValue) := by
   unfold DecimalQuantity.to_unsigned_duration_nanos; simp [hneg]
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

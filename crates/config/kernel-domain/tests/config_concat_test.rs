@@ -2,7 +2,7 @@
 
 //! Unit tests for the value concatenation decisions and list index keys (#1009).
 
-use fraktor_config_domain::concat::{ConcatDecision, ConcatKind, IndexKey};
+use fraktor_config_kernel_domain::concat::{ConcatDecision, ConcatKind, IndexKey};
 
 const KINDS: [ConcatKind; 4] = [ConcatKind::Simple, ConcatKind::List, ConcatKind::Object, ConcatKind::IndexedObject];
 

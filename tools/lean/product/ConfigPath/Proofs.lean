@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigPath.Funs
 
-/-! Formal proofs for `fraktor-config-domain` (`CharClass`, `PathExpr`, `NestingBudget`, #1004). -/
+/-! Formal proofs for `fraktor-config-kernel-domain` (`CharClass`, `PathExpr`, `NestingBudget`, #1004). -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open text.budget_error text.char_class text.nesting_budget text.path_error text.path_expr
   text.segment_span
 
@@ -364,4 +364,4 @@ theorem nesting_consume_monotone (b : NestingBudget) (added_bytes added_tokens :
 theorem nesting_exhaust_err (b : NestingBudget) (h : b.depth >= b.max_depth) :
     NestingBudget.enter b = ok (.Err .DepthExceeded) := by unfold NestingBudget.enter; simp [h]
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

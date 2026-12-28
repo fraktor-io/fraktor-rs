@@ -362,7 +362,7 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
 #[test]
 fn config_crates_selection_skips_heavy_jobs_and_unknown_prefix_fails_closed() {
   for path in [
-    "crates/fraktor-config-domain/src/lib.rs",
+    "crates/fraktor-config-kernel-domain/src/lib.rs",
     "crates/fraktor-config-port/src/lib.rs",
     "crates/fraktor-config-kernel/src/lib.rs",
     "crates/fraktor-config-adaptor-std/src/lib.rs",

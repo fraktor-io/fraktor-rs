@@ -105,7 +105,7 @@ keep shutdown waiting. The `new` and `plugin_settings` constructors that take a
 
 | Crate | Environment | Public API |
 | :--- | :--- | :--- |
-| `fraktor-config-domain` | `no_std` | `literal`, `text` |
+| `fraktor-config-kernel-domain` | `no_std` | `literal`, `text` |
 | `fraktor-config-kernel` | `no_std` + `alloc` | `Config`, `ConfigError`, `value` |
 
 ### Edge

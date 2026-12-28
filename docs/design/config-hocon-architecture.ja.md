@@ -21,7 +21,7 @@
 
 | crate | `no_std` | 確保 | 役割 | 検証 |
 |---|---|---|---|---|
-| `fraktor-config-domain` | `#![no_std]` | なし（確保しない） | 純粋な値オブジェクトと判定：文字種、パス式の形、リテラルの判定（数の形、エスケープ、キーワードの接頭辞、区切り、引用）、連結の種類、解析と展開の予算、時間とメモリ量の単位の計算、マージの判定、循環を見つける訪問スタック、`CONFIG_FORCE_` の名前の変換、include のパスの方針と予算 | Aeneas による抽出と、全ソースファイルの Lean 4 証明 |
+| `fraktor-config-kernel-domain` | `#![no_std]` | なし（確保しない） | 純粋な値オブジェクトと判定：文字種、パス式の形、リテラルの判定（数の形、エスケープ、キーワードの接頭辞、区切り、引用）、連結の種類、解析と展開の予算、時間とメモリ量の単位の計算、マージの判定、循環を見つける訪問スタック、`CONFIG_FORCE_` の名前の変換、include のパスの方針と予算 | Aeneas による抽出と、全ソースファイルの Lean 4 証明 |
 | `fraktor-config-port` | `#![no_std]` | `alloc` | sans-IO のポート：`EnvProvider`、`IncludeResolver`、`ConfigSource`、ポートのエラー | メモリ上の実装を通した契約の試験 |
 | `fraktor-config-kernel` | `#![no_std]` | `alloc` | HOCON 1.0 の字句解析と構文解析、値の木、オブジェクトのマージ、遅延の置換解決、`with_fallback`、`resolve`、ポート越しの include 処理、問い合わせ API、出力 | Quint の仕様と 1:1 の実行層 MBT、適合試験、fuzz の対象 |
 | `fraktor-config-adaptor-std` | `std` | `std` | `std::fs` 上で囲いの中だけを読む `file(...)` の include 解決、`std::env` の提供 | Quint の仕様と、実際の一時ディレクトリでの 1:1 の io-adaptor MBT |
@@ -32,11 +32,11 @@ issue #974 の決定 1 は、`ConfigFactory::load()`、`reference.conf` と `app
 ### 2.1 依存の向き
 
 ```text
-fraktor-config-domain   (no dependencies of any kind)
+fraktor-config-kernel-domain   (no dependencies of any kind)
 fraktor-config-port     (no dependencies of any kind)
         ^         ^
         |         |
-fraktor-config-kernel --> fraktor-config-domain, fraktor-config-port
+fraktor-config-kernel --> fraktor-config-kernel-domain, fraktor-config-port
 fraktor-config-adaptor-std --> fraktor-config-port
 fraktor-config --> fraktor-config-kernel, fraktor-config-port,
                    fraktor-config-adaptor-std (optional, feature "std")
@@ -62,7 +62,7 @@ fraktor-config --> fraktor-config-kernel, fraktor-config-port,
 
 `tools/syn-check` の `module-wiring` は crate をまたぐ再エクスポートを禁じている。そのため `fraktor-config` のファサードは実際のコードを持ち、カーネルの型を再エクスポートしない。利用者は `fraktor_config_kernel::Config` を直接名指しし、読み込みには `fraktor_config::ConfigFactory` を呼ぶ。std の配線（`adaptor` モジュールと実行ホスト）を持ちカーネルを再エクスポートしない `fraktor-actor` と同じ形である。
 
-## 3. `fraktor-config-domain`
+## 3. `fraktor-config-kernel-domain`
 
 ### 3.1 制約
 
@@ -77,7 +77,7 @@ fraktor-config --> fraktor-config-kernel, fraktor-config-port,
 `tools/syn-check` の `package-cohesion` の上限は最初から守る。1 つのディレクトリの直下の葉は 20 以下、同じ接頭辞を持つ葉は 5 以下である。検査は新しいロックや上げたロックを拒むので、`cohesion.lock` には何も足さない。
 
 ```text
-crates/config/domain/src/
+crates/config/kernel-domain/src/
   lib.rs
   text/        char_class.rs, path_expr.rs, path_error.rs, segment_span.rs, nesting_budget.rs
   literal/     number_shape.rs, escape_decoding.rs, keyword_prefix.rs, unquoted_rule.rs,

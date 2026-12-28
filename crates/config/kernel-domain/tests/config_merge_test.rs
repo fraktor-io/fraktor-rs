@@ -2,7 +2,7 @@
 
 //! Exhaustive unit tests for `ValueKind` and `MergeDecision` (#1011).
 
-use fraktor_config_domain::merge::{MergeDecision, ValueKind};
+use fraktor_config_kernel_domain::merge::{MergeDecision, ValueKind};
 
 const KINDS: [ValueKind; 6] = [
   ValueKind::Absent,

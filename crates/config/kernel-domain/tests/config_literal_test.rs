@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit tests for `fraktor-config-domain::literal`.
+//! Unit tests for `fraktor-config-kernel-domain::literal`.
 
-use fraktor_config_domain::literal::{
+use fraktor_config_kernel_domain::literal::{
   BoolWord as Bw, EscapeDecoding as Ed, FieldSeparator as Fs, KeywordPrefix as Kp, NumberShape as Ns,
   UnquotedRule as Ur,
 };

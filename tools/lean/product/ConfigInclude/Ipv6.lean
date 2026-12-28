@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigInclude.WordPort
 
-/-! The IPv6 address and the zone of `fraktor-config-domain::include` (#3160) against `UrlSpec.Literal`. -/
+/-! The IPv6 address and the zone of `fraktor-config-kernel-domain::include` (#3160) against `UrlSpec.Literal`. -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open include.byte_scan include.ipv6_rule
 
 theorem split_none (byte : Nat) (text : List Nat) (h : UrlSpec.splitFirst byte text = none) :
@@ -703,4 +703,4 @@ theorem is_literal_spec (input : Slice Std.U8) (first last : Std.Usize)
       rw [ite_eq_right heq]
       rwa [this] at hno
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

@@ -10,7 +10,7 @@ use alloc::{
 };
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-use fraktor_config_domain::{
+use fraktor_config_kernel_domain::{
   literal::{EscapeDecoding, NumberShape},
   merge::{MergeDecision, ValueKind},
   text::NestingBudget,

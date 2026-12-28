@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/config/domain/src/merge/merge_decision.rs",
-    "crates/config/domain/src/merge/value_kind.rs"
+    "crates/config/kernel-domain/src/merge/merge_decision.rs",
+    "crates/config/kernel-domain/src/merge/value_kind.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "product/ConfigMerge/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/config/domain",
+    "crate_dir": "crates/config/kernel-domain",
     "start_from": "crate::merge::merge_decision::MergeDecision::decide,crate::merge::merge_decision::MergeDecision::result_kind",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],

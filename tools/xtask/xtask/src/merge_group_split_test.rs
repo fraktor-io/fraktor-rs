@@ -206,7 +206,7 @@ fn the_scope_narrows_the_run_and_not_the_build() {
 fn feature_tests_run_only_on_shard_one_when_full_or_fraktor_actor_affected() {
   assert!(needs_feature_tests(Shard::First, "full", ""));
   assert!(needs_feature_tests(Shard::First, "selected", "fraktor-actor-kernel,fraktor-actor"));
-  assert!(!needs_feature_tests(Shard::First, "selected", "fraktor-config-domain"));
+  assert!(!needs_feature_tests(Shard::First, "selected", "fraktor-config-kernel-domain"));
   assert!(!needs_feature_tests(Shard::Second, "full", ""));
   assert!(!needs_feature_tests(Shard::Second, "selected", "fraktor-actor"));
 }

@@ -10,7 +10,7 @@ use alloc::{
 };
 use core::ops::Range;
 
-use fraktor_config_domain::{
+use fraktor_config_kernel_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   literal::FieldSeparator,
   text::NestingBudget,

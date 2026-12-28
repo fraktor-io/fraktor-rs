@@ -13,7 +13,7 @@ use core::{
   time::Duration,
 };
 
-use fraktor_config_domain::{
+use fraktor_config_kernel_domain::{
   literal::{BoolWord, NumberShape},
   merge::{MergeDecision, ValueKind},
   text::NestingBudget,

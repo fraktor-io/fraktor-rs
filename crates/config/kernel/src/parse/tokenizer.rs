@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! HOCON/JSON tokenizer delegating lexical decisions to `fraktor-config-domain`.
+//! HOCON/JSON tokenizer delegating lexical decisions to `fraktor-config-kernel-domain`.
 
 use alloc::string::{String, ToString};
 use core::{iter::repeat_n, ops::Range};
 
-use fraktor_config_domain::{
+use fraktor_config_kernel_domain::{
   literal::{FieldSeparator, KeywordPrefix, NumberShape, UnquotedRule},
   text::{BudgetError, CharClass, NestingBudget},
 };

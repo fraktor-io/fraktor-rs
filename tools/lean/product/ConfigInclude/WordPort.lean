@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigInclude.Chars
 
-/-! The words and the port of `fraktor-config-domain::include` (#3101) against `UrlSpec.lower` and `UrlSpec.Port`. -/
+/-! The words and the port of `fraktor-config-kernel-domain::include` (#3101) against `UrlSpec.lower` and `UrlSpec.Port`. -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open include.authority_rule include.byte_scan include.char_scan include.url_rule include.url_verdict
 
 @[step]
@@ -210,4 +210,4 @@ theorem is_port_spec (input : Slice Std.U8) (first last : Std.Usize)
       · step as ⟨r, h2⟩
         rw [h2, hc, port_plain i.val _ (by scalar_tac) (by scalar_tac), max_port]
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

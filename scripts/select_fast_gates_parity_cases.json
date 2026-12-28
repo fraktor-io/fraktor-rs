@@ -1157,7 +1157,7 @@
       "base": "config-ci-route-base",
       "head": "config-ci-route-head",
       "paths": [
-        "crates/config/domain/src/lib.rs",
+        "crates/config/kernel-domain/src/lib.rs",
         "crates/config/port/src/lib.rs",
         "crates/config/kernel/src/lib.rs",
         "crates/config/adaptor-std/src/lib.rs",

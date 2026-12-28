@@ -1,11 +1,11 @@
 {
   "rust_paths": [
-    "crates/config/domain/src/include/authority_rule.rs",
-    "crates/config/domain/src/include/byte_scan.rs",
-    "crates/config/domain/src/include/char_scan.rs",
-    "crates/config/domain/src/include/ipv6_rule.rs",
-    "crates/config/domain/src/include/url_rule.rs",
-    "crates/config/domain/src/include/url_verdict.rs"
+    "crates/config/kernel-domain/src/include/authority_rule.rs",
+    "crates/config/kernel-domain/src/include/byte_scan.rs",
+    "crates/config/kernel-domain/src/include/char_scan.rs",
+    "crates/config/kernel-domain/src/include/ipv6_rule.rs",
+    "crates/config/kernel-domain/src/include/url_rule.rs",
+    "crates/config/kernel-domain/src/include/url_verdict.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -14,7 +14,7 @@
   ],
   "axioms_file": "product/ConfigInclude/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/config/domain",
+    "crate_dir": "crates/config/kernel-domain",
     "start_from": "crate::include::url_rule::UrlRule::judge",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],

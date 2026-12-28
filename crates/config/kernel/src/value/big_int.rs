@@ -13,7 +13,7 @@ use core::{
   hash::{Hash, Hasher},
 };
 
-use fraktor_config_domain::literal::NumberShape;
+use fraktor_config_kernel_domain::literal::NumberShape;
 
 const DECIMAL_LIMB_BASE: u64 = 1_000_000_000;
 

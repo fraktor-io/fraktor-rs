@@ -173,7 +173,7 @@ fn config_crate_selection_parity_between_python_and_xtask() {
   assert!(!paths.is_empty());
 
   let pkg_names = [
-    "fraktor-config-domain",
+    "fraktor-config-kernel-domain",
     "fraktor-config-port",
     "fraktor-config-kernel",
     "fraktor-config-adaptor-std",

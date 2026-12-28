@@ -506,9 +506,7 @@ class RepositoryLayoutTests(unittest.TestCase):
         self.assertEqual(check_crate_packaging.layout_report(check_crate_packaging.ROOT).violations, [])
 
     def test_freeze_of_domain_crates_never_grows(self) -> None:
-        self.assertLessEqual(
-            set(check_crate_packaging.LEGACY_DOMAIN_CRATES), {"crates/config/domain", "crates/persistence/domain"}
-        )
+        self.assertLessEqual(set(check_crate_packaging.LEGACY_DOMAIN_CRATES), {"crates/persistence/domain"})
 
 
 if __name__ == "__main__":

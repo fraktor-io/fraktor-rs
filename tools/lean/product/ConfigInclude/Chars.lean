@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigInclude.Scan
 
-/-! The characters of `fraktor-config-domain::include` (#3160) against `UrlSpec.characters`, and its tables against
+/-! The characters of `fraktor-config-kernel-domain::include` (#3160) against `UrlSpec.characters`, and its tables against
 the characters that `UrlSpec` names. -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open include.char_scan
 
 /-- The first byte of a part, or 0. -/
@@ -420,4 +420,4 @@ theorem digit_spec (input : Slice Std.U8) (first last : Std.Usize)
     rw [hd, List.getElem?_eq_none (by simpa [bounds] using this)]
     rfl
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

@@ -4,12 +4,12 @@
 
 use std::{fs, path::PathBuf, str::from_utf8};
 
-use fraktor_config_domain::text::NestingBudget;
 use fraktor_config_kernel::{
   resolve::ResolveOptions,
   value::{ConfigValue, Unresolved},
   Config, ConfigError,
 };
+use fraktor_config_kernel_domain::text::NestingBudget;
 
 fn assert_parse_oracle(name: &str, text: &str, budget: NestingBudget) {
   match Config::parse_str_with_budget(text, budget) {

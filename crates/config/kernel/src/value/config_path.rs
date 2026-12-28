@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Owned configuration path parsed through `fraktor_config_domain::text::PathExpr`.
+//! Owned configuration path parsed through `fraktor_config_kernel_domain::text::PathExpr`.
 
 use alloc::{
   string::{String, ToString},
@@ -8,7 +8,7 @@ use alloc::{
 };
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-use fraktor_config_domain::text::{CharClass, PathError, PathExpr, SegmentSpan};
+use fraktor_config_kernel_domain::text::{CharClass, PathError, PathExpr, SegmentSpan};
 
 use crate::{
   config_error::ConfigError,

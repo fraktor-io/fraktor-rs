@@ -2,7 +2,7 @@
 
 //! Unit and property tests for the judgments of `resolve` (#1012, #3128, #3186).
 
-use fraktor_config_domain::resolve::{
+use fraktor_config_kernel_domain::resolve::{
   CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, VisitError, VisitStack,
 };
 

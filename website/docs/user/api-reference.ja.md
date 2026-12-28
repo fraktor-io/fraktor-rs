@@ -106,7 +106,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 | クレート | 実行環境 | 公開 API |
 | :--- | :--- | :--- |
-| `fraktor-config-domain` | `no_std` | `literal`、`text` |
+| `fraktor-config-kernel-domain` | `no_std` | `literal`、`text` |
 | `fraktor-config-kernel` | `no_std` + `alloc` | `Config`、`ConfigError`、`value` |
 
 ### エッジ

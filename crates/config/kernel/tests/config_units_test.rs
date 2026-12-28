@@ -4,8 +4,8 @@
 
 use core::time::Duration;
 
-use fraktor_config_domain::units::{DurationUnit, MemorySize, MemoryUnit, UnitError};
 use fraktor_config_kernel::{Config, ConfigError};
+use fraktor_config_kernel_domain::units::{DurationUnit, MemorySize, MemoryUnit, UnitError};
 
 // Upstream case: ConfigMemorySizeTest.scala::testEquals@v1.4.9
 #[test]

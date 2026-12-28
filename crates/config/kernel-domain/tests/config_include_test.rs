@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit tests for `fraktor-config-domain::include`.
+//! Unit tests for `fraktor-config-kernel-domain::include`.
 //!
 //! The expected answers are those of `WireConfig.parseString` (`WireConfig.scala:81`) of Apache Pekko v2.0.0
 //! with `config` 1.4.9, observed from outside on JDK 21, 25, and 26.
 
-use fraktor_config_domain::include::{UrlRule, UrlVerdict};
+use fraktor_config_kernel_domain::include::{UrlRule, UrlVerdict};
 
 fn assert_accepted(texts: &[&str]) {
   for text in texts {

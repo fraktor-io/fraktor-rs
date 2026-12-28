@@ -115,7 +115,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
     def test_config_crates_skip_all_heavy_jobs_and_are_not_docs_only(self) -> None:
         files = [
-            "crates/config/domain/src/lib.rs",
+            "crates/config/kernel-domain/src/lib.rs",
             "crates/fraktor-config-port/src/lib.rs",
             "crates/config/kernel/src/lib.rs",
             "crates/fraktor-config-adaptor-std/src/lib.rs",
@@ -126,7 +126,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
             for path, pkg in zip(
                 files,
                 (
-                    "fraktor-config-domain",
+                    "fraktor-config-kernel-domain",
                     "fraktor-config-port",
                     "fraktor-config-kernel",
                     "fraktor-config-adaptor-std",
@@ -1229,7 +1229,7 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
             ("crates/fraktor-actor", "crates/actor/bundle", "fraktor-actor"),
             ("crates/fraktor-stream-kernel", "crates/stream/kernel", "fraktor-stream-kernel"),
             ("crates/fraktor-testkit", "crates/actor/testkit", "fraktor-testkit"),
-            ("crates/fraktor-config-domain", "crates/config/domain", "fraktor-config-domain"),
+            ("crates/fraktor-config-kernel-domain", "crates/config/kernel-domain", "fraktor-config-kernel-domain"),
         ]
         with tempfile.TemporaryDirectory() as tmp:
             flat_root = Path(tmp) / "flat"
@@ -1305,7 +1305,7 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
                 repo,
                 [
                     ("crates/fraktor-actor-kernel", "fraktor-actor-kernel"),
-                    ("crates/fraktor-config-domain", "fraktor-config-domain"),
+                    ("crates/fraktor-config-kernel-domain", "fraktor-config-kernel-domain"),
                 ],
             )
             (repo / "crates/fraktor-actor-kernel/src").mkdir(parents=True)
@@ -1323,8 +1323,8 @@ class SelectPrCiJobsCrateLayoutTests(unittest.TestCase):
             ).stdout.strip()
 
             # 1. Editing Cargo.toml without changing [package].name keeps existing selection (ALL_FALSE).
-            (repo / "crates/fraktor-config-domain/Cargo.toml").write_text(
-                '[package]\nname = "fraktor-config-domain"\nversion = "0.1.1"\n', encoding="utf-8"
+            (repo / "crates/fraktor-config-kernel-domain/Cargo.toml").write_text(
+                '[package]\nname = "fraktor-config-kernel-domain"\nversion = "0.1.1"\n', encoding="utf-8"
             )
             subprocess.run(["git", "commit", "-am", "bump version"], cwd=repo, check=True, capture_output=True)
             bump_sha = subprocess.run(

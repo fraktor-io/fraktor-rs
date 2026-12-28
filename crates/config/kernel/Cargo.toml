@@ -15,7 +15,7 @@ publish = false
 exclude = ["**/*.qnt"]
 
 [dependencies]
-fraktor-config-domain = { workspace = true }
+fraktor-config-kernel-domain = { workspace = true }
 
 [lints]
 workspace = true

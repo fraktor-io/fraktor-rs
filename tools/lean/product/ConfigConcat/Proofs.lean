@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigConcat.Funs
 
-/-! Formal proofs for `fraktor-config-domain::concat` (`ConcatKind`, `ConcatDecision`,
+/-! Formal proofs for `fraktor-config-kernel-domain::concat` (`ConcatKind`, `ConcatDecision`,
 `IndexKey`, #1009). -/
 
 open Aeneas Aeneas.Std Result
 
-namespace fraktor_config_domain
+namespace fraktor_config_kernel_domain
 open concat.concat_decision concat.concat_kind concat.index_key
 
 /-- Two values join into a string exactly when both are simple values. -/
@@ -185,4 +185,4 @@ theorem index_order_numeric (left right : Slice Std.U8) (x y : IndexKey)
   rw [← hl, ← hr]
   exact UScalar.lt_equiv x.value y.value
 
-end fraktor_config_domain
+end fraktor_config_kernel_domain

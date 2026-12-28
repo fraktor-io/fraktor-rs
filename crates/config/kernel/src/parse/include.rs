@@ -4,7 +4,7 @@
 
 use alloc::format;
 
-use fraktor_config_domain::include::{UrlRule, UrlVerdict};
+use fraktor_config_kernel_domain::include::{UrlRule, UrlVerdict};
 
 use crate::{
   config_error::ConfigError,

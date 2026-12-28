@@ -1,8 +1,8 @@
 {
   "rust_paths": [
-    "crates/config/domain/src/concat/concat_decision.rs",
-    "crates/config/domain/src/concat/concat_kind.rs",
-    "crates/config/domain/src/concat/index_key.rs"
+    "crates/config/kernel-domain/src/concat/concat_decision.rs",
+    "crates/config/kernel-domain/src/concat/concat_kind.rs",
+    "crates/config/kernel-domain/src/concat/index_key.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -11,7 +11,7 @@
   ],
   "axioms_file": "product/ConfigConcat/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/config/domain",
+    "crate_dir": "crates/config/kernel-domain",
     "start_from": "crate::concat::concat_decision::ConcatDecision::decide,crate::concat::concat_decision::ConcatDecision::keeps_whitespace,crate::concat::index_key::IndexKey::parse,crate::concat::index_key::IndexKey::value",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],

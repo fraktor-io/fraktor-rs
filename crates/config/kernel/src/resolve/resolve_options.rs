@@ -2,7 +2,7 @@
 
 //! Configuration options controlling [`crate::Config::resolve_with`].
 
-use fraktor_config_domain::resolve::VisitStack;
+use fraktor_config_kernel_domain::resolve::VisitStack;
 
 /// Options controlling substitution resolution (HOCON analogue: `ConfigResolveOptions`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

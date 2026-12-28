@@ -84,7 +84,7 @@
 
 | クレート | 役割 | 実行環境 |
 |:---|:---|:---|
-| `fraktor-config-domain` | HOCON のリテラルとパスの値オブジェクトと判定ロジック | `no_std` |
+| `fraktor-config-kernel-domain` | HOCON のリテラルとパスの値オブジェクトと判定ロジック | `no_std` |
 | `fraktor-config-kernel` | HOCON と JSON のパーサーと、パスを指定する型付きの読み取り | `no_std` + `alloc` |
 
 ### エッジ

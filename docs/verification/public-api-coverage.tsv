@@ -663,19 +663,19 @@ pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorSta
 pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::remember_entities(&self) -> bool	stored-value
 pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards::region(&self) -> &R	stored-value
 pub const fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::new() -> Self	data-value
-pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
-pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
-pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
-pub const fn fraktor_config_domain::resolve::FieldOutcome::is_memoized(self, omission_is_final: bool) -> bool	config-resolve-domain
-pub const fn fraktor_config_domain::units::DecimalQuantity::is_negative(self) -> bool	config-units-domain
-pub const fn fraktor_config_domain::units::DecimalQuantity::new(negative: bool, mantissa: u128, scale: u8) -> Self	config-units-domain
-pub const fn fraktor_config_domain::units::DurationUnit::nanos_per_unit(self) -> u128	config-units-domain
-pub const fn fraktor_config_domain::units::MemorySize::from_bytes(bytes: u128) -> Self	config-units-domain
-pub const fn fraktor_config_domain::units::MemorySize::to_bytes(self) -> u128	config-units-domain
-pub const fn fraktor_config_domain::units::MemorySize::to_bytes_u64(self) -> Result<u64, UnitError>	config-units-domain
-pub const fn fraktor_config_domain::units::MemoryUnit::exponent(self) -> u8	config-units-domain
-pub const fn fraktor_config_domain::units::MemoryUnit::is_binary(self) -> bool	config-units-domain
-pub const fn fraktor_config_domain::units::MemoryUnit::new(binary: bool, exponent: u8) -> Result<Self, UnitError>	config-units-domain
+pub const fn fraktor_config_kernel_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
+pub const fn fraktor_config_kernel_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
+pub const fn fraktor_config_kernel_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
+pub const fn fraktor_config_kernel_domain::resolve::FieldOutcome::is_memoized(self, omission_is_final: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_kernel_domain::units::DecimalQuantity::is_negative(self) -> bool	config-units-domain
+pub const fn fraktor_config_kernel_domain::units::DecimalQuantity::new(negative: bool, mantissa: u128, scale: u8) -> Self	config-units-domain
+pub const fn fraktor_config_kernel_domain::units::DurationUnit::nanos_per_unit(self) -> u128	config-units-domain
+pub const fn fraktor_config_kernel_domain::units::MemorySize::from_bytes(bytes: u128) -> Self	config-units-domain
+pub const fn fraktor_config_kernel_domain::units::MemorySize::to_bytes(self) -> u128	config-units-domain
+pub const fn fraktor_config_kernel_domain::units::MemorySize::to_bytes_u64(self) -> Result<u64, UnitError>	config-units-domain
+pub const fn fraktor_config_kernel_domain::units::MemoryUnit::exponent(self) -> u8	config-units-domain
+pub const fn fraktor_config_kernel_domain::units::MemoryUnit::is_binary(self) -> bool	config-units-domain
+pub const fn fraktor_config_kernel_domain::units::MemoryUnit::new(binary: bool, exponent: u8) -> Result<Self, UnitError>	config-units-domain
 pub const fn fraktor_coordination::lease::LeaseSettings::lease_config(&self) -> &LeaseConfig	stored-value
 pub const fn fraktor_coordination::lease::LeaseSettings::timeout_settings(&self) -> &TimeoutSettings	stored-value
 pub const fn fraktor_coordination::lease::LeaseSettings::with_timeout_settings(mut self, timeout_settings: TimeoutSettings) -> Self	data-value
@@ -2337,10 +2337,10 @@ pub const fraktor_actor_typed_domain::DeliveryDemand::INITIAL: Self	typed-delive
 pub const fraktor_cluster_kernel_domain::member::DataCenter::DEFAULT_NAME: &'static str	data-value
 pub const fraktor_cluster_kernel_domain::member::Roles::DATA_CENTER_PREFIX: &'static str	data-value
 pub const fraktor_cluster_kernel_domain::member::UpNumber::MAX: Self	cluster-up-number
-pub const fraktor_config_domain::resolve::VisitStack::MAX_CAPACITY: usize	config-resolve-domain
-pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
 pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_BYTES: u64	config-kernel-resolve
 pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_STEPS: u64	config-kernel-resolve
+pub const fraktor_config_kernel_domain::resolve::VisitStack::MAX_CAPACITY: usize	config-resolve-domain
+pub const fraktor_config_kernel_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
 pub const fraktor_coordination::lease::config::CoordinationSetup::DEFAULT_CONFIG_PATH: &'static str	coordination-lease
 pub const fraktor_persistence::REFERENCE_CONF: &str	persistence-hocon-config
 pub const fraktor_persistence::config::PluginConfigResolver::DEFAULT_DISPATCHER_CONFIG_VALUE: &str	persistence-hocon-config
@@ -2716,29 +2716,29 @@ pub enum fraktor_cluster_sharding_kernel_domain::allocation::HostStatus	data-val
 pub enum fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent<R, S>	data-value
 pub enum fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError<R, S>	data-value
 pub enum fraktor_cluster_sharding_kernel_domain::entity::EntityState<A>	data-value
-pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
-pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
-pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
-pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
-pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
-pub enum fraktor_config_domain::literal::FieldSeparator	config-literal-domain
-pub enum fraktor_config_domain::literal::KeywordPrefix	config-literal-domain
-pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
-pub enum fraktor_config_domain::merge::MergeDecision	config-merge-domain
-pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
-pub enum fraktor_config_domain::resolve::CycleVerdict	config-resolve-domain
-pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
-pub enum fraktor_config_domain::resolve::FieldOutcome	config-resolve-domain
-pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
-pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
-pub enum fraktor_config_domain::text::BudgetError	config-path-domain
-pub enum fraktor_config_domain::text::CharClass	config-path-domain
-pub enum fraktor_config_domain::text::PathError	config-path-domain
-pub enum fraktor_config_domain::units::DurationUnit	config-units-domain
-pub enum fraktor_config_domain::units::UnitError	config-units-domain
 pub enum fraktor_config_kernel::ConfigError	config-kernel-json
 pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
 pub enum fraktor_config_kernel::value::Unresolved	config-kernel-resolve
+pub enum fraktor_config_kernel_domain::concat::ConcatDecision	config-concat-domain
+pub enum fraktor_config_kernel_domain::concat::ConcatKind	config-concat-domain
+pub enum fraktor_config_kernel_domain::include::UrlVerdict	config-include-domain
+pub enum fraktor_config_kernel_domain::literal::BoolWord	config-literal-domain
+pub enum fraktor_config_kernel_domain::literal::EscapeDecoding	config-literal-domain
+pub enum fraktor_config_kernel_domain::literal::FieldSeparator	config-literal-domain
+pub enum fraktor_config_kernel_domain::literal::KeywordPrefix	config-literal-domain
+pub enum fraktor_config_kernel_domain::literal::NumberShape	config-literal-domain
+pub enum fraktor_config_kernel_domain::merge::MergeDecision	config-merge-domain
+pub enum fraktor_config_kernel_domain::merge::ValueKind	config-merge-domain
+pub enum fraktor_config_kernel_domain::resolve::CycleVerdict	config-resolve-domain
+pub enum fraktor_config_kernel_domain::resolve::ExpansionError	config-resolve-domain
+pub enum fraktor_config_kernel_domain::resolve::FieldOutcome	config-resolve-domain
+pub enum fraktor_config_kernel_domain::resolve::ResolveVerdict	config-resolve-domain
+pub enum fraktor_config_kernel_domain::resolve::VisitError	config-resolve-domain
+pub enum fraktor_config_kernel_domain::text::BudgetError	config-path-domain
+pub enum fraktor_config_kernel_domain::text::CharClass	config-path-domain
+pub enum fraktor_config_kernel_domain::text::PathError	config-path-domain
+pub enum fraktor_config_kernel_domain::units::DurationUnit	config-units-domain
+pub enum fraktor_config_kernel_domain::units::UnitError	config-units-domain
 pub enum fraktor_coordination::lease::LeaseError	data-value
 pub enum fraktor_coordination::lease::TimeoutSettingsError	data-value
 pub enum fraktor_coordination::lease::config::HeartbeatInterval	data-value
@@ -5582,79 +5582,6 @@ pub fn fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards::shards
 pub fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::as_slice(&self) -> &[A]	stored-value
 pub fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::of(target: Option<A>) -> Self	cluster-sharding-entity-state
 pub fn fraktor_cluster_sharding_kernel_domain::entity::EntityState::transition(self, next: Self, remember_entities: bool) -> Result<Self, InvalidEntityTransitionError<A>>	cluster-sharding-entity-state
-pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
-pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
-pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
-pub fn fraktor_config_domain::concat::IndexKey::value(self) -> u64	config-concat-domain
-pub fn fraktor_config_domain::include::UrlRule::judge(input: &[u8]) -> UrlVerdict	config-include-domain
-pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
-pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
-pub fn fraktor_config_domain::literal::EscapeDecoding::combine_surrogate_pair(high: u16, low: u16) -> Option<u32>	config-literal-domain
-pub fn fraktor_config_domain::literal::EscapeDecoding::decode(input: &[u8]) -> Self	config-literal-domain
-pub fn fraktor_config_domain::literal::EscapeDecoding::decode_code_unit(first: u16, second: Option<u16>) -> Self	config-literal-domain
-pub fn fraktor_config_domain::literal::EscapeDecoding::decode_simple(byte: u8) -> Option<u32>	config-literal-domain
-pub fn fraktor_config_domain::literal::FieldSeparator::classify_item_separator(code_point: u32) -> Self	config-literal-domain
-pub fn fraktor_config_domain::literal::FieldSeparator::classify_key_value_separator(byte: u8) -> Self	config-literal-domain
-pub fn fraktor_config_domain::literal::FieldSeparator::is_item_separator(self) -> bool	config-literal-domain
-pub fn fraktor_config_domain::literal::FieldSeparator::is_key_value_separator(self) -> bool	config-literal-domain
-pub fn fraktor_config_domain::literal::FieldSeparator::separates_fields(saw_comma: bool, saw_newline: bool) -> bool	config-literal-domain
-pub fn fraktor_config_domain::literal::KeywordPrefix::consumed_len(self) -> usize	stored-value
-pub fn fraktor_config_domain::literal::KeywordPrefix::detect(input: &[u8]) -> Self	config-literal-domain
-pub fn fraktor_config_domain::literal::NumberShape::consumed_len(self) -> usize	stored-value
-pub fn fraktor_config_domain::literal::NumberShape::is_number_start(byte: u8) -> bool	config-literal-domain
-pub fn fraktor_config_domain::literal::NumberShape::scan(input: &[u8]) -> Self	config-literal-domain
-pub fn fraktor_config_domain::literal::UnquotedRule::can_continue_code_point(code_point: u32) -> bool	config-path-domain
-pub fn fraktor_config_domain::literal::UnquotedRule::can_start(input: &[u8]) -> bool	config-literal-domain
-pub fn fraktor_config_domain::literal::UnquotedRule::scan(input: &[u8]) -> usize	config-literal-domain
-pub fn fraktor_config_domain::merge::MergeDecision::decide(winner: ValueKind, fallback: ValueKind) -> Self	config-merge-domain
-pub fn fraktor_config_domain::merge::MergeDecision::result_kind(self, winner: ValueKind, fallback: ValueKind) -> ValueKind	config-merge-domain
-pub fn fraktor_config_domain::resolve::CycleVerdict::decide(optional: bool, target: usize, chain: &[usize]) -> Self	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ExpansionBudget::bytes(self) -> u64	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ExpansionBudget::consume(&mut self, added_bytes: u64, added_steps: u64) -> Result<(), ExpansionError>	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ExpansionBudget::is_exhausted(self) -> bool	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ExpansionBudget::max_bytes(self) -> u64	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ExpansionBudget::max_steps(self) -> u64	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ExpansionBudget::new(max_bytes: u64, max_steps: u64) -> Self	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ExpansionBudget::steps(self) -> u64	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ResolveVerdict::decide(optional: bool, tree_present: bool, use_env_fallback: bool, env_present: bool) -> Self	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ResolveVerdict::is_error(self) -> bool	config-resolve-domain
-pub fn fraktor_config_domain::resolve::ResolveVerdict::yields_value(self) -> bool	config-resolve-domain
-pub fn fraktor_config_domain::resolve::VisitStack::as_slice(&self) -> &[u32]	config-resolve-domain
-pub fn fraktor_config_domain::resolve::VisitStack::capacity(&self) -> usize	config-resolve-domain
-pub fn fraktor_config_domain::resolve::VisitStack::contains(&self, node: u32) -> bool	config-resolve-domain
-pub fn fraktor_config_domain::resolve::VisitStack::is_empty(&self) -> bool	config-resolve-domain
-pub fn fraktor_config_domain::resolve::VisitStack::len(&self) -> usize	config-resolve-domain
-pub fn fraktor_config_domain::resolve::VisitStack::new(capacity: usize) -> Self	config-resolve-domain
-pub fn fraktor_config_domain::resolve::VisitStack::pop(&mut self) -> Option<u32>	config-resolve-domain
-pub fn fraktor_config_domain::resolve::VisitStack::push(&mut self, node: u32) -> Result<(), VisitError>	config-resolve-domain
-pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
-pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
-pub fn fraktor_config_domain::text::CharClass::is_forbidden_in_unquoted(self) -> bool	config-path-domain
-pub fn fraktor_config_domain::text::CharClass::is_hocon_whitespace(self) -> bool	config-path-domain
-pub fn fraktor_config_domain::text::CharClass::is_newline(self) -> bool	config-path-domain
-pub fn fraktor_config_domain::text::NestingBudget::bytes(self) -> u64	stored-value
-pub fn fraktor_config_domain::text::NestingBudget::consume(self, added_bytes: u64, added_tokens: u64) -> Result<Self, BudgetError>	config-path-domain
-pub fn fraktor_config_domain::text::NestingBudget::depth(self) -> u32	stored-value
-pub fn fraktor_config_domain::text::NestingBudget::enter(self) -> Result<Self, BudgetError>	config-path-domain
-pub fn fraktor_config_domain::text::NestingBudget::leave(self) -> Result<Self, BudgetError>	config-path-domain
-pub fn fraktor_config_domain::text::NestingBudget::max_bytes(self) -> u64	stored-value
-pub fn fraktor_config_domain::text::NestingBudget::max_depth(self) -> u32	stored-value
-pub fn fraktor_config_domain::text::NestingBudget::max_tokens(self) -> u64	stored-value
-pub fn fraktor_config_domain::text::NestingBudget::new(max_depth: u32, max_bytes: u64, max_tokens: u64) -> Self	data-value
-pub fn fraktor_config_domain::text::NestingBudget::tokens(self) -> u64	stored-value
-pub fn fraktor_config_domain::text::PathExpr::next_segment(input: &[u8], start: usize) -> Result<SegmentSpan, PathError>	config-path-domain
-pub fn fraktor_config_domain::text::PathExpr::scan(input: &[u8], out: &mut [SegmentSpan]) -> Result<usize, PathError>	config-path-domain
-pub fn fraktor_config_domain::text::SegmentSpan::end(self) -> usize	stored-value
-pub fn fraktor_config_domain::text::SegmentSpan::is_empty(self) -> bool	stored-value
-pub fn fraktor_config_domain::text::SegmentSpan::len(self) -> usize	stored-value
-pub fn fraktor_config_domain::text::SegmentSpan::new(start: usize, end: usize) -> Self	data-value
-pub fn fraktor_config_domain::text::SegmentSpan::start(self) -> usize	stored-value
-pub fn fraktor_config_domain::units::DecimalQuantity::to_scaled_u128(self, multiplier: u128) -> Result<u128, UnitError>	config-units-domain
-pub fn fraktor_config_domain::units::DecimalQuantity::to_unsigned_duration_nanos(self, unit: DurationUnit) -> Result<u128, UnitError>	config-units-domain
-pub fn fraktor_config_domain::units::DurationUnit::parse(unit: &[u8]) -> Result<Self, UnitError>	config-units-domain
-pub fn fraktor_config_domain::units::MemorySize::to_unit(self, unit: MemoryUnit) -> u128	config-units-domain
-pub fn fraktor_config_domain::units::MemoryUnit::bytes_per_unit(self) -> u128	config-units-domain
-pub fn fraktor_config_domain::units::MemoryUnit::parse(unit: &[u8]) -> Result<Self, UnitError>	config-units-domain
 pub fn fraktor_config_kernel::Config::empty() -> Self	config-kernel-json
 pub fn fraktor_config_kernel::Config::entries(&self) -> Vec<(String, &ConfigValue)>	config-kernel-json
 pub fn fraktor_config_kernel::Config::from_object(root: ConfigObject) -> Self	data-value
@@ -5741,6 +5668,79 @@ pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
 pub fn fraktor_config_kernel::value::Origin::with_line(&self, line: usize) -> Self	stored-value
 pub fn fraktor_config_kernel::value::Unresolved::origin(&self) -> &Origin	config-kernel-resolve
+pub fn fraktor_config_kernel_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
+pub fn fraktor_config_kernel_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
+pub fn fraktor_config_kernel_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
+pub fn fraktor_config_kernel_domain::concat::IndexKey::value(self) -> u64	config-concat-domain
+pub fn fraktor_config_kernel_domain::include::UrlRule::judge(input: &[u8]) -> UrlVerdict	config-include-domain
+pub fn fraktor_config_kernel_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::EscapeDecoding::combine_surrogate_pair(high: u16, low: u16) -> Option<u32>	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::EscapeDecoding::decode(input: &[u8]) -> Self	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::EscapeDecoding::decode_code_unit(first: u16, second: Option<u16>) -> Self	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::EscapeDecoding::decode_simple(byte: u8) -> Option<u32>	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::FieldSeparator::classify_item_separator(code_point: u32) -> Self	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::FieldSeparator::classify_key_value_separator(byte: u8) -> Self	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::FieldSeparator::is_item_separator(self) -> bool	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::FieldSeparator::is_key_value_separator(self) -> bool	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::FieldSeparator::separates_fields(saw_comma: bool, saw_newline: bool) -> bool	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::KeywordPrefix::consumed_len(self) -> usize	stored-value
+pub fn fraktor_config_kernel_domain::literal::KeywordPrefix::detect(input: &[u8]) -> Self	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::NumberShape::consumed_len(self) -> usize	stored-value
+pub fn fraktor_config_kernel_domain::literal::NumberShape::is_number_start(byte: u8) -> bool	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::NumberShape::scan(input: &[u8]) -> Self	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::UnquotedRule::can_continue_code_point(code_point: u32) -> bool	config-path-domain
+pub fn fraktor_config_kernel_domain::literal::UnquotedRule::can_start(input: &[u8]) -> bool	config-literal-domain
+pub fn fraktor_config_kernel_domain::literal::UnquotedRule::scan(input: &[u8]) -> usize	config-literal-domain
+pub fn fraktor_config_kernel_domain::merge::MergeDecision::decide(winner: ValueKind, fallback: ValueKind) -> Self	config-merge-domain
+pub fn fraktor_config_kernel_domain::merge::MergeDecision::result_kind(self, winner: ValueKind, fallback: ValueKind) -> ValueKind	config-merge-domain
+pub fn fraktor_config_kernel_domain::resolve::CycleVerdict::decide(optional: bool, target: usize, chain: &[usize]) -> Self	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ExpansionBudget::bytes(self) -> u64	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ExpansionBudget::consume(&mut self, added_bytes: u64, added_steps: u64) -> Result<(), ExpansionError>	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ExpansionBudget::is_exhausted(self) -> bool	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ExpansionBudget::max_bytes(self) -> u64	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ExpansionBudget::max_steps(self) -> u64	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ExpansionBudget::new(max_bytes: u64, max_steps: u64) -> Self	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ExpansionBudget::steps(self) -> u64	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ResolveVerdict::decide(optional: bool, tree_present: bool, use_env_fallback: bool, env_present: bool) -> Self	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ResolveVerdict::is_error(self) -> bool	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::ResolveVerdict::yields_value(self) -> bool	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::VisitStack::as_slice(&self) -> &[u32]	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::VisitStack::capacity(&self) -> usize	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::VisitStack::contains(&self, node: u32) -> bool	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::VisitStack::is_empty(&self) -> bool	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::VisitStack::len(&self) -> usize	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::VisitStack::new(capacity: usize) -> Self	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::VisitStack::pop(&mut self) -> Option<u32>	config-resolve-domain
+pub fn fraktor_config_kernel_domain::resolve::VisitStack::push(&mut self, node: u32) -> Result<(), VisitError>	config-resolve-domain
+pub fn fraktor_config_kernel_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
+pub fn fraktor_config_kernel_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
+pub fn fraktor_config_kernel_domain::text::CharClass::is_forbidden_in_unquoted(self) -> bool	config-path-domain
+pub fn fraktor_config_kernel_domain::text::CharClass::is_hocon_whitespace(self) -> bool	config-path-domain
+pub fn fraktor_config_kernel_domain::text::CharClass::is_newline(self) -> bool	config-path-domain
+pub fn fraktor_config_kernel_domain::text::NestingBudget::bytes(self) -> u64	stored-value
+pub fn fraktor_config_kernel_domain::text::NestingBudget::consume(self, added_bytes: u64, added_tokens: u64) -> Result<Self, BudgetError>	config-path-domain
+pub fn fraktor_config_kernel_domain::text::NestingBudget::depth(self) -> u32	stored-value
+pub fn fraktor_config_kernel_domain::text::NestingBudget::enter(self) -> Result<Self, BudgetError>	config-path-domain
+pub fn fraktor_config_kernel_domain::text::NestingBudget::leave(self) -> Result<Self, BudgetError>	config-path-domain
+pub fn fraktor_config_kernel_domain::text::NestingBudget::max_bytes(self) -> u64	stored-value
+pub fn fraktor_config_kernel_domain::text::NestingBudget::max_depth(self) -> u32	stored-value
+pub fn fraktor_config_kernel_domain::text::NestingBudget::max_tokens(self) -> u64	stored-value
+pub fn fraktor_config_kernel_domain::text::NestingBudget::new(max_depth: u32, max_bytes: u64, max_tokens: u64) -> Self	data-value
+pub fn fraktor_config_kernel_domain::text::NestingBudget::tokens(self) -> u64	stored-value
+pub fn fraktor_config_kernel_domain::text::PathExpr::next_segment(input: &[u8], start: usize) -> Result<SegmentSpan, PathError>	config-path-domain
+pub fn fraktor_config_kernel_domain::text::PathExpr::scan(input: &[u8], out: &mut [SegmentSpan]) -> Result<usize, PathError>	config-path-domain
+pub fn fraktor_config_kernel_domain::text::SegmentSpan::end(self) -> usize	stored-value
+pub fn fraktor_config_kernel_domain::text::SegmentSpan::is_empty(self) -> bool	stored-value
+pub fn fraktor_config_kernel_domain::text::SegmentSpan::len(self) -> usize	stored-value
+pub fn fraktor_config_kernel_domain::text::SegmentSpan::new(start: usize, end: usize) -> Self	data-value
+pub fn fraktor_config_kernel_domain::text::SegmentSpan::start(self) -> usize	stored-value
+pub fn fraktor_config_kernel_domain::units::DecimalQuantity::to_scaled_u128(self, multiplier: u128) -> Result<u128, UnitError>	config-units-domain
+pub fn fraktor_config_kernel_domain::units::DecimalQuantity::to_unsigned_duration_nanos(self, unit: DurationUnit) -> Result<u128, UnitError>	config-units-domain
+pub fn fraktor_config_kernel_domain::units::DurationUnit::parse(unit: &[u8]) -> Result<Self, UnitError>	config-units-domain
+pub fn fraktor_config_kernel_domain::units::MemorySize::to_unit(self, unit: MemoryUnit) -> u128	config-units-domain
+pub fn fraktor_config_kernel_domain::units::MemoryUnit::bytes_per_unit(self) -> u128	config-units-domain
+pub fn fraktor_config_kernel_domain::units::MemoryUnit::parse(unit: &[u8]) -> Result<Self, UnitError>	config-units-domain
 pub fn fraktor_coordination::lease::Lease::acquire(&self) -> LeaseFuture	coordination-lease
 pub fn fraktor_coordination::lease::Lease::acquire_with_callback(&self, lease_lost: LeaseLostCallback) -> LeaseFuture	coordination-lease
 pub fn fraktor_coordination::lease::Lease::check_lease(&self) -> bool	coordination-lease
@@ -9734,85 +9734,6 @@ pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::WaitingForResta
 pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::from: EntityState<A>	data-value
 pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::remember_entities: bool	data-value
 pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::requested: EntityState<A>	data-value
-pub fraktor_config_domain::concat::ConcatDecision::AppendLists	config-concat-domain
-pub fraktor_config_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
-pub fraktor_config_domain::concat::ConcatDecision::MergeObjects	config-concat-domain
-pub fraktor_config_domain::concat::ConcatDecision::Reject	config-concat-domain
-pub fraktor_config_domain::concat::ConcatKind::IndexedObject	config-concat-domain
-pub fraktor_config_domain::concat::ConcatKind::List	config-concat-domain
-pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
-pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
-pub fraktor_config_domain::include::UrlVerdict::Accepted	config-include-domain
-pub fraktor_config_domain::include::UrlVerdict::Refused	config-include-domain
-pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
-pub fraktor_config_domain::literal::BoolWord::None	config-literal-domain
-pub fraktor_config_domain::literal::BoolWord::True	config-literal-domain
-pub fraktor_config_domain::literal::EscapeDecoding::Decoded { code_point: u32, consumed: usize }	config-literal-domain
-pub fraktor_config_domain::literal::EscapeDecoding::Incomplete	config-literal-domain
-pub fraktor_config_domain::literal::EscapeDecoding::InvalidHex	config-literal-domain
-pub fraktor_config_domain::literal::EscapeDecoding::LoneSurrogate	config-literal-domain
-pub fraktor_config_domain::literal::EscapeDecoding::UnknownEscape	config-literal-domain
-pub fraktor_config_domain::literal::FieldSeparator::Comma	config-literal-domain
-pub fraktor_config_domain::literal::FieldSeparator::ImpliedBrace	config-literal-domain
-pub fraktor_config_domain::literal::FieldSeparator::KeyValue	config-literal-domain
-pub fraktor_config_domain::literal::FieldSeparator::Newline	config-literal-domain
-pub fraktor_config_domain::literal::FieldSeparator::None	config-literal-domain
-pub fraktor_config_domain::literal::KeywordPrefix::False	config-literal-domain
-pub fraktor_config_domain::literal::KeywordPrefix::None	config-literal-domain
-pub fraktor_config_domain::literal::KeywordPrefix::Null	config-literal-domain
-pub fraktor_config_domain::literal::KeywordPrefix::True	config-literal-domain
-pub fraktor_config_domain::literal::NumberShape::Decimal(usize)	config-literal-domain
-pub fraktor_config_domain::literal::NumberShape::Integer(usize)	config-literal-domain
-pub fraktor_config_domain::literal::NumberShape::Invalid	config-literal-domain
-pub fraktor_config_domain::literal::NumberShape::NoNumber	config-literal-domain
-pub fraktor_config_domain::merge::MergeDecision::CloseWinner	config-merge-domain
-pub fraktor_config_domain::merge::MergeDecision::DelayMerge	config-merge-domain
-pub fraktor_config_domain::merge::MergeDecision::KeepAbsent	config-merge-domain
-pub fraktor_config_domain::merge::MergeDecision::KeepWinner	config-merge-domain
-pub fraktor_config_domain::merge::MergeDecision::MergeObjects	config-merge-domain
-pub fraktor_config_domain::merge::MergeDecision::TakeFallback	config-merge-domain
-pub fraktor_config_domain::merge::ValueKind::Absent	config-merge-domain
-pub fraktor_config_domain::merge::ValueKind::ClosedObject	config-merge-domain
-pub fraktor_config_domain::merge::ValueKind::List	config-merge-domain
-pub fraktor_config_domain::merge::ValueKind::Object	config-merge-domain
-pub fraktor_config_domain::merge::ValueKind::Scalar	config-merge-domain
-pub fraktor_config_domain::merge::ValueKind::Unresolved	config-merge-domain
-pub fraktor_config_domain::resolve::CycleVerdict::OmitLink	config-resolve-domain
-pub fraktor_config_domain::resolve::CycleVerdict::ReportCycle	config-resolve-domain
-pub fraktor_config_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
-pub fraktor_config_domain::resolve::ExpansionError::Exhausted	config-resolve-domain
-pub fraktor_config_domain::resolve::ExpansionError::StepsExceeded	config-resolve-domain
-pub fraktor_config_domain::resolve::FieldOutcome::Omitted	config-resolve-domain
-pub fraktor_config_domain::resolve::FieldOutcome::Resolved	config-resolve-domain
-pub fraktor_config_domain::resolve::FieldOutcome::Unresolved	config-resolve-domain
-pub fraktor_config_domain::resolve::ResolveVerdict::ErrorUnresolved	config-resolve-domain
-pub fraktor_config_domain::resolve::ResolveVerdict::OmitOptional	config-resolve-domain
-pub fraktor_config_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolve-domain
-pub fraktor_config_domain::resolve::ResolveVerdict::UseTreeValue	config-resolve-domain
-pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
-pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
-pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain
-pub fraktor_config_domain::text::BudgetError::DepthExceeded	config-path-domain
-pub fraktor_config_domain::text::BudgetError::DepthUnderflow	config-path-domain
-pub fraktor_config_domain::text::BudgetError::TokensExceeded	config-path-domain
-pub fraktor_config_domain::text::CharClass::ForbiddenInUnquoted	config-path-domain
-pub fraktor_config_domain::text::CharClass::Newline	config-path-domain
-pub fraktor_config_domain::text::CharClass::Ordinary	config-path-domain
-pub fraktor_config_domain::text::CharClass::Whitespace	config-path-domain
-pub fraktor_config_domain::text::PathError::DepthExceeded	config-path-domain
-pub fraktor_config_domain::text::PathError::EmptySegment	config-path-domain
-pub fraktor_config_domain::text::PathError::UnclosedQuote	config-path-domain
-pub fraktor_config_domain::units::DurationUnit::Days	config-units-domain
-pub fraktor_config_domain::units::DurationUnit::Hours	config-units-domain
-pub fraktor_config_domain::units::DurationUnit::Microseconds	config-units-domain
-pub fraktor_config_domain::units::DurationUnit::Milliseconds	config-units-domain
-pub fraktor_config_domain::units::DurationUnit::Minutes	config-units-domain
-pub fraktor_config_domain::units::DurationUnit::Nanoseconds	config-units-domain
-pub fraktor_config_domain::units::DurationUnit::Seconds	config-units-domain
-pub fraktor_config_domain::units::UnitError::InvalidNumber	config-units-domain
-pub fraktor_config_domain::units::UnitError::NegativeValue	config-units-domain
-pub fraktor_config_domain::units::UnitError::Overflow	config-units-domain
-pub fraktor_config_domain::units::UnitError::UnknownUnit	config-units-domain
 pub fraktor_config_kernel::ConfigError::BadPath { text: String, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::BadValue { path: String, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::Cycle { chain: Vec<String> }	config-kernel-resolve
@@ -9835,6 +9756,85 @@ pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-ker
 pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConcatPart>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, origin: Origin }	config-kernel-resolve
+pub fraktor_config_kernel_domain::concat::ConcatDecision::AppendLists	config-concat-domain
+pub fraktor_config_kernel_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
+pub fraktor_config_kernel_domain::concat::ConcatDecision::MergeObjects	config-concat-domain
+pub fraktor_config_kernel_domain::concat::ConcatDecision::Reject	config-concat-domain
+pub fraktor_config_kernel_domain::concat::ConcatKind::IndexedObject	config-concat-domain
+pub fraktor_config_kernel_domain::concat::ConcatKind::List	config-concat-domain
+pub fraktor_config_kernel_domain::concat::ConcatKind::Object	config-concat-domain
+pub fraktor_config_kernel_domain::concat::ConcatKind::Simple	config-concat-domain
+pub fraktor_config_kernel_domain::include::UrlVerdict::Accepted	config-include-domain
+pub fraktor_config_kernel_domain::include::UrlVerdict::Refused	config-include-domain
+pub fraktor_config_kernel_domain::literal::BoolWord::False	config-literal-domain
+pub fraktor_config_kernel_domain::literal::BoolWord::None	config-literal-domain
+pub fraktor_config_kernel_domain::literal::BoolWord::True	config-literal-domain
+pub fraktor_config_kernel_domain::literal::EscapeDecoding::Decoded { code_point: u32, consumed: usize }	config-literal-domain
+pub fraktor_config_kernel_domain::literal::EscapeDecoding::Incomplete	config-literal-domain
+pub fraktor_config_kernel_domain::literal::EscapeDecoding::InvalidHex	config-literal-domain
+pub fraktor_config_kernel_domain::literal::EscapeDecoding::LoneSurrogate	config-literal-domain
+pub fraktor_config_kernel_domain::literal::EscapeDecoding::UnknownEscape	config-literal-domain
+pub fraktor_config_kernel_domain::literal::FieldSeparator::Comma	config-literal-domain
+pub fraktor_config_kernel_domain::literal::FieldSeparator::ImpliedBrace	config-literal-domain
+pub fraktor_config_kernel_domain::literal::FieldSeparator::KeyValue	config-literal-domain
+pub fraktor_config_kernel_domain::literal::FieldSeparator::Newline	config-literal-domain
+pub fraktor_config_kernel_domain::literal::FieldSeparator::None	config-literal-domain
+pub fraktor_config_kernel_domain::literal::KeywordPrefix::False	config-literal-domain
+pub fraktor_config_kernel_domain::literal::KeywordPrefix::None	config-literal-domain
+pub fraktor_config_kernel_domain::literal::KeywordPrefix::Null	config-literal-domain
+pub fraktor_config_kernel_domain::literal::KeywordPrefix::True	config-literal-domain
+pub fraktor_config_kernel_domain::literal::NumberShape::Decimal(usize)	config-literal-domain
+pub fraktor_config_kernel_domain::literal::NumberShape::Integer(usize)	config-literal-domain
+pub fraktor_config_kernel_domain::literal::NumberShape::Invalid	config-literal-domain
+pub fraktor_config_kernel_domain::literal::NumberShape::NoNumber	config-literal-domain
+pub fraktor_config_kernel_domain::merge::MergeDecision::CloseWinner	config-merge-domain
+pub fraktor_config_kernel_domain::merge::MergeDecision::DelayMerge	config-merge-domain
+pub fraktor_config_kernel_domain::merge::MergeDecision::KeepAbsent	config-merge-domain
+pub fraktor_config_kernel_domain::merge::MergeDecision::KeepWinner	config-merge-domain
+pub fraktor_config_kernel_domain::merge::MergeDecision::MergeObjects	config-merge-domain
+pub fraktor_config_kernel_domain::merge::MergeDecision::TakeFallback	config-merge-domain
+pub fraktor_config_kernel_domain::merge::ValueKind::Absent	config-merge-domain
+pub fraktor_config_kernel_domain::merge::ValueKind::ClosedObject	config-merge-domain
+pub fraktor_config_kernel_domain::merge::ValueKind::List	config-merge-domain
+pub fraktor_config_kernel_domain::merge::ValueKind::Object	config-merge-domain
+pub fraktor_config_kernel_domain::merge::ValueKind::Scalar	config-merge-domain
+pub fraktor_config_kernel_domain::merge::ValueKind::Unresolved	config-merge-domain
+pub fraktor_config_kernel_domain::resolve::CycleVerdict::OmitLink	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::CycleVerdict::ReportCycle	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::ExpansionError::Exhausted	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::ExpansionError::StepsExceeded	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::FieldOutcome::Omitted	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::FieldOutcome::Resolved	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::FieldOutcome::Unresolved	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::ResolveVerdict::ErrorUnresolved	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::ResolveVerdict::OmitOptional	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::ResolveVerdict::UseTreeValue	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::VisitError::Cycle	config-resolve-domain
+pub fraktor_config_kernel_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
+pub fraktor_config_kernel_domain::text::BudgetError::BytesExceeded	config-path-domain
+pub fraktor_config_kernel_domain::text::BudgetError::DepthExceeded	config-path-domain
+pub fraktor_config_kernel_domain::text::BudgetError::DepthUnderflow	config-path-domain
+pub fraktor_config_kernel_domain::text::BudgetError::TokensExceeded	config-path-domain
+pub fraktor_config_kernel_domain::text::CharClass::ForbiddenInUnquoted	config-path-domain
+pub fraktor_config_kernel_domain::text::CharClass::Newline	config-path-domain
+pub fraktor_config_kernel_domain::text::CharClass::Ordinary	config-path-domain
+pub fraktor_config_kernel_domain::text::CharClass::Whitespace	config-path-domain
+pub fraktor_config_kernel_domain::text::PathError::DepthExceeded	config-path-domain
+pub fraktor_config_kernel_domain::text::PathError::EmptySegment	config-path-domain
+pub fraktor_config_kernel_domain::text::PathError::UnclosedQuote	config-path-domain
+pub fraktor_config_kernel_domain::units::DurationUnit::Days	config-units-domain
+pub fraktor_config_kernel_domain::units::DurationUnit::Hours	config-units-domain
+pub fraktor_config_kernel_domain::units::DurationUnit::Microseconds	config-units-domain
+pub fraktor_config_kernel_domain::units::DurationUnit::Milliseconds	config-units-domain
+pub fraktor_config_kernel_domain::units::DurationUnit::Minutes	config-units-domain
+pub fraktor_config_kernel_domain::units::DurationUnit::Nanoseconds	config-units-domain
+pub fraktor_config_kernel_domain::units::DurationUnit::Seconds	config-units-domain
+pub fraktor_config_kernel_domain::units::UnitError::InvalidNumber	config-units-domain
+pub fraktor_config_kernel_domain::units::UnitError::NegativeValue	config-units-domain
+pub fraktor_config_kernel_domain::units::UnitError::Overflow	config-units-domain
+pub fraktor_config_kernel_domain::units::UnitError::UnknownUnit	config-units-domain
 pub fraktor_coordination::lease::LeaseError::AskTimedOut(AskTimeoutError)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::Failed(String)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::Other(Arc<dyn Error + Send + Sync>)	coordination-lease
@@ -11770,15 +11770,15 @@ pub mod fraktor_cluster_kernel_domain::member	namespace
 pub mod fraktor_cluster_sharding_kernel_domain::allocation	namespace
 pub mod fraktor_cluster_sharding_kernel_domain::coordinator	namespace
 pub mod fraktor_cluster_sharding_kernel_domain::entity	namespace
-pub mod fraktor_config_domain::concat	namespace
-pub mod fraktor_config_domain::include	namespace
-pub mod fraktor_config_domain::literal	namespace
-pub mod fraktor_config_domain::merge	namespace
-pub mod fraktor_config_domain::resolve	namespace
-pub mod fraktor_config_domain::text	namespace
-pub mod fraktor_config_domain::units	namespace
 pub mod fraktor_config_kernel::resolve	namespace
 pub mod fraktor_config_kernel::value	namespace
+pub mod fraktor_config_kernel_domain::concat	namespace
+pub mod fraktor_config_kernel_domain::include	namespace
+pub mod fraktor_config_kernel_domain::literal	namespace
+pub mod fraktor_config_kernel_domain::merge	namespace
+pub mod fraktor_config_kernel_domain::resolve	namespace
+pub mod fraktor_config_kernel_domain::text	namespace
+pub mod fraktor_config_kernel_domain::units	namespace
 pub mod fraktor_coordination::lease	namespace
 pub mod fraktor_coordination::lease::config	namespace
 pub mod fraktor_coordination::lease::provider	namespace
@@ -12547,18 +12547,6 @@ pub struct fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState
 pub struct fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards<R, S>	data-value
 pub struct fraktor_cluster_sharding_kernel_domain::entity::AckTargets<A>	data-value
 pub struct fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError<A>	data-value
-pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
-pub struct fraktor_config_domain::include::UrlRule	config-include-domain
-pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
-pub struct fraktor_config_domain::resolve::CycleCut	config-resolve-domain
-pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
-pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
-pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
-pub struct fraktor_config_domain::text::PathExpr	config-path-domain
-pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain
-pub struct fraktor_config_domain::units::DecimalQuantity	config-units-domain
-pub struct fraktor_config_domain::units::MemorySize	config-units-domain
-pub struct fraktor_config_domain::units::MemoryUnit	config-units-domain
 pub struct fraktor_config_kernel::Config	config-kernel-json
 pub struct fraktor_config_kernel::resolve::ResolveOptions	config-kernel-resolve
 pub struct fraktor_config_kernel::value::BigInt	config-kernel-json
@@ -12567,6 +12555,18 @@ pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
 pub struct fraktor_config_kernel::value::NonNanF64	config-kernel-json
 pub struct fraktor_config_kernel::value::Origin	config-kernel-json
+pub struct fraktor_config_kernel_domain::concat::IndexKey	config-concat-domain
+pub struct fraktor_config_kernel_domain::include::UrlRule	config-include-domain
+pub struct fraktor_config_kernel_domain::literal::UnquotedRule	config-literal-domain
+pub struct fraktor_config_kernel_domain::resolve::CycleCut	config-resolve-domain
+pub struct fraktor_config_kernel_domain::resolve::ExpansionBudget	config-resolve-domain
+pub struct fraktor_config_kernel_domain::resolve::VisitStack	config-resolve-domain
+pub struct fraktor_config_kernel_domain::text::NestingBudget	config-path-domain
+pub struct fraktor_config_kernel_domain::text::PathExpr	config-path-domain
+pub struct fraktor_config_kernel_domain::text::SegmentSpan	config-path-domain
+pub struct fraktor_config_kernel_domain::units::DecimalQuantity	config-units-domain
+pub struct fraktor_config_kernel_domain::units::MemorySize	config-units-domain
+pub struct fraktor_config_kernel_domain::units::MemoryUnit	config-units-domain
 pub struct fraktor_coordination::lease::LeaseHealthCheck	coordination-lease
 pub struct fraktor_coordination::lease::LeaseSettings	data-value
 pub struct fraktor_coordination::lease::LeaseUsageSettings	data-value

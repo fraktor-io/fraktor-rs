@@ -84,7 +84,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 
 | Crate | Role | Environment |
 |:---|:---|:---|
-| `fraktor-config-domain` | Value objects and decision logic for HOCON literals and paths | `no_std` |
+| `fraktor-config-kernel-domain` | Value objects and decision logic for HOCON literals and paths | `no_std` |
 | `fraktor-config-kernel` | HOCON and JSON parser with typed, path-based reads | `no_std` + `alloc` |
 
 ### Edge
