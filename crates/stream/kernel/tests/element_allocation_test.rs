@@ -237,13 +237,13 @@ fn an_element_that_is_grabbed_in_a_box_costs_one_allocation() {
   assert_eq!(added_by_elements(&doubled(), grab_erased, false), ELEMENTS as usize);
 }
 
-/// The boundary takes the element in a box and pushes that box on the other island. The rest is what
-/// the two islands send each other for every batch of 16 elements.
+/// The downstream island requests 8 elements at a time, half of its buffer. Each time the two islands
+/// allocate the run, its memory and one input for the elements, and one input for the request.
 #[test]
-fn an_element_that_crosses_an_island_costs_one_allocation() {
-  let batches = ELEMENTS as usize / 16;
+fn an_element_that_crosses_an_island_costs_no_allocation() {
+  let requests = ELEMENTS as usize / 8;
   let added = added_by_elements(&doubled(), grab_typed::<u64>, true);
-  assert_eq!(added, ELEMENTS as usize + 6 * batches);
+  assert_eq!(added, 4 * requests);
 }
 
 #[test]

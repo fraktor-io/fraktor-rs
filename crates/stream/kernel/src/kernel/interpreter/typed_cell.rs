@@ -21,7 +21,7 @@ use core::any::Any;
 
 use fraktor_stream_kernel_domain::interpreter::CellReuse;
 
-use super::element_cell::ElementCell;
+use super::{element_cell::ElementCell, element_run::ElementRun, typed_run::TypedRun};
 
 /// Holds one `T` or nothing.
 pub(super) struct TypedCell<T>(Option<T>);
@@ -33,6 +33,17 @@ impl<T: Send + 'static> TypedCell<T> {
   /// Creates a cell that holds `element`.
   pub(super) const fn new(element: T) -> Self {
     Self(Some(element))
+  }
+
+  /// Returns `spare` with `element` in it, or a new cell if `spare` is for another type.
+  pub(super) fn filled(spare: &mut Option<Box<dyn ElementCell>>, element: T) -> Box<dyn ElementCell> {
+    if let Some(mut spare) = spare.take() {
+      if let Some(cell) = spare.as_any_mut().downcast_mut::<Self>() {
+        cell.put(element);
+        return spare;
+      }
+    }
+    Box::new(Self::new(element))
   }
 
   /// Fills the empty cell with `element`.
@@ -54,6 +65,14 @@ impl<T: Send + 'static> ElementCell for TypedCell<T> {
   fn take_erased(&mut self) -> Option<Box<dyn Any + Send>> {
     let element = self.take()?;
     Some(Box::new(element))
+  }
+
+  fn append_to(&mut self, run: &mut Option<Box<dyn ElementRun>>, capacity: usize) -> bool {
+    let Some(run) = TypedRun::<T>::open(run, capacity) else {
+      return false;
+    };
+    run.extend(self.take());
+    true
   }
 
   fn clear(&mut self) {

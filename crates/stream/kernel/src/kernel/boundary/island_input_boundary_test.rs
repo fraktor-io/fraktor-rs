@@ -21,6 +21,7 @@ use alloc::{
 };
 use core::cell::Cell;
 use std::{
+  iter::from_fn,
   mem::take,
   path::Path,
   sync::{Arc as StdArc, Mutex},
@@ -185,16 +186,24 @@ struct Wire {
   completed: bool,
 }
 
+fn number(element: ElementPayload) -> usize {
+  let element = match element {
+    | ElementPayload::Boxed(element) => element,
+    | ElementPayload::Cell(mut cell) => cell.take_erased().unwrap(),
+  };
+  *element.downcast().unwrap()
+}
+
 impl Wire {
   fn record(&mut self, event: DownstreamBoundaryEvent) {
     match event {
       | DownstreamBoundaryEvent::Next(element) => {
         self.counts.single_sends += 1;
-        self.elements.push(*element.downcast::<usize>().unwrap());
+        self.elements.push(number(element));
       },
-      | DownstreamBoundaryEvent::NextBatch(batch) => {
+      | DownstreamBoundaryEvent::NextBatch(mut batch) => {
         self.counts.batch_sends += 1;
-        self.elements.extend(batch.into_iter().map(|element| *element.downcast::<usize>().unwrap()));
+        self.elements.extend(from_fn(|| batch.pop(&mut None)).map(number));
       },
       | DownstreamBoundaryEvent::Complete => self.completed = true,
       | DownstreamBoundaryEvent::Subscribed => panic!("unexpected subscription"),
@@ -221,7 +230,11 @@ fn observe_wire(unbatched: bool, count: usize, complete: bool, corrupt_single: b
   let seen = events.clone();
   let wire = observer.async_callback(move |_, event| {
     let event = match event {
-      | DownstreamBoundaryEvent::Next(elem) if corrupt_single => DownstreamBoundaryEvent::NextBatch(vec![elem]),
+      | DownstreamBoundaryEvent::Next(elem) if corrupt_single => {
+        let mut batch = ElementBatch::new(1);
+        drop(batch.push(elem));
+        DownstreamBoundaryEvent::NextBatch(batch)
+      },
       | event => event,
     };
     seen.lock().unwrap().record(event);

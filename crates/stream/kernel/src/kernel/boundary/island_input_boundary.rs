@@ -17,7 +17,7 @@
 //! Downstream-side batching async boundary stage (`BatchingActorInputBoundary`,
 //! `ActorGraphInterpreter.scala:153-325`, `PhasedFusingActorMaterializer.scala:812-825`).
 
-use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::{any::Any, mem};
 
 use fraktor_stream_kernel_domain::boundary::InputBufferBudget;
@@ -28,6 +28,7 @@ use super::{
 };
 use crate::kernel::{
   error::{AbruptTerminationError, StreamError},
+  interpreter::{ElementBatch, ElementPayload},
   shape::OutletId,
   stage::{callback::AsyncCallback, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell, Weak},
@@ -39,10 +40,35 @@ mod tests;
 
 struct InputState {
   budget: InputBufferBudget,
-  buffer: VecDeque<Box<dyn Any + Send>>,
+  buffer: ElementBatch,
   upstream_completed: bool,
   downstream_cancelled: bool,
   to_upstream: Option<UpstreamLink>,
+}
+
+/// What becomes of an element that arrives.
+enum Admission {
+  /// The buffer has room for it.
+  Room,
+  /// The boundary has ended and ignores it.
+  Ended,
+  /// The upstream sent more than was requested.
+  Overrun,
+}
+
+impl InputState {
+  /// Counts an element that arrives, if there is room for it (`receiveNext`,
+  /// `ActorGraphInterpreter.scala:241-248`).
+  fn admit(&mut self) -> Admission {
+    if self.downstream_cancelled || self.upstream_completed {
+      return Admission::Ended;
+    }
+    let Some(next) = self.budget.on_next() else {
+      return Admission::Overrun;
+    };
+    self.budget = next;
+    Admission::Room
+  }
 }
 
 /// Takes the signals of the publisher of a source module into the stage of the boundary, which alone
@@ -77,7 +103,7 @@ impl Subscriber<Box<dyn Any + Send>> for BoundarySubscriber {
   }
 
   fn on_next(&self, element: Box<dyn Any + Send>) -> Result<(), StreamError> {
-    self.to_stage.invoke_boundary(DownstreamBoundaryEvent::Next(element));
+    self.to_stage.invoke_boundary(DownstreamBoundaryEvent::Next(ElementPayload::Boxed(element)));
     Ok(())
   }
 
@@ -118,7 +144,7 @@ impl IslandInputBoundary {
   ) -> (Self, StageLogic, AsyncCallback<DownstreamBoundaryEvent>) {
     let state = Arc::new(LockCell::new(InputState {
       budget: InputBufferBudget::new(capacity),
-      buffer: VecDeque::with_capacity(capacity as usize),
+      buffer: ElementBatch::new(capacity as usize),
       upstream_completed: false,
       downstream_cancelled: false,
       to_upstream: None,
@@ -183,7 +209,7 @@ fn prefetch(state: &Arc<LockCell<InputState>>) -> Result<(), StreamError> {
 
 fn cancel_upstream(state: &Arc<LockCell<InputState>>, cause: Option<StreamError>) -> Result<(), StreamError> {
   let (dropped, cb) = state.with(|st| {
-    let dropped = mem::take(&mut st.buffer);
+    let dropped = st.buffer.take();
     if mem::replace(&mut st.downstream_cancelled, true) {
       return (dropped, None);
     }
@@ -204,7 +230,7 @@ fn on_internal_error(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_
   let (dropped, cb) = state.with(|st| {
     let live = !st.upstream_completed && !st.downstream_cancelled;
     (st.upstream_completed, st.budget) = (true, st.budget.on_cancel());
-    (mem::take(&mut st.buffer), live.then(|| st.to_upstream.clone()).flatten())
+    (st.buffer.take(), live.then(|| st.to_upstream.clone()).flatten())
   });
   drop(dropped);
   if let Some(cb) = cb {
@@ -217,33 +243,62 @@ fn on_internal_error(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_
   }
 }
 
+/// Delivers the element that [`InputState::admit`] let in, or fails the boundary. Returns whether it
+/// takes further elements.
+fn after_next(
+  state: &Arc<LockCell<InputState>>,
+  cx: &mut StageContext<'_>,
+  admission: Admission,
+) -> Result<bool, StreamError> {
+  match admission {
+    | Admission::Room => {
+      try_deliver(state, cx)?;
+      Ok(true)
+    },
+    | Admission::Ended => Ok(false),
+    | Admission::Overrun => {
+      let err = StreamError::from_message("Input buffer overrun across async island boundary");
+      StreamError::run_cleanup(|| cancel_upstream(state, Some(err.clone())));
+      cx.fail(OutletId::new(0), err);
+      cx.complete_stage();
+      Ok(false)
+    },
+  }
+}
+
 fn receive_next(
   state: &Arc<LockCell<InputState>>,
   cx: &mut StageContext<'_>,
-  element: Box<dyn Any + Send>,
-) -> Result<bool, StreamError> {
-  let mut slot = Some(element);
-  let overrun = state.with(|st| {
-    if st.downstream_cancelled || st.upstream_completed {
-      return false;
-    }
-    let Some(next) = st.budget.on_next() else {
-      return true;
-    };
-    st.budget = next;
-    st.buffer.extend(slot.take());
-    false
+  element: ElementPayload,
+) -> Result<(), StreamError> {
+  let mut element = Some(element);
+  let (admission, emptied) = state.with(|st| match st.admit() {
+    | Admission::Room => (Admission::Room, element.take().and_then(|element| st.buffer.push(element))),
+    | refused => (refused, None),
   });
-  drop(slot);
-  if overrun {
-    let err = StreamError::from_message("Input buffer overrun across async island boundary");
-    StreamError::run_cleanup(|| cancel_upstream(state, Some(err.clone())));
-    cx.fail(OutletId::new(0), err);
-    cx.complete_stage();
-    return Ok(false);
+  drop((element, emptied));
+  after_next(state, cx, admission).map(drop)
+}
+
+/// Receives one element after the other (`receiveNextBatch`, `ActorGraphInterpreter.scala:251-257`).
+fn receive_next_batch(
+  state: &Arc<LockCell<InputState>>,
+  cx: &mut StageContext<'_>,
+  mut elements: ElementBatch,
+) -> Result<(), StreamError> {
+  while !elements.is_empty() {
+    let admission = state.with(|st| {
+      let admission = st.admit();
+      if matches!(admission, Admission::Room) {
+        st.buffer.push_first_of(&mut elements);
+      }
+      admission
+    });
+    if !after_next(state, cx, admission)? {
+      break;
+    }
   }
-  try_deliver(state, cx)?;
-  Ok(true)
+  Ok(())
 }
 
 fn handle_downstream_event(
@@ -253,16 +308,8 @@ fn handle_downstream_event(
 ) -> Result<(), StreamError> {
   match event {
     | DownstreamBoundaryEvent::Subscribed => prefetch(state)?,
-    | DownstreamBoundaryEvent::Next(element) => {
-      receive_next(state, cx, element)?;
-    },
-    | DownstreamBoundaryEvent::NextBatch(elements) => {
-      for element in elements {
-        if !receive_next(state, cx, element)? {
-          break;
-        }
-      }
-    },
+    | DownstreamBoundaryEvent::Next(element) => receive_next(state, cx, element)?,
+    | DownstreamBoundaryEvent::NextBatch(elements) => receive_next_batch(state, cx, elements)?,
     | DownstreamBoundaryEvent::Complete => {
       state.with(|st| {
         if !st.downstream_cancelled && !st.upstream_completed {
@@ -275,10 +322,10 @@ fn handle_downstream_event(
       let mut slot = Some(err);
       let (dropped, fail_err) = state.with(|st| {
         if st.downstream_cancelled || st.upstream_completed {
-          return (VecDeque::new(), None);
+          return (None, None);
         }
         (st.upstream_completed, st.budget) = (true, st.budget.on_complete());
-        (mem::take(&mut st.buffer), slot.take())
+        (Some(st.buffer.take()), slot.take())
       });
       drop((dropped, slot));
       if let Some(err) = fail_err {
@@ -295,6 +342,7 @@ fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) -> 
     return Ok(());
   }
   let avail = cx.is_available_out(OutletId::new(0));
+  let mut cell = if avail { cx.lend_cell(OutletId::new(0)) } else { None };
   let (push, complete) = state.with(|st| {
     if st.downstream_cancelled {
       return (None, false);
@@ -302,7 +350,7 @@ fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) -> 
     if avail {
       if let Some((next, rep)) = st.budget.on_dequeue() {
         st.budget = next;
-        if let Some(elem) = st.buffer.pop_front() {
+        if let Some(elem) = st.buffer.pop(&mut cell) {
           let cb = (rep > 0 && !st.upstream_completed).then(|| st.to_upstream.clone()).flatten();
           let complete_after = st.buffer.is_empty() && st.upstream_completed;
           return (Some((elem, rep, cb, complete_after)), false);
@@ -311,11 +359,14 @@ fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) -> 
     }
     (None, st.buffer.is_empty() && st.upstream_completed)
   });
+  if let Some(cell) = cell {
+    cx.give_back_cell(OutletId::new(0), cell);
+  }
   if complete {
     cx.complete(OutletId::new(0));
     cx.complete_stage();
   } else if let Some((elem, rep, cb, complete_after)) = push {
-    if cx.push_any(OutletId::new(0), elem).is_ok() {
+    if cx.push_payload(OutletId::new(0), elem).is_ok() {
       if let Some(cb) = cb {
         cb.request_more(rep)?;
       }
