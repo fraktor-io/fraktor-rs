@@ -28,7 +28,8 @@ use fraktor_remote_port::tcp::{
 };
 use fraktor_remote_testkit::testconductor::network::{NodeKey, SimulatedNetwork};
 
-type Slot = Arc<Mutex<Option<Box<dyn RemoteTcpConnectionPort>>>>;
+type End = Option<Box<dyn RemoteTcpConnectionPort>>;
+type Slot = Arc<Mutex<End>>;
 
 struct Observer(Slot);
 
@@ -67,6 +68,12 @@ pub(crate) struct ConnectionPair {
 
 impl ConnectionPair {
   pub(crate) fn open(network: &SimulatedNetwork) -> Self {
+    let (a, b, network_alive) = Self::connect(network);
+    Self { a: a.expect("`a` is connected"), b: b.expect("`b` is connected"), network_alive }
+  }
+
+  /// Connects `a` to `b`, and returns the ends that the nodes `a` and `b` have got.
+  pub(crate) fn connect(network: &SimulatedNetwork) -> (End, End, Weak<()>) {
     let (a, b) = (Slot::default(), Slot::default());
     let owned = Arc::new(());
     let network_alive = Arc::downgrade(&owned);
@@ -74,8 +81,8 @@ impl ConnectionPair {
     let target =
       ConnectTarget { host: "b".to_owned(), port: 1, local_host: None, connect_timeout: Duration::from_secs(1) };
     network.connector(NodeKey::new("a", 1)).connect(&target, Box::new(Observer(a.clone())));
-    let take = |slot: &Slot| slot.lock().expect("no panic").take().expect("the nodes are connected");
-    Self { a: take(&a), b: take(&b), network_alive }
+    let take = |slot: &Slot| slot.lock().expect("no panic").take();
+    (take(&a), take(&b), network_alive)
   }
 }
 

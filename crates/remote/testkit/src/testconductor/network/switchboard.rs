@@ -59,6 +59,28 @@ impl Switchboard {
     (near, far)
   }
 
+  /// Ends a connection of `from` that `to` does not get, as it drops what it receives from `from`. Returns
+  /// the number of the one end, which reads that the peer has closed
+  /// (`ThrottlerTransportAdapter.scala:339-342,499-515`).
+  pub(super) fn turn_away(
+    &mut self,
+    (from, client): (&NodeKey, &Arc<dyn RemoteTcpObserver>),
+    to: &NodeKey,
+  ) -> Option<u64> {
+    let (mode, direction) = self.rules.get(&(to.clone(), from.clone()))?;
+    if *mode != ThrottleMode::Blackhole || !direction.includes(Direction::Receive) {
+      return None;
+    }
+    // Nobody has the number of the other end.
+    let (near, far) = (self.last_number + 1, self.last_number + 2);
+    self.last_number = far;
+    let mut end = Endpoint::new(from.clone(), to.clone(), far, Arc::clone(client));
+    // No read waits at a new end, so it has nothing to tell.
+    end.peer_closes(&mut Notifications::default());
+    self.ends.insert(near, end);
+    Some(near)
+  }
+
   fn between(&self, node: &NodeKey, peer: &NodeKey) -> Vec<u64> {
     let ends = self.ends.iter();
     ends.filter(|(_, end)| end.node == *node && end.peer == *peer).map(|(number, _)| *number).collect()

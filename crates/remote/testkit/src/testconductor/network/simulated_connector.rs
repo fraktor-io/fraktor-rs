@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use fraktor_remote_port::tcp::{ConnectTarget, RemoteTcpConnectorPort, RemoteTcpObserver};
 
-use super::{NodeKey, SimulatedIncoming, SimulatedNetwork, WeakNetwork};
+use super::{NodeKey, SimulatedConnection, SimulatedIncoming, SimulatedNetwork, WeakNetwork};
 
 /// Opens the connections of one node.
 pub struct SimulatedConnector {
@@ -33,19 +33,24 @@ impl SimulatedConnector {
 }
 
 impl RemoteTcpConnectorPort for SimulatedConnector {
+  /// The connection of a node that the peer drops is there and ends at once, because the peer learns only
+  /// from the connection who connects (`ThrottlerTransportAdapter.scala:298-312,489-515`).
   fn connect(&self, target: &ConnectTarget, observer: Box<dyn RemoteTcpObserver>) {
     let peer = NodeKey::new(target.host.clone(), target.port);
-    let acceptor = SimulatedNetwork::upgrade(&self.network).and_then(|network| {
-      let acceptor = network.board().listeners.get(&peer).cloned();
-      acceptor
+    let client: Arc<dyn RemoteTcpObserver> = Arc::from(observer);
+    let found = SimulatedNetwork::upgrade(&self.network).and_then(|network| {
+      let mut board = network.board();
+      let acceptor = board.listeners.get(&peer).cloned()?;
+      Some((acceptor, board.turn_away((&self.node, &client), &peer)))
     });
-    match acceptor {
-      | Some(acceptor) => acceptor.accepted(Box::new(SimulatedIncoming::new(
-        self.network.clone(),
-        (self.node.clone(), Arc::from(observer)),
-        peer,
-      ))),
-      | None => observer.connect_failed("Connection refused".to_owned()),
+    match found {
+      | Some((_, Some(number))) => {
+        client.connected(Box::new(SimulatedConnection::new(self.network.clone(), number)));
+      },
+      | Some((acceptor, None)) => {
+        acceptor.accepted(Box::new(SimulatedIncoming::new(self.network.clone(), (self.node.clone(), client), peer)));
+      },
+      | None => client.connect_failed("Connection refused".to_owned()),
     }
   }
 }
