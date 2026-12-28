@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
 };
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings,
+  config::CircuitBreakerSettings, error::CircuitBreakerError, CircuitBreaker, CircuitBreakerCall,
 };
 use fraktor_actor_port::{define_execution_host, Clock, ExecutionFailure, ExecutionHost, PanicPayload};
 

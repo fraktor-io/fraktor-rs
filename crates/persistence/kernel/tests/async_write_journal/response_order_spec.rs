@@ -23,7 +23,7 @@ use std::{collections::BTreeSet, ops::RangeInclusive, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, setup::ActorSystemSetup},
-  pattern::circuit_breaker::CircuitBreakerSettings,
+  pattern::circuit_breaker::config::CircuitBreakerSettings,
   routing::TimeoutError,
 };
 use fraktor_persistence_kernel::{

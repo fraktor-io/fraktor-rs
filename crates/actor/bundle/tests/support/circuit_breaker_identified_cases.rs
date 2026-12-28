@@ -28,7 +28,9 @@ use std::sync::{Arc, OnceLock};
 
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakersConfig,
+  config::{CircuitBreakerConfig, CircuitBreakersConfig},
+  error::CircuitBreakerError,
+  CircuitBreaker,
 };
 use fraktor_actor_port::Clock;
 use fraktor_testkit::fraktorspec::FraktorSpec;

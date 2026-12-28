@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
   Cancellable, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerError, CircuitBreakerSettings, WeakCircuitBreaker,
+  config::CircuitBreakerSettings, error::CircuitBreakerError, CircuitBreaker, WeakCircuitBreaker,
 };
 use fraktor_actor_port::Clock;
 use serde::Deserialize;

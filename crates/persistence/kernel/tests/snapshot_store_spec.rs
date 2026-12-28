@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   actor::setup::ActorSystemSetup,
   event::EventClass,
   message::Message,
-  pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
+  pattern::circuit_breaker::{config::CircuitBreakerSettings, error::CircuitBreakerOpenError},
 };
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup, PluginSettings},

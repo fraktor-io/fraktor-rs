@@ -52,7 +52,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerError, CircuitBreakerSettings,
+  config::CircuitBreakerSettings, error::CircuitBreakerError, CircuitBreaker,
 };
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
 use fraktor_actor_kernel::kernel::pattern::pipe_to;

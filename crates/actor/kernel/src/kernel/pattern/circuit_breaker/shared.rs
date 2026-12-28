@@ -30,16 +30,17 @@ use fraktor_actor_kernel_domain::pattern::{
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{Clock, PanicPayload};
 
-use super::{
-  CallListener, CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakerListeners, CircuitBreakerOpenError,
-  CircuitBreakerSettings, TransitionListener,
-};
 use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::supervision::{ActorError, IntoCallbackResult};
 use crate::kernel::execution_context::SubmitFailure;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, random_u64};
+use crate::kernel::pattern::circuit_breaker::{
+  config::CircuitBreakerSettings,
+  error::{CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakerOpenError},
+  CallListener, CircuitBreakerListeners, TransitionListener,
+};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
 struct BreakerState {

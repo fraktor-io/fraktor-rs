@@ -20,7 +20,9 @@
 use core::time::Duration;
 
 use fraktor_actor as _;
-use fraktor_actor_kernel::kernel::{dispatch::DEFAULT_DISPATCHER_ID, pattern::circuit_breaker::CircuitBreakerSettings};
+use fraktor_actor_kernel::kernel::{
+  dispatch::DEFAULT_DISPATCHER_ID, pattern::circuit_breaker::config::CircuitBreakerSettings,
+};
 use fraktor_config_kernel::Config;
 use fraktor_persistence_kernel::{
   classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},

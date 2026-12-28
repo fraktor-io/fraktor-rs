@@ -18,7 +18,7 @@
 
 use std::time::Duration;
 
-use fraktor_actor_kernel::kernel::{message::Message, pattern::circuit_breaker::CircuitBreakerSettings};
+use fraktor_actor_kernel::kernel::{message::Message, pattern::circuit_breaker::config::CircuitBreakerSettings};
 use fraktor_persistence_kernel::journal::{
   protocol::{NonPersistentRepr, PersistentEnvelope, WriteMessages, WriteResponse},
   JournalSettings,

@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::Message,
-  pattern::circuit_breaker::CircuitBreakerSettings,
+  pattern::circuit_breaker::config::CircuitBreakerSettings,
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,

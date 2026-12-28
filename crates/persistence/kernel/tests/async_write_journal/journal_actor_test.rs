@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, extension::ExtensionError, setup::ActorSystemSetup, supervision::ActorError},
   event::EventClass,
   message::Message,
-  pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
+  pattern::circuit_breaker::{config::CircuitBreakerSettings, error::CircuitBreakerOpenError},
   serialization::{
     setup::{SerializationSetup, SerializerDetails},
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,

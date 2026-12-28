@@ -16,9 +16,9 @@
 
 //! The ID of the circuit breaker registry extension.
 
-use super::CircuitBreakersRegistry;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId};
+use crate::kernel::pattern::circuit_breaker::registry::CircuitBreakersRegistry;
 
 /// The extension ID of the per-system [`CircuitBreakersRegistry`].
 #[derive(Clone, Copy, Debug, Default)]

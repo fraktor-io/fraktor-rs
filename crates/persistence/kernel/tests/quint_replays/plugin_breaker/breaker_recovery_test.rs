@@ -22,7 +22,7 @@
 
 use std::time::Duration;
 
-use fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings;
+use fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings;
 
 use super::{
   breaker_world::{Answer, BreakerWorld, Operation, Plugin, Seen},

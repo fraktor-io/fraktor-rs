@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   message::Message,
-  pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
+  pattern::circuit_breaker::{config::CircuitBreakerSettings, error::CircuitBreakerOpenError},
   routing::TimeoutError,
   sync::Arc as KernelArc,
 };
