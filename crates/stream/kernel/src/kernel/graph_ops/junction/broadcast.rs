@@ -52,6 +52,15 @@ impl<T> Broadcast<T> {
     Self::with_non_eager_cancel_outputs(output_ports, eager_cancel, &[])
   }
 
+  /// A broadcast to two outputs, each of which cancels the stage (`Broadcast(2, eagerCancel = true)`).
+  pub(crate) fn eager_pair() -> Self {
+    const EAGER: BroadcastCancelPolicy = match BroadcastCancelPolicy::new(true, false) {
+      | Some(policy) => policy,
+      | None => panic!("a policy without non-eager outputs is valid"),
+    };
+    Self { output_ports: 2, policy: EAGER, non_eager: vec![false; 2], _marker: PhantomData }
+  }
+
   /// Creates a broadcast whose outputs in `non_eager_cancel_outputs` never cancel the stage
   /// eagerly (`Graph.scala:609-646`).
   ///
