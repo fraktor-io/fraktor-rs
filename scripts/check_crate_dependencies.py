@@ -171,15 +171,7 @@ ALLOWED = {
     # Both crates implement `TaskExecutor`, whose `execute` returns the `ExecutionFailure` of the port (#3040).
     PERSISTENCE_ADAPTOR_STD: {PORT, KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_DOMAIN},
     # The conformance suites of the plugins start an actor system (`JournalSpec.scala:60`).
-    PERSISTENCE_TESTKIT: {
-        PORT,
-        KERNEL,
-        ADAPTOR_STD,
-        BUNDLE,
-        PERSISTENCE_PORT,
-        PERSISTENCE_KERNEL,
-        PERSISTENCE_DOMAIN,
-    },
+    PERSISTENCE_TESTKIT: {PORT, KERNEL, ADAPTOR_STD, BUNDLE, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_DOMAIN},
     PERSISTENCE_TYPED_DOMAIN: set(),
     PERSISTENCE_TYPED: {
         PORT,
