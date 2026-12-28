@@ -14,7 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a producer controller does with a message it did not request.
+//! What a producer controller does with lost messages, new registrations, and a message it did not
+//! request.
+
+use std::time::Duration;
 
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -30,7 +33,10 @@ use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::Logg
 
 use super::{
   reliable_delivery_chunked_path::{letters, sent},
-  reliable_delivery_path::{asked, flow_control_path, Inbox},
+  reliable_delivery_path::{
+    asked, flow_control_path, read_all, request, settings, ConsumerEnd, Ends, Heard, Inbox, ProducerEnd, Wired, NEVER,
+    RETRY, TICK,
+  },
 };
 
 struct Pair {
@@ -305,4 +311,187 @@ fn chunks_large_messages() {
 
   path.send("d");
   assert_eq!(path.wire()[2..], [sent(4, true, true)]);
+}
+
+/// `resend-first-interval` of Pekko's `reference.conf`.
+const RESEND_FIRST: Duration = Duration::from_secs(1);
+
+// ProducerControllerSpec.scala:48-73
+// under "ProducerController must"
+// "resend lost initial SequencedMessage"
+#[test]
+fn resends_lost_initial_message() {
+  let ends = Ends::new("ReliableDeliveryLostInitial");
+  let producer = ends.producer(RESEND_FIRST);
+  producer.send(1);
+  assert_eq!(read_all(&producer.sent()), vec![(1, true, false)], "this one is lost");
+
+  ends.elapse(RESEND_FIRST + TICK);
+  let resent = producer.sent();
+  assert_eq!(read_all(&resent), vec![(1, true, false)]);
+
+  let consumer = ends.consumer(settings(10, false));
+  consumer.start();
+  consumer.pass(&resent);
+  consumer.confirm(&consumer.receive(1));
+  assert_eq!(producer.heard(), vec![request(0, 10, false), request(1, 10, false)]);
+  ends.elapse(Duration::from_millis(1100));
+  assert!(producer.sent().is_empty(), "the first message is confirmed");
+}
+
+/// Sends 1 to 4, of which 1 and 2 are confirmed.
+fn send_four<'a>(ends: &'a Ends, producer: &ProducerEnd<'a>) -> (ConsumerEnd<'a>, Vec<Wired>) {
+  let consumer = ends.consumer(settings(10, false));
+  consumer.start();
+  for seq_nr in 1..=2 {
+    producer.send(seq_nr);
+    let sent = producer.sent();
+    assert_eq!(read_all(&sent), vec![(seq_nr, seq_nr == 1, false)]);
+    consumer.pass(&sent);
+    consumer.confirm(&consumer.receive(seq_nr));
+  }
+  assert_eq!(producer.heard(), vec![request(0, 10, false), request(1, 10, false)]);
+  producer.send(3);
+  producer.send(4);
+  let sent = producer.sent();
+  assert_eq!(read_all(&sent), vec![(3, false, false), (4, false, false)]);
+  (consumer, sent)
+}
+
+// ProducerControllerSpec.scala:75-110
+// under "ProducerController must"
+// "resend lost SequencedMessage when receiving Resend"
+#[test]
+fn resends_lost_message_when_receiving_resend() {
+  let ends = Ends::new("ReliableDeliveryResend");
+  let producer = ends.producer(NEVER);
+  let (consumer, sent) = send_four(&ends, &producer);
+
+  // 3 is lost, and the consumer controller detects the gap when 4 arrives.
+  consumer.pass(&sent[1..]);
+  assert_eq!(producer.heard(), vec![Heard::Resend(3)]);
+  assert_eq!(read_all(&producer.sent()), vec![(3, false, false), (4, false, false)]);
+
+  producer.send(5);
+  assert_eq!(read_all(&producer.sent()), vec![(5, false, false)]);
+}
+
+// ProducerControllerSpec.scala:112-148
+// under "ProducerController must"
+// "resend last lost SequencedMessage when receiving Request"
+#[test]
+fn resends_last_lost_message_when_receiving_request() {
+  let ends = Ends::new("ReliableDeliveryResendLast");
+  let producer = ends.producer(NEVER);
+  let (_consumer, _lost) = send_four(&ends, &producer);
+
+  ends.elapse(RETRY + TICK);
+  assert_eq!(producer.heard(), vec![request(2, 10, true)]);
+  assert_eq!(read_all(&producer.sent()), vec![(3, false, false), (4, false, false)]);
+
+  producer.send(5);
+  assert_eq!(read_all(&producer.sent()), vec![(5, false, false)]);
+}
+
+// ProducerControllerSpec.scala:150-186
+// under "ProducerController must"
+// "support registration of new ConsumerController"
+#[test]
+fn supports_registration_of_new_consumer_controller() {
+  let ends = Ends::new("ReliableDeliveryNewRegistration");
+  let mut producer = ends.producer(RESEND_FIRST);
+  let first = ends.consumer(settings(10, false));
+  first.start();
+  producer.send(1);
+  first.pass(&producer.sent());
+  first.confirm(&first.receive(1));
+  producer.send(2);
+  producer.send(3);
+  ends.kit.stop(&first.controller);
+  producer.heard();
+
+  producer.reconnect();
+  assert_eq!(read_all(&producer.sent()), vec![(2, true, false)]);
+  ends.elapse(Duration::from_millis(100));
+  assert!(producer.sent().is_empty(), "only the first message is sent");
+  // It is sent again as long as no Request confirms it.
+  ends.elapse(RESEND_FIRST);
+  let resent = producer.sent();
+  assert_eq!(read_all(&resent), vec![(2, true, false)]);
+
+  let second = ends.consumer(settings(10, false));
+  second.start();
+  second.pass(&resent);
+  assert!(producer.sent().is_empty(), "the first message is not confirmed");
+  second.confirm(&second.receive(2));
+  assert_eq!(producer.heard(), vec![request(0, 11, false), request(2, 11, false)]);
+  assert_eq!(read_all(&producer.sent()), vec![(3, false, false)], "the other unconfirmed message");
+  producer.send(4);
+  assert_eq!(read_all(&producer.sent()), vec![(4, false, false)]);
+}
+
+// ProducerControllerSpec.scala:188-228
+// under "ProducerController must"
+// "reply to MessageWithConfirmation"
+#[test]
+fn replies_to_message_with_confirmation() {
+  let ends = Ends::new("ReliableDeliveryReplies");
+  let producer = ends.producer(NEVER);
+  let consumer = ends.consumer(settings(10, false));
+  let replies = Inbox::<u64>::new(&ends.kit);
+  consumer.start();
+  let ask = |seq_nr| {
+    producer.ask(seq_nr, &replies.actor_ref);
+    let sent = producer.sent();
+    assert_eq!(read_all(&sent), vec![(seq_nr, seq_nr == 1, true)]);
+    consumer.pass(&sent);
+  };
+  ask(1);
+  consumer.confirm(&consumer.receive(1));
+  assert_eq!(producer.heard(), vec![request(0, 10, false), request(1, 10, false)]);
+  assert_eq!((replies.take(), replies.take()), (Some(1), None));
+
+  ask(2);
+  consumer.confirm(&consumer.receive(2));
+  assert_eq!(producer.heard(), vec![Heard::Ack(2)]);
+  assert_eq!((replies.take(), replies.take()), (Some(2), None));
+
+  // Ack(3) is lost, but Ack(4) triggers the reply for 3 and 4.
+  ask(3);
+  ask(4);
+  producer.lose_next_ack();
+  consumer.confirm(&consumer.receive(3));
+  assert_eq!((producer.heard(), replies.take()), (vec![Heard::Ack(3)], None));
+  consumer.confirm(&consumer.receive(4));
+  assert_eq!(producer.heard(), vec![Heard::Ack(4)]);
+  assert_eq!((replies.take(), replies.take(), replies.take()), (Some(3), Some(4), None));
+
+  // The confirmation of 5 is not an Ack, but the Request triggers the reply.
+  ask(5);
+  consumer.confirm(&consumer.receive(5));
+  assert_eq!(producer.heard(), vec![request(5, 15, false)]);
+  assert_eq!((replies.take(), replies.take()), (Some(5), None));
+}
+
+// ProducerControllerSpec.scala:230-262
+// under "ProducerController must"
+// "allow restart of producer"
+#[test]
+fn allows_restart_of_producer() {
+  let ends = Ends::new("ReliableDeliveryProducerRestart");
+  let mut producer = ends.producer(NEVER);
+  let consumer = ends.consumer(settings(10, false));
+  consumer.start();
+  producer.send(1);
+  consumer.pass(&producer.sent());
+  consumer.confirm(&consumer.receive(1));
+  producer.send(2);
+  assert_eq!(read_all(&producer.sent()), vec![(2, false, false)]);
+  assert_eq!(producer.demand().current_seq_nr, 3);
+
+  producer.restart();
+  for seq_nr in 3..=4 {
+    producer.send(seq_nr);
+    assert_eq!(read_all(&producer.sent()), vec![(seq_nr, false, false)]);
+  }
 }

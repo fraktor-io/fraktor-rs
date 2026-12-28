@@ -20,6 +20,7 @@
 use std::{
   collections::VecDeque,
   fmt::Debug,
+  iter::from_fn,
   mem::take,
   sync::{
     atomic::{AtomicBool, Ordering},
@@ -344,5 +345,255 @@ impl DeliveryPath {
 impl Drop for DeliveryPath {
   fn drop(&mut self) {
     self.kit.shutdown_test_kit();
+  }
+}
+
+/// A command that reached a producer controller from outside, in the order of arrival.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Heard {
+  /// The debug text of a `RegisterConsumer`.
+  Register(String),
+  Request {
+    confirmed: u64,
+    through: u64,
+    support_resend: bool,
+    via_timeout: bool,
+  },
+  Ack(u64),
+  Resend(u64),
+}
+
+/// A request of a consumer controller that asks for lost messages again.
+pub(super) const fn request(confirmed: u64, through: u64, via_timeout: bool) -> Heard {
+  Heard::Request { confirmed, through, support_resend: true, via_timeout }
+}
+
+pub(super) fn registration(consumer: &ConsumerEnd) -> Heard {
+  Heard::Register(format!("{:?}", ProducerController::register_consumer(consumer.controller.clone())))
+}
+
+fn hear(text: &str) -> Option<Heard> {
+  if text.contains("Request {") {
+    Some(Heard::Request {
+      confirmed: number(text, "confirmed: "),
+      through: number(text, "through: "),
+      support_resend: field(text, "support_resend: ") == "true",
+      via_timeout: field(text, "via_timeout: ") == "true",
+    })
+  } else if text.contains("Ack {") {
+    Some(Heard::Ack(number(text, "seq_nr: ")))
+  } else if text.contains("Resend {") {
+    Some(Heard::Resend(number(text, "from_seq_nr: ")))
+  } else {
+    text.contains("(Register(").then(|| Heard::Register(text.to_owned()))
+  }
+}
+
+/// A message that a producer controller sent. It stays on the wire until a test passes it on, so
+/// a test can lose it, repeat it, or change the order.
+#[derive(Clone, Debug)]
+pub(super) struct Wired(ConsumerController<u64>);
+
+impl Wired {
+  /// The sequence, the mark of the first message, and whether an `Ack` is wanted.
+  pub(super) fn read(&self) -> (u64, bool, bool) {
+    let text = format!("{:?}", self.0);
+    (number(&text, "seq_nr: "), field(&text, " first: ") == "true", field(&text, " ack: ") == "true")
+  }
+}
+
+pub(super) fn read_all(messages: &[Wired]) -> Vec<(u64, bool, bool)> {
+  messages.iter().map(Wired::read).collect()
+}
+
+/// A system whose controllers are connected only by what a test passes on.
+pub(super) struct Ends {
+  pub(super) kit: ActorTestKit,
+  clock: Arc<ManualClock>,
+}
+
+impl Ends {
+  pub(super) fn new(name: &str) -> Self {
+    let (kit, clock) = ManualClock::kit(name);
+    Self { kit, clock }
+  }
+
+  pub(super) fn elapse(&self, duration: Duration) {
+    self.clock.elapse(&self.kit, duration);
+    settle(&self.kit);
+  }
+
+  /// A started producer controller that is connected to a wire.
+  pub(super) fn producer(&self, resend_first_interval: Duration) -> ProducerEnd<'_> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let connecting = Arc::new(AtomicBool::new(false));
+    let lose_ack = Arc::new(AtomicBool::new(false));
+    let (log, passes, loses) = (Arc::clone(&heard), Arc::clone(&connecting), Arc::clone(&lose_ack));
+    let controller = self.kit.spawn(Behaviors::intercept(
+      move || {
+        let (log, passes, loses) = (Arc::clone(&log), Arc::clone(&passes), Arc::clone(&loses));
+        DebugFilter(move |text: &str| match hear(text) {
+          // Only the wire is registered. The registration of a consumer controller is lost.
+          | Some(Heard::Register(_)) if passes.swap(false, Ordering::SeqCst) => true,
+          | Some(command) => {
+            let lost = match command {
+              | Heard::Register(_) => true,
+              | Heard::Ack(_) => loses.swap(false, Ordering::SeqCst),
+              | Heard::Request { .. } | Heard::Resend(_) => false,
+            };
+            log.lock().expect("commands").push(command);
+            !lost
+          },
+          | None => true,
+        })
+      },
+      ProducerController::with_resend_first_interval("p", resend_first_interval),
+    ));
+    let requests = Inbox::new(&self.kit);
+    controller.tell(ProducerController::start(requests.actor_ref.clone()));
+    let wire = Inbox::new(&self.kit);
+    let mut end = ProducerEnd { ends: self, controller, connecting, lose_ack, requests, wire, heard };
+    end.reconnect();
+    end
+  }
+
+  /// A producer controller whose first `confirmed` messages another consumer has confirmed. The
+  /// next message is the first one for the consumer that comes next.
+  pub(super) fn producer_after(&self, confirmed: u64) -> ProducerEnd<'_> {
+    let mut producer = self.producer(NEVER);
+    let previous = self.consumer(settings(20, false));
+    previous.start();
+    for seq_nr in 1..=confirmed {
+      producer.send(seq_nr);
+      previous.pass(&producer.sent());
+      previous.confirm(&previous.receive(seq_nr));
+    }
+    self.kit.stop(&previous.controller);
+    settle(&self.kit);
+    assert_eq!(producer.heard().last(), Some(&Heard::Ack(confirmed)), "everything is confirmed");
+    producer.reconnect();
+    producer
+  }
+
+  /// A consumer controller that has not received `Start`.
+  pub(super) fn consumer(&self, settings: ConsumerControllerSettings) -> ConsumerEnd<'_> {
+    let controller = self.kit.spawn(ConsumerController::with_settings(settings));
+    let stopped = watch(&self.kit, &controller);
+    settle(&self.kit);
+    ConsumerEnd { ends: self, controller, deliveries: Inbox::new(&self.kit), stopped }
+  }
+}
+
+impl Drop for Ends {
+  fn drop(&mut self) {
+    self.kit.shutdown_test_kit();
+  }
+}
+
+pub(super) struct ProducerEnd<'a> {
+  ends: &'a Ends,
+  pub(super) controller: ActorRef<ProducerController<u64>>,
+  connecting: Arc<AtomicBool>,
+  lose_ack: Arc<AtomicBool>,
+  requests: Inbox<RequestNext<u64>>,
+  wire: Inbox<ConsumerController<u64>>,
+  heard: Arc<Mutex<Vec<Heard>>>,
+}
+
+impl ProducerEnd<'_> {
+  /// Registers a new wire, as a new consumer controller does.
+  pub(super) fn reconnect(&mut self) {
+    self.wire = Inbox::new(&self.ends.kit);
+    self.connecting.store(true, Ordering::SeqCst);
+    self.controller.tell(ProducerController::register_consumer(self.wire.actor_ref.clone()));
+    settle(&self.ends.kit);
+  }
+
+  /// Starts a new producer, and forgets the requests of the previous one.
+  pub(super) fn restart(&mut self) {
+    self.requests = Inbox::new(&self.ends.kit);
+    self.controller.tell(ProducerController::start(self.requests.actor_ref.clone()));
+    settle(&self.ends.kit);
+  }
+
+  pub(super) fn demand(&self) -> RequestNext<u64> {
+    self.requests.take().expect("the producer was asked for a message")
+  }
+
+  pub(super) fn send(&self, seq_nr: u64) {
+    let request = self.demand();
+    assert_eq!(request.current_seq_nr, seq_nr, "sequence requested next");
+    request.send_next_to.tell(seq_nr);
+    settle(&self.ends.kit);
+  }
+
+  pub(super) fn ask(&self, seq_nr: u64, reply_to: &ActorRef<u64>) {
+    let request = self.demand();
+    assert_eq!(request.current_seq_nr, seq_nr, "sequence requested next");
+    request.ask_next_to.tell(MessageWithConfirmation { message: seq_nr, reply_to: reply_to.clone() });
+    settle(&self.ends.kit);
+  }
+
+  pub(super) fn lose_next_ack(&self) {
+    self.lose_ack.store(true, Ordering::SeqCst);
+  }
+
+  /// Takes what the controller sent since the last call off the wire.
+  pub(super) fn sent(&self) -> Vec<Wired> {
+    from_fn(|| self.wire.take()).map(Wired).collect()
+  }
+
+  /// The commands of consumer controllers since the last call.
+  pub(super) fn heard(&self) -> Vec<Heard> {
+    take(&mut self.heard.lock().expect("commands"))
+  }
+}
+
+pub(super) struct ConsumerEnd<'a> {
+  ends: &'a Ends,
+  pub(super) controller: ActorRef<ConsumerController<u64>>,
+  deliveries: Inbox<Delivery<u64>>,
+  stopped: Arc<AtomicBool>,
+}
+
+impl ConsumerEnd<'_> {
+  pub(super) fn command(&self, command: ConsumerController<u64>) {
+    self.controller.tell(command);
+    settle(&self.ends.kit);
+  }
+
+  pub(super) fn start(&self) {
+    self.command(ConsumerController::start(self.deliveries.actor_ref.clone()));
+  }
+
+  pub(super) fn pass(&self, messages: &[Wired]) {
+    for Wired(message) in messages {
+      self.command(message.clone());
+    }
+  }
+
+  pub(super) fn is_idle(&self) -> bool {
+    self.deliveries.read(|_| ()).is_empty()
+  }
+
+  pub(super) fn receive(&self, seq_nr: u64) -> Delivery<u64> {
+    let delivery = self.deliveries.take().unwrap_or_else(|| panic!("no delivery of {seq_nr}"));
+    assert_eq!((delivery.seq_nr, delivery.message), (seq_nr, seq_nr), "delivered sequence and message");
+    delivery
+  }
+
+  pub(super) fn confirm(&self, delivery: &Delivery<u64>) {
+    delivery.confirm_to.tell(Confirmed);
+    settle(&self.ends.kit);
+  }
+
+  /// Stops the consumer, but not its controller.
+  pub(super) fn stop_destination(&self) {
+    self.ends.kit.stop(&self.deliveries.actor_ref);
+    settle(&self.ends.kit);
+  }
+
+  pub(super) fn has_stopped(&self) -> bool {
+    self.stopped.load(Ordering::SeqCst)
   }
 }
