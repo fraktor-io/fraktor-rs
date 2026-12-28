@@ -13,6 +13,7 @@ use std::time::Instant;
 use loom::model::Builder;
 
 use crate::atomics::{LeftOut, Watching};
+use crate::loom_lock_factory::LoomLock;
 
 /// Runs `model` under loom with the atomics of `files` in its sight and
 /// without the orders that `left_out` names, prints how many interleavings it
@@ -46,7 +47,8 @@ pub fn explore_within(
   }));
   drop(watching);
   println!(
-    "{name} without {left_out:?}: {} interleavings, {:?}",
+    "{name} on {:?} without {left_out:?}: {} interleavings, {:?}",
+    LoomLock::in_use(),
     iterations.load(Ordering::Relaxed),
     started.elapsed()
   );
