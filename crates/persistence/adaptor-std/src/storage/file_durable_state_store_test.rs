@@ -25,6 +25,7 @@ use std::{
 
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
+  read_journal::ReadJournalOffset,
   PortFuture,
 };
 use fraktor_persistence_testkit::{
@@ -33,7 +34,7 @@ use fraktor_persistence_testkit::{
 };
 
 use super::FileDurableStateStore;
-use crate::storage::atomic_io::sync_dir;
+use crate::storage::{atomic_io::sync_dir, tag_index::Window};
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -99,7 +100,7 @@ fn failed_upsert_dir_sync_blocks_get_and_conflict_until_sync_succeeds() {
     .expect_err("upsert must fail when sync_dir fails");
   assert!(matches!(err, DurableStateError::IoFailure(_)));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 1);
-  assert!(store.core.has_pending_dir_sync());
+  assert!(store.core.pending_dir_sync().is_some());
 
   let get_err = store
     .core
@@ -110,7 +111,7 @@ fn failed_upsert_dir_sync_blocks_get_and_conflict_until_sync_succeeds() {
     .expect_err("get must not expose unsynced upsert while sync_dir fails");
   assert!(matches!(get_err, DurableStateError::IoFailure(_)));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
-  assert!(store.core.has_pending_dir_sync());
+  assert!(store.core.pending_dir_sync().is_some());
 
   let retry_err = store
     .core
@@ -121,7 +122,7 @@ fn failed_upsert_dir_sync_blocks_get_and_conflict_until_sync_succeeds() {
     .expect_err("retry must fail with IoFailure instead of RevisionConflict while sync_dir fails");
   assert!(matches!(retry_err, DurableStateError::IoFailure(_)));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 3);
-  assert!(store.core.has_pending_dir_sync());
+  assert!(store.core.pending_dir_sync().is_some());
 
   let loaded = store
     .core
@@ -133,7 +134,7 @@ fn failed_upsert_dir_sync_blocks_get_and_conflict_until_sync_succeeds() {
     .expect("get succeeds once sync_dir succeeds");
   assert_eq!(loaded, (Some(r1.clone()), 1));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 4);
-  assert!(!store.core.has_pending_dir_sync());
+  assert_eq!(store.core.pending_dir_sync(), None);
 
   let loaded_again = store
     .core
@@ -156,7 +157,7 @@ fn failed_delete_dir_sync_blocks_conflict_and_get_until_sync_succeeds() {
   let drv = driver();
   let store = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("open durable state store");
   drv.drive(store.upsert_object(record("payments", 1))).expect("driver").expect("upsert rev 1");
-  assert!(!store.core.has_pending_dir_sync());
+  assert_eq!(store.core.pending_dir_sync(), None);
 
   let sync_calls = AtomicUsize::new(0);
   let err = store
@@ -168,7 +169,7 @@ fn failed_delete_dir_sync_blocks_conflict_and_get_until_sync_succeeds() {
     .expect_err("delete must fail when sync_dir fails");
   assert!(matches!(err, DurableStateError::IoFailure(_)));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 1);
-  assert!(store.core.has_pending_dir_sync());
+  assert!(store.core.pending_dir_sync().is_some());
 
   let retry_err = store
     .core
@@ -179,7 +180,7 @@ fn failed_delete_dir_sync_blocks_conflict_and_get_until_sync_succeeds() {
     .expect_err("retry must fail with IoFailure instead of RevisionConflict while sync_dir fails");
   assert!(matches!(retry_err, DurableStateError::IoFailure(_)));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
-  assert!(store.core.has_pending_dir_sync());
+  assert!(store.core.pending_dir_sync().is_some());
 
   let conflict = store
     .core
@@ -191,7 +192,7 @@ fn failed_delete_dir_sync_blocks_conflict_and_get_until_sync_succeeds() {
     .expect_err("retry reports RevisionConflict only after sync_dir succeeds");
   assert_eq!(conflict, DurableStateError::RevisionConflict { expected: 3, actual: 2 });
   assert_eq!(sync_calls.load(Ordering::Relaxed), 3);
-  assert!(!store.core.has_pending_dir_sync());
+  assert_eq!(store.core.pending_dir_sync(), None);
   drop(store);
 
   let reopened = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("reopen durable state store");
@@ -214,4 +215,46 @@ fn one_of_many_concurrent_updates_of_a_revision_succeeds() {
     });
     assert_eq!(accepted, 1, "revision {revision}");
   }
+}
+
+const ALL: Window = Window { after: 0, to: u64::MAX, limit: 10 };
+
+/// Offset, revision and kind of each change with the tag of [`record`].
+fn changes(store: &FileDurableStateStore) -> Vec<(ReadJournalOffset, u64, bool)> {
+  let page = store.core.query_changes("t1", ALL).expect("page");
+  page.rows.into_iter().map(|row| (row.offset, row.revision, row.payload.is_none())).collect()
+}
+
+/// `get` does not show an unsynced update either.
+#[test]
+fn a_change_query_shows_an_update_only_after_its_directory_sync() {
+  let dir = TempDir::new("unsynced-change");
+  let store = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("open durable state store");
+  store.core.exec_upsert(record("orders", 1)).expect("first");
+  store.core.exec_upsert_with(record("orders", 2), |_| Err(io::Error::other("no sync"))).expect_err("second");
+  // The file holds the second revision now, and the index the first one.
+  assert_eq!(changes(&store), []);
+  store.core.exec_get("orders").expect("get completes the sync");
+  assert_eq!(changes(&store), [(ReadJournalOffset::Sequence(2), 2, false)]);
+}
+
+/// `PersistenceTestKitDurableStateStore.scala:85-97`
+#[test]
+fn a_deletion_keeps_the_tag_and_an_unknown_state_has_no_change() {
+  let dir = TempDir::new("tombstone");
+  {
+    let store = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("open durable state store");
+    store.core.exec_delete("unknown", None).expect("delete nothing");
+    store.core.exec_upsert(record("orders", 1)).expect("upsert");
+    store.core.exec_delete("orders", Some(2)).expect("delete");
+  }
+  let store = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("reopen durable state store");
+  let page = store.core.query_changes("t1", ALL).expect("page");
+  let [change] = page.rows.as_slice() else { panic!("one change, not {:?}", page.rows) };
+  assert_eq!((change.persistence_id.as_str(), change.revision, &change.payload), ("orders", 2, &None));
+  assert_eq!((change.tag.as_str(), &change.offset, &page.highest), ("t1", &page.highest, &change.offset));
+  assert!(change.timestamp_millis > 100, "the time of the deletion");
+  assert_eq!(store.core.query_changes("", ALL).expect("page").rows, []);
+  store.core.exec_upsert(record("orders", 3)).expect("store again");
+  assert_eq!(changes(&store), [(ReadJournalOffset::Sequence(4), 3, false)]);
 }

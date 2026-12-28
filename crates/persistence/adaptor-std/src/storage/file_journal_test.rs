@@ -51,6 +51,7 @@ use crate::storage::{
   FileDurableStateStore, LocalSnapshotStore,
 };
 
+mod event_queries_test;
 mod file_journal_log_turn_mbt_test;
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
@@ -105,13 +106,13 @@ fn record(pid: &str, seq: u64) -> JournalRecord {
 
 fn encode_batch_frame(records: &[JournalRecord]) -> io::Result<Vec<u8>> {
   let mut scratch = WriteScratch::default();
-  scratch.append_batch(records)?;
+  scratch.append_batch(records.len(), (1..).zip(records))?;
   Ok(scratch.frame)
 }
 
 fn encode_high_water(pid: &str, highest: u64) -> io::Result<Vec<u8>> {
   let mut scratch = WriteScratch::default();
-  scratch.append_high_water(pid, highest)?;
+  scratch.append_high_water(pid, highest, highest)?;
   Ok(scratch.frame)
 }
 
@@ -1029,8 +1030,10 @@ fn decoding_keeps_unicode_identifiers_and_reuses_empty_manifests() {
     JournalRecord { manifest: Arc::default(), adapter_manifest: Arc::default(), ..record("注文", 2) },
   ];
   let mut scratch = WriteScratch::default();
-  scratch.append_batch(&rows).unwrap();
+  scratch.append_batch(rows.len(), (1..).zip(&rows)).unwrap();
   let JournalFrame::Batch(decoded) = decode_frame_body(&scratch.body).unwrap() else { panic!("expected a batch") };
+  assert_eq!(decoded.iter().map(|event| event.offset).collect::<Vec<_>>(), [1, 2]);
+  let decoded: Vec<_> = decoded.into_iter().map(|event| event.record).collect();
   assert_eq!(decoded, rows);
   assert!(Arc::ptr_eq(&decoded[1].manifest, &decoded[1].adapter_manifest));
 }
