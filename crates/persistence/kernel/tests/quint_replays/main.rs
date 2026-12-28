@@ -30,6 +30,7 @@ mod gated_store;
 mod journal_actor;
 mod manual_system;
 mod mbt_support_test;
+mod observed_refusals;
 mod panicking_hooks_mbt_test;
 mod persistence_domain_judgments_mbt_test;
 mod persistence_effector_mbt_test;
