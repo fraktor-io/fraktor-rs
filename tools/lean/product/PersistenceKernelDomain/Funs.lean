@@ -161,6 +161,31 @@ def at_least_once_delivery.redelivery_policy.RedeliveryPolicy.warns_at
   := do
   ok (attempt = self.warn_after_attempts)
 
+/-- [fraktor_persistence_domain::clear_generation::{fraktor_persistence_domain::clear_generation::ClearGeneration}::next]:
+    Source: 'crates/persistence/domain/src/clear_generation.rs', lines 39:2-44:3
+    Visibility: public -/
+def clear_generation.ClearGeneration.next
+  (self : clear_generation.ClearGeneration) :
+  Result (Option clear_generation.ClearGeneration)
+  := do
+  let o ← lift (U64.checked_add self.raw 1#u64)
+  match o with
+  | none => ok none
+  | some raw => ok (some { raw })
+
+/-- [fraktor_persistence_domain::clear_generation::{fraktor_persistence_domain::clear_generation::ClearGeneration}::is_overtaken]:
+    Source: 'crates/persistence/domain/src/clear_generation.rs', lines 52:2-54:3
+    Visibility: public -/
+def clear_generation.ClearGeneration.is_overtaken
+  (self : clear_generation.ClearGeneration)
+  (last_of_all : clear_generation.ClearGeneration)
+  (last_of_id : clear_generation.ClearGeneration) :
+  Result Bool
+  := do
+  if self.raw < last_of_all.raw
+  then ok true
+  else ok (self.raw < last_of_id.raw)
+
 /-- [fraktor_persistence_domain::durable_state_revision::{fraktor_persistence_domain::durable_state_revision::DurableStateRevision}::ZERO]
     Source: 'crates/persistence/domain/src/durable_state_revision.rs', lines 34:2-34:41
     Visibility: public -/

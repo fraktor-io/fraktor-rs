@@ -21,6 +21,7 @@ use std::{
   sync::{Mutex, MutexGuard},
 };
 
+use fraktor_persistence_domain::ClearGeneration;
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
 
 use crate::{
@@ -53,26 +54,30 @@ struct DurableStateStorage {
 /// nothing behind.
 #[derive(Default)]
 struct Clears {
-  count: u64,
-  last_of_all: u64,
-  last_of: BTreeMap<String, u64>,
+  current: ClearGeneration,
+  last_of_all: ClearGeneration,
+  last_of: BTreeMap<String, ClearGeneration>,
 }
 
 impl Clears {
   fn clear_all(&mut self) {
-    self.count += 1;
-    self.last_of_all = self.count;
+    self.last_of_all = self.advance();
     self.last_of.clear();
   }
 
   fn clear(&mut self, persistence_id: &str) {
-    self.count += 1;
-    self.last_of.insert(persistence_id.to_owned(), self.count);
+    let generation = self.advance();
+    self.last_of.insert(persistence_id.to_owned(), generation);
   }
 
-  /// Returns whether a clear followed a write that began after `begun` clears.
-  fn overtook(&self, persistence_id: &str, begun: u64) -> bool {
-    self.last_of.get(persistence_id).copied().unwrap_or_default().max(self.last_of_all) > begun
+  fn advance(&mut self) -> ClearGeneration {
+    self.current = self.current.next().expect("a test store is cleared fewer than u64::MAX times");
+    self.current
+  }
+
+  /// Returns whether a clear followed a write that began at `begun`.
+  fn overtook(&self, persistence_id: &str, begun: ClearGeneration) -> bool {
+    begun.is_overtaken(self.last_of_all, self.last_of.get(persistence_id).copied().unwrap_or_default())
   }
 }
 
@@ -137,10 +142,10 @@ impl InMemoryDurableStateStore {
     self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
   }
 
-  /// Takes the schedule of a write, and the number of clears before it.
-  fn begin_write(&self) -> ((usize, Option<WakeGate>), u64) {
+  /// Takes the schedule of a write, and the generation of the clears at which it begins.
+  fn begin_write(&self) -> ((usize, Option<WakeGate>), ClearGeneration) {
     let mut state = self.lock_state();
-    (state.control.take_schedule(), state.clears.count)
+    (state.control.take_schedule(), state.clears.current)
   }
 
   fn exec_get(&self, pid: &str) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {
@@ -153,7 +158,7 @@ impl InMemoryDurableStateStore {
     Ok(state.entries.get(pid).map_or((None, 0), |slot| (slot.record.clone(), slot.revision)))
   }
 
-  fn exec_upsert(&self, record: DurableStateRecord, begun: u64) -> Result<(), DurableStateError> {
+  fn exec_upsert(&self, record: DurableStateRecord, begun: ClearGeneration) -> Result<(), DurableStateError> {
     let mut state = self.lock_state();
     if let Some(DurableStateFault::UpsertFail(err)) =
       state.control.pop_fault(|f| matches!(f, DurableStateFault::UpsertFail(_)))
@@ -175,7 +180,12 @@ impl InMemoryDurableStateStore {
     Ok(())
   }
 
-  fn exec_delete(&self, pid: &str, expected_revision: Option<u64>, begun: u64) -> Result<(), DurableStateError> {
+  fn exec_delete(
+    &self,
+    pid: &str,
+    expected_revision: Option<u64>,
+    begun: ClearGeneration,
+  ) -> Result<(), DurableStateError> {
     let mut state = self.lock_state();
     if let Some(DurableStateFault::DeleteFail(err)) =
       state.control.pop_fault(|f| matches!(f, DurableStateFault::DeleteFail(_)))
