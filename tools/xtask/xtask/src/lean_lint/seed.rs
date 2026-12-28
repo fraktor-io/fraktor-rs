@@ -55,9 +55,12 @@ fn detect_aeneas_dir(root: &Path, explicit: Option<&Path>) -> Res<Option<PathBuf
   Ok(local.is_dir().then_some(local))
 }
 
+/// Copies the directory `src`, or the one it links to. Links inside it stay links.
 #[cfg(unix)]
 fn copy_tree(src: &Path, dst: &Path) -> Res<()> {
-  let status = Command::new("cp").args(["-R", "-P"]).arg(src).arg(dst).status()?;
+  // `cp -P` would copy a linked `src` as a link, whose contents no digest covers (#2402).
+  let src = fs::canonicalize(src).map_err(|e| format!("{}: {e}", src.display()))?;
+  let status = Command::new("cp").args(["-R", "-P"]).arg(&src).arg(dst).status()?;
   if !status.success() {
     return Err(format!("failed to copy {} -> {}", src.display(), dst.display()).into());
   }

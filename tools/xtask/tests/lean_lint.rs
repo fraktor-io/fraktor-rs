@@ -408,10 +408,10 @@ fn seed_layer1_probes_lean_prefix_from_tools_lean_dir() {
   assert!(stdout.contains("toolchain prefix: /fake/pinned/toolchain"), "stdout: {stdout}");
 }
 
-#[test]
-fn seed_layer1_succeeds_with_relative_store_path() {
-  let repo = MockRepo::new(CLEAN_PROOF);
-  let fake_toolchain = repo.root.join("mock-toolchain");
+/// Writes `mock-toolchain`, whose `lake` stands in for the Mathlib download and the Aeneas build,
+/// and `mock-aeneas` under `root`.
+fn write_seed_sources(root: &Path) {
+  let fake_toolchain = root.join("mock-toolchain");
   let fake_lake = fake_toolchain.join("bin/lake");
   write_file(
     &fake_lake,
@@ -432,8 +432,14 @@ fn seed_layer1_succeeds_with_relative_store_path() {
   write_file(&fake_lean, "#!/bin/sh\nexit 0\n");
   fs::set_permissions(&fake_lean, fs::Permissions::from_mode(0o755)).unwrap();
 
-  let fake_aeneas = repo.root.join("mock-aeneas");
+  let fake_aeneas = root.join("mock-aeneas");
   write_file(&fake_aeneas.join("backends/lean/.lake/build/lib/lean/Aeneas.olean"), "aeneas");
+}
+
+#[test]
+fn seed_layer1_succeeds_with_relative_store_path() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  write_seed_sources(&repo.root);
 
   let out = Command::new("bash")
     .arg(repo.root.join("tools/lean/scripts/build.sh"))
@@ -464,6 +470,65 @@ fn seed_layer1_succeeds_with_relative_store_path() {
   let seeded_store = repo.root.join("rel-layer1-store");
   let probe = lean_layer1::probe_store(&repo.root, &seeded_store);
   assert_eq!(probe.decision, lean_layer1::Decision::Use, "probe: {probe:?}");
+}
+
+/// A store must hold the Aeneas build itself: the digest of a link covers its path only (#2402).
+#[test]
+fn seed_layer1_copies_the_directory_behind_a_linked_aeneas_dir() {
+  const OLEAN: &str = "backends/lean/.lake/build/lib/lean/Aeneas.olean";
+  // The second case is the state that a successful `lean-layer1 probe` leaves in a checkout.
+  for (link, options) in [("linked-aeneas", &["--aeneas-dir", "./linked-aeneas"][..]), ("tools/lean/.aeneas", &[])] {
+    let repo = MockRepo::new(CLEAN_PROOF);
+    write_seed_sources(&repo.root);
+    let source = repo.root.join("mock-aeneas");
+    symlink("Aeneas.olean", source.join(OLEAN).with_file_name("Inner.olean")).unwrap();
+    symlink(&source, repo.root.join(link)).unwrap();
+
+    let out = Command::new("bash")
+      .arg(repo.root.join("tools/lean/scripts/build.sh"))
+      .args(["seed-layer1", "--toolchain-prefix", "./mock-toolchain"])
+      .args(options)
+      .current_dir(&repo.root)
+      .env_remove("GITHUB_ACTIONS")
+      .env_remove("FRAKTOR_LEAN_LOCK_HELD")
+      .env_remove("AENEAS_DIR")
+      .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
+      .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
+      .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)
+      .output()
+      .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{link}: stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let probe = lean_layer1::probe_store(&repo.root, &repo.store);
+    assert_eq!(probe.decision, lean_layer1::Decision::Use, "{link}: {probe:?}");
+
+    lean_layer1::set_tree_writable(&probe.dir, true).unwrap();
+    fs::write(probe.dir.join("aeneas").join(OLEAN), "changed").unwrap();
+    let changed = lean_layer1::probe_store(&repo.root, &repo.store);
+    assert_eq!(changed.decision, lean_layer1::Decision::DigestMismatch, "{link}: a change must be detected");
+    assert_eq!(fs::read_to_string(source.join(OLEAN)).unwrap(), "aeneas", "{link}: the store is a copy");
+    let inner = fs::read_link(probe.dir.join("aeneas").join(OLEAN).with_file_name("Inner.olean")).unwrap();
+    assert_eq!(inner, Path::new("Aeneas.olean"), "{link}: links inside the tree stay links");
+  }
+}
+
+#[test]
+fn seal_rejects_a_linked_root_entry_and_names_it() {
+  let seal_with_link = |entry: &str| {
+    let repo = MockRepo::new(CLEAN_PROOF);
+    let staging = staging_with_git_package(&repo);
+    let outside = repo.root.join("outside");
+    fs::rename(staging.join(entry), &outside).unwrap();
+    symlink(&outside, staging.join(entry)).unwrap();
+    let result = lean_layer1::seal(&repo.root, &repo.store, &staging);
+    let message = match result {
+      | Ok(_) => "sealed".to_string(),
+      | Err(error) => error.to_string().replace(&staging.display().to_string(), "<staging>"),
+    };
+    (message, fs::read_dir(&repo.store).unwrap().count())
+  };
+  let entries = ["aeneas", "packages", "toolchain"];
+  let expected = entries.map(|entry| (format!("<staging>/{entry} is a symbolic link, not a real directory"), 0));
+  assert_eq!(entries.map(seal_with_link), expected);
 }
 
 #[test]

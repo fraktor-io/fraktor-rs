@@ -448,6 +448,19 @@ fn refresh_package_indexes(packages: &Path) -> Res<()> {
   Ok(())
 }
 
+/// Fails unless `path` itself is a directory. `Path::is_dir` accepts a link to one, of which the
+/// digest covers only the path (#2402).
+fn require_real_dir(path: &Path) -> Res<()> {
+  let kind = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.file_type();
+  if kind.is_symlink() {
+    return Err(format!("{} is a symbolic link, not a real directory", path.display()).into());
+  }
+  if !kind.is_dir() {
+    return Err(format!("{} is not a directory", path.display()).into());
+  }
+  Ok(())
+}
+
 /// Seals `staging` into `<store>/<key>` with `DIGEST` and `KEY`, atomically renames it, and only
 /// then takes write permission from the whole tree. The files of the packages lose it before the
 /// index refresh, because git also reads the time of a permission change, which would make a fresh
@@ -459,10 +472,11 @@ pub fn seal(root: &Path, store: &Path, staging: &Path) -> Res<(String, String)> 
   if target.exists() {
     return Err(format!("{} already exists; a sealed tree is never rewritten", target.display()).into());
   }
-  for tree in ["aeneas", "packages", "toolchain/bin"] {
-    if !staging.join(tree).is_dir() {
-      return Err(format!("{} lacks {tree}", staging.display()).into());
-    }
+  for tree in ["aeneas", "packages", "toolchain"] {
+    require_real_dir(&staging.join(tree))?;
+  }
+  if !staging.join("toolchain/bin").is_dir() {
+    return Err(format!("{} lacks toolchain/bin", staging.display()).into());
   }
   let packages = staging.join("packages");
   protect_files(&packages)?;
