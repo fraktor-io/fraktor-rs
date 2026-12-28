@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::journal_failure::journal_failure_backoff::JournalFailureBackoff]
-    Source: 'crates/persistence/typed-domain/src/journal_failure/journal_failure_backoff.rs', lines 26:0-30:1
+    Source: 'crates/persistence-typed/domain/src/journal_failure/journal_failure_backoff.rs', lines 26:0-30:1
     Visibility: public -/
 structure journal_failure.journal_failure_backoff.JournalFailureBackoff where
   min : core.time.Duration
@@ -30,14 +30,14 @@ structure journal_failure.journal_failure_backoff.JournalFailureBackoff where
   max_restarts : Option Std.U32
 
 /-- [fraktor_persistence_typed_domain::journal_failure::pending_restart::PendingRestart]
-    Source: 'crates/persistence/typed-domain/src/journal_failure/pending_restart.rs', lines 21:0-26:1
+    Source: 'crates/persistence-typed/domain/src/journal_failure/pending_restart.rs', lines 21:0-26:1
     Visibility: public -/
 structure journal_failure.pending_restart.PendingRestart where
   attempt : Std.U32
   delay : core.time.Duration
 
 /-- [fraktor_persistence_typed_domain::journal_failure::journal_failure_policy::JournalFailurePolicy]
-    Source: 'crates/persistence/typed-domain/src/journal_failure/journal_failure_policy.rs', lines 21:0-27:1
+    Source: 'crates/persistence-typed/domain/src/journal_failure/journal_failure_policy.rs', lines 21:0-27:1
     Visibility: public -/
 @[discriminant isize]
 inductive journal_failure.journal_failure_policy.JournalFailurePolicy where

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::durable_state::effect_plan::{fraktor_persistence_typed_domain::durable_state::effect_plan::EffectPlan<S>}::of]:
-    Source: 'crates/persistence/typed-domain/src/durable_state/effect_plan.rs', lines 33:2-43:3
+    Source: 'crates/persistence-typed/domain/src/durable_state/effect_plan.rs', lines 33:2-43:3
     Visibility: public -/
 def durable_state.effect_plan.EffectPlan.of
   {S : Type _} (effect : durable_state.primary_effect.PrimaryEffect S) :
@@ -65,7 +65,7 @@ def durable_state.effect_plan.EffectPlan.of
       }
 
 /-- [fraktor_persistence_typed_domain::durable_state::side_effect_outcome::{fraktor_persistence_typed_domain::durable_state::side_effect_outcome::SideEffectOutcome}::NONE]
-    Source: 'crates/persistence/typed-domain/src/durable_state/side_effect_outcome.rs', lines 32:2-32:65
+    Source: 'crates/persistence-typed/domain/src/durable_state/side_effect_outcome.rs', lines 32:2-32:65
     Visibility: public -/
 @[global_simps, irreducible]
 def durable_state.side_effect_outcome.SideEffectOutcome.NONE
@@ -73,7 +73,7 @@ def durable_state.side_effect_outcome.SideEffectOutcome.NONE
   { stops := false, unstashes := false }
 
 /-- [fraktor_persistence_typed_domain::durable_state::side_effect_outcome::{fraktor_persistence_typed_domain::durable_state::side_effect_outcome::SideEffectOutcome}::after]:
-    Source: 'crates/persistence/typed-domain/src/durable_state/side_effect_outcome.rs', lines 36:2-42:3
+    Source: 'crates/persistence-typed/domain/src/durable_state/side_effect_outcome.rs', lines 36:2-42:3
     Visibility: public -/
 def durable_state.side_effect_outcome.SideEffectOutcome.after
   {F : Type _} (self : durable_state.side_effect_outcome.SideEffectOutcome)

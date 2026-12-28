@@ -1,12 +1,12 @@
 {
   "rust_paths": [
-    "crates/persistence/typed-domain/src/state_effector.rs",
-    "crates/persistence/typed-domain/src/state_effector/state_command_admit.rs",
-    "crates/persistence/typed-domain/src/state_effector/state_effector_event.rs",
-    "crates/persistence/typed-domain/src/state_effector/state_effector_machine.rs",
-    "crates/persistence/typed-domain/src/state_effector/state_effector_phase.rs",
-    "crates/persistence/typed-domain/src/state_effector/state_effector_step.rs",
-    "crates/persistence/typed-domain/src/state_revision.rs"
+    "crates/persistence-typed/domain/src/state_effector.rs",
+    "crates/persistence-typed/domain/src/state_effector/state_command_admit.rs",
+    "crates/persistence-typed/domain/src/state_effector/state_effector_event.rs",
+    "crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs",
+    "crates/persistence-typed/domain/src/state_effector/state_effector_phase.rs",
+    "crates/persistence-typed/domain/src/state_effector/state_effector_step.rs",
+    "crates/persistence-typed/domain/src/state_revision.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -15,7 +15,7 @@
   ],
   "axioms_file": "product/StateSourcedEffector/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/persistence/typed-domain",
+    "crate_dir": "crates/persistence-typed/domain",
     "start_from": "crate::state_effector::state_effector_machine::StateEffectorMachine::new,crate::state_effector::state_effector_machine::StateEffectorMachine::phase,crate::state_effector::state_effector_machine::StateEffectorMachine::committed_revision,crate::state_effector::state_effector_machine::StateEffectorMachine::current_revision,crate::state_effector::state_effector_machine::StateEffectorMachine::is_poisoned,crate::state_effector::state_effector_machine::StateEffectorMachine::admit_command,crate::state_effector::state_effector_machine::StateEffectorMachine::step",
     "rustc_cap_lints": true,
     "cargo_args": [

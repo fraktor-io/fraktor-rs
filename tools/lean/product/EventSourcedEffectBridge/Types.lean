@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::effect_bridge::effect_dispatch_plan::EffectDispatchPlan]
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/effect_bridge/effect_dispatch_plan.rs', lines 22:0-35:1
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/effect_bridge/effect_dispatch_plan.rs', lines 22:0-35:1
     Visibility: public -/
 structure event_sourcing.effect_bridge.effect_dispatch_plan.EffectDispatchPlan
   where
@@ -33,7 +33,7 @@ structure event_sourcing.effect_bridge.effect_dispatch_plan.EffectDispatchPlan
   valid : Bool
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::effect_bridge::effect_kind::EffectKind]
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/effect_bridge/effect_kind.rs', lines 21:0-33:1
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/effect_bridge/effect_kind.rs', lines 21:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive event_sourcing.effect_bridge.effect_kind.EffectKind where
@@ -43,7 +43,7 @@ inductive event_sourcing.effect_bridge.effect_kind.EffectKind where
 | Stash : event_sourcing.effect_bridge.effect_kind.EffectKind
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::effect_bridge::side_effect_kind::SideEffectKind]
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/effect_bridge/side_effect_kind.rs', lines 21:0-30:1
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/effect_bridge/side_effect_kind.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive event_sourcing.effect_bridge.side_effect_kind.SideEffectKind (F :

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::is_recovering]:
-    Source: 'crates/persistence/typed-domain/src/effector/effector_lifecycle.rs', lines 45:2-47:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 45:2-47:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.is_recovering
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -37,7 +37,7 @@ def effector.effector_lifecycle.EffectorLifecycle.is_recovering
   | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::is_running]:
-    Source: 'crates/persistence/typed-domain/src/effector/effector_lifecycle.rs', lines 51:2-53:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 51:2-53:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.is_running
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -52,7 +52,7 @@ def effector.effector_lifecycle.EffectorLifecycle.is_running
   | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::is_busy]:
-    Source: 'crates/persistence/typed-domain/src/effector/effector_lifecycle.rs', lines 57:2-59:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 57:2-59:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.is_busy
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -73,7 +73,7 @@ def effector.effector_lifecycle.EffectorLifecycle.is_busy
     | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::has_reached_running]:
-    Source: 'crates/persistence/typed-domain/src/effector/effector_lifecycle.rs', lines 63:2-68:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 63:2-68:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.has_reached_running
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -100,7 +100,7 @@ def effector.effector_lifecycle.EffectorLifecycle.has_reached_running
     ok reached_running
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::ended]:
-    Source: 'crates/persistence/typed-domain/src/effector/effector_lifecycle.rs', lines 72:2-74:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 72:2-74:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.ended
   (self : effector.effector_lifecycle.EffectorLifecycle) :
@@ -111,7 +111,7 @@ def effector.effector_lifecycle.EffectorLifecycle.ended
   ok (effector.effector_lifecycle.EffectorLifecycle.Stopped b)
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::catches_teardown_failure]:
-    Source: 'crates/persistence/typed-domain/src/effector/effector_lifecycle.rs', lines 83:2-85:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 83:2-85:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.catches_teardown_failure
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -120,7 +120,7 @@ def effector.effector_lifecycle.EffectorLifecycle.catches_teardown_failure
   ok (¬ b)
 
 /-- [fraktor_persistence_typed_domain::effector::stash_overflow_strategy::{fraktor_persistence_typed_domain::effector::stash_overflow_strategy::StashOverflowStrategy}::stops_actor]:
-    Source: 'crates/persistence/typed-domain/src/effector/stash_overflow_strategy.rs', lines 35:2-37:3
+    Source: 'crates/persistence-typed/domain/src/effector/stash_overflow_strategy.rs', lines 35:2-37:3
     Visibility: public -/
 def effector.stash_overflow_strategy.StashOverflowStrategy.stops_actor
   (self : effector.stash_overflow_strategy.StashOverflowStrategy) :
@@ -132,7 +132,7 @@ def effector.stash_overflow_strategy.StashOverflowStrategy.stops_actor
   | effector.stash_overflow_strategy.StashOverflowStrategy.Reply => ok false
 
 /-- [fraktor_persistence_typed_domain::effector::typed_stash_overflow_strategy::{fraktor_persistence_typed_domain::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy}::stops_actor]:
-    Source: 'crates/persistence/typed-domain/src/effector/typed_stash_overflow_strategy.rs', lines 71:2-73:3
+    Source: 'crates/persistence-typed/domain/src/effector/typed_stash_overflow_strategy.rs', lines 71:2-73:3
     Visibility: public -/
 def
   effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.stops_actor
@@ -146,7 +146,7 @@ def
     ok true
 
 /-- [fraktor_persistence_typed_domain::effector::typed_stash_overflow_outcome::decide_typed_stash_overflow]:
-    Source: 'crates/persistence/typed-domain/src/effector/typed_stash_overflow_outcome.rs', lines 32:0-38:1
+    Source: 'crates/persistence-typed/domain/src/effector/typed_stash_overflow_outcome.rs', lines 32:0-38:1
     Visibility: public -/
 def effector.typed_stash_overflow_outcome.decide_typed_stash_overflow
   (strategy :
@@ -165,7 +165,7 @@ def effector.typed_stash_overflow_outcome.decide_typed_stash_overflow
       effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome.DropAndPublish
 
 /-- [fraktor_persistence_typed_domain::effector::typed_stash_overflow_strategy::{fraktor_persistence_typed_domain::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy}::from_general_strategy]:
-    Source: 'crates/persistence/typed-domain/src/effector/typed_stash_overflow_strategy.rs', lines 53:2-58:3
+    Source: 'crates/persistence-typed/domain/src/effector/typed_stash_overflow_strategy.rs', lines 53:2-58:3
     Visibility: public -/
 def
   effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.from_general_strategy
@@ -181,7 +181,7 @@ def
     ok effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.Drop
 
 /-- [fraktor_persistence_typed_domain::effector::typed_stash_overflow_strategy::{fraktor_persistence_typed_domain::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy}::into_general_strategy]:
-    Source: 'crates/persistence/typed-domain/src/effector/typed_stash_overflow_strategy.rs', lines 62:2-67:3
+    Source: 'crates/persistence-typed/domain/src/effector/typed_stash_overflow_strategy.rs', lines 62:2-67:3
     Visibility: public -/
 def
   effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.into_general_strategy
@@ -195,7 +195,7 @@ def
     ok effector.stash_overflow_strategy.StashOverflowStrategy.Fail
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::retention_criteria::{fraktor_persistence_typed_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshot_every]:
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs', lines 41:2-51:3
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/retention_criteria.rs', lines 41:2-51:3
     Visibility: public -/
 def event_sourcing.retention_criteria.RetentionCriteria.snapshot_every
   (number_of_events : Std.U64) (keep_n_snapshots : Std.U64)
@@ -213,7 +213,7 @@ def event_sourcing.retention_criteria.RetentionCriteria.snapshot_every
         number_of_events keep_n_snapshots delete_events_on_snapshot))
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::retention_criteria::{fraktor_persistence_typed_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshot_when]:
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs', lines 55:2-62:3
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/retention_criteria.rs', lines 55:2-62:3
     Visibility: public -/
 def event_sourcing.retention_criteria.RetentionCriteria.snapshot_when
   (self : event_sourcing.retention_criteria.RetentionCriteria)
@@ -229,7 +229,7 @@ def event_sourcing.retention_criteria.RetentionCriteria.snapshot_when
     else ok false
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::retention_criteria::{fraktor_persistence_typed_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshot_after_recovery]:
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs', lines 67:2-72:3
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/retention_criteria.rs', lines 67:2-72:3
     Visibility: public -/
 def event_sourcing.retention_criteria.RetentionCriteria.snapshot_after_recovery
   (self : event_sourcing.retention_criteria.RetentionCriteria)
@@ -245,7 +245,7 @@ def event_sourcing.retention_criteria.RetentionCriteria.snapshot_after_recovery
     else ok false
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::retention_criteria::{fraktor_persistence_typed_domain::event_sourcing::retention_criteria::RetentionCriteria}::delete_upper_sequence_nr]:
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs', lines 77:2-87:3
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/retention_criteria.rs', lines 77:2-87:3
     Visibility: public -/
 def
   event_sourcing.retention_criteria.RetentionCriteria.delete_upper_sequence_nr
@@ -263,7 +263,7 @@ def
     | some kept => ok (core.num.U64.saturating_sub snapshot_sequence_nr kept)
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::retention_criteria::{fraktor_persistence_typed_domain::event_sourcing::retention_criteria::RetentionCriteria}::events_to_delete]:
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs', lines 94:2-105:3
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/retention_criteria.rs', lines 94:2-105:3
     Visibility: public -/
 def event_sourcing.retention_criteria.RetentionCriteria.events_to_delete
   (self : event_sourcing.retention_criteria.RetentionCriteria)
@@ -285,7 +285,7 @@ def event_sourcing.retention_criteria.RetentionCriteria.events_to_delete
     else ok none
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::retention_criteria::{fraktor_persistence_typed_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshots_to_delete_after_save]:
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs', lines 114:2-126:3
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/retention_criteria.rs', lines 114:2-126:3
     Visibility: public -/
 def
   event_sourcing.retention_criteria.RetentionCriteria.snapshots_to_delete_after_save
@@ -309,7 +309,7 @@ def
            else ok (some upper)
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::retention_criteria::{fraktor_persistence_typed_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshots_to_delete_after_events]:
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs', lines 135:2-146:3
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/retention_criteria.rs', lines 135:2-146:3
     Visibility: public -/
 def
   event_sourcing.retention_criteria.RetentionCriteria.snapshots_to_delete_after_events
@@ -329,7 +329,7 @@ def
            ok (some i)
 
 /-- [fraktor_persistence_typed_domain::persistence_mode::{fraktor_persistence_typed_domain::persistence_mode::PersistenceMode}::writes_journal]:
-    Source: 'crates/persistence/typed-domain/src/persistence_mode.rs', lines 38:2-40:3
+    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 38:2-40:3
     Visibility: public -/
 def persistence_mode.PersistenceMode.writes_journal
   (self : persistence_mode.PersistenceMode) : Result Bool := do
@@ -339,7 +339,7 @@ def persistence_mode.PersistenceMode.writes_journal
   | persistence_mode.PersistenceMode.Deferred => ok false
 
 /-- [fraktor_persistence_typed_domain::persistence_mode::{fraktor_persistence_typed_domain::persistence_mode::PersistenceMode}::retains_writes]:
-    Source: 'crates/persistence/typed-domain/src/persistence_mode.rs', lines 45:2-47:3
+    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 45:2-47:3
     Visibility: public -/
 def persistence_mode.PersistenceMode.retains_writes
   (self : persistence_mode.PersistenceMode) : Result Bool := do

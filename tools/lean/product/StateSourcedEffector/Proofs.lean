@@ -1,5 +1,5 @@
 /-
-Proofs about `StateEffectorMachine` (`crates/persistence/typed-domain/src/state_effector/`, #948) against
+Proofs about `StateEffectorMachine` (`crates/persistence-typed/domain/src/state_effector/`, #948) against
 the Spec translated from
 `crates/persistence/typed/specs/interface/state_sourced_effector_contract.qnt`:
 

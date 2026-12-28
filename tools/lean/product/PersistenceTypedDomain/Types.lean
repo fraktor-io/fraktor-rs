@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle]
-    Source: 'crates/persistence/typed-domain/src/effector/effector_lifecycle.rs', lines 22:0-40:1
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 22:0-40:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.effector_lifecycle.EffectorLifecycle where
@@ -34,7 +34,7 @@ inductive effector.effector_lifecycle.EffectorLifecycle where
 | Stopped : Bool → effector.effector_lifecycle.EffectorLifecycle
 
 /-- [fraktor_persistence_typed_domain::effector::stash_overflow_strategy::StashOverflowStrategy]
-    Source: 'crates/persistence/typed-domain/src/effector/stash_overflow_strategy.rs', lines 22:0-29:1
+    Source: 'crates/persistence-typed/domain/src/effector/stash_overflow_strategy.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.stash_overflow_strategy.StashOverflowStrategy where
@@ -43,7 +43,7 @@ inductive effector.stash_overflow_strategy.StashOverflowStrategy where
 | Reply : effector.stash_overflow_strategy.StashOverflowStrategy
 
 /-- [fraktor_persistence_typed_domain::effector::typed_stash_overflow_outcome::TypedStashOverflowOutcome]
-    Source: 'crates/persistence/typed-domain/src/effector/typed_stash_overflow_outcome.rs', lines 23:0-28:1
+    Source: 'crates/persistence-typed/domain/src/effector/typed_stash_overflow_outcome.rs', lines 23:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome where
@@ -52,7 +52,7 @@ inductive effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome where
 | FailActor : effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome
 
 /-- [fraktor_persistence_typed_domain::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy]
-    Source: 'crates/persistence/typed-domain/src/effector/typed_stash_overflow_strategy.rs', lines 27:0-33:1
+    Source: 'crates/persistence-typed/domain/src/effector/typed_stash_overflow_strategy.rs', lines 27:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy
@@ -61,7 +61,7 @@ inductive effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy
 | Fail : effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::retention_criteria::RetentionCriteria]
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs', lines 22:0-34:1
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/retention_criteria.rs', lines 22:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive event_sourcing.retention_criteria.RetentionCriteria where
@@ -73,7 +73,7 @@ inductive event_sourcing.retention_criteria.RetentionCriteria where
   event_sourcing.retention_criteria.RetentionCriteria
 
 /-- [fraktor_persistence_typed_domain::persistence_mode::PersistenceMode]
-    Source: 'crates/persistence/typed-domain/src/persistence_mode.rs', lines 26:0-33:1
+    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 26:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive persistence_mode.PersistenceMode where

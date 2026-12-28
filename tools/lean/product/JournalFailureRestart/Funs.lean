@@ -26,7 +26,7 @@ noncomputable section
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::journal_failure::journal_failure_backoff::{fraktor_persistence_typed_domain::journal_failure::journal_failure_backoff::JournalFailureBackoff}::new]:
-    Source: 'crates/persistence/typed-domain/src/journal_failure/journal_failure_backoff.rs', lines 37:2-43:3
+    Source: 'crates/persistence-typed/domain/src/journal_failure/journal_failure_backoff.rs', lines 37:2-43:3
     Visibility: public -/
 def journal_failure.journal_failure_backoff.JournalFailureBackoff.new
   (min : core.time.Duration) (max : core.time.Duration) :
@@ -43,7 +43,7 @@ def journal_failure.journal_failure_backoff.JournalFailureBackoff.new
     else ok (some { min, max, max_restarts := none })
 
 /-- [fraktor_persistence_typed_domain::journal_failure::journal_failure_backoff::{fraktor_persistence_typed_domain::journal_failure::journal_failure_backoff::JournalFailureBackoff}::delay]:
-    Source: 'crates/persistence/typed-domain/src/journal_failure/journal_failure_backoff.rs', lines 55:2-63:3
+    Source: 'crates/persistence-typed/domain/src/journal_failure/journal_failure_backoff.rs', lines 55:2-63:3
     Visibility: public -/
 def journal_failure.journal_failure_backoff.JournalFailureBackoff.delay
   (self : journal_failure.journal_failure_backoff.JournalFailureBackoff)
@@ -63,7 +63,7 @@ def journal_failure.journal_failure_backoff.JournalFailureBackoff.delay
          core.time.Duration.from_nanos_u128 i2
 
 /-- [fraktor_persistence_typed_domain::journal_failure::journal_failure_backoff::{fraktor_persistence_typed_domain::journal_failure::journal_failure_backoff::JournalFailureBackoff}::next_restart]:
-    Source: 'crates/persistence/typed-domain/src/journal_failure/journal_failure_backoff.rs', lines 68:2-76:3
+    Source: 'crates/persistence-typed/domain/src/journal_failure/journal_failure_backoff.rs', lines 68:2-76:3
     Visibility: public -/
 def journal_failure.journal_failure_backoff.JournalFailureBackoff.next_restart
   (self : journal_failure.journal_failure_backoff.JournalFailureBackoff)
@@ -88,7 +88,7 @@ def journal_failure.journal_failure_backoff.JournalFailureBackoff.next_restart
       ok (some { attempt, delay := d })
 
 /-- [fraktor_persistence_typed_domain::journal_failure::journal_failure_policy::{fraktor_persistence_typed_domain::journal_failure::journal_failure_policy::JournalFailurePolicy}::next_restart]:
-    Source: 'crates/persistence/typed-domain/src/journal_failure/journal_failure_policy.rs', lines 35:2-40:3
+    Source: 'crates/persistence-typed/domain/src/journal_failure/journal_failure_policy.rs', lines 35:2-40:3
     Visibility: public -/
 def journal_failure.journal_failure_policy.JournalFailurePolicy.next_restart
   (self : journal_failure.journal_failure_policy.JournalFailurePolicy)

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::effect_bridge::effect_dispatch_plan::classify_effect_dispatch]:
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/effect_bridge/effect_dispatch_plan.rs', lines 39:0-54:1
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/effect_bridge/effect_dispatch_plan.rs', lines 39:0-54:1
     Visibility: public -/
 def event_sourcing.effect_bridge.effect_dispatch_plan.classify_effect_dispatch
   (kind : event_sourcing.effect_bridge.effect_kind.EffectKind)

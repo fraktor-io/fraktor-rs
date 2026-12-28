@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 MBT replay of
-//! `crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt`
+//! `crates/persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt`
 //! against `RetentionCriteria` and `PersistenceMode`, plus negative controls. The replay lives here
 //! because the domain crate has no dependencies. A recovery step recovers a real effector and observes
 //! the snapshot that it saves.
@@ -35,7 +35,7 @@ use crate::{
   mbt_support_test::{pick, replay_cached, replay_mbt, run_mbt, ReplayDriver},
 };
 
-const SPEC: &str = "../typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt";
+const SPEC: &str = "../../persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "tag", content = "value")]
