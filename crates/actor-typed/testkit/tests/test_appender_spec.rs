@@ -33,7 +33,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestError};
 
 /// The class whose logger the original's `log` is.

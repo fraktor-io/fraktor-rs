@@ -42,7 +42,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::classic::ClassicActorSystemOps,
   behavior::Behaviors,

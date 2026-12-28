@@ -2,7 +2,7 @@
   "spec": "crates/actor-typed/kernel/specs/boundary/typed_extension_sentinel_boundary.qnt",
   "source": "crates/actor-typed/kernel/tests/unnamed_context_extension_test/typed_extension_sentinel_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor-typed",
+  "target_crate": "fraktor-actor-typed-kernel",
   "target_files": [
     "crates/actor-typed/kernel/src/extension/typed_extension_registry.rs"
   ],
@@ -11,7 +11,7 @@
   "negative_controls": [
     "typed-extension-sentinel-mutants"
   ],
-  "package": "fraktor-actor-typed",
+  "package": "fraktor-actor-typed-kernel",
   "target": "unnamed_context_extension_test",
   "test": "typed_extension_sentinel_mbt_test::typed_extension_sentinel_matches_quint_spec",
   "job": "quint",

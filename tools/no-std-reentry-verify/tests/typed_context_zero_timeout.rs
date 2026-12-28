@@ -16,7 +16,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef, actor_system::ActorSystem, behavior::Behaviors, context::ActorContext, pattern::StatusReply,
 };
 use no_std_reentry_verify::LocalBoundary;

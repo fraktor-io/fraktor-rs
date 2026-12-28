@@ -17,7 +17,7 @@
 //! Port of Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/MonitorSpec.scala`.
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };

@@ -28,7 +28,7 @@ mod effector {
 
 use effector as threadless_boundary;
 use effector::{lost_messages, persistence_setup, run_until_idle, test_kit_with_setup, Answer, HeldJournal, TestKit};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{Behaviors, SupervisorStrategy},

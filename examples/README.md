@@ -3,7 +3,7 @@
 English | [日本語](README.ja.md)
 
 `fraktor-examples` is a standalone workspace crate outside `crates/` dedicated to runnable examples.
-Each example imports types directly from their defining crate paths (`fraktor_actor_port::...`, `fraktor_actor_kernel::...`, `fraktor_actor_adaptor_std::...`, `fraktor_actor_typed::...`, etc.) without relying on convenience re-exports.
+Each example imports types directly from their defining crate paths (`fraktor_actor_port::...`, `fraktor_actor_kernel::...`, `fraktor_actor_adaptor_std::...`, `fraktor_actor_typed_kernel::...`, etc.) without relying on convenience re-exports.
 
 ## Folder Layout
 

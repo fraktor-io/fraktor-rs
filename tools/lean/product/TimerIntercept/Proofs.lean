@@ -68,7 +68,7 @@ end TimerIntercept.Spec
 
 namespace TimerIntercept.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_typed TimerIntercept.Spec
+open Aeneas Aeneas.Std Result fraktor_actor_typed_kernel TimerIntercept.Spec
 open internal.timer.timer_intercept_decision internal.timer.timer_generation
 
 /-- Maps the Quint-derived specification outcome to the extracted Rust enum. -/

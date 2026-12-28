@@ -14,7 +14,7 @@
 
 ## ActorRef（アクター参照）
 
-アクターの内部状態へ直接触れずに、特定のアクター世代へメッセージを送るための軽量で複製可能なハンドルです。`fraktor-actor-typed` の `ActorRef<T>` は、送信できるメッセージ型をコンパイル時に `T` へ制限します。
+アクターの内部状態へ直接触れずに、特定のアクター世代へメッセージを送るための軽量で複製可能なハンドルです。`fraktor-actor-typed-kernel` の `ActorRef<T>` は、送信できるメッセージ型をコンパイル時に `T` へ制限します。
 
 ## ActorSystem（アクターシステム）
 
@@ -30,7 +30,7 @@ Artery は Pekko のリモート通信プロトコルです。`fraktor-remote-ke
 
 ## Behavior（ビヘイビア）
 
-`fraktor-actor-typed` でアクターのメッセージ処理状態を表す型付き状態機械（`Behavior<T>`）です。メッセージを処理すると、`Behaviors::same()`、状態遷移後の新しいビヘイビア、`Behaviors::stopped()` などの次の `Behavior<T>` を返します。
+`fraktor-actor-typed-kernel` でアクターのメッセージ処理状態を表す型付き状態機械（`Behavior<T>`）です。メッセージを処理すると、`Behaviors::same()`、状態遷移後の新しいビヘイビア、`Behaviors::stopped()` などの次の `Behavior<T>` を返します。
 
 ## Dispatcher（ディスパッチャー）
 

@@ -17,7 +17,7 @@
 //! What a resumed failure leaves behind.
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy},
 };

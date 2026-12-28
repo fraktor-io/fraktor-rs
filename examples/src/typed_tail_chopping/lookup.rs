@@ -2,7 +2,7 @@
 
 //! Lookup request accepted by either target.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 /// Asks a target to return its value to `reply_to`.
 #[derive(Clone, Debug)]

@@ -20,7 +20,7 @@
 use std::{any::Any, marker::PhantomData, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, SupervisorStrategy},

@@ -14,7 +14,7 @@ Responsibilities for formal verification and MBT are separated by architectural 
 | `layer` value | Target crates | Lean 4 theorem proving | Quint `.qnt` + MBT | Notes |
 |---|---|---|---|---|
 | `domain` | `fraktor-actor-domain` (and future `*-domain`) | **Required** | Optional (allowed only for stateful transition models) | Value objects without state transitions are not required to have MBT |
-| `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | Required after extracting pure decision logic | **Required** | Primary scope for runtime behavior, concurrency, reentrancy, and lifecycles |
+| `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed-kernel`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | Required after extracting pure decision logic | **Required** | Primary scope for runtime behavior, concurrency, reentrancy, and lifecycles |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | Pure calculations only | **Required** (all files with state or concurrency primitives) | Determined mechanically from source structure with no free-form exclusion list (Section 4) |
 
 Backward-compatibility shims, silent grandfathering layers, permanent exclusion lists, `docs/migration.md`, and `syn-check: allow` are all forbidden. Any unavoidable temporary freeze mechanism while burning down legacy debt must emit continuous per-item `warning[...]` diagnostics and GitHub Actions `::warning::` annotations on every run, and must be deleted once it reaches 0.

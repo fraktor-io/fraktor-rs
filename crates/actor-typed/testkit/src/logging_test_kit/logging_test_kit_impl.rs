@@ -24,7 +24,7 @@ use std::{
   sync::Arc,
 };
 
-use fraktor_actor_typed::{actor_system::ActorSystem, logging::LogLevel};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, logging::LogLevel};
 use fraktor_testkit::event_filter::CauseHierarchy;
 use regex_lite::Regex;
 

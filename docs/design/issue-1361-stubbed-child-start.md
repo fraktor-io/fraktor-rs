@@ -8,7 +8,7 @@ The stub in #1333 did not know the child's message type at spawn time. It deferr
 
 ## Design
 
-- `fraktor-actor-typed` gained the object-safe trait `context::erased::ErasedActorContext`. The trait provides the operations of `ActorContext` and accepts actor messages as `Box<dyn Any + Send>`. It omits `current_behavior` because the child has no running behavior during startup. In Pekko, `currentBehaviorProvider` likewise has no current behavior to return during startup.
+- `fraktor-actor-typed-kernel` gained the object-safe trait `context::erased::ErasedActorContext`. The trait provides the operations of `ActorContext` and accepts actor messages as `Box<dyn Any + Send>`. It omits `current_behavior` because the child has no running behavior during startup. In Pekko, `currentBehaviorProvider` likewise has no current behavior to return during startup.
 - Within the crate, `ErasedContextView<U>` presents `ErasedActorContext` as `ActorContext<U>`. The view boxes messages before passing them on. Its `self_ref` method converts the reference for boxed messages into an `ActorRef<U>`.
 - `ChildBehavior::new::<U>` stores a startup function specialized for `U`. `ChildBehavior::start(&mut dyn ErasedActorContext)` uses that function to start the child's behavior, calls `validate_as_initial`, and returns the resulting `Behavior<U>` in a box.
 - In `fraktor-testkit-typed`, `StubbedChild::new` creates the child's inbox and immediately starts the child in a `StartingChild` context, which implements `ErasedActorContext`. If the child panics during startup, the parent behavior that called spawn fails. The stub neither registers the child nor records a `Spawned` effect. In Pekko, an exception in the constructor likewise interrupts the spawn before the parent adds the child to `_children` or records the effect.
@@ -16,7 +16,7 @@ The stub in #1333 did not know the child's message type at spawn time. It deferr
 
 ## Public API
 
-- `fraktor-actor-typed` added the `context::erased::ErasedActorContext` trait and `ChildBehavior::start`.
+- `fraktor-actor-typed-kernel` added the `context::erased::ErasedActorContext` trait and `ChildBehavior::start`.
 - The public API of `fraktor-testkit-typed` stayed the same.
 
 ## Tests

@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   props::{ActorTags, DispatcherSelector, MailboxSelector, Props, PropsEntry, PropsLookup},
 };

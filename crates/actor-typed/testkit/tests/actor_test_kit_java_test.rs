@@ -21,7 +21,7 @@
 //! (L49) and `test_kit_should_spawn_actor` (L60). The other two (L34, L39:
 //! JUnit extension / call-stack default naming) stay unported.
 
-use fraktor_actor_typed::behavior::Behaviors;
+use fraktor_actor_typed_kernel::behavior::Behaviors;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 // ActorTestKitTest.java L49-57: systemNameShouldComeFromGivenClassName

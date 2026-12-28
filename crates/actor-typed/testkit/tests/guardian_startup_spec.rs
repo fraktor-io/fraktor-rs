@@ -23,7 +23,7 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
 use fraktor_testkit_typed::TestKitSettings;
 
 // GuardianStartupSpec.scala L34-51: "get a message sent to it early"

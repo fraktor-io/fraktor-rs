@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::classic::ClassicActorSystemOps,
   behavior::{Behaviors, Signal, SupervisorStrategy},
   context::{ActorContext, PipedFailure},

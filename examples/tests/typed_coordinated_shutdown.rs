@@ -18,7 +18,7 @@ use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::{actor_system::ActorSystem, adapter::typed::TypedActorRefOps, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, adapter::typed::TypedActorRefOps, behavior::Behaviors};
 use fraktor_examples::typed_coordinated_shutdown::{
   record_event, worker_guardian, UserInitiatedShutdown, WorkerCommand,
 };

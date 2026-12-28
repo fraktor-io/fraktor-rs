@@ -26,7 +26,7 @@ mod worker_handled;
 
 use std::{io, num::NonZeroU32, thread};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   props::DispatcherSelector,

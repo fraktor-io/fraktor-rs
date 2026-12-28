@@ -17,7 +17,7 @@
 //! Lifecycle of an actor's user stash under journal supervision.
 
 use crate::effector::{persistence_setup, run_until_idle, test_kit_with_setup, Answer, HeldJournal};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorRefOps,
   behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy},
   eventstream::{DeadLetter, EventStream},

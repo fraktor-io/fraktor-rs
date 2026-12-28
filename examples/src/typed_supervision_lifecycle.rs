@@ -29,7 +29,7 @@ use std::io;
 
 pub use child_command::ChildCommand;
 pub use fail::Fail;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
 };

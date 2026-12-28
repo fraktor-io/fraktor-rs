@@ -17,7 +17,7 @@
 //! Entry point that wires `fraktor-stream` and `fraktor-stream-typed-kernel` together.
 
 use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
-use fraktor_actor_typed::context::ActorContext;
+use fraktor_actor_typed_kernel::context::ActorContext;
 use fraktor_stream_kernel::kernel::{error::StreamError, materializer::SystemMaterializerError};
 use fraktor_stream_typed_kernel::materializer::TypedMaterializer;
 #[cfg(feature = "config")]

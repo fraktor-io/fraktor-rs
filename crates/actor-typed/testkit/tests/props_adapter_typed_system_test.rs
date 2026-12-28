@@ -32,7 +32,7 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   adapter::{classic::ClassicActorSystemOps, PropsAdapter},
   behavior::{Behavior, Behaviors},

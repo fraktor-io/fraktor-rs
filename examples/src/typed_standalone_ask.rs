@@ -24,7 +24,7 @@ mod give_me_cookies_with_status;
 
 pub use cookie_jar_reply::CookieJarReply;
 pub use cookies::Cookies;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},

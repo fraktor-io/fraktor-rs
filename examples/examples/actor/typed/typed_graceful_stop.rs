@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::graceful_stop_with;
 use fraktor_actor_kernel::kernel::pattern::AskError;
-use fraktor_actor_typed::adapter::typed::TypedActorRefOps;
+use fraktor_actor_typed_kernel::adapter::typed::TypedActorRefOps;
 use fraktor_examples::{
   run_example,
   typed_graceful_stop::{coordinator, CoordinatorCommand, JobReply},

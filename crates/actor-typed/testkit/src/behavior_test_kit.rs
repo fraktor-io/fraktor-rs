@@ -17,7 +17,7 @@
 //! Synchronous testing of a behavior without an actor system.
 
 use crate::behavior_test_kit::stubbed::StubbedActorContext;
-use fraktor_actor_typed::behavior::Behavior;
+use fraktor_actor_typed_kernel::behavior::Behavior;
 
 mod actor_system_stub;
 mod actor_thread_guard;

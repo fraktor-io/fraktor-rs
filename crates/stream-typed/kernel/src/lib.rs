@@ -16,7 +16,7 @@
 
 //! Typed stream materializer and actor interop (`pekko-stream-typed`, #81, #257).
 //!
-//! Provides `no_std` + `alloc` integration between `fraktor-actor-typed` and
+//! Provides `no_std` + `alloc` integration between `fraktor-actor-typed-kernel` and
 //! `fraktor-stream-kernel`, mirroring Apache Pekko v2.0.0 `stream-typed` and
 //! typed `Materializer` / `SystemMaterializer` factories.
 

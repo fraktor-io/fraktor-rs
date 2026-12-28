@@ -37,7 +37,7 @@ use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{
     Behavior, BehaviorInterceptor, Behaviors, DeathPactError, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy,

@@ -21,9 +21,9 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext as ClassicActorContext, Props as ClassicProps};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::typed::TypedActorContextOps;
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::adapter::typed::TypedActorContextOps;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use fraktor_testkit_typed::TestError;
 

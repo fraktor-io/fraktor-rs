@@ -17,7 +17,7 @@
 //! The test kit that runs typed actors in a real system.
 
 use crate::{system_driver::SystemDriver, test_kit_settings::TestKitSettings};
-use fraktor_actor_typed::{actor_ref::ActorRef, actor_system::ActorSystem};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, actor_system::ActorSystem};
 
 mod actor_test_kit_impl;
 mod test_kit_command;

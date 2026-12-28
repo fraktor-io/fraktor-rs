@@ -24,7 +24,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_typed::{behavior::Behaviors, context::ActorContext};
+use fraktor_actor_typed_kernel::{behavior::Behaviors, context::ActorContext};
 use fraktor_stream_kernel::kernel::{
   boundary::ActorOutputBoundary,
   dsl::{Sink, Source},

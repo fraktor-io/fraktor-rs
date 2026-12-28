@@ -17,7 +17,7 @@
 //! A probe that a typed test sends messages to and checks.
 
 use crate::{system_driver::SystemDriver, test_kit_settings::TestKitSettings, test_probe::probe_command::ProbeCommand};
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Terminated};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Terminated};
 use std::{
   collections::VecDeque,
   sync::{atomic::AtomicBool, Arc, Mutex},

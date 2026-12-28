@@ -51,7 +51,7 @@ fraktor-stream (bundle) ──┬──> fraktor-stream-kernel ──┬──> 
                           ├──> fraktor-stream-adaptor-tokio ──> fraktor-stream-port   (feature "tokio")
                           └──> fraktor-actor (bundle)
 fraktor-stream-testkit ──> fraktor-stream-kernel, fraktor-testkit
-fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed
+fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed-kernel
 ```
 
 | Crate | Production Dependencies (within `fraktor`) | Environment | Phase Created |
@@ -63,7 +63,7 @@ fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed
 | `fraktor-stream-adaptor-tokio` | `stream-port` | `std` / `tokio` | Phase requiring Tokio (depends on Phase 10 TCP option) |
 | `fraktor-stream` (bundle) | `stream-kernel`, `stream-adaptor-std`, `stream-adaptor-tokio` (feature), `stream-port`, `fraktor-actor` | Default `std` | First phase needing assembly (Phase 10) |
 | `fraktor-stream-testkit` | `stream-kernel`, `fraktor-testkit` | `std` | Phase 1 |
-| `fraktor-stream-typed-kernel` | `stream-kernel`, `fraktor-actor-typed` | `no_std` | Phase 12 |
+| `fraktor-stream-typed-kernel` | `stream-kernel`, `fraktor-actor-typed-kernel` | `no_std` | Phase 12 |
 
 - **Apply the actor boundary rules directly.** The kernel never knows about adaptors; adaptors know only ports. The kernel drives execution, and adaptors enter through input ports (core principles in `issue-931-crate-split.md`). The stream kernel builds on the actor kernel, never on actor adaptors.
 - **Why `stream-kernel` may depend on `actor-kernel`.** Upstream streams sit above actors: the materializer is an `ActorSystem` extension (`SystemMaterializer.scala:41-65`) and each island is an actor (`impl/fusing/ActorGraphInterpreter.scala:944`). Just like the typed plan (`actor-typed-plan.md` §3 Option B), an upper-layer kernel depends on the lower-layer kernel and port.
@@ -144,7 +144,7 @@ Add stream entries to `scripts/check_crate_dependencies.py` in Phase 1 (Decision
 | `fraktor-stream-adaptor-std` / `-tokio` | `stream-port` |
 | `fraktor-stream` | All of the above plus `fraktor-actor` |
 | `fraktor-stream-testkit` | `stream-kernel`, `fraktor-testkit` |
-| `fraktor-stream-typed-kernel` | `stream-kernel`, `fraktor-actor-typed` |
+| `fraktor-stream-typed-kernel` | `stream-kernel`, `fraktor-actor-typed-kernel` |
 
 For intra-kernel file dependency directions (ArchUnitRust rules from #930), add rules in Phase 1 treating `shape`, `attributes`, `error`, and `sync` as foundation modules that may not reference execution modules (`interpreter`, `materializer`, `dsl`, `operators`).
 

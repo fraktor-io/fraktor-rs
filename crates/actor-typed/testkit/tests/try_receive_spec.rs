@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
   message::Envelope,
 };
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{

@@ -50,7 +50,7 @@ use fraktor_actor_kernel::kernel::{
   message::Envelope,
 };
 use fraktor_actor_port::{define_execution_host, CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   adapter::classic::ClassicActorSystemOps,

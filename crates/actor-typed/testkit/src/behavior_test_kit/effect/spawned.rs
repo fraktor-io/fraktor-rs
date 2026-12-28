@@ -19,7 +19,7 @@
 //! Mirrors `Effect.Spawned`, `Effect.SpawnedAnonymous` and
 //! `Effect.SpawnedAnonymousAdapter` of Pekko's `Effect.scala`.
 
-use fraktor_actor_typed::{actor_ref::ActorRef, context::ChildBehavior, props::Props};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, context::ChildBehavior, props::Props};
 use std::convert::Infallible;
 
 mod spawned_adapter;

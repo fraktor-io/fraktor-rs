@@ -2,7 +2,7 @@
 
 //! Commands accepted by [`super::DeviceCoordinator`] (Pekko `DeviceManager.Command`).
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::{DeviceRegistered, ReplyDeviceList, RespondAllTemperatures};
 

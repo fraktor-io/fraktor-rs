@@ -15,7 +15,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::Clock;
-use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 use fraktor_examples::typed_scheduler::{drive_for, tick_actor, ManualClock, TickCommand, TICK_STEP};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 

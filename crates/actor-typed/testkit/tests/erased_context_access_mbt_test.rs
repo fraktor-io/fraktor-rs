@@ -16,7 +16,9 @@
 
 //! Replay child lookup, interceptor boundaries and classic context loans (#1242).
 
-use fraktor_actor_typed::{behavior::Behaviors, context::ActorContext, internal::context::erased::ErasedActorContext};
+use fraktor_actor_typed_kernel::{
+  behavior::Behaviors, context::ActorContext, internal::context::erased::ErasedActorContext,
+};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, behavior_test_kit::BehaviorTestKit};
 use serde::Deserialize;
 

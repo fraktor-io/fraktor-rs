@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_persistence_typed_domain::{durable_state::PrimaryEffect, event_sourcing::effect_bridge::SideEffectKind};
 
 use super::{EffectBuilder, ReplyEffect, ReplyEffectWithStop};

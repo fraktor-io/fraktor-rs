@@ -19,7 +19,7 @@
 use alloc::{format, sync::Arc, vec::Vec};
 use core::any::type_name;
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };

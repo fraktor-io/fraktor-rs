@@ -42,7 +42,7 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_typed::pubsub::topic::{Topic, TopicStats};
+use fraktor_actor_typed_kernel::pubsub::topic::{Topic, TopicStats};
 use fraktor_examples::{
   run_example,
   typed_pubsub_topic::{subscriber, topic_behavior, SubscriberEvent, TopicMessage, DEFAULT_TOPIC_NAME},

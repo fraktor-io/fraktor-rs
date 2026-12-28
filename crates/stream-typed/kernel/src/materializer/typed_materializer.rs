@@ -20,7 +20,7 @@
 use alloc::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
-use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
+use fraktor_actor_typed_kernel::{adapter::typed::TypedActorContextOps, context::ActorContext};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,

@@ -26,7 +26,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal, SupervisorStrategy},
   context::{ActorContext, EffectorScope},
   stash::StashBuffer,

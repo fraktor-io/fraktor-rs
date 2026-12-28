@@ -38,7 +38,7 @@
 | `fraktor-actor-domain` | Lean 4 検証向けの純粋なアクタードメイン型と判定ロジック | `no_std` |
 | `fraktor-actor-kernel` | `fraktor-actor-port` に対して実装されたクラシックアクターカーネル | `no_std` + `alloc` |
 | `fraktor-actor-typed-domain` | Lean 4 検証向けの純粋な型付きアクター判定ロジック | `no_std` |
-| `fraktor-actor-typed` | 型付きアクター API（`Behavior<T>`、`Behaviors`、`ActorRef<T>`、`ActorContext`、タイマー、スタッシュ） | `no_std` + `alloc` |
+| `fraktor-actor-typed-kernel` | 型付きアクター API（`Behavior<T>`、`Behaviors`、`ActorRef<T>`、`ActorContext`、タイマー、スタッシュ） | `no_std` + `alloc` |
 | `fraktor-actor-adaptor-std` | 標準ライブラリによる `fraktor-actor-port` 実装 | `std` |
 | `fraktor-actor-adaptor-tokio` | Tokio による `fraktor-actor-port` 実装 | `std` + Tokio |
 | `fraktor-actor-adaptor-wasm` | ブラウザーや Node のイベントループで動くシングルスレッドの WebAssembly ホスト | スレッドなしの Wasm |

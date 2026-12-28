@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::AskError,
   timing::timeout::Timeout,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::{classic::ClassicActorRefOps, typed::TypedActorRefOps},
   behavior::{Behavior, Behaviors, Signal},

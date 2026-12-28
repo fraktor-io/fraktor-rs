@@ -455,12 +455,14 @@ class CheckPrTest(unittest.TestCase):
     def test_a_scope_without_the_kernel_or_the_bundle_skips_their_checks(self):
         calls = [
             " ".join(command)
-            for _, command in check_workflows_check_pr.check_pr_calls(CHECK_PR, scope="fraktor-actor-typed")
+            for _, command in check_workflows_check_pr.check_pr_calls(CHECK_PR, scope="fraktor-actor-typed-kernel")
         ]
         self.assertFalse(
             [call for call in calls if "fraktor-actor-kernel " in call or "no-test-support" in call], calls
         )
-        self.assertIn("cargo check -p fraktor-actor-typed* --no-default-features --target thumbv7em-none-eabihf", calls)
+        self.assertIn(
+            "cargo check -p fraktor-actor-typed-kernel* --no-default-features --target thumbv7em-none-eabihf", calls
+        )
         self.assertNotIn(EXAMPLES_NO_STD, calls)
 
     def test_the_examples_without_std_build_for_thumbv7em_when_the_examples_are_in_the_scope(self):
@@ -492,7 +494,7 @@ class CheckPrJobsTest(unittest.TestCase):
         self.assertIn(armv5te, calls)
 
     def test_a_scope_that_selects_no_job_runs_none(self):
-        calls = check_workflows_check_pr.check_pr_calls(CHECK_PR, scope="fraktor-actor-typed")
+        calls = check_workflows_check_pr.check_pr_calls(CHECK_PR, scope="fraktor-actor-typed-kernel")
         self.assertFalse(
             [call for _, call in calls if any("kernel-source-tests" in word or "irq-model" in word for word in call)]
         )

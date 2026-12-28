@@ -44,7 +44,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_port::execution_host;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   behavior::Behaviors,
   extension::{Extension, ExtensionId},

@@ -4,7 +4,7 @@
 
 このクレートは、カーネルの既存のポートを通して、classic の `ActorSystem` を単一スレッドの WebAssembly ホストで動かす（#765）。ホストはブラウザのメインスレッドか Node のイベントループである。設計と判断の経緯は[設計文書](../../docs/design/issue-765-browser-wasm-actor-system.ja.md)にある。
 
-クレートはルートのワークスペースの外にある。実行時の依存は、このリポジトリの actor のクレートだけである。`fraktor-actor-typed` は、単独の `AskPattern` を有効にする `blocking-api` 付きでビルドする（#3109）。
+クレートはルートのワークスペースの外にある。実行時の依存は、このリポジトリの actor のクレートだけである。`fraktor-actor-typed-kernel` は、単独の `AskPattern` を有効にする `blocking-api` 付きでビルドする（#3109）。
 
 ## 仕組み
 

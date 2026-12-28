@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::{
   scheduler::{Cancellable, InlineTaskExecutor, TaskExecutor},
 };
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
   behavior::{Behavior, Behaviors},
@@ -76,8 +76,8 @@ use crate::behavior_test_kit::{
   BehaviorTestKit,
 };
 use core::mem;
-use fraktor_actor_typed::internal::supervision;
-use fraktor_actor_typed::internal::supervision::SupervisorSignal;
+use fraktor_actor_typed_kernel::internal::supervision;
+use fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal;
 use std::sync;
 
 /// An actor context with no actor system behind it.

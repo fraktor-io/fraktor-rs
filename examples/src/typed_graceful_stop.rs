@@ -5,7 +5,7 @@
 mod coordinator_command;
 mod job_reply;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal},
 };

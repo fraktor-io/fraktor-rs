@@ -20,7 +20,7 @@ use alloc::{string::String, sync::Arc};
 use core::{num::NonZeroU64, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::behavior::BackoffSupervisorStrategy;
+use fraktor_actor_typed_kernel::behavior::BackoffSupervisorStrategy;
 use fraktor_persistence_port::registry::ErasedDurableStateStore;
 use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, PersistenceMode};
 

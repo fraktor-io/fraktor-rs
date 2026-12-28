@@ -49,7 +49,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   behavior::{Behaviors, Signal},
   context::ActorContext,

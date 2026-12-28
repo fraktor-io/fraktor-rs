@@ -14,7 +14,7 @@
 
 //! Command protocol for [`dead_letter_listener`](super::dead_letter_listener).
 
-use fraktor_actor_typed::eventstream::DeadLetter;
+use fraktor_actor_typed_kernel::eventstream::DeadLetter;
 
 /// Commands handled by the typed `DeadLetterListener`.
 #[derive(Clone, Debug)]

@@ -23,7 +23,7 @@
 use std::{error::Error, fmt, panic::panic_any, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{actor::supervision::FailureDescriptions, pattern::ErrorMessage};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behaviors, Signal},
   context::ActorContext,

@@ -35,7 +35,7 @@ Source of specification (Pekko v2.0.0 `Supervision.scala` and
 
 namespace TypedSupervise.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_typed
+open Aeneas Aeneas.Std Result fraktor_actor_typed_kernel
 open internal.supervision.supervisor_decision
 
 /-! ### 1. `decide_restart_on_start` -/

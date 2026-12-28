@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget},
 };
@@ -49,7 +49,7 @@ fn updated(counters: &Counters, key: &'static str) -> Counters {
 
 mod composition_with_function {
   use super::{updated, Counters, Ping, Pong};
-  use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+  use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
   type Handler = Box<dyn Fn(&Ping) -> Behavior<Ping> + Send + Sync>;
 
@@ -101,7 +101,7 @@ mod composition_with_function {
 
 mod composition_with_partial_function {
   use super::{updated, Counters, Ping, Pong};
-  use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+  use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
   type PartialHandler = Box<dyn Fn(&Ping) -> Option<Behavior<Ping>> + Send + Sync>;
 
@@ -151,8 +151,8 @@ mod composition_with_interceptor {
   use std::sync::Mutex;
 
   use super::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, Ping, Pong, ReceiveTarget};
-  use fraktor_actor_typed::behavior::PartialReceive;
-  use fraktor_actor_typed::context::ActorContext;
+  use fraktor_actor_typed_kernel::behavior::PartialReceive;
+  use fraktor_actor_typed_kernel::context::ActorContext;
 
   // This is much more useful for independent composition than the original
   // OrElseBehavior, but it has the same type safety problem when combined

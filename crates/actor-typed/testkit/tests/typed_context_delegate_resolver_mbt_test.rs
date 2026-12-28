@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of `crates/actor-typed/kernel/specs/interface/typed_context_delegate_resolver_contract.qnt`
-//! directly against real `fraktor-actor-typed` `ActorContext::delegate` and
+//! directly against real `fraktor-actor-typed-kernel` `ActorContext::delegate` and
 //! `ActorRefResolver` (#264).
 
 mod plain_context;
@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::{ActorRef, ActorRefResolver},
   actor_system::ActorSystem,
   adapter::classic::ClassicActorRefOps,

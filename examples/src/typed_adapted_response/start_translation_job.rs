@@ -16,7 +16,7 @@
 
 //! Request sent to the backend in the typed `message_adapter` example.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::BackendResponse;
 

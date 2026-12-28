@@ -26,7 +26,7 @@ mod command;
 use std::{io, num::TryFromIntError, time::Duration};
 
 pub use command::Command;
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, SupervisorStrategy};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, SupervisorStrategy};
 
 /// Counts up from `count`.
 ///

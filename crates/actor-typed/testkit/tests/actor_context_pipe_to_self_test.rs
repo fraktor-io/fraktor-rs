@@ -53,7 +53,7 @@ use std::{
 use crate::support::Promise;
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{actor::setup::ActorSystemSetup, dispatch::Dispatchers, executor::ShardBoundary};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
   props::Props,

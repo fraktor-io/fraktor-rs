@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{
   scheduler::Scheduler as ClassicScheduler,
   setup::{ActorSystemSetup, SchedulerSetup},
 };
-use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 use fraktor_testkit::manual_scheduler::ManualScheduler;
 
 use crate::test_probe::TestProbe;

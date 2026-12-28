@@ -16,7 +16,7 @@
 
 //! Replays `crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt` (#2316,
 //! #2793) through `quint-connect` against `ActorAdapter` in
-//! `fraktor-actor-typed`.
+//! `fraktor-actor-typed-kernel`.
 
 use std::{
   collections::BTreeSet,
@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::{
     classic::{ClassicActorContextOps, ClassicActorRefOps, ClassicActorSystemOps},

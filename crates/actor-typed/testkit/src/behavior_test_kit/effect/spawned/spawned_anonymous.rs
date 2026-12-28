@@ -18,7 +18,7 @@
 
 use std::convert::Infallible;
 
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behavior, context::ChildBehavior, props::Props};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behavior, context::ChildBehavior, props::Props};
 
 /// A child the behavior spawned under a generated name.
 ///

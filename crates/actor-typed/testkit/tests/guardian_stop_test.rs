@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},

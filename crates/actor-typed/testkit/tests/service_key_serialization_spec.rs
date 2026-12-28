@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{SerializationExtension, SerializerId},
 };
-use fraktor_actor_typed::receptionist::ServiceKey;
+use fraktor_actor_typed_kernel::receptionist::ServiceKey;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 const SERVICE_KEY_SERIALIZER: &str = "org.apache.pekko.actor.typed.internal.receptionist.ServiceKeySerializer";

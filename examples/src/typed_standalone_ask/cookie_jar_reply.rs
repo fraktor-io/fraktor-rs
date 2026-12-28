@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reply protocol for standalone [`AskPattern::ask`](fraktor_actor_typed::pattern::AskPattern::ask).
+//! Reply protocol for standalone [`AskPattern::ask`](fraktor_actor_typed_kernel::pattern::AskPattern::ask).
 
 /// Reply sent by [`super::cookie_fabric`] for a [`super::GiveMeCookies`] request.
 #[derive(Clone, Debug, PartialEq, Eq)]

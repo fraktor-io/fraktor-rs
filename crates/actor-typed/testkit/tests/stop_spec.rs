@@ -18,7 +18,7 @@
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StopSpec.scala`.
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal},
   context::ActorContext,
 };

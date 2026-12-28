@@ -22,7 +22,7 @@ use core::{any::Any, mem};
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 use fraktor_actor_port::execution_host;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorContextOps,
   behavior::{Behavior, Behaviors, DeathPactError, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope},

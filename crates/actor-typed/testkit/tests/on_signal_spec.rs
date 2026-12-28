@@ -27,7 +27,7 @@
 use std::{convert::Infallible, sync::Arc};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors, Signal},

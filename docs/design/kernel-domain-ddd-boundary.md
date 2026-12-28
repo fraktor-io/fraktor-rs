@@ -572,7 +572,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/supervision/actor_error.rs:29` | `ErrorVTable`, `MessageError`, `PanicPayloadHolder`, `BoxedActorError`, `ActorError` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/supervision/cause_read_busy.rs:33` | `CauseReadBusy` | Runtime mechanism | Keep in kernel | — | — | — | Error marker for active borrow. Belongs to runtime borrow tracking |
 | `crates/actor/kernel/src/kernel/actor/supervision/describing_catcher.rs:35` | `DescribingCatcher` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/actor/supervision/directive.rs:32` | `Directive` | VO | Migration target W3 | `fraktor_actor_domain::supervision::directive` | fraktor-actor-kernel, fraktor-actor, fraktor-actor-typed, fraktor-testkit, tools/no-std-reentry-verify | No decision logic. Used as result value by `FailureKind` theorems (no standalone theorems) | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/actor/supervision/directive.rs:32` | `Directive` | VO | Migration target W3 | `fraktor_actor_domain::supervision::directive` | fraktor-actor-kernel, fraktor-actor, fraktor-actor-typed-kernel, fraktor-testkit, tools/no-std-reentry-verify | No decision logic. Used as result value by `FailureKind` theorems (no standalone theorems) | Core extraction (public type) |
 | `crates/actor/kernel/src/kernel/actor/supervision/error_cause.rs:33` | `Payload`, `ErrorCause`, `CauseLoan` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/supervision/failure_cause.rs:62` | `FailureCause`, `CauseLink` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/actor/supervision/failure_descriptions.rs:44` | `FailureDescriptions` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
@@ -899,4 +899,4 @@ Column definitions:
 
 - Changes to production code, `tools/lean/`, and `.github/workflows/`. Those belong in each Wave's PR from Section 5.
 - Switching LoggerInit, PermitAcquire, and ResizerBounds from hand-written models to extracted proofs (Section 3). Tracked as remaining work under #2164.
-- Inventory of crates outside `kernel`, such as `fraktor-actor-typed`.
+- Inventory of crates outside `kernel`, such as `fraktor-actor-typed-kernel`.

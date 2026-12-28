@@ -26,7 +26,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{pattern::ErrorMessage, routing::TimeoutError};
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_testkit_typed::behavior_test_kit::{
   effect::{AskInitiated, Effect},
   BehaviorTestKit, TestInbox,

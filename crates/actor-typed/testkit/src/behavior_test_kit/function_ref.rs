@@ -19,7 +19,9 @@
 use std::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
-use fraktor_actor_typed::{actor_ref::ActorRef, context::ErasedMessageAdapter, internal::actor_ref::ActorRefImpl};
+use fraktor_actor_typed_kernel::{
+  actor_ref::ActorRef, context::ErasedMessageAdapter, internal::actor_ref::ActorRefImpl,
+};
 
 /// Transforms each erased message with `adapt` and forwards the result to
 /// `self_ref`.

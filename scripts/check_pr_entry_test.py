@@ -495,7 +495,9 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
         self.assertIn("rustup target add wasm32-unknown-unknown", result.stdout + result.stderr)
 
     def test_a_narrow_scope_passes_package_flags_to_wasm32_check(self) -> None:
-        self.write(self.repo / "scripts" / "select_rust_scope.py", "print('fraktor-actor-port fraktor-actor-typed')\n")
+        self.write(
+            self.repo / "scripts" / "select_rust_scope.py", "print('fraktor-actor-port fraktor-actor-typed-kernel')\n"
+        )
         self.write(self.bin / "rustup", "#!/bin/sh\nprintf 'thumbv7em-none-eabihf\\nwasm32-unknown-unknown\\n'\n")
         cargo_log = self.root / "cargo.log"
         self.write(self.bin / "cargo", f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{cargo_log}\"\nexit 0\n")
@@ -527,7 +529,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
             wasm_calls,
             [
                 "run -j 2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- "
-                "wasm32-check -p fraktor-actor-port -p fraktor-actor-typed"
+                "wasm32-check -p fraktor-actor-port -p fraktor-actor-typed-kernel"
             ],
         )
 

@@ -22,7 +22,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::{setup::Setup, supervision::ActorError};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},

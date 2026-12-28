@@ -16,7 +16,7 @@
 
 //! Commands accepted by [`ping_coordinator`](super::ping_coordinator).
 
-use fraktor_actor_typed::receptionist::Listing;
+use fraktor_actor_typed_kernel::receptionist::Listing;
 
 /// Protocol of the `PingManager`-equivalent coordinator that discovers services with
 /// `Receptionist::find`.

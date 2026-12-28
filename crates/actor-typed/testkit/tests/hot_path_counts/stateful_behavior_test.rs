@@ -16,7 +16,7 @@
 
 //! Allocation cost of mutating an actor in place.
 
-use fraktor_actor_typed::{adapter::classic::ClassicActorContextOps, behavior::Behaviors, props::Props};
+use fraktor_actor_typed_kernel::{adapter::classic::ClassicActorContextOps, behavior::Behaviors, props::Props};
 
 use super::harness::Path;
 

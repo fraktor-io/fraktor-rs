@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `ActorContext::ask` completes in a build of `fraktor-actor-typed` without
+//! `ActorContext::ask` completes in a build of `fraktor-actor-typed-kernel` without
 //! its `blocking-api` feature. Pekko's
 //! `ActorContextImpl.ask` never blocks (`ActorContextImpl.scala:230-234`).
-//! This crate depends on `fraktor-actor-typed` without the feature, in both its
+//! This crate depends on `fraktor-actor-typed-kernel` without the feature, in both its
 //! default (no_std) and `--features std` runs.
 
 extern crate alloc;
@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::Clock;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystem as TypedActorSystem,
   behavior::{Behavior, Behaviors},

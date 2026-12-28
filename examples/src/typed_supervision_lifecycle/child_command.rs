@@ -16,7 +16,7 @@
 
 //! Protocol of the child counter in the typed supervision lifecycle example.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 /// A command the child counter handles.
 pub enum ChildCommand {

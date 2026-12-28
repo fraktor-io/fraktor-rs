@@ -14,7 +14,7 @@ from trace_rules import Context, is_valid_quint_spec
 
 PROFILES = "docs/verification/public-api-evidence.json"
 API_LEDGER = "docs/verification/public-api-coverage.tsv"
-STASH_BUFFER_API = "pub fn fraktor_actor_typed::stash::StashBuffer::"
+STASH_BUFFER_API = "pub fn fraktor_actor_typed_kernel::stash::StashBuffer::"
 DIFFERENCE = re.compile(r"docs/pekko-differences/[^/]+\.yaml")
 
 

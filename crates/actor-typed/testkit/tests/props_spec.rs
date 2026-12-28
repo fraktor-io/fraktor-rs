@@ -17,7 +17,7 @@
 // Ported from Pekko v2.0.0 (9fbd2283b1cf701c90a1223bf621942c191db61f),
 // actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/PropsSpec.scala.
 
-use fraktor_actor_typed::props::{DispatcherSelector, Props};
+use fraktor_actor_typed_kernel::props::{DispatcherSelector, Props};
 
 fn dispatcher_first() -> Props {
   Props::empty().with_dispatcher_from_config("pool").with_dispatcher_default()

@@ -31,7 +31,7 @@ use std::{
 };
 
 use fraktor_actor_domain::actor::Address;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   internal::routing::{ConsistentHashingLogic, RandomLogic, RoundRobinLogic, RoutingLogic},
 };

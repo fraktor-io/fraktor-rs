@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef as ClassicActorRef, setup::ActorSystemSetup, supervision::FailureDescriptions},
   message::Message as SharedMessage,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors, ChildFailed, DeathPactError, Signal, SupervisorStrategy, Terminated},

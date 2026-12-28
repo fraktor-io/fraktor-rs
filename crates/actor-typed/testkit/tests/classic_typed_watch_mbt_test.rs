@@ -22,11 +22,11 @@ use std::sync::mpsc::{self, Sender};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props as ClassicProps, Terminated};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::classic::ClassicActorContextOps;
-use fraktor_actor_typed::adapter::typed::TypedActorRefOps;
-use fraktor_actor_typed::behavior::Behaviors;
-use fraktor_actor_typed::props::Props;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::adapter::classic::ClassicActorContextOps;
+use fraktor_actor_typed_kernel::adapter::typed::TypedActorRefOps;
+use fraktor_actor_typed_kernel::behavior::Behaviors;
+use fraktor_actor_typed_kernel::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use serde::Deserialize;
 

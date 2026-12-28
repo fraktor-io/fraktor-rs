@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::WakeSignal;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem, adapter::typed::TypedActorContextOps, behavior::Behaviors, context::ActorContext,
   props::Props,
 };

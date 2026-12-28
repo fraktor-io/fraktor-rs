@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   eventstream::{DeadLetter as TypedDeadLetter, Dropped as TypedDropped},

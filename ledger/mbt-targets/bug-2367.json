@@ -6,7 +6,7 @@
   "run": "sweepsStoppedChildrenTest",
   "replay": "typed-children-sweep",
   "evidence": {
-    "operation": "typed_children_sweep.qnt の 2 run（sweepsStoppedChildrenTest・regrowsAfterSweepTest）を 16 体ずつの生成・子の自己停止・子の失敗で実際の fraktor-actor-typed の親に再生し、走っている子の数と子の起動回数を照合する",
+    "operation": "typed_children_sweep.qnt の 2 run（sweepsStoppedChildrenTest・regrowsAfterSweepTest）を 16 体ずつの生成・子の自己停止・子の失敗で実際の fraktor-actor-typed-kernel の親に再生し、走っている子の数と子の起動回数を照合する",
     "observation": "掃除の後も、掃除の前に生成した子の失敗は停止になり（起動回数が増えない）、走っている子の数がモデルと一致する",
     "pending": {
       "reach": "typed-children-sweep（typed_children_sweep_replays_the_runs）が 2 run を実際の系で再生して通ることを手元で確認したが、CI の run 記録はまだない",

@@ -7,7 +7,7 @@ mod worker_command;
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal},
 };

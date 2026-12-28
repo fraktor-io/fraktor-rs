@@ -9,7 +9,7 @@
   "fixture": "crates/actor-typed/testkit/tests/stash_buffer_lending_takes_the_lent_head_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "layer": "runtime",
-  "target_crate": "fraktor-actor-typed",
+  "target_crate": "fraktor-actor-typed-kernel",
   "mode": "fixture",
   "role": "negative"
 }

@@ -26,12 +26,14 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_actor_typed::adapter::classic::ClassicActorSystemOps;
-use fraktor_actor_typed::behavior::Behaviors;
-use fraktor_actor_typed::context::ActorContext;
-use fraktor_actor_typed::extension::{Extension, ExtensionId, ExtensionKey, ExtensionSetup, TypedExtensionsSetup};
-use fraktor_actor_typed::props::Props;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::adapter::classic::ClassicActorSystemOps;
+use fraktor_actor_typed_kernel::behavior::Behaviors;
+use fraktor_actor_typed_kernel::context::ActorContext;
+use fraktor_actor_typed_kernel::extension::{
+  Extension, ExtensionId, ExtensionKey, ExtensionSetup, TypedExtensionsSetup,
+};
+use fraktor_actor_typed_kernel::props::Props;
 use fraktor_testkit_typed::TestKitSettings;
 use serde_json::Value;
 

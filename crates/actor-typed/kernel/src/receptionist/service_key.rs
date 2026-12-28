@@ -34,7 +34,7 @@ use crate::receptionist::ServiceKeyId;
 /// A key retains the exact protocol type it was created for.
 ///
 /// ```compile_fail
-/// use fraktor_actor_typed::receptionist::ServiceKey;
+/// use fraktor_actor_typed_kernel::receptionist::ServiceKey;
 ///
 /// let key = ServiceKey::<fn(&'static str)>::new("service");
 /// let narrowed: ServiceKey<fn(&str)> = key;

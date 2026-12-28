@@ -20,7 +20,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{behavior::Behavior, context::ActorContext, stash::StashBuffer};
+use fraktor_actor_typed_kernel::{behavior::Behavior, context::ActorContext, stash::StashBuffer};
 
 /// The effector's deferred turns belong to one incarnation. This count and the commands
 /// live outside journal supervision and are released together when the actor stops.

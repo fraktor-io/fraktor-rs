@@ -20,7 +20,7 @@
 //! `org.apache.pekko.actor.testkit.typed.LoggingEvent`.
 
 use crate::logging_test_kit::cause_filter::CauseFilter;
-use fraktor_actor_typed::logging::LogLevel;
+use fraktor_actor_typed_kernel::logging::LogLevel;
 use fraktor_testkit::event_filter::CauseHierarchy;
 use regex_lite::Regex;
 use std::{any::TypeId, collections::BTreeMap, sync::Arc};

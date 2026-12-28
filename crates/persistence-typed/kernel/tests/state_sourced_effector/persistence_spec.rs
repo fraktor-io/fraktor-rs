@@ -22,7 +22,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::behavior::{Behaviors, SupervisorStrategy};
+use fraktor_actor_typed_kernel::behavior::{Behaviors, SupervisorStrategy};
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
 use fraktor_persistence_typed::{
   state::{DurableStateStoreError, StateSourcedEffectorConfig},

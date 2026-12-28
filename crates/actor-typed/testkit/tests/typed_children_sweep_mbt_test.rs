@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! MBT replay of `crates/actor-typed/kernel/specs/interface/typed_children_sweep_contract.qnt`
-//! (#2367) against a typed parent of `fraktor-actor-typed`.
+//! (#2367) against a typed parent of `fraktor-actor-typed-kernel`.
 //!
 //! The parent starts its typed children in batches, each child stops itself
 //! or fails on the test's word, and the test drives the system to rest after
@@ -27,10 +27,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::{classic::ClassicActorSystemOps, typed::TypedActorRefOps};
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
-use fraktor_actor_typed::props::Props;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::adapter::{classic::ClassicActorSystemOps, typed::TypedActorRefOps};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit_typed::TestError;
 use serde::Deserialize;

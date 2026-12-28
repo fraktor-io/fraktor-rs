@@ -25,7 +25,7 @@ kernel の前提は揃っている。guardian を与えて系を作る `ActorSys
 
 ### adapter（原典 `internal/adapter/ActorAdapter.scala`、`ActorContextAdapter.scala`、`ActorRefAdapter.scala`）
 
-置き場所は `fraktor-actor-typed` の `adapter` モジュール（計画 §3.3）。
+置き場所は `fraktor-actor-typed-kernel` の `adapter` モジュール（計画 §3.3）。
 
 | 原典 | fraktor |
 |:--|:--|
@@ -65,7 +65,7 @@ kernel が運び箱を複製する経路と、それぞれが見るもの：
 
 ### 系（原典 `ActorSystem.scala`、`ActorSystemAdapter.scala`）
 
-`fraktor-actor-typed` の `system` モジュールに `ActorSystem<T>` を置く。kernel の `ActorSystem::with_guardian` に guardian の `ActorAdapter<T>` の `Props` を渡して作る。boundary は呼び手が渡す（typed は no_std で、boundary を作るのはバンドル）。
+`fraktor-actor-typed-kernel` の `system` モジュールに `ActorSystem<T>` を置く。kernel の `ActorSystem::with_guardian` に guardian の `ActorAdapter<T>` の `Props` を渡して作る。boundary は呼び手が渡す（typed は no_std で、boundary を作るのはバンドル）。
 
 - `tell` は guardian へ送る（原典の `ActorSystem[T]` は `ActorRef[T]`）。
 - `system_actor_of(behavior, name)` は kernel の `system_actor_of`。
@@ -85,7 +85,7 @@ kernel が運び箱を複製する経路と、それぞれが見るもの：
 
 ## 依存の向き
 
-`fraktor-testkit-typed` は系を組むためにバンドル `fraktor-actor` に依存する（計画 §3.3、`issue-1200-actor-typed-t0a.md` の「T1 で要るときに、依存と2つの表を一緒に広げる」）。`scripts/check_crate_dependencies.py` の `ALLOWED` と `tools/actor-architecture` の `allowed_crates` に同じ1行を足し、負の対照は「testkit-typed が adaptor に直接触れると退ける」に替える。`fraktor-actor-typed` の依存は kernel と port のまま。`fraktor-testkit`（classic）には依存しない。
+`fraktor-testkit-typed` は系を組むためにバンドル `fraktor-actor` に依存する（計画 §3.3、`issue-1200-actor-typed-t0a.md` の「T1 で要るときに、依存と2つの表を一緒に広げる」）。`scripts/check_crate_dependencies.py` の `ALLOWED` と `tools/actor-architecture` の `allowed_crates` に同じ1行を足し、負の対照は「testkit-typed が adaptor に直接触れると退ける」に替える。`fraktor-actor-typed-kernel` の依存は kernel と port のまま。`fraktor-testkit`（classic）には依存しない。
 
 kernel の `sync::Arc` は、ポインタの幅の atomic がある target では `alloc::sync::Arc` で、無い target では `portable_atomic_util::Arc` である（`crates/actor/kernel/src/kernel/sync.rs`）。typed は `alloc::sync::Arc` で kernel の公開の口（`with_guardian` の boundary など）に渡す。CI の no_std の target の thumbv7em はポインタの幅の atomic を持つので、同じ型になる。atomic の無い thumbv6m を足すとき（#243）は、typed も kernel と同じ別名を使う必要がある。
 

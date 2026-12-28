@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc as KernelArc,
 };
 use fraktor_actor_port::execution_host;
-use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
+use fraktor_actor_typed_kernel::{adapter::typed::TypedActorContextOps, context::ActorContext};
 use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,

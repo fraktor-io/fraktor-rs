@@ -14,7 +14,7 @@ A hierarchical address identifying an actor's location in an actor system tree (
 
 ## ActorRef
 
-A lightweight, cloneable handle for sending messages to a specific actor incarnation without exposing direct references to its internal state. In `fraktor-actor-typed`, `ActorRef<T>` restricts sent messages to type `T` at compile time.
+A lightweight, cloneable handle for sending messages to a specific actor incarnation without exposing direct references to its internal state. In `fraktor-actor-typed-kernel`, `ActorRef<T>` restricts sent messages to type `T` at compile time.
 
 ## ActorSystem
 
@@ -30,7 +30,7 @@ A demand-driven flow-control mechanism in reactive streams where downstream stag
 
 ## Behavior
 
-The typed message-handling state machine of an actor in `fraktor-actor-typed` (`Behavior<T>`). Handling a message returns the next `Behavior<T>`—such as `Behaviors::same()`, a new behavior representing a state transition, or `Behaviors::stopped()`.
+The typed message-handling state machine of an actor in `fraktor-actor-typed-kernel` (`Behavior<T>`). Handling a message returns the next `Behavior<T>`—such as `Behaviors::same()`, a new behavior representing a state transition, or `Behaviors::stopped()`.
 
 ## Dispatcher
 

@@ -117,7 +117,7 @@ fixture は、原典の `Parent.init`（`BehaviorTestKitSpec.scala:70-188`）か
 
 ## 6. 足す公開の口
 
-`fraktor-actor-typed`：
+`fraktor-actor-typed-kernel`：
 
 - `context::ChildBehavior`（`new`・`downcast`・`Clone`・`PartialEq`・`Debug`）
 - `ActorContext` の trait の口 5つ：`spawn_child`・`stop_child`・`watch_ref`・`unwatch_ref`・`watch_ref_with`

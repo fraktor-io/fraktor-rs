@@ -26,7 +26,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::ClassicActorSystemProvider, pattern::ErrorMessage, routing::TimeoutError, timing::timeout::Timeout,
 };
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_stream_kernel::{
   async_map::map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
   kernel::{

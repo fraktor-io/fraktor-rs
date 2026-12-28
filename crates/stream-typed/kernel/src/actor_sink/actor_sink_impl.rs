@@ -19,7 +19,7 @@
 use super::ActorSink;
 use core::any::Any;
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_stream_kernel::kernel::{error::StreamError, operators::sink::ForeachSink};
 
 use super::{TypedActorRefBackpressureSink, TypedActorRefSink};

@@ -50,7 +50,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef, adapter::classic::ClassicActorSystemOps, behavior::Behaviors, context::ActorContext,
   props::Props,
 };

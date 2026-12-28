@@ -16,7 +16,7 @@
 
 //! Message sent to HAL in the typed `ActorContext::ask_with_status` example.
 
-use fraktor_actor_typed::{actor_ref::ActorRef, pattern::StatusReply};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, pattern::StatusReply};
 
 use super::DoorRequest;
 

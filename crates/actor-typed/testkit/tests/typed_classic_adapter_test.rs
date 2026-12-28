@@ -46,15 +46,17 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::{
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::adapter::{
   classic::{ClassicActorContextOps, ClassicActorRefOps, ClassicActorSystemOps},
   typed::{TypedActorContextOps, TypedActorRefOps},
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrategy as TypedSupervisorStrategy};
-use fraktor_actor_typed::props::Props;
-use fraktor_actor_typed::receptionist::ServiceKey;
-use fraktor_actor_typed::routing::Routers;
+use fraktor_actor_typed_kernel::behavior::{
+  Behavior, Behaviors, Signal, SupervisorStrategy as TypedSupervisorStrategy,
+};
+use fraktor_actor_typed_kernel::props::Props;
+use fraktor_actor_typed_kernel::receptionist::ServiceKey;
+use fraktor_actor_typed_kernel::routing::Routers;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit_typed::TestError;

@@ -23,13 +23,13 @@ use std::time::Duration;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext as ClassicActorContext, Props as ClassicProps};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_actor_typed::adapter::{
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::adapter::{
   classic::{ClassicActorRefOps, ClassicActorSystemOps},
   typed::{TypedActorContextOps, TypedActorRefOps},
 };
-use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal};
-use fraktor_actor_typed::props::Props;
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors, Signal};
+use fraktor_actor_typed_kernel::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 

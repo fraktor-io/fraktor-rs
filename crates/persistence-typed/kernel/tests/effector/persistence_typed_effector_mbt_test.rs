@@ -16,7 +16,7 @@
 
 //! Replays the effector, signal and stash contracts against an aggregate and a journal in a real actor system.
 
-use fraktor_actor_typed::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};

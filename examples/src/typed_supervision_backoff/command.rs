@@ -16,7 +16,7 @@
 
 //! Protocol of the health responder in the typed supervision backoff example.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 /// A command the health responder handles.
 pub enum Command {

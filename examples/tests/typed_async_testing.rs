@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
   context::ActorContext,
@@ -27,7 +27,7 @@ use fraktor_actor_typed::{
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 
 mod echo {
-  use fraktor_actor_typed::{
+  use fraktor_actor_typed_kernel::{
     actor_ref::ActorRef,
     behavior::{Behavior, Behaviors},
   };

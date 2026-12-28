@@ -55,7 +55,7 @@ use fraktor_actor_kernel::kernel::dispatch::Throughput;
 use fraktor_actor_kernel::kernel::dispatch::DEFAULT_BLOCKING_IO_DISPATCHER_ID;
 use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   props::DispatcherSelector,
   receptionist::{Listing, Receptionist, ServiceKey},
 };

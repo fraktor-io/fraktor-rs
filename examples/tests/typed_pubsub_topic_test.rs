@@ -26,7 +26,7 @@
 
 use std::time::Duration;
 
-use fraktor_actor_typed::pubsub::topic::{Topic, TopicStats};
+use fraktor_actor_typed_kernel::pubsub::topic::{Topic, TopicStats};
 use fraktor_examples::typed_pubsub_topic::{
   subscriber, topic_behavior, SubscriberEvent, TopicMessage, DEFAULT_TOPIC_NAME,
 };

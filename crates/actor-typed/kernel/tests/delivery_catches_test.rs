@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
   message::{Envelope, Message},
 };
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem,
   adapter::typed::TypedActorContextOps,
   behavior::{Behavior, Behaviors, SupervisorStrategy},

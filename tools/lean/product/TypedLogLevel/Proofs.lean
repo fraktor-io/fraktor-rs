@@ -26,7 +26,7 @@ Source Quint specification:
 
 namespace TypedLogLevel.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_typed
+open Aeneas Aeneas.Std Result fraktor_actor_typed_kernel
 open logging.log_level
 
 /-! ### 1. `rank` ordering and injectivity -/

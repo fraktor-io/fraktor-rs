@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
-use fraktor_actor_typed::behavior::Behavior;
+use fraktor_actor_typed_kernel::behavior::Behavior;
 
 /// One input of the aggregate, in the order of arrival.
 pub(crate) enum Input<M: 'static> {

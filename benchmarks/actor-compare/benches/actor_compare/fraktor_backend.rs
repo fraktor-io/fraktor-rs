@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::DispatcherExecutorFactory;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_system::ActorSystem as TypedActorSystem,
   behavior::{Behavior, Behaviors},
 };

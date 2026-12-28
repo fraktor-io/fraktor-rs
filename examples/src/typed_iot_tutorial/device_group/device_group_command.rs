@@ -2,7 +2,7 @@
 
 //! Commands accepted by [`super::DeviceGroup`].
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use crate::typed_iot_tutorial::device_coordinator::{DeviceRegistered, ReplyDeviceList, RespondAllTemperatures};
 

@@ -23,7 +23,7 @@ use std::sync::{
 };
 
 use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::classic::ClassicActorRefOps,
   behavior::{Behavior, Behaviors, SupervisorStrategy},

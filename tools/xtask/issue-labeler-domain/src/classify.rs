@@ -160,8 +160,8 @@ fn classify_actor_cues(lower: &str, raw: &str, labels: &mut BTreeSet<String>) {
   }
 
   let typed_terms = [
-    "fraktor-actor-typed",
-    "fraktor_actor_typed",
+    "fraktor-actor-typed-kernel",
+    "fraktor_actor_typed_kernel",
     "fraktor-actor-typed-domain",
     "fraktor_actor_typed_domain",
     "fraktor-testkit-typed",

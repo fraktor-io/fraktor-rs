@@ -29,7 +29,7 @@ Some differences come directly from the Rust language model or from supporting `
 
 ### Zero-cost generics and strong domain types
 
-- **Compile-time typed protocols:** `fraktor-actor-typed` expresses message protocols with `Behavior<T>` and `ActorRef<T>` using Rust generics instead of JVM type erasure and runtime downcasts.
+- **Compile-time typed protocols:** `fraktor-actor-typed-kernel` expresses message protocols with `Behavior<T>` and `ActorRef<T>` using Rust generics instead of JVM type erasure and runtime downcasts.
 - **Illegal states made unrepresentable:** Domain primitives encode invariants in the type system. For example, `Address` stores network ports as `u16`, making out-of-range port numbers impossible to construct instead of checking them at runtime.
 
 ## How differences are tracked

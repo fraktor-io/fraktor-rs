@@ -2,7 +2,7 @@
   "spec": "crates/actor-typed/kernel/specs/interface/actor_context_timers_contract.qnt",
   "source": "crates/actor-typed/testkit/tests/actor_context_timers_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor-typed",
+  "target_crate": "fraktor-actor-typed-kernel",
   "role": "negative",
   "mode": "fixture",
   "package": "fraktor-testkit-typed",

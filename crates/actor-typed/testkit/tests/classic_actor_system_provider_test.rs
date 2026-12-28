@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::actor::{
   extension::{Extension, ExtensionError, ExtensionId},
   ClassicActorSystemProvider, Props,
 };
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
 
 #[derive(Debug)]
 struct CountedExtension;

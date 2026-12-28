@@ -33,7 +33,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, ManualTime};
 use serde::Deserialize;
 use serde_json::from_str;

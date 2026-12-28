@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
   actor::logging::{Debug, Error, Info, LogEvent, MdcValue, Warning},
   message::Message,
 };
-use fraktor_actor_typed::logging::{LogLevel, TraceLogEvent};
+use fraktor_actor_typed_kernel::logging::{LogLevel, TraceLogEvent};
 
 /// The key of the diagnostic context that names the source of an event.
 ///

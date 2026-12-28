@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::PropsAdapter,
   behavior::{Behavior, Behaviors},
   logging::{ActorLogger, LogLevel, LoggerOps},
@@ -60,7 +60,7 @@ struct ProtocolMessage {
 }
 
 mod where_the_behavior_is_defined {
-  use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+  use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
   pub fn behavior() -> Behavior<String> {
     Behaviors::setup(|ctx| {

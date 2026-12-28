@@ -8,7 +8,7 @@ mod request;
 
 use std::{collections::VecDeque, time::Duration};
 
-use fraktor_actor_typed::behavior::{Behavior, Behaviors};
+use fraktor_actor_typed_kernel::behavior::{Behavior, Behaviors};
 
 pub use command::Command;
 pub use permit::Permit;

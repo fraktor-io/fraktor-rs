@@ -28,7 +28,7 @@ mod start_translation_job;
 use std::collections::BTreeMap;
 
 pub use backend_response::BackendResponse;
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };

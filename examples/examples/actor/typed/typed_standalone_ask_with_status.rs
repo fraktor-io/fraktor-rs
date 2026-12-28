@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
 use fraktor_actor_kernel::kernel::pattern::StatusAskError;
-use fraktor_actor_typed::pattern::AskPattern;
+use fraktor_actor_typed_kernel::pattern::AskPattern;
 use fraktor_examples::{
   run_example,
   typed_standalone_ask::{cookie_fabric_with_status, Cookies, GiveMeCookiesWithStatus},

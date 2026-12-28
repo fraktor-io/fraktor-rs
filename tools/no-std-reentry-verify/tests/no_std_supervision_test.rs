@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef as TypedActorRef,
   actor_system::ActorSystem as TypedActorSystem,
   behavior::{Behaviors, DeathPactError, Signal, SupervisorStrategy},

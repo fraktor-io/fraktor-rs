@@ -20,7 +20,7 @@
 //! Mirrors `org/apache/pekko/actor/testkit/typed/Effect.scala`.
 
 use crate::behavior_test_kit::effect::spawned::{Spawned, SpawnedAdapter, SpawnedAnonymous, SpawnedAnonymousAdapter};
-use fraktor_actor_typed::{actor_ref::ActorRef, timer::TimerKey};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, timer::TimerKey};
 use std::convert::Infallible;
 
 mod ask_initiated;

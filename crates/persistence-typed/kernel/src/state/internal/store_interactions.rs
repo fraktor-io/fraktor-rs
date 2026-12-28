@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::detached::DetachedFuture,
   sync::Arc as KernelArc,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorContextOps,
   behavior::{Behavior, Behaviors},
   context::ActorContext,

@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, PoisonPill},
   message::Message,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::{TypedActorContextOps, TypedActorRefOps},
   behavior::{Behavior, Behaviors},

@@ -25,14 +25,14 @@ PR は2本に分ける（運用判断）。
 
 | crate | 種類 | 依存してよい actor の crate | 1本目で使う依存 |
 |:--|:--|:--|:--|
-| `fraktor-actor-typed` | no_std（alloc） | `fraktor-actor-kernel`、`fraktor-actor-port` | kernel（`ActorPath` だけ） |
-| `fraktor-testkit-typed` | std | `fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-actor-typed` | kernel（`ActorPath`・`Address`）、typed |
+| `fraktor-actor-typed-kernel` | no_std（alloc） | `fraktor-actor-kernel`、`fraktor-actor-port` | kernel（`ActorPath` だけ） |
+| `fraktor-testkit-typed` | std | `fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-actor-typed-kernel` | kernel（`ActorPath`・`Address`）、typed |
 
 `fraktor-testkit-typed` は、計画 §3.3 では系を組むためにバンドルと `fraktor-testkit` にも依存する。T0 の試験は系を作らないので、1本目では足さない。T1 で要るときに、依存と2つの表を一緒に広げる。
 
 モジュールは責務ごとに分け、直下にフラットに並べない。再エクスポートは、親が直属の末端の子を `mod x; pub use x::X;` で配線する形だけを使う。crate の中のコードと試験は、定義の元のモジュールのパスで import する。
 
-### `fraktor-actor-typed`
+### `fraktor-actor-typed-kernel`
 
 | モジュール | 公開の型 | 原典 |
 |:--|:--|:--|
@@ -57,7 +57,7 @@ crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionR
 - `ActorRef<T>`：利用者が持つハンドル。`Arc<dyn ActorRefImpl<T>>` を1つ持ち、`tell` と `path` を委ねる。
 - `ActorRefImpl<T>`：届け方の trait。`tell`、`path`、`uid` を持つ。原典の `ActorRefImpl` に当たる。
 
-実装は2つの系統に分かれる。kernel の `ActorRef` を包む実装は、系を作る T1 で `fraktor-actor-typed` に置く。試験用の実装は `fraktor-testkit-typed` に置く（1本目の `InboxRef`）。kernel の `ActorRef` の構築子は `pub(crate)` なので（計画 §2 の3行目）、試験用の実装は kernel の `ActorRef` を作らない。
+実装は2つの系統に分かれる。kernel の `ActorRef` を包む実装は、系を作る T1 で `fraktor-actor-typed-kernel` に置く。試験用の実装は `fraktor-testkit-typed` に置く（1本目の `InboxRef`）。kernel の `ActorRef` の構築子は `pub(crate)` なので（計画 §2 の3行目）、試験用の実装は kernel の `ActorRef` を作らない。
 
 **等しさ。** 原典の `ActorRefImpl.equals` は path と uid で比べ、メッセージの型は見ない。`ActorRef<T>` も `ActorRefImpl::path` と `ActorRefImpl::uid` で比べ、`PartialEq<ActorRef<U>>` を型の組ごとに実装した。kernel の `ActorPath` は uid を持たない（kernel では uid は `ActorRef` の側にあり、読む口は `pub(crate)`）。そこで uid は `ActorRefImpl` が別に返す。T1 で kernel の `ActorRef` を包むときは、kernel に uid を読む公開の口が要る。これは T1 で kernel に足す口の候補として記録しておく。
 
@@ -123,13 +123,13 @@ crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionR
 
 計画 §5.2 の判断 1 のとおり、typed の lib には host の要らない純粋な試験だけを置く。1本目では lib に試験を置かない。17件はすべてテストキットを使うので、`crates/actor-typed/testkit/tests/` に、ノードごとに1ファイルで置く（`terminated_spec.rs`、`or_else_spec.rs`、2本目の `stash_buffer_spec.rs`）。（#1830 で Cargo 自動検出の `tests/` 直下へ移行済み。）
 
-試験のバイナリは kernel の `ActorPath` と `Address` を使うが、系は作らないので実行の host の記号を参照しない。kernel の doctest が host なしでリンクできているのと同じ形である。`fraktor-actor-typed` は no_std で組めることを、CI の thumbv7em の `cargo check` に足した。
+試験のバイナリは kernel の `ActorPath` と `Address` を使うが、系は作らないので実行の host の記号を参照しない。kernel の doctest が host なしでリンクできているのと同じ形である。`fraktor-actor-typed-kernel` は no_std で組めることを、CI の thumbv7em の `cargo check` に足した。
 
 ## 2本目：StashBuffer
 
 2本目は `StashBuffer` と `StashBufferSpec` の13件である。
 
-- **置き場所。** `fraktor-actor-typed` の `stash` モジュールに、`StashBuffer<T>` と `StashOverflowError` を置いた。`Behaviors::with_stash` も足した。
+- **置き場所。** `fraktor-actor-typed-kernel` の `stash` モジュールに、`StashBuffer<T>` と `StashOverflowError` を置いた。`Behaviors::with_stash` も足した。
 - **共有と再入。** 原典の試験は、unstash の途中の behavior から同じ buffer に `stash` と `clear` を呼ぶ（3件）。そのため buffer は複製できるハンドル（`Arc` と spin の `Mutex`）にした。メッセージを読むか変えるときだけロックを取り、behavior を解釈している間はロックも借用も持たない。メッセージを読むときは、buffer のロックの中でそのメッセージを取り出して貸し出し、ロックを外してから `Clone`・`PartialEq`・利用者の関数を呼び、もう一度ロックを取って戻す（#1312）。どのロックの下でも利用者のコードを呼ばず、`T: Send` だけで buffer が `Send` と `Sync` になる。`Arc<T>` で共有すると `T: Sync` が要り、メッセージごとのロックの下で呼ぶと同じメッセージへの再入で止まる。貸し出し中の同じメッセージをもう一度読むと、止まる代わりに位置を名指した理由つきで panic する。これは原典との差として `docs/pekko-differences.md` に「環境の違い」で載せた（どれも `stash_buffer_lock_test.rs`）。貸し出しの状態は `crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt` に書き、clear か取り出し以外でメッセージを失わないことを不変条件にした。Rust の再生 `stash_buffer_lending_mbt_test` は `lend(i)` の段を `exists` の中で再帰して再生し、貸し出し中の先頭を消してから断る壊した版を退ける。取り出す件数は呼んだ時点の `min(n, size)` で固め、1件ごとに空かどうかを見直す（原典の `take(math.min(numberOfMessages, size))` と `hasNext = nonEmpty`）。原典が `finally` で「unstash の途中の behavior」を戻すところは、drop で戻す。
 - **context を引数に取る。** 原典の `StashBuffer` は作るときに context を持つが、Rust では behavior が借りる context と寿命が重なる。そこで `unstash` と `unstash_all` が context を引数に取る。
 - **`ActorContext` に足した口。** `current_behavior`（`same` で始めた unstash が続ける behavior）、`on_unhandled`、`send_to_dead_letters`（behavior が止まったときの残り）。stub の context は、現在の behavior、unhandled の記録、dead letters の inbox を持つ。`StubbedActorContext::new(name)` で作った context は behavior を動かしていないので、`current_behavior` を聞くと panic する（原典の試験が渡す「呼ばれない provider」と同じ）。

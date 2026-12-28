@@ -18,7 +18,7 @@
 
 use std::{any::Any, convert::Infallible, fmt, sync::Arc, time::Duration};
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 /// Compares two scheduled messages of the type the comparison was made for.
 type MessageEquality = fn(&(dyn Any + Send + Sync), &(dyn Any + Send + Sync)) -> bool;

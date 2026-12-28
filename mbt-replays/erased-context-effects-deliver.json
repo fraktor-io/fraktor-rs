@@ -9,7 +9,7 @@
   "fixture": "crates/actor-typed/testkit/tests/erased_context_effects_deliver_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor-typed",
+  "target_crate": "fraktor-actor-typed-kernel",
   "role": "negative",
   "mode": "fixture"
 }

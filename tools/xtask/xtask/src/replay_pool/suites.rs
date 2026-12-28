@@ -76,7 +76,7 @@ pub(super) const SUITES: &[Suite] = &[
     shards: Shards::One(4),
     group:  Group::Actor,
     step:   "Typed extension registry MBT",
-    args:   &["-p", "fraktor-actor-typed", "--test", "unnamed_context_extension_test"],
+    args:   &["-p", "fraktor-actor-typed-kernel", "--test", "unnamed_context_extension_test"],
     filter: None,
   },
   Suite {

@@ -23,7 +23,7 @@ use std::{
   sync::Arc,
 };
 
-use fraktor_actor_typed::context::ErasedMessageAdapter;
+use fraktor_actor_typed_kernel::context::ErasedMessageAdapter;
 
 /// A message adapter registered through `ActorContext::message_adapter`.
 ///

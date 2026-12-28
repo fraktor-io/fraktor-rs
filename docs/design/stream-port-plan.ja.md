@@ -51,7 +51,7 @@ fraktor-stream (バンドル) ──┬──> fraktor-stream-kernel ──┬�
                             ├──> fraktor-stream-adaptor-tokio ──> fraktor-stream-port   (feature "tokio")
                             └──> fraktor-actor (バンドル)
 fraktor-stream-testkit ──> fraktor-stream-kernel, fraktor-testkit
-fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed
+fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed-kernel
 ```
 
 | crate | 本番の依存（fraktor の中） | 環境 | 作る段 |
@@ -63,7 +63,7 @@ fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed
 | `fraktor-stream-adaptor-tokio` | stream-port | std / tokio | tokio の実装が要る段（段10 の TCP の案による） |
 | `fraktor-stream`（バンドル） | stream-kernel、stream-adaptor-std、stream-adaptor-tokio（feature）、stream-port、`fraktor-actor` | 既定 std | 組み立てが要る最初の段（段10） |
 | `fraktor-stream-testkit` | stream-kernel、`fraktor-testkit` | std | 段1 |
-| `fraktor-stream-typed-kernel` | stream-kernel、`fraktor-actor-typed` | no_std | 段12 |
+| `fraktor-stream-typed-kernel` | stream-kernel、`fraktor-actor-typed-kernel` | no_std | 段12 |
 
 - **actor の決まりをそのまま当てる。** kernel は adaptor を知らない。adaptor は port だけを知る。kernel を駆動するのは kernel で、adaptor は入力の port から入る（`issue-931-crate-split.md` の「守る原則」）。stream の kernel は actor の kernel の上に乗るが、actor の adaptor には依存しない。
 - **stream-kernel が actor-kernel に依存してよい理由。** 原典の stream は actor の上の層で、materializer は `ActorSystem` の拡張（`SystemMaterializer.scala:41-65`）、島は actor（`impl/fusing/ActorGraphInterpreter.scala:944`）である。typed の計画（`actor-typed-plan.md` §3 の案 B）と同じく、上の層の kernel が下の層の kernel と port に依存する。
@@ -144,7 +144,7 @@ Lean にかけるのは上の表の「入れる」の行だけで、Charon・Aen
 | `fraktor-stream-adaptor-std`・`-tokio` | stream-port |
 | `fraktor-stream` | 上のすべてと `fraktor-actor` |
 | `fraktor-stream-testkit` | stream-kernel、`fraktor-testkit` |
-| `fraktor-stream-typed-kernel` | stream-kernel、`fraktor-actor-typed` |
+| `fraktor-stream-typed-kernel` | stream-kernel、`fraktor-actor-typed-kernel` |
 
 kernel の中のファイル間の向き（#930 の ArchUnitRust の規則）は、`shape`・`attributes`・`error`・`sync` を基盤とし、基盤から実行側（interpreter・materializer・dsl・operators）を参照しないことを段1で足す。
 

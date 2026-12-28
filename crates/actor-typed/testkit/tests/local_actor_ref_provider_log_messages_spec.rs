@@ -22,7 +22,7 @@ use std::any::Any;
 use fraktor_actor_kernel::kernel::{
   actor::logging::LogLevel as KernelLogLevel, message::Message, serialization::SerializationExtension,
 };
-use fraktor_actor_typed::actor_ref::ActorRefResolver;
+use fraktor_actor_typed_kernel::actor_ref::ActorRefResolver;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
 const DESER_LOGGER: &str = "org.apache.pekko.actor.LocalActorRefProvider.Deserialization";

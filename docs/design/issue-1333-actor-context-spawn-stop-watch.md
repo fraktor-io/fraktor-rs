@@ -117,7 +117,7 @@ In Pekko, `allow assertions using partial functions - no match` checks that the 
 
 ## 6. Public API additions
 
-Changes in `fraktor-actor-typed`
+Changes in `fraktor-actor-typed-kernel`
 
 - `context::ChildBehavior` (`new`, `downcast`, `Clone`, `PartialEq`, `Debug`)
 - 5 trait methods on `ActorContext` (`spawn_child`, `stop_child`, `watch_ref`, `unwatch_ref`, `watch_ref_with`)

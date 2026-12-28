@@ -18,7 +18,7 @@
 
 use std::{any::Any, fmt, sync::Arc, time::Duration};
 
-use fraktor_actor_typed::timer::{TimerKey, TimerMode};
+use fraktor_actor_typed_kernel::timer::{TimerKey, TimerMode};
 
 /// A timer scheduled through `Behaviors::with_timers`.
 ///

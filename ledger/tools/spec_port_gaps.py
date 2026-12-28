@@ -47,7 +47,7 @@ MODULE_CRATES = {
         "fraktor-actor-adaptor-tokio",
     ),
     "testkit": ("fraktor-testkit",),
-    "actor-typed-tests": ("fraktor-actor-typed",),
+    "actor-typed-tests": ("fraktor-actor-typed-kernel",),
     "actor-testkit-typed": ("fraktor-testkit-typed",),
 }
 # 主題の定義を探す原典の本番コード。

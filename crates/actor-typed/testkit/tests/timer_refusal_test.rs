@@ -25,8 +25,8 @@
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_actor_typed::behavior::{Behaviors, SupervisorStrategy};
-use fraktor_actor_typed::timer::TimerScheduler;
+use fraktor_actor_typed_kernel::behavior::{Behaviors, SupervisorStrategy};
+use fraktor_actor_typed_kernel::timer::TimerScheduler;
 
 use crate::support::SchedulerClock;
 

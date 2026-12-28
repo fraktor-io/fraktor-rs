@@ -16,7 +16,7 @@
 
 //! Graceful stop of a consumer controller with `DeliverThenStop` (#433).
 
-use fraktor_actor_typed::delivery::{ConsumerController, Delivery};
+use fraktor_actor_typed_kernel::delivery::{ConsumerController, Delivery};
 use fraktor_testkit_itf::replay::ReplayDriver;
 use quint_connect::{
   runner::{run_test, Config, RunConfig},

@@ -24,7 +24,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 use fraktor_persistence_kernel::{
   extension::{PersistenceSetup, PluginSettings},
   journal::AsyncWriteJournal,

@@ -14,7 +14,7 @@
 | `layer` 値 | 対象クレート | Lean 4 定理証明 | Quint `.qnt` ＋ MBT | 備考 |
 |---|---|---|---|---|
 | `domain` | `fraktor-actor-domain`（および将来の `*-domain`） | **必須** | 任意（状態遷移を持つモデルのみ併用可） | 状態遷移のない値オブジェクトには MBT を強制しない |
-| `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | 純粋判定は切り出して必須 | **必須** | ランタイム挙動・並行・再入・ライフサイクルの主対象 |
+| `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed-kernel`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | 純粋判定は切り出して必須 | **必須** | ランタイム挙動・並行・再入・ライフサイクルの主対象 |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | 純粋計算のみ対象 | **必須**（状態・並行プリミティブを持つ全ファイル） | 自由記述の除外表を置かず、ソース構造で機械判定する（第 4 節） |
 
 後方互換シム、無言の既得権凍結（サイレントな grandfathering）、恒久例外リスト、`docs/migration.md`、および `syn-check: allow` はすべて禁止する。既存負債の消化中にやむを得ず設ける一時的な凍結機構は、毎回の実行で項目ごとの `warning[...]` 診断と GitHub Actions の `::warning::` アノテーションを継続出力し、残件が 0 に達したら必ず削除する。

@@ -24,7 +24,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{actor::ClassicActorSystemProvider, timing::timeout::Timeout};
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
   graph_ops::GraphDsl,
   interpreter::GraphInterpreter,

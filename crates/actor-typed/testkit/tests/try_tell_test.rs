@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
-use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
 use fraktor_testkit_typed::behavior_test_kit::TestInbox;
 
 // `try_tell` of the system and of its guardian delivers each

@@ -20,7 +20,7 @@ use crate::effector::{
 };
 use crate::effector::{system_on_threads, PATIENCE};
 use crate::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::{poison_pill::PoisonPill, Behavior, Behaviors, Signal, SupervisorStrategy},

@@ -17,7 +17,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerS
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_examples::{
   typed_mini_rate_limiter::{rate_limiter, Command as LimiterCommand, Permit, Request},
   typed_tail_chopping::{tail_chopping, Lookup, Outcome},

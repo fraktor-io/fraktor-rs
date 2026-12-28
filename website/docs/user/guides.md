@@ -93,7 +93,7 @@ Do not keep the only `ActorSystem` value in a `static`. Nothing drops it, so the
 When an actor needs a typed reply from another actor, include a `reply_to: ActorRef<Response>` field in the request message and adapt incoming responses with `ctx.message_adapter`:
 
 ```rust
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };
@@ -136,7 +136,7 @@ Use `Behaviors::try_receive_message` to return typed errors and attach recovery 
 ```rust
 use std::{io, num::TryFromIntError, time::Duration};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
 };
@@ -183,7 +183,7 @@ In `typed_timer_buncher`, the first item starts the timer. Only later items trig
 ```rust
 use std::{num::NonZeroUsize, time::Duration};
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   timer::TimerScheduler,
@@ -235,7 +235,7 @@ fn collect(
 Wrap a behavior in `Behaviors::with_stash` to buffer messages while an actor loads state or completes an asynchronous write, then replay them in FIFO order with `buffer.unstash_all(ctx, next_behavior)`:
 
 ```rust
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   stash::StashBuffer,
 };

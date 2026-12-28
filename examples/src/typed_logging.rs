@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 
 pub use backend_command::BackendCommand;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   logging::{LogLevel, LogOptions, LoggerOps},
   props::ActorTags,

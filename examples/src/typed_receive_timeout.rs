@@ -7,7 +7,7 @@ mod timeout_event;
 
 use std::time::Duration;
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };

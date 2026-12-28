@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::circuit_breaker::config::CircuitBreakerSettings,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,

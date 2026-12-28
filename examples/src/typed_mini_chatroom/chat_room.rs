@@ -2,7 +2,7 @@
 
 //! Chat room actor that spawns one session child per client.
 
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };

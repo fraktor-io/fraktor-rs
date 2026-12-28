@@ -30,7 +30,7 @@ use std::{fmt, sync::Arc};
 
 use crate::support::{dispatchers, executors, setup, thread_name, Spawn};
 use fraktor_actor_kernel::kernel::{actor::scheduler::TaskExecutor, dispatch::Throughput};
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   context::ActorContext,

@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::{
   actor_path::ActorPath,
   scheduler::{Cancellable, TaskExecutor},
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
   behavior::Behavior,
@@ -55,7 +55,7 @@ use crate::behavior_test_kit::{
 /// so the child starts in this context, which records what the child does
 /// with its messages boxed. The test kit of the child takes this record over,
 /// typed, when the test first reads the child.
-use fraktor_actor_typed::internal::supervision::SupervisorSignal;
+use fraktor_actor_typed_kernel::internal::supervision::SupervisorSignal;
 pub(crate) struct StartingChild {
   context: StubbedActorContext<Box<dyn Any + Send>>,
   actor_ref: ActorRef<Box<dyn Any + Send>>,

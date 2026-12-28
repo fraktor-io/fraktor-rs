@@ -16,7 +16,7 @@
 
 //! Request sent to HAL in the typed `ActorContext::ask` example.
 
-use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 
 use super::HalResponse;
 

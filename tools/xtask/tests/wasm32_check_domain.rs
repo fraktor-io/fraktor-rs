@@ -55,6 +55,7 @@ fn reads_the_role_of_every_workspace_name_shape() {
     ("fraktor-actor-kernel", Some(Role::Layer)),
     ("fraktor-actor-domain", Some(Role::Layer)),
     ("fraktor-actor-typed-domain", Some(Role::Layer)),
+    ("fraktor-actor-typed-kernel", Some(Role::Layer)),
     ("fraktor-actor-port", Some(Role::Layer)),
     ("fraktor-persistence-domain", Some(Role::Layer)),
     ("fraktor-persistence-typed-domain", Some(Role::Layer)),
@@ -108,7 +109,7 @@ const WORDS: [(&str, Word); 10] = [
 fn classifies_every_two_and_three_word_name() {
   const TWO: [&str; 5] = ["kernel", "port", "domain", "typed", "query"];
   for (second, second_word) in WORDS {
-    let name = format!("fraktor-actor-{second}");
+    let name = format!("fraktor-remote-{second}");
     let shape = NameShape::Two(second_word);
     let expected = TWO.contains(&second).then_some(Role::Layer);
     assert_eq!((name_shape(&name), classify_role(shape), role(&name)), (shape, expected, expected), "{name}");

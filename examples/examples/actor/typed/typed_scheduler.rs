@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::Clock;
-use fraktor_actor_typed::actor_system::ActorSystem;
+use fraktor_actor_typed_kernel::actor_system::ActorSystem;
 use fraktor_examples::{
   run_example,
   typed_scheduler::{drive_for, record_at, tick_actor, ManualClock, TickCommand, TICK_STEP},

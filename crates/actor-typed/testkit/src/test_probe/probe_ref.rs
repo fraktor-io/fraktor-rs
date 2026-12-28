@@ -19,7 +19,7 @@
 use core::any::{Any, TypeId};
 
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
-use fraktor_actor_typed::{actor_ref::ActorRef, internal::actor_ref::ActorRefImpl};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, internal::actor_ref::ActorRefImpl};
 
 use crate::test_probe::probe_command::ProbeCommand;
 

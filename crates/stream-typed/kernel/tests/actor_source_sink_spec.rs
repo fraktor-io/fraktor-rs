@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   timing::timeout::Timeout,
 };
-use fraktor_actor_typed::{
+use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, behavior::Behaviors,
   context::ActorContext as TypedActorContext,
 };
