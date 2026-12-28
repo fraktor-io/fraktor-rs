@@ -38,6 +38,7 @@ module persistence_typed_domain_judgments_contract {
     deleteSnapSeq: int,
     deleteEventsTo: MaybeInt,
     recoveryChecked: bool,
+    recoveryEvents: int,
     recoveryReplayed: int,
     recoverySnapshot: bool,
     mode: Mode,
@@ -50,7 +51,7 @@ module persistence_typed_domain_judgments_contract {
     | Init
     | ConfigureRetention({ events: int, keep: int, deleteEvents: bool })
     | EvaluateRetentionDeletion({ snapSeq: int, onlyOne: bool, deleteEvents: bool })
-    | CompleteRecovery({ replayed: int })
+    | CompleteRecovery({ events: int, replayed: int })
     | ChooseMode({ mode: Mode })
 
   // fraktor-added: the single state record variable.
@@ -69,6 +70,7 @@ module persistence_typed_domain_judgments_contract {
     deleteSnapSeq: 0,
     deleteEventsTo: NoneInt,
     recoveryChecked: false,
+    recoveryEvents: 0,
     recoveryReplayed: 0,
     recoverySnapshot: false,
     mode: Persisted,
@@ -85,8 +87,11 @@ module persistence_typed_domain_judgments_contract {
       SomeInt(if (snapSeq > kept) snapSeq - kept else 0)
     }
 
+  // fraktor-added: a caller can build a batch of 0 events with the public variant `SnapshotEvery`, although Pekko refuses it. It saves nothing.
+  pure def hasBatch(events: int): bool = events != 0
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:325
-  pure def snapshotDue(replayed: int): bool = RETENTION_EVENTS <= replayed
+  pure def snapshotDue(events: int, replayed: int): bool = hasBatch(events) and events <= replayed
 
   // fraktor-added: only `Persisted` appends to the journal plugin.
   pure def writes(mode: Mode): bool = mode == Persisted
@@ -138,15 +143,22 @@ module persistence_typed_domain_judgments_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:324-329
-  action completeRecovery(replayed: int): bool = all {
-    state' = { ...state, recoveryChecked: true, recoveryReplayed: replayed, recoverySnapshot: snapshotDue(replayed) },
-    lastAction' = CompleteRecovery({ replayed: replayed }),
+  action completeRecovery(events: int, replayed: int): bool = all {
+    state' = {
+      ...state,
+      recoveryChecked: true,
+      recoveryEvents: events,
+      recoveryReplayed: replayed,
+      recoverySnapshot: snapshotDue(events, replayed),
+    },
+    lastAction' = CompleteRecovery({ events: events, replayed: replayed }),
   }
 
   // fraktor-added: nondeterministic wrapper for completeRecovery in step.
   action stepRecovery: bool = {
+    nondet events = Set(0, RETENTION_EVENTS).oneOf()
     nondet replayed = Set(0, 2, RETENTION_EVENTS, 4).oneOf()
-    completeRecovery(replayed)
+    completeRecovery(events, replayed)
   }
 
   // fraktor-added: an effector is configured with a mode.
@@ -201,8 +213,26 @@ module persistence_typed_domain_judgments_contract {
 
   // fraktor-added: negative control that saves a snapshot after every recovery.
   action mutantRecoveryAlwaysSnapshots(replayed: int): bool = all {
-    state' = { ...state, recoveryChecked: true, recoveryReplayed: replayed, recoverySnapshot: true },
-    lastAction' = CompleteRecovery({ replayed: replayed }),
+    state' = {
+      ...state,
+      recoveryChecked: true,
+      recoveryEvents: RETENTION_EVENTS,
+      recoveryReplayed: replayed,
+      recoverySnapshot: true,
+    },
+    lastAction' = CompleteRecovery({ events: RETENTION_EVENTS, replayed: replayed }),
+  }
+
+  // fraktor-added: negative control that compares the counts only, so a batch of 0 events is always full.
+  action mutantRecoveryCountsZeroBatch(replayed: int): bool = all {
+    state' = {
+      ...state,
+      recoveryChecked: true,
+      recoveryEvents: 0,
+      recoveryReplayed: replayed,
+      recoverySnapshot: 0 <= replayed,
+    },
+    lastAction' = CompleteRecovery({ events: 0, replayed: replayed }),
   }
 
   // fraktor-added: negative control that keeps the writes of `Deferred`.
@@ -236,7 +266,12 @@ module persistence_typed_domain_judgments_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorRetentionSpec.scala:584-626
   val recoverySnapshotsOnlyFullBatch: bool =
-    state.recoveryChecked implies (state.recoverySnapshot iff not(state.recoveryReplayed < RETENTION_EVENTS))
+    (state.recoveryChecked and state.recoveryEvents > 0) implies
+      (state.recoverySnapshot iff not(state.recoveryReplayed < state.recoveryEvents))
+
+  // fraktor-added: a batch of 0 events never saves a snapshot after a recovery.
+  val recoveryOfZeroBatchSavesNothing: bool =
+    (state.recoveryChecked and state.recoveryEvents == 0) implies not(state.recoverySnapshot)
 
   // fraktor-added: what a mode writes and keeps, as #886 defines the three modes.
   val modeDecidesWhatIsKept: bool = and {
@@ -250,6 +285,7 @@ module persistence_typed_domain_judgments_contract {
     retentionDeletesNeverBeyondSnapshot,
     retentionDeletesOnlyWhenEnabled,
     recoverySnapshotsOnlyFullBatch,
+    recoveryOfZeroBatchSavesNothing,
     modeDecidesWhatIsKept,
   }
 
@@ -270,10 +306,17 @@ module persistence_typed_domain_judgments_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorRetentionSpec.scala:584-626
   run snapshotAfterRecoveryTest =
     init
-      .then(completeRecovery(0)).expect(invariant and not(state.recoverySnapshot))
-      .then(completeRecovery(2)).expect(invariant and not(state.recoverySnapshot))
-      .then(completeRecovery(3)).expect(invariant and state.recoverySnapshot)
-      .then(completeRecovery(4)).expect(invariant and state.recoverySnapshot)
+      .then(completeRecovery(3, 0)).expect(invariant and not(state.recoverySnapshot))
+      .then(completeRecovery(3, 2)).expect(invariant and not(state.recoverySnapshot))
+      .then(completeRecovery(3, 3)).expect(invariant and state.recoverySnapshot)
+      .then(completeRecovery(3, 4)).expect(invariant and state.recoverySnapshot)
+
+  // fraktor-added: a batch of 0 events saves no snapshot, whether the recovery replayed events or not.
+  run zeroBatchRecoveryTest =
+    init
+      .then(completeRecovery(0, 0)).expect(invariant and not(state.recoverySnapshot))
+      .then(completeRecovery(3, 3)).expect(invariant and state.recoverySnapshot)
+      .then(completeRecovery(0, 3)).expect(invariant and not(state.recoverySnapshot))
 
   // fraktor-added: the three modes, from the one that keeps most to the one that keeps nothing.
   run persistenceModesTest =
@@ -303,8 +346,14 @@ module persistence_typed_domain_judgments_contract {
   // fraktor-added: negative control run violating recoverySnapshotsOnlyFullBatch.
   run mutantRecoveryAlwaysSnapshotsTest =
     init
-      .then(completeRecovery(3)).expect(invariant and state.recoverySnapshot)
+      .then(completeRecovery(3, 3)).expect(invariant and state.recoverySnapshot)
       .then(mutantRecoveryAlwaysSnapshots(2)).expect(not(recoverySnapshotsOnlyFullBatch) and not(invariant))
+
+  // fraktor-added: negative control run violating recoveryOfZeroBatchSavesNothing.
+  run mutantRecoveryCountsZeroBatchTest =
+    init
+      .then(completeRecovery(0, 3)).expect(invariant and not(state.recoverySnapshot))
+      .then(mutantRecoveryCountsZeroBatch(3)).expect(not(recoveryOfZeroBatchSavesNothing) and not(invariant))
 
   // fraktor-added: negative control run violating modeDecidesWhatIsKept.
   run mutantDeferredRetainsTest =
