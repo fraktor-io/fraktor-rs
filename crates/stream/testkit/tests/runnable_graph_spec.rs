@@ -15,19 +15,34 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../scaladsl/RunnableGraphSpec.scala` (#1888).
+//!
+//! The conversions between the Scala and the Java DSL (`:37-45`) are not ported: Rust has one DSL.
 
 extern crate fraktor_actor;
 
 use std::sync::Arc;
 
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
+  attributes::{AsyncBoundaryAttribute, Attributes, NameAttribute},
   boundary::CancellingSubscriber,
   dsl::{RunnableGraph, Sink, Source},
   traversal::Keep,
 };
 
 use super::stream_system::StreamSystem;
+
+/// A RunnableGraph must: suitably override attribute handling methods (`RunnableGraphSpec.scala:26-35`).
+#[test]
+fn suitably_override_attribute_handling_methods() {
+  let graph = Source::<i32>::from_vec(Vec::new())
+    .to(Sink::ignore())
+    .async_boundary()
+    .add_attributes(Attributes::none())
+    .named("useless");
+
+  assert_eq!(graph.attributes().get::<NameAttribute>(), Some(&NameAttribute::new("useless")));
+  assert_eq!(graph.attributes().get::<AsyncBoundaryAttribute>(), Some(&AsyncBoundaryAttribute));
+}
 
 #[test]
 fn runnable_graph_attribute_operations_preserve_type_and_mat_value() {
