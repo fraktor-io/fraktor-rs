@@ -904,15 +904,7 @@ impl ActorRef {
   /// no actor reach them. A function reference, a temporary replier and a
   /// handle whose system is gone have none.
   pub fn provider_dead_letters(&self) -> Option<ActorRef> {
-    match self.endpoint() {
-      | Endpoint::Mailbox(mailbox) => mailbox.executor().and_then(|executor| executor.dead_letters()),
-      | Endpoint::Routed(routed) => routed.head_mailbox().executor().and_then(|executor| executor.dead_letters()),
-      | Endpoint::DeadLetters(_) => Some(self.clone()),
-      | Endpoint::GatedBoundary(gated) => gated.gate.dead_letters(),
-      | Endpoint::RoutedBoundary(routed) => routed.gate.as_ref().and_then(BoundaryGate::dead_letters),
-      | Endpoint::Remote(remote) => remote.owner.upgrade().map(|tables| tables.dead_letters()),
-      | Endpoint::Boundary(_) => None,
-    }
+    self.endpoint().provider_dead_letters(self)
   }
 
   /// Returns whether this handle and `other` send to the same place.
@@ -925,18 +917,7 @@ impl ActorRef {
   /// of the boundary its system was created with. A handle to its own
   /// boundary, such as a function reference or a temporary replier, has none.
   pub(crate) fn system_tables(&self) -> Option<Arc<SharedTables>> {
-    match self.endpoint() {
-      | Endpoint::Mailbox(mailbox) => mailbox.executor()?.system_tables(),
-      | Endpoint::GatedBoundary(gated) => gated.gate.system_tables(),
-      | Endpoint::RoutedBoundary(routed) => match &routed.gate {
-        | Some(gate) => gate.system_tables(),
-        | None => routed.owner.as_ref()?.upgrade(),
-      },
-      | Endpoint::DeadLetters(dead_letters) => dead_letters.owner.get()?.upgrade(),
-      | Endpoint::Routed(routed) => routed.head_mailbox().executor()?.system_tables(),
-      | Endpoint::Remote(remote) => remote.owner.upgrade(),
-      | Endpoint::Boundary(_) => None,
-    }
+    self.endpoint().system_tables()
   }
 
   /// Returns the contexts whose blocking waits may drive the system this
@@ -948,17 +929,7 @@ impl ActorRef {
   /// a mailbox whose system is gone.
   #[cfg(feature = "blocking-api")]
   pub(crate) fn wait_drivers(&self) -> Option<Arc<WaitDrivers>> {
-    match self.endpoint() {
-      | Endpoint::Mailbox(mailbox) => mailbox.executor().and_then(|executor| executor.wait_drivers()),
-      | Endpoint::GatedBoundary(gated) => gated.gate.wait_drivers(),
-      | Endpoint::RoutedBoundary(routed) => routed.gate.as_ref().and_then(BoundaryGate::wait_drivers),
-      | Endpoint::DeadLetters(dead_letters) => {
-        dead_letters.owner.get().and_then(Weak::upgrade).map(|tables| tables.wait_drivers())
-      },
-      | Endpoint::Routed(routed) => routed.head_mailbox().executor().and_then(|executor| executor.wait_drivers()),
-      | Endpoint::Remote(remote) => remote.owner.upgrade().map(|tables| tables.wait_drivers()),
-      | Endpoint::Boundary(_) => None,
-    }
+    self.endpoint().wait_drivers()
   }
 
   /// Returns the actor tree of the system this handle sends into, where an
@@ -975,15 +946,7 @@ impl ActorRef {
   /// address of its shard boundary. A handle to a mailbox whose system is
   /// gone has no key, and no system answers to zero.
   pub(crate) fn system_key(&self) -> usize {
-    match self.endpoint() {
-      | Endpoint::Mailbox(mailbox) => mailbox.executor().map_or(0, |executor| executor.key()),
-      | Endpoint::Boundary(boundary) => Arc::as_ptr(boundary) as *const () as usize,
-      | Endpoint::GatedBoundary(gated) => Arc::as_ptr(&gated.boundary) as *const () as usize,
-      | Endpoint::RoutedBoundary(routed) => Arc::as_ptr(&routed.boundary) as *const () as usize,
-      | Endpoint::DeadLetters(dead_letters) => Arc::as_ptr(&dead_letters.boundary) as *const () as usize,
-      | Endpoint::Routed(routed) => routed.head_mailbox().executor().map_or(0, |executor| executor.key()),
-      | Endpoint::Remote(remote) => Arc::as_ptr(remote) as usize,
-    }
+    self.endpoint().system_key()
   }
 }
 
