@@ -11790,6 +11790,86 @@
       "qnt_closure_hash": "e6f46a3c8ad5ece642c4619f53a9740ed4400bbd38fc391d61acc4fd78b407b5",
       "itf_json_hash": "4658d255e7018bd5d39c1ae2b9226e2bf42bf1c4364cd0100ee43a1e09172366"
     },
+    "event_sourced_behavior_journal_failure_contract/backoffRecoveryTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_journal_failure_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_journal_failure_contract/backoffRecoveryTest.itf.json",
+      "kind": "test",
+      "test": "backoffRecoveryTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
+      "itf_json_hash": "5889eb73b0a12beab861828b60e648e1d4e4371984339487c5177695d2f8075c"
+    },
+    "event_sourced_behavior_journal_failure_contract/backoffTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_journal_failure_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_journal_failure_contract/backoffTest.itf.json",
+      "kind": "test",
+      "test": "backoffTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
+      "itf_json_hash": "d6db303201f60a74388f37669c10ccd54fe49a15a1edb185a0752072bc01f120"
+    },
+    "event_sourced_behavior_journal_failure_contract/defaultRecoveryTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_journal_failure_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_journal_failure_contract/defaultRecoveryTest.itf.json",
+      "kind": "test",
+      "test": "defaultRecoveryTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
+      "itf_json_hash": "1038770a0d34ea35c7adb7dcb1364830c03054b2654ff05c7ffb1a8fa9b3bb0c"
+    },
+    "event_sourced_behavior_journal_failure_contract/defaultWriteTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_journal_failure_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_journal_failure_contract/defaultWriteTest.itf.json",
+      "kind": "test",
+      "test": "defaultWriteTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
+      "itf_json_hash": "83508f2478d3e4f7424fed2b368aa9e950c890a05344698767f24b4f4218965b"
+    },
+    "event_sourced_behavior_journal_failure_contract/mutant/BugOuterRestartsRecovery": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_journal_failure_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_journal_failure_contract/mutant/BugOuterRestartsRecovery.itf.json",
+      "kind": "test",
+      "test": "defaultRecoveryTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
+      "itf_json_hash": "c4d45a593a4d0f3c4253123892649b81e3de0636db51d41d36d83bdd4e399cf7"
+    },
+    "event_sourced_behavior_journal_failure_contract/mutant/BugRejectionStops": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_journal_failure_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_journal_failure_contract/mutant/BugRejectionStops.itf.json",
+      "kind": "test",
+      "test": "rejectionTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
+      "itf_json_hash": "b92d46b3ce384808d2c507d519eef3a18b0797ffc380673b60cbb72471475cf5"
+    },
+    "event_sourced_behavior_journal_failure_contract/mutant/BugStopsAfterBackoff": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_journal_failure_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_journal_failure_contract/mutant/BugStopsAfterBackoff.itf.json",
+      "kind": "test",
+      "test": "backoffRecoveryTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
+      "itf_json_hash": "b31862ce4ad697a49499468a86849762601b8f90a65244e372312b6d4e8a13a9"
+    },
+    "event_sourced_behavior_journal_failure_contract/rejectionTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_journal_failure_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_journal_failure_contract/rejectionTest.itf.json",
+      "kind": "test",
+      "test": "rejectionTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
+      "itf_json_hash": "ad70b120996ab5e174c5615d6e1a008bf0732512a7f5353e8508f9f626958411"
+    },
     "event_stream_init_impl/event_stream_init_stepBugCheckStoreSplit": {
       "spec": "crates/actor/kernel/specs/impl/event_stream_init_impl.qnt",
       "trace": "itf-cache/traces/event_stream_init_impl/event_stream_init_stepBugCheckStoreSplit.itf.json",
