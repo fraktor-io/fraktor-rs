@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+  "source": "crates/remote/kernel/tests/remote_failure_detector_registry_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-failure-detector-registry-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_failure_detector_registry_mbt_test",
+  "job": "quint",
+  "step": "Remote kernel MBT",
+  "test": "failure_detector_registry_replays_all_runs"
+}

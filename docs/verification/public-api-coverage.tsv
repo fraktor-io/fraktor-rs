@@ -1434,6 +1434,7 @@ pub const fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::payload_o
 pub const fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::message(&self) -> &M	remote-envelope-paths
 pub const fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::new(message: M) -> Self	remote-envelope-paths
 pub const fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::new(factory: F) -> Self	remote-failure-detector-runtime
+pub const fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::with_resource_name(mut self, resource_name: fn (&K) -> String) -> Self	remote-failure-detector-registry
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::intervals(&self) -> &VecDeque<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::history(&self) -> &HeartbeatHistory	stored-value
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::last_timestamp_ms(&self) -> Option<u64>	stored-value
@@ -6762,9 +6763,17 @@ pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::new(entry_coun
 pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::try_mark_dirty(&mut self, slot_offset: usize) -> bool	remote-rolling-event-log
 pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::write_byte(&mut self, offset: usize, value: u8)	remote-rolling-event-log
 pub fn fraktor_remote_kernel::kernel::failure_detector::DeadlineFailureDetector::new(pause: Duration, interval: Duration, clock: C) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::detector(&self, resource: &K) -> Option<Arc<D>>	remote-failure-detector-registry
+pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::heartbeat(&self, resource: K)	remote-failure-detector-registry
+pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::is_available(&self, resource: &K) -> bool	remote-failure-detector-registry
+pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::is_monitoring(&self, resource: &K) -> bool	remote-failure-detector-registry
+pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::new(detector_factory: F, resource_name: fn (&K) -> String) -> Self	remote-failure-detector-registry
+pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::remove(&self, resource: &K)	remote-failure-detector-registry
+pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::reset(&self)	remote-failure-detector-registry
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::heartbeat(&mut self)	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::is_available(&self) -> bool	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::is_monitoring(&self) -> bool	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::set_address(&mut self, _address: &str)	remote-failure-detector-registry
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::detector(&self, resource: &K) -> Option<&D>	stored-value
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::heartbeat(&mut self, resource: K)	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::is_available(&self, resource: &K) -> bool	remote-failure-detector-runtime
@@ -6779,6 +6788,7 @@ pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_dete
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::new(settings: PhiAccrualSettings, clock: C) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::phi(&self) -> f64	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::phi_for(time_diff_ms: i64, mean_ms: f64, std_deviation_ms: f64) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::with_event_stream(mut self, event_stream: EventStream) -> Self	remote-failure-detector-registry
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_threshold(mut self, threshold: f64) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::new(number_of_lanes: usize) -> Self	remote-duplicate-flush
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::pull(&mut self) -> Option<FlushItem>	remote-duplicate-flush
@@ -13097,6 +13107,7 @@ pub struct fraktor_remote_kernel::kernel::envelope::PooledFrame	remote-artery-co
 pub struct fraktor_remote_kernel::kernel::envelope::ReusableOutboundEnvelope<M>	remote-artery-codec-lanes
 pub struct fraktor_remote_kernel::kernel::event_log::RollingEventLog	remote-rolling-event-log
 pub struct fraktor_remote_kernel::kernel::failure_detector::DeadlineFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
+pub struct fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry<K, F, D>	remote-failure-detector-registry
 pub struct fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry<K, F, D>	remote-failure-detector-runtime
 pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory	remote-failure-detector-runtime
 pub struct fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
