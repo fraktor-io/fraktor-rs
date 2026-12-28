@@ -102,11 +102,15 @@ impl Scene {
     let accepted = runtime.block_on(listener.accept()).expect("accept");
     assert_eq!(accepted.remote_address(), peer.local_addr().expect("address of the peer"));
     let counter = Arc::clone(&wake_ups);
-    let port = accepted.register(move || {
-      counter.fetch_add(1, Ordering::Relaxed);
-    });
+    let mut port = None;
+    accepted.register(
+      |connection| port = Some(connection),
+      move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+      },
+    );
     Self {
-      port: Some(port),
+      port,
       peer: Some(peer),
       peer_view: PeerView::Open,
       peer_received: 0,

@@ -7152,7 +7152,7 @@ pub fn fraktor_stream_adaptor_deflate::MinizInflater::new(nowrap: bool) -> Self	
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSink::new(writer: impl Write + Send + 'static) -> Self	stream-std-blocking-byte-sink
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read + Send + 'static) -> Self	stream-io-std-blocking-source
 pub fn fraktor_stream_adaptor_std::StdBlockingWait::until<T>(deadline: impl Into<Option<Instant>>, mut poll: impl FnMut(&mut Context<'_>) -> Poll<T>) -> Option<T>	stream-converter-input-sink
-pub fn fraktor_stream_adaptor_tokio::tcp::TokioEstablishedTcpConnection::register(self, on_events: impl Fn() + Send + 'static) -> TokioTcpConnection	stream-tokio-tcp
+pub fn fraktor_stream_adaptor_tokio::tcp::TokioEstablishedTcpConnection::register(self, attach: impl FnOnce(TokioTcpConnection), on_events: impl Fn() + Send + 'static)	stream-tokio-tcp
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor

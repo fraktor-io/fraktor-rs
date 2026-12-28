@@ -85,17 +85,21 @@ impl TokioEstablishedTcpConnection {
 
   /// Hands the connection to a stream (`Tcp.Register`, `TcpStages.scala:298,323`).
   ///
-  /// The connection calls `on_events` on a Tokio worker whenever it has a new event. The callback
-  /// has to make the stream call `poll_event`, for example through the `poll_events` of the
-  /// stage's handle, and must not block.
-  #[must_use]
-  pub fn register(self, on_events: impl Fn() + Send + 'static) -> TokioTcpConnection {
+  /// `attach` has to give the connection to the stream before it returns, for example through the
+  /// `connect` of the stage's handle. The connection starts only then, as in Pekko, where the stage
+  /// knows its connection before it sends `Register` (`TcpStages.scala:318-323`). So no wake-up can
+  /// arrive before the connection, not even when the runtime has already stopped.
+  ///
+  /// The connection calls `on_events` whenever it has a new event: on a Tokio worker, or on the
+  /// thread that stops the runtime or registers after that. The callback has to make the stream call
+  /// `poll_event`, for example through the `poll_events` of the stage's handle, and must not block.
+  pub fn register(self, attach: impl FnOnce(TokioTcpConnection), on_events: impl Fn() + Send + 'static) {
     let (requests, commands) = unbounded_channel();
     let (events, reported) = unbounded_channel();
     let task = ConnectionTask::new(self.socket, commands, EventReporter::new(events, Box::new(on_events)));
+    attach(TokioTcpConnection::new(requests, reported));
     // The task ends by itself after its last event, or once the stream has dropped its end.
     drop(self.handle.spawn(task.serve()));
-    TokioTcpConnection::new(requests, reported)
   }
 }
 
