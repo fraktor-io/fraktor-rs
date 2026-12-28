@@ -38,6 +38,7 @@ pub mod outbound_stream;
 mod path_hash;
 pub mod quarantine;
 pub mod remote_daemon;
+pub mod remote_deployer;
 pub mod remote_deployment;
 pub mod remote_provider;
 pub mod remote_watcher;

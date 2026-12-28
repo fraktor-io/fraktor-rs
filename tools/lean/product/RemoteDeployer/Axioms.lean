@@ -1,0 +1,13 @@
+import RemoteDeployer
+
+#print axioms RemoteDeployer.Proofs.verdict_refines
+#print axioms RemoteDeployer.Proofs.remote_key_takes_precedence_over_target_nodes
+#print axioms RemoteDeployer.Proofs.unparseable_remote_key_always_errors
+#print axioms RemoteDeployer.Proofs.malformed_target_node_fails_every_router
+#print axioms RemoteDeployer.Proofs.target_nodes_wraps_only_pools_never_groups_or_no_router
+#print axioms RemoteDeployer.Proofs.nested_remote_router_always_rejected
+#print axioms RemoteDeployer.Proofs.hop_elements
+#print axioms RemoteDeployer.Proofs.search_below_hop
+#print axioms RemoteDeployer.Proofs.lookup_refines
+#print axioms RemoteDeployer.Proofs.lookup_remotes_of_hops
+#print axioms RemoteDeployer.Proofs.lookup_remotes_strips_exact_triples_and_terminates
