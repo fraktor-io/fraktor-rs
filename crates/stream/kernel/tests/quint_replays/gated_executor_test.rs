@@ -14,11 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The hold of a [`GatedExecutor`] starts only once no earlier run is left.
+//! The hold of a [`GatedExecutor`] starts only once no earlier run is left, and a shutdown loses none
+//! of the runs that it keeps.
 
 use std::{sync::mpsc, thread, time::Duration};
 
-use fraktor_actor_port::{DispatcherExecutorFactory, Runnable};
+use fraktor_actor_port::{DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 use crate::{gated_executor::GatedExecutor, test_time::TestTime};
 
@@ -59,4 +60,29 @@ fn hold_waits_for_the_run_that_came_before_it() {
   gated.release();
   run.recv_timeout(limit).expect("the run that was kept runs after the release");
   threads.shutdown();
+}
+
+// Dispatcher.scala:135-140, ThreadPoolBuilder.scala:316-321: the shutdown of an executor is orderly (#3391).
+#[test]
+fn a_shutdown_refuses_new_runs_and_loses_none_that_the_gate_keeps() {
+  let gated = GatedExecutor::new();
+  let threads = gated.create("gated");
+  gated.hold();
+  let (ran, runs) = mpsc::channel();
+  for number in 0..2 {
+    let ran = ran.clone();
+    let kept = Runnable::new(move || ran.send(number).expect("the test waits for the run"));
+    threads.execute(kept).expect("the gate keeps it");
+  }
+
+  threads.shutdown();
+  let late = threads.execute(Runnable::new(|| {}));
+  assert!(matches!(late, Err(ExecutionFailure::Rejected(_))), "a run came after the shutdown: {late:?}");
+  assert_eq!(gated.held_runs(), 2, "the gate keeps what came before the shutdown, and nothing else");
+
+  gated.release();
+  let limit = TestTime::dilated(Duration::from_secs(5));
+  let mut numbers = [(); 2].map(|()| runs.recv_timeout(limit).expect("a run that was kept runs after the release"));
+  numbers.sort_unstable();
+  assert_eq!(numbers, [0, 1]);
 }
