@@ -227,10 +227,10 @@ const LINT_STEP_CONTRACTS: &[LintStepContract] = &[
     env:      &[("RUSTFLAGS", Some("-D warnings"))],
     commands: &[
       "cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf",
-      "cargo check -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf",
+      "cargo check -p 'fraktor-actor-*domain' --target thumbv7em-none-eabihf",
       "cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf",
       "cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf",
-      "cargo check -p fraktor-actor-typed --target thumbv7em-none-eabihf",
+      "cargo check -p 'fraktor-actor-typed*' --target thumbv7em-none-eabihf",
       "cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf",
     ],
   },

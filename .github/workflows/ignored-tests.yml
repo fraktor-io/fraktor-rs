@@ -44,6 +44,9 @@ jobs:
   # `--workspace` turns on through other members: `actor` asks for
   # `fraktor-actor/tokio`, so no test behind that feature is ever left out.
   # `xtask check-workflows` compares the shards with `IGNORED_TEST_SHARDS`.
+  # A quoted glob matches the crate names before and after the rename of #3427.
+  # Cargo fails when a `-p` glob matches no package, but only warns for
+  # `--exclude`, so `rest` excludes exactly the selectors the other shards use.
   run:
     name: cargo test -- --ignored (${{ matrix.shard }})
     # GitHub's runners, not fraktor-pr, whose machines are for pull requests.
@@ -68,7 +71,7 @@ jobs:
               -p fraktor-persistence-adaptor-std
               -p fraktor-persistence-kernel
           - shard: persistence-typed
-            selection: -p fraktor-persistence-typed
+            selection: -p 'fraktor-persistence-typed*'
           - shard: stream
             selection: >-
               -p fraktor-stream
@@ -94,7 +97,7 @@ jobs:
               --workspace
               --exclude fraktor-persistence-adaptor-std
               --exclude fraktor-persistence-kernel
-              --exclude fraktor-persistence-typed
+              --exclude 'fraktor-persistence-typed*'
               --exclude fraktor-stream
               --exclude fraktor-stream-kernel
               --exclude fraktor-actor

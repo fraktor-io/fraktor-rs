@@ -485,11 +485,13 @@ jobs:
         run: cargo fmt --check
       # The kernel builds without std (#234 stage 0). thumbv7em has 32-bit CAS;
       # thumbv6m, which has none, is added after stage 0b (#243).
-      # The port crate is checked on its own (#931 stage S1, #940), so is the
-      # kernel's domain crate (#1760), and the
+      # The port crate is checked on its own (#931 stage S1, #940), so are the
+      # domain crates of the kernel (#1760) and of the typed layer, and the
       # bundle without std keeps its public entry points as before. The typed
       # layer builds without std too (#1200). So does the library of the
       # examples, whose only module without std is no_std_minimal (#2494).
+      # The two quoted globs match the crate names before and after the renames
+      # of #3425 and #3429. Cargo fails when a `-p` glob matches no package.
       # A warning fails the check: an item that only std or test-support code
       # reads must be built under the same cfg as its reader (#1041).
       - name: cargo check (no_std, thumbv7em)
@@ -498,12 +500,12 @@ jobs:
           RUSTFLAGS: -D warnings
         run: |
           cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf
-          cargo check -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf
+          cargo check -p 'fraktor-actor-*domain' --target thumbv7em-none-eabihf
           cargo check -p fraktor-config-domain --target thumbv7em-none-eabihf
           cargo check -p fraktor-config-kernel --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf
-          cargo check -p fraktor-actor-typed --target thumbv7em-none-eabihf
+          cargo check -p 'fraktor-actor-typed*' --target thumbv7em-none-eabihf
           cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
       # The kernel's blocking waits (#931 stage S7, #947) build only under the
       # kernel crate's feature blocking-api, which the bundle's std turns on

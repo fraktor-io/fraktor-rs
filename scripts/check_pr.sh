@@ -731,8 +731,8 @@ stage "[rust 4/7] cargo check (no_std, thumbv7em)"
 if in_scope fraktor-actor-port; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-port --target thumbv7em-none-eabihf
 fi
-# The kernel's domain crate builds without std on its own (#1760).
-RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf
+# The domain crates of the kernel (#1760) and of the typed layer build without std on their own.
+RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p 'fraktor-actor-*domain' --target thumbv7em-none-eabihf
 if in_scope fraktor-config-domain; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-config-domain --target thumbv7em-none-eabihf
 fi
@@ -747,7 +747,7 @@ if in_scope fraktor-actor; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf
 fi
 if in_scope fraktor-actor-typed; then
-  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-typed --target thumbv7em-none-eabihf
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p 'fraktor-actor-typed*' --target thumbv7em-none-eabihf
 fi
 if in_scope fraktor-stream-kernel; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-stream-kernel --target thumbv7em-none-eabihf
