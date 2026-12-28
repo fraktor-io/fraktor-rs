@@ -85,8 +85,9 @@ module state_sourced_effector_contract {
     if (sent >= 3 and not(lost.contains(3))) two * 10 + 3 else two
   }
 
-  // fraktor-added: the inputs of a row with at most three.
-  pure def members(row: int): Set[int] = Set(row % 10, row / 10 % 10, row / 100).exclude(Set(0))
+  // fraktor-added: whether a row of at most three input numbers contains `d`.
+  pure def hasDigit(row: int, d: int): bool =
+    row % 10 == d or (row / 10) % 10 == d or row / 100 == d
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:379-382
   // fraktor-added: what waits here is handled to its end.
@@ -254,15 +255,20 @@ module state_sourced_effector_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:288-294
   val visibleStateUnchangedUntilCommit: bool =
-    state.phase.in(Set(Handling, Writing, Stopped)) implies state.visible == state.stored
+    (state.phase == Handling or state.phase == Writing or state.phase == Stopped) implies state.visible == state.stored
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:103
   // fraktor-added: a command overtakes what a question left in the stash, so only commands keep the order.
   val stashPreservedAcrossBackoffRestart: bool = {
     val lost = state.dropped.union(state.refused)
+    val expected1 = state.sent >= 1 and not(state.dropped.contains(1)) and not(state.refused.contains(1))
+    val expected2 = state.sent >= 2 and not(state.dropped.contains(2)) and not(state.refused.contains(2))
+    val expected3 = state.sent >= 3 and not(state.dropped.contains(3)) and not(state.refused.contains(3))
     and {
       state.questions == Set() implies joined(state.handled, state.waiting) == kept(state.sent, lost),
-      members(state.handled).union(members(state.waiting)) == members(kept(state.sent, lost)),
+      expected1 == (hasDigit(state.handled, 1) or hasDigit(state.waiting, 1)),
+      expected2 == (hasDigit(state.handled, 2) or hasDigit(state.waiting, 2)),
+      expected3 == (hasDigit(state.handled, 3) or hasDigit(state.waiting, 3)),
     }
   }
 
