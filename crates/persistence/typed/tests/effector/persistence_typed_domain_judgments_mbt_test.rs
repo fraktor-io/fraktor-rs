@@ -17,7 +17,8 @@
 //! 1:1 MBT replay of
 //! `crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt`
 //! against `RetentionCriteria` and `PersistenceMode`, plus negative controls. The replay lives here
-//! because the domain crate has no dependencies. A recovery step also recovers a real effector.
+//! because the domain crate has no dependencies. A recovery step recovers a real effector and observes
+//! the snapshot that it saves.
 
 use std::sync::Arc;
 
@@ -31,7 +32,7 @@ use serde_json::to_value;
 use crate::{
   aggregate_fixture::run_until_idle,
   four_phase_pekko_spec::{base_config, build_kit, seed_events, simple_behavior, MemJournal, MemSnapshotStore},
-  mbt_support_test::{pick, replay_mbt, run_mbt, ReplayDriver},
+  mbt_support_test::{pick, replay_cached, replay_mbt, run_mbt, ReplayDriver},
 };
 
 const SPEC: &str = "../typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt";
@@ -83,6 +84,7 @@ struct Observation {
   delete_snap_seq: u64,
   delete_events_to: MaybeInt,
   recovery_checked: bool,
+  recovery_events: u64,
   recovery_replayed: u64,
   recovery_snapshot: bool,
   mode: Mode,
@@ -122,13 +124,15 @@ impl JudgmentDriver {
     self.0.retains_writes = mode.retains_writes();
   }
 
-  fn complete_recovery(&mut self, replayed: u64) {
-    let retention = RetentionCriteria::snapshot_every(3, 2, true).expect("valid retention");
+  /// Pekko refuses a batch of 0 events (`RetentionCriteriaImpl.scala:33`), and so does `snapshot_every`. The
+  /// variant is public, so a caller can still build one.
+  fn complete_recovery(&mut self, number_of_events: u64, replayed: u64) {
+    let retention =
+      RetentionCriteria::SnapshotEvery { number_of_events, keep_n_snapshots: 2, delete_events_on_snapshot: true };
     self.0.recovery_checked = true;
+    self.0.recovery_events = number_of_events;
     self.0.recovery_replayed = replayed;
-    self.0.recovery_snapshot = retention.snapshot_after_recovery(replayed);
-    let saved = saves_snapshot_after_recovery(retention, replayed);
-    assert_eq!(saved, self.0.recovery_snapshot, "snapshot after a recovery of {replayed} events");
+    self.0.recovery_snapshot = saves_snapshot_after_recovery(retention, replayed);
   }
 }
 
@@ -158,7 +162,7 @@ impl ItfReplayDriver for JudgmentDriver {
         let upper = retention.events_to_delete(seen.delete_snap_seq, pick(step, "onlyOne"));
         seen.delete_events_to = upper.map_or(MaybeInt::NoneInt, MaybeInt::SomeInt);
       },
-      | "CompleteRecovery" => self.complete_recovery(pick(step, "replayed")),
+      | "CompleteRecovery" => self.complete_recovery(pick(step, "events"), pick(step, "replayed")),
       | "ChooseMode" => self.choose_mode(pick(step, "mode")),
       | other => panic!("unknown judgment {other}"),
     }
@@ -190,55 +194,67 @@ impl State<JudgmentDriver> for Observation {
 
 impl ReplayDriver for JudgmentDriver {}
 
+/// Each run of the spec with its number of states.
+const RUNS: &[(&str, usize)] = &[
+  ("retentionZeroRejectedTest", 4),
+  ("retentionDeletionTest", 4),
+  ("snapshotAfterRecoveryTest", 5),
+  ("zeroBatchRecoveryTest", 4),
+  ("persistenceModesTest", 4),
+];
+
+/// Each run that breaks one rule of the spec, with the first field in which the product differs.
+const BROKEN_RUNS: &[(&str, &str)] = &[
+  (
+    "mutantRetentionAcceptsZeroTest",
+    r#"step 2 ConfigureRetention.configVerdict: expected {"tag":"Accepted"}, got {"tag":"Rejected"}"#,
+  ),
+  (
+    "mutantRetentionDeletesBeyondSnapshotTest",
+    r#"step 2 EvaluateRetentionDeletion.deleteEventsTo: expected {"tag":"SomeInt","value":13}, got {"tag":"SomeInt","value":12}"#,
+  ),
+  (
+    "mutantRetentionDeletesWhenOffTest",
+    r#"step 2 EvaluateRetentionDeletion.deleteEventsTo: expected {"tag":"SomeInt","value":6}, got {"tag":"NoneInt"}"#,
+  ),
+  ("mutantRecoveryAlwaysSnapshotsTest", "step 2 CompleteRecovery.recoverySnapshot: expected true, got false"),
+  ("mutantRecoveryCountsZeroBatchTest", "step 2 CompleteRecovery.recoverySnapshot: expected true, got false"),
+  ("mutantDeferredRetainsTest", "step 2 ChooseMode.retainsWrites: expected true, got false"),
+  ("mutantEphemeralWritesJournalTest", "step 2 ChooseMode.writesJournal: expected true, got false"),
+];
+
+fn assert_rejects_broken_runs(replay: impl Fn(&str) -> Result<usize, String>) {
+  for (run, divergence) in BROKEN_RUNS {
+    assert_eq!(replay(run), Err(format!("{run} {divergence}")));
+  }
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn typed_domain_judgments_replays_all_runs() {
-  let runs = [
-    ("retentionZeroRejectedTest", 4),
-    ("retentionDeletionTest", 4),
-    ("snapshotAfterRecoveryTest", 5),
-    ("persistenceModesTest", 4),
-  ];
-  replay_mbt(SPEC, &runs, JudgmentDriver::new);
+  replay_mbt(SPEC, RUNS, JudgmentDriver::new);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn typed_domain_judgments_rejects_broken_runs() {
-  for (run, divergence) in [
-    (
-      "mutantRetentionAcceptsZeroTest",
-      r#"step 2 ConfigureRetention.configVerdict: expected {"tag":"Accepted"}, got {"tag":"Rejected"}"#,
-    ),
-    (
-      "mutantRetentionDeletesBeyondSnapshotTest",
-      r#"step 2 EvaluateRetentionDeletion.deleteEventsTo: expected {"tag":"SomeInt","value":13}, got {"tag":"SomeInt","value":12}"#,
-    ),
-    (
-      "mutantRetentionDeletesWhenOffTest",
-      r#"step 2 EvaluateRetentionDeletion.deleteEventsTo: expected {"tag":"SomeInt","value":6}, got {"tag":"NoneInt"}"#,
-    ),
-    ("mutantRecoveryAlwaysSnapshotsTest", "step 2 CompleteRecovery.recoverySnapshot: expected true, got false"),
-    ("mutantDeferredRetainsTest", "step 2 ChooseMode.retainsWrites: expected true, got false"),
-    ("mutantEphemeralWritesJournalTest", "step 2 ChooseMode.writesJournal: expected true, got false"),
-  ] {
-    assert_eq!(run_mbt(SPEC, run, JudgmentDriver::new()), Err(format!("{run} {divergence}")));
+  assert_rejects_broken_runs(|run| run_mbt(SPEC, run, JudgmentDriver::new()));
+}
+
+#[test]
+fn typed_domain_judgments_match_the_cached_runs() {
+  for (run, states) in RUNS {
+    assert_eq!(replay_cached(SPEC, run, JudgmentDriver::new()), Ok(*states), "{run}");
   }
 }
 
-/// Pekko refuses a batch of 0 events (`RetentionCriteriaImpl.scala:33`). `RetentionCriteria::SnapshotEvery`
-/// is public, so a caller can still build one.
 #[test]
-fn a_batch_of_zero_events_saves_no_snapshot_after_recovery() {
-  let retention =
-    RetentionCriteria::SnapshotEvery { number_of_events: 0, keep_n_snapshots: 1, delete_events_on_snapshot: false };
-  for replayed in [0, 3] {
-    assert!(!saves_snapshot_after_recovery(retention, replayed), "after a recovery of {replayed} events");
-  }
+fn typed_domain_judgments_reject_each_cached_broken_run() {
+  assert_rejects_broken_runs(|run| replay_cached(SPEC, run, JudgmentDriver::new()));
 }
 
 #[test]
 fn every_observed_field_is_compared() {
   let observed = to_value(JudgmentDriver::new().observe_state().unwrap()).unwrap();
-  assert_eq!(observed.as_object().unwrap().len(), 13);
+  assert_eq!(observed.as_object().unwrap().len(), 14);
 }
