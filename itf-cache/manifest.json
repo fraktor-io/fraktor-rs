@@ -31512,6 +31512,199 @@
       "qnt_closure_hash": "2e5ec4485bc4d8588fbd310809498fc7da4ee2909226f1acdb5c85f21802fae0",
       "itf_json_hash": "d867d37d3e2def1d3e1e52c2284b71d3174324079342e918bde9e22796cbbd91"
     },
+    "remote_failure_detector_registry_contract/firstHeartbeatAfterAFailureDoesNotWarnTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/firstHeartbeatAfterAFailureDoesNotWarnTest.itf.json",
+      "kind": "test",
+      "test": "firstHeartbeatAfterAFailureDoesNotWarnTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "0dc67f4e5710951963d143250b88dfca5041161f439eb138f8ee7671599517e0"
+    },
+    "remote_failure_detector_registry_contract/intervalAtTwoThirdsOfThePauseWarnsTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/intervalAtTwoThirdsOfThePauseWarnsTest.itf.json",
+      "kind": "test",
+      "test": "intervalAtTwoThirdsOfThePauseWarnsTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "c9e7eba013c62578b86b1a74e09701b0a61522532ad0ba53ac86a27bb1390028"
+    },
+    "remote_failure_detector_registry_contract/mutantCreatesTwoDetectorsTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantCreatesTwoDetectorsTest.itf.json",
+      "kind": "test",
+      "test": "mutantCreatesTwoDetectorsTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "3d372324068e3fed7d37d1b7efbfffa7b33e1655d9d238f3a99c9ef048cb70be"
+    },
+    "remote_failure_detector_registry_contract/mutantLosesAnOverlappingHeartbeatTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantLosesAnOverlappingHeartbeatTest.itf.json",
+      "kind": "test",
+      "test": "mutantLosesAnOverlappingHeartbeatTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "b49fb2ba2392c75db25b78cc7d1cec492eb89d7f17d1f53cabca46b2277313f2"
+    },
+    "remote_failure_detector_registry_contract/mutantMissesTheExactIntervalTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantMissesTheExactIntervalTest.itf.json",
+      "kind": "test",
+      "test": "mutantMissesTheExactIntervalTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "aa696e03f2fd324f08f7cda50750e1b59cc5f2094ff8663fa8948313d2f52ac6"
+    },
+    "remote_failure_detector_registry_contract/mutantNamesAnotherResourceTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantNamesAnotherResourceTest.itf.json",
+      "kind": "test",
+      "test": "mutantNamesAnotherResourceTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "5d34c870883f1f634b52ed20df4a617c6bdb2c91431a0c80f911e80d58d3d569"
+    },
+    "remote_failure_detector_registry_contract/mutantRecordsTheOutageTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantRecordsTheOutageTest.itf.json",
+      "kind": "test",
+      "test": "mutantRecordsTheOutageTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "fa9fdd0f702c743e7c7dfdc1e6302a1b21c843cc283d8d5e5de1d8fbc05db394"
+    },
+    "remote_failure_detector_registry_contract/mutantResetKeepsAResourceTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantResetKeepsAResourceTest.itf.json",
+      "kind": "test",
+      "test": "mutantResetKeepsAResourceTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "af13a17a289554ce2c0b53b18eeb875c760c5f92233dad02688a4cf9a4cba10c"
+    },
+    "remote_failure_detector_registry_contract/mutantRevivesARemovedDetectorTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantRevivesARemovedDetectorTest.itf.json",
+      "kind": "test",
+      "test": "mutantRevivesARemovedDetectorTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "ca045c4878d594aa35e3d429f6512c88fc84a630f1a36a8c91df60fa5c0909c6"
+    },
+    "remote_failure_detector_registry_contract/mutantUnknownResourceIsUnavailableTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantUnknownResourceIsUnavailableTest.itf.json",
+      "kind": "test",
+      "test": "mutantUnknownResourceIsUnavailableTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "a66908cdc474565d9b65c00724e0549f16878676239eac3fb52be35f332f4f70"
+    },
+    "remote_failure_detector_registry_contract/mutantWarnsAfterAFailureTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantWarnsAfterAFailureTest.itf.json",
+      "kind": "test",
+      "test": "mutantWarnsAfterAFailureTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "92892cab0c46243d80d5aa7afe41ece7c6a1e1458690b662ab846e10d780ac18"
+    },
+    "remote_failure_detector_registry_contract/mutantWarnsTooEarlyTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/mutantWarnsTooEarlyTest.itf.json",
+      "kind": "test",
+      "test": "mutantWarnsTooEarlyTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "fd4abec0667f5577fef51ea62ac442594d3ed8cb041f1be44fe947d959550f22"
+    },
+    "remote_failure_detector_registry_contract/overlappingFirstHeartbeatsShareADetectorTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/overlappingFirstHeartbeatsShareADetectorTest.itf.json",
+      "kind": "test",
+      "test": "overlappingFirstHeartbeatsShareADetectorTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "9bee7a7bc32806fe831fa997b0ae0c7fe81af46ff098c6b2d4216b13b8d3e5f7"
+    },
+    "remote_failure_detector_registry_contract/overlappingHeartbeatsBothCountTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/overlappingHeartbeatsBothCountTest.itf.json",
+      "kind": "test",
+      "test": "overlappingHeartbeatsBothCountTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "ebc94a41f95fb3347eab88c74dab78d8d5deac2dc673dd9a9f6d738097ed4441"
+    },
+    "remote_failure_detector_registry_contract/removalWinsOverAHeartbeatTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/removalWinsOverAHeartbeatTest.itf.json",
+      "kind": "test",
+      "test": "removalWinsOverAHeartbeatTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "46bac278e1add7cee50f5c404bae9d11e737c287eb23fac379500c9a1536740c"
+    },
+    "remote_failure_detector_registry_contract/removedResourceStartsAgainTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/removedResourceStartsAgainTest.itf.json",
+      "kind": "test",
+      "test": "removedResourceStartsAgainTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "e239932f2d30ca360e99d5081c16cbd84eec3508a931313694d3c14fa2df78ce"
+    },
+    "remote_failure_detector_registry_contract/resetForgetsEveryResourceTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/resetForgetsEveryResourceTest.itf.json",
+      "kind": "test",
+      "test": "resetForgetsEveryResourceTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "2bb98ce8f6510009d0f4fd5fd4527a394b13d312d33b892f79acc737ae752358"
+    },
+    "remote_failure_detector_registry_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2805",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "44f6eae25d04549daac0fd9ed64dca3cdb54b866fc1039e3057f4c0d6959457e"
+    },
+    "remote_failure_detector_registry_contract/warningNamesItsResourceTest": {
+      "spec": "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt",
+      "trace": "itf-cache/traces/remote_failure_detector_registry_contract/warningNamesItsResourceTest.itf.json",
+      "kind": "test",
+      "test": "warningNamesItsResourceTest",
+      "seed": "0x2805",
+      "max_samples": 1,
+      "qnt_closure_hash": "fddbcff908ea0e99e65c884ce637b0f897cb9154c390f92f5edd7bb64317588f",
+      "itf_json_hash": "2ba64cdab0104a2bb44eed2395b6a6ee98b435a0ba7adc59eb52f8be96680065"
+    },
     "remote_flush_on_shutdown_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/remote_flush_on_shutdown_contract.qnt",
       "trace": "itf-cache/traces/remote_flush_on_shutdown_contract/init.itf.json",

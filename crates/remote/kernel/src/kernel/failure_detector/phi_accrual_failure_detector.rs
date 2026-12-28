@@ -24,17 +24,26 @@ mod phi_accrual_settings;
 pub use heartbeat_history::HeartbeatHistory;
 pub use phi_accrual_settings::PhiAccrualSettings;
 
+use alloc::{
+  format,
+  string::{String, ToString},
+};
 use core::{
   f64::consts::{LN_10, LN_2, SQRT_2},
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::{
+  actor::logging::{LogMarker, Mdc, MdcValue, Warning},
+  event::EventStream,
+};
 use fraktor_remote_port::RemoteClockPort;
 
 use crate::kernel::failure_detector::{FailureDetector, FailureDetectorError};
 
 /// Implementation of the Phi Accrual Failure Detector (Hayashibara et al.) matching
 /// Apache Pekko's `PhiAccrualFailureDetector` (`PhiAccrualFailureDetector.scala:68-228`).
+#[derive(Clone)]
 pub struct PhiAccrualFailureDetector<C: RemoteClockPort> {
   threshold: f64,
   acceptable_heartbeat_pause_ms: f64,
@@ -43,6 +52,10 @@ pub struct PhiAccrualFailureDetector<C: RemoteClockPort> {
   history: HeartbeatHistory,
   last_timestamp_ms: Option<u64>,
   clock: C,
+  /// The interval in whole milliseconds from which a heartbeat is reported.
+  growing_interval_ms: u128,
+  address: String,
+  event_stream: Option<EventStream>,
 }
 
 impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
@@ -70,7 +83,18 @@ impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
       first_heartbeat,
       last_timestamp_ms: None,
       clock,
+      growing_interval_ms: settings.acceptable_heartbeat_pause.as_millis() / 3 * 2,
+      address: "N/A".to_string(),
+      event_stream: None,
     })
+  }
+
+  /// Publishes a [`Warning`] to `event_stream` when an interval that enters the history is at least two
+  /// thirds of the acceptable heartbeat pause (`PhiAccrualFailureDetector.scala:170-180`).
+  #[must_use]
+  pub fn with_event_stream(mut self, event_stream: EventStream) -> Self {
+    self.event_stream = Some(event_stream);
+    self
   }
 
   /// Returns the current heartbeat interval history.
@@ -122,6 +146,21 @@ impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
   fn is_available_at(&self, timestamp_ms: u64) -> bool {
     self.phi_at(timestamp_ms) < self.threshold
   }
+
+  /// `PhiAccrualFailureDetector.scala:170-180`.
+  fn record_interval(&mut self, interval_ms: u64) {
+    if let Some(event_stream) = &self.event_stream {
+      if u128::from(interval_ms) >= self.growing_interval_ms {
+        let address = &self.address;
+        let text = format!("heartbeat interval is growing too large for address {address}: {interval_ms} millis");
+        // `RemoteLogMarker.failureDetectorGrowing` (`RemoteLogMarker.scala:33-34`).
+        let properties = Mdc::from([("pekkoRemoteAddress".to_string(), MdcValue::from(address.as_str()))]);
+        let marker = LogMarker::with_properties("pekkoFailureDetectorGrowing", properties);
+        event_stream.publish(Warning::new("PhiAccrualFailureDetector".to_string(), 0, &text).with_marker(marker));
+      }
+    }
+    self.history.push(interval_ms);
+  }
 }
 
 impl<C: RemoteClockPort> FailureDetector for PhiAccrualFailureDetector<C> {
@@ -139,11 +178,15 @@ impl<C: RemoteClockPort> FailureDetector for PhiAccrualFailureDetector<C> {
       | None => self.history = self.first_heartbeat.clone(),
       | Some(latest) => {
         if self.is_available_at(timestamp_ms) {
-          self.history.push(timestamp_ms.saturating_sub(latest));
+          self.record_interval(timestamp_ms.saturating_sub(latest));
         }
       },
     }
     self.last_timestamp_ms = Some(timestamp_ms);
+  }
+
+  fn set_address(&mut self, address: &str) {
+    self.address = address.to_string();
   }
 }
 

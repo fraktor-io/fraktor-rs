@@ -17,15 +17,18 @@
 //! Per-resource registry of failure detectors
 //! (`FailureDetectorRegistry.scala:30-59`, `DefaultFailureDetectorRegistry.scala:27-99`).
 
-use alloc::collections::BTreeMap;
+use alloc::{collections::BTreeMap, string::String};
 
 use super::FailureDetector;
 
 /// Registry mapping monitored resource keys to their lazily created [`FailureDetector`] instances
 /// (`DefaultFailureDetectorRegistry.scala:27-99`).
+///
+/// It has one owner. Threads share a [`DefaultFailureDetectorRegistry`](super::DefaultFailureDetectorRegistry).
 pub struct FailureDetectorRegistry<K, F, D> {
   detectors: BTreeMap<K, D>,
   factory: F,
+  resource_name: Option<fn(&K) -> String>,
 }
 
 impl<K, F, D> FailureDetectorRegistry<K, F, D>
@@ -37,7 +40,15 @@ where
   /// Creates an empty registry using `factory` to construct detectors on first heartbeat.
   #[must_use]
   pub const fn new(factory: F) -> Self {
-    Self { detectors: BTreeMap::new(), factory }
+    Self { detectors: BTreeMap::new(), factory, resource_name: None }
+  }
+
+  /// Gives each new detector the name of its resource as its [address](FailureDetector::set_address)
+  /// (`DefaultFailureDetectorRegistry.scala:60-63`).
+  #[must_use]
+  pub const fn with_resource_name(mut self, resource_name: fn(&K) -> String) -> Self {
+    self.resource_name = Some(resource_name);
+    self
   }
 
   /// Returns `true` if `resource` is available, or `true` when unregistered (`DefaultFailureDetectorRegistry.scala:32-35`).
@@ -59,6 +70,9 @@ where
       return;
     }
     let mut detector = (self.factory)();
+    if let Some(resource_name) = self.resource_name {
+      detector.set_address(&resource_name(&resource));
+    }
     detector.heartbeat();
     self.detectors.insert(resource, detector);
   }

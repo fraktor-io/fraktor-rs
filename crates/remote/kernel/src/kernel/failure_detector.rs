@@ -20,12 +20,15 @@
 //!
 //! The `FailureDetector` interface (`FailureDetector.scala:22-41`).
 
+mod atomic_reference;
 mod deadline_failure_detector;
+mod default_failure_detector_registry;
 mod failure_detector_error;
 mod failure_detector_registry;
 pub mod phi_accrual_failure_detector;
 
 pub use deadline_failure_detector::DeadlineFailureDetector;
+pub use default_failure_detector_registry::DefaultFailureDetectorRegistry;
 pub use failure_detector_error::FailureDetectorError;
 pub use failure_detector_registry::FailureDetectorRegistry;
 
@@ -39,4 +42,10 @@ pub trait FailureDetector {
 
   /// Records a heartbeat arrival from the monitored resource.
   fn heartbeat(&mut self);
+
+  /// Tells the detector the name of the resource it monitors, for what it reports.
+  ///
+  /// A detector that reports nothing ignores it, as the ones in Pekko that do not extend
+  /// `FailureDetectorWithAddress` (`FailureDetector.scala:43-49`).
+  fn set_address(&mut self, _address: &str) {}
 }

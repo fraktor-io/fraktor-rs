@@ -4242,6 +4242,17 @@
     ],
     "scope": "32 \u30d3\u30c3\u30c8\u306e\u8a9e\u3092\u30ea\u30c8\u30eb\u30a8\u30f3\u30c7\u30a3\u30a2\u30f3\u306e 4 \u30d0\u30a4\u30c8\u3067\u5f80\u5fa9\u3059\u308b\u3002"
   },
+  "remote-failure-detector-registry": {
+    "mbt": [
+      "remote-failure-detector-registry"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#warnsOfEveryLongRecordedInterval",
+      "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#removalForgetsTheDetector",
+      "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#bothOverlappingHeartbeatsCount"
+    ],
+    "scope": "The registry that threads share, with calls that overlap a heartbeat, and the warning of a growing heartbeat interval on the event stream of a system."
+  },
   "remote-failure-detector-runtime": {
     "mbt": [
       "remote-failure-detector"
