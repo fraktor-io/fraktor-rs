@@ -32,11 +32,13 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 
 use crate::test_time::TestTime;
 
-type HeldRun = (Arc<dyn DispatcherExecutor>, Runnable);
+type HeldRun = (Arc<OpenThreads>, Runnable);
 
 #[derive(Default)]
 struct GateState {
@@ -162,12 +164,12 @@ impl GatedExecutor {
       held.into_iter().map(|(threads, run)| (threads, self.gate.let_through(&mut state, run))).collect()
     };
     for (threads, run) in held {
-      threads.execute(run).expect("the threads take a run that was held");
+      threads.0.execute(run).expect("the threads take a run that was held");
     }
   }
 
   fn gated(&self, threads: Box<dyn DispatcherExecutor>) -> Box<dyn DispatcherExecutor> {
-    Box::new(GatedThreads { threads: Arc::from(threads), gate: Arc::clone(&self.gate) })
+    Box::new(GatedThreads { threads: Mutex::new(Some(Arc::new(OpenThreads(threads)))), gate: Arc::clone(&self.gate) })
   }
 }
 
@@ -181,25 +183,42 @@ impl DispatcherExecutorFactory for GatedExecutor {
   }
 }
 
+/// Threads that shut down once nobody has a run for them any more. The system may end while
+/// [`GatedExecutor::release`] still hands over the runs that were held.
+struct OpenThreads(Box<dyn DispatcherExecutor>);
+
+impl Drop for OpenThreads {
+  fn drop(&mut self) {
+    self.0.shutdown();
+  }
+}
+
 struct GatedThreads {
-  threads: Arc<dyn DispatcherExecutor>,
+  /// `None` after the shutdown. A run that is held keeps the threads open for itself.
+  threads: Mutex<Option<Arc<OpenThreads>>>,
   gate: Arc<Gate>,
 }
 
 impl DispatcherExecutor for GatedThreads {
   fn execute(&self, run: Runnable) -> Result<(), ExecutionFailure> {
+    let Some(threads) = self.threads.lock().unwrap().clone() else {
+      return Err(RejectedExecution::new(run).into());
+    };
     let run = {
       let mut state = self.gate.state.lock().unwrap();
       if state.closed {
-        state.held.push((Arc::clone(&self.threads), run));
+        state.held.push((threads, run));
         return Ok(());
       }
       self.gate.let_through(&mut state, run)
     };
-    self.threads.execute(run)
+    threads.0.execute(run)
   }
 
+  /// Refuses every later run. The threads still run those that were taken, as the orderly shutdown
+  /// of a dispatcher's executor does (`Dispatcher.scala:135-140`).
   fn shutdown(&self) {
-    self.threads.shutdown();
+    let threads = self.threads.lock().unwrap().take();
+    drop(threads);
   }
 }
