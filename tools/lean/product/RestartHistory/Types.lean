@@ -227,7 +227,7 @@ inductive actor.setting_shape.SettingShape where
 def actor.shutdown_hook_policy.ShutdownHookPolicy := Unit
 
 /-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision]
-    Source: 'crates/actor/kernel-domain/src/actor/system_terminate_decision.rs', lines 29:0-39:1
+    Source: 'crates/actor/kernel-domain/src/actor/system_terminate_decision.rs', lines 30:0-40:1
     Visibility: public -/
 @[discriminant isize]
 inductive actor.system_terminate_decision.SystemTerminateDecision where

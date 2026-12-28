@@ -620,8 +620,7 @@ impl ActorSystem {
   pub fn terminate(&self) -> TerminationFuture {
     self.executor.mark_told_to_end();
     if !self.is_terminated() {
-      let run_by_terminate = self.executor.run_by_actor_system_terminate();
-      let coordinated = if run_by_terminate { self.coordinated_shutdown() } else { None };
+      let coordinated = if self.executor.runs_coordinated_shutdown() { self.coordinated_shutdown() } else { None };
       match coordinated.filter(|coordinated| coordinated.terminates_system()) {
         | Some(coordinated) => {
           let (_future, started) = coordinated.run_from_reporting_start(ActorSystemTerminateReason, None);

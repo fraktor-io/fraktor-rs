@@ -133,6 +133,20 @@
     ],
     "scope": "ActorSystem::try_new for every class of names: empty, a leading symbol, a character that is not allowed inside, and valid names. The actor-system-name replay creates real systems and compares whether each name is accepted, and the Lean proof covers the check of the name over all strings."
   },
+  "actor-system-abort": {
+    "lean": [
+      "tools/lean/product/SystemTerminateDecision/Proofs.lean#runs_shutdown_refines",
+      "tools/lean/product/SystemTerminateDecision/Proofs.lean#abort_never_runs_shutdown",
+      "tools/lean/product/SystemTerminateDecision/Proofs.lean#terminate_runs_shutdown_iff_on"
+    ],
+    "mbt": [
+      "actor-system-abort"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/actor_system_abort_contract.qnt#invariant"
+    ],
+    "scope": "An abort ends the actor system without its coordinated shutdown, also when one runs already, and a later terminate does not run it either. A walk terminates and aborts a real system whose shutdown has a task that waits for the test, with a negative control for each of three rules. The proofs cover the choice between the two ends."
+  },
   "actor-termination-state": {
     "mbt": [
       "actor-system-lifecycle-status",

@@ -31,7 +31,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::{
-  actor::{Address, SelectionAnchor},
+  actor::{Address, SelectionAnchor, SystemTerminateDecision},
   dispatch::{mailbox::ClosedSystemMessageRoute, ActorExecutorPlacement, DefaultDispatcherPolicy},
   executor::{CallingThreadLockDecision, PoolDrainDecision, PoolDrainInput},
   supervision::{
@@ -567,6 +567,8 @@ pub(crate) struct SharedTables {
   /// the sections of `inner` that ask for the end, so the end of a run
   /// settles without the lock while nothing is asked for.
   settle_attention: Arc<SettleAttention>,
+  /// Whether the system ends without its coordinated shutdown. It is never reset.
+  aborting: AtomicBool,
   /// Immutable deployments configured at system startup; read without locking.
   pub(super) deployer: Deployer,
   /// Cached mailbox plan for plain actors with default props, avoiding `inner`
@@ -825,6 +827,7 @@ impl Executor {
         catcher: failure_catcher,
         routes_closed,
         settle_attention,
+        aborting: AtomicBool::new(false),
         deployer,
         default_plan: None,
         dispatch_settings_overridden: AtomicBool::new(false),
@@ -896,6 +899,17 @@ impl Executor {
     self.shared.settle_attention.raise_end();
   }
 
+  /// Notes that the system aborts, so that no later `terminate()` runs the coordinated shutdown
+  /// (`ActorSystem.scala:1154`, `:1163`).
+  ///
+  /// Pekko reads the flag in two more places. A stopping actor does not wait for its children on other
+  /// nodes (`dungeon/FaultHandling.scala:190-196`), but here no parent has such a child yet: see
+  /// `ActorRefProvider::actor_of`. `isTerminating` (`ActorSystem.scala:1151`) also covers `terminating`,
+  /// which an abort sets as well.
+  pub(crate) fn mark_aborting(&self) {
+    self.shared.aborting.store(true, Ordering::Release);
+  }
+
   /// Returns whether the system has been told to end.
   pub(crate) fn is_told_to_end(&self) -> bool {
     self.shared.settle_attention.is_end_raised()
@@ -915,8 +929,13 @@ impl SharedTables {
     self.coordinated_shutdown_settings.as_ref()
   }
 
-  pub(crate) fn run_by_actor_system_terminate(&self) -> bool {
-    self.coordinated_shutdown_settings.as_ref().is_none_or(CoordinatedShutdownSettings::run_by_actor_system_terminate)
+  /// Returns whether `terminate()` runs the coordinated shutdown (`ActorSystem.scala:1122`).
+  pub(crate) fn runs_coordinated_shutdown(&self) -> bool {
+    let run_by_terminate = self
+      .coordinated_shutdown_settings
+      .as_ref()
+      .is_none_or(CoordinatedShutdownSettings::run_by_actor_system_terminate);
+    SystemTerminateDecision::runs_shutdown(run_by_terminate, self.aborting.load(Ordering::Acquire))
   }
 
   pub(crate) fn jvm_shutdown_hooks(&self) -> bool {

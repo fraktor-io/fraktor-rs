@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure decision for the `actor-system-terminate` phase of coordinated shutdown.
+//! Pure decisions for the `actor-system-terminate` phase of coordinated shutdown, and for whether the
+//! end of an actor system runs that shutdown.
 
 #[cfg(test)]
 #[path = "system_terminate_decision_test.rs"]
@@ -70,5 +71,15 @@ impl SystemTerminateDecision {
   #[must_use]
   pub const fn should_exit_now(exit_process: bool, running_shutdown_hook: bool) -> bool {
     exit_process && !running_shutdown_hook
+  }
+
+  /// Returns whether the end of an actor system goes over its coordinated shutdown, from
+  /// `run-by-actor-system-terminate` and whether the system aborts (`ActorSystem.scala:1122`).
+  ///
+  /// Mirrors `runsShutdown` in
+  /// `crates/actor/kernel/specs/interface/actor_system_abort_contract.qnt`.
+  #[must_use]
+  pub const fn runs_shutdown(run_by_terminate: bool, aborting: bool) -> bool {
+    run_by_terminate && !aborting
   }
 }

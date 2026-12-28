@@ -35,3 +35,11 @@ fn should_exit_now_requires_exit_process_and_no_active_shutdown_hook() {
   assert!(SystemTerminateDecision::should_exit_now(true, false));
   assert!(!SystemTerminateDecision::should_exit_now(true, true));
 }
+
+#[test]
+fn runs_shutdown_unless_it_is_off_or_the_system_aborts() {
+  assert!(!SystemTerminateDecision::runs_shutdown(false, false));
+  assert!(!SystemTerminateDecision::runs_shutdown(false, true));
+  assert!(SystemTerminateDecision::runs_shutdown(true, false));
+  assert!(!SystemTerminateDecision::runs_shutdown(true, true));
+}

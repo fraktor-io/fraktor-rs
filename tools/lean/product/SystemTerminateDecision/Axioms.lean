@@ -8,3 +8,6 @@ import SystemTerminateDecision
 #print axioms SystemTerminateDecision.Proofs.terminate_flag_governs_termination
 #print axioms SystemTerminateDecision.Proofs.refutes_mutant_exits_when_off
 #print axioms SystemTerminateDecision.Proofs.refutes_mutant_exits_during_hook
+#print axioms SystemTerminateDecision.Proofs.runs_shutdown_refines
+#print axioms SystemTerminateDecision.Proofs.abort_never_runs_shutdown
+#print axioms SystemTerminateDecision.Proofs.terminate_runs_shutdown_iff_on
