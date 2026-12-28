@@ -22,6 +22,9 @@ pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind(config: &
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTlsHandshake::complete(mut self) -> Result<TokioTcpConnection, TokioTransportError>	remote-tls-session
 pub async fn fraktor_remote_kernel::kernel::artery::inbound::InboundStreams::streams_completed(&self)	remote-inbound-transport
 pub async fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::streams_completed(&self)	remote-outbound-streams
+pub async fn fraktor_stream_adaptor_tokio::tcp::TokioEstablishedTcpConnection::connect(remote_address: SocketAddr, local_address: Option<SocketAddr>, connect_timeout: Option<Duration>) -> Result<Self, PortIoError>	stream-tokio-tcp
+pub async fn fraktor_stream_adaptor_tokio::tcp::TokioTcpListener::accept(&self) -> Result<TokioEstablishedTcpConnection, PortIoError>	stream-tokio-tcp
+pub async fn fraktor_stream_adaptor_tokio::tcp::TokioTcpListener::bind(address: SocketAddr, backlog: u32) -> Result<Self, PortIoError>	stream-tokio-tcp
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::mailbox_capacity(&self) -> usize	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2040() -> Self	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2350() -> Self	embassy-profile
@@ -1653,6 +1656,9 @@ pub const fn fraktor_remote_testkit::testconductor::messages::ClientOp::is_confi
 pub const fn fraktor_remote_testkit::testconductor::throttle_domain::Direction::includes(self, other: Self) -> bool	remote-testkit-conductor
 pub const fn fraktor_remote_testkit::testconductor::throttle_domain::ThrottleMode::from_bits_per_second(rate: i64) -> Self	remote-testkit-conductor
 pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-std-file-channel
+pub const fn fraktor_stream_adaptor_tokio::tcp::TokioEstablishedTcpConnection::local_address(&self) -> SocketAddr	stream-tokio-tcp
+pub const fn fraktor_stream_adaptor_tokio::tcp::TokioEstablishedTcpConnection::remote_address(&self) -> SocketAddr	stream-tokio-tcp
+pub const fn fraktor_stream_adaptor_tokio::tcp::TokioTcpListener::local_address(&self) -> SocketAddr	stream-tokio-tcp
 pub const fn fraktor_stream_domain::actor_interop::AckGate::admit(self) -> AckGateAdmission	stream-actor-ref-backpressure-source
 pub const fn fraktor_stream_domain::actor_interop::AckGate::after_admission(self, admission: AckGateAdmission) -> Self	stream-actor-ref-backpressure-source
 pub const fn fraktor_stream_domain::actor_interop::AckGate::try_push(self, out_available: bool, completing: bool) -> AckPush	stream-actor-ref-backpressure-source
@@ -7166,6 +7172,7 @@ pub fn fraktor_stream_adaptor_deflate::MinizInflater::new(nowrap: bool) -> Self	
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSink::new(writer: impl Write + Send + 'static) -> Self	stream-std-blocking-byte-sink
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read + Send + 'static) -> Self	stream-io-std-blocking-source
 pub fn fraktor_stream_adaptor_std::StdBlockingWait::until<T>(deadline: impl Into<Option<Instant>>, mut poll: impl FnMut(&mut Context<'_>) -> Poll<T>) -> Option<T>	stream-converter-input-sink
+pub fn fraktor_stream_adaptor_tokio::tcp::TokioEstablishedTcpConnection::register(self, on_events: impl Fn() + Send + 'static) -> TokioTcpConnection	stream-tokio-tcp
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor
@@ -12111,6 +12118,7 @@ pub mod fraktor_remote_testkit::testconductor::messages	remote-testkit-barrier
 pub mod fraktor_remote_testkit::testconductor::network	remote-testkit-conductor
 pub mod fraktor_remote_testkit::testconductor::throttle_domain	remote-testkit-conductor
 pub mod fraktor_stream::dsl	namespace
+pub mod fraktor_stream_adaptor_tokio::tcp	stream-tokio-tcp
 pub mod fraktor_stream_domain::actor_interop	namespace
 pub mod fraktor_stream_domain::async_slots	namespace
 pub mod fraktor_stream_domain::async_time	namespace
@@ -13240,6 +13248,9 @@ pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-block
 pub struct fraktor_stream_adaptor_std::StdBlockingWait	stream-converter-input-sink
 pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-std-file-channel
 pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-std-file-channel-opener
+pub struct fraktor_stream_adaptor_tokio::tcp::TokioEstablishedTcpConnection	stream-tokio-tcp
+pub struct fraktor_stream_adaptor_tokio::tcp::TokioTcpConnection	stream-tokio-tcp
+pub struct fraktor_stream_adaptor_tokio::tcp::TokioTcpListener	stream-tokio-tcp
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDecompressContext	stream-compression-codec-adaptor

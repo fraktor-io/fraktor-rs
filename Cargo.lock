@@ -882,6 +882,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-stream-adaptor-tokio"
+version = "0.0.0"
+dependencies = [
+ "fraktor-stream-port",
+ "fraktor-testkit-itf",
+ "quint-connect",
+ "serde",
+ "tokio",
+]
+
+[[package]]
 name = "fraktor-stream-adaptor-zstd"
 version = "0.0.0"
 dependencies = [

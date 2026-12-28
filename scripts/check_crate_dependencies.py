@@ -2,36 +2,30 @@
 # SPDX-License-Identifier: Apache-2.0
 """Checks declared crate dependencies in the product and kernel test workspaces (#930).
 
-The kernel's domain crate declares no dependency at all, of any kind and on
-any crate (#1760): the whole crate is translated to Lean with Charon and Aeneas.
-The stream, typed actor, persistence, and reserved remote domain crates do the same.
+The kernel's domain crate declares no dependency of any kind on any crate (#1760): the whole crate is translated to Lean
+with Charon and Aeneas. The stream, typed actor, persistence, and reserved remote domain crates do the same.
 
-The classic actor crates never use the typed ones (#3425): `fraktor-actor-typed-kernel` is built on the kernel, never the
-other way round. Only `fraktor-actor-typed-kernel` may use `fraktor-actor-typed-domain`, which lives in the group
-`crates/actor-typed`.
+The classic actor crates never use the typed ones (#3425): `fraktor-actor-typed-kernel` is built on the kernel, never
+the other way round. Only that crate may use `fraktor-actor-typed-domain` of the group `crates/actor-typed`.
 
-The classic persistence crates never use the typed ones (#3410): an `EventSourcedBehavior` is built on the
-classic journal and snapshot store, never the other way round. Only `fraktor-persistence-typed-kernel` may use
-`fraktor-persistence-typed-domain`.
-In the same way, no crate of `crates/stream/` uses one of `crates/stream-typed/` (#3426).
+The classic persistence crates never use the typed ones (#3410): an `EventSourcedBehavior` is built on the classic
+journal and snapshot store, never the other way round. Only `fraktor-persistence-typed-kernel` may use
+`fraktor-persistence-typed-domain`. Likewise, no crate of `crates/stream/` uses one of `crates/stream-typed/` (#3426).
 
-The stream kernel and its std adaptor take no new external crate, the compression codecs
-live in their own adaptor crates with only their approved codec crate (#1900, owner approval
-owner approval), and no stream crate uses `parking_lot`. The bundle's integration tests
-may declare the codecs as reference implementations.
+The stream kernel and its std adaptor take no new external crate, the compression codecs live in their own adaptor
+crates with only their approved codec crate (#1900, owner approval), and no stream crate uses `parking_lot`. The
+bundle's integration tests may declare the codecs as reference implementations.
 
-The port, the kernel and the kernel's test packages also declare no logging
-facade (#1219): the kernel only publishes log events, and the logger that
-hands them to `tracing` lives in the bundle.
-The reserved remote kernel follows the same rule, and the remote port has no dependencies.
+The port, the kernel and the kernel's test packages also declare no logging facade (#1219): the kernel only publishes
+log events, and the logger that hands them to `tracing` lives in the bundle. The reserved remote kernel follows the same
+rule, and the remote port has no dependencies.
 
 The cluster crates are registered before they exist (#884). `crate-boundary-domain` decides on their
 registration and their dependency directions, `tools/lean/tooling/CrateBoundary/ClusterFamily.lean` proves
 the decisions, and this script asks them through `xtask cluster-boundary`.
 
-Cargo reports declarations even when their feature or target is inactive and
-when no Rust source uses them. The kernel test workspace resolves dependencies
-so the same check can examine its separate execution host package.
+Cargo reports declarations even when their feature or target is inactive and when no Rust source uses them. The kernel
+test workspace resolves dependencies so the same check can examine its separate execution host package.
 
 Usage:
     python3 scripts/check_crate_dependencies.py                    # both workspaces
@@ -79,6 +73,7 @@ REMOTE_BUNDLE = "fraktor-remote"
 REMOTE_TESTKIT = "fraktor-remote-testkit"
 STREAM_PORT = "fraktor-stream-port"
 STREAM_ADAPTOR_STD = "fraktor-stream-adaptor-std"
+STREAM_ADAPTOR_TOKIO = "fraktor-stream-adaptor-tokio"
 STREAM_ADAPTOR_DEFLATE = "fraktor-stream-adaptor-deflate"
 STREAM_ADAPTOR_ZSTD = "fraktor-stream-adaptor-zstd"
 STREAM_BUNDLE = "fraktor-stream"
@@ -145,6 +140,7 @@ ALLOWED = {
     STREAM_PORT: set(),
     STREAM_KERNEL: {PORT, KERNEL, STREAM_DOMAIN, STREAM_PORT},
     STREAM_ADAPTOR_STD: {STREAM_PORT},
+    STREAM_ADAPTOR_TOKIO: {STREAM_PORT},
     STREAM_ADAPTOR_DEFLATE: {STREAM_PORT},
     STREAM_ADAPTOR_ZSTD: {STREAM_PORT},
     # The bundle wires the adaptors into the kernel stages and names `ByteString` from the actor kernel and the
@@ -207,6 +203,7 @@ DEV_ONLY = {
     EDGE_ADAPTOR_TOKIO: {BUNDLE, PORT, TESTKIT_ITF},
     EDGE_BUNDLE: {BUNDLE},
     STREAM_KERNEL: {BUNDLE, TESTKIT_ITF},
+    STREAM_ADAPTOR_TOKIO: {TESTKIT_ITF},
     # The multi-thread hub contract replay runs its actors on a counting executor and a mailbox of its own, whose
     # traits (`DispatcherExecutor`, `LockFactory`) are in the port (#2792).
     STREAM_BUNDLE: {BUNDLE, PORT, STREAM_TESTKIT, TESTKIT_ITF, TESTKIT_PBT},
@@ -245,6 +242,7 @@ EXTERNAL_ALLOWED = {
     EDGE_BUNDLE: {"tokio"},
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),
+    STREAM_ADAPTOR_TOKIO: {"tokio"},
     STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},
     STREAM_ADAPTOR_ZSTD: {"zstd"},
     STREAM_TYPED: set(),
@@ -256,6 +254,7 @@ STREAM_PACKAGES = {
     STREAM_KERNEL,
     STREAM_PORT,
     STREAM_ADAPTOR_STD,
+    STREAM_ADAPTOR_TOKIO,
     STREAM_ADAPTOR_DEFLATE,
     STREAM_ADAPTOR_ZSTD,
     STREAM_BUNDLE,
