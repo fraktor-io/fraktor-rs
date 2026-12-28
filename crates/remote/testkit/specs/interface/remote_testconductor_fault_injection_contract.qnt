@@ -17,11 +17,9 @@
 // One unit of time is 100 ms and one token is 100 bytes, at the one rate of the model. A write that
 // the throttle refuses is tried again, as the endpoint writer above the transport does.
 //
-// Left out: a new connection of `b` while the last command to `a` is for what it sends alone. Pekko tells
-// such a connection no mode, so `a` does not get it before a command for what it receives
-// (ThrottlerTransportAdapter.scala:360-377,499-515). `TestConductor.disconnect` and `abort`, which a Pekko
-// client ignores (Player.scala:284-286), are left out too: a test closes or resets a connection at the
-// network itself. So is a close of `b` while a write of `a` waits.
+// Left out: `TestConductor.disconnect` and `abort`, which a Pekko client ignores (Player.scala:284-286).
+// A test closes or resets a connection at the network itself. A close of `b` while a write of `a` waits is
+// left out as well.
 module remote_testconductor_fault_injection_contract {
   // fraktor-added: the two nodes of the connection.
   pure val NODES = Set("a", "b")
@@ -47,11 +45,12 @@ module remote_testconductor_fault_injection_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:63-103
   type Direction = Send | Receive | Both
 
-  // `Closing`: `a` closes, but its write waits. `HalfClosed`: `a` has ended its output.
+  // `Waiting`: `b` has connected, but `a` does not have the connection yet (`WaitMode`,
+  // ThrottlerTransportAdapter.scala:433-435). `Closing`: `a` closes, but its write waits. `HalfClosed`: `a` has ended its output.
   // `Draining`: `b` has closed as well, but `a` has not read everything.
   // Also lines 150-158 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:125-148
-  type Phase = Connected | Closing | HalfClosed | Draining | Over
+  type Phase = Waiting | Connected | Closing | HalfClosed | Draining | Over
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/Tcp.scala:570-603
   type End = Open | Closed | ConfirmedClosed | Aborted | PeerClosed | ErrorClosed
@@ -116,11 +115,11 @@ module remote_testconductor_fault_injection_contract {
   }
 
   // What is due goes to `a`, whether or not there are tokens for it. A refused write goes on when there are.
-  // The end of the output waits for that write.
+  // The end of the output waits for that write. A connection that `a` does not have yet delivers nothing.
   // Also lines 591-609, 667-682 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:551-560
   pure def settled(s: State): State = {
-    val one = s.first > 0 and s.due <= s.now
+    val one = s.phase != Waiting and s.first > 0 and s.due <= s.now
     val pays = one and s.inMode == TokenBucket and admits(s.inMode, s.inLast, s.inAvailable, s.now, s.first)
     val oneLast = if (pays) s.now else s.inLast
     val oneLeft = if (pays) left(s.inLast, s.inAvailable, s.now, s.first) else s.inAvailable
@@ -155,15 +154,19 @@ module remote_testconductor_fault_injection_contract {
     }
   }
 
-  // Also lines 367-377, 539-546 of the same file.
+  // `a` gets a connection that waits with the first command for what it receives, and the first payload does
+  // not wait for tokens. If the command drops, the connection ends instead.
+  // Also lines 367-377, 499-525, 539-560 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:313-323
   pure def ruled(s: State, direction: Direction, mode: Mode): State = {
-    val alive = s.phase == Connected or s.phase == Closing or s.phase == HalfClosed
+    val waits = s.phase == Waiting
+    val alive = waits or s.phase == Connected or s.phase == Closing or s.phase == HalfClosed
     val sends = alive and includes(direction, Send)
     val receives = alive and includes(direction, Receive)
     val drops = receives and mode == Blackhole
     val changed = {
       ...s,
+      phase: if (waits and receives) Connected else s.phase,
       ruleMode: mode,
       ruleDirection: direction,
       outMode: if (sends) mode else s.outMode,
@@ -174,9 +177,9 @@ module remote_testconductor_fault_injection_contract {
       inAvailable: if (receives) 0 else s.inAvailable,
       first: if (drops) 0 else s.first,
       second: if (drops) 0 else s.second,
-      due: if (receives) dueAt(mode, 0, s.now, s.first) else s.due,
+      due: if (waits) s.now else if (receives) dueAt(mode, 0, s.now, s.first) else s.due,
     }
-    settled(changed)
+    if (waits and drops) endedIn(changed, Over, Open, PeerClosed) else settled(changed)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:667-682
@@ -254,12 +257,14 @@ module remote_testconductor_fault_injection_contract {
     ruled(changed, s.ruleDirection, s.ruleMode)
   }
 
-  // `a` does not get a connection of `b` while it drops what it receives from `b`. The connection of `b` is
-  // there before `a` knows who connects, so `b` sees it end.
+  // The connection of `b` is there before `a` knows who connects. Then the last command to `a` decides: a
+  // command for what `a` sends alone tells the connection nothing, so it waits for the next one.
   // Also lines 298-303, 339-342, 360-377, 489-494 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:499-515
-  pure def peerConnectedIn(s: State): State =
-    if (s.ruleMode == Blackhole) endedIn(s, Over, Open, PeerClosed) else connectedIn(s)
+  pure def peerConnectedIn(s: State): State = {
+    val changed = { ...startingAt(s.now), phase: Waiting }
+    ruled(changed, s.ruleDirection, s.ruleMode)
+  }
 
   // Also line 363 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:289
@@ -276,7 +281,7 @@ module remote_testconductor_fault_injection_contract {
   action hear: bool = {
     nondet tokens = PAYLOADS.oneOf()
     all {
-      state.phase == Connected or ((state.phase == Closing or state.phase == HalfClosed) and state.first == 0),
+      state.phase == Waiting or state.phase == Connected or ((state.phase == Closing or state.phase == HalfClosed) and state.first == 0),
       state.second == 0,
       state.unread == 0,
       state' = heardIn(state, tokens),
@@ -315,41 +320,44 @@ module remote_testconductor_fault_injection_contract {
     state' = readIn(state),
   }
 
-  // `b` has read the end of `a` already when it closes a half-closed connection.
+  // `b` has read the end of `a` already when it closes a half-closed connection. `a` hears nothing of a
+  // connection that waits (ThrottlerTransportAdapter.scala:324-330,570-571).
   // Also lines 339-343 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:300-303
   action disconnect: bool = {
     nondet node = NODES.oneOf()
     all {
-      state.phase == Connected or state.phase == HalfClosed,
+      state.phase == Waiting or state.phase == Connected or state.phase == HalfClosed,
       state' =
-        if (state.phase == Connected and node == "a") endedIn(state, Over, Closed, PeerClosed)
+        if (state.phase == Waiting) endedIn(state, Over, Open, if (node == "a") PeerClosed else Closed)
+        else if (state.phase == Connected and node == "a") endedIn(state, Over, Closed, PeerClosed)
         else if (state.phase == Connected) endedIn(state, Over, PeerClosed, Closed)
         else if (node == "a") endedIn(state, Over, Closed, Open)
         else peerEndedIn(state),
     }
   }
 
-  // A reset waits for nothing.
+  // A reset waits for nothing. `a` hears nothing of a connection that waits
+  // (ThrottlerTransportAdapter.scala:331-337,570-574).
   // Also lines 147, 317-319 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:304-305
   action abort: bool = {
     nondet node = NODES.oneOf()
     all {
-      state.phase == Connected or state.phase == Closing or state.phase == HalfClosed,
-      state' = if (node == "a") endedIn(state, Over, Aborted, ErrorClosed) else endedIn(state, Over, ErrorClosed, Aborted),
+      state.phase == Waiting or state.phase == Connected or state.phase == Closing or state.phase == HalfClosed,
+      state' =
+        if (state.phase == Waiting) endedIn(state, Over, Open, if (node == "a") ErrorClosed else Aborted)
+        else if (node == "a") endedIn(state, Over, Aborted, ErrorClosed) else endedIn(state, Over, ErrorClosed, Aborted),
     }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:305-311
   action connect: bool = all { state.phase == Over, state' = connectedIn(state) }
 
-  // `b` connects to `a`, whose last command is for what it receives as well.
+  // `b` connects to `a`.
   // Also lines 339-342, 360-377 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:499-515
-  action peerConnects: bool = all {
-    state.phase == Over, includes(state.ruleDirection, Receive), state' = peerConnectedIn(state),
-  }
+  action peerConnects: bool = all { state.phase == Over, state' = peerConnectedIn(state) }
 
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
@@ -368,8 +376,11 @@ module remote_testconductor_fault_injection_contract {
     say, throttle, passThrough, later, all { state.refused > 0, confirmedClose },
   }
 
-  // fraktor-added: next-state relation of a node that connects to one which drops it or not.
-  action peerConnectsStep: bool = any { say, hear, blackhole, passThrough, disconnect, peerConnects }
+  // `b` writes only on a connection that waits, so what a command delivers has waited for `a`.
+  // fraktor-added: next-state relation of a node that connects to one which takes it, drops it, or lets it wait.
+  action peerConnectsStep: bool = any {
+    all { state.phase == Waiting, hear }, blackhole, passThrough, any { disconnect, abort }, peerConnects,
+  }
 
   // fraktor-added: negative control, a command for one direction that rules both.
   action mutantBothDirections: bool = {
@@ -455,6 +466,16 @@ module remote_testconductor_fault_injection_contract {
   // fraktor-added: next-state relation with `mutantAcceptsDropped`.
   action mutantAcceptsDroppedStep: bool = any { say, blackhole, disconnect, mutantAcceptsDropped }
 
+  // fraktor-added: negative control, a node that gets a connection which has to wait for a command.
+  action mutantSkipsWait: bool = all {
+    state.phase == Over, state.ruleDirection == Send, state' = connectedIn(state),
+  }
+
+  // fraktor-added: next-state relation with `mutantSkipsWait`.
+  action mutantSkipsWaitStep: bool = any {
+    hear, throttle, all { includes(state.ruleDirection, Receive), disconnect }, mutantSkipsWait,
+  }
+
   // fraktor-added: negative control, a confirmation that comes before what `a` has not read.
   action mutantLosesUnread: bool = all {
     state.phase == HalfClosed, state' = endedIn(state, Over, ConfirmedClosed, Closed),
@@ -480,7 +501,14 @@ module remote_testconductor_fault_injection_contract {
 
   // Also lines 541, 591-609 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:551-560
-  val onlyBucketsHoldBack: bool = state.first > 0 implies state.inMode == TokenBucket and state.due > state.now
+  val onlyBucketsHoldBack: bool =
+    state.first > 0 implies state.phase == Waiting or (state.inMode == TokenBucket and state.due > state.now)
+
+  // Also lines 499-515 of the same file.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:360-377
+  val waitingIsHidden: bool = state.phase == Waiting implies and {
+    state.ruleDirection == Send, state.heardByA == 0, state.heardByB == 0, state.endOfA == Open, state.endOfB == Open,
+  }
 
   // Also line 606 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:555
@@ -489,11 +517,14 @@ module remote_testconductor_fault_injection_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:670-680
   val onlyBucketsRefuse: bool = state.refused > 0 implies state.outMode == TokenBucket
 
+  // Only `a` may hear nothing of a reset, if it has never got the connection.
   // Also lines 317-319 of the same file.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:304-305
   val resetsMatch: bool = and {
-    state.endOfA == Aborted iff state.endOfB == ErrorClosed,
-    state.endOfB == Aborted iff state.endOfA == ErrorClosed,
+    state.endOfA == Aborted implies state.endOfB == ErrorClosed,
+    state.endOfA == ErrorClosed implies state.endOfB == Aborted,
+    state.endOfB == ErrorClosed implies state.endOfA == Aborted or state.endOfA == Open,
+    state.endOfB == Aborted implies state.endOfA == ErrorClosed or state.endOfA == Open,
   }
 
   // No node hears of the end of the other one while something is on the way to it.
@@ -509,6 +540,7 @@ module remote_testconductor_fault_injection_contract {
   val invariant: bool = and {
     bucketsHoldTheCapacity,
     onlyBucketsHoldBack,
+    waitingIsHidden,
     payloadsWaitInOrder,
     onlyBucketsRefuse,
     resetsMatch,
@@ -584,6 +616,38 @@ module remote_testconductor_fault_injection_contract {
     .expect(state.phase == Connected and state.endOfB == Open and invariant)
     .then(state' = heardIn(state, 3))
     .expect(state.heardByA == 3 and invariant)
+
+  // The first payload does not wait for tokens, and the second one does.
+  // Also lines 499-525, 551-560 of the same file.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:360-377
+  run peerWaitsForReceiveCommandTest = init
+    .then(state' = ruled(state, Send, TokenBucket))
+    .then(state' = endedIn(state, Over, PeerClosed, Closed))
+    .then(peerConnects)
+    .expect(state.phase == Waiting and invariant)
+    .then(state' = heardIn(state, 8))
+    .then(state' = heardIn(state, 8))
+    .then(state' = ruled(state, Send, Blackhole))
+    .then(state' = laterIn(state))
+    .expect(state.phase == Waiting and state.first == 8 and state.second == 8 and invariant)
+    .then(state' = ruled(state, Receive, TokenBucket))
+    .expect(state.phase == Connected and state.heardByA == 8 and state.first == 8 and invariant)
+
+  // Also lines 324-337, 570-574 of the same file.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/transport/ThrottlerTransportAdapter.scala:499-515
+  run waitingPeerEndsUnheardTest = init
+    .then(state' = ruled(state, Send, Unthrottled))
+    .then(state' = endedIn(state, Over, PeerClosed, Closed))
+    .then(peerConnects)
+    .then(state' = heardIn(state, 3))
+    .then(state' = ruled(state, Both, Blackhole))
+    .expect(state.phase == Over and state.endOfA == Open and state.endOfB == PeerClosed and state.heardByA == 0)
+    .then(state' = ruled(state, Send, Unthrottled))
+    .then(peerConnects)
+    .then(disconnect)
+    .expect(state.phase == Over and state.endOfA == Open and invariant)
+    .then(state' = ruled(state, Receive, Unthrottled))
+    .expect(state.phase == Over and state.heardByA == 0 and invariant)
 
   // The first payload finds the read that waits.
   // Also lines 150-158 of the same file.
