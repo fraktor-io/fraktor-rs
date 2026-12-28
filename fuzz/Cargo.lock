@@ -125,6 +125,7 @@ dependencies = [
  "fraktor-remote-port",
  "fraktor-stream-kernel",
  "fraktor-stream-port",
+ "spin",
 ]
 
 [[package]]
