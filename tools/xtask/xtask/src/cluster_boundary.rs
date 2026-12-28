@@ -58,7 +58,7 @@ fn cluster_crate(name: &str) -> Option<ClusterCrate> {
     | "fraktor-distributed-data-kernel" => Some(ClusterCrate::DdataKernel),
     | "fraktor-distributed-data-adaptor-lmdb" => Some(ClusterCrate::DdataAdaptorLmdb),
     | "fraktor-distributed-data" => Some(ClusterCrate::DdataBundle),
-    | "fraktor-cluster-sharding-domain" => Some(ClusterCrate::ShardingDomain),
+    | "fraktor-cluster-sharding-kernel-domain" => Some(ClusterCrate::ShardingDomain),
     | "fraktor-cluster-sharding-kernel" => Some(ClusterCrate::ShardingKernel),
     | "fraktor-cluster-sharding" => Some(ClusterCrate::ShardingBundle),
     | "fraktor-cluster-sharding-typed" => Some(ClusterCrate::ShardingTyped),

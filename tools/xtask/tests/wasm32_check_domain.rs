@@ -64,7 +64,7 @@ fn reads_the_role_of_every_workspace_name_shape() {
     ("fraktor-distributed-data-adaptor-lmdb", Some(Role::Adaptor)),
     ("fraktor-cluster-domain", Some(Role::Layer)),
     ("fraktor-cluster-sharding", Some(Role::Bundle)),
-    ("fraktor-cluster-sharding-domain", Some(Role::Layer)),
+    ("fraktor-cluster-sharding-kernel-domain", Some(Role::Layer)),
     ("fraktor-actor-adaptor-std", Some(Role::HostAdaptor)),
     ("fraktor-remote-adaptor-tokio", Some(Role::HostAdaptor)),
     ("fraktor-stream-adaptor-zstd", Some(Role::Adaptor)),

@@ -17,7 +17,7 @@
 use core::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use fraktor_cluster_sharding_domain::allocation::{HostStatus, RebalanceMember, RegionEntry, VersionOrder};
+use fraktor_cluster_sharding_kernel_domain::allocation::{HostStatus, RebalanceMember, RegionEntry, VersionOrder};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Version(pub(crate) [u8; 3]);

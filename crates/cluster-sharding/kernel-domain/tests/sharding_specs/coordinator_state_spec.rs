@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_cluster_sharding_domain::coordinator::{
+use fraktor_cluster_sharding_kernel_domain::coordinator::{
   CoordinatorDomainEvent as Event, CoordinatorState, CoordinatorStateError as Error,
 };
 

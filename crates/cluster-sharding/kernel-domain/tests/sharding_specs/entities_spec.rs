@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_cluster_sharding_domain::entity::{AckTargets, EntityState};
+use fraktor_cluster_sharding_kernel_domain::entity::{AckTargets, EntityState};
 
 type State = EntityState<&'static str>;
 

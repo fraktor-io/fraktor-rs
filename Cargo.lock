@@ -461,7 +461,7 @@ name = "fraktor-cluster-domain"
 version = "0.0.0"
 
 [[package]]
-name = "fraktor-cluster-sharding-domain"
+name = "fraktor-cluster-sharding-kernel-domain"
 version = "0.0.0"
 
 [[package]]

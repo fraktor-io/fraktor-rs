@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_cluster_sharding_domain::allocation::{
+use fraktor_cluster_sharding_kernel_domain::allocation::{
   DeprecatedLeastShardAllocationStrategy, HostStatus, RebalanceMember, RegionEntry,
 };
 
