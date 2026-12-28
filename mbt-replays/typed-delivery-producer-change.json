@@ -17,9 +17,9 @@
   ],
   "test": "reliable_delivery_producer_change_mbt_test::producer_change_matches_quint",
   "target_files": [
-    "crates/actor/typed-domain/src/delivery_arrival.rs",
-    "crates/actor/typed-domain/src/delivery_demand.rs",
-    "crates/actor/typed-domain/src/delivery_window.rs",
+    "crates/actor-typed/domain/src/delivery_arrival.rs",
+    "crates/actor-typed/domain/src/delivery_demand.rs",
+    "crates/actor-typed/domain/src/delivery_window.rs",
     "crates/actor/typed/src/delivery.rs",
     "crates/actor/typed/src/delivery/confirmed.rs",
     "crates/actor/typed/src/delivery/consumer.rs",

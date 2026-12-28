@@ -6,7 +6,7 @@ use archunit::{enumerate_source_files, locate_project_from, ProjectLocator, Sour
 
 use super::{
   violations, violations_requiring, BUNDLE, KERNEL, KERNEL_DOMAIN, PORT, REMOTE_KERNEL, STD, TESTKIT_TYPED, TOKIO,
-  TYPED,
+  TYPED, TYPED_DOMAIN,
 };
 
 use std::env;
@@ -146,6 +146,23 @@ fn typed_and_remote_crates_can_use_public_kernel_domain_values() {
     "crates/actor/testkit-typed/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
     "crates/actor/typed/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
     "crates/remote/kernel/src/lib.rs:1: fraktor_actor_kernel_domain::executor::Decision (remote kernel may only use public kernel domain value objects)",
+  ]);
+}
+
+#[test]
+fn only_the_typed_crate_can_use_the_typed_domain() {
+  let fixture = Fixture::new("typed-domain");
+  let use_decision = "pub fn use_decision(_: fraktor_actor_typed_domain::Decision) {}\n";
+  fixture.manifest(TYPED_DOMAIN, &[]);
+  fixture.write(TYPED_DOMAIN, "src/lib.rs", "pub struct Decision;\n");
+  fixture.manifest(TYPED, &[TYPED_DOMAIN]);
+  fixture.write(TYPED, "src/lib.rs", use_decision);
+  assert_eq!(fixture.violations(), Vec::<String>::new());
+
+  fixture.manifest(KERNEL, &[PORT, TYPED_DOMAIN]);
+  fixture.write(KERNEL, "src/lib.rs", use_decision);
+  assert_eq!(fixture.violations(), [
+    "crates/actor/kernel/src/lib.rs:1: fraktor_actor_typed_domain::Decision (forbidden actor crate dependency)",
   ]);
 }
 
@@ -511,6 +528,7 @@ impl Fixture {
       | TOKIO => "crates/actor/adaptor-tokio".to_owned(),
       | BUNDLE => "crates/actor/bundle".to_owned(),
       | TYPED => "crates/actor/typed".to_owned(),
+      | TYPED_DOMAIN => "crates/actor-typed/domain".to_owned(),
       | TESTKIT_TYPED => "crates/actor/testkit-typed".to_owned(),
       | REMOTE_KERNEL => "crates/remote/kernel".to_owned(),
       | other => format!("crates/actor/{other}"),

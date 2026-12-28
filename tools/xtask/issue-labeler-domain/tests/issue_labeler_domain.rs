@@ -25,7 +25,7 @@ fn repo_rules() -> Vec<LabelRule> {
       label: "area:actor-typed".to_string(),
       globs: vec![
         "crates/actor/typed/**".to_string(),
-        "crates/actor/typed-domain/**".to_string(),
+        "crates/actor-typed/domain/**".to_string(),
         "crates/actor/testkit-typed/**".to_string(),
       ],
     },

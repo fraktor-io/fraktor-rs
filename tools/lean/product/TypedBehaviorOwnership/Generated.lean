@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::behavior::actor_ownership_verdict::ActorOwnershipVerdict]
-    Source: 'crates/actor/typed-domain/src/behavior/actor_ownership_verdict.rs', lines 29:0-36:1
+    Source: 'crates/actor-typed/domain/src/behavior/actor_ownership_verdict.rs', lines 29:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive behavior.actor_ownership_verdict.ActorOwnershipVerdict where
@@ -30,7 +30,7 @@ inductive behavior.actor_ownership_verdict.ActorOwnershipVerdict where
 | RejectForeignOwner : behavior.actor_ownership_verdict.ActorOwnershipVerdict
 
 /-- [fraktor_actor_typed_domain::behavior::actor_ownership_verdict::{fraktor_actor_typed_domain::behavior::actor_ownership_verdict::ActorOwnershipVerdict}::decide]:
-    Source: 'crates/actor/typed-domain/src/behavior/actor_ownership_verdict.rs', lines 41:2-52:3
+    Source: 'crates/actor-typed/domain/src/behavior/actor_ownership_verdict.rs', lines 41:2-52:3
     Visibility: public -/
 def behavior.actor_ownership_verdict.ActorOwnershipVerdict.decide
   (bound_incarnation : Option Std.I32) (same_path : Bool)

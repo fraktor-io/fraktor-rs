@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/actor-typed/domain",
     "crates/actor/bundle",
     "crates/actor/adaptor-embassy",
     "crates/actor/adaptor-std",
@@ -9,7 +10,6 @@ members = [
     "crates/actor/kernel-domain",
     "crates/actor/port",
     "crates/actor/typed",
-    "crates/actor/typed-domain",
     "crates/cluster/domain",
     "crates/cluster-sharding/domain",
     "crates/config/domain",
@@ -74,7 +74,7 @@ fraktor-actor-kernel = { version = "0.0.0", path = "crates/actor/kernel" }
 fraktor-actor-kernel-domain = { version = "0.0.0", path = "crates/actor/kernel-domain" }
 fraktor-actor-port = { version = "0.2.0", path = "crates/actor/port" }
 fraktor-actor-typed = { version = "0.0.0", path = "crates/actor/typed" }
-fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/actor/typed-domain" }
+fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/actor-typed/domain" }
 fraktor-cluster-domain = { version = "0.0.0", path = "crates/cluster/domain" }
 fraktor-cluster-sharding-domain = { version = "0.0.0", path = "crates/cluster-sharding/domain" }
 fraktor-config-domain = { version = "0.0.0", path = "crates/config/domain" }

@@ -1,5 +1,5 @@
 /-
-Proofs about `HashRingUpdate` (`crates/actor/typed-domain/src/routing/hash_ring_update.rs`, #3167)
+Proofs about `HashRingUpdate` (`crates/actor-typed/domain/src/routing/hash_ring_update.rs`, #3167)
 against `HashRingUpdate.Spec`, which states the two set differences of Pekko v2.0.0
 `RoutingLogic.scala:111-116`. The action `routeKey` of
 `crates/actor/typed/specs/interface/typed_pool_router_contract.qnt` rests on them: a ring that is

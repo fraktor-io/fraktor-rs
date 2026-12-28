@@ -1,5 +1,5 @@
 /-
-Proofs about `RoundRobinCursor` (`crates/actor/typed-domain/src/routing/round_robin_cursor.rs`,
+Proofs about `RoundRobinCursor` (`crates/actor-typed/domain/src/routing/round_robin_cursor.rs`,
 #2626) against `RoundRobinCursor.Spec`, translated from
 `crates/actor/typed/specs/interface/typed_pool_router_contract.qnt`: `selectIdx` and the `nextIdx' = idx + 1`
 of the action `route`, `firstDiffIndex` and `updatedIdx` of the action `handleTerminated`, and the

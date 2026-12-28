@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/actor/typed-domain/src/routing.rs",
-    "crates/actor/typed-domain/src/routing/hash_ring_update.rs"
+    "crates/actor-typed/domain/src/routing.rs",
+    "crates/actor-typed/domain/src/routing/hash_ring_update.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -10,7 +10,7 @@
   ],
   "axioms_file": "product/HashRingUpdate/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/typed-domain",
+    "crate_dir": "crates/actor-typed/domain",
     "start_from": "crate::routing::hash_ring_update::HashRingUpdate::between",
     "rustc_cap_lints": true,
     "cargo_args": [
