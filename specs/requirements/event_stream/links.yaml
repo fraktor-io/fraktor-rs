@@ -268,9 +268,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-64
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:157-159
   SCN-ES-019:
-    quint_runs: [event_bus_cleanup_impl::droppedActorBusTest, event_bus_cleanup_impl::droppedBusStopsWatcherTest, event_bus_cleanup_impl::stoppedForeignLeavesTest, event_bus_cleanup_impl::endedHomeWatchesNobodyTest, event_bus_cleanup_impl::failingListenerStaysAtHomeTest, event_bus_cleanup_impl::forwarderReleasesStreamTest]
-    quint_invariants: [event_bus_cleanup_impl::droppedBusReleasesRegistration, event_bus_cleanup_impl::droppedBusReleasesWatcher, event_bus_cleanup_impl::droppedStreamReleasesTable, event_bus_cleanup_impl::watchedByRunningWatcher]
-    quint_actions: [event_bus_cleanup_impl::registerSubscriber, event_bus_cleanup_impl::registerForeign, event_bus_cleanup_impl::unsubscribeForeign, event_bus_cleanup_impl::stopForeign, event_bus_cleanup_impl::failStopForeign, event_bus_cleanup_impl::endHome, event_bus_cleanup_impl::dropActorBus, event_bus_cleanup_impl::startForwarder, event_bus_cleanup_impl::publishUnhandled, event_bus_cleanup_impl::dropStreamSystem]
+    quint_runs: [event_bus_cleanup_impl::droppedActorBusTest, event_bus_cleanup_impl::droppedBusStopsWatcherTest, event_bus_cleanup_impl::unsubscribedForeignIsReleasedTest, event_bus_cleanup_impl::stoppedForeignLeavesTest, event_bus_cleanup_impl::endedHomeWatchesNobodyTest, event_bus_cleanup_impl::failingListenerStaysAtHomeTest, event_bus_cleanup_impl::forwarderReleasesStreamTest]
+    quint_invariants: [event_bus_cleanup_impl::contractKept, event_bus_cleanup_impl::droppedBusReleasesRegistration, event_bus_cleanup_impl::droppedBusReleasesWatcher, event_bus_cleanup_impl::droppedStreamReleasesTable, event_bus_cleanup_impl::watchedByRunningWatcher]
+    quint_actions: [event_bus_cleanup_impl::registerSubscriber, event_bus_cleanup_impl::registerForeign, event_bus_cleanup_impl::unsubscribeForeign, event_bus_cleanup_impl::unsubscribeAllForeign, event_bus_cleanup_impl::stopForeign, event_bus_cleanup_impl::failStopForeign, event_bus_cleanup_impl::endHome, event_bus_cleanup_impl::dropActorBus, event_bus_cleanup_impl::startForwarder, event_bus_cleanup_impl::publishUnhandled, event_bus_cleanup_impl::dropStreamSystem]
     mbt_replays: [mbt-replays/event-bus-cleanup.json]
     rust_tests:
       - crates/actor/kernel/src/kernel/event/actor_event_bus_test.rs::a_bus_with_a_stopped_watcher_claims_no_watch_in_another_system
@@ -666,11 +666,15 @@ negative_control_runs:
     mbt_replays: [mbt-replays/event-bus-cleanup-mutants.json]
   event_bus_cleanup_impl::bugRegisterForeignMarksUnwatchedTest:
     ears_ids: [EARS-ES-019]
-    breaks: [event_bus_cleanup_impl::invariant]
+    breaks: [event_bus_cleanup_impl::contractKept]
+    mbt_replays: [mbt-replays/event-bus-cleanup-mutants.json]
+  event_bus_cleanup_impl::bugUnsubscribeForeignKeepsWatchTest:
+    ears_ids: [EARS-ES-019]
+    breaks: [event_bus_cleanup_impl::watchedByRunningWatcher]
     mbt_replays: [mbt-replays/event-bus-cleanup-mutants.json]
   event_bus_cleanup_impl::bugFailStopForeignEscapesTest:
     ears_ids: [EARS-ES-019]
-    breaks: [event_bus_cleanup_impl::invariant]
+    breaks: [event_bus_cleanup_impl::contractKept]
     mbt_replays: [mbt-replays/event-bus-cleanup-mutants.json]
   event_bus_cleanup_impl::bugForwarderStrongRefLeaksStreamTest:
     ears_ids: [EARS-ES-019]
