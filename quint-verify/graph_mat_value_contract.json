@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/graph_mat_value_contract.qnt",
+  "main": "graph_mat_value_contract",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 120,
+  "full_max_steps": 7,
+  "full_timeout_sec": 240
+}

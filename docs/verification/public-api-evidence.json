@@ -6565,7 +6565,7 @@
   },
   "stream-graph-fragment-composition": {
     "exclude": "pending-issue:#74",
-    "reason": "The topology and attribute replays omit reversed bidirectional flows, fragment naming, PortOps::via, reverse connections through flows and fan-out stages, and flows made of an uncoupled sink and source."
+    "reason": "The topology and attribute replays omit reversed bidirectional flows, fragment naming, PortOps::via and reverse connections through flows and fan-out stages."
   },
   "stream-graph-interpreter-abort": {
     "mbt": [
@@ -6584,6 +6584,22 @@
       "crates/stream/testkit/specs/interface/graph_interpreter_spec_kit_contract.qnt#invariant"
     ],
     "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
+  },
+  "stream-graph-mat-value": {
+    "mbt": [
+      "stream-graph-mat-value",
+      "stream-graph-mat-value-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/graph_mat_value_contract.qnt#theFlowCombinesBothValues",
+      "crates/stream/kernel/specs/interface/graph_mat_value_contract.qnt#anOutletCompletesWithTheValue",
+      "crates/stream/kernel/specs/interface/graph_mat_value_contract.qnt#anOutletEmitsOnlyOnce",
+      "crates/stream/kernel/specs/interface/graph_mat_value_contract.qnt#theSinkEndsWithItsSender",
+      "crates/stream/kernel/specs/interface/graph_mat_value_contract.qnt#theReceiverEndsWithThePromise",
+      "crates/stream/kernel/specs/interface/graph_mat_value_contract.qnt#aKeptPromiseServesTheDemand",
+      "crates/stream/kernel/specs/interface/graph_mat_value_contract.qnt#aCancellationEndsThePromise"
+    ],
+    "scope": "GraphDsl::materialized_value adds an outlet that emits the materialized value once on demand and then completes, and hands the value back for the graph and for more outlets. Flow::from_sink_and_source_mat combines the values of its sink and of its source in this order, and the two halves complete, fail and cancel independently of each other. Source::maybe emits the element of its promise once it is asked for, completes or fails with the promise, and completes the promise empty when it is cancelled first."
   },
   "stream-graph-seq-sink": {
     "mbt": [
@@ -6817,10 +6833,6 @@
       "crates/stream/kernel/specs/interface/map_async_partitioned_contract.qnt#silentAfterCancel"
     ],
     "scope": "MapAsyncPartitionedStage::new holds each key until emission. PartitionOrder::Ordered waits for the input head, while PartitionOrder::Unordered emits a ready key on demand. Cancellation prevents late output and queued starts."
-  },
-  "stream-materialized-value-outlet": {
-    "exclude": "pending-issue:#112",
-    "reason": "GraphMatValueSpec runs GraphDsl::materialized_value and Source::maybe on the actor-hosted materializer. No replay drives the two methods: basic_sources_sinks_contract.qnt covers only the MaybeSource stage they add."
   },
   "stream-materializer-default-attributes": {
     "mbt": [

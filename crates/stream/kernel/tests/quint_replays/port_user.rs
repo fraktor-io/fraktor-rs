@@ -46,6 +46,8 @@ pub(crate) enum Act {
 pub(crate) struct Sight {
   /// The elements that it has got.
   pub(crate) got: usize,
+  /// The last of them, or 0.
+  pub(crate) last: u32,
   /// How its input ended: "completed", "failed" or, by itself, "left".
   pub(crate) input_end: Option<&'static str>,
   /// Its output has a demand.
@@ -119,8 +121,10 @@ impl PortUser {
 
 impl InHandler for PortUser {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.grab::<u32>(IN)?;
-    self.sight().got += 1;
+    let element = cx.grab::<u32>(IN)?;
+    let mut sight = self.sight();
+    sight.got += 1;
+    sight.last = element;
     Ok(())
   }
 
