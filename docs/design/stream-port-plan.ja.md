@@ -12,7 +12,7 @@
 
 ## 結論
 
-1. **crate は actor と同じ形にそろえ、domain の crate を足す。** `fraktor-stream-domain`（判定と値。no_std・依存なし）、`fraktor-stream-port`、`fraktor-stream-kernel`、`fraktor-stream-adaptor-std`、`fraktor-stream-adaptor-tokio`、バンドル `fraktor-stream`、`fraktor-stream-testkit`、`fraktor-stream-typed` である。依存は一方向で、kernel は adaptor を知らない（§1）。crate は中身が入る段で作り、依存の向きの表は段1で、まだ無い crate の名前も含めて入れる（オーナー判断3）。
+1. **crate は actor と同じ形にそろえ、domain の crate を足す。** `fraktor-stream-domain`（判定と値。no_std・依存なし）、`fraktor-stream-port`、`fraktor-stream-kernel`、`fraktor-stream-adaptor-std`、`fraktor-stream-adaptor-tokio`、バンドル `fraktor-stream`、`fraktor-stream-testkit`、`fraktor-stream-typed-kernel` である。依存は一方向で、kernel は adaptor を知らない（§1）。crate は中身が入る段で作り、依存の向きの表は段1で、まだ無い crate の名前も含めて入れる（オーナー判断3）。
 2. **中心は「1つの島を1つの actor が単一スレッドで回す」形をそのまま写す。** 島の中の GraphInterpreter は接続と stage を添字で持ち、`Arc` もロックも使わない。`Arc` が要るのは島の外から入る口（非同期の callback、`Sink.asPublisher` の仮の publisher、KillSwitch、Hub、キュー）と、島をまたぐ失敗の値だけで、そこでもロックの中から callback を呼ばない（§2）。
 3. **島の境目の要求の規約（Publisher・Subscriber・Subscription の形）は、公開の相互運用と切り離して段1から内部に持つ。** 原典の島の境目（`impl/PhasedFusingActorMaterializer.scala:795-829`）と `TestSource`・`TestSink`（`stream-testkit/.../StreamTestKit.scala:1133-1150`）がこの規約の上にあるからである。Reactive Streams の crate との公開の相互運用は決めずに案だけにする（§3.2）。
 4. **段の中の利用者の関数の失敗は、既定は原典と同じ `map(f)` の形で、std では panic を捕まえて decider に渡す。** 失敗を `Result` で返す `try_map` などは、既定を変えない拡張として足す（オーナー判断2、§2.3）。
@@ -51,7 +51,7 @@ fraktor-stream (バンドル) ──┬──> fraktor-stream-kernel ──┬�
                             ├──> fraktor-stream-adaptor-tokio ──> fraktor-stream-port   (feature "tokio")
                             └──> fraktor-actor (バンドル)
 fraktor-stream-testkit ──> fraktor-stream-kernel, fraktor-testkit
-fraktor-stream-typed ──> fraktor-stream-kernel, fraktor-actor-typed
+fraktor-stream-typed-kernel ──> fraktor-stream-kernel, fraktor-actor-typed
 ```
 
 | crate | 本番の依存（fraktor の中） | 環境 | 作る段 |
@@ -63,7 +63,7 @@ fraktor-stream-typed ──> fraktor-stream-kernel, fraktor-actor-typed
 | `fraktor-stream-adaptor-tokio` | stream-port | std / tokio | tokio の実装が要る段（段10 の TCP の案による） |
 | `fraktor-stream`（バンドル） | stream-kernel、stream-adaptor-std、stream-adaptor-tokio（feature）、stream-port、`fraktor-actor` | 既定 std | 組み立てが要る最初の段（段10） |
 | `fraktor-stream-testkit` | stream-kernel、`fraktor-testkit` | std | 段1 |
-| `fraktor-stream-typed` | stream-kernel、`fraktor-actor-typed` | no_std | 段12 |
+| `fraktor-stream-typed-kernel` | stream-kernel、`fraktor-actor-typed` | no_std | 段12 |
 
 - **actor の決まりをそのまま当てる。** kernel は adaptor を知らない。adaptor は port だけを知る。kernel を駆動するのは kernel で、adaptor は入力の port から入る（`issue-931-crate-split.md` の「守る原則」）。stream の kernel は actor の kernel の上に乗るが、actor の adaptor には依存しない。
 - **stream-kernel が actor-kernel に依存してよい理由。** 原典の stream は actor の上の層で、materializer は `ActorSystem` の拡張（`SystemMaterializer.scala:41-65`）、島は actor（`impl/fusing/ActorGraphInterpreter.scala:944`）である。typed の計画（`actor-typed-plan.md` §3 の案 B）と同じく、上の層の kernel が下の層の kernel と port に依存する。
@@ -144,7 +144,7 @@ Lean にかけるのは上の表の「入れる」の行だけで、Charon・Aen
 | `fraktor-stream-adaptor-std`・`-tokio` | stream-port |
 | `fraktor-stream` | 上のすべてと `fraktor-actor` |
 | `fraktor-stream-testkit` | stream-kernel、`fraktor-testkit` |
-| `fraktor-stream-typed` | stream-kernel、`fraktor-actor-typed` |
+| `fraktor-stream-typed-kernel` | stream-kernel、`fraktor-actor-typed` |
 
 kernel の中のファイル間の向き（#930 の ArchUnitRust の規則）は、`shape`・`attributes`・`error`・`sync` を基盤とし、基盤から実行側（interpreter・materializer・dsl・operators）を参照しないことを段1で足す。
 

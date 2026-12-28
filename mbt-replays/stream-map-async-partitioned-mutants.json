@@ -1,7 +1,7 @@
 {
   "spec": "crates/stream/kernel/specs/interface/map_async_partitioned_contract.qnt",
   "source": "crates/stream-typed/kernel/tests/map_async_partitioned_mbt_test.rs",
-  "package": "fraktor-stream-typed",
+  "package": "fraktor-stream-typed-kernel",
   "target": "map_async_partitioned_mbt_test",
   "test": "partitioned_rejects_early_release_bypass_and_late_output",
   "job": "check",

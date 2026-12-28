@@ -55,7 +55,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-stream-adaptor-std` | Standard-library implementations of `fraktor-stream-port` | `std` |
 | `fraktor-stream-adaptor-deflate` | Deflate and gzip codec adaptor backed by `miniz_oxide` | `no_std` + `alloc` |
 | `fraktor-stream-adaptor-zstd` | Zstandard codec adaptor backed by `zstd` | `std` |
-| `fraktor-stream-typed` | Typed actor integration for streams (`ActorSource`, `ActorSink`, typed materializer, typed delivery) | `no_std` + `alloc` |
+| `fraktor-stream-typed-kernel` | Typed actor integration for streams (`ActorSource`, `ActorSink`, typed materializer, typed delivery) | `no_std` + `alloc` |
 | `fraktor-stream` | Public bundle combining the stream kernel and adaptors | `std` |
 
 ### Remote subsystem

@@ -22,7 +22,7 @@ A module is public when one of these holds. Otherwise it is internal.
 | `fraktor_stream_kernel::kernel::stream_ref` | internal | Stage state and protocol of stream references. No public signature or other crate names it, and Pekko marks these types `@InternalApi` (`SourceRefImpl.scala:31-47`, `StreamRefsProtocol.scala:21-46`). |
 | `fraktor_stream_kernel::kernel::hub` | public | `BroadcastHub`, `MergeHub`, and `PartitionHub` operators. The remote kernel uses them. |
 | `fraktor_stream_kernel::kernel::buffer` | internal | Ring buffers that operators use inside. No public signature names them, and Pekko marks them `@InternalApi` (`Buffers.scala:23-25,54-56,153-155`). |
-| `fraktor_stream_kernel::kernel::stage_actor` | public | The stage actor that a user's own stage obtains. `fraktor-stream-typed` and two examples use the module. |
+| `fraktor_stream_kernel::kernel::stage_actor` | public | The stage actor that a user's own stage obtains. `fraktor-stream-typed-kernel` and two examples use the module. |
 | `fraktor_stream_kernel::kernel::fusing` | public | Two user examples build a custom stage and an island from it. |
 | `fraktor_stream_kernel::kernel::supervision` | public | The supervision decider that a user passes to a stream. |
 | `fraktor_remote_kernel::kernel::quarantine` | public | Two examples show quarantine handling with it. |

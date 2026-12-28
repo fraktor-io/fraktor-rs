@@ -41,7 +41,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::TestSink;
-use fraktor_stream_typed::materializer::TypedMaterializer;
+use fraktor_stream_typed_kernel::materializer::TypedMaterializer;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {

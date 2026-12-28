@@ -22,7 +22,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 - クラシックアクター: `fraktor_actor_kernel::kernel::actor::...`
 - 標準ライブラリ / Tokio アダプター: `fraktor_actor::adaptor::...`、`fraktor_actor_adaptor_std::...`、`fraktor_actor_adaptor_tokio::...`
 - ストリーム: `fraktor_stream_kernel::kernel::{attributes, boundary, dsl, error, materializer}` および `fraktor_stream::dsl`
-- 型付きストリーム — `fraktor_stream_typed::{actor_flow, actor_sink, actor_source, materializer, pub_sub}`
+- 型付きストリーム — `fraktor_stream_typed_kernel::{actor_flow, actor_sink, actor_source, materializer, pub_sub}`
 
 ## ワークスペースクレート一覧
 
@@ -56,7 +56,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | クレート | `no_std` / ランタイム | 主な公開モジュール・役割 |
 | :--- | :--- | :--- |
 | `fraktor-stream-port` | 対応（Cargo 依存なし、`alloc` 使用） | `fraktor-stream-kernel` とホスト IO・コーデックを結ぶポートトレイト |
-| `fraktor-stream-typed` | 対応 (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
+| `fraktor-stream-typed-kernel` | 対応 (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
 | `fraktor-stream-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
 | `fraktor-stream-kernel` | 対応（`alloc`） | `kernel`（`attributes`、`boundary`、`dsl`、`error`、`materializer`）、`async_map`、`async_time` |
 | `fraktor-stream-adaptor-std` | `std` | `fraktor-stream-port` を実装する標準ライブラリ IO アダプター |

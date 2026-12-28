@@ -56,7 +56,7 @@
 
 `StreamMaterializer::shutdown` は実行中のストリームを中断し、新たなマテリアライズを拒否します。購読中のサブスクライバーには `AbruptTerminationError` が届くことがあります。すべての要素が必要な場合は、ストリームの完了を待ってからマテリアライザを終了してください。
 
-型付きアクターでは、`fraktor-stream-typed` の `ActorSource` と `ActorSink` でメッセージとストリームをつなぎます。各入力に対する応答が必要なステージでは `ActorFlow::ask` を使います。
+型付きアクターでは、`fraktor-stream-typed-kernel` の `ActorSource` と `ActorSink` でメッセージとストリームをつなぎます。各入力に対する応答が必要なステージでは `ActorFlow::ask` を使います。
 
 ## Apache Pekko v2.0.0 互換性と形式検証
 

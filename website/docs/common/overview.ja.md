@@ -55,7 +55,7 @@
 | `fraktor-stream-adaptor-std` | 標準ライブラリによる `fraktor-stream-port` 実装 | `std` |
 | `fraktor-stream-adaptor-deflate` | `miniz_oxide` を使う deflate・gzip コーデックアダプター | `no_std` + `alloc` |
 | `fraktor-stream-adaptor-zstd` | `zstd` を使う Zstandard コーデックアダプター | `std` |
-| `fraktor-stream-typed` | 型付きアクターとストリームの連携（`ActorSource`、`ActorSink`、型付きマテリアライザー、型付き配送） | `no_std` + `alloc` |
+| `fraktor-stream-typed-kernel` | 型付きアクターとストリームの連携（`ActorSource`、`ActorSink`、型付きマテリアライザー、型付き配送） | `no_std` + `alloc` |
 | `fraktor-stream` | ストリームカーネルとアダプターを束ねる公開バンドル | `std` |
 
 ### リモートサブシステム

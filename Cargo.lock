@@ -897,7 +897,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "fraktor-stream-typed"
+name = "fraktor-stream-typed-kernel"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor",

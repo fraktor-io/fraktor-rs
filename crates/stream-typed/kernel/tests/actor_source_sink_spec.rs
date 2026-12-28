@@ -54,7 +54,7 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
 use fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit;
 use fraktor_stream_testkit::testkit::graph::GraphSeqSink;
-use fraktor_stream_typed::{actor_sink::ActorSink, actor_source::ActorSource};
+use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 const LIMIT: usize = 100_000;

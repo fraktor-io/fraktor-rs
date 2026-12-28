@@ -25,7 +25,7 @@ use fraktor_stream_kernel::kernel::{
   operators::{OverflowStrategy, SinkStage, SourceStage},
   traversal::NotUsed,
 };
-use fraktor_stream_typed::{actor_sink::ActorSink, actor_source::ActorSource};
+use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSource};
 
 #[derive(Clone)]
 enum Protocol {

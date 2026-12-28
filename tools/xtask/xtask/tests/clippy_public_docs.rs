@@ -35,7 +35,7 @@ const PROMOTED_CRATES: &[&str] = &[
   "fraktor-stream",
   "fraktor-stream-domain",
   "fraktor-stream-kernel",
-  "fraktor-stream-typed",
+  "fraktor-stream-typed-kernel",
   "fraktor-testkit",
   "fraktor-testkit-typed",
 ];

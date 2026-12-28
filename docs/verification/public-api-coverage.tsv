@@ -8330,27 +8330,27 @@ pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::ev
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
-pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow-ordering
-pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_context<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static, C: Send + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<ContextFlow<I, A, C>, StreamError>	stream-typed-actor-flow-ordering
-pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_status<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow
-pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_status_and_context<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static, C: Send + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static) -> Result<ContextFlow<I, A, C>, StreamError>	stream-typed-actor-flow
-pub fn fraktor_stream_typed::actor_sink::ActorSink::actor_ref<T: Any + Clone + Send + Sync + 'static>(target: ActorRef<T>, on_complete_message: T, on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static) -> TypedActorRefSink<T>	stream-typed-actor-source-sink
-pub fn fraktor_stream_typed::actor_sink::ActorSink::actor_ref_with_backpressure<T: Any + Send + Sync + 'static, M: Any + Clone + Send + Sync + 'static, A: Any + Clone + PartialEq + Send + Sync + 'static>(target: ActorRef<M>, message_adapter: impl Fn(ActorRef<A>, T) -> M + Send + Sync + 'static, on_init_message: impl Fn(ActorRef<A>) -> M + Send + Sync + 'static, ack_message: Option<A>, on_complete_message: M, on_failure_message: impl Fn(StreamError) -> M + Send + Sync + 'static) -> TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
-pub fn fraktor_stream_typed::actor_source::ActorSource::actor_ref<T: Any + Send + Sync + Clone + 'static>(completion_matcher: impl Fn(&T) -> bool + Send + Sync + 'static, failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TypedActorRefSource<T>	stream-typed-actor-source-sink
-pub fn fraktor_stream_typed::actor_source::ActorSource::actor_ref_with_backpressure<T: Any + Send + Sync + Clone + 'static, A: Any + Clone + Send + Sync + 'static>(ack_to: ActorRef<A>, ack_message: A, completion_matcher: impl Fn(&T) -> Option<CompletionStrategy> + Send + Sync + 'static, failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static) -> TypedActorRefBackpressureSource<T, A>	stream-typed-actor-source-sink
-pub fn fraktor_stream_typed::actor_source::TypedActorRefBackpressureSource::with_attributes(mut self, attributes: Attributes) -> Self	stream-typed-actor-source-sink
-pub fn fraktor_stream_typed::actor_source::TypedActorRefSource::with_attributes(self, attributes: Attributes) -> Self	stream-typed-actor-source-sink
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_context<T: 'static>(context: &mut dyn ActorContext<T>) -> Result<Self, StreamError>	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_context_with_attributes<T: 'static>(context: &mut dyn ActorContext<T>, default_attributes: Attributes) -> Result<Self, StreamError>	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, SystemMaterializerError>	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_system_with_attributes(system: &(impl ClassicActorSystemProvider + ?Sized), default_attributes: Attributes) -> Result<Self, SystemMaterializerError>	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::is_shutdown(&self) -> bool	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::retained_count(&self) -> usize	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::shutdown(&self)	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::stream_materializer(&self) -> &StreamMaterializer	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::with_attributes(&self, attributes: Attributes) -> Self	stream-typed-materializer
-pub fn fraktor_stream_typed::pub_sub::PubSub::sink<T: Send + 'static>(topic: ActorRef<TopicCommand<T>>) -> TopicSink<T>	stream-typed-pub-sub
-pub fn fraktor_stream_typed::pub_sub::PubSub::source<T: Clone + Send + Sync + 'static>(topic: ActorRef<TopicCommand<T>>, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TopicSource<T>	stream-typed-pub-sub
+pub fn fraktor_stream_typed_kernel::actor_flow::ActorFlow::ask<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow-ordering
+pub fn fraktor_stream_typed_kernel::actor_flow::ActorFlow::ask_with_context<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static, C: Send + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<ContextFlow<I, A, C>, StreamError>	stream-typed-actor-flow-ordering
+pub fn fraktor_stream_typed_kernel::actor_flow::ActorFlow::ask_with_status<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow
+pub fn fraktor_stream_typed_kernel::actor_flow::ActorFlow::ask_with_status_and_context<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static, C: Send + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static) -> Result<ContextFlow<I, A, C>, StreamError>	stream-typed-actor-flow
+pub fn fraktor_stream_typed_kernel::actor_sink::ActorSink::actor_ref<T: Any + Clone + Send + Sync + 'static>(target: ActorRef<T>, on_complete_message: T, on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static) -> TypedActorRefSink<T>	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed_kernel::actor_sink::ActorSink::actor_ref_with_backpressure<T: Any + Send + Sync + 'static, M: Any + Clone + Send + Sync + 'static, A: Any + Clone + PartialEq + Send + Sync + 'static>(target: ActorRef<M>, message_adapter: impl Fn(ActorRef<A>, T) -> M + Send + Sync + 'static, on_init_message: impl Fn(ActorRef<A>) -> M + Send + Sync + 'static, ack_message: Option<A>, on_complete_message: M, on_failure_message: impl Fn(StreamError) -> M + Send + Sync + 'static) -> TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed_kernel::actor_source::ActorSource::actor_ref<T: Any + Send + Sync + Clone + 'static>(completion_matcher: impl Fn(&T) -> bool + Send + Sync + 'static, failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TypedActorRefSource<T>	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed_kernel::actor_source::ActorSource::actor_ref_with_backpressure<T: Any + Send + Sync + Clone + 'static, A: Any + Clone + Send + Sync + 'static>(ack_to: ActorRef<A>, ack_message: A, completion_matcher: impl Fn(&T) -> Option<CompletionStrategy> + Send + Sync + 'static, failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static) -> TypedActorRefBackpressureSource<T, A>	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed_kernel::actor_source::TypedActorRefBackpressureSource::with_attributes(mut self, attributes: Attributes) -> Self	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed_kernel::actor_source::TypedActorRefSource::with_attributes(self, attributes: Attributes) -> Self	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::from_context<T: 'static>(context: &mut dyn ActorContext<T>) -> Result<Self, StreamError>	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::from_context_with_attributes<T: 'static>(context: &mut dyn ActorContext<T>, default_attributes: Attributes) -> Result<Self, StreamError>	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::from_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, SystemMaterializerError>	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::from_system_with_attributes(system: &(impl ClassicActorSystemProvider + ?Sized), default_attributes: Attributes) -> Result<Self, SystemMaterializerError>	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::is_shutdown(&self) -> bool	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::retained_count(&self) -> usize	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::shutdown(&self)	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::stream_materializer(&self) -> &StreamMaterializer	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::materializer::TypedMaterializer::with_attributes(&self, attributes: Attributes) -> Self	stream-typed-materializer
+pub fn fraktor_stream_typed_kernel::pub_sub::PubSub::sink<T: Send + 'static>(topic: ActorRef<TopicCommand<T>>) -> TopicSink<T>	stream-typed-pub-sub
+pub fn fraktor_stream_typed_kernel::pub_sub::PubSub::source<T: Clone + Send + Sync + 'static>(topic: ActorRef<TopicCommand<T>>, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TopicSource<T>	stream-typed-pub-sub
 pub fn fraktor_testkit::DefaultTimeout::timeout(system: &ActorSystem) -> Timeout	testkit-default-timeout-test-harness
 pub fn fraktor_testkit::ImplicitSender::self_actor_ref(spec: &FraktorSpec) -> ActorRef	testkit-implicit-sender-test-harness
 pub fn fraktor_testkit::coroner::WatchHandle::cancel(&self)	gap-testkit-state
@@ -12118,11 +12118,11 @@ pub mod fraktor_stream_testkit::testkit	namespace
 pub mod fraktor_stream_testkit::testkit::async_time	namespace
 pub mod fraktor_stream_testkit::testkit::graph	namespace
 pub mod fraktor_stream_testkit::testkit::graph::harness	namespace
-pub mod fraktor_stream_typed::actor_flow	stream-typed-actor-flow-ordering
-pub mod fraktor_stream_typed::actor_sink	stream-typed-actor-source-sink
-pub mod fraktor_stream_typed::actor_source	stream-typed-actor-source-sink
-pub mod fraktor_stream_typed::materializer	stream-typed-materializer
-pub mod fraktor_stream_typed::pub_sub	stream-typed-pub-sub
+pub mod fraktor_stream_typed_kernel::actor_flow	stream-typed-actor-flow-ordering
+pub mod fraktor_stream_typed_kernel::actor_sink	stream-typed-actor-source-sink
+pub mod fraktor_stream_typed_kernel::actor_source	stream-typed-actor-source-sink
+pub mod fraktor_stream_typed_kernel::materializer	stream-typed-materializer
+pub mod fraktor_stream_typed_kernel::pub_sub	stream-typed-pub-sub
 pub mod fraktor_testkit::coroner	namespace
 pub mod fraktor_testkit::event_filter	namespace
 pub mod fraktor_testkit::fraktorspec	namespace
@@ -13534,17 +13534,17 @@ pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-test
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult<T>	stream-blueprint-test-harness
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource<T>	stream-graph-terminal-source
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup	stream-testkit-state-pending
-pub struct fraktor_stream_typed::actor_flow::ActorFlow	stream-typed-actor-flow-ordering
-pub struct fraktor_stream_typed::actor_sink::ActorSink	stream-typed-actor-source-sink
-pub struct fraktor_stream_typed::actor_sink::TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
-pub struct fraktor_stream_typed::actor_sink::TypedActorRefSink<T>	stream-typed-actor-source-sink
-pub struct fraktor_stream_typed::actor_source::ActorSource	stream-typed-actor-source-sink
-pub struct fraktor_stream_typed::actor_source::TypedActorRefBackpressureSource<T, A>	stream-typed-actor-source-sink
-pub struct fraktor_stream_typed::actor_source::TypedActorRefSource<T>	stream-typed-actor-source-sink
-pub struct fraktor_stream_typed::materializer::TypedMaterializer	stream-typed-materializer
-pub struct fraktor_stream_typed::pub_sub::PubSub	stream-typed-pub-sub
-pub struct fraktor_stream_typed::pub_sub::TopicSink<T>	stream-typed-pub-sub
-pub struct fraktor_stream_typed::pub_sub::TopicSource<T>	stream-typed-pub-sub
+pub struct fraktor_stream_typed_kernel::actor_flow::ActorFlow	stream-typed-actor-flow-ordering
+pub struct fraktor_stream_typed_kernel::actor_sink::ActorSink	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed_kernel::actor_sink::TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed_kernel::actor_sink::TypedActorRefSink<T>	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed_kernel::actor_source::ActorSource	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed_kernel::actor_source::TypedActorRefBackpressureSource<T, A>	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed_kernel::actor_source::TypedActorRefSource<T>	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed_kernel::materializer::TypedMaterializer	stream-typed-materializer
+pub struct fraktor_stream_typed_kernel::pub_sub::PubSub	stream-typed-pub-sub
+pub struct fraktor_stream_typed_kernel::pub_sub::TopicSink<T>	stream-typed-pub-sub
+pub struct fraktor_stream_typed_kernel::pub_sub::TopicSource<T>	stream-typed-pub-sub
 pub struct fraktor_testkit::DefaultTimeout	testkit-default-timeout-test-harness
 pub struct fraktor_testkit::ImplicitSender	testkit-implicit-sender-test-harness
 pub struct fraktor_testkit::coroner::WatchHandle	gap-testkit-state

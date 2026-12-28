@@ -57,7 +57,7 @@ fn product(path: &str) -> Option<u8> {
     | "fraktor-actor-typed" | "fraktor-stream-kernel" | "fraktor-stream-domain" | "fraktor-stream-port" => {
       REENTRY
     },
-    | "fraktor-stream-testkit" | "fraktor-stream-typed" | "fraktor-testkit" | "fraktor-testkit-typed" => 0,
+    | "fraktor-stream-testkit" | "fraktor-stream-typed-kernel" | "fraktor-testkit" | "fraktor-testkit-typed" => 0,
     | owner if owner == "fraktor-config" || owner.starts_with("fraktor-config-") => 0,
     | _ => return None,
   })

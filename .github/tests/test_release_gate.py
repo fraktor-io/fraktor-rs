@@ -121,7 +121,7 @@ class WorkspaceMetadataTest(unittest.TestCase):
     def test_accepts_lockstep_crates_excluding_examples(self):
         crates = gate.verify_workspace_metadata(workspace_metadata("0.1.1"), "0.1.1")
         self.assertEqual(crates, sorted(ALL_CRATES))
-        self.assertIn("fraktor-stream-typed", crates)
+        self.assertIn("fraktor-stream-typed-kernel", crates)
         self.assertNotIn("fraktor-examples", crates)
 
     def test_rejects_version_skew_fail_closed(self):

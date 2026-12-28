@@ -22,7 +22,7 @@
 | `fraktor_stream_kernel::kernel::stream_ref` | 内部 | ストリーム参照のステージ状態とプロトコル。公開シグネチャにも他クレートにも現れず、Pekko も `@InternalApi` とする（`SourceRefImpl.scala:31-47`、`StreamRefsProtocol.scala:21-46`）。 |
 | `fraktor_stream_kernel::kernel::hub` | 公開 | `BroadcastHub`、`MergeHub`、`PartitionHub` の演算子。remote kernel も使う。 |
 | `fraktor_stream_kernel::kernel::buffer` | 内部 | 演算子が内部で使うリングバッファ。公開シグネチャに現れず、Pekko も `@InternalApi` とする（`Buffers.scala:23-25,54-56,153-155`）。 |
-| `fraktor_stream_kernel::kernel::stage_actor` | 公開 | 利用者のステージが取得するステージアクター。`fraktor-stream-typed` と 2 つの例が使う。 |
+| `fraktor_stream_kernel::kernel::stage_actor` | 公開 | 利用者のステージが取得するステージアクター。`fraktor-stream-typed-kernel` と 2 つの例が使う。 |
 | `fraktor_stream_kernel::kernel::fusing` | 公開 | 利用者向けの 2 つの例が、独自ステージとアイランドの組み立てに使う。 |
 | `fraktor_stream_kernel::kernel::supervision` | 公開 | 利用者がストリームに渡す監督の判断。 |
 | `fraktor_remote_kernel::kernel::quarantine` | 公開 | 2 つの例が隔離の扱いを示すのに使う。 |

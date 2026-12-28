@@ -26,7 +26,7 @@ See [GitHub Actions](https://github.com/fraktor-io/fraktor-rs/actions) for all w
 ## Highlights
 
 - **Typed-first actor model.** `fraktor-actor-typed` models actors with `Behavior<T>`, `Behaviors`, and `ActorRef<T>` so message protocols are checked at compile time. Supervision, timers, and stash live in the same `no_std` typed layer.
-- **Reactive stream runtime.** `fraktor-stream-kernel` provides a `no_std` reactive stream execution kernel with `fraktor-stream-typed` for typed materialization, `fraktor-stream-adaptor-deflate` and `fraktor-stream-adaptor-zstd` for compression codecs, `fraktor-stream` as the `std` bundle, and `fraktor-stream-testkit` for stream probes.
+- **Reactive stream runtime.** `fraktor-stream-kernel` provides a `no_std` reactive stream execution kernel with `fraktor-stream-typed-kernel` for typed materialization, `fraktor-stream-adaptor-deflate` and `fraktor-stream-adaptor-zstd` for compression codecs, `fraktor-stream` as the `std` bundle, and `fraktor-stream-testkit` for stream probes.
 - **Sans-IO remoting and persistence foundations.** `fraktor-remote-kernel`, `fraktor-remote-port`, and `fraktor-remote-adaptor-std` implement Artery remoting with deterministic fakes in `fraktor-remote-testkit`. `fraktor-persistence-port` defines the `no_std` sans-IO plugin SPI, and `fraktor-persistence-domain` and `fraktor-persistence-typed-domain` hold the pure persistence domain rules.
 - **Port and Adaptor with `no_std` kernels.** Kernels never call the standard library or an async runtime directly. They talk to the outside world through `*-port` traits, while `*-adaptor-std` and `fraktor-actor-adaptor-tokio` supply concrete host implementations. The final binary links one execution host.
 - **Formal verification and static architecture gates.** State machines and concurrency protocols are specified in Quint (`.qnt`) and replayed against Rust through 1:1 model-based tests (MBT). Pure domain rules in `fraktor-actor-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-domain`, `fraktor-remote-domain`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-cluster-domain`, `fraktor-distributed-data-domain`, and `fraktor-cluster-sharding-domain` are verified in Lean 4 via Aeneas. `tools/syn-check` enforces structural rules including `package-cohesion` without suppressions, and daily `cargo-fuzz` targets in [fuzz/](fuzz/README.md) exercise untrusted-input parsers and codecs.
@@ -139,7 +139,7 @@ The workspace contains 26 library crates under `crates/` (plus the runnable `exa
 | `fraktor-stream-port` | Sans-IO port traits for the reactive stream kernel. | `no_std` |
 | `fraktor-stream-domain` | Pure value objects and decision logic extracted from the stream kernel for Lean 4 / Aeneas verification. | `no_std` |
 | `fraktor-stream-kernel` | Reactive stream execution kernel built on `no_std` + `alloc`. | `no_std` |
-| `fraktor-stream-typed` | Typed stream materializer and typed actor interoperability. | `no_std` |
+| `fraktor-stream-typed-kernel` | Typed stream materializer and typed actor interoperability. | `no_std` |
 | `fraktor-stream-adaptor-std` | Standard library IO port adaptors for streams. | `std` |
 | `fraktor-stream-adaptor-deflate` | Pure-Rust deflate and gzip codec adaptor for streams. | `no_std` |
 | `fraktor-stream-adaptor-zstd` | Zstandard (`zstd`) codec adaptor for streams. | `std` |

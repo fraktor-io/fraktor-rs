@@ -239,7 +239,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             ),
             package("fraktor-stream-testkit", ("fraktor-stream-kernel", None), ("fraktor-actor", None)),
             package(
-                "fraktor-stream-typed",
+                "fraktor-stream-typed-kernel",
                 ("fraktor-actor-kernel", None),
                 ("fraktor-actor-typed", None),
                 ("fraktor-stream-kernel", None),
@@ -380,7 +380,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-stream-kernel is missing from Cargo metadata",
                 "fraktor-stream-port is missing from Cargo metadata",
                 "fraktor-stream-testkit is missing from Cargo metadata",
-                "fraktor-stream-typed is missing from Cargo metadata",
+                "fraktor-stream-typed-kernel is missing from Cargo metadata",
                 "fraktor-testkit is missing from Cargo metadata",
                 "fraktor-testkit-itf is missing from Cargo metadata",
                 "fraktor-testkit-pbt is missing from Cargo metadata",
@@ -935,7 +935,7 @@ class CrateDependenciesTest(unittest.TestCase):
     def test_typed_streams_use_the_domain_and_replay_traces_only_in_tests(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
         metadata = workspace(adaptor)
-        typed = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream-typed")
+        typed = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream-typed-kernel")
         typed["dependencies"].append({"name": "fraktor-stream-domain", "kind": None})
         replay = {"name": "fraktor-testkit-itf", "kind": "dev"}
         typed["dependencies"].append(replay)
@@ -944,7 +944,8 @@ class CrateDependenciesTest(unittest.TestCase):
             with self.subTest(kind=kind):
                 replay["kind"] = kind
                 self.assertEqual(
-                    violations(metadata), [f"fraktor-stream-typed depends on fraktor-testkit-itf ({kind or 'normal'})"]
+                    violations(metadata),
+                    [f"fraktor-stream-typed-kernel depends on fraktor-testkit-itf ({kind or 'normal'})"],
                 )
 
     def test_no_crate_of_the_stream_group_reaches_the_typed_streams(self) -> None:
@@ -957,9 +958,9 @@ class CrateDependenciesTest(unittest.TestCase):
                 with self.subTest(name=name, kind=kind):
                     metadata = workspace(package("fraktor-actor-adaptor-std"))
                     source = next(p for p in metadata["packages"] if p["name"] == name)
-                    source["dependencies"].append({"name": "fraktor-stream-typed", "kind": kind})
+                    source["dependencies"].append({"name": "fraktor-stream-typed-kernel", "kind": kind})
                     self.assertEqual(
-                        violations(metadata), [f"{name} depends on fraktor-stream-typed ({kind or 'normal'})"]
+                        violations(metadata), [f"{name} depends on fraktor-stream-typed-kernel ({kind or 'normal'})"]
                     )
 
     def test_the_stream_bundle_takes_the_testkit_only_for_tests(self) -> None:

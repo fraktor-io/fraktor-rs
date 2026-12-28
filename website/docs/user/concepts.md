@@ -56,7 +56,7 @@ A `Subscriber` receives a `Subscription` in `on_subscribe`. Calling `Subscriptio
 
 `StreamMaterializer::shutdown` aborts active streams and rejects new materializations. An active subscriber can receive `AbruptTerminationError`. If you need all elements, wait for the stream to complete before shutting down the materializer.
 
-For typed actors, `fraktor-stream-typed` connects messages to a stream through `ActorSource` and `ActorSink`. Use `ActorFlow::ask` when a stage needs a reply for each input.
+For typed actors, `fraktor-stream-typed-kernel` connects messages to a stream through `ActorSource` and `ActorSink`. Use `ActorFlow::ask` when a stage needs a reply for each input.
 
 ## Pekko v2.0.0 compatibility and formal verification
 

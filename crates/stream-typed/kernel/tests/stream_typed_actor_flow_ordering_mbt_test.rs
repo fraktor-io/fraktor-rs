@@ -34,7 +34,7 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
 use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe};
-use fraktor_stream_typed::actor_flow::ActorFlow;
+use fraktor_stream_typed_kernel::actor_flow::ActorFlow;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::Deserialize;
