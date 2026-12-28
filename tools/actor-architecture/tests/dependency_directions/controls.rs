@@ -13,7 +13,7 @@ use std::env;
 use std::io;
 
 const STREAM_KERNEL: &str = "fraktor-stream-kernel";
-const STREAM_TYPED: &str = "fraktor-stream-typed";
+const STREAM_TYPED: &str = "fraktor-stream-typed-kernel";
 
 #[test]
 fn kernel_call_to_an_adaptor_is_rejected() {
@@ -206,12 +206,12 @@ fn a_stream_crate_reaching_the_typed_streams_is_rejected() {
   assert_eq!(fixture.violations(), Vec::<String>::new());
 
   fixture.manifest(STREAM_KERNEL, &[STREAM_TYPED]);
-  fixture.write(STREAM_KERNEL, "src/lib.rs", "pub fn run() { fraktor_stream_typed::ask(); }\n");
+  fixture.write(STREAM_KERNEL, "src/lib.rs", "pub fn run() { fraktor_stream_typed_kernel::ask(); }\n");
   fixture.manifest(STREAM_TYPED, &[]);
   fixture.write(STREAM_TYPED, "src/lib.rs", "pub fn ask() {}\n");
   assert_eq!(
     fixture.violations(),
-    ["crates/stream/kernel/src/lib.rs:1: fraktor_stream_typed::ask (crates/stream must not depend on crates/stream-typed)"]
+    ["crates/stream/kernel/src/lib.rs:1: fraktor_stream_typed_kernel::ask (crates/stream must not depend on crates/stream-typed)"]
   );
 }
 

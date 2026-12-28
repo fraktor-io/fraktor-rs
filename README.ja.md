@@ -26,7 +26,7 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 ## 主な特徴
 
 - **Typed ファーストのアクターモデル。** `fraktor-actor-typed` は `Behavior<T>`・`Behaviors`・`ActorRef<T>` を提供し、メッセージのプロトコルをコンパイル時に検査します。監督・タイマー・stash も同じ `no_std` の型付き層に収めています。
-- **リアクティブストリームランタイム。** `fraktor-stream-kernel` は `no_std` で動くリアクティブストリームの実行カーネルを提供します。型付きマテリアライズ用の `fraktor-stream-typed`、圧縮コーデック用の `fraktor-stream-adaptor-deflate` と `fraktor-stream-adaptor-zstd`、`std` 向けバンドルの `fraktor-stream`、テスト用プローブの `fraktor-stream-testkit` を備えています。
+- **リアクティブストリームランタイム。** `fraktor-stream-kernel` は `no_std` で動くリアクティブストリームの実行カーネルを提供します。型付きマテリアライズ用の `fraktor-stream-typed-kernel`、圧縮コーデック用の `fraktor-stream-adaptor-deflate` と `fraktor-stream-adaptor-zstd`、`std` 向けバンドルの `fraktor-stream`、テスト用プローブの `fraktor-stream-testkit` を備えています。
 - **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` は `no_std` の sans-IO プラグイン SPI を定義し、`fraktor-persistence-domain` と `fraktor-persistence-typed-domain` は純粋な永続化ドメインロジックを持ちます。
 - **`no_std` カーネルと Port & Adaptor 構成。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` と `fraktor-actor-adaptor-tokio` が実行環境ごとの実装を提供します。最終的なバイナリは実行ホストを 1 つリンクします。
 - **形式検証と静的アーキテクチャ検査。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-domain`・`fraktor-remote-domain`・`fraktor-persistence-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-domain`・`fraktor-distributed-data-domain`・`fraktor-cluster-sharding-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。さらに `tools/syn-check` が `package-cohesion` を含む構造ルールを抑制コメントなしで検査し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
@@ -139,7 +139,7 @@ fn main() {
 | `fraktor-stream-port` | リアクティブストリームカーネル向けの sans-IO port trait 群。 | `no_std` |
 | `fraktor-stream-domain` | ストリームカーネルから切り出した純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-stream-kernel` | `no_std` + `alloc` で動くリアクティブストリームの実行カーネル。 | `no_std` |
-| `fraktor-stream-typed` | 型付きストリームのマテリアライザーと型付きアクター連携。 | `no_std` |
+| `fraktor-stream-typed-kernel` | 型付きストリームのマテリアライザーと型付きアクター連携。 | `no_std` |
 | `fraktor-stream-adaptor-std` | ストリーム向けの標準ライブラリ IO port アダプター。 | `std` |
 | `fraktor-stream-adaptor-deflate` | ストリーム向けの純 Rust 製 deflate・gzip コーデックアダプター。 | `no_std` |
 | `fraktor-stream-adaptor-zstd` | ストリーム向けの Zstandard（`zstd`）コーデックアダプター。 | `std` |

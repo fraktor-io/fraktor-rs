@@ -22,7 +22,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 - Classic actors: `fraktor_actor_kernel::kernel::actor::...`
 - Standard-library and Tokio adaptors: `fraktor_actor::adaptor::...`, `fraktor_actor_adaptor_std::...`, `fraktor_actor_adaptor_tokio::...`
 - Streams: `fraktor_stream_kernel::kernel::{attributes, boundary, dsl, error, materializer}` and `fraktor_stream::dsl`
-- Typed streams — `fraktor_stream_typed::{actor_flow, actor_sink, actor_source, materializer, pub_sub}`
+- Typed streams — `fraktor_stream_typed_kernel::{actor_flow, actor_sink, actor_source, materializer, pub_sub}`
 
 ## Workspace crate map
 
@@ -56,7 +56,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | Crate | `no_std` / runtime | Primary public modules / role |
 | :--- | :--- | :--- |
 | `fraktor-stream-port` | Yes (no Cargo dependencies, uses `alloc`) | Port traits connecting `fraktor-stream-kernel` to host IO and codecs |
-| `fraktor-stream-typed` | Yes (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
+| `fraktor-stream-typed-kernel` | Yes (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
 | `fraktor-stream-domain` | Yes (zero deps) | Pure value objects and decision logic extracted for Lean 4 verification |
 | `fraktor-stream-kernel` | Yes (`alloc`) | `kernel` (`attributes`, `boundary`, `dsl`, `error`, `materializer`), `async_map`, `async_time` |
 | `fraktor-stream-adaptor-std` | `std` | Standard-library IO adaptor implementing `fraktor-stream-port` |

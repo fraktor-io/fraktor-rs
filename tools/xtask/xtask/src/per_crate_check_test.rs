@@ -34,7 +34,7 @@ fn sample_metadata() -> Metadata {
       },
       PackageMetadata {
         id:            "id-typed".into(),
-        name:          "fraktor-stream-typed".into(),
+        name:          "fraktor-stream-typed-kernel".into(),
         manifest_path: PathBuf::from("/repo/crates/stream-typed/kernel/Cargo.toml"),
         targets:       vec![TargetMetadata { kind: vec!["lib".into()] }],
         dependencies:  vec![
@@ -47,7 +47,7 @@ fn sample_metadata() -> Metadata {
         name:          "fraktor-cli".into(),
         manifest_path: PathBuf::from("/repo/crates/fraktor-cli/Cargo.toml"),
         targets:       vec![TargetMetadata { kind: vec!["bin".into()] }],
-        dependencies:  vec![DependencyMetadata { name: "fraktor-stream-typed".into(), kind: None }],
+        dependencies:  vec![DependencyMetadata { name: "fraktor-stream-typed-kernel".into(), kind: None }],
       },
     ],
   }
@@ -57,7 +57,7 @@ fn sample_metadata() -> Metadata {
 fn workspace_library_crates_skips_binary_only_members() {
   let metadata = sample_metadata();
   let names: Vec<&str> = workspace_library_crates(&metadata).unwrap().into_iter().map(|p| p.name.as_str()).collect();
-  assert_eq!(names, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
+  assert_eq!(names, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed-kernel"]);
 }
 
 #[test]
@@ -65,10 +65,10 @@ fn changed_selection_propagates_to_transitive_library_dependents() {
   let metadata = sample_metadata();
   let changed = vec!["crates/actor/kernel/src/lib.rs".into()];
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
-  assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
+  assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed-kernel"]);
 
   let leaf_changed = vec!["crates/stream-typed/kernel/src/lib.rs".into()];
-  assert_eq!(select_changed_and_dependents(&metadata, &leaf_changed).unwrap(), vec!["fraktor-stream-typed"]);
+  assert_eq!(select_changed_and_dependents(&metadata, &leaf_changed).unwrap(), vec!["fraktor-stream-typed-kernel"]);
 
   let docs_only = vec!["README.md".into()];
   assert!(select_changed_and_dependents(&metadata, &docs_only).unwrap().is_empty());
@@ -77,7 +77,7 @@ fn changed_selection_propagates_to_transitive_library_dependents() {
   assert_eq!(select_changed_and_dependents(&metadata, &lockfile).unwrap(), vec![
     "fraktor-actor-kernel",
     "fraktor-stream-kernel",
-    "fraktor-stream-typed"
+    "fraktor-stream-typed-kernel"
   ]);
 }
 
@@ -97,9 +97,9 @@ fn resolve_targets_rejects_non_library_or_unknown_package() {
 #[test]
 fn parse_args_handles_flags_and_rejects_unknown() {
   let args: Vec<String> =
-    ["-p", "fraktor-stream-typed", "--changed-from", "origin/main", "--list"].into_iter().map(str::to_string).collect();
+    ["-p", "fraktor-stream-typed-kernel", "--changed-from", "origin/main", "--list"].into_iter().map(str::to_string).collect();
   let opts = parse_args(&args).unwrap();
-  assert_eq!(opts.packages, vec!["fraktor-stream-typed"]);
+  assert_eq!(opts.packages, vec!["fraktor-stream-typed-kernel"]);
   assert_eq!(opts.changed_from.as_deref(), Some("origin/main"));
   assert!(opts.list_only);
 
@@ -110,7 +110,7 @@ fn parse_args_handles_flags_and_rejects_unknown() {
 #[test]
 fn changed_selection_treats_global_build_inputs_as_workspace_wide() {
   let metadata = sample_metadata();
-  let all_libs = vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"];
+  let all_libs = vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed-kernel"];
   for path in
     ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rust-toolchain", ".cargo/config.toml", ".cargo/config"]
   {
@@ -154,7 +154,7 @@ fn git_changed_files_reports_both_source_and_destination_on_rename() {
 
   let metadata = sample_metadata();
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
-  assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
+  assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed-kernel"]);
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn git_changed_files_includes_untracked_files_and_skips_ignored() {
 
   let metadata = sample_metadata();
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
-  assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
+  assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed-kernel"]);
 }
 
 fn nested_metadata(workspace_root: PathBuf) -> Metadata {
@@ -269,10 +269,10 @@ fn normalize_repo_path_handles_nested_and_ancestor_rules() {
 #[test]
 fn extract_error_lines_prefers_specific_compiler_errors() {
   let stderr = "\
-   Compiling fraktor-stream-typed v0.0.0 (/repo/crates/stream-typed/kernel)
+   Compiling fraktor-stream-typed-kernel v0.0.0 (/repo/crates/stream-typed/kernel)
 error[E0432]: unresolved import `fraktor_actor_kernel::AskError`
  --> crates/stream-typed/kernel/src/actor_flow.rs:5:5
-error: could not compile `fraktor-stream-typed` (lib) due to 1 previous error
+error: could not compile `fraktor-stream-typed-kernel` (lib) due to 1 previous error
 ";
   assert_eq!(extract_error_lines(stderr), vec!["error[E0432]: unresolved import `fraktor_actor_kernel::AskError`"]);
 }

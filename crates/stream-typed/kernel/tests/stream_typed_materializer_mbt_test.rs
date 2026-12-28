@@ -44,7 +44,7 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
   error::{AbruptTerminationError, StreamError},
 };
-use fraktor_stream_typed::materializer::TypedMaterializer;
+use fraktor_stream_typed_kernel::materializer::TypedMaterializer;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use serde::Deserialize;
 

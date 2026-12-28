@@ -39840,7 +39840,7 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: fraktor-stream-typed
+    crate: fraktor-stream-typed-kernel
     test_file: crates/stream-typed/kernel/tests/actor_flow_compile_test.rs
   goal: null
   conditional_exclusion:
@@ -39880,7 +39880,7 @@ nodes:
     passing: 9
     excluded: []
   rust:
-    crate: fraktor-stream-typed
+    crate: fraktor-stream-typed-kernel
     test_file: crates/stream-typed/kernel/tests/actor_flow_spec.rs
     tests_not_counted:
     - test: resume_after_make_message_panic
@@ -39958,7 +39958,7 @@ nodes:
     passing: 6
     excluded: []
   rust:
-    crate: fraktor-stream-typed
+    crate: fraktor-stream-typed-kernel
     test_file: crates/stream-typed/kernel/tests/actor_source_sink_spec.rs
     tests_not_counted:
     - test: actor_sink_delivers_directly_without_delivery_actor
@@ -40017,7 +40017,7 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: fraktor-stream-typed
+    crate: fraktor-stream-typed-kernel
     test_file: crates/stream-typed/kernel/tests/custom_guardian_and_materializer_test.rs
   goal: null
   conditional_exclusion:
@@ -40061,7 +40061,7 @@ nodes:
     passing: 4
     excluded: []
   rust:
-    crate: fraktor-stream-typed
+    crate: fraktor-stream-typed-kernel
     test_file: crates/stream-typed/kernel/tests/materializer_for_typed_spec.rs
     tests_not_counted:
     - test: shutdown_stops_lifecycle_child_while_owning_actor_stays_alive
@@ -40098,7 +40098,7 @@ nodes:
     passing: 2
     excluded: []
   rust:
-    crate: fraktor-stream-typed
+    crate: fraktor-stream-typed-kernel
     test_file: crates/stream-typed/kernel/tests/pub_sub_spec.rs
     tests_not_counted:
     - test: materializations_subscribe_independently
@@ -40132,7 +40132,7 @@ nodes:
     passing: 22
     excluded: []
   rust:
-    crate: fraktor-stream-typed
+    crate: fraktor-stream-typed-kernel
     test_file: crates/stream-typed/kernel/tests/map_async_partitioned_spec.rs
     tests_not_counted:
     - test: unordered_none_behind_buffered_some_releases_partition_without_demand

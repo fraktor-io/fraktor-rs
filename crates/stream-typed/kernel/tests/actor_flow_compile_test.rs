@@ -22,7 +22,7 @@ use std::time::Duration;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_stream_kernel::kernel::{graph_ops::GraphFlow, traversal::NotUsed};
-use fraktor_stream_typed::actor_flow::ActorFlow;
+use fraktor_stream_typed_kernel::actor_flow::ActorFlow;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
