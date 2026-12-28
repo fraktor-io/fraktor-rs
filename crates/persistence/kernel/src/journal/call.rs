@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
   },
   pattern::{
-    circuit_breaker::{CircuitBreaker, CircuitBreakerError},
+    circuit_breaker::{error::CircuitBreakerError, CircuitBreaker},
     detached::DetachedFuture,
   },
   routing::TimeoutError,

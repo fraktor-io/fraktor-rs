@@ -28,7 +28,7 @@ use std::time::Duration;
 use fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings,
+  config::CircuitBreakerSettings, error::CircuitBreakerError, CircuitBreaker, CircuitBreakerCall,
 };
 
 use super::support::SteppedScheduler;

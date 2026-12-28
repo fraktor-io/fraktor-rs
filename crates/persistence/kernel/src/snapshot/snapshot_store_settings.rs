@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings;
+use fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerSettings;
 
 /// What the configuration of a snapshot store holds for [`SnapshotStore`].
 ///

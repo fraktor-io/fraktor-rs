@@ -30,13 +30,15 @@ use fraktor_actor_port::{Clock, ExecutionFailure};
 use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
-use super::CircuitBreaker;
 use crate::kernel::actor::scheduler::{
   Cancellable, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::pattern::circuit_breaker::CircuitBreaker;
 use crate::kernel::pattern::circuit_breaker::{
-  CircuitBreakerError, CircuitBreakerSettings, CircuitBreakerSettingsError, CircuitBreakerShared, WeakCircuitBreaker,
+  config::CircuitBreakerSettings,
+  error::{CircuitBreakerError, CircuitBreakerSettingsError},
+  CircuitBreakerShared, WeakCircuitBreaker,
 };
 use crate::kernel::sync::{Arc, Weak};
 

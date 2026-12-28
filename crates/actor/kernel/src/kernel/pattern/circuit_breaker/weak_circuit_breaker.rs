@@ -16,7 +16,7 @@
 
 //! A handle that names one circuit breaker without keeping it alive.
 
-use super::{CircuitBreaker, CircuitBreakerShared};
+use crate::kernel::pattern::circuit_breaker::{CircuitBreaker, CircuitBreakerShared};
 use crate::kernel::sync::Weak;
 
 /// A handle that names one circuit breaker without keeping it alive.

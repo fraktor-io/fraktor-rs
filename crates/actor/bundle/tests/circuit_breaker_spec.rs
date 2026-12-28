@@ -37,7 +37,7 @@ use crate::support::{identified_cases, SteppedScheduler};
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, Scheduler, TaskExecutor};
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings,
+  config::CircuitBreakerSettings, error::CircuitBreakerError, CircuitBreaker, CircuitBreakerCall,
 };
 use fraktor_actor_port::Clock;
 

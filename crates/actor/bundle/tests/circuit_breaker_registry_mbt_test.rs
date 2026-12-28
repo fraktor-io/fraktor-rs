@@ -36,8 +36,9 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerCall, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerFailureError,
-  CircuitBreakerSettings, CircuitBreakersConfig,
+  config::{CircuitBreakerConfig, CircuitBreakerSettings, CircuitBreakersConfig},
+  error::{CircuitBreakerError, CircuitBreakerFailureError},
+  CircuitBreaker, CircuitBreakerCall,
 };
 use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use itf::from_str;

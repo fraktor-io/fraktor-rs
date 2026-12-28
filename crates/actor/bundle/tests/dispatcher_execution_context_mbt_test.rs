@@ -54,7 +54,7 @@ use fraktor_actor_kernel::kernel::{
   execution_context::SerializedSuspendableExecutionContext,
   executor::ShardBoundary,
   message::{Envelope, Message},
-  pattern::circuit_breaker::{CircuitBreaker, CircuitBreakerSettings},
+  pattern::circuit_breaker::{config::CircuitBreakerSettings, CircuitBreaker},
 };
 use fraktor_actor_port::{
   scheduler::TickOutcome, thread::NoThread, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure,

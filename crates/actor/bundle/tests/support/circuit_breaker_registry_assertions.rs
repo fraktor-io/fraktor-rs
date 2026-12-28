@@ -24,8 +24,10 @@ use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::extension::{ExtensionError, ExtensionId};
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakerSettingsError,
-  CircuitBreakersConfig, CircuitBreakersRegistryId, WeakCircuitBreaker,
+  config::{CircuitBreakerConfig, CircuitBreakersConfig},
+  error::{CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakerSettingsError},
+  registry::CircuitBreakersRegistryId,
+  CircuitBreaker, WeakCircuitBreaker,
 };
 
 use super::circuit_breaker_registry_system::System;

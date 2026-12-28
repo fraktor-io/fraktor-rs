@@ -25,12 +25,15 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase;
 
-use super::{CallSettlement, CircuitBreakerError, CircuitBreakerOpenError, CircuitBreakerShared};
 use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::execution_host::catch_unwind;
+use crate::kernel::pattern::circuit_breaker::{
+  error::{CircuitBreakerError, CircuitBreakerOpenError},
+  CallSettlement, CircuitBreakerShared,
+};
 use crate::kernel::routing::TimeoutError;
 use crate::kernel::sync::Arc;
 

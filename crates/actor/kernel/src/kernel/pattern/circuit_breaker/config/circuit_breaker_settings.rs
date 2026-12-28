@@ -20,7 +20,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::pattern::BackoffFactor;
 
-use super::CircuitBreakerSettingsError;
+use crate::kernel::pattern::circuit_breaker::error::CircuitBreakerSettingsError;
 
 /// The settings of a circuit breaker.
 ///

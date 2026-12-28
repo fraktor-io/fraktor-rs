@@ -22,12 +22,15 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::pattern::{circuit_breaker_duration_millis, resolve_circuit_breaker_setting};
 
-use super::{CircuitBreakerConfig, CircuitBreakerSettings, CircuitBreakerSettingsError};
 use crate::kernel::actor::setup::Setup;
+use crate::kernel::pattern::circuit_breaker::{
+  config::{CircuitBreakerConfig, CircuitBreakerSettings},
+  error::CircuitBreakerSettingsError,
+};
 
 /// The typed `pekko.circuit-breaker` section of an actor system's setup.
 ///
-/// Sections are keyed by the IDs used in [`CircuitBreaker::lookup`](super::CircuitBreaker::lookup).
+/// Sections are keyed by the IDs used in [`CircuitBreaker::lookup`](crate::kernel::pattern::circuit_breaker::CircuitBreaker::lookup).
 /// Fields fall back to the section named `default` and then to the values in
 /// Pekko's `reference.conf:1454-1493`. Unidentified breakers take their
 /// settings from their constructor.

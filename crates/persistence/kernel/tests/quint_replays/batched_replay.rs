@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   event::EventClass,
   message::Message,
-  pattern::circuit_breaker::CircuitBreakerSettings,
+  pattern::circuit_breaker::config::CircuitBreakerSettings,
   serialization::SerializationExtension,
   sync::Arc as KernelArc,
 };

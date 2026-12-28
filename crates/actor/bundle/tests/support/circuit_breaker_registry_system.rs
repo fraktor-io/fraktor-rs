@@ -27,7 +27,9 @@ use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerConfig, CircuitBreakerSettingsError, CircuitBreakersConfig,
+  config::{CircuitBreakerConfig, CircuitBreakersConfig},
+  error::CircuitBreakerSettingsError,
+  CircuitBreaker,
 };
 use fraktor_actor_port::Clock;
 

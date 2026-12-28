@@ -26,7 +26,9 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, extension::ExtensionError, setup::ActorSystemSetup},
   pattern::circuit_breaker::{
-    CircuitBreaker, CircuitBreakerConfig, CircuitBreakerSettingsError, CircuitBreakersConfig,
+    config::{CircuitBreakerConfig, CircuitBreakersConfig},
+    error::CircuitBreakerSettingsError,
+    CircuitBreaker,
   },
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};

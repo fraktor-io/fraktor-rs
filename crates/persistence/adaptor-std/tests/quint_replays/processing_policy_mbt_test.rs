@@ -30,7 +30,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError},
   message::Message,
-  pattern::circuit_breaker::CircuitBreakerSettings,
+  pattern::circuit_breaker::config::CircuitBreakerSettings,
 };
 use fraktor_persistence_kernel::{
   classic::{CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext, RecoveryEvent},
