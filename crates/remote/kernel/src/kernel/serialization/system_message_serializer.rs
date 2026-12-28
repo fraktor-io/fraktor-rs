@@ -28,6 +28,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel_domain::wire_codec::SystemMessageTag;
 
 use super::{
   actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, throwable::ThrowableSupport,
@@ -50,20 +51,10 @@ pub struct SystemMessageSerializer {
 }
 
 impl SystemMessageSerializer {
-  const CREATE: u64 = 0;
-  const DEATH_WATCH_NOTIFICATION: u64 = 9;
   /// Default Pekko wire identifier (`22`).
   pub const DEFAULT_ID: SerializerId = SerializerId::new(22);
-  const FAILED: u64 = 8;
   /// Upstream class name used in serialization configuration.
   pub const NAME: &'static str = "org.apache.pekko.remote.serialization.SystemMessageSerializer";
-  const RECREATE: u64 = 1;
-  const RESUME: u64 = 3;
-  const SUPERVISE: u64 = 5;
-  const SUSPEND: u64 = 2;
-  const TERMINATE: u64 = 4;
-  const UNWATCH: u64 = 7;
-  const WATCH: u64 = 6;
 
   /// Creates a serializer that writes local references with `default_address`, the address the
   /// system is reached at, or with the address of the system itself when there is none.
@@ -90,38 +81,38 @@ impl SystemMessageSerializer {
     let mut writer = ProtoWriter::new();
     match message {
       | SystemMessage::Create { failure } => {
-        writer.varint::<1>(Self::CREATE);
+        writer.varint::<1>(SystemMessageTag::Create.to_wire());
         if let Some(failure) = failure {
           writer.bytes::<3>(&self.throwables().enclose(failure, None)?);
         }
       },
       | SystemMessage::Recreate { cause } => {
-        writer.varint::<1>(Self::RECREATE);
+        writer.varint::<1>(SystemMessageTag::Recreate.to_wire());
         writer.bytes::<3>(&self.throwables().enclose_restart(Some(cause))?);
       },
-      | SystemMessage::Suspend => writer.varint::<1>(Self::SUSPEND),
+      | SystemMessage::Suspend => writer.varint::<1>(SystemMessageTag::Suspend.to_wire()),
       | SystemMessage::Resume { cause } => {
-        writer.varint::<1>(Self::RESUME);
+        writer.varint::<1>(SystemMessageTag::Resume.to_wire());
         writer.bytes::<3>(&self.throwables().enclose_restart(cause.as_ref())?);
       },
-      | SystemMessage::Terminate => writer.varint::<1>(Self::TERMINATE),
+      | SystemMessage::Terminate => writer.varint::<1>(SystemMessageTag::Terminate.to_wire()),
       | SystemMessage::Supervise { child, is_async } => {
-        writer.varint::<1>(Self::SUPERVISE);
+        writer.varint::<1>(SystemMessageTag::Supervise.to_wire());
         writer.nested::<5>(|data| {
           data.nested::<1>(|path| self.actor_refs().write(child, path));
           data.varint::<2>(u64::from(*is_async));
         });
       },
       | SystemMessage::Watch { watchee, watcher } => {
-        writer.varint::<1>(Self::WATCH);
+        writer.varint::<1>(SystemMessageTag::Watch.to_wire());
         writer.nested::<2>(|data| self.write_watch(watchee, watcher, data));
       },
       | SystemMessage::Unwatch { watchee, watcher } => {
-        writer.varint::<1>(Self::UNWATCH);
+        writer.varint::<1>(SystemMessageTag::Unwatch.to_wire());
         writer.nested::<2>(|data| self.write_watch(watchee, watcher, data));
       },
       | SystemMessage::Failed { failure, uid } => {
-        writer.varint::<1>(Self::FAILED);
+        writer.varint::<1>(SystemMessageTag::Failed.to_wire());
         writer.bytes::<3>(&self.throwables().enclose_failure(failure)?);
         writer.nested::<6>(|data| {
           data.nested::<1>(|path| self.actor_refs().write(failure.child(), path));
@@ -129,7 +120,7 @@ impl SystemMessageSerializer {
         });
       },
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
-        writer.varint::<1>(Self::DEATH_WATCH_NOTIFICATION);
+        writer.varint::<1>(SystemMessageTag::DeathWatchNotification.to_wire());
         writer.nested::<7>(|data| {
           data.nested::<1>(|path| self.actor_refs().write(actor, path));
           data.varint::<2>(u64::from(*existence_confirmed));
@@ -149,44 +140,45 @@ impl SystemMessageSerializer {
     let payload = ControlPayload::Message(bytes);
     let fields = WireFields::new("SystemMessage", &payload);
     let cause = payload.nested(3);
-    match fields.varint(1, "type")? {
-      | Self::CREATE => {
+    let tag = fields.varint(1, "type")?;
+    match SystemMessageTag::from_wire(tag) {
+      | Some(SystemMessageTag::Create) => {
         let failure = match fields.optional_bytes(3)? {
           | Some(_) => Some(self.throwables().decode_initialization(&cause, cx)?),
           | None => None,
         };
         Ok(SystemMessage::Create { failure })
       },
-      | Self::RECREATE => {
+      | Some(SystemMessageTag::Recreate) => {
         Ok(SystemMessage::Recreate { cause: RestartCause::new(self.throwables().decode_error(&cause, cx)?) })
       },
-      | Self::SUSPEND => Ok(SystemMessage::Suspend),
-      | Self::RESUME => {
+      | Some(SystemMessageTag::Suspend) => Ok(SystemMessage::Suspend),
+      | Some(SystemMessageTag::Resume) => {
         let cause = self.throwables().decode_optional_error(&cause, cx)?;
         Ok(SystemMessage::Resume { cause: cause.map(RestartCause::new) })
       },
-      | Self::TERMINATE => Ok(SystemMessage::Terminate),
-      | Self::SUPERVISE => {
+      | Some(SystemMessageTag::Terminate) => Ok(SystemMessage::Terminate),
+      | Some(SystemMessageTag::Supervise) => {
         let data = payload.nested(5);
         let is_async = WireFields::new("SuperviseData", &data).flag(2, "async")?;
         Ok(SystemMessage::Supervise { child: self.actor_refs().decode(&data.nested(1))?, is_async })
       },
-      | Self::WATCH => {
+      | Some(SystemMessageTag::Watch) => {
         let (watchee, watcher) = self.decode_watch(&payload)?;
         Ok(SystemMessage::Watch { watchee, watcher })
       },
-      | Self::UNWATCH => {
+      | Some(SystemMessageTag::Unwatch) => {
         let (watchee, watcher) = self.decode_watch(&payload)?;
         Ok(SystemMessage::Unwatch { watchee, watcher })
       },
-      | Self::FAILED => {
+      | Some(SystemMessageTag::Failed) => {
         let data = payload.nested(6);
         let uid = WireFields::new("FailedData", &data).int(2, "uid")?;
         let child = self.actor_refs().decode(&data.nested(1))?;
         let failure = Box::new(Failure::new(child, self.throwables().decode_error(&cause, cx)?));
         Ok(SystemMessage::Failed { failure, uid })
       },
-      | Self::DEATH_WATCH_NOTIFICATION => {
+      | Some(SystemMessageTag::DeathWatchNotification) => {
         let data = payload.nested(7);
         let flags = WireFields::new("DeathWatchNotificationData", &data);
         Ok(SystemMessage::DeathWatchNotification {
@@ -195,7 +187,7 @@ impl SystemMessageSerializer {
           address_terminated: flags.flag(3, "addressTerminated")?,
         })
       },
-      | other => Err(fields.invalid(&format!("unknown type [{other}]"))),
+      | None => Err(fields.invalid(&format!("unknown type [{tag}]"))),
     }
   }
 

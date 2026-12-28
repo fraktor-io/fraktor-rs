@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
   },
 };
-use fraktor_remote_kernel_domain::envelope_header::WireType;
+use fraktor_remote_kernel_domain::{envelope_header::WireType, wire_codec::SelectionPatternTag};
 
 use super::{payload_support::PayloadSupport, wire_fields::WireFields};
 use crate::kernel::control::{ControlPayload, ProtoWriter};
@@ -43,13 +43,10 @@ pub struct MessageContainerSerializer {
 }
 
 impl MessageContainerSerializer {
-  const CHILD_NAME: u64 = 1;
-  const CHILD_PATTERN: u64 = 2;
   /// Default Pekko wire identifier (`6`).
   pub const DEFAULT_ID: SerializerId = SerializerId::new(6);
   /// Upstream class name used in serialization configuration.
   pub const NAME: &'static str = "org.apache.pekko.remote.serialization.MessageContainerSerializer";
-  const PARENT: u64 = 0;
 
   /// Creates a serializer for the messages of `system`.
   #[must_use]
@@ -73,13 +70,13 @@ impl MessageContainerSerializer {
   }
 
   fn encode_element(element: &SelectionPathElement) -> Vec<u8> {
-    let (kind, matcher) = match element {
-      | SelectionPathElement::Parent => (Self::PARENT, None),
-      | SelectionPathElement::ChildName(name) => (Self::CHILD_NAME, Some(name.as_str())),
-      | SelectionPathElement::ChildPattern(pattern) => (Self::CHILD_PATTERN, Some(pattern.as_str())),
+    let (tag, matcher) = match element {
+      | SelectionPathElement::Parent => (SelectionPatternTag::Parent, None),
+      | SelectionPathElement::ChildName(name) => (SelectionPatternTag::ChildName, Some(name.as_str())),
+      | SelectionPathElement::ChildPattern(pattern) => (SelectionPatternTag::ChildPattern, Some(pattern.as_str())),
     };
     let mut writer = ProtoWriter::new();
-    writer.varint::<1>(kind);
+    writer.varint::<1>(tag.to_wire());
     if let Some(matcher) = matcher {
       writer.bytes::<2>(matcher.as_bytes());
     }
@@ -118,11 +115,14 @@ impl MessageContainerSerializer {
     let payload = ControlPayload::Message(bytes);
     let fields = WireFields::new("Selection", &payload);
     let matcher = || -> Result<String, SerializationError> { Ok(fields.optional_text(2)?.unwrap_or_default()) };
-    match fields.varint(1, "type")? {
-      | Self::PARENT => Ok(SelectionPathElement::Parent),
-      | Self::CHILD_NAME => Ok(SelectionPathElement::ChildName(matcher()?)),
-      | Self::CHILD_PATTERN => Ok(SelectionPathElement::ChildPattern(SelectChildPattern::new(matcher()?))),
-      | other => Err(fields.invalid(&format!("unknown type [{other}]"))),
+    let tag = fields.varint(1, "type")?;
+    match SelectionPatternTag::from_wire(tag) {
+      | Some(SelectionPatternTag::Parent) => Ok(SelectionPathElement::Parent),
+      | Some(SelectionPatternTag::ChildName) => Ok(SelectionPathElement::ChildName(matcher()?)),
+      | Some(SelectionPatternTag::ChildPattern) => {
+        Ok(SelectionPathElement::ChildPattern(SelectChildPattern::new(matcher()?)))
+      },
+      | None => Err(fields.invalid(&format!("unknown type [{tag}]"))),
     }
   }
 }

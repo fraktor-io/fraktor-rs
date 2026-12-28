@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::{
   },
   serialization::{DeserializeContext, SerializationError, SerializationErrorKind},
 };
+use fraktor_remote_kernel_domain::wire_codec::{WireDuration, WireDurationUnit};
 
 use super::{payload_support::PayloadSupport, wire_fields::WireFields};
 use crate::kernel::control::{ControlPayload, ProtoWriter};
@@ -40,9 +41,6 @@ pub(super) struct RouterFormat<'a> {
 }
 
 impl<'a> RouterFormat<'a> {
-  /// The wire's time units, `NANOSECONDS = 1` to `DAYS = 7`, in nanoseconds.
-  const UNITS: [u128; 7] = [1, 1_000, 1_000_000, 1_000_000_000, 60_000_000_000, 3_600_000_000_000, 86_400_000_000_000];
-
   pub(super) const fn new(system: &'a WeakActorSystem) -> Self {
     Self { payloads: PayloadSupport::new(system) }
   }
@@ -218,30 +216,22 @@ impl<'a> RouterFormat<'a> {
     })
   }
 
-  /// Writes `duration` in the largest unit that keeps it exact. Pekko writes the unit the program
-  /// used, which a Rust duration does not keep, and compares durations by their length.
   fn encode_duration(duration: Duration) -> Result<Vec<u8>, SerializationError> {
-    let nanos = duration.as_nanos();
-    // One nanosecond, the first unit, divides every length.
-    let index = Self::UNITS.iter().rposition(|length| nanos.is_multiple_of(*length)).unwrap_or(0);
-    let length = Self::UNITS[index];
-    let value = i64::try_from(nanos / length)
-      .map_err(|_| Self::illegal(&format!("Duration [{duration:?}] could not be serialized")))?;
+    let length = WireDuration::encode_nanos(duration.as_nanos())
+      .ok_or_else(|| Self::illegal(&format!("Duration [{duration:?}] could not be serialized")))?;
     let mut writer = ProtoWriter::new();
-    writer.varint::<1>(value as u64);
-    writer.varint::<2>(index as u64 + 1);
+    writer.varint::<1>(length.value() as u64);
+    writer.varint::<2>(length.unit().to_wire());
     Ok(writer.finish())
   }
 
   fn decode_duration(payload: &ControlPayload<'_>) -> Result<Duration, SerializationError> {
     let fields = WireFields::new("FiniteDuration", payload);
     let value = fields.varint(1, "value")? as i64;
-    let unit = fields.varint(2, "unit")?;
-    let length = usize::try_from(unit).ok().and_then(|unit| Self::UNITS.get(unit.checked_sub(1)?));
-    let length = length.ok_or_else(|| fields.invalid(&format!("unknown unit [{unit}]")))?;
-    let nanos = u128::try_from(value).ok().and_then(|value| value.checked_mul(*length));
-    // Scala's `FiniteDuration` is limited to `Long.MaxValue` nanoseconds.
-    let nanos = nanos.and_then(|nanos| i64::try_from(nanos).ok()).and_then(|nanos| u64::try_from(nanos).ok());
+    let raw_unit = fields.varint(2, "unit")?;
+    let unit =
+      WireDurationUnit::from_wire(raw_unit).ok_or_else(|| fields.invalid(&format!("unknown unit [{raw_unit}]")))?;
+    let nanos = WireDuration::new(value, unit).decode_to_nanos();
     nanos.map(Duration::from_nanos).ok_or_else(|| fields.invalid(&format!("the length [{value}] is out of range")))
   }
 

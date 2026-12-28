@@ -29,7 +29,10 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::envelope_header::{ControlManifest, Varint, WireType};
+use fraktor_remote_kernel_domain::{
+  envelope_header::{ControlManifest, Varint, WireType},
+  wire_codec::CompressionTableVersion,
+};
 
 use super::{
   actor_ref_format::ActorRefFormat,
@@ -267,7 +270,7 @@ impl ArteryMessageSerializer {
     let mut writer = ProtoWriter::new();
     writer.bytes::<1>(&from.encode().map_err(Self::map_envelope_encode_error)?);
     writer.varint::<2>(origin_uid);
-    writer.varint::<3>(u64::from(i32::from(table_version) as u32));
+    writer.varint::<3>(CompressionTableVersion::new(table_version).to_wire());
     for (key, value) in entries {
       writer.bytes::<4>(key_serializer(key).as_ref().as_bytes());
       writer.varint::<5>(u64::from(*value));
@@ -368,7 +371,7 @@ impl ArteryMessageSerializer {
   pub(crate) fn encode_compression_ack(from: &UniqueAddress, version: i8) -> Result<Vec<u8>, SerializationError> {
     let mut writer = ProtoWriter::new();
     writer.bytes::<1>(&from.encode().map_err(Self::map_envelope_encode_error)?);
-    writer.varint::<2>(u64::from(i32::from(version) as u32));
+    writer.varint::<2>(CompressionTableVersion::new(version).to_wire());
     Ok(writer.finish())
   }
 
@@ -386,12 +389,12 @@ impl ArteryMessageSerializer {
   }
 
   fn decode_table_version(raw: u64) -> Result<i8, SerializationError> {
-    let version = raw as u32 as i32;
-    i8::try_from(version).map_err(|_| {
+    CompressionTableVersion::from_wire(raw).map(CompressionTableVersion::value).ok_or_else(|| {
       SerializationError::new(
         SerializationErrorKind::NotSerializable,
         format!(
-          "Compression table version [{version}] is outside the range [{}, {}] that a table version can hold",
+          "Compression table version [{}] is outside the range [{}, {}] that a table version can hold",
+          raw as u32 as i32,
           i8::MIN,
           i8::MAX
         ),
