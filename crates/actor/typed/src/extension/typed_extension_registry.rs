@@ -159,7 +159,9 @@ impl TypedExtensionRegistry {
 
   fn lookup_or_wait(&self, key: ExtensionKey) -> Result<Option<TypedExtensionEntry>, ExtensionError> {
     let caller = execution_context_id();
-    match self.entries.lock().get(&key).cloned() {
+    // The creator needs the lock to publish, so a caller that waits for it must not hold the lock.
+    let entry = self.entries.lock().get(&key).cloned();
+    match entry {
       | Some(TypedExtensionEntry::Creating { owner, pending })
         if matches!((caller, owner), (Some(c), Some(o)) if c != o) && pending.wait() =>
       {
