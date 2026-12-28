@@ -74,6 +74,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(4),
+    step:   "Typed extension registry MBT",
+    args:   &["-p", "fraktor-actor-typed", "--test", "unnamed_context_extension_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(1),
     step:   "Persistence std driver MBT",
     args:   &["-p", "fraktor-persistence-adaptor-std", "--lib", "--test", "quint_replays"],

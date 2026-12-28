@@ -21,101 +21,22 @@
 //! the host names both contexts. Otherwise the caller may be the creator, and
 //! would wait for itself.
 
+mod host;
+mod typed_extension_sentinel_mbt_test;
+
 use std::{
-  any::Any,
-  cell::Cell,
-  collections::VecDeque,
   convert::Infallible,
-  panic::{self, AssertUnwindSafe},
-  sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc, LazyLock, Mutex,
-  },
+  sync::{Arc, Mutex},
   thread,
-  time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::{actor::extension::ExtensionError, executor::ShardBoundary, message::Envelope};
-use fraktor_actor_port::{define_execution_host, CompletionSignal, ExecutionHost, PanicPayload};
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_typed::{
   actor_system::ActorSystem,
   behavior::Behaviors,
   extension::{Extension, ExtensionId},
 };
-
-const CREATOR: usize = 1;
-const FOLLOWER: usize = 2;
-
-thread_local! {
-  static CONTEXT: Cell<usize> = const { Cell::new(CREATOR) };
-}
-
-/// A signal for a wait that must not begin.
-struct Unwanted;
-
-impl CompletionSignal for Unwanted {
-  fn notify(&self) {}
-
-  fn wait(&self) {
-    panic!("the follower waits for a creation that may be its own");
-  }
-}
-
-struct Host(AtomicU64);
-
-impl ExecutionHost for Host {
-  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
-    panic::catch_unwind(AssertUnwindSafe(body))
-  }
-
-  fn resume(&self, payload: Box<dyn Any + Send>) -> ! {
-    panic::resume_unwind(payload)
-  }
-
-  fn context_id(&self) -> Option<usize> {
-    Some(CONTEXT.get())
-  }
-
-  fn new_completion_signal(&self) -> Option<Box<dyn CompletionSignal>> {
-    Some(Box::new(Unwanted))
-  }
-
-  fn random_u64(&self) -> u64 {
-    self.0.fetch_add(1, Ordering::Relaxed)
-  }
-}
-
-static HOST: Host = Host(AtomicU64::new(0));
-
-define_execution_host!(HOST);
-
-#[derive(Default)]
-struct Boundary(Mutex<VecDeque<Envelope>>);
-
-impl ShardBoundary for Boundary {
-  fn post(&self, envelope: Envelope) {
-    self.0.lock().unwrap().push_back(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.lock().unwrap().pop_front()
-  }
-
-  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
-    self.poll()
-  }
-
-  fn has_pending(&self) -> bool {
-    !self.0.lock().unwrap().is_empty()
-  }
-
-  fn close(&self) {}
-
-  fn monotonic_time(&self) -> Option<Duration> {
-    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
-    Some(STARTED.elapsed())
-  }
-}
+use host::{Boundary, CONTEXT, CREATOR, FOLLOWER};
 
 #[derive(Clone, Copy)]
 enum Access {
