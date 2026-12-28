@@ -13,7 +13,7 @@ use quint_connect::{
 use serde::Deserialize;
 
 use crate::{
-  divergence::{state_at, Log},
+  divergence::{answer_at, Log},
   values::{pick, Int, Side},
 };
 
@@ -241,7 +241,7 @@ fn replay_walks(driver: Registers) -> Result<()> {
 /// The state of the crate where the model breaks its rule after `before` calls.
 fn departs(run: &str, before: usize, mutant: &str) -> View {
   let log = Log::default();
-  state_at(replay_run(run, Registers::new(log.clone())), &log, before, mutant)
+  answer_at(replay_run(run, Registers::new(log.clone())), &log, before, mutant)
 }
 
 #[test]

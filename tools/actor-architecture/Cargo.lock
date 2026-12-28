@@ -9,6 +9,7 @@ dependencies = [
  "anyhow",
  "archunit",
  "fraktor-cluster-domain",
+ "fraktor-distributed-data-domain",
  "fraktor-testkit-itf",
  "quint-connect",
  "serde",
@@ -309,6 +310,10 @@ dependencies = [
 
 [[package]]
 name = "fraktor-cluster-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fraktor-distributed-data-domain"
 version = "0.0.0"
 
 [[package]]

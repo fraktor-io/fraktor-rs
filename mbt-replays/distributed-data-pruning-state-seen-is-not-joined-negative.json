@@ -1,6 +1,6 @@
 {
   "spec": "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt",
-  "source": "tools/distributed-data-domain-replay/tests/quint_replays/pruning_state_mbt.rs",
+  "source": "tools/actor-architecture/tests/quint_replays/pruning_state_mbt.rs",
   "layer": "domain",
   "target_crate": "fraktor-distributed-data-domain",
   "target_files": [
@@ -12,9 +12,9 @@
   "role": "negative",
   "mode": "quint-connect",
   "negative_controls": [],
-  "manifest": "tools/distributed-data-domain-replay/Cargo.toml",
+  "manifest": "tools/actor-architecture/Cargo.toml",
   "target": "quint_replays",
   "test": "pruning_state_mbt::a_merge_that_forgets_who_has_seen_it_diverges",
   "job": "quint",
-  "step": "Distributed data domain MBT"
+  "step": "Cluster domain MBT"
 }

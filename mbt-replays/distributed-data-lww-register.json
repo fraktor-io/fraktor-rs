@@ -1,6 +1,6 @@
 {
   "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
-  "source": "tools/distributed-data-domain-replay/tests/quint_replays/lww_register_mbt.rs",
+  "source": "tools/actor-architecture/tests/quint_replays/lww_register_mbt.rs",
   "layer": "domain",
   "target_crate": "fraktor-distributed-data-domain",
   "target_files": [
@@ -16,9 +16,9 @@
     "distributed-data-lww-register-tie-takes-theirs-negative",
     "distributed-data-lww-register-clock-ignores-register-negative"
   ],
-  "manifest": "tools/distributed-data-domain-replay/Cargo.toml",
+  "manifest": "tools/actor-architecture/Cargo.toml",
   "target": "quint_replays",
   "test": "lww_register_mbt::registers_follow_every_run_and_random_walks",
   "job": "quint",
-  "step": "Distributed data domain MBT"
+  "step": "Cluster domain MBT"
 }
