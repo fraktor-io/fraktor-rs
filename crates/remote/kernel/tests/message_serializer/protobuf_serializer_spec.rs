@@ -27,8 +27,10 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_ref::ActorRef,
     logging::{LogEvent, Warning},
     setup::ActorSystemSetup,
+    Props,
   },
   event::EventClass,
   message::Message,
@@ -36,6 +38,7 @@ use fraktor_actor_kernel::kernel::{
     setup::SerializationSetup, SerializationError, SerializationErrorKind, SerializationSettings, SerializerId,
   },
 };
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   control::{ControlPayload, ProtoWriter},
   serialization::{
@@ -45,13 +48,38 @@ use fraktor_remote_kernel::kernel::{
 };
 use std::sync::mpsc::channel;
 
-use crate::{start_system_with, Fixture};
+use crate::{start_system_with, EmptyActor, Fixture};
 
 const SERIALIZED_MESSAGE: &str = "org.apache.pekko.remote.WireFormats$SerializedMessage";
+const MY_MESSAGE: &str = "org.apache.pekko.remote.ProtobufProtocol$MyMessage";
 const MY_MESSAGE_V3: &str = "org.apache.pekko.remote.protobuf.v3.ProtobufProtocolV3$MyMessageV3";
 const ANOTHER_INTERFACE: &str = "ProtobufSerializerSpec$AnotherInterface";
 const ANOTHER_BASE: &str = "ProtobufSerializerSpec$AnotherBase";
 const RUNNABLE: &str = "java.lang.Runnable";
+const OBJECT: &str = "java.lang.Object";
+
+/// `ProtobufProtocol.proto:18-22`, a `proto2` message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MyMessage {
+  id: u64,
+  name: String,
+  status: bool,
+}
+
+impl MyMessage {
+  fn write(&self) -> Vec<u8> {
+    let mut writer = ProtoWriter::new();
+    writer.varint::<1>(self.id);
+    writer.bytes::<2>(self.name.as_bytes());
+    writer.varint::<3>(u64::from(self.status));
+    writer.finish()
+  }
+
+  fn parse(bytes: &[u8]) -> Result<Self, Utf8Error> {
+    let name = from_utf8(bytes_of(bytes, 2))?.to_owned();
+    Ok(Self { id: varint_of(bytes, 1), name, status: varint_of(bytes, 3) != 0 })
+  }
+}
 
 /// `ProtobufProtocolV3.proto:22-26`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,8 +108,12 @@ fn bytes_of(message: &[u8], number: u32) -> &[u8] {
   ControlPayload::Message(message).bytes(number).expect("a well-formed message").unwrap_or_default()
 }
 
+fn varint_of(message: &[u8], number: u32) -> u64 {
+  ControlPayload::Message(message).varint(number).expect("a well-formed message").unwrap_or_default()
+}
+
 fn int_of(message: &[u8], number: u32) -> i32 {
-  ControlPayload::Message(message).varint(number).expect("a well-formed message").unwrap_or_default() as i32
+  varint_of(message, number) as i32
 }
 
 /// `WireFormats.proto:57-61`.
@@ -126,6 +158,7 @@ fn registry() -> ProtobufTypeRegistry {
       total(write_serialized_message),
       parse_serialized_message,
     )
+    .with_type(MY_MESSAGE, &[ProtobufTypeRegistry::GENERATED_MESSAGE], total(MyMessage::write), MyMessage::parse)
     .with_type(MY_MESSAGE_V3, &[ProtobufTypeRegistry::GENERATED_MESSAGE], total(MyMessageV3::write), MyMessageV3::parse)
     .with_type("MaliciousMessage", &[], empty(), |_| Ok::<_, Infallible>(MaliciousMessage))
     .with_type("AnotherMessage", &[], empty(), |_| Ok::<_, Infallible>(AnotherMessage))
@@ -146,11 +179,13 @@ fn registry() -> ProtobufTypeRegistry {
 }
 
 fn fixture() -> Fixture {
-  let interfaces = SerializationSetup::new(|cx| {
+  let classes = SerializationSetup::new(|cx| {
+    // Classes that every JVM has, and that no one registers as messages.
     cx.types().register_abstract(RUNNABLE);
+    cx.types().register_abstract(OBJECT);
     Vec::new()
   });
-  let setup = ActorSystemSetup::empty().with_setup(registry()).with_setup(interfaces);
+  let setup = ActorSystemSetup::empty().with_setup(registry()).with_setup(classes);
   Fixture::of(start_system_with(setup))
 }
 
@@ -174,7 +209,8 @@ fn my_message() -> MyMessageV3 {
 fn resolve_protobuf_serializer() {
   let fixture = fixture();
   let text = SerializedMessage::new(b"hello".to_vec(), SerializerId::PRIMITIVE_STRING, String::new());
-  for message in [Message::new(text), Message::new(my_message())] {
+  let proto2 = MyMessage { id: 1, name: "name".to_owned(), status: true };
+  for message in [Message::new(text), Message::new(proto2), Message::new(my_message())] {
     let bound = fixture.serialization.find_serializer_for(&message).expect("a bound serializer");
     assert_eq!((bound.class_name(), bound.identifier().value()), (ProtobufSerializer::NAME, 2));
     assert!(bound.include_manifest());
@@ -235,26 +271,46 @@ fn disallow_deserialization_of_classes_that_are_neither_bound_nor_allowed() {
   }
 }
 
-/// Lines 138-154. A class that no one registered is not found at all (`Serialization.scala:232-235`).
+/// Lines 138-146.
 #[test]
-fn reject_an_interface_and_an_unknown_class_as_a_manifest() {
-  let fixture = fixture();
-  let interface = fixture.refusal(RUNNABLE);
-  assert_eq!(interface.kind(), SerializationErrorKind::IllegalArgument);
-  assert!(interface.message().contains("allow list"), "{interface}");
-  let unknown = fixture.refusal("java.lang.Object");
-  assert_eq!(unknown.kind(), SerializationErrorKind::NotSerializable);
-  assert_eq!(unknown.message(), "Cannot find manifest class [java.lang.Object] for serializer with id [2].");
+fn reject_an_interface_manifest() {
+  let error = fixture().refusal(RUNNABLE);
+  assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
+  assert!(error.message().contains("allow list"), "{error}");
 }
 
-/// Lines 156-178: a class is allowed by its own name, by an interface and by its superclass.
+/// Lines 148-154.
+#[test]
+fn reject_java_lang_object_as_a_manifest() {
+  let error = fixture().refusal(OBJECT);
+  assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
+  assert!(error.message().contains("allow list"), "{error}");
+}
+
+/// A class that no one registered is not found at all (`Serialization.scala:232-235`).
+#[test]
+fn reject_an_unknown_class_as_a_manifest() {
+  let error = fixture().refusal("com.example.Unknown");
+  assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
+  assert_eq!(error.message(), "Cannot find manifest class [com.example.Unknown] for serializer with id [2].");
+}
+
+/// Lines 156-162.
 #[test]
 fn allow_deserialization_of_configured_classes() {
-  let fixture = fixture();
-  let read = |manifest| fixture.read_empty(manifest).expect("an allowed class");
-  assert!(read("AnotherMessage").is::<AnotherMessage>());
-  assert!(read("AnotherMessage2").is::<AnotherMessage2>());
-  assert!(read("AnotherMessage3").is::<AnotherMessage3>());
+  assert!(fixture().read_empty("AnotherMessage").expect("a listed class").is::<AnotherMessage>());
+}
+
+/// Lines 164-170.
+#[test]
+fn allow_deserialization_of_configured_interfaces() {
+  assert!(fixture().read_empty("AnotherMessage2").expect("a listed interface").is::<AnotherMessage2>());
+}
+
+/// Lines 172-178.
+#[test]
+fn allow_deserialization_of_configured_super_classes() {
+  assert!(fixture().read_empty("AnotherMessage3").expect("a listed superclass").is::<AnotherMessage3>());
 }
 
 /// Lines 197-209. The failure of the target reaches the caller with its text.
@@ -376,4 +432,75 @@ fn a_type_may_be_registered_before_its_concrete_parent() {
   let types = fixture.serialization.types();
   let [child, parent] = ["Child", "Parent"].map(|name| types.by_name(name).expect("a registered class"));
   assert!(types.is_assignable_from(parent, child));
+}
+
+/// The address of the system of a [`Fixture`].
+fn address() -> Address {
+  Address::with_host_port("pekko", "serializers", "127.0.0.1", 25520)
+}
+
+fn read_actor_ref(fixture: &Fixture, bytes: &[u8]) -> Result<ActorRef, SerializationError> {
+  ProtobufSerializer::deserialize_actor_ref(&fixture.system.downgrade(), Some(&address()), bytes)
+}
+
+/// `ActorRefData` (`WireFormats.proto:50-52`) with `path`.
+fn actor_ref_data(path: &str) -> Vec<u8> {
+  let mut writer = ProtoWriter::new();
+  writer.bytes::<1>(path.as_bytes());
+  writer.finish()
+}
+
+/// `ProtobufSerializer.scala:91-105`. No sender, Pekko's `null`, has an empty path
+/// (`ActorRefFormat`), which leads to dead letters.
+#[test]
+fn an_actor_ref_round_trips_as_actor_ref_data() {
+  let mut fixture = Fixture::new();
+  let actor = fixture.system.actor_of_named(Props::new(|| EmptyActor), "a").expect("a free name");
+  let dead_letters = fixture.system.dead_letters();
+  let remote_path = "pekko://peer@10.0.0.2:2552/user/b#7";
+  let remote = read_actor_ref(&fixture, &actor_ref_data(remote_path)).expect("a remote reference");
+  assert!(!remote.is_local());
+  let base = "pekko://serializers@127.0.0.1:25520";
+  for (sent, path, expected) in [
+    (&actor, format!("{base}/user/a#{}", actor.uid()), &actor),
+    (&dead_letters, format!("{base}/deadLetters"), &dead_letters),
+    (&remote, remote_path.to_owned(), &remote),
+    (&actor.no_sender(), String::new(), &dead_letters),
+  ] {
+    let bytes = ProtobufSerializer::serialize_actor_ref(&fixture.system.downgrade(), Some(&address()), sent);
+    assert_eq!(bytes, actor_ref_data(&path), "{path}");
+    assert_eq!(read_actor_ref(&fixture, &bytes).as_ref(), Ok(expected), "{path}");
+  }
+}
+
+/// `provider.resolveActorRef` keeps what a path led to (`RemoteActorRefProvider.scala:573-582`): a path
+/// without a uid goes on leading to the first actor of that name.
+#[test]
+fn actor_ref_data_is_resolved_through_the_cache_of_the_system() {
+  let mut fixture = Fixture::new();
+  let bytes = actor_ref_data("pekko://serializers@127.0.0.1:25520/user/a");
+  let first = fixture.system.actor_of_named(Props::new(|| EmptyActor), "a").expect("a free name");
+  assert_eq!(read_actor_ref(&fixture, &bytes).as_ref(), Ok(&first));
+  fixture.system.stop(&first);
+  fixture.system.run_until_idle();
+  let second = fixture.system.actor_of_named(Props::new(|| EmptyActor), "a").expect("a free name");
+  assert_ne!(first, second);
+  assert_eq!(read_actor_ref(&fixture, &bytes).as_ref(), Ok(&first));
+}
+
+/// `path` is required (`WireFormats.proto:51`).
+#[test]
+fn malformed_actor_ref_data_is_refused() {
+  let fixture = Fixture::new();
+  for (bytes, reason) in [
+    (b"".as_slice(), "missing required field [path]"),
+    (b"\x08\x01", "missing required field [path]"),
+    (b"\x12\x01a", "missing required field [path]"),
+    (b"\x0a\x05a", "Invalid ActorRef"),
+    (b"\x0a", "Invalid ActorRef"),
+  ] {
+    let error = read_actor_ref(&fixture, bytes).expect_err("no reference");
+    assert_eq!(error.kind(), SerializationErrorKind::NotSerializable, "{bytes:?}");
+    assert!(error.message().contains(reason), "{bytes:?}: {error}");
+  }
 }
