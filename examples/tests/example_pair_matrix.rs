@@ -64,7 +64,8 @@ const CLASSIC_ONLY: [&str; 14] = [
   "stream_tcp_echo",
 ];
 
-const TYPED_ONLY: [&str; 9] = [
+const TYPED_ONLY: [&str; 10] = [
+  "stream_typed_interop",
   "typed_actor_ask",
   "typed_actor_ask_with_status",
   "typed_adapted_response",

@@ -1,0 +1,26 @@
+[actor-source] msg1
+[actor-source] msg2
+[actor-source] stream completed
+[actor-source] stream failed: boom!
+[actor-source-with-backpressure] first
+[actor-source-with-backpressure] 0
+[actor-source-with-backpressure] 1
+[actor-source-with-backpressure] 2
+[actor-source-with-backpressure] 3
+[actor-source-with-backpressure] 4
+[actor-sink] message msg1
+[actor-sink] complete
+[actor-sink] message msg1
+[actor-sink] fail boom!
+[actor-sink-with-backpressure] init
+[actor-sink-with-backpressure] message msg1
+[actor-sink-with-backpressure] message msg2
+[actor-sink-with-backpressure] complete
+[actor-flow] 1!!!
+[actor-flow] 2!!!
+[actor-flow] 3!!!
+[actor-flow] stream completed
+[actor-flow-with-status] hello!!!
+[actor-flow-with-status] stream failed: empty question
+[pub-sub] published 1
+[pub-sub] published 2
