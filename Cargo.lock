@@ -588,6 +588,8 @@ dependencies = [
  "fraktor-stream",
  "fraktor-stream-kernel",
  "fraktor-stream-port",
+ "fraktor-stream-typed",
+ "fraktor-stream-typed-kernel",
  "fraktor-testkit",
  "fraktor-testkit-itf",
  "fraktor-testkit-typed",

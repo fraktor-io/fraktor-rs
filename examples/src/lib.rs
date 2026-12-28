@@ -58,6 +58,8 @@ pub mod stream_supervision_error_handling;
 pub mod stream_support;
 #[cfg(feature = "std")]
 pub mod stream_tcp_echo;
+#[cfg(feature = "std")]
+pub mod stream_typed_interop;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "std")]

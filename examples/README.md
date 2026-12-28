@@ -15,6 +15,7 @@ The folders of `examples/examples/` follow the `crates/<group>/<role>` split.
 | `actor/typed/` | Typed actors |
 | `actor/adaptor/` | Execution adaptors, custom ports, and the smoke example |
 | `stream/classic/` | Streams on the `fraktor-stream` and `fraktor-stream-kernel` APIs |
+| `stream/typed/` | Typed stream API |
 | `coordination/` | Leases with `fraktor-coordination` |
 | `edge/` | Edge gateway and devices |
 | `remote/` | Artery TCP remoting |
@@ -23,7 +24,6 @@ These folders are planned. Create each one together with its first example.
 
 | Folder | Contents |
 |---|---|
-| `stream/typed/` | Typed stream API |
 | `persistence/classic/` | Classic persistence |
 | `persistence/typed/` | Typed persistence |
 | `config/` | Configuration |
@@ -224,7 +224,7 @@ Each model meets the same need with a mechanism of its own.
 
 <a id="classic-only"></a>
 
-These have no one-to-one Typed counterpart. `stream/typed/` has no examples yet, so the stream examples are listed here too.
+These have no one-to-one Typed counterpart.
 
 | Example | Purpose | Closest example of the other model |
 |---|---|---|
@@ -251,6 +251,7 @@ These have no one-to-one Classic counterpart.
 
 | Example | Purpose | Closest example of the other model |
 |---|---|---|
+| [`stream_typed_interop`](examples/stream/typed/stream_typed_interop.rs) | Typed actors connected to streams | None |
 | [`typed_actor_ask`](examples/actor/typed/typed_actor_ask.rs) | Ask from inside an actor | `classic_02_request_response_ask` |
 | [`typed_actor_ask_with_status`](examples/actor/typed/typed_actor_ask_with_status.rs) | Ask from inside an actor with `StatusReply` | `classic_02_request_response_ask` |
 | [`typed_adapted_response`](examples/actor/typed/typed_adapted_response.rs) | Adapt a foreign protocol | None |
@@ -356,6 +357,7 @@ These have no one-to-one Classic counterpart.
 | 88 | `stream_kill_switch_hub` | `KillSwitches::single` / `KillSwitches::shared` with `shutdown` and `abort`, `MergeHub` producers attached to a running consumer, `BroadcastHub` consumers attached to a running producer, and both hubs joined to a publish-subscribe channel | Intermediate | stream | `docs/src/test/scala/docs/stream/KillSwitchDocSpec.scala` (`#unique-shutdown`, `#unique-abort`, `#shared-shutdown`, `#shared-abort`), `docs/src/test/scala/docs/stream/HubsDocSpec.scala` (`#merge-hub`, `#broadcast-hub`, `#pub-sub-1`, `#pub-sub-2`) |
 | 89 | `stream_io_framing_compression` | Lines from chunked bytes with `Framing::delimiter`, gzip and deflate round trips with `Compression`, a gzip file written and read with `FileIO`, and the failures of a line that is too long and of input that is not gzip data | Beginner | stream | `docs/src/test/scala/docs/stream/cookbook/RecipeParseLines.scala` (`#parse-lines`), `docs/src/test/scala/docs/stream/cookbook/RecipeDecompress.scala` (`#decompress-gzip`), `docs/src/test/scala/docs/stream/io/StreamFileDocSpec.scala` (`#file-source`, `#file-sink`) |
 | 90 | `stream_tcp_echo` | TCP echo server and client on a free loopback port (`TcpConnectionStage` joined with an echo flow, framing on both sides, half-close, and a line that is too long). The example opens the sockets itself, as `fraktor-stream` has no `Tcp.bind` or `Tcp.outgoingConnection` yet | Intermediate | stream | `docs/src/test/scala/docs/stream/io/StreamTcpDocSpec.scala` (`#echo-server-simple-handle`) |
+| 91 | `stream_typed_interop` | Typed actors and streams with `fraktor-stream-typed`: `ActorSource` and `ActorSink` with and without acknowledgements, `ActorFlow::ask` / `ask_with_status`, and `PubSub` over a typed `Topic` | Intermediate | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala` (`#actor-source-ref`, `#actor-source-with-backpressure`, `#actor-sink-ref`, `#actor-sink-ref-with-backpressure`), `stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala` (`#ask-actor`, `#ask`), `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala` |
 
 ### Test Examples (`examples/tests/`)
 
@@ -405,6 +407,7 @@ These have no one-to-one Classic counterpart.
 - `stream_kill_switch_hub_test`: Runs the same graphs and verifies that `shutdown` completes and `abort` fails exactly the streams of the switch, that a used `SharedKillSwitch` also ends later streams, that a `MergeHub` outlives a failed producer, that a `BroadcastHub` gives every element to each consumer within its buffer and passes completion and failure on to later ones, that subscribers enter and leave a publish-subscribe channel, and that invalid buffer sizes are rejected (`cargo test -p fraktor-examples --test integration stream_kill_switch_hub_test`).
 - `stream_io_framing_compression_test`: Runs the same pipelines and verifies lines across chunk borders, gzip and deflate round trips, and a gzip file. Negative controls are a line over `maximum_frame_length`, an empty delimiter, input that is not compressed, a changed gzip checksum, and a missing file (`cargo test -p fraktor-examples --test integration stream_io_framing_compression_test`).
 - `stream_tcp_echo_test`: Runs the same echo server and client on a free loopback port and verifies the answers and the end of both sides, including 5,000 lines in order. Negative controls are a line over the maximum length, a client that closes inside a line or at once, and a refused connection (`cargo test -p fraktor-examples --test integration stream_tcp_echo_test`).
+- `stream_typed_interop_test`: Runs the actors and stream blueprints of `stream_typed_interop` under `ActorTestKit` and verifies completion, failure messages, buffer overflow and `DropHead`, an element sent before its acknowledgement, waiting for each `Ack`, ordered replies, ask timeout, a stopped target actor, a `StatusReply` error, and unsubscription from a `Topic` on cancellation (`cargo test -p fraktor-examples --test integration stream_typed_interop_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test integration classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

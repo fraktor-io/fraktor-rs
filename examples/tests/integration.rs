@@ -35,6 +35,7 @@ mod stream_kill_switch_hub_test;
 mod stream_linear_operators_cookbook_test;
 mod stream_supervision_error_handling_test;
 mod stream_tcp_echo_test;
+mod stream_typed_interop_test;
 mod typed_actor_ask_test;
 mod typed_actor_ask_with_status_test;
 mod typed_adapted_response_test;

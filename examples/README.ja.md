@@ -15,6 +15,7 @@
 | `actor/typed/` | Typed アクター |
 | `actor/adaptor/` | 実行アダプタ・独自ポート・最小の疎通サンプル |
 | `stream/classic/` | `fraktor-stream` と `fraktor-stream-kernel` の API を使うストリーム |
+| `stream/typed/` | Typed のストリーム API |
 | `coordination/` | `fraktor-coordination` のリース |
 | `edge/` | エッジのゲートウェイとデバイス |
 | `remote/` | Artery TCP リモート通信 |
@@ -23,7 +24,6 @@
 
 | フォルダ | 内容 |
 |---|---|
-| `stream/typed/` | Typed のストリーム API |
 | `persistence/classic/` | Classic の永続化 |
 | `persistence/typed/` | Typed の永続化 |
 | `config/` | 設定 |
@@ -224,7 +224,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 
 <a id="classic-only"></a>
 
-1 対 1 で対応する Typed のサンプルはありません。`stream/typed/` にはまだサンプルがないので、ストリームのサンプルもここに載せます。
+1 対 1 で対応する Typed のサンプルはありません。
 
 | サンプル | 用途 | 近い相手側のサンプル |
 |---|---|---|
@@ -251,6 +251,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 
 | サンプル | 用途 | 近い相手側のサンプル |
 |---|---|---|
+| [`stream_typed_interop`](examples/stream/typed/stream_typed_interop.rs) | 型付きアクターとストリームの連携 | なし |
 | [`typed_actor_ask`](examples/actor/typed/typed_actor_ask.rs) | アクターの中からの問い合わせ | `classic_02_request_response_ask` |
 | [`typed_actor_ask_with_status`](examples/actor/typed/typed_actor_ask_with_status.rs) | `StatusReply` を使うアクターの中からの問い合わせ | `classic_02_request_response_ask` |
 | [`typed_adapted_response`](examples/actor/typed/typed_adapted_response.rs) | 外部プロトコルの変換 | なし |
@@ -356,6 +357,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 88 | `stream_kill_switch_hub` | `KillSwitches::single` / `KillSwitches::shared` の `shutdown` と `abort`・実行中の消費側へ生産側をつなぐ `MergeHub`・実行中の生産側へ消費側をつなぐ `BroadcastHub`・両者をつないだ publish-subscribe チャネル | 中級 | stream | `docs/src/test/scala/docs/stream/KillSwitchDocSpec.scala`（`#unique-shutdown`, `#unique-abort`, `#shared-shutdown`, `#shared-abort`）, `docs/src/test/scala/docs/stream/HubsDocSpec.scala`（`#merge-hub`, `#broadcast-hub`, `#pub-sub-1`, `#pub-sub-2`） |
 | 89 | `stream_io_framing_compression` | `Framing::delimiter` による分割されたバイト列からの行の取り出し、`Compression` による gzip と deflate の圧縮・展開、`FileIO` による gzip ファイルの書き込みと読み取り、長すぎる行と gzip でない入力の失敗 | 初級 | stream | `docs/src/test/scala/docs/stream/cookbook/RecipeParseLines.scala`（`#parse-lines`）, `docs/src/test/scala/docs/stream/cookbook/RecipeDecompress.scala`（`#decompress-gzip`）, `docs/src/test/scala/docs/stream/io/StreamFileDocSpec.scala`（`#file-source`, `#file-sink`） |
 | 90 | `stream_tcp_echo` | 空いているループバックポート上の TCP エコーサーバーとクライアント（エコーの `Flow` とつないだ `TcpConnectionStage`、両側のフレーミング、ハーフクローズ、長すぎる行）。`fraktor-stream` にはまだ `Tcp.bind` と `Tcp.outgoingConnection` がないため、ソケットはサンプル自身が開く | 中級 | stream | `docs/src/test/scala/docs/stream/io/StreamTcpDocSpec.scala`（`#echo-server-simple-handle`） |
+| 91 | `stream_typed_interop` | `fraktor-stream-typed` による型付きアクターとストリームの連携：確認応答の有無それぞれの `ActorSource` と `ActorSink`・`ActorFlow::ask` / `ask_with_status`・型付き `Topic` 上の `PubSub` | 中級 | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala`（`#actor-source-ref`, `#actor-source-with-backpressure`, `#actor-sink-ref`, `#actor-sink-ref-with-backpressure`）, `stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala`（`#ask-actor`, `#ask`）, `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala` |
 
 ### テスト例（`examples/tests/`）
 
@@ -405,6 +407,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `stream_kill_switch_hub_test` は実行例と同じグラフを動かし、`shutdown` と `abort` がそのスイッチのストリームだけを完了・失敗させること、使用済みの `SharedKillSwitch` が後から始めたストリームも終わらせること、`MergeHub` が生産側の失敗後も動き続けること、`BroadcastHub` がバッファの範囲内で全要素を各消費側へ届け、完了と失敗を後から来た消費側にも伝えること、publish-subscribe チャネルに購読側が出入りできること、不正なバッファサイズが拒否されることを確かめる（`cargo test -p fraktor-examples --test integration stream_kill_switch_hub_test`）。
 - `stream_io_framing_compression_test` は実行例と同じパイプラインを動かし、チャンクの境界をまたぐ行、gzip と deflate の圧縮・展開、gzip ファイルの読み書きを確かめる。失敗する例として、`maximum_frame_length` を超える行、空の区切り、圧縮されていない入力、書き換えた gzip のチェックサム、存在しないファイルも確かめる（`cargo test -p fraktor-examples --test integration stream_io_framing_compression_test`）。
 - `stream_tcp_echo_test` は実行例と同じエコーサーバーとクライアントを空いているループバックポートで動かし、応答と両側の終了を、5,000 行の順序も含めて確かめる。失敗や切断の例として、最大長を超える行、行の途中または接続直後に閉じるクライアント、拒否された接続も確かめる（`cargo test -p fraktor-examples --test integration stream_tcp_echo_test`）。
+- `stream_typed_interop_test` は実行例と同じアクターとストリームの部品を `ActorTestKit` 上で動かし、完了、失敗メッセージ、バッファあふれと `DropHead`、確認応答より前に送った要素、`Ack` ごとの待機、返信の順序、ask のタイムアウト、相手アクターの停止、`StatusReply` のエラー、および取り消しによる `Topic` の購読解除を確かめる（`cargo test -p fraktor-examples --test integration stream_typed_interop_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。
