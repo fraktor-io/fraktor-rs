@@ -7490,6 +7490,15 @@
     ],
     "scope": "Typed ActorSource and ActorSink builders, direct typed delivery, and delivery actor ownership for backpressure."
   },
+  "stream-typed-bundle": {
+    "pbt": [
+      "crates/stream-typed/bundle/tests/stream_typed_bundle_config_spec.rs#a_setting_of_the_wrong_kind_is_rejected",
+      "crates/stream-typed/bundle/tests/stream_typed_bundle_config_spec.rs#the_configured_settings_reach_the_materializers_of_the_system",
+      "crates/stream-typed/bundle/tests/stream_typed_bundle_spec.rs#a_system_materializer_runs_streams_until_the_system_terminates",
+      "crates/stream-typed/bundle/tests/stream_typed_bundle_spec.rs#an_actor_materializer_aborts_its_streams_when_the_actor_stops"
+    ],
+    "scope": "Verify that StreamTypedBundle carries the configured materializer settings into a running typed actor system and rejects values of the wrong kind, over a finite table of configurations, and that its materializers run streams and end with their system or their actor. The stream-typed-materializer profile covers the lifecycle of TypedMaterializer itself."
+  },
   "stream-typed-materializer": {
     "mbt": [
       "stream-typed-materializer"

@@ -63,6 +63,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | `fraktor-stream-adaptor-deflate` | `no_std` + `alloc` | Deflate codec adaptor implementing `fraktor-stream-port` |
 | `fraktor-stream-adaptor-zstd` | `std` | Zstd codec adaptor implementing `fraktor-stream-port` |
 | `fraktor-stream` | `std` | Stream bundle exposing `dsl` with standard adaptors wired |
+| `fraktor-stream-typed` | `std` | `StreamTypedBundle` (`system_materializer`, `actor_materializer`; with `config`, also `actor_system_setup`) |
 
 ### Remote layer
 

@@ -47,6 +47,7 @@ members = [
     "crates/stream/kernel",
     "crates/stream/port",
     "crates/stream/testkit",
+    "crates/stream-typed/bundle",
     "crates/stream-typed/kernel",
     "crates/actor/testkit",
     "crates/actor-typed/testkit",
@@ -104,7 +105,7 @@ fraktor-remote-domain = { version = "0.0.0", path = "crates/remote/domain" }
 fraktor-remote-kernel = { version = "0.0.0", path = "crates/remote/kernel" }
 fraktor-remote-port = { version = "0.0.0", path = "crates/remote/port" }
 fraktor-remote-testkit = { version = "0.0.0", path = "crates/remote/testkit" }
-fraktor-stream = { version = "0.0.0", path = "crates/stream/bundle" }
+fraktor-stream = { version = "0.0.0", path = "crates/stream/bundle", default-features = false }
 fraktor-stream-adaptor-deflate = { version = "0.0.0", path = "crates/stream/adaptor-deflate" }
 fraktor-stream-adaptor-std = { version = "0.0.0", path = "crates/stream/adaptor-std" }
 fraktor-stream-adaptor-zstd = { version = "0.0.0", path = "crates/stream/adaptor-zstd" }
@@ -112,6 +113,7 @@ fraktor-stream-domain = { version = "0.0.0", path = "crates/stream/domain" }
 fraktor-stream-kernel = { version = "0.0.0", path = "crates/stream/kernel" }
 fraktor-stream-port = { version = "0.0.0", path = "crates/stream/port" }
 fraktor-stream-testkit = { version = "0.0.0", path = "crates/stream/testkit" }
+fraktor-stream-typed = { version = "0.0.0", path = "crates/stream-typed/bundle" }
 fraktor-stream-typed-kernel = { version = "0.0.0", path = "crates/stream-typed/kernel" }
 fraktor-testkit = { version = "0.0.0", path = "crates/actor/testkit" }
 fraktor-testkit-itf = { version = "0.0.0", path = "tools/fraktor-testkit-itf" }

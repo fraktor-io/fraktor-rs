@@ -63,6 +63,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | `fraktor-stream-adaptor-deflate` | `no_std` + `alloc` | `fraktor-stream-port` を実装する Deflate コーデックアダプター |
 | `fraktor-stream-adaptor-zstd` | `std` | `fraktor-stream-port` を実装する Zstd コーデックアダプター |
 | `fraktor-stream` | `std` | 標準アダプターを接続した `dsl` を提供するストリームバンドル |
+| `fraktor-stream-typed` | `std` | `StreamTypedBundle`（`system_materializer`、`actor_materializer`。`config` では `actor_system_setup` も提供） |
 
 ### リモート層
 

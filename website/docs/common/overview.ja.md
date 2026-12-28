@@ -57,6 +57,7 @@
 | `fraktor-stream-adaptor-zstd` | `zstd` を使う Zstandard コーデックアダプター | `std` |
 | `fraktor-stream-typed-kernel` | 型付きアクターとストリームの連携（`ActorSource`、`ActorSink`、型付きマテリアライザー、型付き配送） | `no_std` + `alloc` |
 | `fraktor-stream` | ストリームカーネルとアダプターを束ねる公開バンドル | `std` |
+| `fraktor-stream-typed` | `StreamTypedBundle`：型付きアクターシステムのストリーム設定とマテリアライザー | `std` |
 
 ### リモートサブシステム
 

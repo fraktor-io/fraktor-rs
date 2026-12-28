@@ -144,6 +144,7 @@ The workspace contains 26 library crates under `crates/` (plus the runnable `exa
 | `fraktor-stream-adaptor-deflate` | Pure-Rust deflate and gzip codec adaptor for streams. | `no_std` |
 | `fraktor-stream-adaptor-zstd` | Zstandard (`zstd`) codec adaptor for streams. | `std` |
 | `fraktor-stream` | Reactive stream bundle wiring `std` and codec adaptors into the stream kernel. | `std` |
+| `fraktor-stream-typed` | Typed stream bundle: `StreamTypedBundle` configures typed actor systems and creates their stream materializers. | `std` |
 | `fraktor-remote-port` | Sans-IO port traits for the Artery remoting kernel. | `no_std` |
 | `fraktor-remote-domain` | Pure domain models and decision logic extracted from the Artery remote kernel for Lean 4 / Aeneas verification. | `no_std` |
 | `fraktor-remote-kernel` | Sans-IO Artery remoting kernel. | `no_std` (optional `std`) |

@@ -1,0 +1,41 @@
+[package]
+name = "fraktor-stream-typed"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Typed stream bundle for fraktor-rs wiring the stream bundle into the typed stream materializer"
+keywords = ["stream", "typed", "reactive", "actor", "fraktor"]
+categories = ["concurrency", "asynchronous"]
+publish = false
+exclude = ["**/*.qnt"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["config"]
+# Reads `pekko.stream.*` keys of a parsed configuration.
+config = ["dep:fraktor-config-kernel", "fraktor-stream/config"]
+
+[dependencies]
+fraktor-actor-kernel = { workspace = true }
+fraktor-actor-typed = { workspace = true }
+fraktor-config-kernel = { workspace = true, optional = true }
+fraktor-stream = { workspace = true, default-features = false }
+fraktor-stream-kernel = { workspace = true }
+fraktor-stream-typed-kernel = { workspace = true }
+
+[dev-dependencies]
+fraktor-actor = { workspace = true }
+fraktor-stream-testkit = { workspace = true }
+fraktor-testkit-typed = { workspace = true }
+
+[[test]]
+name = "stream_typed_bundle_config_spec"
+path = "tests/stream_typed_bundle_config_spec.rs"
+required-features = ["config"]

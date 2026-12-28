@@ -68,6 +68,7 @@ STREAM_DOMAIN = "fraktor-stream-domain"
 STREAM_KERNEL = "fraktor-stream-kernel"
 STREAM_TESTKIT = "fraktor-stream-testkit"
 STREAM_TYPED = "fraktor-stream-typed-kernel"
+STREAM_TYPED_BUNDLE = "fraktor-stream-typed"
 REMOTE_PORT = "fraktor-remote-port"
 REMOTE_ADAPTOR_STD = "fraktor-remote-adaptor-std"
 REMOTE_ADAPTOR_TOKIO = "fraktor-remote-adaptor-tokio"
@@ -156,6 +157,8 @@ ALLOWED = {
     STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE},
     # The typed and classic actor sinks share TerminalSignal from the stream domain.
     STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL, STREAM_DOMAIN},
+    # The bundle puts the settings that `fraktor-stream` reads under the typed materializers (#3426).
+    STREAM_TYPED_BUNDLE: {KERNEL, TYPED, CONFIG_KERNEL, STREAM_KERNEL, STREAM_BUNDLE, STREAM_TYPED},
     TESTKIT: {PORT, KERNEL, KERNEL_DOMAIN, ADAPTOR_STD, BUNDLE},
     # As actor-testkit-typed depends on testkit in Pekko's build.sbt (owner, 2026-12-07, #1728).
     TESTKIT_ITF: set(),
@@ -203,6 +206,7 @@ DEV_ONLY = {
     STREAM_TESTKIT: {KERNEL, TESTKIT_ITF},
     # The typed source and sink tests replay cached Quint traces through the ITF testkit.
     STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED, TESTKIT_ITF},
+    STREAM_TYPED_BUNDLE: {BUNDLE, STREAM_TESTKIT, TESTKIT_TYPED},
     # The codec-only port of CompressionWithoutZstdSpec runs the kernel stages on the deflate adaptor alone.
     STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},
     KERNEL_TESTS: {KERNEL_TEST_HOST, TESTKIT_ITF, TESTKIT_PBT},
@@ -232,6 +236,7 @@ EXTERNAL_ALLOWED = {
     STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},
     STREAM_ADAPTOR_ZSTD: {"zstd"},
     STREAM_TYPED: set(),
+    STREAM_TYPED_BUNDLE: set(),
 }
 STREAM_CODECS = {"miniz_oxide", "zstd"}
 STREAM_PACKAGES = {
@@ -244,6 +249,7 @@ STREAM_PACKAGES = {
     STREAM_BUNDLE,
     STREAM_TESTKIT,
     STREAM_TYPED,
+    STREAM_TYPED_BUNDLE,
 }
 # The findings of `xtask cluster-boundary`, with the text of each.
 CLUSTER_REASONS = {
