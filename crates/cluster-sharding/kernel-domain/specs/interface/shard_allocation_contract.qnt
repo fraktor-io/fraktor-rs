@@ -18,7 +18,7 @@
 // no difference in the sense of the next paragraph.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:41-62, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:77-97, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:57-132, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/AbstractLeastShardAllocationStrategy.scala:80-84, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/ShardCoordinator.scala:335-363
+// impl: cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:41-62, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:77-97, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:57-132, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/AbstractLeastShardAllocationStrategy.scala:80-84, cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/ShardCoordinator.scala:335-363, actor/src/main/scala/org/apache/pekko/util/Version.scala:153-159
 // spec: cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/LeastShardAllocationStrategySpec.scala:123-325, cluster-sharding/src/test/scala/org/apache/pekko/cluster/sharding/DeprecatedLeastShardAllocationStrategySpec.scala:58-271
 // Differences: none.
 module shard_allocation_contract {
@@ -45,6 +45,10 @@ module shard_allocation_contract {
 
   // fraktor-added: two versions, the old one and the new one.
   pure val VERSIONS = Set(1, 2)
+
+  // fraktor-added: the lowest number of 32 bits. As a version it is 2^31 away from 0. It is not in `VERSIONS`: a run has it,
+  // fraktor-added: and `ClusterShardingDomain.Proofs.region_order_half_range` proves the case for all such numbers.
+  pure val LOWEST_VERSION = -2147483648
 
   // fraktor-added: every status of a member.
   pure val STATUSES: Set[Status] = Set(Joining, WeaklyUp, Up, Leaving, Exiting, Down, Removed,
@@ -114,10 +118,19 @@ module shard_allocation_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:41
   pure def joins(status: Status): bool = Set(Joining, WeaklyUp).contains(status)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/util/Version.scala:153-159
+  // fraktor-added: `x.compareTo(y) > 0` for one number. The difference wraps at 32 bits, so two numbers that are 2^31 apart are
+  // fraktor-added: both not newer than the other one.
+  pure def isNewer(x: int, y: int): bool = {
+    val distance = x - y
+    (distance > 0 and distance < 2147483648) or distance < -2147483648
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:46-62
+  // fraktor-added: `compare(y, x) > 0`, the one question that a search asks: it leaves `y` only for a region that is better.
   pure def better(x: Load, y: Load): bool =
     if (x.status != y.status) (not(leaves(x.status)) and leaves(y.status))
-    else if (x.version != y.version) x.version > y.version
+    else if (x.version != y.version) isNewer(x.version, y.version)
     else x.count < y.count
 
   // fraktor-added: the comparison counts the shards and does not look at them.
@@ -732,6 +745,15 @@ module shard_allocation_contract {
     .then(allocate).expect(state.answer == Chosen(2) and invariant)
     .then(changeRegion(2, Down, 2)).then(allocate).expect(state.answer == Chosen(1) and invariant)
     .then(changeRegion(1, Exiting, 1)).then(allocate).expect(state.answer == Chosen(0) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:52-54
+  run wrappingVersionTest = start
+    .then(changeRegion(2, Leaving, 1)).then(changeRegion(0, Up, 0)).then(changeRegion(1, Up, LOWEST_VERSION))
+    .then(allocate).expect(state.answer == Chosen(0))
+    .then(changeRegion(0, Up, LOWEST_VERSION)).then(changeRegion(1, Up, 0))
+    .then(allocate).expect(state.answer == Chosen(0))
+    .then(changeRegion(0, Up, 1)).then(changeRegion(1, Up, LOWEST_VERSION))
+    .then(allocate).expect(state.answer == Chosen(1))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:50-54
   run inconsistentOrderTest = start

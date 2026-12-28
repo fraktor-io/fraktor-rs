@@ -24,11 +24,12 @@ const SPEC: &str = "../../crates/cluster-sharding/kernel-domain/specs/interface/
 const MAIN: &str = "shard_allocation_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 8] = [
+const RUNS: [(&str, usize); 9] = [
   ("leastShardsTest", 9),
   ("secondPhaseTest", 6),
   ("limitsTest", 11),
   ("suitabilityTest", 10),
+  ("wrappingVersionTest", 11),
   ("inconsistentOrderTest", 7),
   ("badTimesTest", 16),
   ("deprecatedThresholdTest", 10),
@@ -65,18 +66,19 @@ impl From<Status> for HostStatus {
   }
 }
 
-struct Version(i64);
+/// One number of a version. Its comparison is the sign of a difference that wraps at 32 bits (`Version.scala:153-159`).
+struct Version(i32);
 
 impl VersionOrder for Version {
   fn compare_version(&self, other: &Self) -> Ordering {
-    self.0.cmp(&other.0)
+    self.0.wrapping_sub(other.0).cmp(&0)
   }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 struct Region {
   status: Status,
-  version: i64,
+  version: i32,
   shards: Vec<i64>,
 }
 

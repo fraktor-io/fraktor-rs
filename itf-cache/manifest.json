@@ -34691,8 +34691,8 @@
       "test": "badTimesTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "9338355f038578cd355e92d55dd58e39e5534eb721f9beecbe20f9d6eadb7efa"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "16802dddf0e005c63f8aa94c4eaf7887d49231538588f9e3c11421497810a4d7"
     },
     "shard_allocation_contract/deprecatedLimitTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34702,8 +34702,8 @@
       "test": "deprecatedLimitTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "8af50489a9918fdb05d04b9bfe4ba8621136024b1003b6cff1f0e2696c639beb"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "c8062259c030bc0575df34cb0ba331e5aa7211ae252a0ba87737433200f5298b"
     },
     "shard_allocation_contract/deprecatedThresholdTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34713,8 +34713,8 @@
       "test": "deprecatedThresholdTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "773836028ea892a42758bba932bb62dd9d41d3eb0d5953c1aeb3838637bd222b"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "193cfba9ede10aad4003e85f596f0c6773048420ad3dfd24e23d21b8d47f96af"
     },
     "shard_allocation_contract/inconsistentOrderTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34724,8 +34724,8 @@
       "test": "inconsistentOrderTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "749d7c44db700d08ad1ead7a1309cf293b85f7f0f666ef6f7e50e6bd94635bdc"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "144fb34a0d0c7748ab64cb63cbf6b7bbee125b90766c93cb10517a9fa6933234"
     },
     "shard_allocation_contract/leastShardsTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34735,8 +34735,8 @@
       "test": "leastShardsTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "6441b18a270999ca5a79ff2268d7aa1df64b9bf0a2c78a691a4d4498c07f43e2"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "2d9d53bc3e1b20d8871e9238cc25ee7eabd7d7e0b6bf66db14c888c5a8ddd80c"
     },
     "shard_allocation_contract/limitsTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34746,8 +34746,8 @@
       "test": "limitsTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "71bceb8ec3da9c96d890fbf93a3aae1f91f3ef513a9f24ea55404a48db6a8ef4"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "32e1af0bd6ad386ae1a774fdca7c3e36f7abe7a342cba38660b90e0de1939240"
     },
     "shard_allocation_contract/mutantAllocateToLeavingTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34757,8 +34757,8 @@
       "test": "mutantAllocateToLeavingTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "ca78f7026dc505e3d825c255df9b6ec216b4a1693c57272f92507470e9a51859"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "38ec95752635566b64fb83e13dc6155f3c50cd72c9a2cc087be7104ff03f2682"
     },
     "shard_allocation_contract/mutantAllocateToOldVersionTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34768,8 +34768,8 @@
       "test": "mutantAllocateToOldVersionTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "a9aef8e38b956941892f0684142910cd1e7ad27a02db7afadef24de47fe7a074"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "0a70698965d324ad1e4ad4f59f29e22c31166c704068a39bb7e5bf06afa3fa7c"
     },
     "shard_allocation_contract/mutantDeprecatedAtThresholdTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34779,8 +34779,8 @@
       "test": "mutantDeprecatedAtThresholdTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "4d433d95b39162e1ddedfea585fc2fa2b5c2d4e431fc98a930774dc56f2a36ad"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "ee98fdb78e4ab5035f3a2e7605a66cfe023c9bbfe1afbf8a116222d429bef10e"
     },
     "shard_allocation_contract/mutantRebalanceAgainstUnreachableTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34790,8 +34790,8 @@
       "test": "mutantRebalanceAgainstUnreachableTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "49a8fa090ce0a03c421694d1063b60abbd30fa3d9b69f640019c80de51664369"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "39679af39aba6919da15980330cf690b352b719db0914bf54491fcb6b06eeca7"
     },
     "shard_allocation_contract/mutantRebalanceDuringUpdateTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34801,8 +34801,8 @@
       "test": "mutantRebalanceDuringUpdateTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "612f32e423e643a1a15af8d91ef4a40e57d7e269be94375f65e4c85b15cc3d2b"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "204b042a65ee0f491ec42aedbd2c0f0d7291dfba6e770e5569acae3078edd075"
     },
     "shard_allocation_contract/mutantRebalanceTwiceTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34812,8 +34812,8 @@
       "test": "mutantRebalanceTwiceTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "30dd7f40fdb8d2cbb5a54256292b841d6f3cde262cccae68a987dc978fd0bd44"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "12e8f66b30e9eb53a1a29ec7eb2bcb9b1aa7f80fc4979aa55fa4f48ed311fbb8"
     },
     "shard_allocation_contract/mutantRebalanceWithoutLimitTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34823,8 +34823,8 @@
       "test": "mutantRebalanceWithoutLimitTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "ea54b8d9dc817f544507d34215077cbbec20989b229c8a34737c69350b821823"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "bf9f4d8a43127991dff89b1d2da4873e69ea8f0f01a60b912ee319ea49d7548f"
     },
     "shard_allocation_contract/secondPhaseTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34834,8 +34834,8 @@
       "test": "secondPhaseTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "8436903dab0a586d35c6b66d791dd5c8959356418cf643c28cd155bc98cc12c9"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "527f0d797ad9bbf278c5ac7aeb66aafad0c28c7f86a4453645dd99ec3a277626"
     },
     "shard_allocation_contract/start": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34848,8 +34848,8 @@
       "max_samples": 40,
       "max_steps": 16,
       "mbt": true,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "cde4c91e2575300e4b943c1e107d8f3301181738ccccbebf7bc29fa562a4661b"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "38adfe973a6857b9ff7a97545e796ed3b49bc84e66e91a4a6372ce1ee03903eb"
     },
     "shard_allocation_contract/stepOfRounds": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34862,8 +34862,8 @@
       "max_samples": 40,
       "max_steps": 16,
       "mbt": true,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "17d5a3434ede7c9d13896d0a96aa5e8df7e35132312b686df6c87df11b53d2b1"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "a3a93e677d4731d3921abca5c93a6ddb83b065be7c42aa960316ebfb71010cc6"
     },
     "shard_allocation_contract/suitabilityTest": {
       "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
@@ -34873,8 +34873,19 @@
       "test": "suitabilityTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "ef87ff0ff3102ccd133ae0fb3c688e91670ba2a2a28e03b080c4a10a420bd543",
-      "itf_json_hash": "c4bea37ab5eaf9b196ec4639b552c14ceeac28d681da42994018b2f0ccb45abb"
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "6002987a2173bce6d06c2fef54c576ed867561a70998776a05e625f6e31aa329"
+    },
+    "shard_allocation_contract/wrappingVersionTest": {
+      "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
+      "trace": "itf-cache/traces/shard_allocation_contract/wrappingVersionTest.itf.json",
+      "kind": "test",
+      "main": "shard_allocation_contract",
+      "test": "wrappingVersionTest",
+      "seed": "0x884",
+      "max_samples": 1,
+      "qnt_closure_hash": "22c6a1a366f6c38d771b477231a0f8b11b25f66b2273626ebdf7dbaa78ca6a1a",
+      "itf_json_hash": "bcb171ad0f0f15df912a60282c2735d6ad1e6f7854bb7d0f30315eba932fde12"
     },
     "single_consumer_mailbox_boundary/boundedTest": {
       "spec": "crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt",

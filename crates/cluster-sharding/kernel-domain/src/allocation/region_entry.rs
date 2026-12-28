@@ -66,7 +66,7 @@ impl<R, V, L> RegionEntry<R, V, L> {
     let comparison = Suitability {
       status: self.status,
       other_status: other.status,
-      version: self.app_version.compare_version(&other.app_version),
+      other_version: other.app_version.compare_version(&self.app_version),
       shards: self.shards().len(),
       other_shards: other.shards().len(),
     };

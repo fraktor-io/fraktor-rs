@@ -68,11 +68,11 @@ structure allocation.region_entry.RegionEntry (R : Type _) (V : Type _) (L :
   shards : L
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::suitability::Suitability]
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/suitability.rs', lines 22:0-29:1 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/suitability.rs', lines 22:0-30:1 -/
 structure allocation.suitability.Suitability where
   status : allocation.host_status.HostStatus
   other_status : allocation.host_status.HostStatus
-  version : Ordering
+  other_version : Ordering
   shards : Std.Usize
   other_shards : Std.Usize
 

@@ -28,7 +28,7 @@ theorem status_eq (a b : HostStatus) :
 (`ClusterShardAllocationMixin.scala:47-62`). -/
 theorem compare_refines (s : Suitability) :
     Suitability.compare s =
-      ok (suitability s.status s.other_status s.version s.shards.val s.other_shards.val) := by
+      ok (suitability s.status s.other_status s.other_version s.shards.val s.other_shards.val) := by
   obtain ⟨a, b, v, x, y⟩ := s
   obtain ⟨n, hn, hne⟩ := of_spec (core.cmp.PartialEq.ne.trait_default.spec
     HostStatus.Insts.CoreCmpPartialEqHostStatus a b (by
@@ -55,7 +55,8 @@ theorem compare_refines (s : Suitability) :
     simp only [ht, suitability, h, ne_eq, not_false_eq_true, ↓reduceIte]
     cases decide (a ∈ leaving) <;> cases decide (b ∈ leaving) <;> rfl
 
-/-- The two directions of a comparison agree. -/
+/-- The two directions of a comparison agree wherever the two directions of the version comparison do.
+`region_order_half_range` has versions for which they do not. -/
 theorem suitability_swap (x y : HostStatus) (v : Ordering) (m n : Nat) :
     (suitability x y v m n).swap = suitability y x v.swap n m := by
   unfold suitability
@@ -78,9 +79,10 @@ section generic
 variable {R V L S : Type} {versions : VersionOrder V} {slices : core.convert.AsRef L (Slice S)}
   {order : V → V → Ordering} {view : L → Slice S}
 
-/-- The order of two regions. -/
+/-- The order of two regions. The version of the second one is compared with the one of the first
+(`ClusterShardAllocationMixin.scala:54`). -/
 def regionOrder (order : V → V → Ordering) (view : L → Slice S) (a b : RegionEntry R V L) : Ordering :=
-  suitability a.status b.status (order a.app_version b.app_version) (view a.shards).val.length
+  suitability a.status b.status (order b.app_version a.app_version) (view a.shards).val.length
     (view b.shards).val.length
 
 theorem compare_suitability_refines (hv : ∀ a b, versions.compare_version a b = ok (order a b))
@@ -89,6 +91,31 @@ theorem compare_suitability_refines (hv : ∀ a b, versions.compare_version a b 
   unfold RegionEntry.compare_suitability RegionEntry.impl.shards
   simp only [hv, hs, bind_ok, compare_refines]
   simp [regionOrder]
+
+/-- Two numbers of a version that are `2^31` apart are both less than the other one (`Version.scala:153-159`). -/
+theorem number_order_half_range (x : BitVec 32) :
+    numberOrder x (x + 2147483648#32) = .lt ∧ numberOrder (x + 2147483648#32) x = .lt := by
+  have h1 : x - (x + 2147483648#32) = 2147483648#32 := by
+    rw [BitVec.sub_eq_iff_eq_add, BitVec.add_comm x, ← BitVec.add_assoc,
+      show 2147483648#32 + 2147483648#32 = 0#32 by decide, BitVec.zero_add]
+  have h2 : x + 2147483648#32 - x = 2147483648#32 := by
+    rw [BitVec.add_comm, BitVec.add_sub_cancel]
+  unfold numberOrder
+  rw [h1, h2]
+  decide
+
+/-- Of two regions with the same status and versions that are `2^31` apart, each is better than the other. So the
+earlier one keeps its place in the search (`ClusterShardAllocationMixin.scala:52-54`,
+`AbstractLeastShardAllocationStrategy.scala:80-84`). -/
+theorem region_order_half_range (view : L → Slice S) (a b : RegionEntry R (BitVec 32) L)
+    (hs : a.status = b.status) (hv : b.app_version = a.app_version + 2147483648#32) :
+    regionOrder numberOrder view a b = .lt ∧ regionOrder numberOrder view b a = .lt ∧
+      least (regionOrder numberOrder view) [a, b] = some a ∧
+      least (regionOrder numberOrder view) [b, a] = some b := by
+  obtain ⟨h1, h2⟩ := number_order_half_range a.app_version
+  have hab : regionOrder numberOrder view a b = .lt := by simp [regionOrder, suitability, hs, hv, h2]
+  have hba : regionOrder numberOrder view b a = .lt := by simp [regionOrder, suitability, hs, hv, h1]
+  simp [hab, hba, least, better]
 
 theorem most_suitable_loop_refines (hv : ∀ a b, versions.compare_version a b = ok (order a b))
     (hs : ∀ l, slices.as_ref l = ok (view l)) (entries : Slice (RegionEntry R V L)) (best i : Usize)

@@ -436,6 +436,7 @@
       "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#compare_refines",
       "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#suitability_swap",
       "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#suitability_not_transitive",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#region_order_half_range",
       "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#compare_suitability_refines",
       "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#most_suitable_refines"
     ],

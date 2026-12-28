@@ -197,7 +197,7 @@ impl_def allocation.host_status.HostStatus.Insts.CoreCmpPartialEqHostStatus :
 }
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::suitability::{fraktor_cluster_sharding_kernel_domain::allocation::suitability::Suitability}::compare]:
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/suitability.rs', lines 36:2-51:3 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/suitability.rs', lines 37:2-52:3 -/
 def allocation.suitability.Suitability.compare
   (self : allocation.suitability.Suitability) : Result Ordering := do
   let b ←
@@ -216,8 +216,8 @@ def allocation.suitability.Suitability.compare
          then ok Ordering.lt
          else ok Ordering.eq
   else
-    match self.version with
-    | Ordering.lt => ok Ordering.gt
+    match self.other_version with
+    | Ordering.lt => ok Ordering.lt
     | Ordering.eq =>
       if self.shards < self.other_shards
       then ok Ordering.lt
@@ -225,7 +225,7 @@ def allocation.suitability.Suitability.compare
         if self.shards > self.other_shards
         then ok Ordering.gt
         else ok Ordering.eq
-    | Ordering.gt => ok Ordering.lt
+    | Ordering.gt => ok Ordering.gt
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::region_entry::{fraktor_cluster_sharding_kernel_domain::allocation::region_entry::RegionEntry<R, V, L>}::shards]:
     Source: 'crates/cluster-sharding/kernel-domain/src/allocation/region_entry.rs', lines 47:2-52:3
@@ -250,8 +250,8 @@ def allocation.region_entry.RegionEntry.compare_suitability
   Result Ordering
   := do
   let o ←
-    version_orderVersionOrderInst.compare_version self.app_version
-      other.app_version
+    version_orderVersionOrderInst.compare_version other.app_version
+      self.app_version
   let s ←
     allocation.region_entry.RegionEntry.impl.shards coreconvertAsRefLSliceInst
       self
@@ -264,7 +264,7 @@ def allocation.region_entry.RegionEntry.compare_suitability
     {
       status := self.status,
       other_status := other.status,
-      version := o,
+      other_version := o,
       shards := i,
       other_shards := i1
     }
