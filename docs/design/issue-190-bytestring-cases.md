@@ -1,6 +1,6 @@
 # ByteStringSpec のケースと公開 API の対応
 
-Pekko v2.0.0 の `ByteStringSpec.scala` には `"ケース名" in {` が246件ある。#190 の249件は着手時の目安である。#290 で群1の43件、#704 で22件、#190 の続きで今の公開 API で書ける35件と、数行で足せる公開 API（`contains`、`map`、`Hash`、`ByteStringBuilder::is_empty`）を足して7件、検索と照合の公開 API を足して15件、範囲付きの `decodeString` を足して5件、コピー元の位置付きの `copyToArray` を足して5件、位置を指定した整数の読み取りを足して7件、`toArrayUnsafe` を足して1件、バイト列との等価を足して1件、`copyToBuffer` を足して4件、`ByteIterator` の読み出しを足して20件、`ByteStringBuilder` の書き込みを足して74件を移植し、残りは7件である。各表の行番号は原典でケースが始まる行を指す。原典の節名とケース名は既存設計の §3 にある。[原典](https://github.com/apache/pekko/blob/v2.0.0/actor-tests/src/test/scala/org/apache/pekko/util/ByteStringSpec.scala) · [7群のケース一覧](issue-190-bytestring.md#3-群ごとのケースの一覧と足す本体)
+Pekko v2.0.0 の `ByteStringSpec.scala` には `"ケース名" in {` が246件ある。#190 の249件は着手時の目安である。#290 で群1の43件、#704 で22件、#190 の続きで今の公開 API で書ける35件と、数行で足せる公開 API（`contains`、`map`、`Hash`、`ByteStringBuilder::is_empty`）を足して7件、検索と照合の公開 API を足して15件、範囲付きの `decodeString` を足して5件、コピー元の位置付きの `copyToArray` を足して5件、位置を指定した整数の読み取りを足して7件、`toArrayUnsafe` を足して1件、バイト列との等価を足して1件、`copyToBuffer` を足して4件、`ByteIterator` の読み出しを足して20件、`ByteStringBuilder` の書き込みを足して74件を移植した。最後に、`SerializationProxy` に当たる読み書きを足して直列化の7件を移植し（#68）、246件すべてがそろった。各表の行番号は原典でケースが始まる行を指す。原典の節名とケース名は既存設計の §3 にある。[原典](https://github.com/apache/pekko/blob/v2.0.0/actor-tests/src/test/scala/org/apache/pekko/util/ByteStringSpec.scala) · [7群のケース一覧](issue-190-bytestring.md#3-群ごとのケースの一覧と足す本体)
 
 ## #704 で移植した22件
 
@@ -54,7 +54,7 @@ Pekko v2.0.0 の `ByteStringSpec.scala` には `"ケース名" in {` が246件�
 
 ## #190 の続きで移植した174件
 
-原典のメソッドに当たる公開 API があるケースだけを移した。別の API で代わりに確かめられても、原典のメソッドに当たる API が無いケースは移さず、下の未移植に残した（たとえば `lastIndexOf` を `index_of` で、範囲付きの `decodeString` を `slice(…).decode_string()` で書くことはしない）。Scala の列や反復子から受け継いだ汎用の操作（`foreach`、`toSeq`、`length`、`duplicate`、`takeWhile` など）は、群1と同じく Rust の `Iterator` の操作に対応させた。
+原典のメソッドに当たる公開 API があるケースだけを移した。別の API で代わりに確かめられても、原典のメソッドに当たる API が無いケースは移さず、未移植に残し、API を足してから移した（たとえば `lastIndexOf` を `index_of` で、範囲付きの `decodeString` を `slice(…).decode_string()` で書くことはしない）。Scala の列や反復子から受け継いだ汎用の操作（`foreach`、`toSeq`、`length`、`duplicate`、`takeWhile` など）は、群1と同じく Rust の `Iterator` の操作に対応させた。
 
 | 原典の行 | 公開 API |
 |---|---|
@@ -81,10 +81,16 @@ Pekko v2.0.0 の `ByteStringSpec.scala` には `"ケース名" in {` が246件�
 | 3038、3048、3067、3138、3153、3166、3174、3182、3348、3357、3367〜3412 の10件 | `ByteIterator` の `head`、`has_next`、`slice`、`span`、`copy_to_array`、`get_bytes_into`、`get_bytes`、`get_byte_string`、`as_input_stream`（`ByteIteratorInputStream`、反復子と読み取り位置を共有する）、`get_shorts`・`get_ints`・`get_longs`・`get_floats`・`get_doubles`、`get_float`・`get_double`（続きの PR で足した）。足りないときは、既存の `get_short` と同じく `None` を返して何も消費しない（原典は `NoSuchElementException`） |
 | 2737、2835、2846、2856、2868、2881、2891、3439、3451、3465〜3520 の12件、3533、3542〜3593 の10件、3605〜3664 の10件、3676〜3751 の11件、3763〜3840 の11件、3852〜3903 の10件 | `ByteStringBuilder` の `put_byte`、`put_bytes`、`as_output_stream`（`ByteStringBuilderOutputStream`）、`put_short`・`put_int`・`put_long`・`put_long_part`・`put_float`・`put_double` と配列版、`len`、`size_hint`、`clear`（続きの PR で足した）。一時配列は原典の `ensureTempSize` と同じく 16 から倍々に増やし、`result` は半分を超えて使っていれば写さずに渡す（裏の配列を `Arc<Vec<u8>>` で持ち、容量いっぱいでなければ非コンパクト）。そのため `result` は `&mut self` になった。原典の `putShort(Int)` は `i16` を取る。原典のケースが渡す値（`0x0102`、`Short.MaxValue.toInt` など）はどれも `Short` に収まるので、`i16` の同じ値を渡して同じバイト列を確かめ、外した確かめは無い（`Int` を `Short` に切り詰める役は呼び手に移る）。L2743 の `sizeHint(-1)` は、目的が負の大きさの扱いで、`usize` なので負の値を作れないことが達成の根拠。代替として、`size_hint(-1)` がコンパイルできないことを `size_hint` の rustdoc の `compile_fail` の doctest で示す |
 
-## 未移植の7件
+## #68 で移植した直列化の7件
 
-原典のメソッドに当たる公開 API が無かったケースは、群ごとに API を足して移した（オーナーの判断 2026-12-06）。API の形は原典から決めた。原典が `-1` や `null` で「無い」を表すものは `Option`、原典が例外を投げる前提条件の違反（範囲外）は panic（試験は呼び出しごとに `catch_unwind` で確かめる）、位置と長さは `usize`。反復子の `NoSuchElementException` は、既存の `get_short` と同じく `None` を返して何も消費しない。残るのは Java 直列化の7件で、fraktor の直列化で同じ振る舞いを作る enhancement #1400 に分けた（オーナーの判断）。
+原典のメソッドに当たる公開 API が無かったケースは、群ごとに API を足して移した（オーナーの判断 2026-12-06）。API の形は原典から決めた。原典が `-1` や `null` で「無い」を表すものは `Option`、原典が例外を投げる前提条件の違反（範囲外）は panic（試験は呼び出しごとに `catch_unwind` で確かめる）、位置と長さは `usize`。反復子の `NoSuchElementException` は、既存の `get_short` と同じく `None` を返して何も消費しない。最後に残った Java 直列化の7件は、下のとおり #68 で移した。
 
-| 群 | 件数 | 原典の行 | 足りない公開 API |
-|---|---|---|---|
-| 直列化 | 7 | 2462、2468、2475、2486、2497、2506、2515 | Java の `ObjectOutputStream`・`writeReplace` に当たる fraktor の直列化。#1400（#1185 待ち） |
+オーナーの判断（2026-12-06）に従い、7件は除外せず、原典の `serialize`・`deserialize`（L92–L103）を、`SerializationProxy`（`actor/src/main/scala/org/apache/pekko/util/ByteString.scala:2150-2163`）に当たる `to_serialized_bytes`・`from_serialized_bytes` に置き換えた。書く中身は原典と同じで、表現の印1バイトの後に、断片ごとの長さ（32ビットのビッグエンディアン）とバイト列が続く。`ObjectOutputStream` が付ける外側の形は作らない。`ByteString` のメッセージ用の直列化器（連続したバイト列だけを書く）とは別のものである。
+
+| 原典の行 | 移し方 |
+|---|---|
+| 2462、2468、2497 | 往復した値の等価性 |
+| 2475、2486 | 原典は、出力にクラス名 `ByteString1C` が無いことで `SerializationProxy` を通ったことを確かめる。Rust にクラス記述子は無いので、出力の全体が `ByteString1C` の印・長さ・バイト列に等しいことを確かめる。あわせて往復した値の等価性 |
+| 2506、2515 | 往復した値の等価性と、断片が2つのままであること。2515 は断片の長さ 2 と 3 も |
+
+配列全体を持つ `ByteString1` は、`ByteString` の型が1つなので `ByteString1C` と区別できず、`ByteString1C` の印で書く。読み戻した値は、原典でもどちらも `isCompact` である。

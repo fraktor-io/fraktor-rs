@@ -2288,10 +2288,10 @@ nodes:
     module: actor-tests
     class: ByteStringSpec
     test_cases_approx: 121
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 原典246件のうち群1の43件（#290）、範囲操作など22件（#704）と、今の公開 API で書ける35件と公開 API（contains・map・Hash・ByteStringBuilder::is_empty）を足して7件（#190）を移植した。続いて検索と照合の公開 API を足して15件、範囲付きの decodeString を足して5件、コピー元の位置付きの copyToArray を足して5件、位置を指定した整数の読み取りを足して7件、toArrayUnsafe を足して1件、バイト列との等価を足して1件、copyToBuffer を足して4件、ByteIterator の読み出しを足して20件、ByteStringBuilder の書き込みを足して74件を移植した。原典の負の位置・長さ（lastIndexOf・lastIndexOfSlice の終端 -1、copyToArray の負の引数、sizeHint(-1)）は usize で負の値を作れないことを、各 API の rustdoc の compile_fail の doctest で示す（docs/design/issue-190-bytestring-cases.md）。未移植7件は docs/design/issue-190-bytestring-cases.md に記載。Java 直列化の7件は fraktor の直列化で同じ振る舞いを作る enhancement（#1400、#1185 待ち）に分けた。群1の L2280 の !isReadOnly は環境の違いとして整理済み（#428）。
+    reason: 原典246件のうち群1の43件（#290）、範囲操作など22件（#704）と、今の公開 API で書ける35件と公開 API（contains・map・Hash・ByteStringBuilder::is_empty）を足して7件（#190）を移植した。続いて検索と照合の公開 API を足して15件、範囲付きの decodeString を足して5件、コピー元の位置付きの copyToArray を足して5件、位置を指定した整数の読み取りを足して7件、toArrayUnsafe を足して1件、バイト列との等価を足して1件、copyToBuffer を足して4件、ByteIterator の読み出しを足して20件、ByteStringBuilder の書き込みを足して74件を移植した。原典の負の位置・長さ（lastIndexOf・lastIndexOfSlice の終端 -1、copyToArray の負の引数、sizeHint(-1)）は usize で負の値を作れないことを、各 API の rustdoc の compile_fail の doctest で示す（docs/design/issue-190-bytestring-cases.md）。残っていた Java 直列化の7件は、原典の SerializationProxy に当たる読み書き（to_serialized_bytes・from_serialized_bytes）を足して移植した（#68、オーナーの判断 2026-12-06）。群1の L2280 の !isReadOnly は環境の違いとして整理済み（#428）。
   needs:
     testkit: []
     premise_flags: ['java-serialization']
@@ -2300,8 +2300,8 @@ nodes:
     coverage: approx
   cases:
     total: 246
-    ported: 239
-    passing: 239
+    ported: 246
+    passing: 246
     excluded: []
   rust:
     crate: fraktor-actor
@@ -2376,6 +2376,15 @@ nodes:
     - test: group1_properties::broken_models_of_the_bounded_operations_are_told_apart
       kind: auxiliary
       reason: "#3040 の grouped・数値の読み取り・put_long_part のプロパティテストの負の対照。原典のケースではない。"
+    - test: group1_properties::serialized_bytes_match_the_model_of_the_proxy
+      kind: auxiliary
+      reason: "#68 の直列化の出力を、原典の SerializationProxy が書く内容のモデルと比べるプロパティテスト。原典のケースではない。"
+    - test: group1_properties::damaged_serialized_bytes_are_rejected
+      kind: auxiliary
+      reason: "#68 の壊れた入力の読み取りが、壊れ方ごとのエラーになることを確かめるプロパティテスト。原典のケースではない。"
+    - test: group1_properties::broken_models_of_the_serialized_bytes_are_told_apart
+      kind: auxiliary
+      reason: "#68 の直列化のプロパティテストの負の対照。原典のケースではない。"
     - test: a_byte_string_builder::writing::long_part_of_more_than_eight_bytes_repeats_the_bytes
       kind: auxiliary
       reason: "#3040 の putLongPart が8バイトを超えるとバイト列を繰り返すこと（Pekko 2.0.0 の出力）を確かめる補助の試験。原典のケースではない。"
@@ -2386,6 +2395,7 @@ nodes:
       kind: auxiliary
       reason: "#3040 の一時配列の増え方が最大の長さでも終わることを確かめる補助の試験。原典のケースではない。"
   goal: G0issue190
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/util/ByteStringTest.java
   name: actor-tests:ByteStringTest
   kind: test
