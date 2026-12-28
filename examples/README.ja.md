@@ -15,6 +15,7 @@
 | `actor/typed/` | Typed アクター |
 | `actor/adaptor/` | 実行アダプタ・独自ポート・最小の疎通サンプル |
 | `stream/classic/` | `fraktor-stream-kernel` の API を使うストリーム |
+| `edge/` | エッジのゲートウェイとデバイス |
 | `remote/` | Artery TCP リモート通信 |
 
 次のフォルダは予定です。最初のサンプルを追加するときに作ります。
@@ -25,7 +26,6 @@
 | `persistence/classic/` | Classic の永続化 |
 | `persistence/typed/` | Typed の永続化 |
 | `config/` | 設定 |
-| `edge/` | エッジ |
 | `coordination/` | コーディネーション |
 | `cluster/` | クラスタ |
 | `wasm/` | WebAssembly |
@@ -68,6 +68,12 @@ Artery TCP リモート通信サンプル（エフェメラル `127.0.0.1:0` ル
 cargo run -p fraktor-examples --example remote_ping_pong
 cargo run -p fraktor-examples --example remote_actor_selection
 cargo run -p fraktor-examples --example remote_association_lifecycle
+```
+
+エッジゲートウェイのサンプル（メモリ内リンクと仮想時計を使い、ソケットは使わない）:
+
+```sh
+cargo run -p fraktor-examples --example edge_gateway_lifecycle
 ```
 
 ## `no_std`・組込みビルドの検証
@@ -323,6 +329,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 80 | `remote_ping_pong` | エフェメラル `127.0.0.1:0` ポートで起動した 2 つの classic `ActorSystem` 間の Artery TCP ping-pong（`StdRemoteBundle`・`ArteryAssociation`・`ControlConnection`・`InboundConnection`） | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
 | 81 | `remote_actor_selection` | Artery TCP 上での Protobuf `SelectionEnvelope` 伝送、受信バイト列からの `ActorSelectionQueueDistributor` 送受信レーン計算、およびノード間の `Identify` / `ActorIdentity` 解決 | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
 | 82 | `remote_association_lifecycle` | Artery TCP のアソシエーション確立、TCP 上のハートビートと決定的 `ManualClock` による `RemoteDeathWatch` / `PhiAccrualFailureDetector`、クォランティン強制、置換 TCP ピアによる再生成、およびトランスポート終了イベント駆動の `ArteryTransportShutdown` | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
+| 83 | `edge_gateway_lifecycle` | 2 台のデバイスをつなぐハブアンドスポーク型のエッジゲートウェイ。登録、`EdgeActorId` による転送、オフライン中の両端でのメッセージ保持、待ち時間後の再接続、終了時の未配信メッセージの報告（`EdgeClientBridge`・`EdgeGatewaySession`・自前の `EdgeLinkPort`） | 中級 | edge | Pekko 原典なし（fraktor の拡張） |
 
 ### テスト例（`examples/tests/`）
 
@@ -362,6 +369,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `remote_ping_pong_test` はエフェメラル `127.0.0.1:0` ポートで 2 つの Artery TCP リスナーを起動し、双方向ハンドシェイク、ping-pong メッセージ交換、およびソケットのクリーン終了を確かめる（`cargo test -p fraktor-examples --test integration remote_ping_pong_test`）。
 - `remote_actor_selection_test` は `SelectionEnvelope` の Protobuf 往復、複数パスにわたる `ActorSelectionQueueDistributor` の非定数な送受信レーン分散、および 2 ノード Artery TCP 間での `SelectionEnvelope` による `Identify` / `ActorIdentity` 解決と配信を確かめる（`cargo test -p fraktor-examples --test integration remote_actor_selection_test`）。
 - `remote_association_lifecycle_test` は `PhiAccrualFailureDetector` を伴う `RemoteDeathWatch`、`QuarantineAssociation` の遷移、`ArteryTransportShutdown` の `Terminated` フェーズ収束、および実 TCP 上のクォランティン拒否・置換ピア再生成・終了イベント駆動シャットダウンを確かめる（`cargo test -p fraktor-examples --test integration remote_association_lifecycle_test`）。
+- `edge_gateway_lifecycle_test` はサンプルのハブとデバイスを動かし、双方向の転送、再接続後の順序どおりの配信、ハブのキューが満杯のときに各オフラインポリシーが失うメッセージ、未登録デバイスの拒否、終了時に返る未配信メッセージを確かめる（`cargo test -p fraktor-examples --test integration edge_gateway_lifecycle_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

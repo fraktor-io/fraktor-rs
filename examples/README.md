@@ -15,6 +15,7 @@ The folders of `examples/examples/` follow the `crates/<group>/<role>` split.
 | `actor/typed/` | Typed actors |
 | `actor/adaptor/` | Execution adaptors, custom ports, and the smoke example |
 | `stream/classic/` | Streams on the `fraktor-stream-kernel` API |
+| `edge/` | Edge gateway and devices |
 | `remote/` | Artery TCP remoting |
 
 These folders are planned. Create each one together with its first example.
@@ -25,7 +26,6 @@ These folders are planned. Create each one together with its first example.
 | `persistence/classic/` | Classic persistence |
 | `persistence/typed/` | Typed persistence |
 | `config/` | Configuration |
-| `edge/` | Edge |
 | `coordination/` | Coordination |
 | `cluster/` | Cluster |
 | `wasm/` | WebAssembly |
@@ -68,6 +68,12 @@ Artery TCP remoting examples (ephemeral `127.0.0.1:0` loopback sockets):
 cargo run -p fraktor-examples --example remote_ping_pong
 cargo run -p fraktor-examples --example remote_actor_selection
 cargo run -p fraktor-examples --example remote_association_lifecycle
+```
+
+Edge gateway example (in-memory links and a virtual clock, no sockets):
+
+```sh
+cargo run -p fraktor-examples --example edge_gateway_lifecycle
 ```
 
 ## `no_std` and Embedded Build Verification
@@ -323,6 +329,7 @@ These have no one-to-one Classic counterpart.
 | 80 | `remote_ping_pong` | Two-node Artery TCP ping-pong between two classic `ActorSystem`s bound to ephemeral `127.0.0.1:0` ports (`StdRemoteBundle`, `ArteryAssociation`, `ControlConnection`, `InboundConnection`) | Intermediate | remote | None (fraktor extension) |
 | 81 | `remote_actor_selection` | Protobuf `SelectionEnvelope` transport over Artery TCP, `ActorSelectionQueueDistributor` outbound/inbound lane hashing from TCP wire bytes, and cross-node `Identify` / `ActorIdentity` resolution | Intermediate | remote | None (fraktor extension) |
 | 82 | `remote_association_lifecycle` | Artery TCP association establishment, TCP-backed `RemoteDeathWatch` heartbeats with deterministic `ManualClock` `PhiAccrualFailureDetector`, quarantine enforcement, replacement-TCP peer reincarnation, and transport-event-driven `ArteryTransportShutdown` | Intermediate | remote | None (fraktor extension) |
+| 83 | `edge_gateway_lifecycle` | Hub-and-spoke edge gateway with two devices: registration, forwarding by `EdgeActorId`, messages kept on both ends while a device is offline, reconnect after the backoff delay, and undelivered messages at shutdown (`EdgeClientBridge`, `EdgeGatewaySession`, custom `EdgeLinkPort`) | Intermediate | edge | None (fraktor extension) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -362,6 +369,7 @@ These have no one-to-one Classic counterpart.
 - `remote_ping_pong_test`: Binds two Artery TCP listeners on ephemeral `127.0.0.1:0` ports, completes bidirectional handshakes, and verifies ping-pong message exchange and clean socket shutdown (`cargo test -p fraktor-examples --test integration remote_ping_pong_test`).
 - `remote_actor_selection_test`: Verifies `SelectionEnvelope` Protobuf round-trip, non-constant `ActorSelectionQueueDistributor` outbound/inbound lane distribution across multiple paths, and two-node Artery TCP `SelectionEnvelope` `Identify` / `ActorIdentity` resolution and delivery (`cargo test -p fraktor-examples --test integration remote_actor_selection_test`).
 - `remote_association_lifecycle_test`: Verifies `RemoteDeathWatch` with `PhiAccrualFailureDetector`, `QuarantineAssociation` transitions, `ArteryTransportShutdown` `Terminated` phase convergence, and real TCP quarantine rejection, replacement-peer reincarnation, and transport-driven shutdown (`cargo test -p fraktor-examples --test integration remote_association_lifecycle_test`).
+- `edge_gateway_lifecycle_test`: Runs the hub and devices of the example and verifies forwarding in both directions, in-order delivery after a reconnect, the message lost by each offline policy when the hub's queue is full, refusal of an unregistered device, and the undelivered messages returned at shutdown (`cargo test -p fraktor-examples --test integration edge_gateway_lifecycle_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test integration classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

@@ -20,6 +20,7 @@ mod classic_pipe_to_restart_test;
 mod classic_tail_chopping_mbt_test;
 mod classic_testkit_guide;
 mod documented_test_commands;
+mod edge_gateway_lifecycle_test;
 mod example_inventory;
 mod example_pair_matrix;
 mod examples_output;

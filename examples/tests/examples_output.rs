@@ -266,3 +266,21 @@ fn remote_examples_are_deterministic_across_repeated_runs() {
     verify_output(example, &first, &expected).unwrap_or_else(|err| panic!("{err}"));
   }
 }
+
+#[test]
+fn edge_examples_are_deterministic_across_repeated_runs() {
+  let root = manifest_dir();
+  let workspace_root = root.parent().expect("examples crate sits under workspace root");
+  let executables = build_examples(workspace_root, true);
+  let stems = examples_by_name();
+  let examples = ["edge_gateway_lifecycle"];
+
+  for example in examples {
+    let executable = executables.get(example).unwrap_or_else(|| panic!("Cargo did not build example `{example}`"));
+    let expected = read_expected(&stems[example]);
+    let first = run_example_binary(workspace_root, executable, example);
+    let second = run_example_binary(workspace_root, executable, example);
+    assert_eq!(first, second, "example `{example}` produced non-deterministic stdout across runs");
+    verify_output(example, &first, &expected).unwrap_or_else(|err| panic!("{err}"));
+  }
+}
