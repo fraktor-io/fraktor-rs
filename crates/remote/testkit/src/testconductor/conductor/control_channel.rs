@@ -64,7 +64,7 @@ impl ControlChannel {
     }
   }
 
-  /// The client closes the channel (`Conductor.scala:276-282`).
+  /// The client closes the channel (`Conductor.scala:300-306`).
   pub(in crate::testconductor) fn close_from_client(&self) {
     if self.take_open() {
       self.server.tell(ClientGone, self.server.no_sender());

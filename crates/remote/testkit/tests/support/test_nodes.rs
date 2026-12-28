@@ -49,7 +49,8 @@ impl TestNodes {
     let network = SimulatedNetwork::new(clock);
     let mut nodes = Self { specs: Vec::new(), conductors: Vec::new(), network };
     let probe = FraktorSpec::new("dilation");
-    let settings = TestConductorSettings::new(probe.test_kit_settings().dilated(barrier_timeout));
+    let limit = probe.test_kit_settings().dilated(barrier_timeout);
+    let settings = TestConductorSettings::new(limit).with_query_timeout(limit);
     for name in ["a", "b"] {
       let address = AddressFromUriString::apply(&format!("pekko://{name}@{name}:1"));
       let setup = TestConductorSetup::new(address, nodes.network.clone(), settings).with_test_transport(true);

@@ -177,7 +177,7 @@ impl TestConductorExt {
     self.terminate(node, Termination::Exit(code))
   }
 
-  /// Terminates the actor system of `node`, without waiting for anything if `abort` is set.
+  /// Terminates the actor system of `node`, without its coordinated shutdown if `abort` is set.
   ///
   /// # Errors
   ///

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/testkit/specs/interface/remote_testconductor_client_end_contract.qnt",
+  "source": "crates/remote/testkit/tests/remote_testconductor_client_end/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-testkit",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-testconductor-client-end-mutants"
+  ],
+  "package": "fraktor-remote-testkit",
+  "target": "remote_testconductor_client_end_mbt_test",
+  "test": "remote_testconductor_client_end::replay::remote_testconductor_client_end_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote testkit MBT"
+}

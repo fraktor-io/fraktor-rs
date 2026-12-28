@@ -147,8 +147,13 @@ impl ClientFsm {
       // `Player.scala:284-286`: Pekko ignores it too, so nobody confirms it.
       | ClientOp::Disconnect { .. } | ClientOp::Done => Some(FsmState::stay()),
       | ClientOp::Terminate(Termination::Exit(code)) => process::exit(*code),
-      | ClientOp::Terminate(_) => {
+      // `Player.scala:287-292`.
+      | ClientOp::Terminate(Termination::Shutdown) => {
         ctx.system().terminate();
+        Some(FsmState::stop())
+      },
+      | ClientOp::Terminate(Termination::Abort) => {
+        ctx.system().abort();
         Some(FsmState::stop())
       },
     }

@@ -230,6 +230,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "remote_testconductor_barrier_mbt_test",
       "--test",
+      "remote_testconductor_client_end_mbt_test",
+      "--test",
       "remote_testconductor_client_startup_mbt_test",
       "--test",
       "remote_testconductor_fault_injection_mbt_test",
