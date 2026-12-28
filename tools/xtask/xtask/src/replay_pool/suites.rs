@@ -305,6 +305,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    step:   "Stream Tokio adaptor MBT",
+    args:   &["-p", "fraktor-stream-adaptor-tokio", "--test", "tcp"],
+    filter: Some("_mbt_test::"),
+  },
+  Suite {
     shards: Shards::One(5),
     group:  Group::Persistence,
     step:   "Persistence kernel MBT",

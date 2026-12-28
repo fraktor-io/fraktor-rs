@@ -8818,5 +8818,14 @@
       "crates/remote/kernel/tests/logging_remote_instrument/installation.rs#a_wrapped_message_is_named_by_the_message_inside"
     ],
     "scope": "The instrument that logs the sizes of large messages. The replay sends messages of two classes through the encoder of a connection and compares what arrives on the event stream. Tests cover the text, the level and the source of the entries, the logging filter of the system, the installation by log-frame-size-exceeding next to configured instruments, and the class that is named for each message of Artery and for wrapped messages."
+  },
+  "stream-tokio-tcp": {
+    "mbt": [
+      "stream-tokio-tcp-connection"
+    ],
+    "quint": [
+      "crates/stream/adaptor-tokio/specs/boundary/tokio_tcp_connection_boundary.qnt#invariant"
+    ],
+    "scope": "TCP connections of streams over tokio::net. The replay drives a real loopback connection through reads on demand, one write in flight, half-close, close, abort, and the end or reset of the peer. Tests cover the round trip of an outgoing and an accepted connection, addresses, failed bind and connect, and the end of the connection task."
   }
 }

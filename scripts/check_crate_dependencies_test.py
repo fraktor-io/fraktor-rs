@@ -226,6 +226,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-stream-port", None),
             ),
             package("fraktor-stream-adaptor-std", ("fraktor-stream-port", None)),
+            package("fraktor-stream-adaptor-tokio", ("fraktor-stream-port", None), ("tokio", None)),
             package(
                 "fraktor-stream-adaptor-deflate",
                 ("fraktor-stream-port", None),
@@ -413,6 +414,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-stream is missing from Cargo metadata",
                 "fraktor-stream-adaptor-deflate is missing from Cargo metadata",
                 "fraktor-stream-adaptor-std is missing from Cargo metadata",
+                "fraktor-stream-adaptor-tokio is missing from Cargo metadata",
                 "fraktor-stream-adaptor-zstd is missing from Cargo metadata",
                 "fraktor-stream-domain is missing from Cargo metadata",
                 "fraktor-stream-kernel is missing from Cargo metadata",
@@ -962,6 +964,15 @@ class CrateDependenciesTest(unittest.TestCase):
                     self.assertEqual(
                         violations(metadata), [f"{name} depends on the external crate {target} ({kind or 'normal'})"]
                     )
+
+    def test_only_the_tokio_adaptor_of_streams_takes_tokio(self) -> None:
+        adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
+        for name in ("fraktor-stream-adaptor-std", "fraktor-stream-kernel"):
+            with self.subTest(name=name):
+                metadata = workspace(adaptor)
+                crate = next(p for p in metadata["packages"] if p["name"] == name)
+                crate["dependencies"].append({"name": "tokio", "kind": None})
+                self.assertEqual(violations(metadata), [f"{name} depends on the external crate tokio (normal)"])
 
     def test_no_stream_crate_takes_parking_lot_in_any_kind(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))

@@ -1,0 +1,22 @@
+{
+  "spec": "crates/stream/adaptor-tokio/specs/boundary/tokio_tcp_connection_boundary.qnt",
+  "source": "crates/stream/adaptor-tokio/tests/tcp/connection_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-adaptor-tokio",
+  "target_files": [
+    "crates/stream/adaptor-tokio/src/tcp/connection_task.rs",
+    "crates/stream/adaptor-tokio/src/tcp/event_reporter.rs",
+    "crates/stream/adaptor-tokio/src/tcp/open_socket.rs",
+    "crates/stream/adaptor-tokio/src/tcp/tokio_tcp_connection.rs"
+  ],
+  "role": "positive",
+  "negative_controls": [
+    "stream-tokio-tcp-connection-mutants"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-stream-adaptor-tokio",
+  "target": "tcp",
+  "job": "quint",
+  "step": "Stream Tokio adaptor MBT",
+  "test": "connection_mbt_test::the_connection_matches_the_model"
+}
