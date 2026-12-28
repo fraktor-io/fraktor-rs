@@ -17,8 +17,8 @@
 
 use std::io::{self, Write};
 
+use fraktor_edge::EdgeConfig;
 use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage, EdgeTellOutcome};
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_examples::{
   edge_gateway_lifecycle::{EdgeDevice, EdgeHub, VirtualClock},
   run_example,
@@ -27,8 +27,7 @@ use fraktor_examples::{
 const SENSOR: EdgeActorId = EdgeActorId::new(1);
 const DISPLAY: EdgeActorId = EdgeActorId::new(2);
 const UNREGISTERED: EdgeActorId = EdgeActorId::new(99);
-const PROFILE: EdgeProfile = EdgeProfile::constrained();
-const POLICY: EdgeOfflinePolicy = EdgeOfflinePolicy::DropOldest;
+const CONFIG: EdgeConfig = EdgeConfig::constrained();
 
 fn tell(from: &mut EdgeDevice, target: EdgeActorId, text: &str) -> io::Result<EdgeTellOutcome> {
   from.tell(&EdgeMessage::new(target, text.as_bytes().to_vec())).map_err(io::Error::other)
@@ -46,21 +45,21 @@ fn texts(messages: &[EdgeMessage]) -> Vec<String> {
   messages.iter().map(|message| String::from_utf8_lossy(message.payload()).into_owned()).collect()
 }
 
-fn hub_state(hub: &EdgeHub, id: EdgeActorId) -> io::Result<EdgeSessionState> {
+fn hub_state(hub: &EdgeHub, id: EdgeActorId) -> io::Result<String> {
   hub.state(id).ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let mut clock = VirtualClock::default();
   let mut hub = EdgeHub::default();
-  let mut sensor = EdgeDevice::new(PROFILE, POLICY);
-  let mut display = EdgeDevice::new(PROFILE, POLICY);
+  let mut sensor = EdgeDevice::new(CONFIG);
+  let mut display = EdgeDevice::new(CONFIG);
 
   for (name, id, device) in [("sensor", SENSOR, &mut sensor), ("display", DISPLAY, &mut display)] {
-    hub.register(id, PROFILE, POLICY);
+    hub.register(id, CONFIG);
     hub.accept(id, device.connect(&clock)?)?;
     device.poll(&clock)?;
-    writeln!(out, "[register] {name} id={} device={:?} hub={:?}", id.value(), device.state(), hub_state(&hub, id)?)?;
+    writeln!(out, "[register] {name} id={} device={} hub={}", id.value(), device.state(), hub_state(&hub, id)?)?;
   }
 
   let told = tell(&mut sensor, DISPLAY, "reading-1")?;
@@ -76,7 +75,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
     send(&mut sensor, DISPLAY, reading)?;
   }
   let forwarded = hub.forward();
-  writeln!(out, "[offline] display={:?} hub={:?}", display.state(), hub_state(&hub, DISPLAY)?)?;
+  writeln!(out, "[offline] display={} hub={}", display.state(), hub_state(&hub, DISPLAY)?)?;
   writeln!(out, "[offline] display_tell={told:?} waiting_in_device={}", display.queued_messages())?;
   writeln!(out, "[offline] forward={forwarded:?} waiting_in_hub={}", hub.queued_messages(DISPLAY))?;
 
@@ -88,7 +87,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let readings = texts(&display.poll(&clock)?);
   hub.forward();
   let acks = texts(&sensor.poll(&clock)?);
-  writeln!(out, "[reconnect] dialed_before_delay={early} dialed_at={deadline}ms display={:?}", display.state())?;
+  writeln!(out, "[reconnect] dialed_before_delay={early} dialed_at={deadline}ms display={}", display.state())?;
   writeln!(out, "[reconnect] display={readings:?} sensor={acks:?} waiting_in_hub={}", hub.queued_messages(DISPLAY))?;
 
   send(&mut sensor, UNREGISTERED, "lost-1")?;
@@ -98,7 +97,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   hub.forward();
   let undelivered = hub.stop();
   sensor.poll(&clock)?;
-  writeln!(out, "[shutdown] undelivered={:?} sensor={:?}", texts(&undelivered), sensor.state())
+  writeln!(out, "[shutdown] undelivered={:?} sensor={}", texts(&undelivered), sensor.state())
 }
 
 fn main() -> io::Result<()> {

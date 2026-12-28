@@ -4,11 +4,11 @@
 
 use std::{io, mem};
 
+use fraktor_edge::EdgeConfig;
 use fraktor_edge_kernel::{
   message::{EdgeMessage, EdgeTellOutcome},
   EdgeClientBridge,
 };
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_port::{EdgeLinkError, EdgeLinkPort};
 
 use super::{ArmedDeadline, MemoryLink, VirtualClock};
@@ -18,6 +18,8 @@ use super::{ArmedDeadline, MemoryLink, VirtualClock};
 pub struct EdgeDevice {
   bridge: EdgeClientBridge,
   link: MemoryLink,
+  /// Whether the device has a connection whose end the bridge has not been told.
+  connected: bool,
   timer: ArmedDeadline,
   /// Messages taken from the link that [`Self::poll`] has not returned yet.
   received: Vec<EdgeMessage>,
@@ -26,19 +28,20 @@ pub struct EdgeDevice {
 impl EdgeDevice {
   /// Creates a device that is not connected.
   #[must_use]
-  pub fn new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self {
+  pub fn new(config: EdgeConfig) -> Self {
     Self {
-      bridge: EdgeClientBridge::new(profile, policy),
+      bridge: EdgeClientBridge::new(config.profile(), config.offline_policy()),
       link: MemoryLink::disconnected(),
+      connected: false,
       timer: ArmedDeadline::default(),
       received: Vec::new(),
     }
   }
 
-  /// Returns the session state as the device sees it.
+  /// Returns the name of the session state as the device sees it.
   #[must_use]
-  pub const fn state(&self) -> EdgeSessionState {
-    self.bridge.state()
+  pub fn state(&self) -> String {
+    format!("{:?}", self.bridge.state())
   }
 
   /// Returns the number of messages that wait for the next session.
@@ -60,7 +63,7 @@ impl EdgeDevice {
   /// Returns an error if the device has already started connecting.
   pub fn connect(&mut self, clock: &VirtualClock) -> io::Result<MemoryLink> {
     self.bridge.connect(clock, &mut self.timer).map_err(io::Error::other)?;
-    self.dial()
+    self.dial()?.ok_or_else(|| io::ErrorKind::NotConnected.into())
   }
 
   /// Dials again once the reconnect delay has passed, and returns `None` before that.
@@ -72,10 +75,10 @@ impl EdgeDevice {
   /// link.
   pub fn reconnect(&mut self, clock: &VirtualClock) -> io::Result<Option<MemoryLink>> {
     self.receive(clock)?;
-    match self.bridge.on_deadline(clock, &mut self.timer, &mut self.link).map_err(io::Error::other)? {
-      | EdgeSessionState::Connecting => self.dial().map(Some),
-      | _ => Ok(None),
-    }
+    self.bridge.on_deadline(clock, &mut self.timer, &mut self.link).map_err(io::Error::other)?;
+    // The bridge has closed the link of an attempt that ran out of time.
+    self.connected &= self.link.is_open();
+    self.dial()
   }
 
   /// Loses the connection, as a device does that leaves radio range. [`Self::poll`] still returns the
@@ -87,6 +90,7 @@ impl EdgeDevice {
   pub fn lose_link(&mut self, clock: &VirtualClock) -> io::Result<()> {
     self.link.close();
     let arrived = self.take_arrived();
+    self.connected = false;
     self.bridge.on_link_closed(clock, &mut self.timer).map_err(io::Error::other)?;
     match arrived {
       | Ok(()) | Err(EdgeLinkError::Closed) => Ok(()),
@@ -111,11 +115,10 @@ impl EdgeDevice {
   /// the next call. The end of the connection is not an error: it starts the reconnect delay.
   pub fn poll(&mut self, clock: &VirtualClock) -> io::Result<Vec<EdgeMessage>> {
     self.receive(clock)?;
-    if self.state() == EdgeSessionState::Active {
-      match self.bridge.grant_credits(u16::MAX, &mut self.link) {
-        | Ok(_) | Err(EdgeLinkError::Backpressure) => {},
-        | Err(error) => return Err(io::Error::other(error)),
-      }
+    match self.bridge.grant_credits(u16::MAX, &mut self.link) {
+      // The bridge answers `Closed` while no session is active, and then there is no credit to give.
+      | Ok(_) | Err(EdgeLinkError::Backpressure | EdgeLinkError::Closed) => {},
+      | Err(error) => return Err(io::Error::other(error)),
     }
     Ok(mem::take(&mut self.received))
   }
@@ -123,7 +126,7 @@ impl EdgeDevice {
   /// Handles the frames that have arrived, and starts the reconnect delay if the connection has ended.
   /// Without a connection it does nothing, so the end is reported to the bridge only once.
   fn receive(&mut self, clock: &VirtualClock) -> io::Result<()> {
-    if !matches!(self.state(), EdgeSessionState::Handshaking | EdgeSessionState::Active) {
+    if !self.connected {
       return Ok(());
     }
     match self.take_arrived() {
@@ -146,10 +149,17 @@ impl EdgeDevice {
     polled
   }
 
-  fn dial(&mut self) -> io::Result<MemoryLink> {
-    let (device_end, gateway_end) = MemoryLink::pair();
-    self.link = device_end;
-    self.bridge.on_link_opened(&mut self.link).map_err(io::Error::other)?;
-    Ok(gateway_end)
+  /// Opens a new link if the bridge waits for one, and otherwise keeps the current link.
+  fn dial(&mut self) -> io::Result<Option<MemoryLink>> {
+    let (mut device_end, gateway_end) = MemoryLink::pair();
+    match self.bridge.on_link_opened(&mut device_end) {
+      | Ok(()) => {
+        self.link = device_end;
+        self.connected = true;
+        Ok(Some(gateway_end))
+      },
+      | Err(EdgeLinkError::Closed) => Ok(None),
+      | Err(error) => Err(io::Error::other(error)),
+    }
   }
 }

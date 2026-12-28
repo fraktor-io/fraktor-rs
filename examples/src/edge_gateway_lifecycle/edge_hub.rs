@@ -4,11 +4,11 @@
 
 use std::{collections::BTreeMap, io, mem};
 
+use fraktor_edge::EdgeConfig;
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
   EdgeGatewaySession,
 };
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_port::EdgeLinkPort;
 
 use super::MemoryLink;
@@ -26,14 +26,14 @@ pub struct EdgeHub {
 
 impl EdgeHub {
   /// Registers the device `id`, which may connect later. Registering it again changes nothing.
-  pub fn register(&mut self, id: EdgeActorId, profile: EdgeProfile, policy: EdgeOfflinePolicy) {
-    self.spokes.entry(id).or_insert_with(|| EdgeGatewaySession::new(profile, policy));
+  pub fn register(&mut self, id: EdgeActorId, config: EdgeConfig) {
+    self.spokes.entry(id).or_insert_with(|| EdgeGatewaySession::new(config.profile(), config.offline_policy()));
   }
 
-  /// Returns the session state of the device `id`, or `None` if it is not registered.
+  /// Returns the name of the session state of the device `id`, or `None` if it is not registered.
   #[must_use]
-  pub fn state(&self, id: EdgeActorId) -> Option<EdgeSessionState> {
-    self.spokes.get(&id).map(EdgeGatewaySession::state)
+  pub fn state(&self, id: EdgeActorId) -> Option<String> {
+    self.spokes.get(&id).map(|session| format!("{:?}", session.state()))
   }
 
   /// Returns the number of messages that wait for the device `id`.
