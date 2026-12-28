@@ -52,7 +52,7 @@ use fraktor_actor_port::{
   define_execution_host, CompletionSignal, ExecutionHost, PanicPayload, WakeSignal, WakeSignalFactory,
 };
 use fraktor_coordination::lease::{
-  config::CoordinationSetup, Lease, LeaseError, LeaseFuture, LeaseLostCallback, LeaseSettings,
+  can_acquire, config::CoordinationSetup, holds_lease, Lease, LeaseError, LeaseFuture, LeaseLostCallback, LeaseSettings,
 };
 
 /// Hears when the thread that it is set on falls asleep, and when another thread wakes it.
@@ -286,7 +286,7 @@ impl Resource {
 
   fn acquire(&self, owner: &str, lost: Option<LeaseLostCallback>) -> bool {
     let mut holding = self.0.lock().expect("resource");
-    let free = holding.owner.as_deref().is_none_or(|holder| holder == owner);
+    let free = can_acquire(holding.owner.as_deref(), owner);
     if free {
       *holding = Holding { owner: Some(owner.to_owned()), lost };
     }
@@ -327,7 +327,7 @@ impl Lease for ResourceLease {
   }
 
   fn check_lease(&self) -> bool {
-    self.resource.holder().as_deref() == Some(self.settings.owner_name())
+    holds_lease(self.resource.holder().as_deref(), self.settings.owner_name())
   }
 }
 

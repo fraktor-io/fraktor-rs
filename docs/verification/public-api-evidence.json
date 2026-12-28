@@ -1333,6 +1333,24 @@
     ],
     "scope": "TimeoutSettings::from_config reads the three timeouts and refuses an interval that is not shorter than half the timeout, which the Lean proof covers for every value. LeaseProvider::get_lease returns one lease for each key, names why a lookup fails, logs the failures that Pekko logs, and tries again after one. LeaseHealthCheck::check releases the lease that it acquired and asks no more once it passed. The coordination-lease MBT replays these on a real actor system. It plays acquire, acquire_with_callback, release, check_lease, and the lost-lease callback on a lease in memory that the real provider makes, because the crate has no lease of its own. The coordination-lease-construction MBT holds the real provider inside a lookup that has not ended and replays RecursiveLookup, the callers that sleep behind the maker, and how a lease, a failure, and a panic wake them. LeaseHealthCheck::with_lease, LeaseSettings::from_config, Missing, and the message of each failure are covered by tests."
   },
+  "coordination-lease-ownership": {
+    "lean": [
+      "tools/lean/product/LeaseOwnership/Proofs.lean#can_acquire_refines_acquired",
+      "tools/lean/product/LeaseOwnership/Proofs.lean#holds_lease_refines_released",
+      "tools/lean/product/LeaseOwnership/Proofs.lean#can_acquire_iff",
+      "tools/lean/product/LeaseOwnership/Proofs.lean#holds_lease_iff",
+      "tools/lean/product/LeaseOwnership/Proofs.lean#acquire_never_takes_a_held_lease",
+      "tools/lean/product/LeaseOwnership/Proofs.lean#release_frees_iff_holder"
+    ],
+    "mbt": [
+      "coordination-lease"
+    ],
+    "quint": [
+      "crates/coordination/bundle/specs/interface/lease_contract.qnt#invariant",
+      "crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt#invariant"
+    ],
+    "scope": "can_acquire grants a lease unless another owner holds it, and holds_lease answers true for the holder alone. The Lean proofs cover the three variants of LeaseHolder and every type of owner. The functions of fraktor-coordination compare the names of the holder and the owner and hand the result to those of the domain crate. Tests cover that comparison, and the coordination-lease MBT replays it on a lease in memory."
+  },
   "coordinated-shutdown-hooks": {
     "mbt": [
       "coordinated-shutdown-system",

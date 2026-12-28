@@ -1,0 +1,28 @@
+{
+  "rust_paths": [
+    "crates/coordination/domain/src/lease_holder.rs",
+    "crates/coordination/domain/src/lease_ownership.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/LeaseOwnership.lean",
+    "tools/lean/product/LeaseOwnership/*"
+  ],
+  "axioms_file": "product/LeaseOwnership/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/coordination/domain",
+    "start_from": "crate::lease_ownership::can_acquire,crate::lease_ownership::holds_lease",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "LeaseOwnership.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "LeaseOwnership.lean",
+        "committed": "tools/lean/product/LeaseOwnership/Generated.lean"
+      }
+    ]
+  }
+}

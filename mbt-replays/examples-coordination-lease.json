@@ -3,6 +3,11 @@
   "source": "examples/tests/coordination_lease_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-examples",
+  "target_files": [
+    "crates/coordination/domain/src/lease_ownership.rs",
+    "examples/src/coordination_lease/in_memory_lease.rs",
+    "examples/src/coordination_lease/lease_coordinator.rs"
+  ],
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [

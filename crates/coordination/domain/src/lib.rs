@@ -22,5 +22,9 @@
 #![no_std]
 
 mod heartbeat_rule;
+mod lease_holder;
+mod lease_ownership;
 
 pub use heartbeat_rule::heartbeat_interval;
+pub use lease_holder::LeaseHolder;
+pub use lease_ownership::{can_acquire, holds_lease};
