@@ -1,0 +1,46 @@
+[package]
+name = "fraktor-persistence-typed"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Typed persistence bundle for fraktor-rs wiring storage plugins into event sourced behaviors"
+keywords = ["actor", "persistence", "event-sourcing", "typed", "fraktor"]
+categories = ["concurrency", "asynchronous"]
+publish = false
+autotests = false
+exclude = ["**/*.qnt"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["std", "config"]
+std = ["dep:fraktor-persistence", "fraktor-persistence/std"]
+config = ["dep:fraktor-persistence", "fraktor-persistence/config"]
+tokio = ["std", "fraktor-persistence/tokio"]
+
+[dependencies]
+# A path, because Cargo ignores `default-features = false` next to `workspace = true` when the row of the workspace
+# keeps the default features.
+fraktor-persistence = { version = "0.0.0", path = "../../persistence/bundle", default-features = false, optional = true }
+fraktor-persistence-kernel = { workspace = true }
+fraktor-persistence-port = { workspace = true }
+fraktor-persistence-typed-kernel = { workspace = true }
+
+[dev-dependencies]
+fraktor-actor = { workspace = true }
+fraktor-actor-adaptor-std = { workspace = true }
+fraktor-actor-kernel = { workspace = true }
+fraktor-actor-typed-kernel = { workspace = true }
+fraktor-persistence-testkit = { workspace = true }
+fraktor-testkit-typed = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "time"] }
+
+[[test]]
+name = "persistence_typed_bundle_spec"
+path = "tests/persistence_typed_bundle_spec.rs"
+required-features = ["std"]

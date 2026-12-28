@@ -3337,6 +3337,14 @@
     ],
     "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
   },
+  "persistence-typed-bundle": {
+    "pbt": [
+      "crates/persistence-typed/bundle/tests/persistence_typed_bundle_spec.rs#bound_behaviors_store_in_their_own_files_and_recover_after_a_restart",
+      "crates/persistence-typed/bundle/tests/persistence_typed_bundle_spec.rs#plugins_of_the_tokio_feature_store_for_a_bound_behavior",
+      "crates/persistence-typed/bundle/tests/persistence_typed_bundle_spec.rs#register_keeps_the_defaults_and_the_other_plugins_of_the_setup"
+    ],
+    "scope": "Verify that PersistenceTypedBundle registers its journal and snapshot store in PersistenceSetup without touching the defaults, and that bound EventSourcedBehaviors store several event sequences in exactly these plugins (files and Tokio) and recover them from the files after a restart. The refusal of one id for both plugins is a single example in the same file."
+  },
   "persistence-typed-effector": {
     "mbt": [
       "persistence-typed-effector",
