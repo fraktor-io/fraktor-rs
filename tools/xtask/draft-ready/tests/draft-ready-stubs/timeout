@@ -1,21 +1,28 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # Stand-in timeout for tests/draft_ready_mbt.rs (#2255). It answers from the files in the working directory.
-if [ "$4" = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100" ]; then
-  echo queued >> calls
-  if [ -f "queued-first" ]; then
-    /bin/cat queued-first
-    /bin/rm queued-first
-    exit 0
-  fi
-  if [ -f "written" ] && [ -f "queued-after-write" ]; then
-    /bin/cat queued-after-write
-    exit 0
-  fi
-  /bin/cat queued
-  exit 0
-fi
 case "$4" in
+  /repos/fraktor-io/fraktor-rs/actions/workflows/*.yml/runs\?status=queued\&per_page=100\&page=*)
+    page="${4##*page=}"
+    workflow="${4#*/workflows/}"
+    workflow="${workflow%%/*}"
+    echo "queued $workflow $page" >> calls
+    if [ -f "queued-err" ]; then
+      /bin/cat queued-err >&2
+      exit 1
+    fi
+    name="queued-$workflow-$page"
+    if [ -f "$name-first" ]; then
+      /bin/cat "$name-first"
+      /bin/rm "$name-first"
+    elif [ -f written ] && [ -f "$name-after-write" ]; then
+      /bin/cat "$name-after-write"
+    elif [ -f "$name" ]; then
+      /bin/cat "$name"
+    else
+      echo '{"total_count":0,"workflow_runs":[]}'
+    fi
+    exit 0 ;;
   /repos/fraktor-io/fraktor-rs/actions/runners\?per_page=100\&page=*)
     page="${4##*page=}"
     echo "runners $page" >> calls

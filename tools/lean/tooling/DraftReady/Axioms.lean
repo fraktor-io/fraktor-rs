@@ -2,13 +2,21 @@
 import DraftReady
 import DraftReady.QueuedRuns
 
-#print axioms DraftReady.inconsistent_queued_page_never_counts
-#print axioms DraftReady.inconsistent_queued_page_without_wait_stops
-#print axioms DraftReady.inconsistent_queued_page_at_attempt_cap_stops
+#print axioms DraftReady.queued_page_backpressure_iff
+#print axioms DraftReady.queued_page_retry_iff
+#print axioms DraftReady.queued_page_read_next_iff
+#print axioms DraftReady.queued_page_read_next_stays_bounded
+#print axioms DraftReady.queued_page_count_iff
+#print axioms DraftReady.queued_page_is_total
+#print axioms DraftReady.inconsistent_queued_page_at_attempt_cap_holds
 #print axioms DraftReady.merge_group_never_waits_for_pr_runners
 #print axioms DraftReady.other_event_waits_iff_heavy
 #print axioms DraftReady.few_free_runners_congest_without_queued_runs
 #print axioms DraftReady.unreadable_runners_congest_without_queued_runs
+#print axioms DraftReady.finish_workflow_queued_runs_single_page
+#print axioms DraftReady.finish_workflow_queued_runs_multi_page
+#print axioms DraftReady.finish_workflow_queued_runs_multi_page_never_undercounts
+#print axioms DraftReady.finish_workflow_queued_runs_is_total
 #print axioms DraftReady.rerun
 #print axioms DraftReady.tie
 #print axioms DraftReady.optional_cases

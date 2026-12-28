@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::Pages;
+use super::{Failure, Pages};
 use serde_json::{json, Value};
+use std::ops::Range;
 
 fn page(start: usize, end: usize, more: bool) -> Value {
   let nodes: Vec<_> = (start..end).map(|i| json!({"id":i.to_string()})).collect();
@@ -162,7 +163,7 @@ fn read_timeouts_and_transient_errors_retry_with_bounded_exponential_backoff() {
 
 #[test]
 fn rest_command_uses_read_token_and_read_query_omits_app_slug() {
-  use super::{Credentials, LIST, PR_RUNNERS_ENDPOINT_PREFIX, QUEUED_RUNS_ENDPOINT, READ};
+  use super::{queued_runs_endpoint, Credentials, LIST, PR_RUNNERS_ENDPOINT_PREFIX, READ};
   use std::ffi::OsStr;
 
   assert!(!READ.contains("app{slug}"));
@@ -176,7 +177,7 @@ fn rest_command_uses_read_token_and_read_query_omits_app_slug() {
   assert!(LIST.contains("mergeable"));
 
   let auth = Credentials::new(true, "reader".into(), Some("writer".into()), Some("runner-reader".into())).unwrap();
-  let cmd = auth.rest_command(QUEUED_RUNS_ENDPOINT);
+  let cmd = auth.rest_command(&queued_runs_endpoint(".github/workflows/ci.yml", 0));
   let env: std::collections::HashMap<_, _> = cmd.get_envs().collect();
   assert_eq!(env[OsStr::new("GH_TOKEN")], Some(OsStr::new("reader")));
   assert_eq!(env[OsStr::new("DRAFT_READY_WRITE_TOKEN")], None);
@@ -206,6 +207,7 @@ fn rest_queued_runs_retries_transient_errors_with_bounded_exponential_backoff() 
   let mut sleeps = Vec::new();
   let ok = rest_with_retry(
     "queued-runs",
+    Some(0),
     || {
       calls += 1;
       if calls < 3 {
@@ -223,6 +225,7 @@ fn rest_queued_runs_retries_transient_errors_with_bounded_exponential_backoff() 
   let mut exhausted_sleeps = Vec::new();
   let err = rest_with_retry(
     "queued-runs",
+    Some(0),
     || Ok((false, Some(1), Vec::new(), b"gh: HTTP 503 Service Unavailable".to_vec())),
     |d| exhausted_sleeps.push(d),
   );
@@ -231,6 +234,7 @@ fn rest_queued_runs_retries_transient_errors_with_bounded_exponential_backoff() 
 
   let stop_err = rest_with_retry(
     "queued-runs",
+    Some(0),
     || Ok((false, Some(1), Vec::new(), b"gh: HTTP 429 rate limit exceeded".to_vec())),
     |_| panic!("rate limit error must not retry"),
   );
@@ -238,6 +242,7 @@ fn rest_queued_runs_retries_transient_errors_with_bounded_exponential_backoff() 
 
   let not_found_err = rest_with_retry(
     "queued-runs",
+    Some(0),
     || Ok((false, Some(1), Vec::new(), b"gh: HTTP 404 Not Found".to_vec())),
     |_| panic!("non-transient HTTP 404 must not retry"),
   );
@@ -246,7 +251,7 @@ fn rest_queued_runs_retries_transient_errors_with_bounded_exponential_backoff() 
 
 #[test]
 fn queued_runs_stop_after_five_inconsistent_responses_with_full_delays() {
-  use super::{rest_with_retry, Stop};
+  use super::rest_with_retry;
   use draft_ready::count_queued_heavy_runs;
   use std::time::Duration;
 
@@ -254,6 +259,7 @@ fn queued_runs_stop_after_five_inconsistent_responses_with_full_delays() {
   let mut waits = Vec::new();
   let result = rest_with_retry(
     "queued-runs",
+    Some(0),
     || {
       reads += 1;
       assert!(reads <= 5, "inconsistent queued-runs responses must stop after five reads");
@@ -267,10 +273,8 @@ fn queued_runs_stop_after_five_inconsistent_responses_with_full_delays() {
     [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8)],
     "sleep_fn must receive the full queued-runs backoff"
   );
-  assert_eq!(
-    result.and_then(|body| count_queued_heavy_runs(&body)),
-    Err(Stop("queued-runs", "incomplete queued runs"))
-  );
+  let body = result.expect("an inconsistent list is a response, not a failure");
+  assert_eq!(count_queued_heavy_runs(|_, _| Ok(body.clone())), Ok(None), "it must hold promotions without a failure");
 }
 
 #[test]
@@ -283,6 +287,7 @@ fn queued_page_and_transport_retries_use_one_budget() {
   let mut sleeps = Vec::new();
   let result = rest_with_retry(
     "queued-runs",
+    Some(0),
     || {
       calls += 1;
       if calls == 2 {
@@ -299,63 +304,121 @@ fn queued_page_and_transport_retries_use_one_budget() {
 }
 
 #[test]
-fn queued_heavy_runs_counts_only_heavy_workflows_and_fails_closed() {
-  use super::{decode_rest, Stop};
+fn queued_runs_are_requested_per_heavy_workflow_and_page() {
+  use super::queued_runs_endpoint;
   use draft_ready::count_queued_heavy_runs;
+
+  let mut endpoints = Vec::new();
+  let count = count_queued_heavy_runs(|workflow, pages_before| {
+    endpoints.push(queued_runs_endpoint(workflow, pages_before));
+    Ok(match (workflow, pages_before) {
+      | (".github/workflows/ci.yml", 0) => queued_page_of(workflow, 0..100, 140),
+      | (".github/workflows/ci.yml", 1) => queued_page_of(workflow, 100..140, 140),
+      | (".github/workflows/quint-verify.yml", 0) => queued_page_of(workflow, 200..203, 3),
+      | _ => json!({"total_count": 0, "workflow_runs": []}),
+    })
+  });
+  assert_eq!(count, Ok(Some(143)));
+  assert_eq!(
+    endpoints,
+    [
+      "/repos/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml/runs?status=queued&per_page=100&page=1",
+      "/repos/fraktor-io/fraktor-rs/actions/workflows/ci.yml/runs?status=queued&per_page=100&page=1",
+      "/repos/fraktor-io/fraktor-rs/actions/workflows/ci.yml/runs?status=queued&per_page=100&page=2",
+      "/repos/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml/runs?status=queued&per_page=100&page=1",
+      "/repos/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml/runs?status=queued&per_page=100&page=1",
+    ]
+  );
+}
+
+fn queued_page_of(workflow: &str, ids: Range<u64>, total: u64) -> Value {
+  queued_page_with_event(workflow, ids, total, "pull_request")
+}
+
+fn queued_page_with_event(workflow: &str, ids: Range<u64>, total: u64, event: &str) -> Value {
+  let runs: Vec<_> = ids.map(|id| json!({"id": id, "path": workflow, "event": event})).collect();
+  json!({"total_count": total, "workflow_runs": runs})
+}
+
+/// Counts when only `ci.yml` has queued runs, one body per page.
+fn count_ci_pages(pages: &[Value]) -> (Result<Option<u32>, Failure>, u32) {
+  let mut reads = 0;
+  let count = draft_ready::count_queued_heavy_runs(|workflow, pages_before| {
+    if workflow != ".github/workflows/ci.yml" {
+      return Ok(json!({"total_count": 0, "workflow_runs": []}));
+    }
+    reads += 1;
+    Ok(pages[pages_before as usize].clone())
+  });
+  (count, reads)
+}
+
+#[test]
+fn queued_runs_are_counted_up_to_the_page_bound_and_hold_promotions_beyond_it() {
+  let ci = ".github/workflows/ci.yml";
+  let pages: Vec<_> = (0..5).map(|page| queued_page_of(ci, page * 100..(page + 1) * 100, 500)).collect();
+  assert_eq!(count_ci_pages(&pages), (Ok(Some(500)), 5));
+
+  assert_eq!(count_ci_pages(&[queued_page_of(ci, 0..100, 501)]), (Ok(None), 1), "page 1 already tells the length");
+  let grows = [queued_page_of(ci, 0..100, 480), queued_page_of(ci, 100..200, 501)];
+  assert_eq!(count_ci_pages(&grows), (Ok(None), 2));
+}
+
+#[test]
+fn a_queue_that_moves_between_pages_is_never_undercounted() {
+  let ci = ".github/workflows/ci.yml";
+  // Five runs joined the queue, so page 2 repeats the last five of page 1.
+  let joined = [queued_page_of(ci, 0..100, 120), queued_page_of(ci, 95..120, 125)];
+  assert_eq!(count_ci_pages(&joined), (Ok(Some(125)), 2));
+  // The runs of page 1 left the queue before page 2 was read.
+  let left = [queued_page_of(ci, 0..100, 120), json!({"total_count": 20, "workflow_runs": []})];
+  assert_eq!(count_ci_pages(&left), (Ok(Some(100)), 2));
+  // Departed merge-group runs on page 1 must not hide 20 remaining pull-request runs.
+  let merge_groups_left =
+    [queued_page_with_event(ci, 0..100, 120, "merge_group"), json!({"total_count": 20, "workflow_runs": []})];
+  assert_eq!(count_ci_pages(&merge_groups_left), (Ok(Some(20)), 2));
+  // Merge-group runs leaving page 1 while pull-request runs shift onto page 1 and merge-group runs
+  // fill page 2 must still be counted conservatively rather than returning 0.
+  let merge_groups_shifted =
+    [queued_page_with_event(ci, 0..100, 120, "merge_group"), queued_page_with_event(ci, 100..110, 110, "merge_group")];
+  assert_eq!(count_ci_pages(&merge_groups_shifted), (Ok(Some(110)), 2));
+}
+
+#[test]
+fn queued_heavy_runs_counts_only_heavy_work_and_stops_on_broken_responses() {
+  use super::{decode_rest, Stop};
 
   let body = json!({
     "total_count": 5,
     "workflow_runs": [
       {"id": 1, "path": ".github/workflows/main-pr-ci.yml", "name": "Main PR CI #2058"},
-      {"id": 2, "path": ".github/workflows/ci.yml", "name": "CI hourly abc"},
-      {"id": 3, "path": ".github/workflows/lean-verify.yml", "name": "Lean Verify"},
-      {"id": 4, "path": ".github/workflows/quint-verify.yml", "name": "Quint Verify"},
-      {"id": 5, "path": ".github/workflows/docs-ci.yml", "name": "Docs CI"}
+      {"id": 2, "path": ".github/workflows/ci.yml@refs/heads/main", "name": "CI hourly abc"},
+      {"id": 3, "path": ".github/workflows/lean-verify.yml@main", "name": "Lean Verify"},
+      {"id": 4, "path": ".github/workflows/quint-verify.yml@deadbeef", "name": "Quint Verify"},
+      {"id": 5, "path": ".github/workflows/docs-ci.yml@refs/heads/main", "name": "Docs CI"}
     ]
   });
-  assert_eq!(count_queued_heavy_runs(&body), Ok(4));
+  let count = |body: Value| count_ci_pages(&[body]).0;
+  assert_eq!(count(body), Ok(Some(4)));
 
-  let ref_qualified = json!({
-    "total_count": 5,
-    "workflow_runs": [
-      {"id": 11, "path": ".github/workflows/main-pr-ci.yml@refs/heads/main"},
-      {"id": 12, "path": ".github/workflows/ci.yml@refs/heads/main"},
-      {"id": 13, "path": ".github/workflows/lean-verify.yml@main"},
-      {"id": 14, "path": ".github/workflows/quint-verify.yml@deadbeef"},
-      {"id": 15, "path": ".github/workflows/docs-ci.yml@refs/heads/main"}
-    ]
-  });
-  assert_eq!(count_queued_heavy_runs(&ref_qualified), Ok(4));
-
-  let truncated = json!({"total_count": 101, "workflow_runs": [{"id": 1, "path": ".github/workflows/ci.yml"}]});
-  assert_eq!(count_queued_heavy_runs(&truncated), Err(Stop("queued-runs", "incomplete queued runs")));
-
-  let empty_nonzero = json!({"total_count": 2, "workflow_runs": []});
-  assert_eq!(count_queued_heavy_runs(&empty_nonzero), Err(Stop("queued-runs", "incomplete queued runs")));
-
-  // Single-page eventual consistency: missing runs are counted conservatively as heavy.
+  // GitHub counts and lists in separate queries: missing runs are counted conservatively as heavy.
   let race_fewer = json!({"total_count": 3, "workflow_runs": [{"id": 1, "path": ".github/workflows/docs-ci.yml"}]});
-  assert_eq!(count_queued_heavy_runs(&race_fewer), Ok(2));
-  let race_more = json!({
-    "total_count": 1,
-    "workflow_runs": [
-      {"id": 1, "path": ".github/workflows/ci.yml"},
-      {"id": 2, "path": ".github/workflows/main-pr-ci.yml"}
-    ]
-  });
-  assert_eq!(count_queued_heavy_runs(&race_more), Ok(2));
+  assert_eq!(count(race_fewer), Ok(Some(2)));
+  assert_eq!(count(queued_page_of(".github/workflows/ci.yml", 0..2, 1)), Ok(Some(2)));
+  assert_eq!(count(json!({"total_count": 2, "workflow_runs": []})), Ok(None));
 
-  let duplicate = json!({
-    "total_count": 2,
-    "workflow_runs": [
-      {"id": 7, "path": ".github/workflows/ci.yml"},
-      {"id": 7, "path": ".github/workflows/main-pr-ci.yml"}
-    ]
-  });
-  assert_eq!(count_queued_heavy_runs(&duplicate), Err(Stop("queued-runs", "duplicate queued run id")));
-
-  let missing_path = json!({"total_count": 1, "workflow_runs": [{"id": 1, "path": ""}]});
-  assert_eq!(count_queued_heavy_runs(&missing_path), Err(Stop("queued-runs", "invalid queued run path")));
+  for (body, reason) in [
+    (json!({"workflow_runs": []}), "invalid total_count"),
+    (json!({"total_count": 1}), "invalid workflow_runs"),
+    (json!({"total_count": 1, "workflow_runs": [{"path": "p"}]}), "invalid queued run id"),
+    (json!({"total_count": 1, "workflow_runs": [{"id": 1, "path": ""}]}), "invalid queued run path"),
+    (
+      json!({"total_count": 2, "workflow_runs": [{"id": 7, "path": "p"}, {"id": 7, "path": "p"}]}),
+      "duplicate queued run id",
+    ),
+  ] {
+    assert_eq!(count(body), Err(Stop("queued-runs", reason)));
+  }
 
   assert_eq!(decode_rest("queued-runs", false, b"", b"gh: forbidden (HTTP 403)"), Err(Stop("queued-runs", "HTTP 403")));
   assert_eq!(decode_rest("queued-runs", false, b"{}", b""), Err(Stop("queued-runs", "REST request failed")));
@@ -449,6 +512,7 @@ fn pr_runner_pages_filters_fraktor_pr_online_paginates_and_fails_closed() {
   let mut sleeps = Vec::new();
   let ok = rest_with_retry(
     "pr-runners",
+    None,
     || {
       calls += 1;
       if calls < 2 {
@@ -465,6 +529,7 @@ fn pr_runner_pages_filters_fraktor_pr_online_paginates_and_fails_closed() {
 
   let denied = rest_with_retry(
     "pr-runners",
+    None,
     || Ok((false, Some(1), Vec::new(), b"gh: Resource not accessible by integration (HTTP 403)".to_vec())),
     |_| panic!("HTTP 403 must not retry"),
   );
