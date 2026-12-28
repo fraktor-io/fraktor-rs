@@ -4174,6 +4174,27 @@
     ],
     "scope": "Remote deployments reach a node as bytes, through the DaemonMsgCreateSerializer of a real actor system: which classes the actor factory registry and the allow list admit, which lengths of the argument fields are refused, and how many arguments are read, with negative controls naming the action and the fields that differ."
   },
+  "remote-deployer": {
+    "lean": [
+      "tools/lean/product/RemoteDeployer/Proofs.lean#verdict_refines",
+      "tools/lean/product/RemoteDeployer/Proofs.lean#remote_key_takes_precedence_over_target_nodes",
+      "tools/lean/product/RemoteDeployer/Proofs.lean#unparseable_remote_key_always_errors",
+      "tools/lean/product/RemoteDeployer/Proofs.lean#target_nodes_wraps_only_pools_never_groups_or_no_router",
+      "tools/lean/product/RemoteDeployer/Proofs.lean#nested_remote_router_always_rejected",
+      "tools/lean/product/RemoteDeployer/Proofs.lean#lookup_remotes_strips_exact_triples_and_terminates"
+    ],
+    "mbt": [
+      "remote-deployer"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_deployer_contract.qnt#remoteKeyDecidesFirst",
+      "crates/remote/kernel/specs/interface/remote_deployer_contract.qnt#malformedNodesFailEveryRouter",
+      "crates/remote/kernel/specs/interface/remote_deployer_contract.qnt#onlyPoolsGetTargetNodes",
+      "crates/remote/kernel/specs/interface/remote_deployer_contract.qnt#routeesTakeTheNodesInTurn",
+      "crates/remote/kernel/specs/interface/remote_deployer_contract.qnt#nestedPoolsAreRefused"
+    ],
+    "scope": "RemoteDeployer reads remote and target.nodes, a remote pool places its routees on the nodes in turn, and a nested remote pool is refused as a fallback. No provider creates the actors yet (#455)."
+  },
   "remote-death-watch": {
     "mbt": [
       "remote-death-watch"

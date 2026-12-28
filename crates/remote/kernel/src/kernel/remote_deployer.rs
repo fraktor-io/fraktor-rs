@@ -16,6 +16,8 @@
 
 //! Deployments on other nodes (`RemoteDeployer.scala`).
 
+mod remote_deployer_impl;
 mod remote_scope;
 
+pub use remote_deployer_impl::RemoteDeployer;
 pub use remote_scope::RemoteScope;

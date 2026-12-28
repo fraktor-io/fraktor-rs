@@ -28,6 +28,8 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 
+use fraktor_actor_domain::actor::Address;
+
 use super::harness::{allocated_bytes, counted, Counts};
 
 /// A routee that notes its place, in memory that the test has reserved.
@@ -69,7 +71,7 @@ fn an_envelope_lends_its_hash_key() {
   let seen = Arc::new(Mutex::new(Vec::new()));
   let routees: Vec<Routee> =
     (0..4).map(|place| Routee::Custom(Arc::new(Noted { place, seen: seen.clone() }))).collect();
-  let logic = ConsistentHashingRoutingLogic::new(10, ConsistentHashMapping::empty());
+  let logic = ConsistentHashingRoutingLogic::new(Address::new("pekko", "counts"), 10, ConsistentHashMapping::empty());
   let mapped = logic.with_hash_mapping(ConsistentHashMapping::new(|message: &Message| {
     message.downcast_ref::<ConsistentHashableEnvelope>().map(|envelope| envelope.hash_key().clone())
   }));

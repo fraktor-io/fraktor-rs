@@ -27,6 +27,7 @@ use crate::kernel::routing::router_config::CustomRouterConfig;
 use crate::kernel::routing::router_config::FromConfig;
 use crate::kernel::routing::router_config::GroupRouterConfig;
 use crate::kernel::routing::router_config::PoolKind;
+use crate::kernel::routing::router_config::PoolRouteePlacement;
 use crate::kernel::routing::router_config::RouterConfig;
 use crate::kernel::sync::Arc;
 
@@ -105,7 +106,8 @@ impl DeployedRouter {
   /// Returns this router in the code shape. A pool read from a section
   /// takes a fresh copy of an optimal-size-exploring resizer, so each
   /// router it heads explores on its own.
-  pub(crate) fn in_code(&self) -> DeployedRouter {
+  #[must_use]
+  pub fn in_code(&self) -> DeployedRouter {
     match self {
       | Self::Pool { kind, nr_of_instances, resizer, use_pool_dispatcher } => {
         let pool = section_pool(kind, *nr_of_instances, *use_pool_dispatcher);
@@ -131,10 +133,13 @@ impl DeployedRouter {
   /// `props` is neither `NoRouter`, `FromConfig` nor the same
   /// consistent-hashing kind, as `ConsistentHashingPool.withFallback` and
   /// `ConsistentHashingGroup.withFallback` throw `IllegalArgumentException`
-  /// (`ConsistentHashing.scala:357-361, 427-431`).
+  /// (`ConsistentHashing.scala:357-361, 427-431`), and when the placement of
+  /// this pool does not layer
+  /// ([`PoolRouteePlacement::with_fallback`](crate::kernel::routing::router_config::PoolRouteePlacement::with_fallback)).
   pub(crate) fn layered_over(&self, props: Props) -> Result<Props, ConfigurationError> {
-    let code = self.in_code();
-    let layered = match (RouterFallback::decide(code.family(), props.deployed_router().family()), code) {
+    let code = self.in_code().placed_over(props.deployed_router())?;
+    let fallback = code.fallback_family(props.deployed_router());
+    let layered = match (RouterFallback::decide(code.family(), fallback), code) {
       | (RouterFallback::TakeFallback, _) => return Ok(props),
       | (RouterFallback::Refuse, code) => {
         let expected =
@@ -152,6 +157,36 @@ impl DeployedRouter {
       | (_, code) => code,
     };
     Ok(props.with_deployed_router(layered))
+  }
+
+  /// Layers the placement of the routees of this pool over the one of `fallback`, before the pools themselves
+  /// (`RemoteRouterConfig.scala:85-91`).
+  fn placed_over(self, fallback: &DeployedRouter) -> Result<Self, ConfigurationError> {
+    match self {
+      | Self::PoolConfig(pool) => {
+        let placement =
+          pool.routee_placement().map(|own| own.with_fallback(fallback.routee_placement())).transpose()?;
+        Ok(Self::PoolConfig(pool.with_routee_placement(placement)))
+      },
+      | other => Ok(other),
+    }
+  }
+
+  /// The kind of `fallback` as the pool or group in this router sees it. A pool with a placement is layered over
+  /// the local pool of another one, and every other router over a pool that is none of the special kinds.
+  fn fallback_family(&self, fallback: &DeployedRouter) -> RouterFamily {
+    if fallback.routee_placement().is_some() && self.routee_placement().is_none() {
+      RouterFamily::Pool
+    } else {
+      fallback.family()
+    }
+  }
+
+  fn routee_placement(&self) -> Option<&Arc<dyn PoolRouteePlacement>> {
+    match self {
+      | Self::PoolConfig(pool) => pool.routee_placement(),
+      | _ => None,
+    }
   }
 
   fn described(&self) -> String {

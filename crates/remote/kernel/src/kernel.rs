@@ -40,6 +40,7 @@ pub mod remote_deployer;
 pub mod remote_deployment_watcher;
 pub mod remote_provider;
 pub mod remote_watcher;
+pub mod routing;
 pub mod serialization;
 pub mod shutdown;
 pub(crate) mod sync;

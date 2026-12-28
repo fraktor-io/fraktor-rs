@@ -174,7 +174,16 @@ fn choose_key(routees: &[ActorRef], vnodes: u32, wrap: bool, distinguish_vnodes:
 
 fn replay_trace(steps: &[Step]) -> Result<(), Box<Departure>> {
   let (ring_len, configured_vnodes, has_mapping) = parse_init_args(&steps[0].action);
-  let logic = ConsistentHashingRoutingLogic::new(configured_vnodes, ConsistentHashMapping::empty());
+  let section = DeploymentSection {
+    router: RouterSelection::ConsistentHashingPool.into(),
+    nr_of_instances: NumberOfInstances::Value(ring_len as i32).into(),
+    ..DeploymentSection::empty()
+  };
+  let deployer = Deployer::from_sections([(String::from("/ch"), section)]).expect("deployer");
+  let mut system =
+    ActorSystem::with_setup("ChMbt", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(deployer));
+  let self_address = system.dead_letters().path().root().address().clone();
+  let logic = ConsistentHashingRoutingLogic::new(self_address, configured_vnodes, ConsistentHashMapping::empty());
   let effective_vnodes = logic.virtual_nodes_factor();
   if effective_vnodes as i64 != steps[0].state.effective_vnodes {
     return Err(diverged(
@@ -185,15 +194,6 @@ fn replay_trace(steps: &[Step]) -> Result<(), Box<Departure>> {
       steps[0].state.effective_vnodes,
     ));
   }
-
-  let section = DeploymentSection {
-    router: RouterSelection::ConsistentHashingPool.into(),
-    nr_of_instances: NumberOfInstances::Value(ring_len as i32).into(),
-    ..DeploymentSection::empty()
-  };
-  let deployer = Deployer::from_sections([(String::from("/ch"), section)]).expect("deployer");
-  let mut system =
-    ActorSystem::with_setup("ChMbt", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(deployer));
   let replies: Arc<Mutex<Vec<(ActorRef, bool)>>> = Arc::default();
   let probe = system.function_ref("probe", {
     let replies = replies.clone();

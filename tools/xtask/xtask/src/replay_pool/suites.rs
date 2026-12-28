@@ -194,6 +194,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "remote_compression_wire_mbt_test",
       "--test",
+      "remote_deployer_mbt_test",
+      "--test",
       "remote_envelope_buffer_pool_mbt_test",
       "--test",
       "remote_failure_detector_registry_mbt_test",

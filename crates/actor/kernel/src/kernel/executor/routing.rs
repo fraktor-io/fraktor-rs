@@ -42,6 +42,7 @@ use super::{
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_ref::ActorRefKind;
+use crate::kernel::actor::actor_ref_provider::ActorRefProvider;
 use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::deploy::GroupKind;
 use crate::kernel::actor::error::ActorCreationError;
@@ -334,6 +335,7 @@ impl Actor for RouterHeadActor {
 fn routing_logic_for_pool(
   pool: &PoolKind,
   hash_mapping: Option<&ConsistentHashMapping>,
+  provider: &Arc<dyn ActorRefProvider>,
   router_context: impl FnOnce() -> Option<Arc<dyn TaskExecutor>>,
 ) -> Arc<dyn RoutingLogic> {
   match pool {
@@ -347,7 +349,11 @@ fn routing_logic_for_pool(
     | PoolKind::Balancing => Arc::from(Box::new(BalancingRoutingLogic::new()) as Box<dyn RoutingLogic>),
     | PoolKind::ConsistentHashing { virtual_nodes_factor } => {
       let mapping = hash_mapping.cloned().unwrap_or_else(ConsistentHashMapping::empty);
-      Arc::from(Box::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping)) as Box<dyn RoutingLogic>)
+      Arc::from(Box::new(ConsistentHashingRoutingLogic::of_provider(
+        Arc::downgrade(provider),
+        *virtual_nodes_factor,
+        mapping,
+      )) as Box<dyn RoutingLogic>)
     },
     | PoolKind::TailChopping { within, interval } => tail_chopping_logic(*within, *interval, router_context()),
   }
@@ -372,6 +378,7 @@ fn tail_chopping_logic(
 fn routing_logic_for_group(
   kind: &GroupKind,
   hash_mapping: Option<&ConsistentHashMapping>,
+  provider: &Arc<dyn ActorRefProvider>,
   router_context: impl FnOnce() -> Option<Arc<dyn TaskExecutor>>,
 ) -> Arc<dyn RoutingLogic> {
   match kind {
@@ -384,7 +391,11 @@ fn routing_logic_for_group(
     | GroupKind::TailChopping { within, interval } => tail_chopping_logic(*within, *interval, router_context()),
     | GroupKind::ConsistentHashing { virtual_nodes_factor } => {
       let mapping = hash_mapping.cloned().unwrap_or_else(ConsistentHashMapping::empty);
-      Arc::from(Box::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping)) as Box<dyn RoutingLogic>)
+      Arc::from(Box::new(ConsistentHashingRoutingLogic::of_provider(
+        Arc::downgrade(provider),
+        *virtual_nodes_factor,
+        mapping,
+      )) as Box<dyn RoutingLogic>)
     },
   }
 }
@@ -462,8 +473,9 @@ impl SharedTables {
       let head_dispatcher =
         group_config.router_dispatcher.clone().unwrap_or_else(|| String::from(DEFAULT_DISPATCHER_ID));
       let dispatcher = group_config.router_dispatcher.as_deref();
-      let logic =
-        routing_logic_for_group(&group_config.kind, group_config.hash_mapping(), || self.router_context(dispatcher));
+      let logic = routing_logic_for_group(&group_config.kind, group_config.hash_mapping(), &self.provider, || {
+        self.router_context(dispatcher)
+      });
       let router = Router::new(logic, Vec::new());
       Some((head_dispatcher, router, group_config.paths.clone()))
     } else if let Some(custom) = draft.props.custom_router() {
@@ -538,7 +550,7 @@ impl SharedTables {
       router_config.enrich_with_pool_dispatcher(props.without_router(), &path)
     };
     let routee_strategy = router_config.routee_supervisor_strategy();
-    let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping(), || {
+    let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping(), &self.provider, || {
       self.router_context(router_config.router_dispatcher.as_deref())
     });
     let (setup, mailbox) = match self.build_spawn_mailbox(plan, origin) {

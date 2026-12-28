@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::fmt;
 
-use crate::kernel::actor::error::InvalidActorNameError;
+use crate::kernel::actor::error::{ConfigurationError, InvalidActorNameError};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::collections::wildcard_index::WildcardIndexError;
 
@@ -106,6 +106,11 @@ pub enum DeployError {
     /// The original's message.
     reason: String,
   },
+  /// A deployer that reads more than this crate's refused a section.
+  ///
+  /// Mirrors the `ConfigurationException` of `RemoteDeployer.parseConfig`
+  /// (`RemoteDeployer.scala:43`).
+  Configuration(ConfigurationError),
 }
 
 impl fmt::Display for DeployError {
@@ -123,6 +128,7 @@ impl fmt::Display for DeployError {
         write!(formatter, "cannot instantiate router [{selection}], defined in [{key}]")
       },
       | Self::InvalidResizer { reason } | Self::ResizerInitialization { reason } => write!(formatter, "{reason}"),
+      | Self::Configuration(error) => write!(formatter, "{error}"),
     }
   }
 }

@@ -1,0 +1,17 @@
+category: Temporary
+topic: Remote deployments that no provider carries out
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:58-76, remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:441-538'
+current_behavior: >-
+  Pekko's RemoteActorRefProvider creates an actor with a RemoteScope on the
+  node of that scope, and RemoteRouterConfig creates each of its routees with
+  such a scope. RemoteDeployer reads `remote` and `target.nodes`, and
+  RemoteRouterConfig gives the name and the deployment of each routee, but no
+  router and no provider asks for them. An actor with a RemoteScope and the
+  routees of a pool with `target.nodes` are created in the local system. The
+  remote provider does not look deployments up behind `/remote` either.
+issue: '#455'
+resolution_plan: >-
+  Let a pool take the names and the deployments of its routees from its
+  placement, and let the remote provider create an actor with a RemoteScope
+  through the daemon of the other node, in the next slice of #455.
+status: open
