@@ -35,6 +35,8 @@ const TOO_LONG: Duration = Duration::from_secs(1 << 40);
 
 type Start = fn(&TimerScheduler<&'static str>) -> Result<(), ScheduleError>;
 
+type IsExpected = fn(&ScheduleError) -> bool;
+
 fn is_invalid_period(refusal: &ScheduleError) -> bool {
   matches!(refusal, ScheduleError::InvalidPeriod(_))
 }
@@ -45,7 +47,7 @@ fn is_too_long(refusal: &ScheduleError) -> bool {
 
 #[test]
 fn a_refused_start_returns_the_error_and_keeps_only_the_other_timer() {
-  let starts: [(Start, fn(&ScheduleError) -> bool); 5] = [
+  let starts: [(Start, IsExpected); 5] = [
     (|timers| timers.start_single_timer("k", "refused", TOO_LONG), is_too_long),
     (|timers| timers.start_timer_with_fixed_delay("k", "refused", Duration::ZERO), is_invalid_period),
     (|timers| timers.start_timer_with_fixed_delay_with_initial("k", "refused", PERIOD, TOO_LONG), is_too_long),

@@ -234,7 +234,10 @@ impl Actor for Noting {
       self.clock.pass(*time);
       self.delivered.lock().push(*id);
     } else if let Some(StartTimer { id, delay }) = message.downcast_ref() {
-      context.timers().start_single_timer(&format!("timer {id}"), Message::new(Payload(*id)), *delay);
+      context
+        .timers()
+        .start_single_timer(&format!("timer {id}"), Message::new(Payload(*id)), *delay)
+        .expect("the scheduler takes the timer");
     } else if let Some(StartTimeout(delay)) = message.downcast_ref() {
       context.set_receive_timeout(ReceiveTimeoutSetting::Finite(*delay));
     } else if message.is::<ReceiveTimeout>() {

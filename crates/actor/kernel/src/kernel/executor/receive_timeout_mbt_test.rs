@@ -341,7 +341,10 @@ impl Actor for TargetActor {
       context.set_receive_timeout(cmd.0);
       context.set_receive_timeout(cmd.1);
     } else if message.is::<StartNotInfluenceTimerCmd>() {
-      context.timers().start_single_timer("mbt-quiet", Message::new(NotInfluencingMsg), Duration::from_secs(1));
+      context
+        .timers()
+        .start_single_timer("mbt-quiet", Message::new(NotInfluencingMsg), Duration::from_secs(1))
+        .expect("the scheduler takes the timer");
     } else if message.is::<InfluencingMsg>() || message.is::<NotInfluencingMsg>() {
       // Handled without changing the receive timeout setting.
     } else if message.is::<FailMsg>() {
