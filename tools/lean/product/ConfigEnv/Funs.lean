@@ -179,14 +179,14 @@ def env.force_key_mangling.ForceKeyMangling.mangle
   else ok (core.result.Result.Ok none, key)
 
 /-- [fraktor_config_domain::env::list_index_probe::{fraktor_config_domain::env::list_index_probe::ListIndexProbe}::new]:
-    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 19:2-21:3
+    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 23:2-25:3
     Visibility: public -/
 def env.list_index_probe.ListIndexProbe.new
   : Result env.list_index_probe.ListIndexProbe := do
   ok { count := 0#u64, closed := false }
 
 /-- [fraktor_config_domain::env::list_index_probe::{fraktor_config_domain::env::list_index_probe::ListIndexProbe}::index]:
-    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 25:2-31:3
+    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 29:2-35:3
     Visibility: public -/
 def env.list_index_probe.ListIndexProbe.index
   (self : env.list_index_probe.ListIndexProbe) : Result (Option Std.U64) := do
@@ -195,7 +195,7 @@ def env.list_index_probe.ListIndexProbe.index
   else ok (some self.count)
 
 /-- [fraktor_config_domain::env::list_index_probe::{fraktor_config_domain::env::list_index_probe::ListIndexProbe}::record]:
-    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 37:2-46:3
+    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 41:2-50:3
     Visibility: public -/
 def env.list_index_probe.ListIndexProbe.record
   (self : env.list_index_probe.ListIndexProbe) (present : Bool) :
@@ -211,7 +211,7 @@ def env.list_index_probe.ListIndexProbe.record
     else ok { self with closed := true }
 
 /-- [fraktor_config_domain::env::list_index_probe::{fraktor_config_domain::env::list_index_probe::ListIndexProbe}::count]:
-    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 50:2-52:3
+    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 54:2-56:3
     Visibility: public -/
 def env.list_index_probe.ListIndexProbe.impl.count
   (self : env.list_index_probe.ListIndexProbe) : Result Std.U64 := do

@@ -2,6 +2,10 @@
 
 //! Indices of an environment list (`HOCON.md` "List values from environment variables").
 
+#[cfg(test)]
+#[path = "list_index_probe_test.rs"]
+mod tests;
+
 /// Names the variables `NAME_0`, `NAME_1`, ... that `${NAME[]}` reads, up to the first one that is
 /// not set.
 ///

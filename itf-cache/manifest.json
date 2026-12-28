@@ -52872,6 +52872,76 @@
       "mbt": true,
       "qnt_closure_hash": "a63c087a671e5f8be84423e4ed38cb3f4facee1596ea159482c8c9146468e0e6",
       "itf_json_hash": "84905a8250c2a7105fe9029aa1105ff36b1c3b0e72f5eb509ef4c8c41996fd78"
+    },
+    "list_index_probe_boundary/mutantWalkCountsTheGap": {
+      "spec": "crates/config/domain/specs/boundary/list_index_probe_boundary.qnt",
+      "trace": "itf-cache/traces/list_index_probe_boundary/mutantWalkCountsTheGap.itf.json",
+      "kind": "run",
+      "main": "list_index_probe_boundary",
+      "init": "init",
+      "step": "mutantWalkCountsTheGap",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d18aacd86c10c7ac848756c3baea96d806a1a1614efe035a93c287264ae29307",
+      "itf_json_hash": "84468ae8e99e3647eaf501b3c8e9b742e891532a54913364eebb69fd8eaa1889"
+    },
+    "list_index_probe_boundary/mutantWalkGoesOnAfterTheGap": {
+      "spec": "crates/config/domain/specs/boundary/list_index_probe_boundary.qnt",
+      "trace": "itf-cache/traces/list_index_probe_boundary/mutantWalkGoesOnAfterTheGap.itf.json",
+      "kind": "run",
+      "main": "list_index_probe_boundary",
+      "init": "init",
+      "step": "mutantWalkGoesOnAfterTheGap",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d18aacd86c10c7ac848756c3baea96d806a1a1614efe035a93c287264ae29307",
+      "itf_json_hash": "944dea9592ed66a8f9b2d1a2a1f097f2ea3a24194d99da2f8d49c4566d3a08c8"
+    },
+    "list_index_probe_boundary/mutantWalkKeepsTheIndex": {
+      "spec": "crates/config/domain/specs/boundary/list_index_probe_boundary.qnt",
+      "trace": "itf-cache/traces/list_index_probe_boundary/mutantWalkKeepsTheIndex.itf.json",
+      "kind": "run",
+      "main": "list_index_probe_boundary",
+      "init": "init",
+      "step": "mutantWalkKeepsTheIndex",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d18aacd86c10c7ac848756c3baea96d806a1a1614efe035a93c287264ae29307",
+      "itf_json_hash": "69140d297e7b2b5feaa73cf4fdcf719a15cb9a1a9c7c0b19dc1bc7897766465c"
+    },
+    "list_index_probe_boundary/mutantWalkPassesTheGap": {
+      "spec": "crates/config/domain/specs/boundary/list_index_probe_boundary.qnt",
+      "trace": "itf-cache/traces/list_index_probe_boundary/mutantWalkPassesTheGap.itf.json",
+      "kind": "run",
+      "main": "list_index_probe_boundary",
+      "init": "init",
+      "step": "mutantWalkPassesTheGap",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d18aacd86c10c7ac848756c3baea96d806a1a1614efe035a93c287264ae29307",
+      "itf_json_hash": "e5a84b00d6f310f39789351373d95a5ce0c3740900035392d995160a9fef0f9b"
+    },
+    "list_index_probe_boundary/walk": {
+      "spec": "crates/config/domain/specs/boundary/list_index_probe_boundary.qnt",
+      "trace": "itf-cache/traces/list_index_probe_boundary/walk.itf.json",
+      "kind": "run",
+      "main": "list_index_probe_boundary",
+      "init": "init",
+      "step": "walk",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d18aacd86c10c7ac848756c3baea96d806a1a1614efe035a93c287264ae29307",
+      "itf_json_hash": "9351ce22e89227a1868c625162642f93048ee54d6bc2143fe816e21caa27a63a"
     }
   }
 }

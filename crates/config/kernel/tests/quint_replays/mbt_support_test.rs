@@ -54,8 +54,8 @@ impl Walks {
   }
 }
 
-/// Loads dual-mode (`live` / `cache`) Quint ITF traces for the `walks` of the spec at `spec_crate_rel` in this crate
-/// and passes them to `replay`.
+/// Loads dual-mode (`live` / `cache`) Quint ITF traces for the `walks` of the spec at `spec_crate_rel`, relative to
+/// this crate, and passes them to `replay`.
 pub(crate) fn run_mbt<R>(
   spec_crate_rel: &str,
   walks: Walks,
@@ -152,8 +152,12 @@ fn repo_root() -> PathBuf {
     .to_path_buf()
 }
 
+/// `../domain/specs/...` is a spec of the crate beside this one, which has no loader of its own.
 fn spec_repo_rel(spec_crate_rel: &str) -> String {
-  format!("crates/config/kernel/{spec_crate_rel}")
+  spec_crate_rel.strip_prefix("../").map_or_else(
+    || format!("crates/config/kernel/{spec_crate_rel}"),
+    |beside_kernel| format!("crates/config/{beside_kernel}"),
+  )
 }
 
 fn record_cache_evidence(spec_rel: &str, test_name: &str, steps: usize) {

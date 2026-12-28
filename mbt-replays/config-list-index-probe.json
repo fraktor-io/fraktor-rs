@@ -1,0 +1,19 @@
+{
+  "spec": "crates/config/domain/specs/boundary/list_index_probe_boundary.qnt",
+  "source": "crates/config/kernel/tests/quint_replays/list_index_probe_mbt_test.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-config-domain",
+  "target_files": [
+    "crates/config/domain/src/env/list_index_probe.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "config-list-index-probe-mutants"
+  ],
+  "package": "fraktor-config-kernel",
+  "target": "quint_replays",
+  "test": "list_index_probe_mbt_test::list_index_probe_matches_quint_spec",
+  "job": "quint",
+  "step": "Config kernel MBT"
+}

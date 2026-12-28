@@ -29,7 +29,7 @@ inductive env.mangle_error.MangleError where
 | LongUnderscoreRun : env.mangle_error.MangleError
 
 /-- [fraktor_config_domain::env::list_index_probe::ListIndexProbe]
-    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 11:0-14:1
+    Source: 'crates/config/domain/src/env/list_index_probe.rs', lines 15:0-18:1
     Visibility: public -/
 structure env.list_index_probe.ListIndexProbe where
   count : Std.U64
