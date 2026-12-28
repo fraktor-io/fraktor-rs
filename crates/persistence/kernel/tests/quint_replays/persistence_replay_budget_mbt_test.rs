@@ -17,9 +17,10 @@
 //! Replay of `persistence_replay_budget_contract.qnt` over `ReplayPager` and `ReplayFilter` (#2424, #2570).
 
 use fraktor_persistence_kernel::{
-  lifecycle::{PersistenceCommand, PersistenceConfig},
+  lifecycle::PersistenceCommand,
   replay::{ReplayFailure, ReplayFilter, ReplayFilterMode, ReplayPager},
 };
+use fraktor_persistence_kernel_domain::journal::ReplayFilterBounds;
 use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
@@ -73,7 +74,7 @@ impl Recovering {
   fn start(&mut self, deleted: u64, limit: u64) {
     let highest = deleted + LIVE;
     let pager = ReplayPager::new("p-1".into(), SESSION, REPLAY, 1, highest, limit, BATCH);
-    let window = PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE.get();
+    let window = ReplayFilterBounds::DEFAULT.window_size() as usize;
     let filter = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, window, 10).expect("positive bounds");
     self.observed = Observation::default();
     self.replaying = Some(Replaying { pager, filter, events: (deleted + 1..=highest).map(event).collect() });

@@ -4,7 +4,11 @@
 
 The kernel's domain crate declares no dependency at all, of any kind and on
 any crate (#1760): the whole crate is translated to Lean with Charon and Aeneas.
-The stream, typed actor, and reserved remote domain crates do the same.
+The stream, typed actor, persistence, and reserved remote domain crates do the same.
+
+The classic persistence crates never use the typed ones (#3410): an `EventSourcedBehavior` is built on the
+classic journal and snapshot store, never the other way round. Only `fraktor-persistence-typed` may use
+`fraktor-persistence-typed-domain`.
 
 The stream kernel and its std adaptor take no new external crate, the compression codecs
 live in their own adaptor crates with only their approved codec crate (#1900, owner approval
@@ -71,6 +75,14 @@ STREAM_ADAPTOR_STD = "fraktor-stream-adaptor-std"
 STREAM_ADAPTOR_DEFLATE = "fraktor-stream-adaptor-deflate"
 STREAM_ADAPTOR_ZSTD = "fraktor-stream-adaptor-zstd"
 STREAM_BUNDLE = "fraktor-stream"
+PERSISTENCE_PORT = "fraktor-persistence-port"
+PERSISTENCE_KERNEL_DOMAIN = "fraktor-persistence-kernel-domain"
+PERSISTENCE_KERNEL = "fraktor-persistence-kernel"
+PERSISTENCE_QUERY = "fraktor-persistence-query"
+PERSISTENCE_ADAPTOR_STD = "fraktor-persistence-adaptor-std"
+PERSISTENCE_TESTKIT = "fraktor-persistence-testkit"
+PERSISTENCE_TYPED_DOMAIN = "fraktor-persistence-typed-domain"
+PERSISTENCE_TYPED = "fraktor-persistence-typed"
 TESTKIT = "fraktor-testkit"
 TESTKIT_ITF = "fraktor-testkit-itf"
 TESTKIT_PBT = "fraktor-testkit-pbt"
@@ -153,6 +165,22 @@ ALLOWED = {
     TESTKIT_ITF: set(),
     TESTKIT_PBT: set(),
     TESTKIT_TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE, TESTKIT},
+    PERSISTENCE_KERNEL_DOMAIN: set(),
+    PERSISTENCE_KERNEL: {PORT, KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL_DOMAIN},
+    PERSISTENCE_QUERY: {KERNEL, STREAM_KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL_DOMAIN},
+    PERSISTENCE_ADAPTOR_STD: {KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_KERNEL_DOMAIN},
+    # The conformance suites of the plugins start an actor system (`JournalSpec.scala:60`).
+    PERSISTENCE_TESTKIT: {KERNEL, ADAPTOR_STD, BUNDLE, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_KERNEL_DOMAIN},
+    PERSISTENCE_TYPED_DOMAIN: set(),
+    PERSISTENCE_TYPED: {
+        PORT,
+        KERNEL,
+        TYPED,
+        PERSISTENCE_PORT,
+        PERSISTENCE_KERNEL,
+        PERSISTENCE_KERNEL_DOMAIN,
+        PERSISTENCE_TYPED_DOMAIN,
+    },
     **REMOTE_ALLOWED,
 }
 KERNEL_TEST_ALLOWED = {KERNEL_TESTS: {PORT, KERNEL_DOMAIN}, KERNEL_TEST_HOST: {PORT}}
@@ -188,6 +216,11 @@ DEV_ONLY = {
     # The replay of a connection runs its flow on both adaptors as well.
     # The test of the outbound streams names them by the `StreamId` of the remote kernel domain (#2802).
     REMOTE_BUNDLE: {KERNEL, REMOTE_KERNEL_DOMAIN, STREAM_KERNEL, TESTKIT_ITF},
+    PERSISTENCE_KERNEL: {BUNDLE, ADAPTOR_STD, TESTKIT, TESTKIT_ITF},
+    PERSISTENCE_QUERY: {BUNDLE, STREAM_BUNDLE, STREAM_TESTKIT, TESTKIT, TESTKIT_ITF},
+    PERSISTENCE_ADAPTOR_STD: {BUNDLE, PORT, ADAPTOR_STD, PERSISTENCE_TESTKIT, TESTKIT, TESTKIT_ITF},
+    PERSISTENCE_TESTKIT: {TESTKIT},
+    PERSISTENCE_TYPED: {BUNDLE, PERSISTENCE_TESTKIT, TESTKIT_TYPED, TESTKIT_ITF},
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {
@@ -245,12 +278,16 @@ DEPENDENCY_FREE = {
     REMOTE_KERNEL_DOMAIN,
     REMOTE_PORT,
     TESTKIT_PBT,
+    PERSISTENCE_KERNEL_DOMAIN,
+    PERSISTENCE_TYPED_DOMAIN,
 }
-# Enforce the actor, edge, and remote domain boundaries for packages without an allowlist.
+# Enforce the actor, edge, remote, and persistence domain boundaries for packages without an allowlist.
 DOMAIN_USERS = {
     KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
     EDGE_DOMAIN: {EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, EDGE_BUNDLE},
     REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL},
+    PERSISTENCE_KERNEL_DOMAIN: {PERSISTENCE_KERNEL},
+    PERSISTENCE_TYPED_DOMAIN: {PERSISTENCE_TYPED},
 }
 
 

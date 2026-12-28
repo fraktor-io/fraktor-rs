@@ -16,14 +16,14 @@
 
 //! Compares the persistence judgments with domain values and their kernel callers.
 
-use fraktor_persistence_domain::{
-  at_least_once_delivery::{DeliveryWindow, RedeliveryPolicy},
-  event_sourcing::{Recovery, RetentionCriteria, SequenceNr, SnapshotSelectionCriteria},
-  DurableStateRevision,
-};
 use fraktor_persistence_kernel::{
   delivery::AtLeastOnceDelivery,
   durable_state::{DurableStateCoordinator, DurableStateOutcome},
+};
+use fraktor_persistence_kernel_domain::{
+  at_least_once_delivery::{DeliveryWindow, RedeliveryPolicy},
+  event_sourcing::{Recovery, SequenceNr, SnapshotSelectionCriteria},
+  DurableStateRevision,
 };
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
@@ -33,7 +33,7 @@ use serde_json::to_value;
 
 use crate::mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt};
 
-const SPEC: &str = "../domain/specs/interface/persistence_domain_judgments_contract.qnt";
+const SPEC: &str = "../kernel-domain/specs/interface/persistence_domain_judgments_contract.qnt";
 const SEQ_MAX: u64 = 10;
 const POLICY: RedeliveryPolicy = RedeliveryPolicy::new(5, 2, 3);
 
@@ -96,13 +96,6 @@ struct Observation {
   none_recovery_checked: bool,
   none_recovery_to_seq: u64,
   none_recovery_matches_saved: bool,
-  ret_config_events: u64,
-  ret_config_keep: u64,
-  ret_config_verdict: Decision,
-  ret_delete_checked: bool,
-  ret_delete_enabled: bool,
-  ret_snap_seq: u64,
-  ret_events_delete_to: MaybeInt,
   seq_checked: bool,
   seq_input: u64,
   seq_next: MaybeInt,
@@ -271,20 +264,6 @@ impl ReplayDriver for JudgmentDriver {
         obs.none_recovery_to_seq = Recovery::None.to_sequence_nr();
         obs.none_recovery_matches_saved = Recovery::None.snapshot_criteria().matches(1, 0);
       },
-      | "ConfigureRetention" => {
-        obs.ret_config_events = pick(step, "events");
-        obs.ret_config_keep = pick(step, "keep");
-        let retention =
-          RetentionCriteria::snapshot_every(obs.ret_config_events, obs.ret_config_keep, pick(step, "deleteEvents"));
-        obs.ret_config_verdict = Decision::checked(retention.is_some());
-      },
-      | "EvaluateRetentionDeletion" => {
-        obs.ret_delete_checked = true;
-        obs.ret_delete_enabled = pick(step, "deleteEvents");
-        obs.ret_snap_seq = pick(step, "snapSeq");
-        let retention = RetentionCriteria::snapshot_every(3, 2, obs.ret_delete_enabled).expect("valid retention");
-        obs.ret_events_delete_to = retention.events_to_delete(obs.ret_snap_seq, pick(step, "onlyOne")).into();
-      },
       | "AdvanceSequenceNr" => {
         obs.seq_checked = true;
         obs.seq_input = pick(step, "current");
@@ -329,8 +308,6 @@ fn persistence_domain_judgments_replays_all_runs() {
   let runs = [
     ("snapshotBoundsTest", 7),
     ("recoveryBoundsTest", 3),
-    ("retentionZeroRejectedTest", 4),
-    ("retentionDeletionTest", 4),
     ("revisionAcceptanceTest", 5),
     ("sequenceNrAdvanceTest", 4),
     ("deliveryWindowAccountingTest", 6),
@@ -353,18 +330,6 @@ fn persistence_domain_judgments_rejects_broken_runs() {
       "step 1 CheckNoneRecovery.noneRecoveryMatchesSaved: expected true, got false",
     ),
     (
-      "mutantRetentionAcceptsZeroTest",
-      r#"step 2 ConfigureRetention.retConfigVerdict: expected {"tag":"Accepted"}, got {"tag":"Rejected"}"#,
-    ),
-    (
-      "mutantRetentionDeletesBeyondSnapshotTest",
-      r#"step 2 EvaluateRetentionDeletion.retEventsDeleteTo: expected {"tag":"SomeInt","value":13}, got {"tag":"SomeInt","value":12}"#,
-    ),
-    (
-      "mutantRetentionDeletesWhenOffTest",
-      r#"step 2 EvaluateRetentionDeletion.retEventsDeleteTo: expected {"tag":"SomeInt","value":6}, got {"tag":"NoneInt"}"#,
-    ),
-    (
       "mutantRevisionAcceptsStaleTest",
       r#"step 2 CheckRevisionWrite.revVerdict: expected {"tag":"Accepted"}, got {"tag":"Rejected"}"#,
     ),
@@ -383,5 +348,5 @@ fn persistence_domain_judgments_rejects_broken_runs() {
 #[test]
 fn every_observed_field_is_compared() {
   let observed = to_value(JudgmentDriver::new().observe_state().unwrap()).unwrap();
-  assert_eq!(observed.as_object().unwrap().len(), 40);
+  assert_eq!(observed.as_object().unwrap().len(), 33);
 }

@@ -23,10 +23,10 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{poison_pill::PoisonPill, Behaviors},
 };
-use fraktor_persistence_domain::effector::TypedStashOverflowStrategy;
 use fraktor_persistence_kernel::extension::PersistenceSetup;
 use fraktor_persistence_port::durable_state::DurableStateRecord;
 use fraktor_persistence_typed::state::{DurableStateSignal, StateEffectorSignal};
+use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 
 use super::{
   account::{note, read, run, store, Do, Fixture, BACKOFF},

@@ -1,5 +1,5 @@
 /-
-Proofs about `EffectPlan` and `SideEffectOutcome` (`crates/persistence/domain/src/durable_state/`,
+Proofs about `EffectPlan` and `SideEffectOutcome` (`crates/persistence/typed-domain/src/durable_state/`,
 #950) against the Spec translated from
 `crates/persistence/typed/specs/interface/durable_state_behavior_contract.qnt`:
 
@@ -17,7 +17,7 @@ import DurableStateEffect.Spec
 
 namespace DurableStateEffect.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_persistence_domain
+open Aeneas Aeneas.Std Result fraktor_persistence_typed_domain
 open durable_state.primary_effect durable_state.effect_plan durable_state.store_operation
 open durable_state.command_disposition durable_state.side_effect_outcome
 open event_sourcing.effect_bridge.side_effect_kind

@@ -23,8 +23,8 @@ use core::time::Duration;
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef as ClassicActorRef, supervision::ActorError};
 use fraktor_actor_kernel::kernel::sync::Arc as KernelArc;
 use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
-use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
 use fraktor_persistence_kernel::extension::Persistence;
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 
 use crate::{
   internal::{IncarnationReplyForwarder, SnapshotAfterPersist, WriterIdentity},

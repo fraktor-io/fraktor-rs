@@ -32,7 +32,6 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::circuit_breaker::CircuitBreakerSettings,
 };
-use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 use fraktor_persistence_kernel::{
   classic::{CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext, RecoveryEvent},
   extension::PersistenceSetup,
@@ -48,6 +47,7 @@ use fraktor_persistence_kernel::{
     SnapshotStoreSettings,
   },
 };
+use fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria;
 use fraktor_persistence_testkit::kit::{
   JournalOperation, PersistenceTestKit, PersistenceTestKitPlugin, ProcessingPolicy, ProcessingResult,
   SnapshotOperation, SnapshotTestKit, SnapshotTestKitPlugin, TestKitError,

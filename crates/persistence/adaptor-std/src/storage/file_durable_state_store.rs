@@ -27,7 +27,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
-use fraktor_persistence_domain::DurableStateRevision;
+use fraktor_persistence_kernel_domain::DurableStateRevision;
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
 
 use crate::{

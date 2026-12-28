@@ -57,15 +57,24 @@ quint:
     - deliverySentInRecoveryNotRepeatedTest
     - deliveryOverdueAgainAtRecoveryEndTest
     - deliveryRestartWithoutSnapshotTest
-  - spec: crates/persistence/domain/specs/interface/persistence_domain_judgments_contract.qnt
+  - spec: crates/persistence/kernel-domain/specs/interface/persistence_domain_judgments_contract.qnt
     invariant_root: invariant
     step_action: step
+  - spec: crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    # No EARS in this domain states the snapshot after a recovery, so these names stay internal.
+    model_internal:
+    - stepRecovery
+    - recoverySnapshotsOnlyFullBatch
+    - snapshotAfterRecoveryTest
+    - mutantRecoveryAlwaysSnapshotsTest
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
 scenarios:
   SCN-PDM-001:
-    # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean criteria_matches_spec.
+    # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean criteria_matches_spec.
     quint_runs:
     - persistence_domain_judgments_contract::snapshotBoundsTest
     quint_invariants:
@@ -75,12 +84,12 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-domain-judgments.json
     rust_tests:
-    - crates/persistence/domain/src/event_sourcing_test.rs::criteria_match_only_within_every_inclusive_bound
+    - crates/persistence/kernel-domain/src/event_sourcing_test.rs::criteria_match_only_within_every_inclusive_bound
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/SnapshotProtocol.scala:186-191
   SCN-PDM-002:
-    # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean recovery_snapshot_within_replay_bound, recovery_none_and_default_bounds.
+    # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean recovery_snapshot_within_replay_bound, recovery_none_and_default_bounds.
     quint_runs:
     - persistence_domain_judgments_contract::recoveryBoundsTest
     quint_invariants:
@@ -92,45 +101,45 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-domain-judgments.json
     rust_tests:
-    - crates/persistence/domain/src/event_sourcing_test.rs::custom_recovery_limits_the_snapshot_to_the_replay_bound
-    - crates/persistence/domain/src/event_sourcing_test.rs::default_recovery_is_unbounded_and_none_recovery_replays_nothing
+    - crates/persistence/kernel-domain/src/event_sourcing_test.rs::custom_recovery_limits_the_snapshot_to_the_replay_bound
+    - crates/persistence/kernel-domain/src/event_sourcing_test.rs::default_recovery_is_unbounded_and_none_recovery_replays_nothing
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:103-112
     - persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:55
   SCN-PDM-003:
-    # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean snapshot_every_rejects_zero.
+    # Lean 4: tools/lean/product/PersistenceTypedDomain/Proofs.lean snapshot_every_rejects_zero.
     quint_runs:
-    - persistence_domain_judgments_contract::retentionZeroRejectedTest
+    - persistence_typed_domain_judgments_contract::retentionZeroRejectedTest
     quint_invariants:
-    - persistence_domain_judgments_contract::retentionRejectsZeroCounts
+    - persistence_typed_domain_judgments_contract::retentionRejectsZeroCounts
     quint_actions:
-    - persistence_domain_judgments_contract::stepRetentionConfig
+    - persistence_typed_domain_judgments_contract::stepRetentionConfig
     mbt_replays:
-    - mbt-replays/persistence-domain-judgments.json
+    - mbt-replays/persistence-typed-domain-judgments.json
     rust_tests:
-    - crates/persistence/domain/src/event_sourcing_test.rs::snapshot_every_rejects_zero_counts_and_snapshots_at_multiples
-    - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
+    - crates/persistence/typed-domain/src/event_sourcing_test.rs::snapshot_every_rejects_zero_counts_and_snapshots_at_multiples
+    - crates/persistence/typed/tests/effector/persistence_typed_domain_judgments_mbt_test.rs::typed_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:33-34
   SCN-PDM-004:
-    # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean events_to_delete_never_beyond_snapshot, events_deleted_only_on_request.
+    # Lean 4: tools/lean/product/PersistenceTypedDomain/Proofs.lean events_to_delete_never_beyond_snapshot, events_deleted_only_on_request.
     quint_runs:
-    - persistence_domain_judgments_contract::retentionDeletionTest
+    - persistence_typed_domain_judgments_contract::retentionDeletionTest
     quint_invariants:
-    - persistence_domain_judgments_contract::retentionDeletesNeverBeyondSnapshot
-    - persistence_domain_judgments_contract::retentionDeletesOnlyWhenEnabled
+    - persistence_typed_domain_judgments_contract::retentionDeletesNeverBeyondSnapshot
+    - persistence_typed_domain_judgments_contract::retentionDeletesOnlyWhenEnabled
     quint_actions:
-    - persistence_domain_judgments_contract::stepRetentionDeletion
+    - persistence_typed_domain_judgments_contract::stepRetentionDeletion
     mbt_replays:
-    - mbt-replays/persistence-domain-judgments.json
+    - mbt-replays/persistence-typed-domain-judgments.json
     rust_tests:
-    - crates/persistence/domain/src/event_sourcing_test.rs::events_are_deleted_only_on_request_and_never_beyond_the_snapshot
-    - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
+    - crates/persistence/typed-domain/src/event_sourcing_test.rs::events_are_deleted_only_on_request_and_never_beyond_the_snapshot
+    - crates/persistence/typed/tests/effector/persistence_typed_domain_judgments_mbt_test.rs::typed_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-935
   SCN-PDM-005:
-    # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean revision_accepts_only_successor, revision_rejects_stale.
+    # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean revision_accepts_only_successor, revision_rejects_stale.
     quint_runs:
     - persistence_domain_judgments_contract::revisionAcceptanceTest
     - persistence_state_and_delivery_contract::directLifecycleAndDeleteTest
@@ -147,12 +156,12 @@ scenarios:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
-    - crates/persistence/domain/src/durable_state_revision_test.rs::a_write_is_accepted_only_with_the_next_revision
+    - crates/persistence/kernel-domain/src/durable_state_revision_test.rs::a_write_is_accepted_only_with_the_next_revision
     - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/state/scaladsl/DurableStateUpdateStore.scala:50-63
   SCN-PDM-006:
-    # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean sequence_nr_next_spec.
+    # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean sequence_nr_next_spec.
     quint_runs:
     - persistence_domain_judgments_contract::sequenceNrAdvanceTest
     quint_invariants:
@@ -162,17 +171,26 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-domain-judgments.json
     rust_tests:
-    - crates/persistence/domain/src/event_sourcing_test.rs::sequence_nr_successor_is_strictly_greater_until_the_maximum
+    - crates/persistence/kernel-domain/src/event_sourcing_test.rs::sequence_nr_successor_is_strictly_greater_until_the_maximum
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
   SCN-PDM-007:
-    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/product/PersistenceDomain/Proofs.lean persistence_mode_write_spec).
+    # Lean 4: tools/lean/product/PersistenceTypedDomain/Proofs.lean persistence_mode_write_spec.
+    quint_runs:
+    - persistence_typed_domain_judgments_contract::persistenceModesTest
+    quint_invariants:
+    - persistence_typed_domain_judgments_contract::modeDecidesWhatIsKept
+    quint_actions:
+    - persistence_typed_domain_judgments_contract::stepMode
+    mbt_replays:
+    - mbt-replays/persistence-typed-domain-judgments.json
     rust_tests:
-    - crates/persistence/domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
-    - crates/persistence/domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
+    - crates/persistence/typed-domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
+    - crates/persistence/typed-domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
+    - crates/persistence/typed/tests/effector/persistence_typed_domain_judgments_mbt_test.rs::typed_domain_judgments_replays_all_runs
   SCN-PDM-008:
-    # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant.
+    # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant.
     quint_runs:
     - persistence_domain_judgments_contract::deliveryWindowAccountingTest
     - persistence_state_and_delivery_contract::deliveryCapConfirmRedeliverTest
@@ -192,14 +210,14 @@ scenarios:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
-    - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
-    - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
-    - crates/persistence/domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
+    - crates/persistence/kernel-domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
+    - crates/persistence/kernel-domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
+    - crates/persistence/kernel-domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
     - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:263-319
   SCN-PDM-009:
-    # Lean 4: tools/lean/product/PersistenceDomain/Proofs.lean redelivery_policy_spec.
+    # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean redelivery_policy_spec.
     quint_runs:
     - persistence_domain_judgments_contract::redeliveryTimingTest
     - persistence_state_and_delivery_contract::deliveryCapConfirmRedeliverTest
@@ -214,17 +232,17 @@ scenarios:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
-    - crates/persistence/domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
+    - crates/persistence/kernel-domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
     - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-346
   SCN-PDM-010:
-    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/product/PersistenceDomain/Proofs.lean persist_starts_only_from_ready, stopped_is_terminal, stop_request_is_kept, command_gate_spec).
+    quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/product/PersistenceKernelDomain/Proofs.lean persist_starts_only_from_ready, stopped_is_terminal, stop_request_is_kept, command_gate_spec).
     rust_tests:
-    - crates/persistence/domain/src/effector_test.rs::effector_recovers_persists_and_returns_to_ready
-    - crates/persistence/domain/src/effector_test.rs::persisting_is_illegal_outside_ready
-    - crates/persistence/domain/src/effector_test.rs::a_stop_waits_for_recovery_or_the_write_and_then_terminates
-    - crates/persistence/domain/src/effector_test.rs::commands_are_handled_only_when_ready_and_stashed_up_to_capacity
+    - crates/persistence/kernel-domain/src/effector_test.rs::effector_recovers_persists_and_returns_to_ready
+    - crates/persistence/kernel-domain/src/effector_test.rs::persisting_is_illegal_outside_ready
+    - crates/persistence/kernel-domain/src/effector_test.rs::a_stop_waits_for_recovery_or_the_write_and_then_terminates
+    - crates/persistence/kernel-domain/src/effector_test.rs::commands_are_handled_only_when_ready_and_stashed_up_to_capacity
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:43-72
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765
@@ -266,33 +284,47 @@ negative_control_runs:
     - mbt-replays/persistence-domain-judgments-mutants.json
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:103-112
-  persistence_domain_judgments_contract::mutantRetentionAcceptsZeroTest:
+  persistence_typed_domain_judgments_contract::mutantRetentionAcceptsZeroTest:
     ears_ids:
     - EARS-PDM-004
     breaks:
-    - persistence_domain_judgments_contract::retentionRejectsZeroCounts
+    - persistence_typed_domain_judgments_contract::retentionRejectsZeroCounts
     mbt_replays:
-    - mbt-replays/persistence-domain-judgments-mutants.json
+    - mbt-replays/persistence-typed-domain-judgments-mutants.json
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:33-34
-  persistence_domain_judgments_contract::mutantRetentionDeletesBeyondSnapshotTest:
+  persistence_typed_domain_judgments_contract::mutantRetentionDeletesBeyondSnapshotTest:
     ears_ids:
     - EARS-PDM-005
     breaks:
-    - persistence_domain_judgments_contract::retentionDeletesNeverBeyondSnapshot
+    - persistence_typed_domain_judgments_contract::retentionDeletesNeverBeyondSnapshot
     mbt_replays:
-    - mbt-replays/persistence-domain-judgments-mutants.json
+    - mbt-replays/persistence-typed-domain-judgments-mutants.json
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-935
-  persistence_domain_judgments_contract::mutantRetentionDeletesWhenOffTest:
+  persistence_typed_domain_judgments_contract::mutantRetentionDeletesWhenOffTest:
     ears_ids:
     - EARS-PDM-006
     breaks:
-    - persistence_domain_judgments_contract::retentionDeletesOnlyWhenEnabled
+    - persistence_typed_domain_judgments_contract::retentionDeletesOnlyWhenEnabled
     mbt_replays:
-    - mbt-replays/persistence-domain-judgments-mutants.json
+    - mbt-replays/persistence-typed-domain-judgments-mutants.json
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:936-943
+  persistence_typed_domain_judgments_contract::mutantEphemeralWritesJournalTest:
+    ears_ids:
+    - EARS-PDM-009
+    breaks:
+    - persistence_typed_domain_judgments_contract::modeDecidesWhatIsKept
+    mbt_replays:
+    - mbt-replays/persistence-typed-domain-judgments-mutants.json
+  persistence_typed_domain_judgments_contract::mutantDeferredRetainsTest:
+    ears_ids:
+    - EARS-PDM-009
+    breaks:
+    - persistence_typed_domain_judgments_contract::modeDecidesWhatIsKept
+    mbt_replays:
+    - mbt-replays/persistence-typed-domain-judgments-mutants.json
   persistence_domain_judgments_contract::mutantRevisionAcceptsStaleTest:
     ears_ids:
     - EARS-PDM-007
@@ -352,8 +384,7 @@ gaps:
   kind: kernel-model
   issue: '#947'
   ears_ids:
-  - EARS-PDM-009
   - EARS-PDM-014
   - EARS-PDM-015
   - EARS-PDM-016
-  note: The modes, phases and command gate are proved in Lean 4. Negative-control Quint runs arrive with the effector and its hidden store actor.
+  note: The phases and command gate are proved in Lean 4. Negative-control Quint runs arrive with the effector and its hidden store actor.

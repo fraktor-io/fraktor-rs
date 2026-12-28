@@ -20,7 +20,6 @@
 use std::{
   borrow::Cow,
   future::{ready, Ready},
-  num::{NonZeroU64, NonZeroUsize},
   ptr,
   sync::Arc,
   task::Waker,
@@ -37,14 +36,14 @@ use fraktor_actor_kernel::kernel::{
     Serializer, SerializerId, SerializerWithStringManifest,
   },
 };
-use fraktor_persistence_domain::{effector::StashOverflowStrategy, journal::ReplayFilterConfigError};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages,
-  lifecycle::{PersistenceCommand, PersistenceConfig, WriteCoordinator},
+  lifecycle::{PersistenceCommand, WriteCoordinator},
   replay::{ReplayFailure, ReplayFilter, ReplayFilterMode, ReplayPager},
   resolve_journal, resolve_snapshot_store, OperationTimeout, OperationTimeouts,
 };
+use fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError;
 use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
@@ -108,13 +107,6 @@ fn replay_filter_refuses_zero_window_size_and_max_old_writers() {
   let err_writers = ReplayFilter::new(ReplayFilterMode::Fail, 100, 0).unwrap_err();
   assert_eq!(err_writers, ReplayFilterConfigError::ZeroMaxOldWriters);
   assert!(err_writers.to_string().contains("maxOldWriters"));
-
-  let cfg_err = PersistenceConfig::new("p1".into()).with_replay_window_size(0).unwrap_err();
-  assert_eq!(cfg_err, ReplayFilterConfigError::ZeroWindowSize);
-  assert!(cfg_err.to_string().contains("windowSize"));
-
-  let unit_cfg = PersistenceConfig::new("p1".into()).with_replay_window_size(1).expect("1 is accepted");
-  assert_eq!(unit_cfg.replay_window_size, NonZeroUsize::new(1).expect("non-zero"));
 
   assert_eq!(
     run_filter(ReplayFilterMode::RepairByDiscardOld, 1, 1, &[(1, "A"), (2, "B"), (3, "A")]),
@@ -629,23 +621,6 @@ fn persistent_repr_keeps_string_manifest_serializer_separate_from_adapter_manife
     assert!(ptr::eq(batch.persistence_id(), &*batch.records()[0].persistence_id));
     assert_eq!(decoded.manifest.as_ref(), adapter_manifest);
     assert_eq!(decoded.payload.downcast_ref::<DomainEvent>(), Some(&DomainEvent(event.into())));
-  }
-}
-
-/// `EventSourcedSettings.scala:64-65`, `Stash.scala:148-186` and `reference.conf:20-23` of `persistence`.
-#[test]
-fn persistence_config_has_the_stash_defaults_of_pekko() {
-  let typed = Some(PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY);
-  for (config, capacity, strategy) in [
-    (PersistenceConfig::new("p1".into()), None, StashOverflowStrategy::Fail),
-    (PersistenceConfig::typed("p1".into()), typed, StashOverflowStrategy::Discard),
-  ] {
-    assert_eq!(config.persistence_id, "p1");
-    assert_eq!((config.stash_capacity, config.stash_overflow_strategy), (capacity, strategy));
-  }
-  assert_eq!(PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY.get(), 4096);
-  for (limit, capacity) in [(i64::MIN, None), (-1, None), (0, None), (1, Some(1)), (i64::MAX, Some(i64::MAX as u64))] {
-    assert_eq!(PersistenceConfig::classic_stash_capacity(limit).map(NonZeroU64::get), capacity, "{limit}");
   }
 }
 

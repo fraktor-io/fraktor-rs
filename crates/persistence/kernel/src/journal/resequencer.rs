@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
-use fraktor_persistence_domain::journal::ResponseOrder;
+use fraktor_persistence_kernel_domain::journal::ResponseOrder;
 
 pub(super) use desequenced::Desequenced;
 

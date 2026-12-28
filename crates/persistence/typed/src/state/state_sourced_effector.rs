@@ -27,7 +27,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_domain::state_effector::StateEffectorEvent;
+use fraktor_persistence_typed_domain::state_effector::StateEffectorEvent;
 
 use super::{
   internal::{begin_write, request_recovery_permit, PendingWrite, StateCell, StateHost},

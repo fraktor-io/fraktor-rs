@@ -28,7 +28,6 @@ fraktor-actor-kernel = { workspace = true, optional = true }
 fraktor-config-kernel = { workspace = true, optional = true }
 fraktor-persistence-adaptor-std = { workspace = true, optional = true }
 fraktor-persistence-adaptor-tokio = { workspace = true, optional = true }
-fraktor-persistence-domain = { workspace = true }
 fraktor-persistence-kernel = { workspace = true }
 fraktor-persistence-port = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }

@@ -414,7 +414,7 @@ publish = false
         return out.getvalue().splitlines(), err.getvalue().splitlines()
 
     def test_every_frozen_domain_crate_is_warned_about(self) -> None:
-        legacy = ("crates/cluster/domain", "crates/persistence/domain")
+        legacy = ("crates/cluster/domain", "crates/edge/domain")
         out, err = self.run_main(legacy, "true")
         annotations = [line for line in out if line.startswith("::warning ")]
         self.assertEqual(len(err), 2)
@@ -506,9 +506,7 @@ class RepositoryLayoutTests(unittest.TestCase):
         self.assertEqual(check_crate_packaging.layout_report(check_crate_packaging.ROOT).violations, [])
 
     def test_freeze_of_domain_crates_never_grows(self) -> None:
-        self.assertLessEqual(
-            set(check_crate_packaging.LEGACY_DOMAIN_CRATES), {"crates/config/domain", "crates/persistence/domain"}
-        )
+        self.assertLessEqual(set(check_crate_packaging.LEGACY_DOMAIN_CRATES), {"crates/config/domain"})
 
 
 if __name__ == "__main__":

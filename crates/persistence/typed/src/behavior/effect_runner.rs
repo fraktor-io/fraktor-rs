@@ -23,7 +23,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_domain::event_sourcing::effect_bridge::{
+use fraktor_persistence_typed_domain::event_sourcing::effect_bridge::{
   classify_effect_dispatch, EffectDispatchPlan, SideEffectKind,
 };
 

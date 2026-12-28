@@ -27,7 +27,6 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, DeathPactError, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope},
 };
-use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   journal::protocol::{
@@ -393,15 +392,13 @@ where
     };
 
     // Snapshot after recovery when at least one retention period was replayed (#2495, ReplayingEvents.scala:324-329).
-    if let RetentionCriteria::SnapshotEvery { number_of_events, .. } = self.cell.setup.config.persistence.retention {
-      if events_replayed >= number_of_events {
-        self.cell.set_current(first);
-        self.cell.enter_storing_snapshot(SnapshotAfterPersist::SnapshotWithoutRetention, Vec::new(), None);
-        if let Err(cause) = save_snapshot(&self.cell) {
-          return self.fail(ctx, cause, true);
-        }
-        return Ok(Behaviors::same());
+    if self.cell.setup.config.persistence.retention.snapshot_after_recovery(events_replayed) {
+      self.cell.set_current(first);
+      self.cell.enter_storing_snapshot(SnapshotAfterPersist::SnapshotWithoutRetention, Vec::new(), None);
+      if let Err(cause) = save_snapshot(&self.cell) {
+        return self.fail(ctx, cause, true);
       }
+      return Ok(Behaviors::same());
     }
 
     self.cell.enter_handling_commands();

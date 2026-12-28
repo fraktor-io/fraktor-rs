@@ -23,13 +23,13 @@ use alloc::{
 use core::mem;
 
 use fraktor_actor_kernel::kernel::{actor::extension::Extension, message::Message};
-use fraktor_persistence_domain::DurableStateRevision;
+use fraktor_persistence_kernel_domain::DurableStateRevision;
 use fraktor_persistence_port::durable_state::DurableStateError;
 use spin::Mutex;
 
 type Slot = (Option<Message>, u64);
 
-/// Keeps the states of the aggregates in [`PersistenceMode::Ephemeral`](fraktor_persistence_domain::PersistenceMode::Ephemeral)
+/// Keeps the states of the aggregates in [`PersistenceMode::Ephemeral`](fraktor_persistence_typed_domain::PersistenceMode::Ephemeral)
 /// by persistence ID, with the revisions of a durable store.
 #[derive(Default)]
 pub(super) struct EphemeralStates {

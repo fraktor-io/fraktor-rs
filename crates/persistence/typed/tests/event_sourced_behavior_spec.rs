@@ -33,10 +33,11 @@ use fraktor_actor_typed::{
   adapter::typed::TypedActorRefOps,
   behavior::{Behaviors, SupervisorStrategy},
 };
-use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
+use fraktor_persistence_kernel_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed::behavior::{Effect, EventSourcedBehavior, ReplyEffect, ReplyEffectWithStop};
 use fraktor_persistence_typed::signal::{EffectorSignal, EventSourcedSignal};
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 use fraktor_testkit_typed::ManualTime;
 use std::{
   num::NonZeroU64,

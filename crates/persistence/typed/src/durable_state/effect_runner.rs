@@ -23,17 +23,17 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_domain::{
+use fraktor_persistence_typed_domain::{
   durable_state::{CommandDisposition, EffectPlan, SideEffectOutcome, StoreOperation},
   event_sourcing::effect_bridge::SideEffectKind,
 };
-use fraktor_persistence_kernel::lifecycle::PersistenceConfig;
 
 use super::{effect::SideEffect, Effect};
 use crate::{
   behavior::UserStash,
   internal::{handle_typed_stash_overflow, Input},
   state::StateSourcedEffector,
+  PersistenceConfig,
 };
 
 /// Runs `effect`, which the handler returned for `command`.

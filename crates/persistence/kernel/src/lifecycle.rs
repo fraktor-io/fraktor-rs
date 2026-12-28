@@ -14,13 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Persistent actor configuration, storage commands, and multi-entity write coordination.
+//! Storage commands and multi-entity write coordination.
 
 mod persistence_command;
-mod persistence_config;
 mod write_coordinator;
 mod write_decisions;
 
 pub use persistence_command::PersistenceCommand;
-pub use persistence_config::PersistenceConfig;
 pub use write_coordinator::WriteCoordinator;

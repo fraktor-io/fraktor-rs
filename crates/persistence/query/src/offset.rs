@@ -23,7 +23,7 @@ use core::{
   mem::discriminant,
 };
 
-use fraktor_persistence_domain::TimeUuid;
+use fraktor_persistence_kernel_domain::TimeUuid;
 use fraktor_persistence_port::read_journal::{ReadJournalError, ReadJournalOffset};
 
 /// Position immediately before the next event of interest.

@@ -39,10 +39,10 @@ use fraktor_actor_typed::{
   behavior::{Behaviors, Signal, SupervisorStrategy},
   stash::StashOverflowError,
 };
-use fraktor_persistence_domain::effector::TypedStashOverflowStrategy;
 use fraktor_persistence_kernel::{journal::JournalSettings, snapshot::SnapshotStoreSettings};
 use fraktor_persistence_testkit::dilated;
 use fraktor_persistence_typed::{signal::EffectorSignal, EventSourcedEffector};
+use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Serialize};

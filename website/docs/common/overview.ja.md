@@ -73,7 +73,8 @@
 
 | クレート | 役割 | 実行環境 |
 |:---|:---|:---|
-| `fraktor-persistence-domain` | イベントソーシング、少なくとも 1 回の配信、`DurableStateRevision` | `no_std` |
+| `fraktor-persistence-kernel-domain` | classic のイベントソーシング、少なくとも 1 回の配信、クエリのカーソル、`DurableStateRevision` | `no_std` |
+| `fraktor-persistence-typed-domain` | 型付きの永続化の振る舞いが使うエフェクト、保持期間、失敗時のバックオフ、状態を保存するエフェクター | `no_std` |
 | `fraktor-persistence-port` | ジャーナル、スナップショット、永続状態、クエリのプラグイン契約 | `no_std` + `alloc` |
 | `fraktor-persistence-kernel` | 特定のエグゼキューターに依存しない、イベントソーシングの復旧、配信、永続状態の処理 | `no_std` + `alloc` |
 | `fraktor-persistence-adaptor-std` | ブロッキング I/O の橋渡しと、ファイルに保存するジャーナル・スナップショット・永続状態ストア | `std` |

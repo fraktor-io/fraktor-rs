@@ -30,13 +30,13 @@ use fraktor_actor_typed::{
   context::ActorContext,
   stash::EffectorUnstash,
 };
-use fraktor_persistence_domain::{
+use fraktor_persistence_kernel::extension::Persistence;
+use fraktor_persistence_typed_domain::{
   state_effector::{
     StateCommandAdmit, StateEffectorEvent, StateEffectorMachine, StateEffectorPhase, StateEffectorStep,
   },
   PersistenceMode,
 };
-use fraktor_persistence_kernel::extension::Persistence;
 use spin::Mutex;
 
 use super::{

@@ -16,7 +16,7 @@
 
 //! A decision about the reply that a stop may follow (`Effect.scala:230-240`).
 
-use fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind;
+use fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind;
 
 use super::{Effect, ReplyEffect};
 

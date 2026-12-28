@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::circuit_breaker::CircuitBreaker,
   sync::{Arc, SharedU64},
 };
-use fraktor_persistence_domain::journal::ReplaySession;
+use fraktor_persistence_kernel_domain::journal::ReplaySession;
 
 use super::{
   call::{complete_on, next_turn, protected, start},

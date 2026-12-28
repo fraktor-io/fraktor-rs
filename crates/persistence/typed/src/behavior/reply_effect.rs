@@ -17,7 +17,7 @@
 //! Reply decisions including stashing.
 
 use super::Effect;
-use fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind;
+use fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind;
 
 /// A reply decision without permission to stop.
 ///

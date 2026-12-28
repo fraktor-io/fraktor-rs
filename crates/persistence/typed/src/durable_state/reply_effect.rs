@@ -16,7 +16,7 @@
 
 //! The effects of a handler that must not forget a reply (`Effect.scala:189-199`).
 
-use fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind;
+use fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind;
 
 use super::Effect;
 

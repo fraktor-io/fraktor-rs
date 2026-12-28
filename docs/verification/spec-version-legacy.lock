@@ -384,7 +384,6 @@ crates/persistence/adaptor-std/specs/interface/local_snapshot_store_load_contrac
 crates/persistence/adaptor-std/specs/interface/persistence_file_store_parallel_contract.qnt
 crates/persistence/bundle/specs/interface/persistence_journal_plugin_contract.qnt
 crates/persistence/bundle/specs/interface/persistence_plugin_lookup_contract.qnt
-crates/persistence/domain/specs/interface/persistence_effector_contract.qnt
 crates/persistence/kernel/specs/impl/event_adapters_impl.qnt
 crates/persistence/kernel/specs/impl/persistence_plugins_impl.qnt
 crates/persistence/kernel/specs/interface/at_least_once_delivery_lifecycle_contract.qnt

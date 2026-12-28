@@ -24,8 +24,8 @@ use fraktor_actor_typed::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_domain::effector::TypedStashOverflowStrategy;
 use fraktor_persistence_port::registry::ErasedDurableStateStore;
+use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 
 use super::{effect_runner::run_effect, Effect, ReplyEffect};
 use crate::{
