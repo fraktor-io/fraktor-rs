@@ -54,6 +54,8 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
+      # The Free plan runs 20 GitHub-hosted jobs at once, and pull requests need them (#3396).
+      max-parallel: 2
       matrix:
         target: ${{ fromJSON(needs.targets.outputs.targets) }}
     steps:
