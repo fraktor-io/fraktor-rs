@@ -1,6 +1,6 @@
 {
   "spec": "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt",
-  "source": "tools/cluster-sharding-domain-replay/tests/quint_replays/shard_allocation_mbt.rs",
+  "source": "tools/actor-architecture/tests/quint_replays/shard_allocation_mbt.rs",
   "layer": "domain",
   "target_crate": "fraktor-cluster-sharding-domain",
   "target_files": [
@@ -17,9 +17,9 @@
   "role": "negative",
   "mode": "quint-connect",
   "negative_controls": [],
-  "manifest": "tools/cluster-sharding-domain-replay/Cargo.toml",
+  "manifest": "tools/actor-architecture/Cargo.toml",
   "target": "quint_replays",
   "test": "shard_allocation_mbt::a_round_against_an_unreachable_member_diverges",
   "job": "quint",
-  "step": "Cluster sharding domain MBT"
+  "step": "Cluster domain MBT"
 }

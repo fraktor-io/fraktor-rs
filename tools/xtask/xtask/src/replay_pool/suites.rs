@@ -505,18 +505,6 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
-    step:   "Cluster sharding domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/cluster-sharding-domain-replay/Cargo.toml",
-      "--test",
-      "quint_replays",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
     step:   "Cluster family domain MBT",
     args:   &[
       "--locked",

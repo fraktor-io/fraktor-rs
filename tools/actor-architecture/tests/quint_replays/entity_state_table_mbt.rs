@@ -13,8 +13,8 @@ use quint_connect::{
 use serde::Deserialize;
 
 use crate::{
-  divergence::{pick, view_at, Log},
-  integer::Integer,
+  divergence::{answer_at, Log},
+  values::{pick, Int},
 };
 
 const SPEC: &str = "../../crates/cluster-sharding/domain/specs/interface/entity_state_table_contract.qnt";
@@ -34,14 +34,14 @@ const RUNS: [(&str, usize); 5] = [
 enum Entity {
   NoState,
   RememberedButNotCreated,
-  RememberingStart { value: BTreeSet<Integer> },
+  RememberingStart { value: BTreeSet<Int> },
   RememberingStop,
-  Active { value: Integer },
-  Passivating { value: Integer },
+  Active { value: Int },
+  Passivating { value: Int },
   WaitingForRestart,
 }
 
-impl From<Entity> for EntityState<Integer> {
+impl From<Entity> for EntityState<Int> {
   fn from(entity: Entity) -> Self {
     match entity {
       | Entity::NoState => Self::NoState,
@@ -55,13 +55,13 @@ impl From<Entity> for EntityState<Integer> {
   }
 }
 
-impl From<&EntityState<Integer>> for Entity {
-  fn from(entity: &EntityState<Integer>) -> Self {
+impl From<&EntityState<Int>> for Entity {
+  fn from(entity: &EntityState<Int>) -> Self {
     match entity {
       | EntityState::NoState => Self::NoState,
       | EntityState::RememberedButNotCreated => Self::RememberedButNotCreated,
       | EntityState::RememberingStart(targets) => {
-        let value: BTreeSet<Integer> = targets.as_slice().iter().copied().collect();
+        let value: BTreeSet<Int> = targets.as_slice().iter().copied().collect();
         assert_eq!(value.len(), targets.as_slice().len(), "every caller waits once");
         Self::RememberingStart { value }
       },
@@ -90,9 +90,9 @@ struct View {
 }
 
 struct ShardEntity {
-  entity: EntityState<Integer>,
+  entity: EntityState<Int>,
   remembers: bool,
-  before: EntityState<Integer>,
+  before: EntityState<Int>,
   answer: Answer,
   log: Log<View>,
 }
@@ -218,7 +218,7 @@ fn replay_walks(driver: ShardEntity) -> Result<()> {
 /// What the crate has where the model breaks its rule after `before` calls.
 fn departs(run: &str, before: usize, mutant: &str) -> View {
   let log = Log::default();
-  view_at(replay_run(run, ShardEntity::new(log.clone())), &log, before, mutant)
+  answer_at(replay_run(run, ShardEntity::new(log.clone())), &log, before, mutant)
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn an_entity_that_runs_before_the_store_knows_it_diverges() {
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn a_second_start_that_forgets_the_first_caller_diverges() {
   let view = departs("mutantForgetsWhoWaitsTest", 2, "MutantForgetsWhoWaits");
-  assert_eq!(view.entity, Entity::RememberingStart { value: BTreeSet::from([Integer(1), Integer(2)]) });
+  assert_eq!(view.entity, Entity::RememberingStart { value: BTreeSet::from([Int(1), Int(2)]) });
 }
 
 #[test]
@@ -264,5 +264,5 @@ fn an_entity_that_revives_during_its_stop_diverges() {
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn a_remembered_entity_that_disappears_without_a_stop_diverges() {
   let view = departs("mutantRemovedWithoutStopTest", 4, "MutantRemovedWithoutStop");
-  assert_eq!((view.answer, view.before), (Answer::Forbidden, Entity::Passivating { value: Integer(1) }));
+  assert_eq!((view.answer, view.before), (Answer::Forbidden, Entity::Passivating { value: Int(1) }));
 }

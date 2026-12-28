@@ -14,7 +14,10 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use crate::divergence::{pick, view_at, Log};
+use crate::{
+  divergence::{answer_at, Log},
+  values::pick,
+};
 
 const SPEC: &str = "../../crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt";
 const MAIN: &str = "coordinator_state_contract";
@@ -205,7 +208,7 @@ fn replay_walks(driver: Coordinator) -> Result<()> {
 /// What the crate has where the model breaks its rule after `before` calls.
 fn departs(run: &str, before: usize, mutant: &str) -> View {
   let log = Log::default();
-  view_at(replay_run(run, Coordinator::new(log.clone())), &log, before, mutant)
+  answer_at(replay_run(run, Coordinator::new(log.clone())), &log, before, mutant)
 }
 
 #[test]

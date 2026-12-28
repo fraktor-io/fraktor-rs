@@ -1,6 +1,6 @@
 {
   "spec": "crates/cluster-sharding/domain/specs/interface/entity_state_table_contract.qnt",
-  "source": "tools/cluster-sharding-domain-replay/tests/quint_replays/entity_state_table_mbt.rs",
+  "source": "tools/actor-architecture/tests/quint_replays/entity_state_table_mbt.rs",
   "layer": "domain",
   "target_crate": "fraktor-cluster-sharding-domain",
   "target_files": [
@@ -11,9 +11,9 @@
   "role": "negative",
   "mode": "quint-connect",
   "negative_controls": [],
-  "manifest": "tools/cluster-sharding-domain-replay/Cargo.toml",
+  "manifest": "tools/actor-architecture/Cargo.toml",
   "target": "quint_replays",
   "test": "entity_state_table_mbt::an_entity_that_runs_before_the_store_knows_it_diverges",
   "job": "quint",
-  "step": "Cluster sharding domain MBT"
+  "step": "Cluster domain MBT"
 }
