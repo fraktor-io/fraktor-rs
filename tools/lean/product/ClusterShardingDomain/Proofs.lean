@@ -5,6 +5,7 @@ The statements translate the three contracts under `crates/cluster-sharding/doma
 types answer; they exclude no value. `Spec.Fits` and the `hcap` hypotheses say that a collection has room for
 the elements of the event, which no `Vec` can go beyond. -/
 import ClusterShardingDomain.AllocationProofs
+import ClusterShardingDomain.RelativeLimitProofs
 import ClusterShardingDomain.DeprecatedProofs
 import ClusterShardingDomain.CoordinatorProofs
 import ClusterShardingDomain.EntityProofs

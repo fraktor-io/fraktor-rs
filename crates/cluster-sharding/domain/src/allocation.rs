@@ -23,6 +23,7 @@ mod least_shard_allocation_strategy;
 mod rebalance_member;
 mod rebalance_round;
 mod region_entry;
+mod relative_limit;
 mod suitability;
 mod version_order;
 

@@ -46,6 +46,55 @@ def goodTime {V : Type} (versions : List V) (order : V → V → Ordering) (memb
 /-- `limit` (`LeastShardAllocationStrategy.scala:63-64`). -/
 def limit (round : RebalanceRound) : Nat := max 1 (min round.relative_share.val round.absolute_limit.val)
 
+/-- A `Double`, the number format of `relativeLimit` (`LeastShardAllocationStrategy.scala:53`). Every finite one
+is a whole number of units of `2^-1074`, the smallest positive one. -/
+inductive Double where
+  | nan
+  | infinity (negative : Bool)
+  | finite (negative : Bool) (units : Nat)
+
+/-- The number of 64 bits in the binary64 format of IEEE 754: a sign, 11 bits of exponent, 52 bits of fraction. -/
+def Double.ofBits (bits : Nat) : Double :=
+  let negative := decide (bits / 2 ^ 63 % 2 = 1)
+  let exponent := bits / 2 ^ 52 % 2 ^ 11
+  let fraction := bits % 2 ^ 52
+  if exponent = 2047 then if fraction = 0 then .infinity negative else .nan
+  else if exponent = 0 then .finite negative fraction
+  else .finite negative ((2 ^ 52 + fraction) * 2 ^ (exponent - 1))
+
+/-- The units of a number with 53 bits of precision. The exponent has no upper end here: a product beyond the
+largest `Double` is an infinity in Pekko, and `toInt` gives the largest number for both. -/
+def Representable (units : Nat) : Prop := ∃ significand exponent, significand < 2 ^ 53 ∧ units = significand * 2 ^ exponent
+
+/-- The last of the 53 bits of the number is 0. -/
+def EvenSignificand (units : Nat) : Prop :=
+  ∃ significand exponent, 2 ^ 52 ≤ significand ∧ significand < 2 ^ 53 ∧ significand % 2 = 0 ∧
+    units = significand * 2 ^ exponent
+
+def distance (a b : Nat) : Nat := (a - b) + (b - a)
+
+/-- The multiplication of `Double` (IEEE 754, round to nearest, ties to even): no number of the format is nearer to
+the exact product, and where another one is as near, the last bit of the result is 0. -/
+structure RoundsTo (exact rounded : Nat) : Prop where
+  representable : Representable rounded
+  nearest : ∀ other, Representable other → distance exact rounded ≤ distance exact other
+  tiesToEven : ∀ other, Representable other → distance exact rounded = distance exact other →
+    other = rounded ∨ EvenSignificand rounded
+
+/-- `(relativeLimit * numberOfShards).toInt` (`LeastShardAllocationStrategy.scala:64`) for a number type from
+`-(largest + 1)` to `largest`: `toInt` drops the fraction, stops at both ends of the type, and makes 0 of `NaN`,
+which is also the product of an infinity and 0. -/
+def Share (largest : Nat) (relativeLimit : Double) (shards : Nat) (share : Int) : Prop :=
+  match relativeLimit with
+  | .nan => share = 0
+  | .infinity negative => share = if shards = 0 then 0 else if negative then -(largest + 1 : Int) else largest
+  | .finite negative units => ∃ product, RoundsTo (units * shards) product ∧
+      share = if negative then -((min (product / 2 ^ 1074) (largest + 1) : Nat) : Int)
+        else ((min (product / 2 ^ 1074) largest : Nat) : Int)
+
+/-- `numberOfShards` (`LeastShardAllocationStrategy.scala:113`), up to the largest number of the type. -/
+def shardCount (counts : List Nat) : Nat := min counts.sum Usize.max
+
 /-- The number of shards of the deprecated strategy (`ShardCoordinator.scala:352-358`). -/
 def deprecatedCount (threshold simultaneous most fewest inProgress : Nat) : Nat :=
   min (min (most - fewest - threshold) threshold) (simultaneous - inProgress)

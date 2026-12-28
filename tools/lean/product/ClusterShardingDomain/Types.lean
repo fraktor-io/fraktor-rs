@@ -76,6 +76,19 @@ structure allocation.suitability.Suitability where
   shards : Std.Usize
   other_shards : Std.Usize
 
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::RelativeLimit]
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 34:0-36:1 -/
+structure allocation.relative_limit.RelativeLimit where
+  bits : Std.U64
+
+/-- [fraktor_cluster_sharding_domain::allocation::least_shard_allocation_strategy::LeastShardAllocationStrategy]
+    Source: 'crates/cluster-sharding/domain/src/allocation/least_shard_allocation_strategy.rs', lines 29:0-32:1
+    Visibility: public -/
+structure allocation.least_shard_allocation_strategy.LeastShardAllocationStrategy
+  where
+  absolute_limit : Std.Usize
+  relative_limit : allocation.relative_limit.RelativeLimit
+
 /-- [fraktor_cluster_sharding_domain::allocation::rebalance_round::RebalanceRound]
     Source: 'crates/cluster-sharding/domain/src/allocation/rebalance_round.rs', lines 23:0-27:1 -/
 structure allocation.rebalance_round.RebalanceRound where

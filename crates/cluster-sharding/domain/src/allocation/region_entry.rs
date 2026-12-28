@@ -133,6 +133,9 @@ impl<R, V, L> RegionEntry<R, V, L> {
 
   /// Whether a rebalance may start (`ClusterShardAllocationMixin.scala:77-97`): there is a region, all regions run
   /// the same version, and no member of the data center is unreachable or joining.
+  ///
+  /// `members` are all members of the cluster state, so the members of the regions are among them
+  /// (`ClusterShardAllocationMixin.scala:100-111`).
   pub fn is_good_time_to_rebalance(entries: &[Self], members: &[RebalanceMember]) -> bool
   where
     V: VersionOrder,

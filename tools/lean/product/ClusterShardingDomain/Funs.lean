@@ -50,7 +50,7 @@ def allocation.rebalance_member.RebalanceMember.blocks_rebalance
   else ok false
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::is_blocked]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 181:2-188:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 184:2-191:1 -/
 @[rust_loop]
 def allocation.region_entry.is_blocked_loop
   (members : Slice allocation.rebalance_member.RebalanceMember)
@@ -71,7 +71,7 @@ def allocation.region_entry.is_blocked_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::is_blocked]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 179:0-188:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 182:0-191:1 -/
 @[reducible]
 def allocation.region_entry.is_blocked
   (members : Slice allocation.rebalance_member.RebalanceMember) :
@@ -80,7 +80,7 @@ def allocation.region_entry.is_blocked
   allocation.region_entry.is_blocked_loop members 0#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::{fraktor_cluster_sharding_domain::allocation::region_entry::RegionEntry<R, V, L>}::runs_version_of]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 157:2-162:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 160:2-165:3 -/
 def allocation.region_entry.RegionEntry.runs_version_of
   {R : Type _} {V : Type _} {L : Type _} (version_orderVersionOrderInst :
   allocation.version_order.VersionOrder V)
@@ -97,7 +97,7 @@ def allocation.region_entry.RegionEntry.runs_version_of
   | Ordering.gt => ok false
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::{fraktor_cluster_sharding_domain::allocation::region_entry::RegionEntry<R, V, L>}::run_one_version]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 148:4-155:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 151:4-158:3 -/
 @[rust_loop]
 def allocation.region_entry.RegionEntry.run_one_version_loop
   {R : Type _} {V : Type _} {L : Type _} (version_orderVersionOrderInst :
@@ -124,7 +124,7 @@ def allocation.region_entry.RegionEntry.run_one_version_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::{fraktor_cluster_sharding_domain::allocation::region_entry::RegionEntry<R, V, L>}::run_one_version]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 143:2-155:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 146:2-158:3 -/
 @[reducible]
 def allocation.region_entry.RegionEntry.run_one_version
   {R : Type _} {V : Type _} {L : Type _} (version_orderVersionOrderInst :
@@ -136,7 +136,7 @@ def allocation.region_entry.RegionEntry.run_one_version
     version_orderVersionOrderInst entries 0#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::{fraktor_cluster_sharding_domain::allocation::region_entry::RegionEntry<R, V, L>}::is_good_time_to_rebalance]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 136:2-141:3
+    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 139:2-144:3
     Visibility: public -/
 def allocation.region_entry.RegionEntry.is_good_time_to_rebalance
   {R : Type _} {V : Type _} {L : Type _} (version_orderVersionOrderInst :
@@ -411,7 +411,7 @@ def allocation.region_entry.RegionEntry.sorted
     coreconvertAsRefLSliceInst entries (alloc.vec.Vec.new Std.Usize) 0#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::take_first]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 165:2-168:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 168:2-171:3 -/
 @[rust_loop]
 def allocation.deprecated_least_shard_allocation_strategy.take_first_loop
   {S : Type _} (corecloneCloneInst : core.clone.Clone S) (shards : Slice S)
@@ -436,7 +436,7 @@ def allocation.deprecated_least_shard_allocation_strategy.take_first_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::take_first]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 162:0-170:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 165:0-173:1 -/
 @[reducible]
 def allocation.deprecated_least_shard_allocation_strategy.take_first
   {S : Type _} (corecloneCloneInst : core.clone.Clone S) (shards : Slice S)
@@ -447,7 +447,7 @@ def allocation.deprecated_least_shard_allocation_strategy.take_first
     corecloneCloneInst shards order count (alloc.vec.Vec.new S) 0#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::place_of]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 155:2-157:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 158:2-160:3 -/
 @[rust_loop]
 def allocation.deprecated_least_shard_allocation_strategy.place_of_loop
   {S : Type _} (corecmpOrdInst : core.cmp.Ord S) (shards : Slice S)
@@ -475,7 +475,7 @@ def allocation.deprecated_least_shard_allocation_strategy.place_of_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::place_of]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 153:0-159:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 156:0-162:1 -/
 def allocation.deprecated_least_shard_allocation_strategy.place_of
   {S : Type _} (corecmpOrdInst : core.cmp.Ord S) (shards : Slice S)
   (order : Slice Std.Usize) (index : Std.Usize) :
@@ -486,7 +486,7 @@ def allocation.deprecated_least_shard_allocation_strategy.place_of
     corecmpOrdInst shards order index place
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::sorted_shards]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 145:2-149:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 148:2-152:3 -/
 @[rust_loop]
 def allocation.deprecated_least_shard_allocation_strategy.sorted_shards_loop
   {S : Type _} (corecmpOrdInst : core.cmp.Ord S) (shards : Slice S)
@@ -509,7 +509,7 @@ def allocation.deprecated_least_shard_allocation_strategy.sorted_shards_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::sorted_shards]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 142:0-151:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 145:0-154:1 -/
 @[reducible]
 def allocation.deprecated_least_shard_allocation_strategy.sorted_shards
   {S : Type _} (corecmpOrdInst : core.cmp.Ord S) (shards : Slice S) :
@@ -519,7 +519,7 @@ def allocation.deprecated_least_shard_allocation_strategy.sorted_shards
     corecmpOrdInst shards (alloc.vec.Vec.new Std.Usize) 0#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::movable]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 130:2-135:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 133:2-138:3 -/
 @[rust_loop]
 def allocation.deprecated_least_shard_allocation_strategy.movable_loop
   {S : Type _} (corecmpPartialEqInst : core.cmp.PartialEq S S)
@@ -547,7 +547,7 @@ def allocation.deprecated_least_shard_allocation_strategy.movable_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::movable]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 127:0-137:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 130:0-140:1 -/
 @[reducible]
 def allocation.deprecated_least_shard_allocation_strategy.movable
   {S : Type _} (corecmpPartialEqInst : core.cmp.PartialEq S S)
@@ -560,7 +560,7 @@ def allocation.deprecated_least_shard_allocation_strategy.movable
     (alloc.vec.Vec.new S) 0#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::count_movable]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 117:2-122:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 120:2-125:3 -/
 @[rust_loop]
 def allocation.deprecated_least_shard_allocation_strategy.count_movable_loop
   {S : Type _} (corecmpPartialEqInst : core.cmp.PartialEq S S)
@@ -583,7 +583,7 @@ def allocation.deprecated_least_shard_allocation_strategy.count_movable_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::count_movable]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 114:0-124:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 117:0-127:1 -/
 @[reducible]
 def allocation.deprecated_least_shard_allocation_strategy.count_movable
   {S : Type _} (corecmpPartialEqInst : core.cmp.PartialEq S S)
@@ -594,7 +594,7 @@ def allocation.deprecated_least_shard_allocation_strategy.count_movable
     corecmpPartialEqInst shards in_progress 0#usize 0#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::most_movable]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 104:2-110:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 107:2-113:3 -/
 @[rust_loop]
 def allocation.deprecated_least_shard_allocation_strategy.most_movable_loop
   {R : Type _} {V : Type _} {L : Type _} {S : Type _}
@@ -634,7 +634,7 @@ def allocation.deprecated_least_shard_allocation_strategy.most_movable_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::most_movable]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 94:0-112:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 97:0-115:1 -/
 def allocation.deprecated_least_shard_allocation_strategy.most_movable
   {R : Type _} {V : Type _} {L : Type _} {S : Type _}
   (coreconvertAsRefLSliceInst : core.convert.AsRef L (Slice S))
@@ -653,7 +653,7 @@ def allocation.deprecated_least_shard_allocation_strategy.most_movable
       place 1#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::most_suitable_in]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 84:2-89:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 87:2-92:3 -/
 @[rust_loop]
 def allocation.deprecated_least_shard_allocation_strategy.most_suitable_in_loop
   {R : Type _} {V : Type _} {L : Type _} {S : Type _}
@@ -688,7 +688,7 @@ def allocation.deprecated_least_shard_allocation_strategy.most_suitable_in_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::most_suitable_in]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 78:0-91:1 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 81:0-94:1 -/
 def allocation.deprecated_least_shard_allocation_strategy.most_suitable_in
   {R : Type _} {V : Type _} {L : Type _} {S : Type _}
   (version_orderVersionOrderInst : allocation.version_order.VersionOrder V)
@@ -707,7 +707,7 @@ def allocation.deprecated_least_shard_allocation_strategy.most_suitable_in
       best 1#usize
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::{fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::DeprecatedLeastShardAllocationStrategy}::count]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 63:2-73:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 66:2-76:3 -/
 def
   allocation.deprecated_least_shard_allocation_strategy.DeprecatedLeastShardAllocationStrategy.count
   (self :
@@ -730,7 +730,7 @@ def
   else ok free
 
 /-- [fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::{fraktor_cluster_sharding_domain::allocation::deprecated_least_shard_allocation_strategy::DeprecatedLeastShardAllocationStrategy}::rebalance]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 44:2-60:3
+    Source: 'crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs', lines 44:2-63:3
     Visibility: public -/
 def
   allocation.deprecated_least_shard_allocation_strategy.DeprecatedLeastShardAllocationStrategy.rebalance
@@ -784,30 +784,148 @@ def
       let count ←
         allocation.deprecated_least_shard_allocation_strategy.DeprecatedLeastShardAllocationStrategy.count
           self i3 fewest i4
-      let s4 := alloc.vec.Vec.deref most
-      let s5 := alloc.vec.Vec.deref most
-      let v ←
-        allocation.deprecated_least_shard_allocation_strategy.sorted_shards
-          corecmpOrdInst s5
-      let s6 := alloc.vec.Vec.deref v
-      allocation.deprecated_least_shard_allocation_strategy.take_first
-        corecloneCloneInst s4 s6 count
+      if count = 0#usize
+      then ok (alloc.vec.Vec.new S)
+      else
+        let s4 := alloc.vec.Vec.deref most
+        let s5 := alloc.vec.Vec.deref most
+        let v ←
+          allocation.deprecated_least_shard_allocation_strategy.sorted_shards
+            corecmpOrdInst s5
+        let s6 := alloc.vec.Vec.deref v
+        allocation.deprecated_least_shard_allocation_strategy.take_first
+          corecloneCloneInst s4 s6 count
     else ok (alloc.vec.Vec.new S)
 
-/-- [fraktor_cluster_sharding_domain::allocation::rebalance_round::{fraktor_cluster_sharding_domain::allocation::rebalance_round::RebalanceRound}::limit]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/rebalance_round.rs', lines 31:2-38:3 -/
-def allocation.rebalance_round.RebalanceRound.limit
-  (self : allocation.rebalance_round.RebalanceRound) : Result Std.Usize := do
-  let lower ←
-    if self.relative_share < self.absolute_limit
-    then ok self.relative_share
-    else ok self.absolute_limit
-  if lower < 1#usize
-  then ok 1#usize
-  else ok lower
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::UNIT]
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 26:0-26:23 -/
+@[global_simps, irreducible]
+def allocation.relative_limit.UNIT : Std.U64 := 1075#u64
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::whole_part]:
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 79:0-98:1 -/
+def allocation.relative_limit.whole_part
+  (number : Std.U128) (exponent : Std.U64) : Result Std.Usize := do
+  let largest ← lift (UScalar.cast .U128 core.num.Usize.MAX)
+  if exponent < allocation.relative_limit.UNIT
+  then
+    let down ← allocation.relative_limit.UNIT - exponent
+    if down >= 128#u64
+    then ok 0#usize
+    else
+      let whole ← number >>> down
+      if whole > largest
+      then ok core.num.Usize.MAX
+      else ok (UScalar.cast .Usize whole)
+  else
+    let up ← exponent - allocation.relative_limit.UNIT
+    if up >= 64#u64
+    then if number > 0#u128
+         then ok core.num.Usize.MAX
+         else ok 0#usize
+    else
+      let i ← largest >>> up
+      if number > i
+      then ok core.num.Usize.MAX
+      else let i1 ← number <<< up
+           ok (UScalar.cast .Usize i1)
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::PRECISION]
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 28:0-28:46 -/
+@[global_simps, irreducible]
+def allocation.relative_limit.PRECISION : Std.U128 := 9007199254740992#u128
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::round]: loop 0:
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 66:2-68:3 -/
+@[rust_loop]
+def allocation.relative_limit.round_loop
+  (product : Std.U128) (spacing : Std.U128) : Result Std.U128 := do
+  let i ← product / spacing
+  if i >= allocation.relative_limit.PRECISION
+  then
+    let spacing1 ← spacing * 2#u128
+    allocation.relative_limit.round_loop product spacing1
+  else ok spacing
+partial_fixpoint
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::round]:
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 64:0-76:1 -/
+def allocation.relative_limit.round
+  (product : Std.U128) : Result Std.U128 := do
+  let spacing ← allocation.relative_limit.round_loop product 1#u128
+  let lower ← product / spacing
+  let rest ← product % spacing
+  let i ← spacing - rest
+  if rest > i
+  then let i1 ← lower + 1#u128
+       i1 * spacing
+  else
+    if rest = i
+    then
+      let i1 ← lower % 2#u128
+      if i1 = 1#u128
+      then let i2 ← lower + 1#u128
+           i2 * spacing
+      else lower * spacing
+    else lower * spacing
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::SPECIAL]
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 24:0-24:26 -/
+@[global_simps, irreducible]
+def allocation.relative_limit.SPECIAL : Std.U64 := 2047#u64
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::INFINITY]
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 22:0-22:44 -/
+@[global_simps, irreducible]
+def allocation.relative_limit.INFINITY : Std.U64 := 9218868437227405312#u64
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::HIDDEN]
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 20:0-20:42 -/
+@[global_simps, irreducible]
+def allocation.relative_limit.HIDDEN : Std.U64 := 4503599627370496#u64
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::SIGN]
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 18:0-18:40 -/
+@[global_simps, irreducible]
+def allocation.relative_limit.SIGN : Std.U64 := 9223372036854775808#u64
+
+/-- [fraktor_cluster_sharding_domain::allocation::relative_limit::{fraktor_cluster_sharding_domain::allocation::relative_limit::RelativeLimit}::share_of]:
+    Source: 'crates/cluster-sharding/domain/src/allocation/relative_limit.rs', lines 46:2-60:3 -/
+def allocation.relative_limit.RelativeLimit.share_of
+  (self : allocation.relative_limit.RelativeLimit) (shards : Std.Usize) :
+  Result Std.Usize
+  := do
+  let magnitude ← self.bits % allocation.relative_limit.SIGN
+  let exponent ← magnitude / allocation.relative_limit.HIDDEN
+  let fraction ← magnitude % allocation.relative_limit.HIDDEN
+  if exponent = allocation.relative_limit.SPECIAL
+  then
+    if self.bits = allocation.relative_limit.INFINITY
+    then if shards > 0#usize
+         then ok core.num.Usize.MAX
+         else ok 0#usize
+    else ok 0#usize
+  else
+    if self.bits >= allocation.relative_limit.SIGN
+    then ok 0#usize
+    else
+      if exponent = 0#u64
+      then
+        let i ← lift (UScalar.cast .U128 fraction)
+        let i1 ← lift (UScalar.cast .U128 shards)
+        let i2 ← i * i1
+        let i3 ← allocation.relative_limit.round i2
+        allocation.relative_limit.whole_part i3 1#u64
+      else
+        let i ← allocation.relative_limit.HIDDEN + fraction
+        let i1 ← lift (UScalar.cast .U128 i)
+        let i2 ← lift (UScalar.cast .U128 shards)
+        let i3 ← i1 * i2
+        let i4 ← allocation.relative_limit.round i3
+        allocation.relative_limit.whole_part i4 exponent
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::{fraktor_cluster_sharding_domain::allocation::region_entry::RegionEntry<R, V, L>}::count_shards]: loop 0:
-    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 171:4-174:5 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 174:4-177:5 -/
 @[rust_loop]
 def allocation.region_entry.RegionEntry.count_shards_loop
   {R : Type _} {V : Type _} {L : Type _} {S : Type _}
@@ -832,7 +950,7 @@ def allocation.region_entry.RegionEntry.count_shards_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::{fraktor_cluster_sharding_domain::allocation::region_entry::RegionEntry<R, V, L>}::count_shards]:
-    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 165:2-176:3 -/
+    Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 168:2-179:3 -/
 @[reducible]
 def allocation.region_entry.RegionEntry.count_shards
   {R : Type _} {V : Type _} {L : Type _} {S : Type _}
@@ -922,6 +1040,18 @@ def allocation.rebalance_round.missing_shards
   := do
   allocation.rebalance_round.missing_shards_loop coreconvertAsRefLSliceInst
     entries optimal 0#usize 0#usize
+
+/-- [fraktor_cluster_sharding_domain::allocation::rebalance_round::{fraktor_cluster_sharding_domain::allocation::rebalance_round::RebalanceRound}::limit]:
+    Source: 'crates/cluster-sharding/domain/src/allocation/rebalance_round.rs', lines 31:2-38:3 -/
+def allocation.rebalance_round.RebalanceRound.limit
+  (self : allocation.rebalance_round.RebalanceRound) : Result Std.Usize := do
+  let lower ←
+    if self.relative_share < self.absolute_limit
+    then ok self.relative_share
+    else ok self.absolute_limit
+  if lower < 1#usize
+  then ok 1#usize
+  else ok lower
 
 /-- [fraktor_cluster_sharding_domain::allocation::rebalance_round::{fraktor_cluster_sharding_domain::allocation::rebalance_round::RebalanceRound}::fill_up]: loop 0:
     Source: 'crates/cluster-sharding/domain/src/allocation/rebalance_round.rs', lines 96:4-101:5 -/
@@ -1080,6 +1210,32 @@ def allocation.rebalance_round.RebalanceRound.select
         else ok excess
     else ok (alloc.vec.Vec.new S)
   else ok (alloc.vec.Vec.new S)
+
+/-- [fraktor_cluster_sharding_domain::allocation::least_shard_allocation_strategy::{fraktor_cluster_sharding_domain::allocation::least_shard_allocation_strategy::LeastShardAllocationStrategy}::rebalance]:
+    Source: 'crates/cluster-sharding/domain/src/allocation/least_shard_allocation_strategy.rs', lines 47:2-56:3
+    Visibility: public -/
+def
+  allocation.least_shard_allocation_strategy.LeastShardAllocationStrategy.rebalance
+  {R : Type _} {V : Type _} {L : Type _} {S : Type _}
+  (version_orderVersionOrderInst : allocation.version_order.VersionOrder V)
+  (coreconvertAsRefLSliceInst : core.convert.AsRef L (Slice S))
+  (corecloneCloneInst : core.clone.Clone S)
+  (self :
+  allocation.least_shard_allocation_strategy.LeastShardAllocationStrategy)
+  (entries : Slice (allocation.region_entry.RegionEntry R V L))
+  (members : Slice allocation.rebalance_member.RebalanceMember)
+  (rebalance_in_progress : Slice S) :
+  Result (alloc.vec.Vec S)
+  := do
+  let i ←
+    allocation.region_entry.RegionEntry.count_shards coreconvertAsRefLSliceInst
+      entries
+  let relative_share ←
+    allocation.relative_limit.RelativeLimit.share_of self.relative_limit i
+  allocation.rebalance_round.RebalanceRound.select
+    version_orderVersionOrderInst coreconvertAsRefLSliceInst corecloneCloneInst
+    { absolute_limit := self.absolute_limit, relative_share } entries members
+    rebalance_in_progress
 
 /-- [fraktor_cluster_sharding_domain::allocation::region_entry::{fraktor_cluster_sharding_domain::allocation::region_entry::RegionEntry<R, V, L>}::most_suitable]: loop 0:
     Source: 'crates/cluster-sharding/domain/src/allocation/region_entry.rs', lines 93:4-98:5

@@ -56,6 +56,9 @@ impl DeprecatedLeastShardAllocationStrategy {
     let fewest = entries[most_suitable_in(entries, &order)].shards().len();
     let most = movable(entries[most_movable(entries, &order, rebalance_in_progress)].shards(), rebalance_in_progress);
     let count = self.count(most.len(), fewest, rebalance_in_progress.len());
+    if count == 0 {
+      return Vec::new();
+    }
     take_first(&most, &sorted_shards(&most), count)
   }
 
