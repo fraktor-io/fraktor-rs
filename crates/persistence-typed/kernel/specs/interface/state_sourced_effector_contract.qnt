@@ -262,7 +262,7 @@ module state_sourced_effector_contract {
     val lost = state.dropped.union(state.refused)
     and {
       state.questions == Set() implies joined(state.handled, state.waiting) == kept(state.sent, lost),
-      members(state.handled).union(members(state.waiting)) == 1.to(state.sent).exclude(lost),
+      members(state.handled).union(members(state.waiting)) == members(kept(state.sent, lost)),
     }
   }
 
