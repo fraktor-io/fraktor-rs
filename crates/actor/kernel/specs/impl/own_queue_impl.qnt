@@ -346,6 +346,7 @@ module own_queue_impl {
     and {
       s.arrivals == countOf(s, e => e.rank > 0),
       s.sent == countOf(s, isCounted),
+      s.left == countOf(s, e => e.exit > 0),
       taken <= s.moved and s.moved <= taken + countOf(s, e => e.place == Drained),
       0 <= s.shownMoved and s.shownMoved <= s.moved,
       0 <= s.held.length and s.held.length <= buffered,
@@ -399,49 +400,58 @@ module own_queue_impl {
   // fraktor-added: the states that a replay starts from.
   action start: bool = any { startAtRest, startInRun }
 
-  // fraktor-added: any state that keeps `inductive`. The rules give the fields that are not chosen.
+  // fraktor-added: any state that keeps `inductive`. The rules give the fields that are not chosen,
+  // and they keep `exit` from 0 to 3. That range is asked for before the other choices: the simulator
+  // tries every value of a finite set until the rest holds, but an integer once. So a simulation
+  // gives this up and walks from `start`.
   action anywhere: bool = {
-    nondet place1 = Set(Unsent, Counted, Incoming, Buffered, HandedOut, Drained, Refused).oneOf()
-    nondet place2 = Set(Unsent, Counted, Incoming, Buffered, HandedOut, Drained, Refused).oneOf()
-    nondet place3 = Set(Unsent, Counted, Incoming, Front, Buffered, HandedOut, Drained, Refused).oneOf()
-    nondet rank1 = 0.to(3).oneOf()
-    nondet rank2 = 0.to(3).oneOf()
-    nondet rank3 = 0.to(3).oneOf()
     nondet exit1 = Int.oneOf()
     nondet exit2 = Int.oneOf()
     nondet exit3 = Int.oneOf()
-    nondet left = Int.oneOf()
-    nondet sighted1 = Bool.oneOf()
-    nondet sighted2 = Bool.oneOf()
-    nondet sighted3 = Bool.oneOf()
-    nondet moved = 0.to(3).oneOf()
-    nondet shownMoved = 0.to(3).oneOf()
-    nondet heldLength = 0.to(3).oneOf()
-    nondet consumer = Set(Parked, InRun, Lent, Gone).oneOf()
-    nondet dequeue = Set(NoDequeue, Announced(FromFront), Announced(FromIncoming), Moved, Settled).oneOf()
-    nondet look = Set(NobodyLooks, ListsWereEmpty, SaidYes, SaidNo).oneOf()
-    nondet isClosed = Bool.oneOf()
-    val envelopes = {
-      ...initial,
-      e1: { place: place1, rank: rank1, exit: exit1, ends: endsAt(place1), sighted: sighted1 },
-      e2: { place: place2, rank: rank2, exit: exit2, ends: endsAt(place2), sighted: sighted2 },
-      e3: { place: place3, rank: rank3, exit: exit3, ends: endsAt(place3), sighted: sighted3 },
+    all {
+      0 <= exit1 and exit1 <= 3,
+      0 <= exit2 and exit2 <= 3,
+      0 <= exit3 and exit3 <= 3,
+      {
+        nondet place1 = Set(Unsent, Counted, Incoming, Buffered, HandedOut, Drained, Refused).oneOf()
+        nondet place2 = Set(Unsent, Counted, Incoming, Buffered, HandedOut, Drained, Refused).oneOf()
+        nondet place3 = Set(Unsent, Counted, Incoming, Front, Buffered, HandedOut, Drained, Refused).oneOf()
+        nondet rank1 = 0.to(3).oneOf()
+        nondet rank2 = 0.to(3).oneOf()
+        nondet rank3 = 0.to(3).oneOf()
+        nondet sighted1 = Bool.oneOf()
+        nondet sighted2 = Bool.oneOf()
+        nondet sighted3 = Bool.oneOf()
+        nondet moved = 0.to(3).oneOf()
+        nondet shownMoved = 0.to(3).oneOf()
+        nondet heldLength = 0.to(3).oneOf()
+        nondet consumer = Set(Parked, InRun, Lent, Gone).oneOf()
+        nondet dequeue = Set(NoDequeue, Announced(FromFront), Announced(FromIncoming), Moved, Settled).oneOf()
+        nondet look = Set(NobodyLooks, ListsWereEmpty, SaidYes, SaidNo).oneOf()
+        nondet isClosed = Bool.oneOf()
+        val envelopes = {
+          ...initial,
+          e1: { place: place1, rank: rank1, exit: exit1, ends: endsAt(place1), sighted: sighted1 },
+          e2: { place: place2, rank: rank2, exit: exit2, ends: endsAt(place2), sighted: sighted2 },
+          e3: { place: place3, rank: rank3, exit: exit3, ends: endsAt(place3), sighted: sighted3 },
+        }
+        val s = {
+          ...envelopes,
+          arrivals: countOf(envelopes, e => e.rank > 0),
+          left: countOf(envelopes, e => e.exit > 0),
+          sent: countOf(envelopes, isCounted),
+          moved: moved,
+          shownMoved: shownMoved,
+          held: { length: heldLength, isTaking: isTakingIn(dequeue) },
+          consumer: consumer,
+          dequeue: dequeue,
+          look: look,
+          closed: isClosed,
+          seen: { ...contract::fresh, closed: isClosed },
+        }
+        all { inductive(s), state' = s }
+      },
     }
-    val s = {
-      ...envelopes,
-      arrivals: countOf(envelopes, e => e.rank > 0),
-      left: left,
-      sent: countOf(envelopes, isCounted),
-      moved: moved,
-      shownMoved: shownMoved,
-      held: { length: heldLength, isTaking: isTakingIn(dequeue) },
-      consumer: consumer,
-      dequeue: dequeue,
-      look: look,
-      closed: isClosed,
-      seen: { ...contract::fresh, closed: isClosed },
-    }
-    all { inductive(s), state' = s }
   }
 
   // fraktor-added: the states that the induction starts from.
