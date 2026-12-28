@@ -12,6 +12,9 @@ against the Spec translated from `crates/actor/kernel/specs/interface/coordinate
 | `exitProcessImmediateWhileHookRunningTest` | `running_hook_exits_at_once_when_terminate_off` |
 | `invariant` (`not(exitProcess) implies not(processExited)`) | `exit_off_never_exits` |
 | `invariant` (`terminateActorSystem` governs termination) | `terminate_flag_governs_termination` |
+| `runsShutdown` of `actor_system_abort_contract.qnt` | `runs_shutdown_refines` |
+| `mutantAbortRunsShutdown` of `actor_system_abort_contract.qnt` | `abort_never_runs_shutdown` |
+| `terminateWaitsForTheTaskTest` of `actor_system_abort_contract.qnt` | `terminate_runs_shutdown_iff_on` |
 | `runCustomBugExitsWhenOff` / `runCustomBugExitsDuringHook` | `refutes_mutant_exits_when_off`, `refutes_mutant_exits_during_hook` |
 -/
 
@@ -43,6 +46,12 @@ def exitsProcess : Decision → Bool
 def terminatesSystem : Decision → Bool
   | .terminateOnly | .terminateAndExit => true
   | .doNothing | .exitImmediately => false
+
+/-- Translates `runsShutdown` in
+`crates/actor/kernel/specs/interface/actor_system_abort_contract.qnt` (`ActorSystem.scala:1122`):
+the end of a system runs its shutdown exactly when that is on and the system does not abort. -/
+def runsShutdown (runByTerminate aborting : Bool) : Prop :=
+  runByTerminate = true ∧ aborting = false
 
 end SystemTerminateDecision.Spec
 
@@ -137,5 +146,29 @@ theorem refutes_mutant_exits_during_hook :
   intro h
   have hFalse := h true true
   simp [decideSystemTerminate, shouldExitNow, exitsProcess] at hFalse
+
+/- Informal: `runs_shutdown` holds exactly when `Spec.runsShutdown` does, for every Boolean pair. -/
+theorem runs_shutdown_refines (runByTerminate aborting : Bool) :
+    ∃ runs,
+      actor.system_terminate_decision.SystemTerminateDecision.runs_shutdown
+        runByTerminate aborting = ok runs ∧
+      (runs = true ↔ runsShutdown runByTerminate aborting) := by
+  cases runByTerminate <;> cases aborting <;>
+    simp [actor.system_terminate_decision.SystemTerminateDecision.runs_shutdown, runsShutdown]
+
+/- Informal: a system that aborts never runs its shutdown, whatever the settings say
+(`ActorSystem.scala:1156-1165`). -/
+theorem abort_never_runs_shutdown (runByTerminate : Bool) :
+    actor.system_terminate_decision.SystemTerminateDecision.runs_shutdown
+      runByTerminate true = ok false := by
+  cases runByTerminate <;>
+    simp [actor.system_terminate_decision.SystemTerminateDecision.runs_shutdown]
+
+/- Informal: without an abort the setting alone decides (`ActorSystem.scala:1120-1135`). -/
+theorem terminate_runs_shutdown_iff_on (runByTerminate : Bool) :
+    actor.system_terminate_decision.SystemTerminateDecision.runs_shutdown
+      runByTerminate false = ok runByTerminate := by
+  cases runByTerminate <;>
+    simp [actor.system_terminate_decision.SystemTerminateDecision.runs_shutdown]
 
 end SystemTerminateDecision.Proofs

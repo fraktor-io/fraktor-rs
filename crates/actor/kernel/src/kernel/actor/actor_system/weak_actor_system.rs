@@ -719,7 +719,7 @@ impl WeakActorSystem {
     let executor = self.upgrade();
     executor.mark_told_to_end();
     if !executor.is_terminated() {
-      let coordinated = if executor.run_by_actor_system_terminate() {
+      let coordinated = if executor.runs_coordinated_shutdown() {
         executor.extension_registry().and_then(|extensions| {
           extensions.get_or_publish_coordinated_shutdown(|| CoordinatedShutdownId::create_from_weak(self, &executor))
         })
@@ -739,6 +739,17 @@ impl WeakActorSystem {
       }
     }
     executor.termination_future()
+  }
+
+  /// Starts the end of the system without its coordinated shutdown, also when one runs already.
+  ///
+  /// Mirrors `ActorSystemImpl.abort` (`ActorSystem.scala:1156-1165`), which the player of a multi-node
+  /// test calls. A later [`terminate`](Self::terminate) does not run the shutdown either. As in Pekko
+  /// this is internal.
+  #[doc(hidden)]
+  pub fn abort(&self) {
+    self.upgrade().mark_aborting();
+    self.terminate();
   }
 
   /// Asks the guardian of `target` to stop it, from any thread, when `target`

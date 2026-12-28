@@ -434,6 +434,8 @@ pub(super) const SUITES: &[Suite] = &[
       "temporary_reply_mbt_test",
       "--test",
       "watch_with_registration_mbt_test",
+      "--test",
+      "actor_system_abort_mbt_test",
     ],
     filter: None,
   },

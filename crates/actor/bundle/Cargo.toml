@@ -467,6 +467,11 @@ name = "supervisor_strategy_mbt_test"
 path = "tests/supervisor_strategy_mbt_test.rs"
 
 [[test]]
+name = "actor_system_abort_mbt_test"
+path = "tests/actor_system_abort_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "watch_with_registration_mbt_test"
 path = "tests/watch_with_registration_mbt_test.rs"
 required-features = ["std"]
