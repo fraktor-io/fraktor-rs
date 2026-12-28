@@ -1,3 +1,9 @@
+crates/actor-typed/testkit/specs/interface/behavior_test_kit_effects_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt
+crates/actor-typed/testkit/specs/interface/behavior_test_kit_tasks_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/behavior_test_kit_tasks_contract.qnt
+crates/actor-typed/testkit/specs/interface/failure_description_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt
+crates/actor-typed/testkit/specs/interface/logging_test_kit_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt
+crates/actor-typed/testkit/specs/interface/manual_time_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt
+crates/actor-typed/testkit/specs/interface/typed_test_probe_fishing_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/typed_test_probe_fishing_contract.qnt
 crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt  # moved from crates/actor/adaptor-embassy/specs/embassy_host_signal.qnt
 crates/actor/adaptor-std/specs/boundary/std_shutdown_hooks_boundary.qnt  # moved from crates/actor/adaptor-std/specs/std_shutdown_hooks.qnt
 crates/actor/adaptor-std/specs/impl/shutdown_handler_setup_impl.qnt  # moved from crates/actor/adaptor-std/specs/shutdown_handler_setup.qnt
@@ -193,12 +199,6 @@ crates/actor/kernel/specs/interface/top_level_attach_contract.qnt  # moved from 
 crates/actor/kernel/specs/interface/user_guardian_supervision_contract.qnt  # moved from crates/actor/bundle/specs/interface/user_guardian_supervision_contract.qnt
 crates/actor/kernel/specs/interface/watch_with_stash_contract.qnt  # moved from crates/actor/bundle/specs/interface/watch_with_stash_contract.qnt
 crates/actor/kernel/specs/interface/wildcard_index_contract.qnt  # moved from crates/actor/bundle/specs/interface/wildcard_index_contract.qnt
-crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt  # moved from crates/actor/testkit-typed/specs/behavior_test_kit_effects.qnt
-crates/actor/testkit-typed/specs/interface/behavior_test_kit_tasks_contract.qnt  # moved from crates/actor/testkit-typed/specs/behavior_test_kit_tasks.qnt
-crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt  # moved from crates/actor/testkit-typed/specs/failure_description.qnt
-crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt  # moved from crates/actor/testkit-typed/specs/logging_test_kit.qnt
-crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt  # moved from crates/actor/testkit-typed/specs/manual_time.qnt
-crates/actor/testkit-typed/specs/interface/typed_test_probe_fishing_contract.qnt  # moved from crates/actor/testkit-typed/specs/typed_test_probe_fishing.qnt
 crates/actor/testkit/specs/boundary/descriptor_reads_boundary.qnt  # moved from crates/actor/testkit/specs/descriptor_reads.qnt
 crates/actor/testkit/specs/boundary/test_actor_watch_boundary.qnt  # moved from crates/actor/testkit/specs/test_actor_watch.qnt
 crates/actor/testkit/specs/interface/console_reporter_contract.qnt  # moved from crates/actor/testkit/specs/console_reporter.qnt

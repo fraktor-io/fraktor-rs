@@ -16,7 +16,7 @@ def project(_field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/typed_children_sweep_contract.qnt",
-    out="crates/actor/testkit-typed/tests/typed_children_sweep_traces.json",
+    out="crates/actor-typed/testkit/tests/typed_children_sweep_traces.json",
     runs=("sweepsStoppedChildrenTest", "regrowsAfterSweepTest"),
     fields=("running", "starts"),
     project=project,

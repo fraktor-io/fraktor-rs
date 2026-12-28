@@ -49,7 +49,7 @@ members = [
     "crates/stream/testkit",
     "crates/stream-typed/kernel",
     "crates/actor/testkit",
-    "crates/actor/testkit-typed",
+    "crates/actor-typed/testkit",
     "examples",
     "tools/fraktor-testkit-itf",
     "tools/fraktor-testkit-pbt",
@@ -116,7 +116,7 @@ fraktor-stream-typed-kernel = { version = "0.0.0", path = "crates/stream-typed/k
 fraktor-testkit = { version = "0.0.0", path = "crates/actor/testkit" }
 fraktor-testkit-itf = { version = "0.0.0", path = "tools/fraktor-testkit-itf" }
 fraktor-testkit-pbt = { version = "0.0.0", path = "tools/fraktor-testkit-pbt" }
-fraktor-testkit-typed = { version = "0.0.0", path = "crates/actor/testkit-typed" }
+fraktor-testkit-typed = { version = "0.0.0", path = "crates/actor-typed/testkit" }
 
 [workspace.lints.rust]
 dropping_copy_types = "deny"

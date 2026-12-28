@@ -23,7 +23,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt",
-    out="crates/actor/testkit-typed/tests/actor_timers_real_system_traces.json",
+    out="crates/actor-typed/testkit/tests/actor_timers_real_system_traces.json",
     runs=(
         "singleFiresOnceTest",
         "replaceDiscardsStaleTest",

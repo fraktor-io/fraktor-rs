@@ -17,7 +17,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/typed_group_router_contract.qnt",
-    out="crates/actor/testkit-typed/tests/typed_group_router_traces.json",
+    out="crates/actor-typed/testkit/tests/typed_group_router_traces.json",
     runs=(
         "initialStashAndUnstashTest",
         "emptyRouteesDropsMessagesTest",

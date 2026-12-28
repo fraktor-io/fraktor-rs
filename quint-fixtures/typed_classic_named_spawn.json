@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/typed/specs/interface/typed_classic_named_spawn_contract.qnt",
-  "out": "crates/actor/testkit-typed/tests/typed_classic_named_spawn_traces.json",
+  "out": "crates/actor-typed/testkit/tests/typed_classic_named_spawn_traces.json",
   "fields": ["hasAlpha", "hasBeta", "lastOutcome", "classicSelfMatched", "classicObserved"],
   "projection": {"bigint": "integer"},
   "runs": ["namedSpawnAndDuplicateTest", "inspectBeforeAndAfterSpawnTest"],

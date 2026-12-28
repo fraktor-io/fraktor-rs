@@ -18,7 +18,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/typed_classic_adapter_contract.qnt",
-    out="crates/actor/testkit-typed/tests/typed_classic_adapter_traces.json",
+    out="crates/actor-typed/testkit/tests/typed_classic_adapter_traces.json",
     runs=(
         "watchTypedCauseTest",
         "watchSupervisedTypedCauseTest",

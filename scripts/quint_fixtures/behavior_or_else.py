@@ -14,7 +14,7 @@ def project(_field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/behavior_or_else_contract.qnt",
-    out="crates/actor/testkit-typed/tests/behavior_or_else_traces.json",
+    out="crates/actor-typed/testkit/tests/behavior_or_else_traces.json",
     runs=(
         "firstMatchingSequenceTest",
         "overlappingFirstMatchPriorityTest",

@@ -172,9 +172,9 @@ scenarios:
     quint_actions: [typed_receive_timeout_contract::spawnActor, typed_receive_timeout_contract::command, typed_receive_timeout_contract::deadline]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/actor/testkit-typed/tests/actor_context_spec.rs::an_actor_context_must_set_small_receive_timeout
-      - crates/actor/testkit-typed/tests/actor_context_spec.rs::an_actor_context_must_set_large_receive_timeout
-      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor-typed/testkit/tests/actor_context_spec.rs::an_actor_context_must_set_small_receive_timeout
+      - crates/actor-typed/testkit/tests/actor_context_spec.rs::an_actor_context_must_set_large_receive_timeout
+      - crates/actor-typed/testkit/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala:204-221
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
@@ -187,7 +187,7 @@ scenarios:
     quint_actions: [typed_receive_timeout_contract::spawnActor, typed_receive_timeout_contract::command, typed_receive_timeout_contract::deadlineRacing]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor-typed/testkit/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
   SCN-RT-017:
@@ -196,8 +196,8 @@ scenarios:
     quint_actions: [typed_receive_timeout_contract::spawnActor, typed_receive_timeout_contract::command, typed_receive_timeout_contract::staleTimeout]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/actor/testkit-typed/tests/cancel_receive_timeout_spec.rs::a_typed_actor_with_receive_timeout_must_silently_discard_a_stale_receive_timeout_after_cancel_receive_timeout
-      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor-typed/testkit/tests/cancel_receive_timeout_spec.rs::a_typed_actor_with_receive_timeout_must_silently_discard_a_stale_receive_timeout_after_cancel_receive_timeout
+      - crates/actor-typed/testkit/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
@@ -208,7 +208,7 @@ scenarios:
     quint_actions: [typed_receive_timeout_contract::spawnActor, typed_receive_timeout_contract::command, typed_receive_timeout_contract::deadline, typed_receive_timeout_contract::staleTimeout]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor-typed/testkit/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
@@ -218,7 +218,7 @@ scenarios:
     quint_actions: [typed_receive_timeout_contract::spawnActor, typed_receive_timeout_contract::command, typed_receive_timeout_contract::deadlineRacing]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor-typed/testkit/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
   SCN-RT-020:
@@ -227,7 +227,7 @@ scenarios:
     quint_actions: [typed_receive_timeout_contract::spawnActor, typed_receive_timeout_contract::command, typed_receive_timeout_contract::deadlineRacing]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor-typed/testkit/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
   SCN-RT-021:
@@ -236,7 +236,7 @@ scenarios:
     quint_actions: [typed_receive_timeout_contract::spawnActor, typed_receive_timeout_contract::command, typed_receive_timeout_contract::deadlineRacing]
     mbt_replays: [mbt-replays/typed-receive-timeout.json]
     rust_tests:
-      - crates/actor/testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+      - crates/actor-typed/testkit/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
     pekko_sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107

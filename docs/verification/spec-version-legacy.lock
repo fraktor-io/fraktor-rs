@@ -3,6 +3,12 @@
 # `xtask qnt-spec-lint` prints one warning for each row on every run.
 # Do not add rows. Delete a row when its spec is rewritten to 0.2.x or goes. When a spec moves without
 # a change, replace its row by `<new path>  # moved from <old path>`. Delete this file at 0.
+crates/actor-typed/testkit/specs/interface/behavior_test_kit_effects_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt
+crates/actor-typed/testkit/specs/interface/behavior_test_kit_tasks_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/behavior_test_kit_tasks_contract.qnt
+crates/actor-typed/testkit/specs/interface/failure_description_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt
+crates/actor-typed/testkit/specs/interface/logging_test_kit_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt
+crates/actor-typed/testkit/specs/interface/manual_time_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt
+crates/actor-typed/testkit/specs/interface/typed_test_probe_fishing_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/typed_test_probe_fishing_contract.qnt
 crates/actor/adaptor-embassy/specs/boundary/embassy_host_signal_boundary.qnt
 crates/actor/adaptor-std/specs/boundary/std_shutdown_hook_thread_boundary.qnt
 crates/actor/adaptor-std/specs/boundary/std_shutdown_hooks_boundary.qnt
@@ -272,12 +278,6 @@ crates/actor/kernel/specs/interface/user_boundary_end_contract.qnt
 crates/actor/kernel/specs/interface/user_guardian_supervision_contract.qnt
 crates/actor/kernel/specs/interface/watch_with_stash_contract.qnt
 crates/actor/kernel/specs/interface/wildcard_index_contract.qnt
-crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt
-crates/actor/testkit-typed/specs/interface/behavior_test_kit_tasks_contract.qnt
-crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt
-crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt
-crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt
-crates/actor/testkit-typed/specs/interface/typed_test_probe_fishing_contract.qnt
 crates/actor/testkit/specs/boundary/descriptor_reads_boundary.qnt
 crates/actor/testkit/specs/boundary/test_actor_watch_boundary.qnt
 crates/actor/testkit/specs/interface/console_reporter_contract.qnt

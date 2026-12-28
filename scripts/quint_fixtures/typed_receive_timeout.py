@@ -6,7 +6,7 @@ from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt",
-    out="crates/actor/testkit-typed/tests/typed_receive_timeout_traces.json",
+    out="crates/actor-typed/testkit/tests/typed_receive_timeout_traces.json",
     runs=(
         "setThenDeadlineTest",
         "repeatsAfterEachPeriodTest",

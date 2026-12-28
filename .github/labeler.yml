@@ -13,7 +13,7 @@
   "area:actor-typed": [{"changed-files": [{"any-glob-to-any-file": [
     "crates/actor/typed/**",
     "crates/actor-typed/domain/**",
-    "crates/actor/testkit-typed/**"
+    "crates/actor-typed/testkit/**"
   ]}]}],
   "area:stream": [{"changed-files": [{"any-glob-to-any-file": [
     "crates/stream/**",

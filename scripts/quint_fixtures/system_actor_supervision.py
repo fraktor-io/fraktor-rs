@@ -6,7 +6,7 @@ from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/system_actor_supervision_contract.qnt",
-    out="crates/actor/testkit-typed/tests/system_actor_supervision_traces.json",
+    out="crates/actor-typed/testkit/tests/system_actor_supervision_traces.json",
     runs=("laterMessageBecomesDeadLetterTest", "queuedMessageAlsoBecomesDeadLetterTest"),
     fields=("state",),
     mutants=(

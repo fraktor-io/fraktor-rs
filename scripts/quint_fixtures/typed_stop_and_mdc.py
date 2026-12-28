@@ -34,7 +34,7 @@ def mutant(name: str, action: str, term: str) -> Mutant:
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt",
-    out="crates/actor/testkit-typed/tests/typed_stop_and_mdc_traces.json",
+    out="crates/actor-typed/testkit/tests/typed_stop_and_mdc_traces.json",
     runs=(
         "poisonPillTypedTest",
         "poisonPillAnyTest",

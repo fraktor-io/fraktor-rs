@@ -156,7 +156,7 @@ pub unsafe trait RawLock: Send + Sync {
 
 - buffer は各メッセージを key 付きの `Option<T>` で持ちます。読むときは、buffer のロックの中でその1件を `take` して貸し出し、ロックを外してから `Clone`・`PartialEq`・利用者の関数を呼びます。貸し出しは `Drop` で戻ります。panic の巻き戻しでも戻り、戻す先が `clear` などで消えていれば、ロックの外で drop します。
 - 貸し出し中の1件をもう一度読むと、止まる代わりに `StashBuffer: the message at position N is lent out ...` で panic します。同じスレッドの再入でも、別スレッドでも同じです。
-- 原典は単一スレッドで値を共有して読めるので、`docs/pekko-differences.md` に「環境の違い」として載っています。回帰は `crates/actor/testkit-typed/tests/stash_buffer_lock_test.rs` です。
+- 原典は単一スレッドで値を共有して読めるので、`docs/pekko-differences.md` に「環境の違い」として載っています。回帰は `crates/actor-typed/testkit/tests/stash_buffer_lock_test.rs` です。
 
 これは「利用者のコードをロックの外で呼ぶ」構造の直し（#1266 の規則が求める形）と、「止まる代わりに理由つきで落とす」#1294 の方針を、値の単位で組み合わせた例です。ロックの単位の検知（§4.1）が届かない所、つまり値を取り出してロックを外した後の再入でも、同じ方針で失敗を説明できます。逆に、この形はロックの中身ごとに貸し出しの状態を設計する必要があり、kernel のロック全体に一律にかぶせる仕組みにはなりません。#1294 の検知は、こうした個別の直しが漏れた所を受け止める網として置きます。
 

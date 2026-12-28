@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/typed/specs/boundary/erased_failure_boundary.qnt",
-  "out": "crates/actor/testkit-typed/tests/erased_failure_traces.json",
+  "out": "crates/actor-typed/testkit/tests/erased_failure_traces.json",
   "fields": ["outer", "nested", "result", "startup"],
   "projection": {"bigint": "integer"},
   "runs": ["firstWinsTest", "nestedWinsTest"],

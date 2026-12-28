@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/typed/specs/interface/typed_delivery_window_contract.qnt",
-  "source": "crates/actor/testkit-typed/tests/reliable_delivery_window_mbt_test.rs",
+  "source": "crates/actor-typed/testkit/tests/reliable_delivery_window_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "mode": "quint-connect",

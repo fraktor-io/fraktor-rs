@@ -6,7 +6,7 @@ from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
     spec="crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt",
-    out="crates/actor/testkit-typed/tests/actor_context_system_stub_traces.json",
+    out="crates/actor-typed/testkit/tests/actor_context_system_stub_traces.json",
     runs=("defaultAddressAndChildReadTest", "terminateAndClosePreserveAddressTest"),
     fields=(
         "systemName",
