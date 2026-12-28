@@ -261,8 +261,9 @@ theorem whole_part_refines (number : U128) (exponent : U64) (h1 : 1 ≤ exponent
   · obtain ⟨up, hu, huv, -⟩ := of_spec (U64.sub_spec (x := exponent) (y := UNIT) (by scalar_tac))
     have hsum : exponent.val - 1 = up.val + 1074 := by scalar_tac
     have hval : number.val * 2 ^ (exponent.val - 1) / 2 ^ 1074 = number.val * 2 ^ up.val := by
-      rw [hsum, Nat.pow_add, ← Nat.mul_assoc]
-      exact Nat.mul_div_cancel _ (Nat.two_pow_pos _)
+      obtain ⟨units, hunits⟩ : ∃ units, units = 1074 := ⟨_, rfl⟩
+      rw [hsum, ← hunits, Nat.pow_add, ← Nat.mul_assoc]
+      exact Nat.mul_div_cancel _ (Nat.two_pow_pos units)
     rw [hval]
     clear hval
     simp only [hc, ↓reduceIte, hu, bind_ok]

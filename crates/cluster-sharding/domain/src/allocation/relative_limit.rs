@@ -43,7 +43,7 @@ impl RelativeLimit {
 
   /// `(relativeLimit * numberOfShards).toInt` (`LeastShardAllocationStrategy.scala:64`), with 0 for a negative result:
   /// the product is rounded to an `f64`, and its cast rounds toward zero, saturates and turns `NaN` into 0.
-  pub(super) const fn share_of(&self, shards: usize) -> usize {
+  pub(super) const fn share_of(self, shards: usize) -> usize {
     let magnitude = self.bits % SIGN;
     let exponent = magnitude / HIDDEN;
     let fraction = magnitude % HIDDEN;
