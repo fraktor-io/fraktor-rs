@@ -2555,6 +2555,11 @@ fn check_lints_rejects_missing_commands_and_attributes() {
     ),
     ("Thumb", "unquoted glob", LintMutation::ReplaceRun("'fraktor-actor-*domain'", "fraktor-actor-*domain")),
     ("Thumb", "typed glob matches less", LintMutation::ReplaceRun("'fraktor-actor-typed*'", "fraktor-actor-typed")),
+    (
+      "Thumb",
+      "typed default features stay on",
+      LintMutation::ReplaceRun("'fraktor-actor-typed*' --no-default-features", "'fraktor-actor-typed*'"),
+    ),
     ("Thumb", "set +e bypass", LintMutation::PrependRun("set +e\n")),
     ("Blocking", "or true bypass", LintMutation::AppendRun(" || true")),
     (

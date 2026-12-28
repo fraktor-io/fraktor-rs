@@ -230,7 +230,7 @@ const LINT_STEP_CONTRACTS: &[LintStepContract] = &[
       "cargo check -p 'fraktor-actor-*domain' --target thumbv7em-none-eabihf",
       "cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf",
       "cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf",
-      "cargo check -p 'fraktor-actor-typed*' --target thumbv7em-none-eabihf",
+      "cargo check -p 'fraktor-actor-typed*' --no-default-features --target thumbv7em-none-eabihf",
       "cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf",
     ],
   },
