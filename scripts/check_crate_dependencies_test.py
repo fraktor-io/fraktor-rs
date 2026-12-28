@@ -276,6 +276,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             ),
             package(
                 "fraktor-persistence-adaptor-std",
+                ("fraktor-actor-port", None),
                 ("fraktor-persistence-kernel", None),
                 ("fraktor-persistence-kernel-domain", None),
                 ("fraktor-persistence-port", None),
@@ -284,6 +285,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             package(
                 "fraktor-persistence-testkit",
                 ("fraktor-actor", None),
+                ("fraktor-actor-port", None),
                 ("fraktor-persistence-kernel", None),
                 ("fraktor-persistence-kernel-domain", None),
                 ("fraktor-persistence-port", None),
@@ -730,8 +732,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 bad_kernel = next(p for p in bad["packages"] if p["name"] == "fraktor-actor-kernel")
                 bad_kernel["dependencies"].append({"name": "fraktor-testkit-pbt", "kind": kind})
                 self.assertEqual(
-                    violations(bad),
-                    [f"fraktor-actor-kernel depends on fraktor-testkit-pbt ({kind or 'normal'})"],
+                    violations(bad), [f"fraktor-actor-kernel depends on fraktor-testkit-pbt ({kind or 'normal'})"]
                 )
         kernel_tests = {
             "packages": [
@@ -750,11 +751,7 @@ class CrateDependenciesTest(unittest.TestCase):
             with self.subTest(crate="kernel-source-tests", kind=kind):
                 bad_tests = {
                     "packages": [
-                        package(
-                            "kernel-source-tests",
-                            ("fraktor-actor-port", None),
-                            ("fraktor-testkit-pbt", kind),
-                        ),
+                        package("kernel-source-tests", ("fraktor-actor-port", None), ("fraktor-testkit-pbt", kind)),
                         package("kernel-test-host", ("fraktor-actor-port", None)),
                     ]
                 }
@@ -928,8 +925,7 @@ class CrateDependenciesTest(unittest.TestCase):
             with self.subTest(kind=kind):
                 replay["kind"] = kind
                 self.assertEqual(
-                    violations(metadata),
-                    [f"fraktor-stream-typed depends on fraktor-testkit-itf ({kind or 'normal'})"],
+                    violations(metadata), [f"fraktor-stream-typed depends on fraktor-testkit-itf ({kind or 'normal'})"]
                 )
 
     def test_the_stream_bundle_takes_the_testkit_only_for_tests(self) -> None:
@@ -940,9 +936,7 @@ class CrateDependenciesTest(unittest.TestCase):
                     metadata = workspace(adaptor)
                     bundle = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream")
                     bundle["dependencies"].append({"name": target, "kind": kind})
-                    self.assertEqual(
-                        violations(metadata), [f"fraktor-stream depends on {target} ({kind or 'normal'})"]
-                    )
+                    self.assertEqual(violations(metadata), [f"fraktor-stream depends on {target} ({kind or 'normal'})"])
         metadata = workspace(adaptor)
         bundle = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream")
         bundle["dependencies"].append({"name": "fraktor-testkit-pbt", "kind": "dev"})
