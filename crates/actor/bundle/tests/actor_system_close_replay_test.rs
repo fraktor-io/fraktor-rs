@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::{blocking::TerminationWaitError, ActorSystem};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{

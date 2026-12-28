@@ -16,9 +16,9 @@
   "target_files": [
     "crates/actor/kernel/src/kernel/pattern/backoff/on_stop_supervisor.rs",
     "crates/actor/kernel/src/kernel/pattern/backoff/on_restart_supervisor.rs",
-    "crates/actor/kernel/src/kernel/pattern/backoff/on_stop_options.rs",
-    "crates/actor/kernel/src/kernel/pattern/backoff/on_failure_options.rs",
-    "crates/actor/kernel/src/kernel/pattern/backoff/supervisor.rs",
+    "crates/actor/kernel/src/kernel/pattern/backoff/options/backoff_on_stop_options.rs",
+    "crates/actor/kernel/src/kernel/pattern/backoff/options/backoff_on_failure_options.rs",
+    "crates/actor/kernel/src/kernel/pattern/backoff/backoff_supervisor.rs",
     "crates/actor/kernel/src/kernel/pattern/backoff/backoff_core.rs",
     "crates/actor/kernel/src/kernel/pattern/retry.rs",
     "crates/actor/kernel/src/kernel/actor/actor_context.rs"

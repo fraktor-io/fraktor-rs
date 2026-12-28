@@ -11705,7 +11705,7 @@ fn a_pool_whose_start_failed_is_released_with_the_system() {
 fn queued_default_pool_system(name: &str, pool: &pooled_ticket_test::HeldPool) -> ActorSystem {
   use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
 
-  use crate::kernel::actor::actor_system::coordinated_shutdown::{
+  use crate::kernel::actor::actor_system::coordinated_shutdown::settings::{
     CoordinatedShutdownConfig, CoordinatedShutdownSettings,
   };
   use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};

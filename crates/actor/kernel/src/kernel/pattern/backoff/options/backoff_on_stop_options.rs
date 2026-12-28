@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Builder options for a backoff supervisor that restarts a child on failure.
+//! Builder options for a backoff supervisor that restarts a child when it stops.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
@@ -27,14 +28,17 @@ use crate::kernel::actor::supervision::{RestartLimit, SupervisorStrategy};
 use crate::kernel::actor::Props;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::backoff::HandlingWhileStopped;
-use crate::kernel::pattern::backoff::{BackoffCore, BackoffOnRestartSupervisor, BackoffOptionsError};
+use crate::kernel::pattern::backoff::{
+  options::BackoffOptionsError, BackoffCore, BackoffOnStopSupervisor, FinalStopPredicate,
+};
+use crate::kernel::sync::Arc;
 
 /// Configuration for a backoff supervisor created with
-/// [`BackoffOpts::on_failure`](super::BackoffOpts::on_failure).
+/// [`BackoffOpts::on_stop`](crate::kernel::pattern::backoff::BackoffOpts::on_stop).
 ///
-/// Mirrors `org.apache.pekko.pattern.BackoffOnFailureOptions`.
+/// Mirrors `org.apache.pekko.pattern.BackoffOnStopOptions`.
 #[derive(Clone)]
-pub struct BackoffOnFailureOptions {
+pub struct BackoffOnStopOptions {
   child_props: Props,
   child_name: String,
   min_backoff: Duration,
@@ -43,9 +47,10 @@ pub struct BackoffOnFailureOptions {
   reset: Option<BackoffResetPolicy>,
   supervisor_strategy: SupervisorStrategy,
   handling_while_stopped: HandlingWhileStopped,
+  final_stop_message: Option<Arc<FinalStopPredicate>>,
 }
 
-impl BackoffOnFailureOptions {
+impl BackoffOnStopOptions {
   pub(crate) fn new(
     child_props: Props,
     child_name: String,
@@ -62,10 +67,11 @@ impl BackoffOnFailureOptions {
       reset: None,
       supervisor_strategy: SupervisorStrategy::default_strategy(),
       handling_while_stopped: HandlingWhileStopped::ForwardDeadLetters,
+      final_stop_message: None,
     }
   }
 
-  /// Configures automatic backoff reset if the child does not fail within
+  /// Configures automatic backoff reset if the child does not stop within
   /// `reset_backoff`.
   pub fn with_auto_reset(mut self, reset_backoff: Duration) -> Self {
     self.reset = Some(BackoffResetPolicy::Auto(reset_backoff));
@@ -106,7 +112,28 @@ impl BackoffOnFailureOptions {
     self
   }
 
-  /// Builds [`Props`] for the configured [`BackoffOnRestartSupervisor`].
+  /// Uses `SupervisorStrategy::stopping_strategy` while preserving the
+  /// configured retry limit.
+  pub fn with_default_stopping_strategy(mut self) -> Self {
+    let limit = match self.supervisor_strategy.max_nr_of_retries() {
+      | Some(max) => RestartLimit::new(max),
+      | None => RestartLimit::unlimited(),
+    };
+    self.supervisor_strategy = SupervisorStrategy::stopping_strategy().with_max_nr_of_retries(limit);
+    self
+  }
+
+  /// Sets a predicate identifying a final stop message.
+  pub fn with_final_stop_message<F>(mut self, is_final_stop_message: F) -> Self
+  where
+    F: Fn(&Message) -> bool + Send + Sync + 'static,
+  {
+    self.final_stop_message =
+      Some(Arc::from(Box::new(is_final_stop_message) as Box<dyn Fn(&Message) -> bool + Send + Sync>));
+    self
+  }
+
+  /// Builds [`Props`] for the configured [`BackoffOnStopSupervisor`].
   ///
   /// # Errors
   ///
@@ -123,6 +150,7 @@ impl BackoffOnFailureOptions {
     let random_factor = self.random_factor;
     let strategy = self.supervisor_strategy;
     let handling_while_stopped = self.handling_while_stopped;
+    let final_stop_message = self.final_stop_message;
 
     Ok(Props::new(move || {
       let core = BackoffCore::new(
@@ -134,7 +162,7 @@ impl BackoffOnFailureOptions {
         random_factor,
         handling_while_stopped.clone(),
       );
-      BackoffOnRestartSupervisor::new(core, strategy.clone())
+      BackoffOnStopSupervisor::new(core, strategy.clone(), final_stop_message.clone())
     }))
   }
 }

@@ -32,7 +32,7 @@ use fraktor_actor_port::{
   Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 
-use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
+use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};

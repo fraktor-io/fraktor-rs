@@ -27,10 +27,10 @@ use core::mem;
 use core::task::{Context, Poll};
 use core::time::Duration;
 
+use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_future::RunOutcome;
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_value::{
   finite_duration, ActivePhase, Driver, Input, Shared, StartedTask, Verdict, PHASE_ACTOR_SYSTEM_TERMINATE,
 };
-use crate::kernel::actor::actor_system::coordinated_shutdown::future::RunOutcome;
 use crate::kernel::actor::actor_system::coordinated_shutdown::task::TaskFuture;
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError;
 use crate::kernel::actor::logging::LogLevel;

@@ -41,7 +41,7 @@ use serde::Deserialize;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::LoggingSettings;
-use crate::kernel::actor::actor_system::coordinated_shutdown::{
+use crate::kernel::actor::actor_system::coordinated_shutdown::settings::{
   CoordinatedShutdownConfig, CoordinatedShutdownSettings,
 };
 use crate::kernel::actor::actor_system::termination::TerminationFuture;

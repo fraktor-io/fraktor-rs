@@ -30,8 +30,8 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::coordinated_shutdown::{
-    ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownConfig, CoordinatedShutdownId,
-    CoordinatedShutdownSettings,
+    settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+    ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId,
   },
   setup::ActorSystemSetup,
 };

@@ -100,11 +100,11 @@ pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::L
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::ShutdownHooksSettings::defaults() -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::ShutdownHooksSettings::jvm_shutdown_hooks(&self) -> bool	coordinated-shutdown-hooks
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::ShutdownHooksSettings::new(jvm_shutdown_hooks: bool) -> Self	coordinated-shutdown-hooks
-pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::phases(&self) -> &BTreeMap<String, ShutdownPhase>	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::depends_on(&self) -> &BTreeSet<String>	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::enabled(&self) -> bool	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::recover(&self) -> bool	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::timeout(&self) -> Duration	gap-actor-executor
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::phases(&self) -> &BTreeMap<String, ShutdownPhase>	coordinated-shutdown-settings
 pub const fn fraktor_actor_kernel::kernel::actor::address::AddressDisplay::new(address: &'a Address) -> Self	actor-address
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition::with_push_timeout(mut self, push_timeout: PushTimeout) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::from_duration(duration: Duration) -> Self	gap-actor-executor
@@ -2532,7 +2532,7 @@ pub enum fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError	d
 pub enum fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement	data-value
 pub enum fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError	gap-actor-executor
-pub enum fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError	gap-actor-executor
+pub enum fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettingsError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::dead_letter::AnyDeadLetter<'a>	data-value
 pub enum fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterLogLimit	data-value
 pub enum fraktor_actor_kernel::kernel::actor::deploy::DeployError	gap-actor-config
@@ -2591,8 +2591,8 @@ pub enum fraktor_actor_kernel::kernel::io::dns::settings::TtlSetting	data-value
 pub enum fraktor_actor_kernel::kernel::pattern::AskError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::pattern::AskStart	ask-start
 pub enum fraktor_actor_kernel::kernel::pattern::StatusAskError	gap-actor-time
-pub enum fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptions	backoff-supervisor
-pub enum fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptionsError	data-value
+pub enum fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptions	backoff-supervisor
+pub enum fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptionsError	data-value
 pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerError<E>	data-value
 pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::error::CircuitBreakerSettingsError	data-value
 pub enum fraktor_actor_kernel::kernel::routing::Routee	gap-actor-routing
@@ -3579,15 +3579,15 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::try_get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Arc<Self>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownFuture::is_completed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownFuture::result(&self) -> Option<RunOutcome>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::close_actor_system_timeout(&self) -> Duration	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::defaults() -> Self	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::exit_code(&self, reason: Option<&dyn Reason>) -> i32	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::exit_process(&self, reason: Option<&dyn Reason>) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::ordered_phases(&self) -> &[String]	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::run_by_actor_system_terminate(&self) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::run_by_shutdown_hook(&self) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::terminate_actor_system(&self, reason: Option<&dyn Reason>) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::with_close_actor_system_timeout(mut self, timeout: Duration) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::close_actor_system_timeout(&self) -> Duration	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::defaults() -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::exit_code(&self, reason: Option<&dyn Reason>) -> i32	coordinated-shutdown-settings
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::exit_process(&self, reason: Option<&dyn Reason>) -> bool	coordinated-shutdown-settings
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::ordered_phases(&self) -> &[String]	coordinated-shutdown-settings
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::run_by_actor_system_terminate(&self) -> bool	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::run_by_shutdown_hook(&self) -> bool	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::terminate_actor_system(&self, reason: Option<&dyn Reason>) -> bool	coordinated-shutdown-settings
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::with_close_actor_system_timeout(mut self, timeout: Duration) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::await_result(&self, max: Duration) -> Terminated	termination-future-await
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::is_completed(&self) -> bool	actor-termination-state
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture::result(&self) -> Option<Terminated>	actor-termination-state
@@ -4506,20 +4506,6 @@ pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_success(&self) -> 
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::match_reply(reply: Option<&Self>) -> Option<Result<&Message, &(dyn Error + Send + Sync + 'static)>>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::success(value: impl Any + Send + Sync) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::UnsupportedRecipientError::recipient(&self) -> &str	data-value
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_manual_reset(mut self) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_max_nr_of_retries(mut self, max_nr_of_retries: i32) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_reply_while_stopped<M: Any + Send + Sync>(mut self, reply_while_stopped: M) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_supervisor_strategy(mut self, supervisor_strategy: SupervisorStrategy) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions::with_default_stopping_strategy(mut self) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions::with_final_stop_message<F>(mut self, is_final_stop_message: F) -> Self where F: Fn(&Message) -> bool + Send + Sync + 'static	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions::with_manual_reset(mut self) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions::with_max_nr_of_retries(mut self, max_nr_of_retries: i32) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions::with_reply_while_stopped<M: Any + Send + Sync>(mut self, reply_while_stopped: M) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions::with_supervisor_strategy(mut self, supervisor_strategy: SupervisorStrategy) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts::on_failure(child_props: Props, child_name: impl Into<String>, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffOnFailureOptions	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts::on_stop(child_props: Props, child_name: impl Into<String>, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffOnStopOptions	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor::get_current_child() -> GetCurrentChild	backoff-supervisor
@@ -4530,6 +4516,20 @@ pub fn fraktor_actor_kernel::kernel::pattern::backoff::CurrentChild::actor_ref(&
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::CurrentChild::new(actor_ref: Option<ActorRef>) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::RestartCount::count(self) -> u32	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::RestartCount::new(count: u32) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnFailureOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnFailureOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnFailureOptions::with_manual_reset(mut self) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnFailureOptions::with_max_nr_of_retries(mut self, max_nr_of_retries: i32) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnFailureOptions::with_reply_while_stopped<M: Any + Send + Sync>(mut self, reply_while_stopped: M) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnFailureOptions::with_supervisor_strategy(mut self, supervisor_strategy: SupervisorStrategy) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions::with_default_stopping_strategy(mut self) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions::with_final_stop_message<F>(mut self, is_final_stop_message: F) -> Self where F: Fn(&Message) -> bool + Send + Sync + 'static	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions::with_manual_reset(mut self) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions::with_max_nr_of_retries(mut self, max_nr_of_retries: i32) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions::with_reply_while_stopped<M: Any + Send + Sync>(mut self, reply_while_stopped: M) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions::with_supervisor_strategy(mut self, supervisor_strategy: SupervisorStrategy) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::calculate_delay(restart_count: u32, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> Duration	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::call_with_circuit_breaker<T, E, F>(&self, body: impl FnOnce() -> Result<F, E>) -> CircuitBreakerCall<T, E> where T: Send + 'static, E: Send + 'static, F: Future<Output = Result<T, E>> + Send + 'static	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::call_with_circuit_breaker_defining_failure<T, E, F, R>(&self, body: impl FnOnce() -> Result<F, E>, define_failure: impl Fn(&Result<T, CircuitBreakerError<E>>) -> R + Send + Sync + 'static) -> CircuitBreakerCall<T, E> where T: Send + 'static, E: Send + 'static, F: Future<Output = Result<T, E>> + Send + 'static, R: IntoCallbackResult<bool>	circuit-breaker
@@ -8798,21 +8798,10 @@ pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::
 pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::ChildPattern(SelectChildPattern)	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::Parent	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError::WaitTimedOut	data-value
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::close_actor_system_timeout: Duration	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::default_phase_timeout: Duration	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::exit_code: i32	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::exit_process: bool	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::phases: BTreeMap<String, ShutdownPhaseConfig>	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::reason_overrides: BTreeMap<TypeId, ShutdownReasonOverride>	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::run_by_actor_system_terminate: bool	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::run_by_shutdown_hook: bool	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::terminate_actor_system: bool	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::EmptyTaskName	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::UndefinedPhase { phase: String }	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::UnknownPhase { phase: String }	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::UnknownTaskPhase { phase: String, known_phases: Vec<String> }	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError::Configuration(ConfigurationError)	data-value
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError::PhaseCycle { phase: String }	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig::depends_on: BTreeSet<String>	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig::enabled: Option<bool>	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig::recover: Option<bool>	gap-actor-executor
@@ -8820,6 +8809,17 @@ pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Shu
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownReasonOverride::exit_code: Option<i32>	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownReasonOverride::exit_process: Option<bool>	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownReasonOverride::terminate_actor_system: Option<bool>	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::close_actor_system_timeout: Duration	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::default_phase_timeout: Duration	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::exit_code: i32	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::exit_process: bool	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::phases: BTreeMap<String, ShutdownPhaseConfig>	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::reason_overrides: BTreeMap<TypeId, ShutdownReasonOverride>	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::run_by_actor_system_terminate: bool	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::run_by_shutdown_hook: bool	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig::terminate_actor_system: bool	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettingsError::Configuration(ConfigurationError)	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettingsError::PhaseCycle { phase: String }	data-value
 pub fraktor_actor_kernel::kernel::actor::dead_letter::AnyDeadLetter::DeadLetter(&'a DeadLetter)	data-value
 pub fraktor_actor_kernel::kernel::actor::dead_letter::AnyDeadLetter::Dropped(&'a Dropped)	data-value
 pub fraktor_actor_kernel::kernel::actor::dead_letter::AnyDeadLetter::Suppressed(&'a SuppressedDeadLetter)	data-value
@@ -9106,12 +9106,12 @@ pub fraktor_actor_kernel::kernel::pattern::AskStart::Send	ask-start
 pub fraktor_actor_kernel::kernel::pattern::StatusAskError::Ask(AskError)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::StatusAskError::Reply(Arc<dyn Error + Send + Sync>)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::StatusAskError::UnexpectedReply	gap-actor-time
-pub fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptions::OnFailure(BackoffOnFailureOptions)	backoff-supervisor
-pub fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptions::OnStop(BackoffOnStopOptions)	backoff-supervisor
-pub fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptionsError::MaxBackoffBelowMin { min_backoff: Duration, max_backoff: Duration }	data-value
-pub fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptionsError::RandomFactorOutOfRange(f64)	data-value
-pub fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptionsError::ResetBackoffOutOfRange { reset_backoff: Duration, min_backoff: Duration, max_backoff: Duration }	data-value
-pub fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptionsError::ZeroMinBackoff	data-value
+pub fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptions::OnFailure(BackoffOnFailureOptions)	backoff-supervisor
+pub fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptions::OnStop(BackoffOnStopOptions)	backoff-supervisor
+pub fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptionsError::MaxBackoffBelowMin { min_backoff: Duration, max_backoff: Duration }	data-value
+pub fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptionsError::RandomFactorOutOfRange(f64)	data-value
+pub fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptionsError::ResetBackoffOutOfRange { reset_backoff: Duration, min_backoff: Duration, max_backoff: Duration }	data-value
+pub fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOptionsError::ZeroMinBackoff	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerConfig::call_timeout: Option<Duration>	circuit-breaker-registry-configuration
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerConfig::exception_allowlist: Option<BTreeSet<String>>	circuit-breaker-registry-configuration
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::config::CircuitBreakerConfig::exponential_backoff: Option<f64>	circuit-breaker-registry-configuration
@@ -11694,6 +11694,7 @@ pub mod fraktor_actor_kernel::kernel::actor::actor_system	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_system::blocking	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_system::configuration	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown	namespace
+pub mod fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_system::termination	namespace
 pub mod fraktor_actor_kernel::kernel::actor::address	namespace
 pub mod fraktor_actor_kernel::kernel::actor::dead_letter	namespace
@@ -11739,6 +11740,7 @@ pub mod fraktor_actor_kernel::kernel::io::dns::settings	namespace
 pub mod fraktor_actor_kernel::kernel::message	namespace
 pub mod fraktor_actor_kernel::kernel::pattern	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::backoff	namespace
+pub mod fraktor_actor_kernel::kernel::pattern::backoff::options	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker::config	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker::error	namespace
@@ -12187,15 +12189,15 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdo
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ClusterDowningReason	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ClusterJoinUnsuccessfulReason	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownFuture	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::JvmExitReason	coordinated-shutdown-hooks
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownReasonOverride	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::UnknownReason	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownConfig	data-value
+pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture	actor-termination-state
 pub struct fraktor_actor_kernel::kernel::actor::address::AddressDisplay<'a>	actor-address
 pub struct fraktor_actor_kernel::kernel::actor::address::AddressFromUriString	actor-address
@@ -12372,8 +12374,6 @@ pub struct fraktor_actor_kernel::kernel::pattern::StatusAskFuture	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::StatusReply	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::StatusReplyAck	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::UnsupportedRecipientError	data-value
-pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions	backoff-supervisor
-pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::CurrentChild	backoff-supervisor
@@ -12381,6 +12381,8 @@ pub struct fraktor_actor_kernel::kernel::pattern::backoff::GetCurrentChild	backo
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::GetRestartCount	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::Reset	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::RestartCount	backoff-supervisor
+pub struct fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnFailureOptions	backoff-supervisor
+pub struct fraktor_actor_kernel::kernel::pattern::backoff::options::BackoffOnStopOptions	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker	circuit-breaker
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerCall<T, E>	circuit-breaker
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker	circuit-breaker-weak-handle

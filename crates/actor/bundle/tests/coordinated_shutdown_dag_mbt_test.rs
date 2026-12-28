@@ -21,8 +21,8 @@ use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
-  ClusterDowningReason, CoordinatedShutdownConfig, CoordinatedShutdownSettings, CoordinatedShutdownSettingsError,
-  ShutdownPhaseConfig, UnknownReason,
+  settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings, CoordinatedShutdownSettingsError},
+  ClusterDowningReason, ShutdownPhaseConfig, UnknownReason,
 };
 use serde::Deserialize;
 

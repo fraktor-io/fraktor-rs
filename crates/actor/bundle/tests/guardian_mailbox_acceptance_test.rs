@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{
       configuration::LoggingSettings,
-      coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+      coordinated_shutdown::settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
       ActorSystem,
     },
     logging::LogLevel,

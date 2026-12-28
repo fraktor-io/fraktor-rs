@@ -34,7 +34,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{
       coordinated_shutdown::{
-        ActorSystemTerminateReason, CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings,
+        settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+        ActorSystemTerminateReason, CoordinatedShutdownId,
       },
       ActorSystem,
     },

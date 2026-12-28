@@ -39,7 +39,7 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
-    actor_system::coordinated_shutdown::CoordinatedShutdownSettings,
+    actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings,
     setup::ActorSystemSetup,
     supervision::ActorError,
     system_guardian::{RegisterTerminationHook, TerminationHookDone},

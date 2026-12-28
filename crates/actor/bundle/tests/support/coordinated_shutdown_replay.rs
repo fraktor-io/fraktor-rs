@@ -42,8 +42,8 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
-  ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownConfig, CoordinatedShutdownId,
-  CoordinatedShutdownSettings, Reason, UnknownReason,
+  settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+  ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId, Reason, UnknownReason,
 };
 use fraktor_actor_kernel::kernel::actor::actor_system::{
   configuration::ShutdownHooksSettings, termination::TerminationFuture, ActorSystem,

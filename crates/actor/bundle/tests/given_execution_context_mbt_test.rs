@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{
-      coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+      coordinated_shutdown::settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
       ActorSystem,
     },
     scheduler::TaskExecutor,

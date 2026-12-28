@@ -42,7 +42,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{
-      configuration::DebugSettings, coordinated_shutdown::CoordinatedShutdownSettings, ActorSystem, WeakActorSystem,
+      configuration::DebugSettings, coordinated_shutdown::settings::CoordinatedShutdownSettings, ActorSystem,
+      WeakActorSystem,
     },
     dead_letter::{DeadLetter, SuppressedDeadLetter},
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics},

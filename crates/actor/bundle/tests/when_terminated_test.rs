@@ -36,8 +36,9 @@ use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
-  blocking::TerminationWaitError, configuration::FatalErrorSettings, coordinated_shutdown::CoordinatedShutdownSettings,
-  termination::TerminationFuture, ActorSystem, WeakActorSystem,
+  blocking::TerminationWaitError, configuration::FatalErrorSettings,
+  coordinated_shutdown::settings::CoordinatedShutdownSettings, termination::TerminationFuture, ActorSystem,
+  WeakActorSystem,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{GuardianSupervisorStrategy, SupervisorStrategy};

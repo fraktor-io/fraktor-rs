@@ -22,8 +22,8 @@ use core::{any::TypeId, time::Duration};
 use super::CoordinatedShutdownSettings;
 use crate::kernel::{
   actor::actor_system::coordinated_shutdown::{
-    ClusterDowningReason, ClusterJoinUnsuccessfulReason, CoordinatedShutdownConfig, Reason, ShutdownPhaseConfig,
-    ShutdownReasonOverride,
+    settings::CoordinatedShutdownConfig, ClusterDowningReason, ClusterJoinUnsuccessfulReason, Reason,
+    ShutdownPhaseConfig, ShutdownReasonOverride,
   },
   actor::setup::ActorSystemSetup,
 };

@@ -41,7 +41,8 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::backoff::{
-  BackoffOnFailureOptions, BackoffOnStopOptions, BackoffOptionsError, BackoffOpts, BackoffSupervisor,
+  options::{BackoffOnFailureOptions, BackoffOnStopOptions, BackoffOptionsError},
+  BackoffOpts, BackoffSupervisor,
 };
 use fraktor_actor_kernel::kernel::pattern::{
   backoff::CurrentChild, backoff::GetCurrentChild, backoff::GetRestartCount, backoff::Reset, backoff::RestartCount,

@@ -36,7 +36,8 @@ use super::{finite_duration, CoordinatedShutdown, ShutdownLog, RUNNING_JVM_HOOK}
 use super::{CoordinatedShutdownFuture, ProcessExitContext};
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
-  CoordinatedShutdownConfig, CoordinatedShutdownSettings, ShutdownPhaseConfig, UnknownReason,
+  settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
+  ShutdownPhaseConfig, UnknownReason,
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
 #[cfg(feature = "blocking-api")]
