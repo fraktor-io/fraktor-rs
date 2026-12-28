@@ -24437,10 +24437,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorFailureSpec
     test_cases_approx: 12
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: '原典12件のうち11件を移植して通る（#949）。残る1件（L306-319「stop (default supervisor strategy) if signal handler throws」）は利用者が定義したSignalを送るが、fraktorの Signal には利用者定義の種類がないため未移植のまま総数に含める。'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -24448,13 +24448,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 11
+    passing: 11
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_failure_spec.rs
   goal: null
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorInterceptorSpec.scala
   name: persistence-typed-tests:EventSourcedBehaviorInterceptorSpec
@@ -24523,7 +24523,7 @@ nodes:
   status: unported
   triage:
     kind: pending
-    reason: null
+    reason: '4件を2つの設定で実行するSpec。fraktorの EventSourcedBehavior には「Handled command ... resulting effect」の内部ログ、persistencePhase / persistenceId の文脈情報、use-context-logger-for-internal-logging の設定がなく、別名のロガーへ出す手段が crates/actor/typed にも必要なため未移植（#949）。'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -24698,10 +24698,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorStashSpec
     test_cases_approx: 15
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: '原典15件のうち14件を移植して通る（#949）。残る1件（L480-509「unstash messages after stashed GetState」）は内部メッセージ GetState / GetStateReply を使うが、fraktorにこの内部プロトコルがないため未移植のまま総数に含める。'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-terminated', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep']
@@ -24709,13 +24709,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 15
+    ported: 14
+    passing: 14
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_stash_spec.rs
   goal: null
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorTimersSpec.scala
   name: persistence-typed-tests:EventSourcedBehaviorTimersSpec
