@@ -41,7 +41,8 @@ use super::{
   remote_recipients::{RemoteRecipients, RETRY},
 };
 use crate::kernel::{
-  compression::AssociationCompression,
+  artery::artery_settings::CompressionValues,
+  compression::{AssociationCompression, InboundCompressions, TableKind},
   envelope::{CodecAssociation, EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, LaneEnvelope, PooledFrame},
   serialization::{ActorRefResolveCache, RemoteDaemonLookup, SerializerIdentities},
   sync::LockCell,
@@ -51,6 +52,10 @@ use crate::kernel::{
 /// (Codecs.scala:407-409,580-595).
 const SAMPLING: TimerKey = TimerKey::new(1);
 const SAMPLING_INTERVAL: Duration = Duration::from_nanos(HitSampler::NANOS_PER_SECOND);
+
+/// `AdvertiseActorRefsCompressionTable` and `AdvertiseClassManifestsCompressionTable` (Codecs.scala:344-345).
+const ADVERTISE_ACTOR_REFS: TimerKey = TimerKey::new(2);
+const ADVERTISE_MANIFESTS: TimerKey = TimerKey::new(3);
 
 /// Decodes framed headers, resolves actor references and samples compression hits per peer.
 ///
@@ -62,6 +67,7 @@ pub struct DecoderStage {
   lookup: Arc<dyn Fn(u64) -> Option<CodecAssociation> + Send + Sync>,
   clock: Arc<dyn Fn() -> u64 + Send + Sync>,
   remote_daemon: RemoteDaemonLookup,
+  compressions: Option<Arc<InboundCompressions>>,
 }
 
 impl DecoderStage {
@@ -79,6 +85,7 @@ impl DecoderStage {
       lookup: Arc::new(lookup),
       clock: Arc::new(clock),
       remote_daemon: Arc::new(|_: &ActorPath| None),
+      compressions: None,
     }
   }
 
@@ -89,6 +96,15 @@ impl DecoderStage {
   #[must_use]
   pub fn with_remote_daemon(mut self, find: impl Fn(&ActorPath) -> Option<ActorRef> + Send + Sync + 'static) -> Self {
     self.remote_daemon = Arc::new(find);
+    self
+  }
+
+  /// Offers the peers tables of what they send, on one timer for each enabled kind (Codecs.scala:411-418).
+  ///
+  /// Without it, the stage offers nothing, as in Pekko with `NoInboundCompressions`.
+  #[must_use]
+  pub fn with_inbound_compressions(mut self, compressions: Arc<InboundCompressions>) -> Self {
+    self.compressions = Some(compressions);
     self
   }
 }
@@ -118,6 +134,7 @@ struct Decoder {
   lookup: Arc<dyn Fn(u64) -> Option<CodecAssociation> + Send + Sync>,
   clock: Arc<dyn Fn() -> u64 + Send + Sync>,
   sampler: HitSampler,
+  compressions: Option<Arc<InboundCompressions>>,
 }
 
 impl Decoder {
@@ -127,12 +144,34 @@ impl Decoder {
     sample
   }
 
+  /// An advertisement timer fired (Codecs.scala:597-603).
+  fn advertise(&self, kind: TableKind) {
+    if let Some(compressions) = &self.compressions {
+      compressions.run_next_advertisement(kind, &*self.lookup);
+    }
+  }
+
+  /// Ids are looked up before anything is known about the origin (InboundCompressions.scala:145-146,178-179).
+  fn look_up(&self, header: &EnvelopeHeader, association: Option<&CodecAssociation>) {
+    let Some(compressions) = &self.compressions else {
+      return;
+    };
+    let is_id = |reference: &HeaderRef| matches!(reference, HeaderRef::Compressed(_));
+    if [&header.recipient, &header.sender].into_iter().flatten().any(is_id) {
+      compressions.look_up(header.origin_uid, TableKind::ActorRef, association);
+    }
+    if is_id(&header.manifest) {
+      compressions.look_up(header.origin_uid, TableKind::Manifest, association);
+    }
+  }
+
   /// Returns the envelope and whether its recipient is still to be created.
   fn decode(&mut self, frame: PooledFrame) -> Option<(LaneEnvelope<PooledFrame>, bool)> {
     let sample = self.samples();
     let (mut header, offset) = EnvelopeDecoder::decode_frame(frame.bytes())?;
     let is_literal = matches!(header.recipient, Some(HeaderRef::Literal(_)));
     let association = (self.lookup)(header.origin_uid).filter(|a| a.remote().uid() == header.origin_uid);
+    self.look_up(&header, association.as_ref());
     match &association {
       | Some(peer) => peer.with_compression(|tables| resolve(&mut header, Some(tables))),
       | None => resolve(&mut header, None),
@@ -144,6 +183,9 @@ impl Decoder {
     let sender = self.recipients.resolve(&header.sender);
     if let Some(peer) = association.as_ref().filter(|_| sample) {
       peer.with_compression(|tables| count_hits(&header, unresolved, tables));
+      if let Some(compressions) = &self.compressions {
+        compressions.track(peer);
+      }
     }
     let serializers = self.serializers;
     let envelope =
@@ -168,12 +210,14 @@ impl Shared {
 
 impl TimerHandler for Shared {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError> {
-    if key != RETRY {
-      return self.advance(|decoder| decoder.sampler = decoder.sampler.on_tick((decoder.clock)()));
-    }
-    match self.advance(|decoder| decoder.recipients.retry())? {
-      | Some(envelope) => logic::forward(cx, Some(envelope)),
-      | None => Ok(()),
+    match key {
+      | RETRY => match self.advance(|decoder| decoder.recipients.retry())? {
+        | Some(envelope) => logic::forward(cx, Some(envelope)),
+        | None => Ok(()),
+      },
+      | ADVERTISE_ACTOR_REFS => self.advance(|decoder| decoder.advertise(TableKind::ActorRef)),
+      | ADVERTISE_MANIFESTS => self.advance(|decoder| decoder.advertise(TableKind::Manifest)),
+      | _ => self.advance(|decoder| decoder.sampler = decoder.sampler.on_tick((decoder.clock)())),
     }
   }
 }
@@ -202,6 +246,7 @@ impl FlowStage for DecoderStage {
       lookup: Arc::clone(&self.lookup),
       clock: Arc::clone(&self.clock),
       sampler: HitSampler::new((self.clock)()),
+      compressions: self.compressions.clone(),
     };
     let shared = Shared(Arc::new(LockCell::new(SpinLockFactory.new_lock(), Some(decoder))));
     registry.attach(id, Box::new(shared.clone()));
@@ -217,9 +262,18 @@ impl FlowStage for DecoderStage {
         | None => logic::forward::<LaneEnvelope<PooledFrame>>(cx, None),
       }
     });
-    let sampling = timers.clone();
+    let scheduled = timers.clone();
+    let advertised = self.compressions.as_ref().map(|compressions| *compressions.settings());
     stage.set_pre_start(move |_| {
-      sampling.schedule_with_fixed_delay(SAMPLING, SAMPLING_INTERVAL, SAMPLING_INTERVAL);
+      scheduled.schedule_with_fixed_delay(SAMPLING, SAMPLING_INTERVAL, SAMPLING_INTERVAL);
+      if let Some(CompressionValues { actor_refs, manifests, .. }) = advertised {
+        for (key, table) in [(ADVERTISE_ACTOR_REFS, actor_refs), (ADVERTISE_MANIFESTS, manifests)] {
+          let interval = table.advertisement_interval;
+          if table.enabled() && !interval.is_zero() {
+            scheduled.schedule_with_fixed_delay(key, interval, interval);
+          }
+        }
+      }
       Ok(())
     });
     stage.set_post_stop(move || {

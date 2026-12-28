@@ -16,6 +16,8 @@
 
 //! The compression state of one association and one UID of its peer.
 
+use core::mem::swap;
+
 use fraktor_remote_domain::compression_table::TableVersion;
 
 use super::{CompressionTable, InboundCompression, OutboundCompression};
@@ -83,6 +85,10 @@ impl<T: Clone + PartialEq> PeerCompression<T> {
     if peer_uid != self.peer_uid {
       *self = Self::new(peer_uid);
     }
+  }
+
+  pub(super) const fn swap_outbound(&mut self, other: &mut Self) {
+    swap(&mut self.outbound, &mut other.outbound);
   }
 
   pub(super) fn clear_outbound(&mut self) {

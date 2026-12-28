@@ -47,6 +47,11 @@ impl CountedCompression {
     self.hits.get_or_insert_with(|| HitCounter::new(self.capacity, self.sketch)).hit(entry);
   }
 
+  /// Whether a hit or a lookup opened the inbound table.
+  pub(super) const fn is_open(&self) -> bool {
+    self.hits.is_some()
+  }
+
   /// The advertisement timer fired: the table on offer again, or a new one of the entries counted
   /// most (`runNextTableAdvertisement`). `may_offer` is whether a new table may start.
   pub(super) fn next_advertisement(&mut self, may_offer: bool) -> Option<CompressionTable<Arc<str>>> {

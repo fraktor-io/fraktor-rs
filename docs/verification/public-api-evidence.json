@@ -3482,6 +3482,17 @@
     ],
     "scope": "The elements of a received ActorSelectionMessage and its fan-out flag. The kernel's unit tests in received_selection_test.rs cover how an actor resumes such a selection."
   },
+  "remote-inbound-compressions": {
+    "mbt": [
+      "remote-inbound-compressions"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_inbound_compressions_contract.qnt#onlyConnectedPeersAreOffered",
+      "crates/remote/kernel/specs/interface/remote_inbound_compressions_contract.qnt#peersAreIsolated",
+      "crates/remote/kernel/specs/interface/remote_inbound_compressions_contract.qnt#resendsAreBounded"
+    ],
+    "scope": "The two advertisement timers of the decoder stage with two peers: each peer is offered the table of its own frames, an offer is resent three times and then given up, and a peer that is gone or quarantined loses the tables of both kinds. The replay drives the real stage on a manual clock."
+  },
   "segmented-recency-list": {
     "mbt": [
       "segmented-recency-list"

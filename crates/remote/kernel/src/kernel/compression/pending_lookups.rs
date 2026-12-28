@@ -45,12 +45,27 @@ impl PendingLookups {
 
   /// Materialize just the counters that belong to the newly registered peer.
   pub(crate) fn on_handshake(&mut self, uid: u64, compression: &mut AssociationCompression) {
-    if self.actor_refs.remove(&uid) {
-      compression.look_up(TableKind::ActorRef);
+    for kind in self.take(uid).into_iter().flatten() {
+      compression.look_up(kind);
     }
-    if self.manifests.remove(&uid) {
-      compression.look_up(TableKind::Manifest);
+  }
+
+  /// Removes `uid` and returns the kinds that it looked up.
+  pub(super) fn take(&mut self, uid: u64) -> [Option<TableKind>; 2] {
+    [
+      self.actor_refs.remove(&uid).then_some(TableKind::ActorRef),
+      self.manifests.remove(&uid).then_some(TableKind::Manifest),
+    ]
+  }
+
+  /// The origins that wait for the timer of `kind`.
+  pub(super) fn origins(&self, kind: TableKind) -> impl Iterator<Item = u64> + '_ {
+    match kind {
+      | TableKind::ActorRef => &self.actor_refs,
+      | TableKind::Manifest => &self.manifests,
     }
+    .iter()
+    .copied()
   }
 
   /// Each timer visits its own origins. Closing an unassociated origin removes
