@@ -23,11 +23,9 @@ use fraktor_actor_typed::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_domain::{
-  effector::StashOverflowStrategy,
-  event_sourcing::{Recovery, RetentionCriteria},
-};
+use fraktor_persistence_kernel_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
+use fraktor_persistence_typed_domain::{effector::StashOverflowStrategy, event_sourcing::RetentionCriteria};
 
 use super::{effect_runner::dispatch, identity_adapter::IdentityAdapter, user_stash::UserStash, Effect, ReplyEffect};
 use crate::{signal::EffectorSignal, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig, SnapshotAdapter};

@@ -25,7 +25,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_persistence_domain::QueryCursor;
+use fraktor_persistence_kernel_domain::QueryCursor;
 use fraktor_persistence_port::{read_journal::ReadJournalError, PortFuture};
 use fraktor_stream_kernel::{
   async_time::{StageTimers, TimerHandler, TimerKey},

@@ -73,7 +73,8 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 
 | Crate | Role | Environment |
 |:---|:---|:---|
-| `fraktor-persistence-domain` | Event sourcing, at-least-once delivery, and `DurableStateRevision` | `no_std` |
+| `fraktor-persistence-kernel-domain` | Classic event sourcing, at-least-once delivery, query cursors, and `DurableStateRevision` | `no_std` |
+| `fraktor-persistence-typed-domain` | Effects, retention, failure backoff, and the state-sourced effector of typed persistent behaviors | `no_std` |
 | `fraktor-persistence-port` | Plugin contracts for journals, snapshots, durable state, and queries | `no_std` + `alloc` |
 | `fraktor-persistence-kernel` | Event sourcing recovery, delivery, and durable state logic, independent of any executor | `no_std` + `alloc` |
 | `fraktor-persistence-adaptor-std` | Blocking I/O bridge and file-based journal, snapshot, and durable state stores | `std` |

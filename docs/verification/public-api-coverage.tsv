@@ -801,115 +801,6 @@ pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_publis
 pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_state_recovery_timeout(mut self, timeout: Duration) -> Self	persistence-hocon-config
 pub const fn fraktor_persistence_adaptor_tokio::TokioJournal::new(inner: J, handle: Handle) -> Self	persistence-adaptor-tokio-plugin
 pub const fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::new(inner: S, handle: Handle) -> Self	persistence-adaptor-tokio-plugin
-pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
-pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
-pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
-pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::PersistenceIdScan::after_page(rows: usize, fresh: usize, wrapped: bool, passed: bool) -> Self	persistence-query-cursor
-pub const fn fraktor_persistence_domain::PersistenceIdScan::keeps(rows: usize, limit: usize, delivered: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
-pub const fn fraktor_persistence_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
-pub const fn fraktor_persistence_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool, beyond: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::after_row(row: u64, end: u64) -> (u64, bool)	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::captures_bound(captured: bool, live: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::in_range(next: u64, row: u64, end: u64) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::limit(size: usize) -> usize	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::on_deliver(self, delivered: u64, upper: bool) -> (Self, u64)	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::on_page_received(self, generation: u64, rows: usize, limit: usize, live: bool) -> Self	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::on_pull(self, buffered: usize, generation: u64) -> Self	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::reads_ahead(self, buffered: usize, live: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::reports_bound(rows: usize, positioned: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::upper_bound(to: u64, highest: u64, live: bool) -> u64	persistence-query-cursor
-pub const fn fraktor_persistence_domain::TimeUuid::order(self, other: Self) -> Ordering	persistence-query-cursor
-pub const fn fraktor_persistence_domain::TimeUuid::parse(text: &[u8]) -> Option<Self>	persistence-query-cursor
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver_with_existing(self, replaces_existing: bool) -> Option<Self>	persistence-delivery-window
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::last_delivery_id(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::max_unconfirmed(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::new(max_unconfirmed: u64) -> Self	data-value
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Self	persistence-delivery-window
-pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::unconfirmed(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::is_overdue(self, sent_at: Option<u64>, now: u64) -> bool	persistence-redelivery
-pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
-pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
-pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
-pub const fn fraktor_persistence_domain::durable_state::SideEffectOutcome::after<F>(self, step: &SideEffectKind<F>) -> Self	persistence-durable-state-behavior
-pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::catches_teardown_failure(self) -> bool	persistence-effector-lifecycle
-pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::ended(self) -> Self	persistence-effector-lifecycle
-pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::has_reached_running(self) -> bool	persistence-effector-lifecycle
-pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::is_busy(self) -> bool	persistence-effector-lifecycle
-pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::is_recovering(self) -> bool	persistence-effector-lifecycle
-pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::is_running(self) -> bool	persistence-effector-lifecycle
-pub const fn fraktor_persistence_domain::effector::EffectorPhase::classic_stash_capacity(limit: i64) -> Option<u64>	persistence-stash-capacity
-pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command(self, stashed: u64, stash_capacity: u64) -> CommandDecision	persistence-effector-phase
-pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command_with_backlog(self, stashed: u64, stash_capacity: Option<u64>) -> CommandDecision	persistence-stash-capacity
-pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_event(self, event: EffectorEvent) -> Option<Self>	persistence-effector-phase
-pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_stash_overflow(self, strategy: StashOverflowStrategy) -> Self	persistence-stash-capacity
-pub const fn fraktor_persistence_domain::effector::EventsourcedMode::can_persist(self) -> bool	persistence-eventsourced-mode
-pub const fn fraktor_persistence_domain::effector::EventsourcedMode::delete_messages_allowed(to_sequence_nr: u64, last_sequence_nr: u64) -> bool	persistence-eventsourced-mode
-pub const fn fraktor_persistence_domain::effector::EventsourcedMode::internal_stash_decision(stashed: u64, capacity: Option<u64>) -> CommandDecision	persistence-eventsourced-mode
-pub const fn fraktor_persistence_domain::effector::EventsourcedMode::next_processing_mode(pending_stashing: u64) -> Self	persistence-eventsourced-mode
-pub const fn fraktor_persistence_domain::effector::EventsourcedMode::on_stashing_complete(pending_stashing: u64) -> u64	persistence-eventsourced-mode
-pub const fn fraktor_persistence_domain::effector::EventsourcedMode::recovery_running(self) -> bool	persistence-eventsourced-mode
-pub const fn fraktor_persistence_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-stash-capacity
-pub const fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::from_general_strategy(strategy: StashOverflowStrategy) -> Self	persistence-typed-stash-overflow
-pub const fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::into_general_strategy(self) -> StashOverflowStrategy	persistence-typed-stash-overflow
-pub const fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::stops_actor(self) -> bool	persistence-typed-stash-overflow
-pub const fn fraktor_persistence_domain::effector::decide_typed_stash_overflow(strategy: TypedStashOverflowStrategy) -> TypedStashOverflowOutcome	persistence-typed-stash-overflow
-pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
-pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
-pub const fn fraktor_persistence_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
-pub const fn fraktor_persistence_domain::event_sourcing::Recovery::to_sequence_nr(self) -> u64	persistence-recovery
-pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::delete_upper_sequence_nr(self, snapshot_sequence_nr: u64) -> u64	persistence-retention
-pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::events_to_delete(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
-pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_after_recovery(self, events_replayed: u64) -> bool	persistence-retention
-pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_every(number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool) -> Option<Self>	persistence-retention
-pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshot_when(self, sequence_nr: u64) -> bool	persistence-retention
-pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshots_to_delete_after_events(self, events_deleted_to: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
-pub const fn fraktor_persistence_domain::event_sourcing::RetentionCriteria::snapshots_to_delete_after_save(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
-pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::new(raw: u64) -> Self	data-value
-pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::next(self) -> Option<Self>	persistence-sequence-nr
-pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
-pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
-pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::max_sequence_nr(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::max_timestamp(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
-pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
-pub const fn fraktor_persistence_domain::event_sourcing::effect_bridge::classify_effect_dispatch(kind: EffectKind, has_stop: bool, has_unstash: bool) -> EffectDispatchPlan	persistence-event-sourced-behavior-bridge
-pub const fn fraktor_persistence_domain::is_persistence_id(name: &[u8]) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::max_old_writers(self) -> u64	persistence-replay-filter
-pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::new(window_size: u64, max_old_writers: u64) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
-pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::window_size(self) -> u64	persistence-replay-filter
-pub const fn fraktor_persistence_domain::journal::ReplaySession::acknowledge(self) -> Option<Self>	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal::ReplaySession::batch_end(self, batch_size: u64) -> u64	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal::ReplaySession::complete_batch(self, batch_end: u64, replayed: u64) -> Option<Self>	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal::ReplaySession::new(from: u64, to: u64, max: u64, highest: u64) -> Option<Self>	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal::ReplaySession::next(self) -> u64	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal::ReplaySession::remaining(self) -> u64	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal::ResponseOrder::awaited(self) -> Option<u64>	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal::ResponseOrder::deliver(self, number: u64) -> Option<Self>	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal::ResponseOrder::new() -> Self	persistence-journal-domain
-pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::delay(self, attempt: u32) -> Duration	persistence-failure-backoff
-pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::new(min: Duration, max: Duration) -> Option<Self>	persistence-failure-backoff
-pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::next_restart(self, restarts: u32) -> Option<PendingRestart>	persistence-failure-backoff
-pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::with_max_restarts(mut self, max_restarts: NonZeroU32) -> Self	persistence-failure-backoff
-pub const fn fraktor_persistence_domain::journal_failure::JournalFailurePolicy::next_restart(self, restarts: u32, stop_requested: bool) -> Option<PendingRestart>	persistence-failure-backoff
-pub const fn fraktor_persistence_domain::plugin_drain::PluginDrainState::new() -> Self	persistence-plugin-termination
-pub const fn fraktor_persistence_domain::slice::PersistenceIdHash::slice(self) -> usize	persistence-slice-domain
-pub const fn fraktor_persistence_domain::slice::PersistenceIdHash::with_unit(self, unit: u16) -> Self	persistence-slice-domain
-pub const fn fraktor_persistence_domain::slice::SliceRanges::bounds(self, index: usize) -> Option<(usize, usize)>	persistence-slice-domain
-pub const fn fraktor_persistence_domain::slice::SliceRanges::new(number_of_ranges: usize) -> Option<Self>	persistence-slice-domain
-pub const fn fraktor_persistence_domain::state_effector::StateEffectorMachine::admit_command(self, stashed: u64, capacity: u64) -> StateCommandAdmit	persistence-state-sourced-effector
-pub const fn fraktor_persistence_domain::state_effector::StateEffectorMachine::committed_revision(self) -> DurableStateRevision	persistence-state-sourced-effector
-pub const fn fraktor_persistence_domain::state_effector::StateEffectorMachine::current_revision(self) -> DurableStateRevision	persistence-state-sourced-effector
-pub const fn fraktor_persistence_domain::state_effector::StateEffectorMachine::is_poisoned(self) -> bool	persistence-state-sourced-effector
-pub const fn fraktor_persistence_domain::state_effector::StateEffectorMachine::new() -> Self	persistence-state-sourced-effector
-pub const fn fraktor_persistence_domain::state_effector::StateEffectorMachine::phase(self) -> StateEffectorPhase	persistence-state-sourced-effector
-pub const fn fraktor_persistence_domain::state_effector::StateEffectorMachine::step(self, event: StateEffectorEvent) -> (Self, StateEffectorStep)	persistence-state-sourced-effector
 pub const fn fraktor_persistence_kernel::OperationTimeout::limit(self) -> Option<Duration>	persistence-operation-timeouts
 pub const fn fraktor_persistence_kernel::OperationTimeouts::uniform(timeout: OperationTimeout) -> Self	persistence-operation-timeouts
 pub const fn fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::new() -> Self	data-value
@@ -979,7 +870,6 @@ pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_mod
 pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_window_size(mut self, window_size: usize) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::protocol::WriteMessages::new(messages: Vec<PersistentEnvelope>, persistent_actor: ActorRef, actor_instance_id: i32) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::protocol::WriteMessages::with_bypass_circuit_breaker(mut self, bypass: bool) -> Self	persistence-journal-actor
-pub const fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::classic_stash_capacity(limit: i64) -> Option<NonZeroU64>	persistence-stash-capacity
 pub const fn fraktor_persistence_kernel::replay::ReplayFilter::from_non_zero(mode: ReplayFilterMode, window_size: NonZeroUsize, max_old_writers: NonZeroUsize) -> Self	persistence-replay-filter
 pub const fn fraktor_persistence_kernel::replay::ReplayFilter::is_failed(&self) -> bool	persistence-replay-filter
 pub const fn fraktor_persistence_kernel::replay::ReplayFilter::warnings(&self) -> u64	persistence-replay-filter
@@ -993,6 +883,82 @@ pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::snapsh
 pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_circuit_breaker(mut self, settings: CircuitBreakerSettings) -> Self	persistence-snapshot-store
 pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_only_one_snapshot(mut self, only_one: bool) -> Self	persistence-snapshot-store
 pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_snapshot_is_optional(mut self, optional: bool) -> Self	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
+pub const fn fraktor_persistence_kernel_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_kernel_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
+pub const fn fraktor_persistence_kernel_domain::DurableStateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::PersistenceIdScan::after_page(rows: usize, fresh: usize, wrapped: bool, passed: bool) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::PersistenceIdScan::keeps(rows: usize, limit: usize, delivered: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool, beyond: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::after_row(row: u64, end: u64) -> (u64, bool)	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::captures_bound(captured: bool, live: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::in_range(next: u64, row: u64, end: u64) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::limit(size: usize) -> usize	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::on_deliver(self, delivered: u64, upper: bool) -> (Self, u64)	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::on_page_received(self, generation: u64, rows: usize, limit: usize, live: bool) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::on_pull(self, buffered: usize, generation: u64) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::reads_ahead(self, buffered: usize, live: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::reports_bound(rows: usize, positioned: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::QueryCursor::upper_bound(to: u64, highest: u64, live: bool) -> u64	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::TimeUuid::order(self, other: Self) -> Ordering	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::TimeUuid::parse(text: &[u8]) -> Option<Self>	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::deliver_with_existing(self, replaces_existing: bool) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::last_delivery_id(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::max_unconfirmed(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::new(max_unconfirmed: u64) -> Self	data-value
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Self	persistence-delivery-window
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::unconfirmed(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy::is_overdue(self, sent_at: Option<u64>, now: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::classic_stash_capacity(limit: i64) -> Option<u64>	persistence-stash-capacity
+pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::on_command(self, stashed: u64, stash_capacity: u64) -> CommandDecision	persistence-effector-phase
+pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::on_command_with_backlog(self, stashed: u64, stash_capacity: Option<u64>) -> CommandDecision	persistence-stash-capacity
+pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::on_event(self, event: EffectorEvent) -> Option<Self>	persistence-effector-phase
+pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::on_stash_overflow(self, strategy: StashOverflowStrategy) -> Self	persistence-stash-capacity
+pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::can_persist(self) -> bool	persistence-eventsourced-mode
+pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::delete_messages_allowed(to_sequence_nr: u64, last_sequence_nr: u64) -> bool	persistence-eventsourced-mode
+pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::internal_stash_decision(stashed: u64, capacity: Option<u64>) -> CommandDecision	persistence-eventsourced-mode
+pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::next_processing_mode(pending_stashing: u64) -> Self	persistence-eventsourced-mode
+pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::on_stashing_complete(pending_stashing: u64) -> u64	persistence-eventsourced-mode
+pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::recovery_running(self) -> bool	persistence-eventsourced-mode
+pub const fn fraktor_persistence_kernel_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-stash-capacity
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::Recovery::to_sequence_nr(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SequenceNr::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SequenceNr::next(self) -> Option<Self>	persistence-sequence-nr
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::max_sequence_nr(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::max_timestamp(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
+pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
+pub const fn fraktor_persistence_kernel_domain::is_persistence_id(name: &[u8]) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_kernel_domain::journal::ReplayFilterBounds::max_old_writers(self) -> u64	persistence-replay-filter
+pub const fn fraktor_persistence_kernel_domain::journal::ReplayFilterBounds::new(window_size: u64, max_old_writers: u64) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
+pub const fn fraktor_persistence_kernel_domain::journal::ReplayFilterBounds::window_size(self) -> u64	persistence-replay-filter
+pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::acknowledge(self) -> Option<Self>	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::batch_end(self, batch_size: u64) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::complete_batch(self, batch_end: u64, replayed: u64) -> Option<Self>	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::new(from: u64, to: u64, max: u64, highest: u64) -> Option<Self>	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::next(self) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::remaining(self) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::journal::ResponseOrder::awaited(self) -> Option<u64>	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::journal::ResponseOrder::deliver(self, number: u64) -> Option<Self>	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::journal::ResponseOrder::new() -> Self	persistence-journal-domain
+pub const fn fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState::new() -> Self	persistence-plugin-termination
+pub const fn fraktor_persistence_kernel_domain::slice::PersistenceIdHash::slice(self) -> usize	persistence-slice-domain
+pub const fn fraktor_persistence_kernel_domain::slice::PersistenceIdHash::with_unit(self, unit: u16) -> Self	persistence-slice-domain
+pub const fn fraktor_persistence_kernel_domain::slice::SliceRanges::bounds(self, index: usize) -> Option<(usize, usize)>	persistence-slice-domain
+pub const fn fraktor_persistence_kernel_domain::slice::SliceRanges::new(number_of_ranges: usize) -> Option<Self>	persistence-slice-domain
 pub const fn fraktor_persistence_port::durable_state::DurableStateError::is_revision_conflict(&self) -> bool	persistence-durable-state-error
 pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
@@ -1017,6 +983,7 @@ pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_retenti
 pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_capacity(mut self, capacity: NonZeroU64) -> Self	persistence-typed-effector
 pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self	persistence-typed-stash-overflow
 pub const fn fraktor_persistence_typed::JournalFailureError::cause(&self) -> &ActorError	persistence-typed-effector
+pub const fn fraktor_persistence_typed::PersistenceConfig::classic_stash_capacity(limit: i64) -> Option<NonZeroU64>	persistence-stash-capacity
 pub const fn fraktor_persistence_typed::RecoveryTimedOutError::new(message: String) -> Self	persistence-typed-effector
 pub const fn fraktor_persistence_typed::durable_state::Effect::delete() -> EffectBuilder<S>	persistence-durable-state-behavior
 pub const fn fraktor_persistence_typed::durable_state::Effect::none() -> EffectBuilder<S>	persistence-durable-state-behavior
@@ -1031,6 +998,43 @@ pub const fn fraktor_persistence_typed::state::StateSourcedEffectorConfig::with_
 pub const fn fraktor_persistence_typed::state::StateSourcedEffectorConfig::with_recovery_timeout(mut self, timeout: Duration) -> Self	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed::state::StateSourcedEffectorConfig::with_stash_capacity(mut self, capacity: NonZeroU64) -> Self	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed::state::StateSourcedEffectorConfig::with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
+pub const fn fraktor_persistence_typed_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
+pub const fn fraktor_persistence_typed_domain::StateRevision::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_typed_domain::StateRevision::next(self) -> Option<Self>	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::StateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_typed_domain::durable_state::SideEffectOutcome::after<F>(self, step: &SideEffectKind<F>) -> Self	persistence-durable-state-behavior
+pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::catches_teardown_failure(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::ended(self) -> Self	persistence-effector-lifecycle
+pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::has_reached_running(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::is_busy(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::is_recovering(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::is_running(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_typed_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-typed-stash-overflow
+pub const fn fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::from_general_strategy(strategy: StashOverflowStrategy) -> Self	persistence-typed-stash-overflow
+pub const fn fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::into_general_strategy(self) -> StashOverflowStrategy	persistence-typed-stash-overflow
+pub const fn fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::stops_actor(self) -> bool	persistence-typed-stash-overflow
+pub const fn fraktor_persistence_typed_domain::effector::decide_typed_stash_overflow(strategy: TypedStashOverflowStrategy) -> TypedStashOverflowOutcome	persistence-typed-stash-overflow
+pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::delete_upper_sequence_nr(self, snapshot_sequence_nr: u64) -> u64	persistence-retention
+pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::events_to_delete(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
+pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::snapshot_after_recovery(self, events_replayed: u64) -> bool	persistence-retention
+pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::snapshot_every(number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool) -> Option<Self>	persistence-retention
+pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::snapshot_when(self, sequence_nr: u64) -> bool	persistence-retention
+pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::snapshots_to_delete_after_events(self, events_deleted_to: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
+pub const fn fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::snapshots_to_delete_after_save(self, snapshot_sequence_nr: u64, only_one_snapshot: bool) -> Option<u64>	persistence-retention
+pub const fn fraktor_persistence_typed_domain::event_sourcing::effect_bridge::classify_effect_dispatch(kind: EffectKind, has_stop: bool, has_unstash: bool) -> EffectDispatchPlan	persistence-event-sourced-behavior-bridge
+pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff::delay(self, attempt: u32) -> Duration	persistence-failure-backoff
+pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff::new(min: Duration, max: Duration) -> Option<Self>	persistence-failure-backoff
+pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff::next_restart(self, restarts: u32) -> Option<PendingRestart>	persistence-failure-backoff
+pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff::with_max_restarts(mut self, max_restarts: NonZeroU32) -> Self	persistence-failure-backoff
+pub const fn fraktor_persistence_typed_domain::journal_failure::JournalFailurePolicy::next_restart(self, restarts: u32, stop_requested: bool) -> Option<PendingRestart>	persistence-failure-backoff
+pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::admit_command(self, stashed: u64, capacity: u64) -> StateCommandAdmit	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::committed_revision(self) -> StateRevision	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::current_revision(self) -> StateRevision	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::is_poisoned(self) -> bool	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::new() -> Self	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::phase(self) -> StateEffectorPhase	persistence-state-sourced-effector
+pub const fn fraktor_persistence_typed_domain::state_effector::StateEffectorMachine::step(self, event: StateEffectorEvent) -> (Self, StateEffectorStep)	persistence-state-sourced-effector
 pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::is_tls(self) -> bool	remote-adaptor-std-tcp
@@ -2348,23 +2352,24 @@ pub const fraktor_persistence::config::PluginConfigResolver::JOURNAL_FALLBACK_PA
 pub const fraktor_persistence::config::PluginConfigResolver::SNAPSHOT_STORE_FALLBACK_PATH: &str	persistence-hocon-config
 pub const fraktor_persistence::config::PluginConfigResolver::STATE_FALLBACK_PATH: &str	persistence-hocon-config
 pub const fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize	persistence-adaptor-std-storage
-pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
-pub const fraktor_persistence_domain::durable_state::SideEffectOutcome::NONE: Self	persistence-durable-state-behavior
-pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
-pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
-pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
-pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
-pub const fraktor_persistence_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
-pub const fraktor_persistence_domain::slice::NUMBER_OF_SLICES: usize	persistence-slice-domain
-pub const fraktor_persistence_domain::slice::PersistenceIdHash::EMPTY: Self	persistence-slice-domain
 pub const fraktor_persistence_kernel::extension::Persistence::NUMBER_OF_SLICES: usize	persistence-slice-and-runtime-config
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID: &'static str	persistence-plugins
-pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
-pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
+pub const fraktor_persistence_kernel_domain::DurableStateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_kernel_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
+pub const fraktor_persistence_kernel_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
+pub const fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
+pub const fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
+pub const fraktor_persistence_kernel_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
+pub const fraktor_persistence_kernel_domain::slice::NUMBER_OF_SLICES: usize	persistence-slice-domain
+pub const fraktor_persistence_kernel_domain::slice::PersistenceIdHash::EMPTY: Self	persistence-slice-domain
 pub const fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
+pub const fraktor_persistence_typed::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
+pub const fraktor_persistence_typed::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
+pub const fraktor_persistence_typed_domain::StateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_typed_domain::durable_state::SideEffectOutcome::NONE: Self	persistence-durable-state-behavior
 pub const fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::VERSION: u8	data-value
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_BUFFERS: usize	data-value
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_LARGE_BUFFERS: usize	data-value
@@ -2757,31 +2762,6 @@ pub enum fraktor_edge_kernel_domain::wire::EdgePayloadProgress	edge-frame-limit
 pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
 pub enum fraktor_persistence::config::PersistenceConfigError	persistence-hocon-config
-pub enum fraktor_persistence_domain::PersistenceIdScan	persistence-query-cursor
-pub enum fraktor_persistence_domain::PersistenceMode	data-value
-pub enum fraktor_persistence_domain::QueryCursor	persistence-query-cursor
-pub enum fraktor_persistence_domain::durable_state::CommandDisposition	persistence-durable-state-behavior
-pub enum fraktor_persistence_domain::durable_state::PrimaryEffect<S>	persistence-durable-state-behavior
-pub enum fraktor_persistence_domain::durable_state::StoreOperation<S>	persistence-durable-state-behavior
-pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
-pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
-pub enum fraktor_persistence_domain::effector::EffectorLifecycle	data-value
-pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
-pub enum fraktor_persistence_domain::effector::EventsourcedMode	data-value
-pub enum fraktor_persistence_domain::effector::StashOverflowStrategy	persistence-stash-capacity
-pub enum fraktor_persistence_domain::effector::TypedStashOverflowOutcome	persistence-typed-stash-overflow
-pub enum fraktor_persistence_domain::effector::TypedStashOverflowStrategy	persistence-typed-stash-overflow
-pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
-pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
-pub enum fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind	persistence-event-sourced-behavior-bridge
-pub enum fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind<F = ()>	persistence-event-sourced-behavior-bridge
-pub enum fraktor_persistence_domain::journal::ReplayFilterConfigError	data-value
-pub enum fraktor_persistence_domain::journal_failure::JournalFailurePolicy	data-value
-pub enum fraktor_persistence_domain::plugin_drain::PluginDrainAction	persistence-plugin-termination
-pub enum fraktor_persistence_domain::plugin_drain::PluginDrainPhase	persistence-plugin-termination
-pub enum fraktor_persistence_domain::state_effector::StateCommandAdmit	persistence-state-sourced-effector
-pub enum fraktor_persistence_domain::state_effector::StateEffectorEvent	persistence-state-sourced-effector
-pub enum fraktor_persistence_domain::state_effector::StateEffectorPhase	persistence-state-sourced-effector
 pub enum fraktor_persistence_kernel::OperationTimeout	persistence-operation-timeouts
 pub enum fraktor_persistence_kernel::adapter::EventAdaptersError	persistence-event-adapters
 pub enum fraktor_persistence_kernel::classic::EventsourcedError	persistence-classic-eventsourced
@@ -2801,6 +2781,17 @@ pub enum fraktor_persistence_kernel::journal::protocol::WriteResponse	persistenc
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceCommand	data-value
 pub enum fraktor_persistence_kernel::permitter::RecoveryPermitterError	persistence-recovery-permitter
 pub enum fraktor_persistence_kernel::replay::ReplayFilterMode	data-value
+pub enum fraktor_persistence_kernel_domain::PersistenceIdScan	persistence-query-cursor
+pub enum fraktor_persistence_kernel_domain::QueryCursor	persistence-query-cursor
+pub enum fraktor_persistence_kernel_domain::effector::CommandDecision	data-value
+pub enum fraktor_persistence_kernel_domain::effector::EffectorEvent	data-value
+pub enum fraktor_persistence_kernel_domain::effector::EffectorPhase	data-value
+pub enum fraktor_persistence_kernel_domain::effector::EventsourcedMode	data-value
+pub enum fraktor_persistence_kernel_domain::effector::StashOverflowStrategy	persistence-stash-capacity
+pub enum fraktor_persistence_kernel_domain::event_sourcing::Recovery	data-value
+pub enum fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError	data-value
+pub enum fraktor_persistence_kernel_domain::plugin_drain::PluginDrainAction	persistence-plugin-termination
+pub enum fraktor_persistence_kernel_domain::plugin_drain::PluginDrainPhase	persistence-plugin-termination
 pub enum fraktor_persistence_port::durable_state::DurableStateError	data-value
 pub enum fraktor_persistence_port::journal::JournalError	data-value
 pub enum fraktor_persistence_port::read_journal::ReadJournalError	data-value
@@ -2821,6 +2812,21 @@ pub enum fraktor_persistence_typed::signal::EffectorSignal	persistence-typed-eff
 pub enum fraktor_persistence_typed::signal::EventSourcedSignal	persistence-typed-effector
 pub enum fraktor_persistence_typed::state::DurableStateSignal	persistence-state-sourced-effector
 pub enum fraktor_persistence_typed::state::StateEffectorSignal	persistence-state-sourced-effector
+pub enum fraktor_persistence_typed_domain::PersistenceMode	data-value
+pub enum fraktor_persistence_typed_domain::durable_state::CommandDisposition	persistence-durable-state-behavior
+pub enum fraktor_persistence_typed_domain::durable_state::PrimaryEffect<S>	persistence-durable-state-behavior
+pub enum fraktor_persistence_typed_domain::durable_state::StoreOperation<S>	persistence-durable-state-behavior
+pub enum fraktor_persistence_typed_domain::effector::EffectorLifecycle	data-value
+pub enum fraktor_persistence_typed_domain::effector::StashOverflowStrategy	persistence-typed-stash-overflow
+pub enum fraktor_persistence_typed_domain::effector::TypedStashOverflowOutcome	persistence-typed-stash-overflow
+pub enum fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy	persistence-typed-stash-overflow
+pub enum fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria	data-value
+pub enum fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectKind	persistence-event-sourced-behavior-bridge
+pub enum fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind<F = ()>	persistence-event-sourced-behavior-bridge
+pub enum fraktor_persistence_typed_domain::journal_failure::JournalFailurePolicy	data-value
+pub enum fraktor_persistence_typed_domain::state_effector::StateCommandAdmit	persistence-state-sourced-effector
+pub enum fraktor_persistence_typed_domain::state_effector::StateEffectorEvent	persistence-state-sourced-effector
+pub enum fraktor_persistence_typed_domain::state_effector::StateEffectorPhase	persistence-state-sourced-effector
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::tcp::TcpBindConfigError	remote-bind-config-refusal
 pub enum fraktor_remote_adaptor_std::tcp::TcpTransportError	remote-adaptor-std-tcp
@@ -5895,11 +5901,6 @@ pub fn fraktor_persistence_adaptor_tokio::TokioPortFuture::new(handle: Handle, f
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::owned(inner: S, owner: &TokioPluginExecutor) -> Self	persistence-adaptor-tokio-executor
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::owned_plugin_settings(owner: &TokioPluginExecutor, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-executor
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::plugin_settings(handle: Handle, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-plugin
-pub fn fraktor_persistence_domain::durable_state::EffectPlan::of(effect: PrimaryEffect<S>) -> Self	persistence-durable-state-behavior
-pub fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::parse_config_str(value: &str) -> Result<Self, UnknownTypedStashStrategy<'_>>	persistence-typed-stash-overflow
-pub fn fraktor_persistence_domain::plugin_drain::PluginDrainState::accept(&mut self) -> bool	persistence-plugin-termination
-pub fn fraktor_persistence_domain::plugin_drain::PluginDrainState::finish(&mut self) -> PluginDrainAction	persistence-plugin-termination
-pub fn fraktor_persistence_domain::plugin_drain::PluginDrainState::request_drain(&mut self) -> PluginDrainAction	persistence-plugin-termination
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError>	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::identity() -> Self	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::manifest(&self, event: &Message) -> Result<String, ActorError>	persistence-event-adapters
@@ -6050,9 +6051,6 @@ pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::lowest_sequen
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::new(payload: Vec<Arc<PersistentRepr>>) -> Result<Self, JournalError>	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::payload(&self) -> &[Arc<PersistentRepr>]	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::persistence_id(&self) -> &str	persistence-journal-actor
-pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::new(persistence_id: String) -> Self	persistence-stash-capacity
-pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::typed(persistence_id: String) -> Self	persistence-stash-capacity
-pub fn fraktor_persistence_kernel::lifecycle::PersistenceConfig::with_replay_window_size(mut self, window_size: usize) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::complete(&mut self, result: WriteResult) -> Vec<(String, u64, WriteResult)>	persistence-write-coordination
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::enqueue(&mut self, batch_id: u64, batch: JournalWriteBatch)	persistence-write-coordination
 pub fn fraktor_persistence_kernel::lifecycle::WriteCoordinator::is_in_flight(&self, persistence_id: &str) -> bool	persistence-write-coordination
@@ -6075,6 +6073,9 @@ pub fn fraktor_persistence_kernel::resolve_snapshot_store<'a, R: PersistencePlug
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static) -> Props	persistence-snapshot-store
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_context<S: SnapshotStorePort>(create: impl Fn(&mut ActorContext<'_>) -> Result<S, ExtensionError> + Send + Sync + 'static) -> Props	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_plugin_internal<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static, receive: impl Fn(&S, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-snapshot-store
+pub fn fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState::accept(&mut self) -> bool	persistence-plugin-termination
+pub fn fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState::finish(&mut self) -> PluginDrainAction	persistence-plugin-termination
+pub fn fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState::request_drain(&mut self) -> PluginDrainAction	persistence-plugin-termination
 pub fn fraktor_persistence_port::PersistencePluginId::as_str(&self) -> &str	data-value
 pub fn fraktor_persistence_port::PersistencePluginId::new(raw: impl AsRef<str>) -> Option<Self>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_durable_state_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
@@ -6267,6 +6268,9 @@ pub fn fraktor_persistence_typed::JournalFailureError::message(&self) -> &str	pe
 pub fn fraktor_persistence_typed::JournalFailureError::persist(persistence_id: &str, sequence_nr: u64, cause: ActorError) -> Self	persistence-typed-effector
 pub fn fraktor_persistence_typed::JournalFailureError::recovery(persistence_id: &str, sequence_nr: u64, cause: ActorError) -> Self	persistence-typed-effector
 pub fn fraktor_persistence_typed::JournalFailureError::snapshot_recovery(persistence_id: &str, cause: ActorError) -> Self	persistence-typed-effector
+pub fn fraktor_persistence_typed::PersistenceConfig::new(persistence_id: String) -> Self	persistence-stash-capacity
+pub fn fraktor_persistence_typed::PersistenceConfig::typed(persistence_id: String) -> Self	persistence-stash-capacity
+pub fn fraktor_persistence_typed::PersistenceConfig::with_replay_window_size(mut self, window_size: usize) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
 pub fn fraktor_persistence_typed::RecoveryTimedOutError::message(&self) -> &str	persistence-typed-effector
 pub fn fraktor_persistence_typed::SnapshotAdapter::adapt_from_journal(&self, payload: &Message) -> Result<S, ActorError>	persistence-typed-effector-config
 pub fn fraktor_persistence_typed::SnapshotAdapter::adapt_to_journal(&self, state: &S) -> Message	persistence-typed-effector-config
@@ -6346,6 +6350,8 @@ pub fn fraktor_persistence_typed::state::StateSourcedEffectorConfig::with_clock(
 pub fn fraktor_persistence_typed::state::StateSourcedEffectorConfig::with_on_persist_failure(mut self, strategy: BackoffSupervisorStrategy) -> Self	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed::state::StateSourcedEffectorConfig::with_signal_handler(mut self, handler: impl Fn(&S, &StateEffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static) -> Self	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed::state::StateSourcedEffectorConfig::with_tag(mut self, tag: impl Into<String>) -> Self	persistence-state-sourced-effector
+pub fn fraktor_persistence_typed_domain::durable_state::EffectPlan::of(effect: PrimaryEffect<S>) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::parse_config_str(value: &str) -> Result<Self, UnknownTypedStashStrategy<'_>>	persistence-typed-stash-overflow
 pub fn fraktor_remote::ProtobufTypeRegistryConfigExt::from_config(config: &Config) -> Result<Self, ConfigError>	remote-protobuf-allow-list-config
 pub fn fraktor_remote::StdRemoteBundle::association_registry<M>(local: UniqueAddress, settings: HandshakeSettings, config: &TcpBindConfig) -> Result<AssociationRegistry<M>, InvalidArterySetting>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<StdTcpListener, TcpTransportError>	remote-bundle
@@ -9907,129 +9913,6 @@ pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::persistence_i
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::remaining_attempts: usize	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::sequence_nr: u64	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::timestamp_millis: u64	persistence-adaptor-std-storage
-pub fraktor_persistence_domain::PersistenceIdScan::Drained	persistence-query-cursor
-pub fraktor_persistence_domain::PersistenceIdScan::Emit	persistence-query-cursor
-pub fraktor_persistence_domain::PersistenceIdScan::Next	persistence-query-cursor
-pub fraktor_persistence_domain::PersistenceIdScan::Restart	persistence-query-cursor
-pub fraktor_persistence_domain::PersistenceMode::Deferred	data-value
-pub fraktor_persistence_domain::PersistenceMode::Ephemeral	data-value
-pub fraktor_persistence_domain::PersistenceMode::Persisted	data-value
-pub fraktor_persistence_domain::QueryCursor::Cancelled	persistence-query-cursor
-pub fraktor_persistence_domain::QueryCursor::Completed	persistence-query-cursor
-pub fraktor_persistence_domain::QueryCursor::EmitBuffered	persistence-query-cursor
-pub fraktor_persistence_domain::QueryCursor::Failed	persistence-query-cursor
-pub fraktor_persistence_domain::QueryCursor::Fetching(u64)	persistence-query-cursor
-pub fraktor_persistence_domain::QueryCursor::Idle	persistence-query-cursor
-pub fraktor_persistence_domain::QueryCursor::WaitingPoll	persistence-query-cursor
-pub fraktor_persistence_domain::durable_state::CommandDisposition::Consumed	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::CommandDisposition::Stashed	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::CommandDisposition::Unhandled	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::EffectPlan::command: CommandDisposition	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::EffectPlan::store: StoreOperation<S>	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::PrimaryEffect::Delete	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::PrimaryEffect::Persist(S)	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::PrimaryEffect::PersistNothing	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::PrimaryEffect::Stash	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::PrimaryEffect::Unhandled	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::SideEffectOutcome::stops: bool	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::SideEffectOutcome::unstashes: bool	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::StoreOperation::Delete	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::StoreOperation::Nothing	persistence-durable-state-behavior
-pub fraktor_persistence_domain::durable_state::StoreOperation::Upsert(S)	persistence-durable-state-behavior
-pub fraktor_persistence_domain::effector::CommandDecision::Discard	data-value
-pub fraktor_persistence_domain::effector::CommandDecision::Handle	data-value
-pub fraktor_persistence_domain::effector::CommandDecision::Overflow	data-value
-pub fraktor_persistence_domain::effector::CommandDecision::Stash	data-value
-pub fraktor_persistence_domain::effector::EffectorEvent::PersistCompleted	data-value
-pub fraktor_persistence_domain::effector::EffectorEvent::PersistStarted	data-value
-pub fraktor_persistence_domain::effector::EffectorEvent::RecoveryCompleted	data-value
-pub fraktor_persistence_domain::effector::EffectorEvent::StopRequested	data-value
-pub fraktor_persistence_domain::effector::EffectorEvent::Terminated	data-value
-pub fraktor_persistence_domain::effector::EffectorLifecycle::HandlingCommands	data-value
-pub fraktor_persistence_domain::effector::EffectorLifecycle::PersistingEvents	data-value
-pub fraktor_persistence_domain::effector::EffectorLifecycle::ReplayingEvents	data-value
-pub fraktor_persistence_domain::effector::EffectorLifecycle::ReplayingSnapshot	data-value
-pub fraktor_persistence_domain::effector::EffectorLifecycle::RequestingRecoveryPermit	data-value
-pub fraktor_persistence_domain::effector::EffectorLifecycle::Stopped { reached_running: bool }	data-value
-pub fraktor_persistence_domain::effector::EffectorLifecycle::StoringSnapshot	data-value
-pub fraktor_persistence_domain::effector::EffectorPhase::Persisting { stop_requested: bool }	data-value
-pub fraktor_persistence_domain::effector::EffectorPhase::Ready	data-value
-pub fraktor_persistence_domain::effector::EffectorPhase::Recovering { stop_requested: bool }	data-value
-pub fraktor_persistence_domain::effector::EffectorPhase::Stopped	data-value
-pub fraktor_persistence_domain::effector::EffectorPhase::Stopping	data-value
-pub fraktor_persistence_domain::effector::EventsourcedMode::PersistingEvents	data-value
-pub fraktor_persistence_domain::effector::EventsourcedMode::ProcessingCommands	data-value
-pub fraktor_persistence_domain::effector::EventsourcedMode::Recovering	data-value
-pub fraktor_persistence_domain::effector::EventsourcedMode::RecoveryStarted	data-value
-pub fraktor_persistence_domain::effector::EventsourcedMode::Stopped	data-value
-pub fraktor_persistence_domain::effector::EventsourcedMode::WaitingRecoveryPermit	data-value
-pub fraktor_persistence_domain::effector::StashOverflowStrategy::Discard	persistence-stash-capacity
-pub fraktor_persistence_domain::effector::StashOverflowStrategy::Fail	persistence-stash-capacity
-pub fraktor_persistence_domain::effector::StashOverflowStrategy::Reply	persistence-stash-capacity
-pub fraktor_persistence_domain::effector::TypedStashOverflowOutcome::DropAndPublish	persistence-typed-stash-overflow
-pub fraktor_persistence_domain::effector::TypedStashOverflowOutcome::FailActor	persistence-typed-stash-overflow
-pub fraktor_persistence_domain::effector::TypedStashOverflowStrategy::Drop	persistence-typed-stash-overflow
-pub fraktor_persistence_domain::effector::TypedStashOverflowStrategy::Fail	persistence-typed-stash-overflow
-pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
-pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
-pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
-pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
-pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::publishes_unhandled: bool	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::stashes_command: bool	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::stops_after_side_effects: bool	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::unstashes_after_side_effects: bool	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::valid: bool	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::writes_journal: bool	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind::Persist { event_count: usize }	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind::PersistNothing	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind::Stash	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind::Unhandled	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind::Callback(F)	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind::Reply(F)	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind::Stop	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind::UnstashAll	persistence-event-sourced-behavior-bridge
-pub fraktor_persistence_domain::journal::ReplayFilterConfigError::ZeroMaxOldWriters	data-value
-pub fraktor_persistence_domain::journal::ReplayFilterConfigError::ZeroWindowSize	data-value
-pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::RestartWithBackoff(JournalFailureBackoff)	data-value
-pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::Stop	data-value
-pub fraktor_persistence_domain::journal_failure::PendingRestart::attempt: u32	data-value
-pub fraktor_persistence_domain::journal_failure::PendingRestart::delay: Duration	data-value
-pub fraktor_persistence_domain::plugin_drain::PluginDrainAction::Continue	persistence-plugin-termination
-pub fraktor_persistence_domain::plugin_drain::PluginDrainAction::ReplyDone	persistence-plugin-termination
-pub fraktor_persistence_domain::plugin_drain::PluginDrainPhase::Drained	persistence-plugin-termination
-pub fraktor_persistence_domain::plugin_drain::PluginDrainPhase::Draining	persistence-plugin-termination
-pub fraktor_persistence_domain::plugin_drain::PluginDrainPhase::Running	persistence-plugin-termination
-pub fraktor_persistence_domain::state_effector::StateCommandAdmit::HandleNow	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateCommandAdmit::Overflow	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateCommandAdmit::Stash	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateCommandAdmit::Stopped	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateCommandAdmit::Unhandled	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::BeginDelete	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::BeginPersist	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::Ended	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::GetFailed	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::GetSucceeded { revision: DurableStateRevision }	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::PermitGranted	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::PoisonPill { idle: bool }	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::RecoveryTimedOut	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::RevisionConflict	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::StashDrained	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::WriteFailed	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorEvent::WriteSucceeded	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorPhase::Persisting	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorPhase::Recovering	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorPhase::RequestingPermit	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorPhase::Running	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorPhase::Stopped	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorStep::accepted: bool	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorStep::cancel_timer: bool	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorStep::emit_recovery_completed: bool	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorStep::emit_recovery_failed: bool	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorStep::fail_actor: bool	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorStep::proposed_revision: Option<DurableStateRevision>	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorStep::return_permit: bool	persistence-state-sourced-effector
-pub fraktor_persistence_domain::state_effector::StateEffectorStep::stop_actor: bool	persistence-state-sourced-effector
 pub fraktor_persistence_kernel::OperationTimeout::After(Duration)	persistence-operation-timeouts
 pub fraktor_persistence_kernel::OperationTimeout::Unlimited	persistence-operation-timeouts
 pub fraktor_persistence_kernel::OperationTimeouts::journal: OperationTimeout	persistence-operation-timeouts
@@ -10143,18 +10026,6 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::SaveSnapshot { se
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::ScheduleBackoff { attempt: u32, delay: Duration }	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::StopActor	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceCommand::WriteBatch { session_id: u64, batch_id: u64, batches: Vec<JournalWriteBatch> }	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::journal_failure_policy: JournalFailurePolicy	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::journal_plugin_id: Option<PersistencePluginId>	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::persistence_id: String	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::recovery: Recovery	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_filter_mode: ReplayFilterMode	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_page_size: u64	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::replay_window_size: NonZeroUsize	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::retention: RetentionCriteria	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_is_optional: bool	persistence-snapshot-store
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_plugin_id: Option<PersistencePluginId>	data-value
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_capacity: Option<NonZeroU64>	persistence-stash-capacity
-pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_overflow_strategy: StashOverflowStrategy	persistence-stash-capacity
 pub fraktor_persistence_kernel::permitter::RecoveryPermitterError::NegativePermits { returned_by: String }	persistence-recovery-permitter
 pub fraktor_persistence_kernel::replay::ReplayFailure::cause: JournalError	persistence-port-future
 pub fraktor_persistence_kernel::replay::ReplayFailure::prefix: Vec<JournalRecord>	persistence-port-future
@@ -10192,6 +10063,50 @@ pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshots
 pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure::cause: ActorError	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure::criteria: SnapshotSelection	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsSuccess::criteria: SnapshotSelection	persistence-snapshot-store
+pub fraktor_persistence_kernel_domain::PersistenceIdScan::Drained	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::PersistenceIdScan::Emit	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::PersistenceIdScan::Next	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::PersistenceIdScan::Restart	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::QueryCursor::Cancelled	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::QueryCursor::Completed	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::QueryCursor::EmitBuffered	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::QueryCursor::Failed	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::QueryCursor::Fetching(u64)	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::QueryCursor::Idle	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::QueryCursor::WaitingPoll	persistence-query-cursor
+pub fraktor_persistence_kernel_domain::effector::CommandDecision::Discard	data-value
+pub fraktor_persistence_kernel_domain::effector::CommandDecision::Handle	data-value
+pub fraktor_persistence_kernel_domain::effector::CommandDecision::Overflow	data-value
+pub fraktor_persistence_kernel_domain::effector::CommandDecision::Stash	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorEvent::PersistCompleted	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorEvent::PersistStarted	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorEvent::RecoveryCompleted	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorEvent::StopRequested	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorEvent::Terminated	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Persisting { stop_requested: bool }	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Ready	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Recovering { stop_requested: bool }	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Stopped	data-value
+pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Stopping	data-value
+pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::PersistingEvents	data-value
+pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::ProcessingCommands	data-value
+pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::Recovering	data-value
+pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::RecoveryStarted	data-value
+pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::Stopped	data-value
+pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::WaitingRecoveryPermit	data-value
+pub fraktor_persistence_kernel_domain::effector::StashOverflowStrategy::Discard	persistence-stash-capacity
+pub fraktor_persistence_kernel_domain::effector::StashOverflowStrategy::Fail	persistence-stash-capacity
+pub fraktor_persistence_kernel_domain::effector::StashOverflowStrategy::Reply	persistence-stash-capacity
+pub fraktor_persistence_kernel_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
+pub fraktor_persistence_kernel_domain::event_sourcing::Recovery::Default	data-value
+pub fraktor_persistence_kernel_domain::event_sourcing::Recovery::None	data-value
+pub fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError::ZeroMaxOldWriters	data-value
+pub fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError::ZeroWindowSize	data-value
+pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainAction::Continue	persistence-plugin-termination
+pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainAction::ReplyDone	persistence-plugin-termination
+pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainPhase::Drained	persistence-plugin-termination
+pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainPhase::Draining	persistence-plugin-termination
+pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainPhase::Running	persistence-plugin-termination
 pub fraktor_persistence_port::durable_state::DurableStateError::IoFailure(Box<str>)	data-value
 pub fraktor_persistence_port::durable_state::DurableStateError::Rejected(Box<str>)	data-value
 pub fraktor_persistence_port::durable_state::DurableStateError::RevisionConflict { expected: u64, actual: u64 }	data-value
@@ -10315,6 +10230,18 @@ pub fraktor_persistence_typed::EffectorError::EventConversion(String)	persistenc
 pub fraktor_persistence_typed::EffectorError::InvalidConfiguration(String)	persistence-typed-effector
 pub fraktor_persistence_typed::EffectorError::NotReady	persistence-typed-effector
 pub fraktor_persistence_typed::EffectorError::SnapshotConversion(String)	persistence-typed-effector
+pub fraktor_persistence_typed::PersistenceConfig::journal_failure_policy: JournalFailurePolicy	data-value
+pub fraktor_persistence_typed::PersistenceConfig::journal_plugin_id: Option<PersistencePluginId>	data-value
+pub fraktor_persistence_typed::PersistenceConfig::persistence_id: String	data-value
+pub fraktor_persistence_typed::PersistenceConfig::recovery: Recovery	data-value
+pub fraktor_persistence_typed::PersistenceConfig::replay_filter_mode: ReplayFilterMode	data-value
+pub fraktor_persistence_typed::PersistenceConfig::replay_page_size: u64	data-value
+pub fraktor_persistence_typed::PersistenceConfig::replay_window_size: NonZeroUsize	data-value
+pub fraktor_persistence_typed::PersistenceConfig::retention: RetentionCriteria	data-value
+pub fraktor_persistence_typed::PersistenceConfig::snapshot_is_optional: bool	persistence-snapshot-store
+pub fraktor_persistence_typed::PersistenceConfig::snapshot_plugin_id: Option<PersistencePluginId>	data-value
+pub fraktor_persistence_typed::PersistenceConfig::stash_capacity: Option<NonZeroU64>	persistence-stash-capacity
+pub fraktor_persistence_typed::PersistenceConfig::stash_overflow_strategy: StashOverflowStrategy	persistence-stash-capacity
 pub fraktor_persistence_typed::signal::DeletionTarget::Criteria(SnapshotSelectionCriteria)	persistence-typed-effector
 pub fraktor_persistence_typed::signal::DeletionTarget::Individual(SnapshotMetadata)	persistence-typed-effector
 pub fraktor_persistence_typed::signal::EffectorSignal::Actor(Signal)	persistence-typed-effector
@@ -10336,6 +10263,88 @@ pub fraktor_persistence_typed::state::DurableStateSignal::RecoveryCompleted	pers
 pub fraktor_persistence_typed::state::DurableStateSignal::RecoveryFailed(ActorError)	persistence-state-sourced-effector
 pub fraktor_persistence_typed::state::StateEffectorSignal::Actor(Signal)	persistence-state-sourced-effector
 pub fraktor_persistence_typed::state::StateEffectorSignal::DurableState(DurableStateSignal)	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::PersistenceMode::Deferred	data-value
+pub fraktor_persistence_typed_domain::PersistenceMode::Ephemeral	data-value
+pub fraktor_persistence_typed_domain::PersistenceMode::Persisted	data-value
+pub fraktor_persistence_typed_domain::durable_state::CommandDisposition::Consumed	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::CommandDisposition::Stashed	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::CommandDisposition::Unhandled	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::EffectPlan::command: CommandDisposition	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::EffectPlan::store: StoreOperation<S>	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::PrimaryEffect::Delete	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::PrimaryEffect::Persist(S)	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::PrimaryEffect::PersistNothing	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::PrimaryEffect::Stash	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::PrimaryEffect::Unhandled	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::SideEffectOutcome::stops: bool	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::SideEffectOutcome::unstashes: bool	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::StoreOperation::Delete	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::StoreOperation::Nothing	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::durable_state::StoreOperation::Upsert(S)	persistence-durable-state-behavior
+pub fraktor_persistence_typed_domain::effector::EffectorLifecycle::HandlingCommands	data-value
+pub fraktor_persistence_typed_domain::effector::EffectorLifecycle::PersistingEvents	data-value
+pub fraktor_persistence_typed_domain::effector::EffectorLifecycle::ReplayingEvents	data-value
+pub fraktor_persistence_typed_domain::effector::EffectorLifecycle::ReplayingSnapshot	data-value
+pub fraktor_persistence_typed_domain::effector::EffectorLifecycle::RequestingRecoveryPermit	data-value
+pub fraktor_persistence_typed_domain::effector::EffectorLifecycle::Stopped { reached_running: bool }	data-value
+pub fraktor_persistence_typed_domain::effector::EffectorLifecycle::StoringSnapshot	data-value
+pub fraktor_persistence_typed_domain::effector::StashOverflowStrategy::Discard	persistence-typed-stash-overflow
+pub fraktor_persistence_typed_domain::effector::StashOverflowStrategy::Fail	persistence-typed-stash-overflow
+pub fraktor_persistence_typed_domain::effector::StashOverflowStrategy::Reply	persistence-typed-stash-overflow
+pub fraktor_persistence_typed_domain::effector::TypedStashOverflowOutcome::DropAndPublish	persistence-typed-stash-overflow
+pub fraktor_persistence_typed_domain::effector::TypedStashOverflowOutcome::FailActor	persistence-typed-stash-overflow
+pub fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::Drop	persistence-typed-stash-overflow
+pub fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::Fail	persistence-typed-stash-overflow
+pub fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::Disabled	data-value
+pub fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan::publishes_unhandled: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan::stashes_command: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan::stops_after_side_effects: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan::unstashes_after_side_effects: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan::valid: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan::writes_journal: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectKind::Persist { event_count: usize }	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectKind::PersistNothing	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectKind::Stash	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectKind::Unhandled	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind::Callback(F)	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind::Reply(F)	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind::Stop	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind::UnstashAll	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_typed_domain::journal_failure::JournalFailurePolicy::RestartWithBackoff(JournalFailureBackoff)	data-value
+pub fraktor_persistence_typed_domain::journal_failure::JournalFailurePolicy::Stop	data-value
+pub fraktor_persistence_typed_domain::journal_failure::PendingRestart::attempt: u32	data-value
+pub fraktor_persistence_typed_domain::journal_failure::PendingRestart::delay: Duration	data-value
+pub fraktor_persistence_typed_domain::state_effector::StateCommandAdmit::HandleNow	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateCommandAdmit::Overflow	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateCommandAdmit::Stash	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateCommandAdmit::Stopped	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateCommandAdmit::Unhandled	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::BeginDelete	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::BeginPersist	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::Ended	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::GetFailed	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::GetSucceeded { revision: StateRevision }	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::PermitGranted	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::PoisonPill { idle: bool }	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::RecoveryTimedOut	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::RevisionConflict	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::StashDrained	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::WriteFailed	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorEvent::WriteSucceeded	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorPhase::Persisting	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorPhase::Recovering	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorPhase::RequestingPermit	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorPhase::Running	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorPhase::Stopped	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorStep::accepted: bool	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorStep::cancel_timer: bool	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorStep::emit_recovery_completed: bool	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorStep::emit_recovery_failed: bool	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorStep::fail_actor: bool	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorStep::proposed_revision: Option<StateRevision>	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorStep::return_permit: bool	persistence-state-sourced-effector
+pub fraktor_persistence_typed_domain::state_effector::StateEffectorStep::stop_actor: bool	persistence-state-sourced-effector
 pub fraktor_remote_adaptor_std::TransportKind::ArteryAeronUdp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTcp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTlsTcp	remote-adaptor-std-tcp
@@ -11796,16 +11805,6 @@ pub mod fraktor_edge_port::frame	edge-port-dto
 pub mod fraktor_persistence::config	persistence-hocon-config
 pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
 pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
-pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
-pub mod fraktor_persistence_domain::durable_state	persistence-durable-state-behavior
-pub mod fraktor_persistence_domain::effector	namespace
-pub mod fraktor_persistence_domain::event_sourcing	namespace
-pub mod fraktor_persistence_domain::event_sourcing::effect_bridge	persistence-event-sourced-behavior-bridge
-pub mod fraktor_persistence_domain::journal	persistence-journal-domain
-pub mod fraktor_persistence_domain::journal_failure	namespace
-pub mod fraktor_persistence_domain::plugin_drain	persistence-plugin-termination
-pub mod fraktor_persistence_domain::slice	namespace
-pub mod fraktor_persistence_domain::state_effector	persistence-state-sourced-effector
 pub mod fraktor_persistence_kernel::adapter	namespace
 pub mod fraktor_persistence_kernel::classic	namespace
 pub mod fraktor_persistence_kernel::delivery	namespace
@@ -11819,6 +11818,12 @@ pub mod fraktor_persistence_kernel::replay	namespace
 pub mod fraktor_persistence_kernel::snapshot	persistence-snapshot-store
 pub mod fraktor_persistence_kernel::snapshot::protocol	persistence-snapshot-store
 pub mod fraktor_persistence_kernel::snapshot::protocol::delete_many	persistence-snapshot-store
+pub mod fraktor_persistence_kernel_domain::at_least_once_delivery	namespace
+pub mod fraktor_persistence_kernel_domain::effector	namespace
+pub mod fraktor_persistence_kernel_domain::event_sourcing	namespace
+pub mod fraktor_persistence_kernel_domain::journal	persistence-journal-domain
+pub mod fraktor_persistence_kernel_domain::plugin_drain	persistence-plugin-termination
+pub mod fraktor_persistence_kernel_domain::slice	namespace
 pub mod fraktor_persistence_port::durable_state	namespace
 pub mod fraktor_persistence_port::journal	namespace
 pub mod fraktor_persistence_port::read_journal	namespace
@@ -11832,6 +11837,12 @@ pub mod fraktor_persistence_typed::behavior	persistence-event-sourced-behavior-b
 pub mod fraktor_persistence_typed::durable_state	persistence-durable-state-behavior
 pub mod fraktor_persistence_typed::signal	persistence-typed-effector
 pub mod fraktor_persistence_typed::state	persistence-state-sourced-effector
+pub mod fraktor_persistence_typed_domain::durable_state	persistence-durable-state-behavior
+pub mod fraktor_persistence_typed_domain::effector	namespace
+pub mod fraktor_persistence_typed_domain::event_sourcing	namespace
+pub mod fraktor_persistence_typed_domain::event_sourcing::effect_bridge	persistence-event-sourced-behavior-bridge
+pub mod fraktor_persistence_typed_domain::journal_failure	namespace
+pub mod fraktor_persistence_typed_domain::state_effector	persistence-state-sourced-effector
 pub mod fraktor_remote_adaptor_std::tcp	namespace
 pub mod fraktor_remote_adaptor_std::tcp::stream	remote-stream-connection
 pub mod fraktor_remote_adaptor_std::tls	namespace
@@ -12617,26 +12628,6 @@ pub struct fraktor_persistence_adaptor_tokio::TokioJournal<J>	persistence-adapto
 pub struct fraktor_persistence_adaptor_tokio::TokioPluginExecutor	persistence-adaptor-tokio-executor
 pub struct fraktor_persistence_adaptor_tokio::TokioPortFuture<F: Future>	persistence-adaptor-tokio-executor
 pub struct fraktor_persistence_adaptor_tokio::TokioSnapshotStore<S>	persistence-adaptor-tokio-plugin
-pub struct fraktor_persistence_domain::DurableStateRevision	data-value
-pub struct fraktor_persistence_domain::TimeUuid	persistence-query-cursor
-pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
-pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
-pub struct fraktor_persistence_domain::durable_state::EffectPlan<S>	persistence-durable-state-behavior
-pub struct fraktor_persistence_domain::durable_state::SideEffectOutcome	persistence-durable-state-behavior
-pub struct fraktor_persistence_domain::effector::UnknownTypedStashStrategy<'a>	persistence-typed-stash-overflow
-pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
-pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
-pub struct fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan	persistence-event-sourced-behavior-bridge
-pub struct fraktor_persistence_domain::journal::ReplayFilterBounds	persistence-replay-filter
-pub struct fraktor_persistence_domain::journal::ReplaySession	persistence-journal-domain
-pub struct fraktor_persistence_domain::journal::ResponseOrder	persistence-journal-domain
-pub struct fraktor_persistence_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff
-pub struct fraktor_persistence_domain::journal_failure::PendingRestart	data-value
-pub struct fraktor_persistence_domain::plugin_drain::PluginDrainState	persistence-plugin-termination
-pub struct fraktor_persistence_domain::slice::PersistenceIdHash	persistence-slice-domain
-pub struct fraktor_persistence_domain::slice::SliceRanges	persistence-slice-domain
-pub struct fraktor_persistence_domain::state_effector::StateEffectorMachine	persistence-state-sourced-effector
-pub struct fraktor_persistence_domain::state_effector::StateEffectorStep	persistence-state-sourced-effector
 pub struct fraktor_persistence_kernel::OperationTimeouts	persistence-operation-timeouts
 pub struct fraktor_persistence_kernel::adapter::EventAdapter	persistence-event-adapters
 pub struct fraktor_persistence_kernel::adapter::EventAdapterSettings	persistence-event-adapters
@@ -12671,7 +12662,6 @@ pub struct fraktor_persistence_kernel::journal::protocol::NonPersistentRepr	pers
 pub struct fraktor_persistence_kernel::journal::protocol::ReplayBatchResponse	persistence-journal-actor
 pub struct fraktor_persistence_kernel::journal::protocol::ReplayMessages	persistence-journal-actor
 pub struct fraktor_persistence_kernel::journal::protocol::WriteMessages	persistence-journal-actor
-pub struct fraktor_persistence_kernel::lifecycle::PersistenceConfig	data-value
 pub struct fraktor_persistence_kernel::lifecycle::WriteCoordinator	persistence-write-coordination
 pub struct fraktor_persistence_kernel::permitter::RecoveryPermitGranted	persistence-recovery-permitter
 pub struct fraktor_persistence_kernel::permitter::RecoveryPermitter	persistence-recovery-permitter
@@ -12698,6 +12688,18 @@ pub struct fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata	pers
 pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshots	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsSuccess	persistence-snapshot-store
+pub struct fraktor_persistence_kernel_domain::DurableStateRevision	data-value
+pub struct fraktor_persistence_kernel_domain::TimeUuid	persistence-query-cursor
+pub struct fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow	data-value
+pub struct fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy	data-value
+pub struct fraktor_persistence_kernel_domain::event_sourcing::SequenceNr	data-value
+pub struct fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria	data-value
+pub struct fraktor_persistence_kernel_domain::journal::ReplayFilterBounds	persistence-replay-filter
+pub struct fraktor_persistence_kernel_domain::journal::ReplaySession	persistence-journal-domain
+pub struct fraktor_persistence_kernel_domain::journal::ResponseOrder	persistence-journal-domain
+pub struct fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState	persistence-plugin-termination
+pub struct fraktor_persistence_kernel_domain::slice::PersistenceIdHash	persistence-slice-domain
+pub struct fraktor_persistence_kernel_domain::slice::SliceRanges	persistence-slice-domain
 pub struct fraktor_persistence_port::PersistencePluginId	data-value
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value
@@ -12732,6 +12734,7 @@ pub struct fraktor_persistence_typed::EventRejectedError	persistence-typed-effec
 pub struct fraktor_persistence_typed::EventSourcedEffector<S, E, M: 'static>	persistence-typed-effector
 pub struct fraktor_persistence_typed::EventSourcedEffectorConfig<S, E>	persistence-typed-effector-config
 pub struct fraktor_persistence_typed::JournalFailureError	persistence-typed-effector
+pub struct fraktor_persistence_typed::PersistenceConfig	data-value
 pub struct fraktor_persistence_typed::RecoveryTimedOutError	persistence-typed-effector
 pub struct fraktor_persistence_typed::behavior::Effect<E, S>	persistence-event-sourced-behavior-bridge
 pub struct fraktor_persistence_typed::behavior::EffectBuilder<E, S>	persistence-event-sourced-behavior-bridge
@@ -12747,6 +12750,15 @@ pub struct fraktor_persistence_typed::signal::SnapshotMetadata	persistence-typed
 pub struct fraktor_persistence_typed::state::DurableStateStoreError	persistence-state-sourced-effector
 pub struct fraktor_persistence_typed::state::StateSourcedEffector<S, M: 'static>	persistence-state-sourced-effector
 pub struct fraktor_persistence_typed::state::StateSourcedEffectorConfig<S>	persistence-state-sourced-effector
+pub struct fraktor_persistence_typed_domain::StateRevision	data-value
+pub struct fraktor_persistence_typed_domain::durable_state::EffectPlan<S>	persistence-durable-state-behavior
+pub struct fraktor_persistence_typed_domain::durable_state::SideEffectOutcome	persistence-durable-state-behavior
+pub struct fraktor_persistence_typed_domain::effector::UnknownTypedStashStrategy<'a>	persistence-typed-stash-overflow
+pub struct fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan	persistence-event-sourced-behavior-bridge
+pub struct fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff
+pub struct fraktor_persistence_typed_domain::journal_failure::PendingRestart	data-value
+pub struct fraktor_persistence_typed_domain::state_effector::StateEffectorMachine	persistence-state-sourced-effector
+pub struct fraktor_persistence_typed_domain::state_effector::StateEffectorStep	persistence-state-sourced-effector
 pub struct fraktor_remote::StdRemoteBundle	remote-bundle
 pub struct fraktor_remote::TokioRemoteBundle	remote-bundle
 pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp

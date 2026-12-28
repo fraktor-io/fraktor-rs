@@ -39,7 +39,6 @@ use fraktor_actor_typed::{
   behavior::{Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup, PluginSettings},
   journal::{protocol::ReplayResponse, AsyncWriteJournal, JournalSettings, ReplayFilterSettings},
@@ -57,6 +56,7 @@ use fraktor_persistence_typed::{
   signal::{EffectorSignal, EventSourcedSignal},
   EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig,
 };
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 use fraktor_testkit_typed::ManualTime;
 
 use crate::{

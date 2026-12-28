@@ -1,8 +1,8 @@
 {
-  "spec": "crates/persistence/domain/specs/interface/persistence_domain_judgments_contract.qnt",
+  "spec": "crates/persistence/kernel-domain/specs/interface/persistence_domain_judgments_contract.qnt",
   "source": "crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs",
   "layer": "domain",
-  "target_crate": "fraktor-persistence-domain",
+  "target_crate": "fraktor-persistence-kernel-domain",
   "role": "negative",
   "mode": "quint-connect",
   "package": "fraktor-persistence-kernel",

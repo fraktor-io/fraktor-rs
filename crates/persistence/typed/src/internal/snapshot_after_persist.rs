@@ -23,7 +23,7 @@
 pub(crate) enum SnapshotAfterPersist {
   /// No snapshot is taken.
   NoSnapshot,
-  /// Snapshot triggered by [`RetentionCriteria`](fraktor_persistence_domain::event_sourcing::RetentionCriteria);
+  /// Snapshot triggered by [`RetentionCriteria`](fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria);
   /// triggers event/snapshot deletion on save success.
   SnapshotWithRetention,
   /// Snapshot triggered by `snapshot_when` or post-recovery catch-up (`#2495`);

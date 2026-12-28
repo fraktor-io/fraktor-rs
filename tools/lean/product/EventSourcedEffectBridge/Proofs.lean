@@ -2,7 +2,7 @@ import EventSourcedEffectBridge.Funs
 
 namespace EventSourcedEffectBridge.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_persistence_domain.event_sourcing.effect_bridge
+open Aeneas Aeneas.Std Result fraktor_persistence_typed_domain.event_sourcing.effect_bridge
 open effect_dispatch_plan effect_kind
 
 /- Apache Pekko v2.0.0, persistence-typed/internal/Running.scala:594-658.

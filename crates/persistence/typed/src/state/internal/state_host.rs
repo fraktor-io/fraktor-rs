@@ -26,11 +26,11 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, DeathPactError, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope},
 };
-use fraktor_persistence_domain::{
-  state_effector::{StateEffectorEvent, StateEffectorPhase},
-  DurableStateRevision,
-};
 use fraktor_persistence_kernel::permitter::RecoveryPermitGranted;
+use fraktor_persistence_typed_domain::{
+  state_effector::{StateEffectorEvent, StateEffectorPhase},
+  StateRevision,
+};
 
 use super::{
   signal_delivery::deliver_signal,
@@ -113,7 +113,7 @@ where
       | None => (config.initial_state)(),
     };
     self.cell.show(state);
-    let revision = DurableStateRevision::new(revision);
+    let revision = StateRevision::new(revision);
     end_recovery(&self.cell, self.cell.step(StateEffectorEvent::GetSucceeded { revision }));
     let completed = StateEffectorSignal::DurableState(DurableStateSignal::RecoveryCompleted);
     deliver_signal(ctx, &self.cell, &completed, false)?;

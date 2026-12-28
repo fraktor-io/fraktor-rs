@@ -21,7 +21,7 @@ use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{behavior::Behavior, context::ActorContext};
-use fraktor_persistence_domain::effector::EffectorLifecycle;
+use fraktor_persistence_typed_domain::effector::EffectorLifecycle;
 
 use crate::internal::SnapshotAfterPersist;
 

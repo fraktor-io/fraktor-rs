@@ -1,0 +1,41 @@
+{
+  "rust_paths": [
+    "crates/persistence/typed-domain/*",
+    "crates/persistence/typed-domain/src/effector/effector_lifecycle.rs",
+    "crates/persistence/typed-domain/src/effector/stash_overflow_strategy.rs",
+    "crates/persistence/typed-domain/src/effector/typed_stash_overflow_strategy.rs",
+    "crates/persistence/typed-domain/src/effector/typed_stash_overflow_outcome.rs",
+    "crates/persistence/typed-domain/src/effector/unknown_typed_stash_strategy.rs",
+    "crates/persistence/typed-domain/src/event_sourcing/retention_criteria.rs",
+    "crates/persistence/typed-domain/src/persistence_mode.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/PersistenceTypedDomain.lean",
+    "tools/lean/product/PersistenceTypedDomain/*"
+  ],
+  "axioms_file": "product/PersistenceTypedDomain/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/persistence/typed-domain",
+    "start_from": "crate::event_sourcing::retention_criteria::RetentionCriteria::snapshot_every,crate::event_sourcing::retention_criteria::RetentionCriteria::snapshot_when,crate::event_sourcing::retention_criteria::RetentionCriteria::snapshot_after_recovery,crate::event_sourcing::retention_criteria::RetentionCriteria::delete_upper_sequence_nr,crate::event_sourcing::retention_criteria::RetentionCriteria::events_to_delete,crate::event_sourcing::retention_criteria::RetentionCriteria::snapshots_to_delete_after_save,crate::event_sourcing::retention_criteria::RetentionCriteria::snapshots_to_delete_after_events,crate::persistence_mode::PersistenceMode::writes_journal,crate::persistence_mode::PersistenceMode::retains_writes,crate::effector::effector_lifecycle::EffectorLifecycle::is_recovering,crate::effector::effector_lifecycle::EffectorLifecycle::is_running,crate::effector::effector_lifecycle::EffectorLifecycle::is_busy,crate::effector::effector_lifecycle::EffectorLifecycle::has_reached_running,crate::effector::effector_lifecycle::EffectorLifecycle::ended,crate::effector::effector_lifecycle::EffectorLifecycle::catches_teardown_failure,crate::effector::stash_overflow_strategy::StashOverflowStrategy::stops_actor,crate::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy::from_general_strategy,crate::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy::into_general_strategy,crate::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy::stops_actor,crate::effector::typed_stash_overflow_outcome::decide_typed_stash_overflow",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "PersistenceTypedDomain.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/PersistenceTypedDomain/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/PersistenceTypedDomain/Funs.lean"
+      }
+    ]
+  }
+}

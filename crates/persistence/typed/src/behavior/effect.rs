@@ -19,7 +19,7 @@
 use super::{EffectBuilder, ReplyEffect, ReplyEffectWithStop};
 use alloc::{boxed::Box, vec, vec::Vec};
 use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_persistence_domain::event_sourcing::effect_bridge::{EffectKind, SideEffectKind};
+use fraktor_persistence_typed_domain::event_sourcing::effect_bridge::{EffectKind, SideEffectKind};
 
 pub(super) type SideEffect<S> = SideEffectKind<Box<dyn FnOnce(&S) + Send>>;
 

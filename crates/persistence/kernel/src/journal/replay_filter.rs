@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 
-use fraktor_persistence_domain::journal::ReplayFilterBounds;
+use fraktor_persistence_kernel_domain::journal::ReplayFilterBounds;
 
 use super::{
   protocol::{ReplayControl, ReplayResponse},

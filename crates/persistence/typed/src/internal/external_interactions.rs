@@ -26,13 +26,13 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
-use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   journal::protocol::{DeleteMessagesTo, ReplayControl, ReplayMessages},
   permitter::{RequestRecoveryPermit, ReturnRecoveryPermit},
   snapshot::protocol::{delete_many::DeleteSnapshots, LoadSnapshot, SaveSnapshot, SnapshotMetadata},
 };
+use fraktor_persistence_kernel_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use crate::internal::{EffectorCell, PredicateState, RecoveryTickEvent, SnapshotAfterPersist};

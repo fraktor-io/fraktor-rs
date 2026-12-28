@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_persistence_domain::effector::EventsourcedMode;
+use fraktor_persistence_kernel_domain::effector::EventsourcedMode;
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use super::{

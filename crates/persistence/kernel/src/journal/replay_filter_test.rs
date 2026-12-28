@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   sync::Arc,
 };
-use fraktor_persistence_domain::journal::ReplayFilterConfigError;
+use fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError;
 use fraktor_testkit::{
   event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit::TestProbe, test_kit_extension::TestTimeFactor,
 };

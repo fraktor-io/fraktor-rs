@@ -23,12 +23,12 @@ use fraktor_actor_typed::{
   behavior::{Behaviors, SupervisorStrategy},
   eventstream::{Dropped, EventStream},
 };
-use fraktor_persistence_domain::effector::TypedStashOverflowStrategy;
 use fraktor_persistence_kernel::extension::PersistenceSetup;
 use fraktor_persistence_typed::{
   durable_state::{DurableStateBehavior, Effect},
   state::StateSourcedEffectorConfig,
 };
+use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as ReplayResult, State, Step};
 use serde::{Deserialize, Serialize};

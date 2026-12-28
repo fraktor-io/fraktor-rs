@@ -28,12 +28,12 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
 use fraktor_persistence_kernel::{journal::JournalSettings, snapshot::SnapshotStoreSettings};
 use fraktor_persistence_typed::{
   signal::{DeletionTarget, EffectorSignal, EventSourcedSignal},
   EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig,
 };
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 
 use crate::{
   aggregate_fixture::{run_until_idle, Event, State},

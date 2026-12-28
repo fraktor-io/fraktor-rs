@@ -1,5 +1,5 @@
 /-
-Proofs about `StateEffectorMachine` (`crates/persistence/domain/src/state_effector/`, #948) against
+Proofs about `StateEffectorMachine` (`crates/persistence/typed-domain/src/state_effector/`, #948) against
 the Spec translated from
 `crates/persistence/typed/specs/interface/state_sourced_effector_contract.qnt`:
 
@@ -20,7 +20,7 @@ import StateSourcedEffector.Spec
 
 namespace StateSourcedEffector.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_persistence_domain StateSourcedEffector.Spec
+open Aeneas Aeneas.Std Result fraktor_persistence_typed_domain StateSourcedEffector.Spec
 open state_effector.state_effector_event state_effector.state_effector_phase
 open state_effector.state_effector_machine state_effector.state_effector_step
 
@@ -56,7 +56,7 @@ theorem recovery_permit_returned_on_recovery_exit (m : StateEffectorMachine)
 
 /- Informal: the recovery takes the revision of the store as it is (`Recovering.scala:171,193-196`). -/
 theorem a_recovery_starts_at_the_stored_revision (m : StateEffectorMachine)
-    (revision : durable_state_revision.DurableStateRevision) (hphase : m.phase = .Recovering) :
+    (revision : state_revision.StateRevision) (hphase : m.phase = .Recovering) :
     StateEffectorMachine.step m (.GetSucceeded revision) ⦃ next s =>
       next.phase = .Running ∧ next.committed = revision ∧ next.current = revision ∧
       next.poisoned = m.poisoned ∧ s.emit_recovery_completed = true ⦄ := by
@@ -76,18 +76,18 @@ theorem a_permit_is_held_or_goes_back (m : StateEffectorMachine) :
       StateEffectorStep.IGNORED]
 
 /- Informal: the revision after another one is one higher, and the last 64-bit one has none. -/
-theorem next_revision_is_the_proposal (revision : durable_state_revision.DurableStateRevision) :
-    ∃ next, durable_state_revision.DurableStateRevision.next revision = ok next ∧
+theorem next_revision_is_the_proposal (revision : state_revision.StateRevision) :
+    ∃ next, state_revision.StateRevision.next revision = ok next ∧
       next.map (·.raw.val) = proposal revision.raw.val := by
   have hnext := U64.checked_add_bv_spec revision.raw 1#u64
   cases hadd : U64.checked_add revision.raw 1#u64 with
   | none =>
-    refine ⟨none, by simp [durable_state_revision.DurableStateRevision.next, hadd, lift], ?_⟩
+    refine ⟨none, by simp [state_revision.StateRevision.next, hadd, lift], ?_⟩
     rw [hadd] at hnext
     have hlast : ¬ revision.raw.val + 1 < 2 ^ 64 := by scalar_tac
     simp only [proposal, hlast, ↓reduceIte, Option.map_none]
   | some raw =>
-    refine ⟨some ⟨raw⟩, by simp [durable_state_revision.DurableStateRevision.next, hadd, lift], ?_⟩
+    refine ⟨some ⟨raw⟩, by simp [state_revision.StateRevision.next, hadd, lift], ?_⟩
     rw [hadd] at hnext
     have hfits : revision.raw.val + 1 < 2 ^ 64 := by scalar_tac
     have hvalue : raw.val = revision.raw.val + 1 := by scalar_tac

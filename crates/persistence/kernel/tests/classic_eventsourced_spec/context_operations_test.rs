@@ -17,10 +17,10 @@
 //! The operations of `CommandContext` and `RecoveryContext`, and the hooks of
 //! `PersistentActorBehavior`, that the Quint replay does not reach, on a real actor.
 
-use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 use fraktor_persistence_kernel::snapshot::protocol::{
   delete_many::DeleteSnapshotsFailure, DeleteSnapshotFailure, SaveSnapshotFailure,
 };
+use fraktor_persistence_kernel_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
 
 use super::*;
 

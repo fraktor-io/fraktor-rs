@@ -2803,13 +2803,13 @@
   },
   "persistence-delivery-window": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#window_new_invariant",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#window_restore_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#deliver_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#deliver_preserves_invariant",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_is_idempotent",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#confirm_preserves_invariant"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#window_new_invariant",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#window_restore_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#deliver_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#deliver_preserves_invariant",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#confirm_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#confirm_is_idempotent",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#confirm_preserves_invariant"
     ],
     "scope": "Issue consecutive delivery ids under the unconfirmed cap, restore delivery snapshots even above a lowered cap, never deliver over the cap, and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
   },
@@ -2852,17 +2852,17 @@
   },
   "persistence-durable-state-revision": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#revision_accepts_only_successor",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#revision_rejects_stale",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#revision_next_is_accepted"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#revision_accepts_only_successor",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#revision_rejects_stale",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#revision_next_is_accepted"
     ],
     "scope": "Accept a durable-state write only when it names the stored revision plus one, and reject stale revisions, in the persistence domain value object and Lean 4."
   },
   "persistence-effector-lifecycle": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#effector_lifecycle_phases_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#teardown_failure_caught_iff_not_reached_running",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#effector_lifecycle_end_preserves_teardown_verdict"
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#effector_lifecycle_phases_spec",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#teardown_failure_caught_iff_not_reached_running",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#effector_lifecycle_end_preserves_teardown_verdict"
     ],
     "mbt": [
       "persistence-typed-four-phase"
@@ -2874,16 +2874,16 @@
   },
   "persistence-effector-phase": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#persist_starts_only_from_ready",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#stopped_is_terminal",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#stop_request_is_kept",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#command_gate_spec"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#persist_starts_only_from_ready",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stopped_is_terminal",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stop_request_is_kept",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#command_gate_spec"
     ],
     "mbt": [
       "persistence-effector"
     ],
     "quint": [
-      "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt#invariant"
+      "crates/persistence/kernel-domain/specs/interface/persistence_effector_contract.qnt#invariant"
     ],
     "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
   },
@@ -2909,7 +2909,7 @@
       "persistence-event-sourced-behavior-bridge-pool"
     ],
     "pbt": [
-      "crates/persistence/domain/src/event_sourcing/effect_bridge_test.rs#journal_and_command_dispositions_are_exclusive",
+      "crates/persistence/typed-domain/src/event_sourcing/effect_bridge_test.rs#journal_and_command_dispositions_are_exclusive",
       "crates/persistence/typed/tests/event_sourced_behavior_spec.rs#persist_an_event_then_reply",
       "crates/persistence/typed/tests/event_sourced_behavior_spec.rs#bounded_stash_drops_or_fails"
     ],
@@ -2920,11 +2920,11 @@
   },
   "persistence-eventsourced-mode": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_mode_recovery_and_persist_disjoint",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_next_processing_mode_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_stashing_complete_decrements",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_delete_messages_allowed_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_internal_stash_decision_spec"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_mode_recovery_and_persist_disjoint",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_next_processing_mode_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_stashing_complete_decrements",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_delete_messages_allowed_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_internal_stash_decision_spec"
     ],
     "mbt": [
       "persistence-classic-eventsourced"
@@ -2949,7 +2949,7 @@
       "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
     ],
     "pbt": [
-      "crates/persistence/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
+      "crates/persistence/typed-domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
     ],
     "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum."
   },
@@ -2980,17 +2980,17 @@
   },
   "persistence-journal-domain": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#response_deliver_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#response_order_starts_at_one",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_session_new_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_batch_end_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_complete_batch_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_acknowledge_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_acknowledged_once"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#response_deliver_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#response_order_starts_at_one",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_session_new_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_batch_end_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_complete_batch_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_acknowledge_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_acknowledged_once"
     ],
     "pbt": [
-      "crates/persistence/domain/src/journal_test.rs#batches_of_any_size_read_what_one_replay_reads",
-      "crates/persistence/domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
+      "crates/persistence/kernel-domain/src/journal_test.rs#batches_of_any_size_read_what_one_replay_reads",
+      "crates/persistence/kernel-domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
     ],
     "scope": "ResponseOrder delivers each response once and after all earlier ones. ReplaySession splits a replay into batches within its bounds and limit, and goes on only after the awaited acknowledgement."
   },
@@ -3009,13 +3009,13 @@
   },
   "persistence-mode": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_mode_write_spec"
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#persistence_mode_write_spec"
     ],
     "mbt": [
-      "persistence-effector"
+      "persistence-typed-domain-judgments"
     ],
     "quint": [
-      "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt#invariant"
+      "crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt#invariant"
     ],
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
@@ -3041,11 +3041,11 @@
   },
   "persistence-plugin-termination": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#plugin_drain_initial",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#plugin_accept_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#never_drains_with_open_calls",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#reply_done_iff_zero_inflight_when_draining",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#no_underflow"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#plugin_drain_initial",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#plugin_accept_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#never_drains_with_open_calls",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#reply_done_iff_zero_inflight_when_draining",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#no_underflow"
     ],
     "mbt": [
       "persistence-plugin-termination"
@@ -3104,35 +3104,35 @@
   },
   "persistence-query-cursor": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_pull_buffered",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_never_fetches_zero_limit",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_cancelled_ignores_late_page",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_stale_generation_ignored",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_finite_completes_on_empty_page",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_live_polls_on_empty_page",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_page_bound",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_cursor_advances_only_on_delivery",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_upper_bound_completes_even_when_live",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_inclusive_range",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_after_row_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_reports_bound_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_exclusive_resume",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_reads_ahead_iff_finite_and_drained",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_finite_ends_after_last_row",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_upper_bound_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_later_append_never_raises_bound",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_captures_bound_once",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_emits_iff_fresh",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_drained_iff_catalogue_read",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_restarts_once_at_the_end",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_next_has_a_position",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_keeps_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_valid_iff_not_blank",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_parse_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_rejects_wrong_length",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_order_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_order_antisymmetric",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_order_transitive"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_pull_buffered",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_never_fetches_zero_limit",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_cancelled_ignores_late_page",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_stale_generation_ignored",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_finite_completes_on_empty_page",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_live_polls_on_empty_page",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_page_bound",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_cursor_advances_only_on_delivery",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_upper_bound_completes_even_when_live",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_inclusive_range",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_after_row_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_reports_bound_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_exclusive_resume",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_reads_ahead_iff_finite_and_drained",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_finite_ends_after_last_row",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_upper_bound_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_later_append_never_raises_bound",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_captures_bound_once",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#id_scan_emits_iff_fresh",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#id_scan_drained_iff_catalogue_read",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#id_scan_restarts_once_at_the_end",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#id_scan_next_has_a_position",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#id_scan_keeps_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#persistence_id_valid_iff_not_blank",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#time_uuid_parse_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#time_uuid_rejects_wrong_length",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#time_uuid_order_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#time_uuid_order_antisymmetric",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#time_uuid_order_transitive"
     ],
     "mbt": [
       "persistence-query-cursor"
@@ -3153,8 +3153,8 @@
   },
   "persistence-recovery": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#recovery_snapshot_within_replay_bound",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#recovery_none_and_default_bounds"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#recovery_snapshot_within_replay_bound",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#recovery_none_and_default_bounds"
     ],
     "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
   },
@@ -3169,7 +3169,7 @@
   },
   "persistence-redelivery": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#redelivery_policy_spec"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#redelivery_policy_spec"
     ],
     "scope": "Select overdue deliveries for redelivery up to the burst limit and warn at the configured attempt, in the persistence domain value object and Lean 4."
   },
@@ -3193,19 +3193,26 @@
   },
   "persistence-retention": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_when_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#events_deleted_only_on_request",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_save_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_events_spec"
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#snapshot_every_rejects_zero",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#snapshot_when_spec",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#snapshot_after_recovery_spec",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#delete_upper_never_beyond_snapshot",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#events_to_delete_never_beyond_snapshot",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#events_deleted_only_on_request",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#snapshots_after_save_spec",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#snapshots_after_events_spec"
     ],
-    "scope": "Decide automatic snapshots, the event deletion bound of snapshot-count retention, never beyond the saved snapshot, and the snapshot deletion bounds after a save and after an event deletion, in the persistence domain value object and Lean 4."
+    "mbt": [
+      "persistence-typed-domain-judgments"
+    ],
+    "quint": [
+      "crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt#invariant"
+    ],
+    "scope": "Decide automatic snapshots, the snapshot after a recovery, the event deletion bound of snapshot-count retention, never beyond the saved snapshot, and the snapshot deletion bounds after a save and after an event deletion, in the persistence domain value object and Lean 4."
   },
   "persistence-sequence-nr": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#sequence_nr_next_spec"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#sequence_nr_next_spec"
     ],
     "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
   },
@@ -3225,14 +3232,14 @@
   },
   "persistence-slice-domain": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_hash_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_slice_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#slice_ranges_new_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#slice_ranges_bounds_spec"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#persistence_id_hash_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#persistence_id_slice_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#slice_ranges_new_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#slice_ranges_bounds_spec"
     ],
     "pbt": [
-      "crates/persistence/domain/src/slice_test.rs#the_slices_of_pekko",
-      "crates/persistence/domain/src/slice_test.rs#only_divisors_split_the_slices"
+      "crates/persistence/kernel-domain/src/slice_test.rs#the_slices_of_pekko",
+      "crates/persistence/kernel-domain/src/slice_test.rs#only_divisors_split_the_slices"
     ],
     "scope": "The slice of a persistence id for every hash, and the slices of every accepted number of ranges."
   },
@@ -3247,9 +3254,9 @@
   },
   "persistence-snapshot-selection": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#criteria_matches_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#criteria_limit_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#none_criteria_matches_no_saved_snapshot"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#criteria_matches_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#criteria_limit_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#none_criteria_matches_no_saved_snapshot"
     ],
     "scope": "Match snapshots against inclusive sequence and timestamp bounds and lower the sequence bound to a replay limit in the persistence domain value object and Lean 4."
   },
@@ -3266,13 +3273,13 @@
   },
   "persistence-stash-capacity": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#command_with_backlog_gate_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#command_with_backlog_unbounded_never_overflows",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#stash_overflow_strategy_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#classic_stash_capacity_spec"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#command_with_backlog_gate_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#command_with_backlog_unbounded_never_overflows",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stash_overflow_strategy_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#classic_stash_capacity_spec"
     ],
     "pbt": [
-      "crates/persistence/kernel/tests/persistence_kernel_test.rs#persistence_config_has_the_stash_defaults_of_pekko"
+      "crates/persistence/typed/src/persistence_config_test.rs#persistence_config_has_the_stash_defaults_of_pekko"
     ],
     "scope": "Classic unbounded default and failing bounded overflow alongside the typed default of 4096 in PersistenceConfig, and the admission and overflow decisions of the persistence domain in Lean 4 (#2515, #2516)."
   },
@@ -3350,16 +3357,17 @@
   },
   "persistence-typed-stash-overflow": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#drop_strategy_never_fails_actor",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#fail_strategy_always_fails_actor",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#consistent_with_general_strategy",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#typed_stash_setting_round_trip"
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#general_strategy_stops_only_on_fail",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#drop_strategy_never_fails_actor",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#fail_strategy_always_fails_actor",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#consistent_with_general_strategy",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#typed_stash_setting_round_trip"
     ],
     "mbt": [
       "persistence-typed-stash-overflow"
     ],
     "pbt": [
-      "crates/persistence/domain/src/effector/typed_stash_overflow_strategy_test.rs#typed_policy_defaults_to_drop_and_accepts_only_drop_or_fail",
+      "crates/persistence/typed-domain/src/effector/typed_stash_overflow_strategy_test.rs#typed_policy_defaults_to_drop_and_accepts_only_drop_or_fail",
       "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs#default_drop_names_the_rejected_command_and_preserves_the_first",
       "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs#fail_returns_the_only_permit_without_dropping"
     ],

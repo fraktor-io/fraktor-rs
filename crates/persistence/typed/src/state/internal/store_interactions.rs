@@ -33,9 +33,10 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_domain::state_effector::{StateEffectorEvent, StateEffectorStep};
 use fraktor_persistence_kernel::permitter::{RequestRecoveryPermit, ReturnRecoveryPermit};
+use fraktor_persistence_kernel_domain::DurableStateRevision;
 use fraktor_persistence_port::PortFuture;
+use fraktor_persistence_typed_domain::state_effector::{StateEffectorEvent, StateEffectorStep};
 
 use super::{state_reply::StateReply, store_call::StoreCall, PendingWrite, StateCell};
 use crate::{internal::IncarnationReply, state::DurableStateStoreError};
@@ -91,11 +92,12 @@ pub(crate) fn begin_write<S, M: 'static>(
   value: Option<Message>,
   write: PendingWrite<S, M>,
 ) -> Result<Behavior<M>, ActorError> {
-  let Some(revision) = cell.step(event).proposed_revision else {
+  let Some(proposed) = cell.step(event).proposed_revision else {
     let cause = ActorError::message("the last revision has been stored");
     let error = DurableStateStoreError::persist(cell.persistence_id(), cell.last_revision(), false, cause.clone());
     return Err(ActorError::from(error).with_cause(cause));
   };
+  let revision = DurableStateRevision::new(proposed.value());
   cell.hold_write(write);
   let store = cell.store();
   let persistence_id = cell.persistence_id().into();

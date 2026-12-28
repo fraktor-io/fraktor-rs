@@ -21,13 +21,13 @@ use core::{any::type_name, num::NonZeroU64};
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 use fraktor_actor_typed::{context::ActorContext, stash::StashOverflowError};
-use fraktor_persistence_domain::effector::{
+use fraktor_persistence_typed_domain::effector::{
   decide_typed_stash_overflow, TypedStashOverflowOutcome, TypedStashOverflowStrategy,
 };
-use fraktor_persistence_kernel::lifecycle::PersistenceConfig;
 use spin::Mutex;
 
 use super::{DroppedCommand, Input};
+use crate::PersistenceConfig;
 
 pub(crate) fn handle_typed_stash_overflow<M: Send + 'static>(
   ctx: &mut dyn ActorContext<M>,

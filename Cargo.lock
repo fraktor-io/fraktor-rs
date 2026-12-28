@@ -587,7 +587,6 @@ dependencies = [
  "fraktor-config-kernel",
  "fraktor-persistence-adaptor-std",
  "fraktor-persistence-adaptor-tokio",
- "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",
@@ -603,8 +602,8 @@ dependencies = [
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
+ "fraktor-persistence-kernel-domain",
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",
  "fraktor-testkit",
@@ -632,10 +631,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fraktor-persistence-domain"
-version = "0.0.0"
-
-[[package]]
 name = "fraktor-persistence-kernel"
 version = "0.0.0"
 dependencies = [
@@ -643,7 +638,7 @@ dependencies = [
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-persistence-domain",
+ "fraktor-persistence-kernel-domain",
  "fraktor-persistence-port",
  "fraktor-testkit",
  "fraktor-testkit-itf",
@@ -651,6 +646,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "fraktor-persistence-kernel-domain"
+version = "0.0.0"
 
 [[package]]
 name = "fraktor-persistence-port"
@@ -662,7 +661,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
- "fraktor-persistence-domain",
+ "fraktor-persistence-kernel-domain",
  "fraktor-persistence-port",
  "fraktor-stream",
  "fraktor-stream-kernel",
@@ -681,8 +680,8 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
- "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
+ "fraktor-persistence-kernel-domain",
  "fraktor-persistence-port",
  "fraktor-testkit",
 ]
@@ -695,10 +694,11 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "fraktor-actor-typed",
- "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
+ "fraktor-persistence-kernel-domain",
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",
+ "fraktor-persistence-typed-domain",
  "fraktor-testkit-itf",
  "fraktor-testkit-typed",
  "quint-connect",
@@ -706,6 +706,10 @@ dependencies = [
  "serde_json",
  "spin",
 ]
+
+[[package]]
+name = "fraktor-persistence-typed-domain"
+version = "0.0.0"
 
 [[package]]
 name = "fraktor-remote"

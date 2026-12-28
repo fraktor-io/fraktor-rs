@@ -17,7 +17,7 @@
 //! Reply decisions that can end the actor.
 
 use super::{Effect, ReplyEffect};
-use fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind;
+use fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectKind;
 
 /// A reply or explicit non-reply that may be followed by a stop.
 #[must_use]

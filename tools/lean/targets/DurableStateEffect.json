@@ -1,12 +1,12 @@
 {
   "rust_paths": [
-    "crates/persistence/domain/src/durable_state.rs",
-    "crates/persistence/domain/src/durable_state/command_disposition.rs",
-    "crates/persistence/domain/src/durable_state/effect_plan.rs",
-    "crates/persistence/domain/src/durable_state/primary_effect.rs",
-    "crates/persistence/domain/src/durable_state/side_effect_outcome.rs",
-    "crates/persistence/domain/src/durable_state/store_operation.rs",
-    "crates/persistence/domain/src/event_sourcing/effect_bridge/side_effect_kind.rs"
+    "crates/persistence/typed-domain/src/durable_state.rs",
+    "crates/persistence/typed-domain/src/durable_state/command_disposition.rs",
+    "crates/persistence/typed-domain/src/durable_state/effect_plan.rs",
+    "crates/persistence/typed-domain/src/durable_state/primary_effect.rs",
+    "crates/persistence/typed-domain/src/durable_state/side_effect_outcome.rs",
+    "crates/persistence/typed-domain/src/durable_state/store_operation.rs",
+    "crates/persistence/typed-domain/src/event_sourcing/effect_bridge/side_effect_kind.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -15,7 +15,7 @@
   ],
   "axioms_file": "product/DurableStateEffect/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/persistence/domain",
+    "crate_dir": "crates/persistence/typed-domain",
     "start_from": "crate::durable_state::effect_plan::EffectPlan::of,crate::durable_state::side_effect_outcome::SideEffectOutcome::NONE,crate::durable_state::side_effect_outcome::SideEffectOutcome::after",
     "rustc_cap_lints": true,
     "cargo_args": [

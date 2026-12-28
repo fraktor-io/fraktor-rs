@@ -1,6 +1,6 @@
 /-
 Proofs about `JournalFailurePolicy` and `JournalFailureBackoff`
-(`crates/persistence/domain/src/journal_failure/`, #2400), against the rules of Apache Pekko v2.0.0 in
+(`crates/persistence/typed-domain/src/journal_failure/`, #2400), against the rules of Apache Pekko v2.0.0 in
 `Spec.lean`, which cites the source lines:
 
 | rule                                    | theorem                              |
@@ -26,7 +26,7 @@ import JournalFailureRestart.Spec
 
 namespace JournalFailureRestart
 
-open Aeneas Aeneas.Std Result fraktor_persistence_domain
+open Aeneas Aeneas.Std Result fraktor_persistence_typed_domain
 open journal_failure.journal_failure_backoff journal_failure.journal_failure_policy
 open journal_failure.pending_restart
 

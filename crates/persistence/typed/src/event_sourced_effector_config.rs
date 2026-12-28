@@ -21,12 +21,11 @@ use core::num::NonZeroU64;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::behavior::BackoffSupervisorStrategy;
-use fraktor_persistence_domain::effector::TypedStashOverflowStrategy;
-use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
-use fraktor_persistence_kernel::lifecycle::PersistenceConfig;
+use fraktor_persistence_kernel_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
+use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, event_sourcing::RetentionCriteria};
 
-use crate::{internal::NoOpSnapshotAdapter, signal::EffectorSignal, EventAdapter, SnapshotAdapter};
+use crate::{internal::NoOpSnapshotAdapter, signal::EffectorSignal, EventAdapter, PersistenceConfig, SnapshotAdapter};
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
 type ApplyEvent<S, E> = Arc<dyn Fn(S, &E) -> S + Send + Sync>;
@@ -106,8 +105,7 @@ where
 
   /// Limits how many commands can wait in the internal stash during recovery, writing, or
   /// snapshotting (`EventSourcedBehavior.withStashCapacity`). The default is
-  /// [`PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY`](fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY)
-  /// (`4096`).
+  /// [`PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY`] (`4096`).
   #[must_use]
   pub const fn with_stash_capacity(mut self, capacity: NonZeroU64) -> Self {
     self.persistence.stash_capacity = Some(capacity);

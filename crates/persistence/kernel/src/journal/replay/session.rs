@@ -17,7 +17,7 @@
 //! One replay in batches.
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_persistence_domain::journal::ReplaySession;
+use fraktor_persistence_kernel_domain::journal::ReplaySession;
 
 use crate::journal::protocol::ReplayMessages;
 

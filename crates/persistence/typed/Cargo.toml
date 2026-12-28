@@ -20,9 +20,10 @@ workspace = true
 fraktor-actor-kernel.workspace = true
 fraktor-actor-port.workspace = true
 fraktor-actor-typed.workspace = true
-fraktor-persistence-domain.workspace = true
 fraktor-persistence-kernel.workspace = true
+fraktor-persistence-kernel-domain.workspace = true
 fraktor-persistence-port.workspace = true
+fraktor-persistence-typed-domain.workspace = true
 # The lock of the state a behavior shares with its handle, with the version and features of `fraktor-actor-typed`.
 spin = { version = "0.9", default-features = false, features = ["spin_mutex"] }
 
