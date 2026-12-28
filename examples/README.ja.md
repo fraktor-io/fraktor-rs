@@ -143,10 +143,10 @@ uv run python3 scripts/check_examples_output.py --all-features
 | アクタータイマー | [`classic_timers`](examples/actor/classic/classic_timers.rs) | [`typed_timer_buncher`](examples/actor/typed/typed_timer_buncher.rs) | Classic の `Timers` と `Behaviors::with_timers` |
 | スケジューラ | [`classic_scheduler`](examples/actor/classic/classic_scheduler.rs) | [`typed_scheduler`](examples/actor/typed/typed_scheduler.rs) | `ActorSystem::scheduler()` による単発・固定遅延・固定レート実行とキャンセル |
 | 受信タイムアウト | [`classic_receive_timeout`](examples/actor/classic/classic_receive_timeout.rs) | [`typed_receive_timeout`](examples/actor/typed/typed_receive_timeout.rs) | `ReceiveTimeout` メッセージと `ActorContext::set_receive_timeout` / `cancel_receive_timeout` |
-| 振る舞い切り替え・FSM | [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs), [`classic_fsm_buncher`](examples/actor/classic/classic_fsm_buncher.rs) | [`typed_fsm_buncher`](examples/actor/typed/typed_fsm_buncher.rs) | `change_behavior` / `push_behavior`・`Fsm` と、次の `Behavior` を返す設計 |
+| 振る舞い切り替え・FSM | [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs), [`classic_fsm_buncher`](examples/actor/classic/classic_fsm_buncher.rs) | [`typed_hotswap_become`](examples/actor/typed/typed_hotswap_become.rs), [`typed_fsm_buncher`](examples/actor/typed/typed_fsm_buncher.rs) | `change_behavior` / `push_behavior`・`Fsm` と、次の `Behavior` を返す設計 |
 | スタッシュ | [`classic_stash_protocol`](examples/actor/classic/classic_stash_protocol.rs) | [`typed_stash_buffer`](examples/actor/typed/typed_stash_buffer.rs) | `stash` / `unstash_all` と `Behaviors::with_stash`・`StashBuffer` |
 | EventStream・DeadLetter | [`classic_event_stream_dead_letter`](examples/actor/classic/classic_event_stream_dead_letter.rs) | [`typed_event_stream`](examples/actor/typed/typed_event_stream.rs) | `EventStream` による `DeadLetter` と親チャネルの購読 |
-| ルータ | [`classic_router_pool_group`](examples/actor/classic/classic_router_pool_group.rs), [`classic_consistent_hashing_router`](examples/actor/classic/classic_consistent_hashing_router.rs), [`classic_custom_routing_logic`](examples/actor/classic/classic_custom_routing_logic.rs), [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | [`typed_routers`](examples/actor/typed/typed_routers.rs) | Classic の pool / group / コンシステントハッシュ / カスタム `RoutingLogic` と、`Routers::pool` / `Routers::group` |
+| ルータ | [`classic_router_pool_group`](examples/actor/classic/classic_router_pool_group.rs), [`classic_consistent_hashing_router`](examples/actor/classic/classic_consistent_hashing_router.rs), [`classic_custom_routing_logic`](examples/actor/classic/classic_custom_routing_logic.rs), [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | [`typed_routers`](examples/actor/typed/typed_routers.rs), [`typed_consistent_hashing_router`](examples/actor/typed/typed_consistent_hashing_router.rs) | Classic の pool / group / コンシステントハッシュ / カスタム `RoutingLogic` と、`Routers::pool` / `Routers::group` |
 | ロギング | [`classic_logging`](examples/actor/classic/classic_logging.rs) | [`typed_logging`](examples/actor/typed/typed_logging.rs) | `Props::diagnostic`・`EventFilter` と `ActorContext::log()`・`LoggingTestKit` |
 | メールボックス選択 | [`classic_mailbox_selection`](examples/actor/classic/classic_mailbox_selection.rs) | [`typed_mailbox_selection`](examples/actor/typed/typed_mailbox_selection.rs) | `Props::with_mailbox` と `spawn_with_props` によるメールボックス指定 |
 | ディスパッチャー選択 | [`classic_dispatcher_selection`](examples/actor/classic/classic_dispatcher_selection.rs) | [`typed_dispatcher_selection`](examples/actor/typed/typed_dispatcher_selection.rs) | `Props::with_dispatcher` と `spawn_with_props` によるディスパッチャー指定 |
@@ -182,10 +182,12 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 用途 | Classic | Typed |
 |---|---|---|
 | 応答の集約 | [`classic_aggregator`](examples/actor/classic/classic_aggregator.rs) | [`typed_aggregator`](examples/actor/typed/typed_aggregator.rs) |
+| コンシステントハッシュルーター | [`classic_consistent_hashing_router`](examples/actor/classic/classic_consistent_hashing_router.rs) | [`typed_consistent_hashing_router`](examples/actor/typed/typed_consistent_hashing_router.rs) |
 | 協調シャットダウン | [`classic_coordinated_shutdown`](examples/actor/classic/classic_coordinated_shutdown.rs) | [`typed_coordinated_shutdown`](examples/actor/typed/typed_coordinated_shutdown.rs) |
 | ディスパッチャの選択 | [`classic_dispatcher_selection`](examples/actor/classic/classic_dispatcher_selection.rs) | [`typed_dispatcher_selection`](examples/actor/typed/typed_dispatcher_selection.rs) |
 | 有限状態機械 | [`classic_fsm_buncher`](examples/actor/classic/classic_fsm_buncher.rs) | [`typed_fsm_buncher`](examples/actor/typed/typed_fsm_buncher.rs) |
 | グレースフルストップ | [`classic_graceful_stop`](examples/actor/classic/classic_graceful_stop.rs) | [`typed_graceful_stop`](examples/actor/typed/typed_graceful_stop.rs) |
+| 実行中の振る舞いの入れ替え | [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs) | [`typed_hotswap_become`](examples/actor/typed/typed_hotswap_become.rs) |
 | IoT チュートリアル | [`classic_iot_tutorial`](examples/actor/classic/classic_iot_tutorial.rs) | [`typed_iot_tutorial`](examples/actor/typed/typed_iot_tutorial.rs) |
 | ログ出力 | [`classic_logging`](examples/actor/classic/classic_logging.rs) | [`typed_logging`](examples/actor/typed/typed_logging.rs) |
 | メールボックスの選択 | [`classic_mailbox_selection`](examples/actor/classic/classic_mailbox_selection.rs) | [`typed_mailbox_selection`](examples/actor/typed/typed_mailbox_selection.rs) |
@@ -235,10 +237,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 
 | サンプル | 用途 | 近い相手側のサンプル |
 |---|---|---|
-| [`classic_consistent_hashing_router`](examples/actor/classic/classic_consistent_hashing_router.rs) | コンシステントハッシュルーター | `typed_routers` |
 | [`classic_custom_routing_logic`](examples/actor/classic/classic_custom_routing_logic.rs) | 独自のルーティング | なし |
 | [`classic_fault_handling_sample`](examples/actor/classic/classic_fault_handling_sample.rs) | 障害処理の通しアプリ | `typed_supervision_strategies` |
-| [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs) | 振る舞いスタックの入れ替え | `typed_fsm_buncher` |
 | [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | 停止したワーカーを補充するプール | `typed_routers` |
 | [`stream_custom_graph_stage_sample`](examples/stream/classic/stream_custom_graph_stage_sample.rs) | 独自のストリームステージ | なし |
 | [`stream_graph_dsl`](examples/stream/classic/stream_graph_dsl.rs) | ストリームのグラフ DSL | なし |
@@ -369,6 +369,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 91 | `stream_typed_interop` | `fraktor-stream-typed` による型付きアクターとストリームの連携：確認応答の有無それぞれの `ActorSource` と `ActorSink`・`ActorFlow::ask` / `ask_with_status`・型付き `Topic` 上の `PubSub` | 中級 | stream | `stream-typed/src/test/scala/docs/org/apache/pekko/stream/typed/ActorSourceSinkExample.scala`（`#actor-source-ref`, `#actor-source-with-backpressure`, `#actor-sink-ref`, `#actor-sink-ref-with-backpressure`）, `stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala`（`#ask-actor`, `#ask`）, `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala` |
 | 92 | `persistence_event_sourced_typed` | イベントソーシングのショッピングカート（`EventSourcedBehavior`）。ジャーナルへの保存後の応答、3 イベントごとのスナップショット、新しいアクターでのスナップショットと以降のイベントからの復旧 | 中級 | persistence | `persistence-typed/src/test/scala/docs/org/apache/pekko/persistence/typed/BasicPersistentBehaviorCompileOnly.scala`（`#behavior`, `#recovery`, `#snapshottingPredicate`） |
 | 93 | `persistence_durable_state_typed` | 最新の状態を保存する在庫エントリ（`DurableStateBehavior`）。リビジョンが増えていく書き込み・更新・削除と、新しいアクターでの状態とリビジョンの復旧 | 中級 | persistence | `persistence-typed/src/test/scala/docs/org/apache/pekko/persistence/typed/DurableStatePersistentBehaviorCompileOnly.scala`（`#behavior`, `#command-handler`） |
+| 94 | `typed_consistent_hashing_router` | 鍵の consistent hash で選んだルーティーに型付きキャッシュを分け、`PoolRouter::with_consistent_hashing_routing` に渡す 1 つの関数ですべてのコマンドの鍵を決める | 中級 | typed | `docs/src/test/scala/docs/routing/ConsistentHashingRouterDocSpec.scala`（`#cache-actor`, `#consistent-hashing-router`） |
+| 95 | `typed_hotswap_become` | 次の `Behavior` を返す型付き HotSwap。`push_behavior` / `pop_behavior` の代わりに、前の `Behavior` を値として持って返す | 基本 | typed | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#hot-swap-actor`, `#swapper`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -423,6 +425,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `persistence_event_sourced_typed_test` は `ActorTestKit` とインメモリのジャーナル・スナップショットストアで同じカートを動かし、新しいアクターでの復旧、ジャーナルを消した後のスナップショットだけからの復旧、拒否したコマンドがイベントを保存しないことを確かめる（`cargo test -p fraktor-examples --test integration persistence_event_sourced_typed_test`）。
 - `persistence_durable_state_typed_test` は `ActorTestKit` とインメモリのストアで同じ在庫エントリを動かし、書き込みと削除のリビジョン、状態とリビジョンの復旧、書き込みの失敗時に応答がなく保存済みの状態が残ることを確かめる（`cargo test -p fraktor-examples --test integration persistence_durable_state_typed_test`）。
 - `persistence_examples_mbt_test` は `crates/persistence-typed/kernel/specs/impl/` の Quint モデル `persistence_cart_example_impl.qnt` と `persistence_stock_example_impl.qnt` の実行列を、再起動と書き込みの失敗も含めて、永続化サンプル 2 件のカートと在庫エントリで再生し、規則を 1 つずつ破ったモデルとは、破った規則の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test persistence_examples_mbt_test -- --ignored`）。
+- `typed_consistent_hashing_router_test` は `ActorTestKit` 上で `cache_pool` を動かし、入れた 37 個の鍵がすべて読めること、`Evict` した鍵だけが消えること、同じ鍵が常に同じルーティーに届き、鍵全体は複数のルーティーに分かれることを確かめる（`cargo test -p fraktor-examples --test integration typed_consistent_hashing_router_test`）。
+- `typed_hotswap_become_test` は `ActorTestKit` 上で `hot_swap` と `swapper` を動かし、最初のコマンドには応答しないこと、今の気分と同じコマンドにだけ応答すること、`swapper` が `Ho` のたびに前の振る舞いへ戻ることを確かめる（`cargo test -p fraktor-examples --test integration typed_hotswap_become_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

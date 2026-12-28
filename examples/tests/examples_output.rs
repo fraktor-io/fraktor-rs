@@ -239,6 +239,8 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
     "typed_receive_timeout",
     "persistence_durable_state_typed",
     "persistence_event_sourced_typed",
+    "typed_consistent_hashing_router",
+    "typed_hotswap_become",
   ];
 
   for example in examples {
