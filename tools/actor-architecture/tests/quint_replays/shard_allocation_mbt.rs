@@ -4,7 +4,7 @@
 use std::{cmp::Ordering, collections::BTreeSet};
 
 use anyhow::{bail, Result};
-use fraktor_cluster_sharding_domain::allocation::{
+use fraktor_cluster_sharding_kernel_domain::allocation::{
   DeprecatedLeastShardAllocationStrategy, HostStatus, LeastShardAllocationStrategy, RebalanceMember, RegionEntry,
   VersionOrder,
 };
@@ -20,7 +20,7 @@ use crate::{
   values::{pick, Int},
 };
 
-const SPEC: &str = "../../crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt";
+const SPEC: &str = "../../crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt";
 const MAIN: &str = "shard_allocation_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.

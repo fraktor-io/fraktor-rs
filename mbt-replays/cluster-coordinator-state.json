@@ -1,13 +1,13 @@
 {
-  "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+  "spec": "crates/cluster-sharding/kernel-domain/specs/interface/coordinator_state_contract.qnt",
   "source": "tools/actor-architecture/tests/quint_replays/coordinator_state_mbt.rs",
   "layer": "domain",
-  "target_crate": "fraktor-cluster-sharding-domain",
+  "target_crate": "fraktor-cluster-sharding-kernel-domain",
   "target_files": [
-    "crates/cluster-sharding/domain/src/coordinator/coordinator_domain_event.rs",
-    "crates/cluster-sharding/domain/src/coordinator/coordinator_state.rs",
-    "crates/cluster-sharding/domain/src/coordinator/coordinator_state_error.rs",
-    "crates/cluster-sharding/domain/src/coordinator/region_shards.rs"
+    "crates/cluster-sharding/kernel-domain/src/coordinator/coordinator_domain_event.rs",
+    "crates/cluster-sharding/kernel-domain/src/coordinator/coordinator_state.rs",
+    "crates/cluster-sharding/kernel-domain/src/coordinator/coordinator_state_error.rs",
+    "crates/cluster-sharding/kernel-domain/src/coordinator/region_shards.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",

@@ -56,7 +56,7 @@ Apache Pekko v2.0.0 のクラスタのモジュールを移植し、Pekko の本
 | `cluster-tools` | cluster、coordination（205-208） | `fraktor-cluster-tools` | シングルトン、分散 publish-subscribe、クラスタクライアント |
 | `distributed-data` | cluster（216-217） | `fraktor-distributed-data-domain`、`-port`、`-kernel`、永続の保存先の adaptor と、バンドル | `Replicator`、CRDT、永続の保存先 |
 | `cluster-typed` | actor-typed、cluster、cluster-tools、distributed-data（548-553） | `fraktor-cluster-typed` | typed の `Cluster`、typed のシングルトン、`ClusterReceptionist`、typed の分散データ |
-| `cluster-sharding` | cluster、distributed-data、persistence、cluster-tools（188-197） | `fraktor-cluster-sharding-domain`、`-kernel` と、バンドル | coordinator、region、シャード、割り当て、passivation、記憶するエンティティ、coordinator の配置（5 節）、ローリングアップデートへの対応（6.4 節） |
+| `cluster-sharding` | cluster、distributed-data、persistence、cluster-tools（188-197） | `fraktor-cluster-sharding-kernel-domain`、`-kernel` と、バンドル | coordinator、region、シャード、割り当て、passivation、記憶するエンティティ、coordinator の配置（5 節）、ローリングアップデートへの対応（6.4 節） |
 | `cluster-sharding-typed` | cluster-typed、cluster-sharding、任意で persistence-typed（567-573） | `fraktor-cluster-sharding-typed` | `ClusterSharding`、`EntityRef`、`ShardedDaemonProcess`、シャーディング越しの信頼できる配達 |
 | `cluster-metrics` | cluster（175-177） | 最初の計画には入れない | 上のほかのモジュールは、これに依存しない |
 | `pki` | actor。注釈 1 つのためだけ（419-421） | `fraktor-pki` | PEM のデータ（`pki/.../PEMDecoder.scala:67`）と、PKCS#1 か PKCS#8 の形の秘密鍵（`pki/.../DERPrivateKeyLoader.scala:47`）を読む。fraktor にはまだ無い |
@@ -96,7 +96,7 @@ flowchart TD
   DDP["fraktor-distributed-data-port"]
   CTY["fraktor-cluster-typed"]
   SK["fraktor-cluster-sharding-kernel"]
-  SD["fraktor-cluster-sharding-domain"]
+  SD["fraktor-cluster-sharding-kernel-domain"]
   STY["fraktor-cluster-sharding-typed"]
   ST["fraktor-stream-kernel"]
   HC["fraktor-http-core"]
@@ -671,7 +671,7 @@ flowchart TD
 | S1 | シングルトンの manager | `fraktor-cluster-tools` | `cluster-tools/.../ClusterSingletonManager.scala:180-1254` | B |
 | S2 | `LWWRegister`、`VersionVector`、刈り込みの状態、過半数の計算 | `fraktor-distributed-data-domain` | `ddata/LWWRegister.scala:95-208`, `ddata/VersionVector.scala`, `ddata/PruningState.scala`, `ddata/Replicator.scala:2618-2626` | A |
 | S3 | `Replicator`：読み、書き、ゴシップ、購読、刈り込み | `fraktor-distributed-data-kernel` | `ddata/Replicator.scala:1282-1480` | B |
-| S4 | 配置、エンティティの状態の表、coordinator の状態 | `fraktor-cluster-sharding-domain` | `internal/ClusterShardAllocationMixin.scala:35-114`, `internal/LeastShardAllocationStrategy.scala:53-136`, `ShardCoordinator.scala:335-363`, `Shard.scala:141-287` | A |
+| S4 | 配置、エンティティの状態の表、coordinator の状態 | `fraktor-cluster-sharding-kernel-domain` | `internal/ClusterShardAllocationMixin.scala:35-114`, `internal/LeastShardAllocationStrategy.scala:53-136`, `ShardCoordinator.scala:335-363`, `Shard.scala:141-287` | A |
 | S5 | `Shard`、`ShardRegion`、使われないエンティティの passivation | `fraktor-cluster-sharding-kernel` | `Shard.scala:425-620`, `ShardRegion.scala:731-957`, `:1044-1379`, `internal/EntityPassivationStrategy.scala:156-177` | B |
 | S6 | 分散データを使う coordinator、再配置、引き渡し | `fraktor-cluster-sharding-kernel` | `ShardCoordinator.scala:609-698`, `:778-950`, `:1099-1352`, `:1571-2012` | B |
 | S7 | `ClusterSharding`、設定、シリアライザ、統計、準備の検査、coordinator の role（5.1 節）。`remember-entities` を有効にすると、ここで失敗する | kernel とバンドル | `ClusterSharding.scala:180-345`, `:550-569`, `:739-840`, `ClusterShardingHealthCheck.scala:64-134` | B |
@@ -1050,7 +1050,7 @@ Proto.Actor についての同じ問いは、仮想アクターとともに先�
 
 **決定**：remote の層を必要としない部分を、いま始める。オーナーが 2026-12-27 に承認した。
 
-- **いま始めるもの（レーン A）。** C0〜C3、S2、S4。`fraktor-coordination`、`fraktor-cluster-domain`、`fraktor-distributed-data-domain`、`fraktor-cluster-sharding-domain` である。
+- **いま始めるもの（レーン A）。** C0〜C3、S2、S4。`fraktor-coordination`、`fraktor-cluster-domain`、`fraktor-distributed-data-domain`、`fraktor-cluster-sharding-kernel-domain` である。
 - **待つもの（レーン B）。** C4 以降の、kernel のスライスすべて。#2804 と、9.3〜9.7 節についてのオーナーの改めての承認を待つ。9.8 節の項目は承認済みである（Q4）。
 - **理由。** 始める部分は純粋な判断で、証明が最も要る所である。remote の層が変わっても、ほとんど影響を受けない。
 

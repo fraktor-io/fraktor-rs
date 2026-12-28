@@ -650,19 +650,19 @@ pub const fn fraktor_cluster_domain::member::NodeUid::new(bits: u64) -> Self	clu
 pub const fn fraktor_cluster_domain::member::Roles::data_center(&self) -> &DataCenter	stored-value
 pub const fn fraktor_cluster_domain::member::UpNumber::get(self) -> i32	stored-value
 pub const fn fraktor_cluster_domain::member::UpNumber::new(value: i32) -> Option<Self>	cluster-up-number
-pub const fn fraktor_cluster_sharding_domain::allocation::DeprecatedLeastShardAllocationStrategy::new(rebalance_threshold: usize, max_simultaneous_rebalance: usize) -> Self	data-value
-pub const fn fraktor_cluster_sharding_domain::allocation::HostStatus::is_joining(self) -> bool	cluster-sharding-good-time
-pub const fn fraktor_cluster_sharding_domain::allocation::HostStatus::is_leaving(self) -> bool	cluster-sharding-suitability
-pub const fn fraktor_cluster_sharding_domain::allocation::LeastShardAllocationStrategy::new(absolute_limit: usize, relative_limit: f64) -> Self	cluster-sharding-rebalance
-pub const fn fraktor_cluster_sharding_domain::allocation::RebalanceMember::blocks_rebalance(self) -> bool	cluster-sharding-good-time
-pub const fn fraktor_cluster_sharding_domain::allocation::RebalanceMember::new(status: HostStatus, same_data_center: bool, unreachable: bool) -> Self	data-value
-pub const fn fraktor_cluster_sharding_domain::allocation::RegionEntry::new(region: R, status: HostStatus, app_version: V, shards: L) -> Self	data-value
-pub const fn fraktor_cluster_sharding_domain::allocation::RegionEntry::region(&self) -> &R	stored-value
-pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::is_empty(&self) -> bool	cluster-sharding-coordinator-state
-pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::new() -> Self	cluster-sharding-coordinator-state
-pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::remember_entities(&self) -> bool	stored-value
-pub const fn fraktor_cluster_sharding_domain::coordinator::RegionShards::region(&self) -> &R	stored-value
-pub const fn fraktor_cluster_sharding_domain::entity::AckTargets::new() -> Self	data-value
+pub const fn fraktor_cluster_sharding_kernel_domain::allocation::DeprecatedLeastShardAllocationStrategy::new(rebalance_threshold: usize, max_simultaneous_rebalance: usize) -> Self	data-value
+pub const fn fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::is_joining(self) -> bool	cluster-sharding-good-time
+pub const fn fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::is_leaving(self) -> bool	cluster-sharding-suitability
+pub const fn fraktor_cluster_sharding_kernel_domain::allocation::LeastShardAllocationStrategy::new(absolute_limit: usize, relative_limit: f64) -> Self	cluster-sharding-rebalance
+pub const fn fraktor_cluster_sharding_kernel_domain::allocation::RebalanceMember::blocks_rebalance(self) -> bool	cluster-sharding-good-time
+pub const fn fraktor_cluster_sharding_kernel_domain::allocation::RebalanceMember::new(status: HostStatus, same_data_center: bool, unreachable: bool) -> Self	data-value
+pub const fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::new(region: R, status: HostStatus, app_version: V, shards: L) -> Self	data-value
+pub const fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::region(&self) -> &R	stored-value
+pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::is_empty(&self) -> bool	cluster-sharding-coordinator-state
+pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::new() -> Self	cluster-sharding-coordinator-state
+pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::remember_entities(&self) -> bool	stored-value
+pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards::region(&self) -> &R	stored-value
+pub const fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::new() -> Self	data-value
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
@@ -2699,10 +2699,10 @@ pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-rout
 pub enum fraktor_actor_typed_domain::routing::HashRingUpdate	typed-pool-router
 pub enum fraktor_cluster_domain::app_version::AppVersionError	data-value
 pub enum fraktor_cluster_domain::member::MemberStatus	data-value
-pub enum fraktor_cluster_sharding_domain::allocation::HostStatus	data-value
-pub enum fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent<R, S>	data-value
-pub enum fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError<R, S>	data-value
-pub enum fraktor_cluster_sharding_domain::entity::EntityState<A>	data-value
+pub enum fraktor_cluster_sharding_kernel_domain::allocation::HostStatus	data-value
+pub enum fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent<R, S>	data-value
+pub enum fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError<R, S>	data-value
+pub enum fraktor_cluster_sharding_kernel_domain::entity::EntityState<A>	data-value
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
@@ -5521,25 +5521,25 @@ pub fn fraktor_cluster_domain::member::ReservedRoleError::role(&self) -> &str	st
 pub fn fraktor_cluster_domain::member::Roles::contains(&self, role: &str) -> bool	cluster-member-roles
 pub fn fraktor_cluster_domain::member::Roles::iter(&self) -> impl Iterator<Item = & str>	cluster-member-roles
 pub fn fraktor_cluster_domain::member::Roles::new<R: Into<Arc<str>>>(roles: impl IntoIterator<Item = R>, data_center: DataCenter) -> Result<Self, ReservedRoleError>	cluster-member-roles
-pub fn fraktor_cluster_sharding_domain::allocation::DeprecatedLeastShardAllocationStrategy::rebalance<R, V: VersionOrder, L: AsRef<[S]>, S: Ord + Clone>(&self, entries: &[RegionEntry<R, V, L>], members: &[RebalanceMember], rebalance_in_progress: &[S]) -> Vec<S>	cluster-sharding-deprecated-rebalance
-pub fn fraktor_cluster_sharding_domain::allocation::LeastShardAllocationStrategy::rebalance<R, V: VersionOrder, L: AsRef<[S]>, S: Clone>(&self, entries: &[RegionEntry<R, V, L>], members: &[RebalanceMember], rebalance_in_progress: &[S]) -> Vec<S>	cluster-sharding-rebalance
-pub fn fraktor_cluster_sharding_domain::allocation::RegionEntry::compare_suitability<S>(&self, other: &Self) -> Ordering where V: VersionOrder, L: AsRef<[S]>	cluster-sharding-suitability
-pub fn fraktor_cluster_sharding_domain::allocation::RegionEntry::is_good_time_to_rebalance(entries: &[Self], members: &[RebalanceMember]) -> bool where V: VersionOrder	cluster-sharding-good-time
-pub fn fraktor_cluster_sharding_domain::allocation::RegionEntry::most_suitable<S>(entries: &[Self]) -> Option<&Self> where V: VersionOrder, L: AsRef<[S]>	cluster-sharding-suitability
-pub fn fraktor_cluster_sharding_domain::allocation::RegionEntry::shards<S>(&self) -> &[S] where L: AsRef<[S]>	stored-value
-pub fn fraktor_cluster_sharding_domain::allocation::VersionOrder::compare_version(&self, other: &Self) -> Ordering	cluster-sharding-suitability
-pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::all_shards(&self) -> impl Iterator<Item = & S>	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::region_proxies(&self) -> &[R]	stored-value
-pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::regions(&self) -> &[RegionShards<R, S>]	stored-value
-pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::shard_home(&self, shard: &S) -> Option<&R>	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::shards(&self) -> impl Iterator<Item = (&S, &R)>	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::unallocated_shards(&self) -> &[S]	stored-value
-pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::updated(&mut self, event: CoordinatorDomainEvent<R, S>) -> Result<(), CoordinatorStateError<R, S>>	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::with_remember_entities(mut self, enabled: bool) -> Self	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_domain::coordinator::RegionShards::shards(&self) -> &[S]	stored-value
-pub fn fraktor_cluster_sharding_domain::entity::AckTargets::as_slice(&self) -> &[A]	stored-value
-pub fn fraktor_cluster_sharding_domain::entity::AckTargets::of(target: Option<A>) -> Self	cluster-sharding-entity-state
-pub fn fraktor_cluster_sharding_domain::entity::EntityState::transition(self, next: Self, remember_entities: bool) -> Result<Self, InvalidEntityTransitionError<A>>	cluster-sharding-entity-state
+pub fn fraktor_cluster_sharding_kernel_domain::allocation::DeprecatedLeastShardAllocationStrategy::rebalance<R, V: VersionOrder, L: AsRef<[S]>, S: Ord + Clone>(&self, entries: &[RegionEntry<R, V, L>], members: &[RebalanceMember], rebalance_in_progress: &[S]) -> Vec<S>	cluster-sharding-deprecated-rebalance
+pub fn fraktor_cluster_sharding_kernel_domain::allocation::LeastShardAllocationStrategy::rebalance<R, V: VersionOrder, L: AsRef<[S]>, S: Clone>(&self, entries: &[RegionEntry<R, V, L>], members: &[RebalanceMember], rebalance_in_progress: &[S]) -> Vec<S>	cluster-sharding-rebalance
+pub fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::compare_suitability<S>(&self, other: &Self) -> Ordering where V: VersionOrder, L: AsRef<[S]>	cluster-sharding-suitability
+pub fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::is_good_time_to_rebalance(entries: &[Self], members: &[RebalanceMember]) -> bool where V: VersionOrder	cluster-sharding-good-time
+pub fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::most_suitable<S>(entries: &[Self]) -> Option<&Self> where V: VersionOrder, L: AsRef<[S]>	cluster-sharding-suitability
+pub fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::shards<S>(&self) -> &[S] where L: AsRef<[S]>	stored-value
+pub fn fraktor_cluster_sharding_kernel_domain::allocation::VersionOrder::compare_version(&self, other: &Self) -> Ordering	cluster-sharding-suitability
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::all_shards(&self) -> impl Iterator<Item = & S>	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::region_proxies(&self) -> &[R]	stored-value
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::regions(&self) -> &[RegionShards<R, S>]	stored-value
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::shard_home(&self, shard: &S) -> Option<&R>	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::shards(&self) -> impl Iterator<Item = (&S, &R)>	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::unallocated_shards(&self) -> &[S]	stored-value
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::updated(&mut self, event: CoordinatorDomainEvent<R, S>) -> Result<(), CoordinatorStateError<R, S>>	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::with_remember_entities(mut self, enabled: bool) -> Self	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards::shards(&self) -> &[S]	stored-value
+pub fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::as_slice(&self) -> &[A]	stored-value
+pub fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::of(target: Option<A>) -> Self	cluster-sharding-entity-state
+pub fn fraktor_cluster_sharding_kernel_domain::entity::EntityState::transition(self, next: Self, remember_entities: bool) -> Result<Self, InvalidEntityTransitionError<A>>	cluster-sharding-entity-state
 pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
 pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
@@ -9642,38 +9642,38 @@ pub fraktor_cluster_domain::member::MemberStatus::ReadyForShutdown	data-value
 pub fraktor_cluster_domain::member::MemberStatus::Removed	data-value
 pub fraktor_cluster_domain::member::MemberStatus::Up	data-value
 pub fraktor_cluster_domain::member::MemberStatus::WeaklyUp	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::Down	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::Exiting	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::Joining	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::Leaving	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::PreparingForShutdown	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::ReadyForShutdown	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::Removed	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::Up	data-value
-pub fraktor_cluster_sharding_domain::allocation::HostStatus::WeaklyUp	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardCoordinatorInitialized	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardHomeAllocated { shard: S, region: R }	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardHomeDeallocated(S)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardRegionProxyRegistered(R)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardRegionProxyTerminated(R)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardRegionRegistered(R)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardRegionTerminated(R)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::RegionAlreadyRegistered(R)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::RegionNotRegistered(R)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::RegionProxyAlreadyRegistered(R)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::RegionProxyNotRegistered(R)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::ShardAlreadyAllocated(S)	data-value
-pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::ShardNotAllocated(S)	data-value
-pub fraktor_cluster_sharding_domain::entity::EntityState::Active(A)	data-value
-pub fraktor_cluster_sharding_domain::entity::EntityState::NoState	data-value
-pub fraktor_cluster_sharding_domain::entity::EntityState::Passivating(A)	data-value
-pub fraktor_cluster_sharding_domain::entity::EntityState::RememberedButNotCreated	data-value
-pub fraktor_cluster_sharding_domain::entity::EntityState::RememberingStart(AckTargets<A>)	data-value
-pub fraktor_cluster_sharding_domain::entity::EntityState::RememberingStop	data-value
-pub fraktor_cluster_sharding_domain::entity::EntityState::WaitingForRestart	data-value
-pub fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError::from: EntityState<A>	data-value
-pub fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError::remember_entities: bool	data-value
-pub fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError::requested: EntityState<A>	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Down	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Exiting	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Joining	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Leaving	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::PreparingForShutdown	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::ReadyForShutdown	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Removed	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Up	data-value
+pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::WeaklyUp	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardCoordinatorInitialized	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardHomeAllocated { shard: S, region: R }	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardHomeDeallocated(S)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardRegionProxyRegistered(R)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardRegionProxyTerminated(R)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardRegionRegistered(R)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardRegionTerminated(R)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::RegionAlreadyRegistered(R)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::RegionNotRegistered(R)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::RegionProxyAlreadyRegistered(R)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::RegionProxyNotRegistered(R)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::ShardAlreadyAllocated(S)	data-value
+pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::ShardNotAllocated(S)	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::Active(A)	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::NoState	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::Passivating(A)	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::RememberedButNotCreated	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::RememberingStart(AckTargets<A>)	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::RememberingStop	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::WaitingForRestart	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::from: EntityState<A>	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::remember_entities: bool	data-value
+pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::requested: EntityState<A>	data-value
 pub fraktor_config_domain::concat::ConcatDecision::AppendLists	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::MergeObjects	config-concat-domain
@@ -11663,9 +11663,9 @@ pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_cluster_domain::app_version	namespace
 pub mod fraktor_cluster_domain::member	namespace
-pub mod fraktor_cluster_sharding_domain::allocation	namespace
-pub mod fraktor_cluster_sharding_domain::coordinator	namespace
-pub mod fraktor_cluster_sharding_domain::entity	namespace
+pub mod fraktor_cluster_sharding_kernel_domain::allocation	namespace
+pub mod fraktor_cluster_sharding_kernel_domain::coordinator	namespace
+pub mod fraktor_cluster_sharding_kernel_domain::entity	namespace
 pub mod fraktor_config_domain::concat	namespace
 pub mod fraktor_config_domain::include	namespace
 pub mod fraktor_config_domain::literal	namespace
@@ -12432,14 +12432,14 @@ pub struct fraktor_cluster_domain::member::NodeUid	data-value
 pub struct fraktor_cluster_domain::member::ReservedRoleError	data-value
 pub struct fraktor_cluster_domain::member::Roles	data-value
 pub struct fraktor_cluster_domain::member::UpNumber	data-value
-pub struct fraktor_cluster_sharding_domain::allocation::DeprecatedLeastShardAllocationStrategy	data-value
-pub struct fraktor_cluster_sharding_domain::allocation::LeastShardAllocationStrategy	data-value
-pub struct fraktor_cluster_sharding_domain::allocation::RebalanceMember	data-value
-pub struct fraktor_cluster_sharding_domain::allocation::RegionEntry<R, V, L>	data-value
-pub struct fraktor_cluster_sharding_domain::coordinator::CoordinatorState<R, S>	data-value
-pub struct fraktor_cluster_sharding_domain::coordinator::RegionShards<R, S>	data-value
-pub struct fraktor_cluster_sharding_domain::entity::AckTargets<A>	data-value
-pub struct fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError<A>	data-value
+pub struct fraktor_cluster_sharding_kernel_domain::allocation::DeprecatedLeastShardAllocationStrategy	data-value
+pub struct fraktor_cluster_sharding_kernel_domain::allocation::LeastShardAllocationStrategy	data-value
+pub struct fraktor_cluster_sharding_kernel_domain::allocation::RebalanceMember	data-value
+pub struct fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry<R, V, L>	data-value
+pub struct fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState<R, S>	data-value
+pub struct fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards<R, S>	data-value
+pub struct fraktor_cluster_sharding_kernel_domain::entity::AckTargets<A>	data-value
+pub struct fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError<A>	data-value
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::include::UrlRule	config-include-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
@@ -13463,7 +13463,7 @@ pub trait fraktor_actor_typed::logging::ActorLogger	gap-actor-event
 pub trait fraktor_actor_typed::logging::LoggerOps: ActorLogger	typed-log-is-enabled-for-classic-level-code
 pub trait fraktor_actor_typed::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
 pub trait fraktor_cluster_domain::member::NodeKey: Ord + Clone	data-value
-pub trait fraktor_cluster_sharding_domain::allocation::VersionOrder	data-value
+pub trait fraktor_cluster_sharding_kernel_domain::allocation::VersionOrder	data-value
 pub trait fraktor_coordination::lease::Lease: Send + Sync	coordination-lease
 pub trait fraktor_distributed_data_domain::lww_register::LwwRegisterClock<A>	data-value
 pub trait fraktor_distributed_data_domain::pruning_state::AddressedNode	data-value

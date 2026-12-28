@@ -1,5 +1,5 @@
 {
-  "spec": "crates/cluster-sharding/domain/specs/interface/entity_state_table_contract.qnt",
+  "spec": "crates/cluster-sharding/kernel-domain/specs/interface/entity_state_table_contract.qnt",
   "main": "entity_state_table_contract",
   "invariant": "invariant",
   "max_steps": 3,

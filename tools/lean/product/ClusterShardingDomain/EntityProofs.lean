@@ -3,7 +3,7 @@ import ClusterShardingDomain.Basics
 
 namespace ClusterShardingDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_cluster_sharding_domain ClusterShardingDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_cluster_sharding_kernel_domain ClusterShardingDomain.Spec
 open entity.entity_state entity.ack_targets
 
 variable {A : Type} {inst : core.cmp.PartialEq A A}

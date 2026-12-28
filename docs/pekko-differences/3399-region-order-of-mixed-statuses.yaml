@@ -6,7 +6,7 @@ current_behavior: >-
   both leave, or both stay, compare as equal whatever their versions and shards are. So the comparison of three such
   regions can contradict itself, and the result is then what the sort of the JVM library happens to give. Neither the
   source of Pekko nor the documentation of `sorted` says which one that is. `RegionEntry::sorted` in
-  `fraktor-cluster-sharding-domain` is a stable insertion sort. It gives the order of Pekko whenever the comparison
+  `fraktor-cluster-sharding-kernel-domain` is a stable insertion sort. It gives the order of Pekko whenever the comparison
   is consistent, for example when all members have the same status. Otherwise a round may move the first shards of
   another region than Pekko does. With the current strategy the number of shards that move is the same. With
   the deprecated one it can differ too, because the region with the fewest shards is searched in that order. The

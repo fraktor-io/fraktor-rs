@@ -82,7 +82,7 @@ CLUSTER_DIRECTIONS = {
         "fraktor-distributed-data-domain",
         "fraktor-distributed-data-kernel",
     },
-    "fraktor-cluster-sharding-domain": set(),
+    "fraktor-cluster-sharding-kernel-domain": set(),
     "fraktor-cluster-sharding-kernel": {
         *ACTOR_KERNEL_LAYER,
         "fraktor-cluster-domain",
@@ -92,7 +92,7 @@ CLUSTER_DIRECTIONS = {
         "fraktor-remote-kernel",
         "fraktor-distributed-data-domain",
         "fraktor-distributed-data-kernel",
-        "fraktor-cluster-sharding-domain",
+        "fraktor-cluster-sharding-kernel-domain",
     },
     "fraktor-cluster-sharding": {
         "fraktor-cluster-sharding-kernel",
@@ -113,7 +113,7 @@ CLUSTER_DIRECTIONS = {
         "fraktor-cluster-typed",
         "fraktor-distributed-data-domain",
         "fraktor-distributed-data-kernel",
-        "fraktor-cluster-sharding-domain",
+        "fraktor-cluster-sharding-kernel-domain",
         "fraktor-cluster-sharding-kernel",
     },
 }
@@ -508,7 +508,7 @@ class CrateDependenciesTest(unittest.TestCase):
             ("unlisted-tool", "fraktor-coordination-domain"),
             ("unlisted-tool", "fraktor-cluster-domain"),
             ("unlisted-tool", "fraktor-distributed-data-domain"),
-            ("unlisted-tool", "fraktor-cluster-sharding-domain"),
+            ("unlisted-tool", "fraktor-cluster-sharding-kernel-domain"),
         )
         metadata = workspace(package("fraktor-actor-adaptor-std"))
         metadata["packages"] += [package(name, (target, kind)) for name, target in edges for kind in KINDS]

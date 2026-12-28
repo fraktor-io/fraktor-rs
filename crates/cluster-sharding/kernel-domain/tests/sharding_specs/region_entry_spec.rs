@@ -16,7 +16,7 @@
 
 use core::cmp::Ordering;
 
-use fraktor_cluster_sharding_domain::allocation::{HostStatus, RebalanceMember, RegionEntry};
+use fraktor_cluster_sharding_kernel_domain::allocation::{HostStatus, RebalanceMember, RegionEntry};
 
 use crate::support::{allocations, entries, ids, Entry, Version, NEW, OLD, UP};
 

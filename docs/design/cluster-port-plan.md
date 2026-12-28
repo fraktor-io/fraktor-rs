@@ -56,7 +56,7 @@ A module is ported classic first. Its typed API is a separate crate on top, as i
 | `cluster-tools` | cluster, coordination (205-208) | `fraktor-cluster-tools` | Singleton, distributed publish-subscribe, cluster client |
 | `distributed-data` | cluster (216-217) | `fraktor-distributed-data-domain`, `-port`, `-kernel`, an adaptor for the durable store, and the bundle | `Replicator`, the CRDTs and the durable store |
 | `cluster-typed` | actor-typed, cluster, cluster-tools, distributed-data (548-553) | `fraktor-cluster-typed` | Typed `Cluster`, typed singleton, `ClusterReceptionist`, typed distributed data |
-| `cluster-sharding` | cluster, distributed-data, persistence, cluster-tools (188-197) | `fraktor-cluster-sharding-domain`, `-kernel`, and the bundle | Coordinator, regions, shards, allocation, passivation, remembered entities, coordinator placement (5), rolling update support (6.4) |
+| `cluster-sharding` | cluster, distributed-data, persistence, cluster-tools (188-197) | `fraktor-cluster-sharding-kernel-domain`, `-kernel`, and the bundle | Coordinator, regions, shards, allocation, passivation, remembered entities, coordinator placement (5), rolling update support (6.4) |
 | `cluster-sharding-typed` | cluster-typed, cluster-sharding, optional persistence-typed (567-573) | `fraktor-cluster-sharding-typed` | `ClusterSharding`, `EntityRef`, `ShardedDaemonProcess`, reliable delivery over sharding |
 | `cluster-metrics` | cluster (175-177) | Not planned in the first roadmap | No other module above depends on it |
 | `pki` | actor, for one annotation only (419-421) | `fraktor-pki` | Reads PEM data (`pki/.../PEMDecoder.scala:67`) and private keys in PKCS#1 or PKCS#8 form (`pki/.../DERPrivateKeyLoader.scala:47`). It does not exist in fraktor yet |
@@ -96,7 +96,7 @@ flowchart TD
   DDP["fraktor-distributed-data-port"]
   CTY["fraktor-cluster-typed"]
   SK["fraktor-cluster-sharding-kernel"]
-  SD["fraktor-cluster-sharding-domain"]
+  SD["fraktor-cluster-sharding-kernel-domain"]
   STY["fraktor-cluster-sharding-typed"]
   ST["fraktor-stream-kernel"]
   HC["fraktor-http-core"]
@@ -671,7 +671,7 @@ M1 is complete when three or more nodes become `Up` through a seed node, and the
 | S1 | Singleton manager | `fraktor-cluster-tools` | `cluster-tools/.../ClusterSingletonManager.scala:180-1254` | B |
 | S2 | `LWWRegister`, `VersionVector`, state of pruning, size of a majority | `fraktor-distributed-data-domain` | `ddata/LWWRegister.scala:95-208`, `ddata/VersionVector.scala`, `ddata/PruningState.scala`, `ddata/Replicator.scala:2618-2626` | A |
 | S3 | `Replicator`: read, write, gossip, subscription, pruning | `fraktor-distributed-data-kernel` | `ddata/Replicator.scala:1282-1480` | B |
-| S4 | Allocation, state table of entities, state of the coordinator | `fraktor-cluster-sharding-domain` | `internal/ClusterShardAllocationMixin.scala:35-114`, `internal/LeastShardAllocationStrategy.scala:53-136`, `ShardCoordinator.scala:335-363`, `Shard.scala:141-287` | A |
+| S4 | Allocation, state table of entities, state of the coordinator | `fraktor-cluster-sharding-kernel-domain` | `internal/ClusterShardAllocationMixin.scala:35-114`, `internal/LeastShardAllocationStrategy.scala:53-136`, `ShardCoordinator.scala:335-363`, `Shard.scala:141-287` | A |
 | S5 | `Shard`, `ShardRegion`, idle passivation | `fraktor-cluster-sharding-kernel` | `Shard.scala:425-620`, `ShardRegion.scala:731-957`, `:1044-1379`, `internal/EntityPassivationStrategy.scala:156-177` | B |
 | S6 | Coordinator on distributed data, rebalance, handoff | `fraktor-cluster-sharding-kernel` | `ShardCoordinator.scala:609-698`, `:778-950`, `:1099-1352`, `:1571-2012` | B |
 | S7 | `ClusterSharding`, settings, serializer, statistics, health check, coordinator role (5.1). Enabling `remember-entities` fails here | kernel and bundle | `ClusterSharding.scala:180-345`, `:550-569`, `:739-840`, `ClusterShardingHealthCheck.scala:64-134` | B |
@@ -1050,7 +1050,7 @@ The timing follows Q2: the durable store comes with remembered entities, right a
 
 **Decision**: the parts that do not need the remote layer start now. The owner approved this on 2026-12-27.
 
-- **Start now (lane A).** C0 to C3, S2 and S4: `fraktor-coordination`, `fraktor-cluster-domain`, `fraktor-distributed-data-domain` and `fraktor-cluster-sharding-domain`.
+- **Start now (lane A).** C0 to C3, S2 and S4: `fraktor-coordination`, `fraktor-cluster-domain`, `fraktor-distributed-data-domain` and `fraktor-cluster-sharding-kernel-domain`.
 - **Wait (lane B).** Every slice of a kernel, from C4 on, waits for #2804 and for a new approval by the owner of sections 9.3 to 9.7. The items of section 9.8 are approved (Q4).
 - **Reason.** These parts are pure decisions and need the most proofs. A change in the remote layer hardly touches them.
 

@@ -58,7 +58,7 @@ const DEPENDENCIES: [&str; 33] = [
   "fraktor-distributed-data-kernel",
   "fraktor-distributed-data-adaptor-lmdb",
   "fraktor-distributed-data",
-  "fraktor-cluster-sharding-domain",
+  "fraktor-cluster-sharding-kernel-domain",
   "fraktor-cluster-sharding-kernel",
   "fraktor-cluster-sharding",
   "fraktor-cluster-sharding-typed",

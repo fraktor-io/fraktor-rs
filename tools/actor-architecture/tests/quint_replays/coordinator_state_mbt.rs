@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Result};
-use fraktor_cluster_sharding_domain::coordinator::{
+use fraktor_cluster_sharding_kernel_domain::coordinator::{
   CoordinatorDomainEvent as Event, CoordinatorState, CoordinatorStateError as Error,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
@@ -19,7 +19,7 @@ use crate::{
   values::pick,
 };
 
-const SPEC: &str = "../../crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt";
+const SPEC: &str = "../../crates/cluster-sharding/kernel-domain/specs/interface/coordinator_state_contract.qnt";
 const MAIN: &str = "coordinator_state_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.

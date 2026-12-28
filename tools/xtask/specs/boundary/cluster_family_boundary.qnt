@@ -39,9 +39,9 @@ module cluster_family_rules {
     "fraktor-distributed-data-adaptor-lmdb" -> Set("fraktor-distributed-data-port"),
     "fraktor-distributed-data" -> Set("fraktor-distributed-data-kernel", "fraktor-distributed-data-adaptor-lmdb",
       "fraktor-cluster"),
-    "fraktor-cluster-sharding-domain" -> Set(),
+    "fraktor-cluster-sharding-kernel-domain" -> Set(),
     "fraktor-cluster-sharding-kernel" -> Set("fraktor-cluster-kernel", "fraktor-distributed-data-kernel",
-      "fraktor-cluster-tools", "fraktor-cluster-sharding-domain"),
+      "fraktor-cluster-tools", "fraktor-cluster-sharding-kernel-domain"),
     "fraktor-cluster-sharding" -> Set("fraktor-cluster-sharding-kernel", "fraktor-cluster",
       "fraktor-distributed-data"),
     "fraktor-cluster-sharding-typed" -> Set("fraktor-cluster-typed", "fraktor-cluster-sharding-kernel")
@@ -56,7 +56,7 @@ module cluster_family_rules {
     "fraktor-cluster-domain" -> 0,
     "fraktor-distributed-data-domain" -> 0,
     "fraktor-distributed-data-port" -> 0,
-    "fraktor-cluster-sharding-domain" -> 0,
+    "fraktor-cluster-sharding-kernel-domain" -> 0,
     "fraktor-actor-kernel" -> 1,
     "fraktor-distributed-data-adaptor-lmdb" -> 1,
     "fraktor-actor" -> 2,
@@ -80,7 +80,7 @@ module cluster_family_rules {
 
   // fraktor-added: the crates that are translated to Lean.
   pure val DOMAINS = Set("fraktor-coordination-domain", "fraktor-cluster-domain", "fraktor-distributed-data-domain",
-    "fraktor-cluster-sharding-domain")
+    "fraktor-cluster-sharding-kernel-domain")
 
   // fraktor-added: the crates without any dependency.
   pure val LEAVES = DOMAINS.union(Set("fraktor-distributed-data-port"))
@@ -181,14 +181,14 @@ module cluster_family_boundary {
     "fraktor-distributed-data" -> Set("fraktor-actor-kernel", "fraktor-config-kernel",
       "fraktor-distributed-data-kernel", "fraktor-distributed-data-port", "fraktor-distributed-data-adaptor-lmdb",
       "fraktor-cluster-kernel", "fraktor-cluster"),
-    "fraktor-cluster-sharding-domain" -> Set(),
+    "fraktor-cluster-sharding-kernel-domain" -> Set(),
     "fraktor-cluster-sharding-kernel" ->
-      CLASSIC.union(Set("fraktor-remote-kernel", "fraktor-coordination", "fraktor-cluster-sharding-domain")),
+      CLASSIC.union(Set("fraktor-remote-kernel", "fraktor-coordination", "fraktor-cluster-sharding-kernel-domain")),
     "fraktor-cluster-sharding" -> Set("fraktor-actor-kernel", "fraktor-config-kernel",
       "fraktor-cluster-sharding-kernel", "fraktor-cluster-tools", "fraktor-cluster-kernel", "fraktor-cluster",
       "fraktor-distributed-data-kernel", "fraktor-distributed-data"),
     "fraktor-cluster-sharding-typed" -> CLASSIC.union(Set("fraktor-actor-typed", "fraktor-cluster-typed",
-      "fraktor-cluster-sharding-domain", "fraktor-cluster-sharding-kernel"))
+      "fraktor-cluster-sharding-kernel-domain", "fraktor-cluster-sharding-kernel"))
   )
 
   // fraktor-added: one record, whose contract holds the input and the answer of the command.

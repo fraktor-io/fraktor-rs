@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_cluster_sharding_domain::allocation::LeastShardAllocationStrategy;
+use fraktor_cluster_sharding_kernel_domain::allocation::LeastShardAllocationStrategy;
 
 use crate::support::{after_rebalance, counts, entries, Allocations, UP};
 
