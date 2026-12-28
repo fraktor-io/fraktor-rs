@@ -32,8 +32,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
-    dead_letter::{DeadLetter, SuppressedDeadLetter},
-    dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition, PushTimeout},
+    dead_letter::SuppressedDeadLetter,
+    dispatch_settings::DispatchSettings,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
     Actor, ActorContext, PoisonPill, Props, Terminated,
@@ -63,6 +63,7 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use super::{
   gated_store::{await_guardian_end, submit, wait, Call, GatedStore, CLEANUP},
   manual_system::{HandClock, ManualBoundary},
+  observed_refusals::small_mailbox,
 };
 
 pub(crate) const LOOKUP: u64 = 1;
@@ -120,34 +121,17 @@ impl JournalPort for ReplayStore {
   }
 }
 
-/// Whether a replay goes no further when nobody takes `message`.
-fn ends_a_step(message: &Message) -> bool {
-  let batch = message.downcast_ref::<ReplayBatchResponse>().map(|batch| &batch.response);
-  let response = batch.or_else(|| message.downcast_ref::<ReplayResponse>());
-  response.is_some_and(|response| !matches!(response, ReplayResponse::ReplayedMessage(_)))
-}
-
-struct RefusalListener {
-  journal: ActorRef,
-  tell: Sender<()>,
+/// Hears of every notice of an end that nobody took.
+struct EndListener {
   end: Sender<ActorRef>,
 }
 
-impl Actor for RefusalListener {
+impl Actor for EndListener {
   fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    let refused = if let Some(letter) = message.downcast_ref::<DeadLetter>() {
-      letter.recipient() == &self.journal && !letter.message().is::<Filler>()
-    } else {
-      let letter = message.downcast_ref::<SuppressedDeadLetter>().map(SuppressedDeadLetter::message);
-      if let Some(terminated) = letter.and_then(Message::downcast_ref::<Terminated>) {
-        // The test may have ended already.
-        self.end.send(terminated.target().clone()).ok();
-      }
-      letter.is_some_and(ends_a_step)
-    };
-    if refused {
+    let letter = message.downcast_ref::<SuppressedDeadLetter>().map(SuppressedDeadLetter::message);
+    if let Some(terminated) = letter.and_then(Message::downcast_ref::<Terminated>) {
       // The test may have ended already.
-      self.tell.send(()).ok();
+      self.end.send(terminated.target().clone()).ok();
     }
     Ok(())
   }
@@ -204,6 +188,8 @@ struct Filler;
 
 const DEFAULT_MAILBOX: &str = "pekko.actor.default-mailbox";
 const UNBOUNDED_MAILBOX: &str = "pekko.actor.mailbox.unbounded-queue-based";
+const JOURNAL_MAILBOX: &str = "small-journal-mailbox";
+const JOURNAL_PLACES: usize = 2;
 /// The places of a small default mailbox. A burst of three events and their end fits.
 const PLACES: usize = 4;
 /// An event of no storage call, which makes its receiver wait.
@@ -313,18 +299,12 @@ impl BatchedReplay {
           Ok((!message.is::<Filler>()).then_some(message))
         },
       );
-      Ok(props.with_mailbox(if small == Small::Journal { "bounded-capacity:2" } else { UNBOUNDED_MAILBOX }))
+      Ok(props.with_mailbox(if small == Small::Journal { JOURNAL_MAILBOX } else { UNBOUNDED_MAILBOX }))
     })
     .with_journal(settings);
     let setup = ActorSystemSetup::empty().with_setup(PersistenceSetup::new().with_plugin("journal", plugin));
-    let setup = if matches!(small, Small::Children | Small::Requester) {
-      let places = MailboxDefinition::new(Some(CapacityLimit::from_count(PLACES)), None);
-      let mut mailboxes = DispatchSettings::new();
-      mailboxes.define_mailbox(DEFAULT_MAILBOX, places.with_push_timeout(PushTimeout::ZERO));
-      setup.with_setup(mailboxes)
-    } else {
-      setup
-    };
+    let (refuse, refusals) = channel();
+    let setup = setup.with_setup(Self::mailboxes(small, &refuse));
     let clock = manual.then(HandClock::default);
     let mut system = if let Some(clock) = &clock {
       let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
@@ -337,7 +317,7 @@ impl BatchedReplay {
     };
     let journal = Persistence::get(&system.downgrade()).expect("extension").journal_for("journal").expect("journal");
     *events.lock().expect("events") = Self::events(&system);
-    let (refusals, ends) = Self::watch_refusals(&system, &journal);
+    let ends = Self::watch_ends(&system);
     let (lend, lent) = channel();
     let (tell, heard) = channel();
     let (stop, stopped) = channel();
@@ -377,6 +357,21 @@ impl BatchedReplay {
     }
   }
 
+  /// Makes the mailbox small that `small` names. It tells `refuse` about each step it has no room for.
+  fn mailboxes(small: Small, refuse: &Sender<()>) -> DispatchSettings {
+    let mut mailboxes = DispatchSettings::new();
+    match small {
+      | Small::Nobody => {},
+      | Small::Journal => {
+        mailboxes.set_mailbox_kind(JOURNAL_MAILBOX, small_mailbox(JOURNAL_PLACES, refuse));
+      },
+      | Small::Children | Small::Requester => {
+        mailboxes.set_mailbox_kind(DEFAULT_MAILBOX, small_mailbox(PLACES, refuse));
+      },
+    }
+    mailboxes
+  }
+
   fn event(sequence_nr: u64) -> PersistentRepr {
     PersistentRepr {
       persistence_id: "entity".into(),
@@ -396,18 +391,12 @@ impl BatchedReplay {
     (1..=3).map(|number| Self::event(number).to_journal_record(&serialization).expect("a record")).collect()
   }
 
-  /// Hears of every message that the journal did not take, except the ones that fill its mailbox, and of
-  /// every response other than an event and every notice of an end that nobody took.
-  fn watch_refusals(system: &ActorSystem, journal: &ActorRef) -> (Receiver<()>, Receiver<ActorRef>) {
-    let (tell, refusals) = channel();
+  fn watch_ends(system: &ActorSystem) -> Receiver<ActorRef> {
     let (end, ends) = channel();
-    let journal = journal.clone();
-    let props = Props::new(move || RefusalListener { journal: journal.clone(), tell: tell.clone(), end: end.clone() });
-    let listener =
-      system.downgrade().system_actor_of(props.with_mailbox(UNBOUNDED_MAILBOX), "refusals").expect("listener");
-    system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
+    let props = Props::new(move || EndListener { end: end.clone() }).with_mailbox(UNBOUNDED_MAILBOX);
+    let listener = system.downgrade().system_actor_of(props, "ends").expect("listener");
     system.event_stream().subscribe(Some(listener), EventClass::of::<SuppressedDeadLetter>());
-    (refusals, ends)
+    ends
   }
 
   /// Lets the turns run when no thread does.
@@ -517,7 +506,7 @@ impl BatchedReplay {
       | Small::Nobody => panic!("no mailbox of this world is small"),
       | Small::Journal => {
         self.hold_turn();
-        for _ in 0..2 {
+        for _ in 0..JOURNAL_PLACES {
           self.journal.tell(Filler, self.journal.no_sender());
         }
       },
@@ -578,7 +567,7 @@ impl BatchedReplay {
   /// for the end of an actor between two turns, so `await_refused_end` can wait for that.
   pub(crate) fn hold_every_turn(&self) {
     self.hold_turn();
-    for _ in 0..2 {
+    for _ in 0..JOURNAL_PLACES {
       self.journal.tell(HoldTurn, self.journal.no_sender());
     }
   }
