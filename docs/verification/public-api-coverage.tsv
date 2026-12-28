@@ -2679,6 +2679,7 @@ pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl<S, D
 pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind	data-value
 pub enum fraktor_actor_kernel::kernel::bytes::ByteBufferError	serialization-buffer
 pub enum fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder	gap-collections
+pub enum fraktor_actor_kernel::kernel::bytes::byte_string::SerializationProxyError	byte-string-serialization-proxy
 pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueError	data-value
 pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueDrainError<E>	data-value
 pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueIteratorError	data-value
@@ -4230,6 +4231,7 @@ pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::ends_with(&
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_array(array: &[u8], offset: usize, length: usize) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_ints(ints: &[i32]) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_iterator(iter: impl IntoIterator<Item = u8>) -> Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_serialized_bytes(bytes: &[u8]) -> Result<Self, SerializationProxyError>	byte-string-serialization-proxy
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_shared(bytes: Arc<[u8]>) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_shared_range(bytes: Arc<[u8]>, offset: usize, length: usize) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_string(string: &str) -> Self	gap-collections
@@ -4271,6 +4273,7 @@ pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::take(&self,
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::take_right(&self, n: usize) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::take_while(&self, pred: impl FnMut(u8) -> bool) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::to_array_unsafe(&self) -> Arc<[u8]>	gap-collections
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::to_serialized_bytes(&self) -> Result<Vec<u8>, SerializationProxyError>	byte-string-serialization-proxy
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::to_vec(&self) -> Vec<u8>	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::add_all<I: IntoIterator<Item = u8>>(&mut self, bytes: I) -> &mut Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::append(&mut self, bytes: &ByteString) -> &mut Self	gap-collections
@@ -9446,6 +9449,11 @@ pub fraktor_actor_kernel::kernel::bytes::ByteBufferError::Overflow	serialization
 pub fraktor_actor_kernel::kernel::bytes::ByteBufferError::Underflow	serialization-buffer
 pub fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder::BigEndian	gap-collections
 pub fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder::LittleEndian	gap-collections
+pub fraktor_actor_kernel::kernel::bytes::byte_string::SerializationProxyError::EmptyFirstPart	byte-string-serialization-proxy
+pub fraktor_actor_kernel::kernel::bytes::byte_string::SerializationProxyError::EndOfStream	byte-string-serialization-proxy
+pub fraktor_actor_kernel::kernel::bytes::byte_string::SerializationProxyError::InvalidIdentity(u8)	byte-string-serialization-proxy
+pub fraktor_actor_kernel::kernel::bytes::byte_string::SerializationProxyError::LengthOverflow(usize)	byte-string-serialization-proxy
+pub fraktor_actor_kernel::kernel::bytes::byte_string::SerializationProxyError::NegativeLength(i32)	byte-string-serialization-proxy
 pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueError::BackingGaveNoElement	data-value
 pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueError::BackingNotEmpty	data-value
 pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueError::BackingTooSmall	data-value

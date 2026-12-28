@@ -24,6 +24,8 @@ mod byte_string_value;
 mod end_of_stream_error;
 mod index_out_of_bounds_error;
 mod mark_not_supported_error;
+mod serialization_proxy;
+mod serialization_proxy_error;
 
 pub use byte_string_builder::ByteStringBuilder;
 pub use byte_string_builder_output_stream::ByteStringBuilderOutputStream;
@@ -33,3 +35,4 @@ pub use byte_string_value::ByteString;
 pub use end_of_stream_error::EndOfStreamError;
 pub use index_out_of_bounds_error::IndexOutOfBoundsError;
 pub use mark_not_supported_error::MarkNotSupportedError;
+pub use serialization_proxy_error::SerializationProxyError;
