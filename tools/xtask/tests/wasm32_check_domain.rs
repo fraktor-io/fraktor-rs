@@ -59,6 +59,9 @@ fn reads_the_role_of_every_workspace_name_shape() {
     ("fraktor-persistence-domain", Some(Role::Layer)),
     ("fraktor-stream-typed", Some(Role::Layer)),
     ("fraktor-persistence-query", Some(Role::Layer)),
+    ("fraktor-distributed-data", Some(Role::Bundle)),
+    ("fraktor-distributed-data-domain", Some(Role::Layer)),
+    ("fraktor-distributed-data-adaptor-lmdb", Some(Role::Adaptor)),
     ("fraktor-actor-adaptor-std", Some(Role::HostAdaptor)),
     ("fraktor-remote-adaptor-tokio", Some(Role::HostAdaptor)),
     ("fraktor-stream-adaptor-zstd", Some(Role::Adaptor)),
@@ -73,6 +76,8 @@ fn reads_the_role_of_every_workspace_name_shape() {
     ("fraktor-actor-port-domain", None),
     ("fraktor-actor-adaptor", None),
     ("fraktor-actor-adaptor-std-extra", None),
+    ("fraktor-distributed-data-bench", None),
+    ("fraktor-distributed-database-domain", None),
     ("wasm-probe", None),
   ];
   for (name, expected) in cases {

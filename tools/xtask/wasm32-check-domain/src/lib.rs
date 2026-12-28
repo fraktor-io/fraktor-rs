@@ -195,6 +195,8 @@ pub fn name_shape(name: &str) -> NameShape {
   let Some(rest) = name.strip_prefix("fraktor-") else {
     return NameShape::Unprefixed;
   };
+  // `distributed-data` is one family with two words.
+  let rest = rest.strip_prefix("distributed-").filter(|family| family.split('-').next() == Some("data")).unwrap_or(rest);
   if rest.split('-').any(|word| word == "testkit") {
     return NameShape::Testkit;
   }
