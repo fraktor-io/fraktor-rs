@@ -688,13 +688,15 @@
   "classic-actor-timers": {
     "mbt": [
       "actor-timers",
-      "actor-timers-cadence"
+      "actor-timers-cadence",
+      "classic-timer-start-refusal"
     ],
     "quint": [
       "crates/actor/kernel/specs/interface/actor_timers_contract.qnt#invariant",
-      "crates/actor/kernel/specs/interface/actor_timers_cadence_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/actor_timers_cadence_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt#invariant"
     ],
-    "scope": "The classic actor TimerScheduler reached through ActorContext::timers starts keyed single, fixed-delay, and fixed-rate timers, with or without an initial delay, replaces a timer started again under the same key, cancels by key or all at once, and reports is_timer_active. A repeating timer sends its first message after its initial delay; after a late run a fixed-rate timer keeps its cadence and a fixed-delay timer waits a delay from that run. Delivery discards stale owner or generation envelopes, and restart or stop cancels every timer. The actor-timers and actor-timers-cadence MBT replays run actor_timers.qnt and actor_timers_cadence.qnt against a real actor system."
+    "scope": "The classic actor TimerScheduler reached through ActorContext::timers starts keyed single, fixed-delay, and fixed-rate timers, with or without an initial delay, replaces a timer started again under the same key, cancels by key or all at once, and reports is_timer_active. A repeating timer sends its first message after its initial delay; after a late run a fixed-rate timer keeps its cadence and a fixed-delay timer waits a delay from that run. Delivery discards stale owner or generation envelopes, and restart or stop cancels every timer. The actor-timers and actor-timers-cadence MBT replays run actor_timers.qnt and actor_timers_cadence.qnt against a real actor system. The classic-timer-start-refusal replay takes all five starts with a period of zero and with a delay that is too long, and checks the returned ScheduleError, the timers that stay active, and what the supervisor hears."
   },
   "classic-cached-adapter": {
     "mbt": [
@@ -7829,13 +7831,15 @@
   "typed-actor-timers": {
     "mbt": [
       "actor-context-timers",
-      "actor-timers-real-system"
+      "actor-timers-real-system",
+      "typed-timer-start-refusal"
     ],
     "quint": [
+      "crates/actor/kernel/specs/interface/timer_start_refusal_contract.qnt#invariant",
       "crates/actor/typed/specs/interface/actor_context_timers_contract.qnt#invariant",
       "crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt#invariant"
     ],
-    "scope": "The typed TimerScheduler and its backing TimerSchedulerImpl start keyed single, fixed-delay, and fixed-rate timers and replace a timer started again under the same key. The actor-timers-real-system replay starts single and fixed-delay timers, also with an initial delay, on a real actor system, and actor-context-timers starts single, fixed-delay, and fixed-rate timers through BehaviorTestKit. No replay takes a fixed-rate timer with an initial delay or a start that the scheduler refuses: timer_refusal_test in crates/actor/testkit-typed drives all five starts on a real system and checks the returned ScheduleError and the timers that stay active."
+    "scope": "The typed TimerScheduler and its backing TimerSchedulerImpl start keyed single, fixed-delay, and fixed-rate timers and replace a timer started again under the same key. The actor-timers-real-system replay starts single and fixed-delay timers, also with an initial delay, on a real actor system, and actor-context-timers starts single, fixed-delay, and fixed-rate timers through BehaviorTestKit. The typed-timer-start-refusal replay takes all five starts on a real actor system, accepted, with a period of zero, and with a delay that is too long, and checks the returned ScheduleError, the timers that stay active, and what the supervisor hears."
   },
   "typed-adapter-terminate": {
     "mbt": [
