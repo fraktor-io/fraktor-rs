@@ -819,6 +819,8 @@ pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_publis
 pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_state_recovery_timeout(mut self, timeout: Duration) -> Self	persistence-hocon-config
 pub const fn fraktor_persistence_adaptor_tokio::TokioJournal::new(inner: J, handle: Handle) -> Self	persistence-adaptor-tokio-plugin
 pub const fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::new(inner: S, handle: Handle) -> Self	persistence-adaptor-tokio-plugin
+pub const fn fraktor_persistence_domain::ClearGeneration::is_overtaken(self, last_of_all: Self, last_of_id: Self) -> bool	persistence-durable-state-clear-generation
+pub const fn fraktor_persistence_domain::ClearGeneration::next(self) -> Option<Self>	persistence-durable-state-clear-generation
 pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
@@ -12806,6 +12808,7 @@ pub struct fraktor_persistence_adaptor_tokio::TokioJournal<J>	persistence-adapto
 pub struct fraktor_persistence_adaptor_tokio::TokioPluginExecutor	persistence-adaptor-tokio-executor
 pub struct fraktor_persistence_adaptor_tokio::TokioPortFuture<F: Future>	persistence-adaptor-tokio-executor
 pub struct fraktor_persistence_adaptor_tokio::TokioSnapshotStore<S>	persistence-adaptor-tokio-plugin
+pub struct fraktor_persistence_domain::ClearGeneration	data-value
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
 pub struct fraktor_persistence_domain::OffsetSequence	persistence-global-offsets
 pub struct fraktor_persistence_domain::TimeUuid	persistence-query-cursor

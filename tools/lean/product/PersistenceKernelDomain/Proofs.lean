@@ -6,7 +6,7 @@ namespace PersistenceKernelDomain.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_persistence_domain
 open event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event_sourcing.recovery
-open durable_state_revision
+open clear_generation durable_state_revision
 open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy
 open effector.effector_phase effector.effector_event effector.command_decision
 open effector.eventsourced_mode effector.stash_overflow_strategy
@@ -157,6 +157,80 @@ theorem revision_next_is_accepted (current : DurableStateRevision) :
     cases hn
     refine ⟨by scalar_tac, ?_⟩
     simp [DurableStateRevision.accepts, lift, h]
+
+/- `next` counts each clear once and has no successor exactly at `u64::MAX`. -/
+theorem clear_generation_next_spec (g : ClearGeneration) :
+    ClearGeneration.next g ⦃ r => (r = none ↔ g.raw.val = U64.max) ∧
+      ∀ n, r = some n → n.raw.val = g.raw.val + 1 ⦄ := by
+  unfold ClearGeneration.next
+  simp only [lift, bind_ok]
+  have hspec := U64.checked_add_bv_spec g.raw 1#u64
+  cases h : U64.checked_add g.raw 1#u64 with
+  | none =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+    scalar_tac
+  | some next_raw =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq]
+    refine ⟨by scalar_tac, ?_⟩
+    intro n hn
+    subst hn
+    scalar_tac
+
+/- Pekko's store has a write when the call returns (`PersistenceTestKitDurableStateStore.scala:81-88`),
+so a write survives exactly when the last clear of the store and the last clear of its persistence id
+(`PersistenceTestKitDurableStateStore.scala:56-62`) both came no later than its beginning. -/
+theorem clear_overtakes_iff_later (begun all id : ClearGeneration) :
+    ClearGeneration.is_overtaken begun all id ⦃ r =>
+      r = false ↔ max all.raw.val id.raw.val ≤ begun.raw.val ⦄ := by
+  unfold ClearGeneration.is_overtaken
+  split_ifs <;> simp <;> scalar_tac
+
+/- The clear that follows the beginning of a write overtakes it, whether it clears the store or the
+persistence id, and whatever the other clear was. -/
+theorem next_clear_overtakes_open_write (begun other : ClearGeneration) :
+    ClearGeneration.next begun ⦃ r => ∀ n, r = some n →
+      ClearGeneration.is_overtaken begun n other = ok true ∧
+      ClearGeneration.is_overtaken begun other n = ok true ⦄ := by
+  apply WP.spec_mono (clear_generation_next_spec begun)
+  intro r hr n hn
+  have hlt := hr.2 n hn
+  constructor
+  · have h : begun.raw < n.raw := by scalar_tac
+    simp [ClearGeneration.is_overtaken, h]
+  · have h : begun.raw < n.raw := by scalar_tac
+    simp [ClearGeneration.is_overtaken, h]
+
+/- A write that begins at the current generation is not overtaken by any clear up to then. This
+includes a store that was never cleared, and the generation `u64::MAX`. -/
+theorem past_clears_spare_new_write (current all id : ClearGeneration)
+    (hall : all.raw.val ≤ current.raw.val) (hid : id.raw.val ≤ current.raw.val) :
+    ClearGeneration.is_overtaken current all id ⦃ r => r = false ⦄ := by
+  apply WP.spec_mono (clear_overtakes_iff_later current all id)
+  intro r hr
+  exact hr.mpr (Nat.max_le.mpr ⟨hall, hid⟩)
+
+/- After a clear of the whole store, the older clears of single persistence ids decide nothing, so the
+store may forget them (`PersistenceTestKitDurableStateStore.scala:56-58`). -/
+theorem clear_all_dominates_older_clears (begun all id never : ClearGeneration)
+    (hid : id.raw.val ≤ all.raw.val) (hnever : never.raw.val = 0) :
+    ClearGeneration.is_overtaken begun all id = ClearGeneration.is_overtaken begun all never := by
+  have hn : ¬ begun.raw < never.raw := by scalar_tac
+  unfold ClearGeneration.is_overtaken
+  split_ifs with h
+  · rfl
+  · have hi : ¬ begun.raw < id.raw := by scalar_tac
+    simp [hi, hn]
+
+/- An overtaken write stays overtaken by later clears, and so does every write that began earlier. -/
+theorem overtaken_is_monotone (begun earlier all all' id id' : ClearGeneration)
+    (hbegun : earlier.raw.val ≤ begun.raw.val) (hall : all.raw.val ≤ all'.raw.val)
+    (hid : id.raw.val ≤ id'.raw.val)
+    (h : ClearGeneration.is_overtaken begun all id = ok true) :
+    ClearGeneration.is_overtaken earlier all' id' = ok true := by
+  unfold ClearGeneration.is_overtaken at h ⊢
+  split_ifs at h ⊢ <;> simp_all <;> scalar_tac
 
 /- A new window has issued nothing and has zero unconfirmed deliveries. -/
 theorem window_new_invariant (max : U64) :

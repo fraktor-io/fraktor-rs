@@ -8,6 +8,12 @@ import PersistenceKernelDomain
 #print axioms PersistenceKernelDomain.Proofs.revision_accepts_only_successor
 #print axioms PersistenceKernelDomain.Proofs.revision_rejects_stale
 #print axioms PersistenceKernelDomain.Proofs.revision_next_is_accepted
+#print axioms PersistenceKernelDomain.Proofs.clear_generation_next_spec
+#print axioms PersistenceKernelDomain.Proofs.clear_overtakes_iff_later
+#print axioms PersistenceKernelDomain.Proofs.next_clear_overtakes_open_write
+#print axioms PersistenceKernelDomain.Proofs.past_clears_spare_new_write
+#print axioms PersistenceKernelDomain.Proofs.clear_all_dominates_older_clears
+#print axioms PersistenceKernelDomain.Proofs.overtaken_is_monotone
 #print axioms PersistenceKernelDomain.Proofs.window_new_invariant
 #print axioms PersistenceKernelDomain.Proofs.window_restore_spec
 #print axioms PersistenceKernelDomain.Proofs.deliver_with_existing_spec

@@ -24,6 +24,7 @@
 #![no_std]
 
 pub mod at_least_once_delivery;
+mod clear_generation;
 mod durable_state_revision;
 pub mod effector;
 pub mod event_sourcing;
@@ -36,6 +37,7 @@ mod query_cursor;
 pub mod slice;
 mod time_uuid;
 
+pub use clear_generation::ClearGeneration;
 pub use durable_state_revision::DurableStateRevision;
 pub use offset_sequence::OffsetSequence;
 pub use persistence_id_name::is_persistence_id;

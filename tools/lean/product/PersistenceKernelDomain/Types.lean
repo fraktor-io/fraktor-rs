@@ -36,6 +36,12 @@ structure at_least_once_delivery.redelivery_policy.RedeliveryPolicy where
   burst_limit : Std.U64
   warn_after_attempts : Std.U64
 
+/-- [fraktor_persistence_domain::clear_generation::ClearGeneration]
+    Source: 'crates/persistence/domain/src/clear_generation.rs', lines 32:0-34:1
+    Visibility: public -/
+structure clear_generation.ClearGeneration where
+  raw : Std.U64
+
 /-- [fraktor_persistence_domain::durable_state_revision::DurableStateRevision]
     Source: 'crates/persistence/domain/src/durable_state_revision.rs', lines 28:0-30:1
     Visibility: public -/
