@@ -227,8 +227,10 @@ uv run python3 scripts/check_examples_output.py --all-features
 | [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs) | 振る舞いスタックの入れ替え | `typed_fsm_buncher` |
 | [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | 停止したワーカーを補充するプール | `typed_routers` |
 | [`stream_custom_graph_stage_sample`](examples/stream/classic/stream_custom_graph_stage_sample.rs) | 独自のストリームステージ | なし |
+| [`stream_linear_operators_cookbook`](examples/stream/classic/stream_linear_operators_cookbook.rs) | ストリームの線形オペレーターとシンク | なし |
 | [`stream_materializer_attributes_sample`](examples/stream/classic/stream_materializer_attributes_sample.rs) | ストリームのマテリアライザと属性 | なし |
 | [`stream_quickstart_sample`](examples/stream/classic/stream_quickstart_sample.rs) | ストリーム入門 | なし |
+| [`stream_supervision_error_handling`](examples/stream/classic/stream_supervision_error_handling.rs) | ストリームの監督とエラー処理 | なし |
 
 #### Typed だけのサンプル
 
@@ -337,6 +339,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 82 | `remote_association_lifecycle` | Artery TCP のアソシエーション確立、TCP 上のハートビートと決定的 `ManualClock` による `RemoteDeathWatch` / `PhiAccrualFailureDetector`、クォランティン強制、置換 TCP ピアによる再生成、およびトランスポート終了イベント駆動の `ArteryTransportShutdown` | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
 | 83 | `edge_gateway_lifecycle` | 2 台のデバイスをつなぐハブアンドスポーク型のエッジゲートウェイ。登録、`EdgeActorId` による転送、オフライン中の両端でのメッセージ保持、待ち時間後の再接続、終了時の未配信メッセージの報告（`EdgeClientBridge`・`EdgeGatewaySession`・自前の `EdgeLinkPort`） | 中級 | edge | Pekko 原典なし（fraktor の拡張） |
 | 84 | `coordination_lease_lifecycle` | `CoordinationSetup`・`LeaseProvider::get_lease`・メモリ上の `Lease` 実装によるリースの一巡（取得、2 つの所有者の相互排他、`check_lease`、解放、別の所有者への引き継ぎ、リース喪失の通知） | 基本 | coordination | `docs/src/test/scala/docs/coordination/LeaseDocSpec.scala`（`#lease-example`, `#lease-usage`, `#lost-callback`） |
+| 85 | `stream_linear_operators_cookbook` | 線形オペレーター（`map`・`filter`・`fold`・`grouped`・`scan`・`mapConcat`・`take`）と値を返すシンク（`Sink.fold`・`Sink.seq`・`Sink.foreach`）をアクターシステム上で実行 | 初級 | stream | `docs/src/test/scala/docs/stream/operators/Map.scala`（`#map`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Filter.scala`（`#filter`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Fold.scala`（`#histogram`, `#fold`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Grouped.scala`（`#grouped`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Scan.scala`（`#scan`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/MapConcat.scala`（`#map-concat`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Take.scala`（`#take`）, `docs/src/test/scala/docs/stream/operators/sink/Fold.scala`（`#fold`）, `docs/src/test/scala/docs/stream/operators/sink/Collection.scala`（`#collection`） |
+| 86 | `stream_supervision_error_handling` | ストリームの失敗処理：既定の停止、グラフ全体または一部の区間への `SupervisionDecider` による `Resume`・`Restart`、`recover`、`recoverWithRetries` | 中級 | stream | `docs/src/test/scala/docs/stream/FlowErrorDocSpec.scala`（`#stop`, `#resume`, `#resume-section`, `#restart-section`, `#recover`, `#recoverWithRetries`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -380,6 +384,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `edge_gateway_lifecycle_mbt_test` は Quint モデル `crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt` の実行列をサンプルのハブとデバイスで再生し、規則を1つずつ壊したモデルとは、その規則の箇所で食い違うことを確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test edge_gateway_lifecycle_mbt_test -- --ignored`）。
 - `coordination_lease_test` は `LeaseProvider` からメモリ上のリースを取得し、相互排他、解放と 2 番目の所有者への引き継ぎ、保持者だけがリースを解放できること、リースの喪失が保持者に理由付きで 1 度だけ届くことを確かめる（`cargo test -p fraktor-examples --test integration coordination_lease_test`）。
 - `coordination_lease_mbt_test` は Quint モデル `crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt` の実行列を例のリースと調停役で再生し、規則を 1 つずつ破ったモデルとは、破った規則の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test coordination_lease_mbt_test -- --ignored`）。
+- `stream_linear_operators_cookbook_test` は実行例と同じグラフを実際の `ActorSystem` 上で動かし、各オペレーターとシンクが届ける要素、別のフィルター条件・グループの大きさ・`take` の件数での結果、2 回目の実行でも新しい結果が得られることを確かめる（`cargo test -p fraktor-examples --test integration stream_linear_operators_cookbook_test`）。
+- `stream_supervision_error_handling_test` は実行例と同じグラフを実際の `ActorSystem` 上で動かし、各戦略の結果を確かめる。負の対照として、合わない判定関数、一致しない `recover` の関数、試行回数 0 でも動かす（`cargo test -p fraktor-examples --test integration stream_supervision_error_handling_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

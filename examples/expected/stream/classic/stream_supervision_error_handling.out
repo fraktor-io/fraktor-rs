@@ -1,0 +1,6 @@
+stop: failed with "division by zero"
+resume: completed with 228
+resume section: completed with 150
+restart section: completed with [0, 1, 4, 0, 5, 12]
+recover: completed with ["0", "1", "2", "3", "Boom! Bad value found: 4"]
+recoverWithRetries: completed with ["0", "1", "2", "3", "4", "five", "six", "seven", "eight"]

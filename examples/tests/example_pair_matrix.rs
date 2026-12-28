@@ -47,15 +47,17 @@ const DIFFERENT_NAME: [(&str, &str); 9] = [
 const DIFFERENT_MECHANISM: [(&str, &str); 2] =
   [("classic_03_selection_identify", "typed_receptionist"), ("classic_event_bus", "typed_pubsub_topic")];
 
-const CLASSIC_ONLY: [&str; 8] = [
+const CLASSIC_ONLY: [&str; 10] = [
   "classic_consistent_hashing_router",
   "classic_custom_routing_logic",
   "classic_fault_handling_sample",
   "classic_hotswap_become",
   "classic_worker_pool",
   "stream_custom_graph_stage_sample",
+  "stream_linear_operators_cookbook",
   "stream_materializer_attributes_sample",
   "stream_quickstart_sample",
+  "stream_supervision_error_handling",
 ];
 
 const TYPED_ONLY: [&str; 9] = [

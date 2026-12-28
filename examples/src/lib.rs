@@ -41,6 +41,14 @@ pub mod coordination_lease;
 pub mod edge_gateway_lifecycle;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
+pub mod stream_linear_operators_cookbook;
+#[cfg(feature = "std")]
+pub mod stream_supervision_error_handling;
+#[cfg(feature = "std")]
+pub mod stream_support;
+#[cfg(test)]
+mod tests;
+#[cfg(feature = "std")]
 pub mod typed_actor_ask;
 #[cfg(feature = "std")]
 pub mod typed_actor_ask_with_status;
