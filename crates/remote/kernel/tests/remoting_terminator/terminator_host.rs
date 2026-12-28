@@ -36,8 +36,8 @@ use fraktor_actor_kernel::kernel::{
   timing::timeout::Timeout,
   Done,
 };
+use fraktor_remote_domain::shutdown::RemotingTerminatorPhase;
 use fraktor_remote_kernel::kernel::shutdown::RemotingTerminatorInternals;
-use fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase;
 use serde::Deserialize;
 
 use super::{ShutdownRefused, TestTransport};

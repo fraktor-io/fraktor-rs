@@ -45,12 +45,12 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::handshake::HandshakePhase;
 use fraktor_remote_kernel::kernel::{
   control::UniqueAddress,
   handshake::{ArteryAssociation, AssociationState, HandshakeOutlet, HandshakeSettings, OutboundItem},
   timer::{RemoteTimerSignal, SchedulerRemoteTimer},
 };
-use fraktor_remote_kernel_domain::handshake::HandshakePhase;
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 use support::{TestNode, TestTime};
 

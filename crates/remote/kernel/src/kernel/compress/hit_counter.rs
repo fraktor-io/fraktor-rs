@@ -20,7 +20,7 @@ use alloc::{string::String, vec::Vec};
 use core::mem::take;
 
 use fraktor_actor_kernel::kernel::collections::frequency_sketch::{FastFrequencySketch, FastFrequencySketchSettings};
-use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+use fraktor_remote_domain::compression_table::HeavyHitterCapacity;
 
 use super::{CountMinSketch, HeavyHitters};
 use crate::kernel::artery::artery_settings::HeavyHitterSketch;

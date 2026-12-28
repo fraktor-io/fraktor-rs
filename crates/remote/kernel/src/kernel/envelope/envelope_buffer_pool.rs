@@ -20,7 +20,7 @@ use alloc::{boxed::Box, collections::VecDeque};
 
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::{LockFactory, RawLock};
-use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId};
+use fraktor_remote_domain::framing::{FrameLength, FrameLimits, StreamId};
 
 use super::EnvelopeBuffer;
 use crate::kernel::sync::LockCell;

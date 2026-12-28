@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   sync::{SpinLockFactory, Weak},
 };
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::{PathHash, ResolvedReference};
+use fraktor_remote_domain::{PathHash, ResolvedReference};
 
 use super::provider_internals::ProviderInternals;
 use crate::kernel::{

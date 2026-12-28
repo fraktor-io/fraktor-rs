@@ -19,7 +19,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use fraktor_remote_kernel_domain::compression_table::SketchDimensions;
+use fraktor_remote_domain::compression_table::SketchDimensions;
 
 use super::count_min_sketch_error::CountMinSketchError;
 use super::sketch_hashable::{secondary_hash, SketchHashable};

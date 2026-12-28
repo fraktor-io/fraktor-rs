@@ -28,8 +28,8 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
+use fraktor_remote_domain::compression_table::{InboundTableVersions, TableVersion};
 use fraktor_remote_kernel::kernel::compression::{CompressionTable, DecompressionTable, PeerCompression};
-use fraktor_remote_kernel_domain::compression_table::{InboundTableVersions, TableVersion};
 use serde_json::{json, Value};
 use support::{call, int_list, load, mismatch};
 

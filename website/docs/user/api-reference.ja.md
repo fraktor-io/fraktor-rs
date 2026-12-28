@@ -69,7 +69,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | クレート | 実行環境 | 公開 API |
 | :--- | :--- | :--- |
 | `fraktor-remote-port` | `no_std` | Artery リモートトランスポート向けのポートトレイト |
-| `fraktor-remote-kernel-domain` | `no_std` | Lean 4 検証のために抽出した純粋プロトコル判定 |
+| `fraktor-remote-domain` | `no_std` | Lean 4 検証のために抽出した純粋プロトコル判定 |
 | `fraktor-remote-kernel` | `no_std` + `alloc`（`std` は任意） | `kernel`（TCP フレーミング、エンベロープヘッダ、ハンドシェイク、圧縮テーブルの sans-IO 状態機械）と、アクターシステム上で動くタイマー（`SchedulerRemoteTimer`）と `FlushOnShutdown` アクター |
 | `fraktor-remote-adaptor-std` | `std` | `StdTcpListener`, `StdTcpConnection`, `StdRemoteClock` |
 | `fraktor-remote-adaptor-tokio` | `std` + Tokio | `TokioTcpListener`, `TokioTcpConnection`, `TokioRemoteClock` |

@@ -16,7 +16,7 @@
 
 //! Outbound message handed to [`super::RemoteAssociation::send_routed`] (`Association.scala:398-508`).
 
-use fraktor_remote_kernel_domain::association_state::OutboundMessageKind;
+use fraktor_remote_domain::association_state::OutboundMessageKind;
 
 use crate::kernel::queue_distribution::SelectionPathElement;
 

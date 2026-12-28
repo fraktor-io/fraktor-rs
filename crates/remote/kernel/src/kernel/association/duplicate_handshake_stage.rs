@@ -18,9 +18,9 @@
 
 use alloc::{vec, vec::Vec};
 use core::ops::Range;
-use fraktor_remote_kernel_domain::artery_codec_stage::duplication_count;
+use fraktor_remote_domain::artery_codec_stage::duplication_count;
 
-use fraktor_remote_kernel_domain::association_state::RemoteUidState;
+use fraktor_remote_domain::association_state::RemoteUidState;
 
 use super::{AssociationRegistry, RoutedHandshakeItem};
 

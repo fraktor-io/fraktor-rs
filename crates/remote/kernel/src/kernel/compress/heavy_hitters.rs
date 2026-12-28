@@ -21,7 +21,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::borrow::Borrow;
 
-use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+use fraktor_remote_domain::compression_table::HeavyHitterCapacity;
 
 use super::heavy_hitters_error::HeavyHittersError;
 use super::sketch_hashable::SketchHashable;

@@ -16,7 +16,7 @@
 
 //! Result of completing a peer UID handshake in [`super::AssociationRegistry`].
 
-use fraktor_remote_kernel_domain::association_state::{IncarnationTransition, UidRegistrationDecision};
+use fraktor_remote_domain::association_state::{IncarnationTransition, UidRegistrationDecision};
 
 /// Combined UID registration and incarnation transition result for a handshake completion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

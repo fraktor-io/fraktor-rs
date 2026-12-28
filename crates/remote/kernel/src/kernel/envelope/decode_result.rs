@@ -16,7 +16,7 @@
 
 //! The outcome of the last decode.
 
-use fraktor_remote_kernel_domain::envelope_header::FixedHeader;
+use fraktor_remote_domain::envelope_header::FixedHeader;
 
 use super::EnvelopeError;
 

@@ -24,7 +24,7 @@ use alloc::{
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::handshake::{
+use fraktor_remote_domain::handshake::{
   CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};

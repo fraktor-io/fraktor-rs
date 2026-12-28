@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::{
   address::AddressDisplay,
   logging::{LogClass, LogLevel, LogPublisher},
 };
-use fraktor_remote_kernel_domain::{envelope_header::FixedHeader, framing::FrameLength};
+use fraktor_remote_domain::{envelope_header::FixedHeader, framing::FrameLength};
 use fraktor_remote_port::RemoteSerializerPort;
 
 use super::encoder_stage as logic;

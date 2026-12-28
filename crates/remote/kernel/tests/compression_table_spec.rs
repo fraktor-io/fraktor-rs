@@ -21,8 +21,8 @@ extern crate fraktor_remote_testkit;
 
 use std::{panic::catch_unwind, sync::Arc};
 
+use fraktor_remote_domain::compression_table::TableVersion;
 use fraktor_remote_kernel::kernel::compression::{CompressionTable, InboundCompression, UnknownCompressionId};
-use fraktor_remote_kernel_domain::compression_table::TableVersion;
 
 fn table(entries: &[(&str, u32)]) -> CompressionTable<Arc<str>> {
   let version = TableVersion::new(1).expect("cyclic version");

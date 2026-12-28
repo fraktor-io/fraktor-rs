@@ -127,7 +127,7 @@ scenarios:
     quint_actions: []
     mbt_excluded_reason: The run bucketBoundsTest evaluates a stateless expression and is not replayed. The quint test command checks the expression. The Rust test compression_table_test.rs::indices_and_buckets_stay_in_range and the Lean proofs bucket_within_width and bucket_at_1024_is_mathematical_remainder verify the range and the computed values.
     rust_tests:
-    - crates/remote/kernel-domain/src/compression_table_test.rs::indices_and_buckets_stay_in_range
+    - crates/remote/domain/src/compression_table_test.rs::indices_and_buckets_stay_in_range
     pekko_sources:
     - remote/src/main/java/org/apache/pekko/remote/artery/compress/CountMinSketch.java:233-243
     - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:399-403

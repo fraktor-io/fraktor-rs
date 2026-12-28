@@ -16,7 +16,7 @@
 
 //! The compression state of one association and one UID of its peer.
 
-use fraktor_remote_kernel_domain::compression_table::TableVersion;
+use fraktor_remote_domain::compression_table::TableVersion;
 
 use super::{CompressionTable, InboundCompression, OutboundCompression};
 

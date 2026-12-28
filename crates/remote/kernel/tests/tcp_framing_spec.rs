@@ -21,8 +21,8 @@ extern crate fraktor_remote_testkit;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use fraktor_remote_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::framing::{ChunkOutcome, FramingError, TcpFramingDecoder};
-use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::FrameSinkPort;
 
 const MAGIC: TcpMagic = TcpMagic::DEFAULT;

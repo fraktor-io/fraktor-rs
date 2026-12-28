@@ -16,7 +16,7 @@
 
 //! Compression settings with checked table sizes (`ArterySettings.scala:304-337`).
 
-use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+use fraktor_remote_domain::compression_table::HeavyHitterCapacity;
 
 use crate::kernel::{
   artery::artery_settings::{CompressionValues, InvalidArterySetting},

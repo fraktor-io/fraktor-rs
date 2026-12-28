@@ -726,8 +726,8 @@ dependencies = [
  "fraktor-config-kernel",
  "fraktor-remote-adaptor-std",
  "fraktor-remote-adaptor-tokio",
+ "fraktor-remote-domain",
  "fraktor-remote-kernel",
- "fraktor-remote-kernel-domain",
  "fraktor-remote-port",
  "fraktor-stream-kernel",
  "fraktor-testkit-itf",
@@ -761,6 +761,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-remote-domain"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-remote-kernel"
 version = "0.0.0"
 dependencies = [
@@ -768,7 +772,7 @@ dependencies = [
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "fraktor-config-kernel",
- "fraktor-remote-kernel-domain",
+ "fraktor-remote-domain",
  "fraktor-remote-port",
  "fraktor-remote-testkit",
  "fraktor-stream-kernel",
@@ -779,10 +783,6 @@ dependencies = [
  "serde_json",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-remote-kernel-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-remote-port"

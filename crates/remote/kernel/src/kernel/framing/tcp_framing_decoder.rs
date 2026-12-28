@@ -19,9 +19,7 @@
 use alloc::vec::Vec;
 use core::mem;
 
-use fraktor_remote_kernel_domain::framing::{
-  FrameBodyPart, FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic,
-};
+use fraktor_remote_domain::framing::{FrameBodyPart, FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort};
 
 use super::{ChunkOutcome, FrameProgress, FramingError, FramingPhase, InboundFrame};

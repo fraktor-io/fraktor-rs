@@ -19,11 +19,11 @@
 
 extern crate fraktor_remote_testkit;
 
+use fraktor_remote_domain::framing::StreamId;
 use fraktor_remote_kernel::kernel::quarantine::{
   association::{QuarantineAssociation, QuarantineNotice, QuarantineSendOutcome},
   inbound_quarantine_check::{InboundPacket, InboundPacketKind},
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
 
 const REMOTE_UID: u64 = 101;
 

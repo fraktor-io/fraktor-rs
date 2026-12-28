@@ -29,6 +29,11 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  envelope_header::{ControlManifest, EnvelopeHeaderError, FixedHeader},
+  framing::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic},
+  handshake::HandshakePhase,
+};
 use fraktor_remote_kernel::kernel::{
   compression::InboundSampling,
   connection::{
@@ -41,11 +46,6 @@ use fraktor_remote_kernel::kernel::{
     ArteryAssociation, AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeTransportSettings, OutboundItem,
   },
   quarantine::{Quarantined, ThisActorSystemQuarantinedEvent},
-};
-use fraktor_remote_kernel_domain::{
-  envelope_header::{ControlManifest, EnvelopeHeaderError, FixedHeader},
-  framing::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic},
-  handshake::HandshakePhase,
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
 

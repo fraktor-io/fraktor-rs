@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::flush::OwedAcks;
+use fraktor_remote_domain::flush::OwedAcks;
 
 use super::{FlushCompletion, FlushOnShutdownError, FlushedAssociation};
 use crate::kernel::{control::UniqueAddress, serialization::artery::ActorSystemTerminatingAck};

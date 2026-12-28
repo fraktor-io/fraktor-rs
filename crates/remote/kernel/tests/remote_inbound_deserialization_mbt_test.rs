@@ -22,6 +22,10 @@ use std::borrow::Cow;
 use std::{cell::RefCell, collections::BTreeSet, mem::take, path::Path, rc::Rc};
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  envelope_header::FixedHeader,
+  framing::{FrameLength, StreamId, TcpMagic},
+};
 use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, InboundSampling},
   connection::{InboundConnection, InboundEvent, InboundMessage, OwnControlLane},
@@ -31,10 +35,6 @@ use fraktor_remote_kernel::kernel::{
     ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
     HandshakeTransportSettings, OutboundItem, RefusedOrigin,
   },
-};
-use fraktor_remote_kernel_domain::{
-  envelope_header::FixedHeader,
-  framing::{FrameLength, StreamId, TcpMagic},
 };
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};

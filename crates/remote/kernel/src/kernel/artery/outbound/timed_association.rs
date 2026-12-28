@@ -18,7 +18,7 @@
 
 use alloc::string::String;
 
-use fraktor_remote_kernel_domain::association_state::RemoteUidState;
+use fraktor_remote_domain::association_state::RemoteUidState;
 
 /// The association behind the timers of [`OutboundStreams`](super::OutboundStreams).
 pub trait TimedAssociation: Send + Sync {

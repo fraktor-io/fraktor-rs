@@ -19,7 +19,7 @@
 
 use core::time::Duration;
 
-use fraktor_remote_kernel_domain::{framing::StreamId, handshake::LivenessProbeInterval};
+use fraktor_remote_domain::{framing::StreamId, handshake::LivenessProbeInterval};
 
 use super::HandshakeSettings;
 

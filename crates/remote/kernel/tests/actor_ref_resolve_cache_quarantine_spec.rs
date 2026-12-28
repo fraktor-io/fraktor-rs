@@ -19,11 +19,11 @@
 
 extern crate fraktor_remote_testkit;
 
+use fraktor_remote_domain::{framing::StreamId, quarantine::QuarantineStreamState};
 use fraktor_remote_kernel::kernel::quarantine::{
   association::{QuarantineAssociation, QuarantineSendOutcome},
   inbound_quarantine_check::{InboundPacket, InboundPacketKind},
 };
-use fraktor_remote_kernel_domain::{framing::StreamId, quarantine::QuarantineStreamState};
 
 #[test]
 fn not_use_cached_quarantined_association() {

@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Weak,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::remote_provider::WatchRoute;
+use fraktor_remote_domain::remote_provider::WatchRoute;
 
 use super::{provider_internals::ProviderInternals, transport::RemoteTransportError, RemoteActorRef};
 use crate::kernel::remote_watcher::{UnwatchRemote, WatchRemote};

@@ -30,6 +30,10 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  compression_table::TableVersion,
+  framing::{FrameLength, StreamId, TcpMagic},
+};
 use fraktor_remote_kernel::kernel::{
   compression::{CompressionMessage, CompressionTable, InboundSampling, PeerCompression, TableKind},
   connection::{ControlConnection, InboundConnection, InboundEvent, OutboundConnection},
@@ -37,10 +41,6 @@ use fraktor_remote_kernel::kernel::{
   envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, ControlSender, HandshakeTransportSettings},
   serialization::CompressionLimits,
-};
-use fraktor_remote_kernel_domain::{
-  compression_table::TableVersion,
-  framing::{FrameLength, StreamId, TcpMagic},
 };
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 use fraktor_remote_testkit::{FakeClock, FakeTimer};

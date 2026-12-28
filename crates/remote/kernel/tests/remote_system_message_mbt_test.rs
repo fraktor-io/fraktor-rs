@@ -27,6 +27,7 @@ mod support {
 
 use std::collections::BTreeSet;
 
+use fraktor_remote_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
 use fraktor_remote_kernel::kernel::system_message::{
   acker::SystemMessageAcker,
   delivery::{
@@ -34,7 +35,6 @@ use fraktor_remote_kernel::kernel::system_message::{
   },
   SystemMessageReply,
 };
-use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};
 use support::{drive, is_cache_mode, replay_cached, Picks, Replayed};

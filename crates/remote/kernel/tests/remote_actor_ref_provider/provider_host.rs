@@ -54,7 +54,7 @@ use fraktor_remote_kernel::kernel::{
   system_message::SystemMessageEnvelope,
 };
 
-use fraktor_remote_kernel_domain::system_message::SeqNo;
+use fraktor_remote_domain::system_message::SeqNo;
 
 use super::TestTransport;
 use crate::support::{TestBoundary, TestSignals, TestTime};

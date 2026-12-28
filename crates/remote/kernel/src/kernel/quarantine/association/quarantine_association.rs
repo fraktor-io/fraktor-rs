@@ -20,7 +20,7 @@
 
 use alloc::collections::BTreeSet;
 
-use fraktor_remote_kernel_domain::quarantine::QuarantineStreamState;
+use fraktor_remote_domain::quarantine::QuarantineStreamState;
 
 use super::{QuarantineNotice, QuarantineSendOutcome};
 use crate::kernel::quarantine::inbound_quarantine_check::{

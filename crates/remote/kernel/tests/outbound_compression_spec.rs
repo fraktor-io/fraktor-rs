@@ -21,8 +21,8 @@ extern crate fraktor_remote_testkit;
 
 use std::sync::Arc;
 
+use fraktor_remote_domain::compression_table::TableVersion;
 use fraktor_remote_kernel::kernel::compression::CompressionTable;
-use fraktor_remote_kernel_domain::compression_table::TableVersion;
 
 fn path(name: &str) -> Arc<str> {
   format!("pekko://OutboundCompressionSpec/{name}").into()

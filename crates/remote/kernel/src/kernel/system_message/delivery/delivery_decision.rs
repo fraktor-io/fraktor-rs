@@ -16,7 +16,7 @@
 
 //! Last observable delivery decision recorded by `SystemMessageDelivery`.
 
-use fraktor_remote_kernel_domain::system_message::SeqNo;
+use fraktor_remote_domain::system_message::SeqNo;
 
 /// Last terminal or reply-application decision recorded by `SystemMessageDelivery`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

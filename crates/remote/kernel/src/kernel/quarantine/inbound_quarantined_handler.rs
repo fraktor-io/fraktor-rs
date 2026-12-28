@@ -16,7 +16,7 @@
 
 //! Inbound `Quarantined` control message handler (`ArteryTransport.scala:591-599`).
 
-use fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision;
+use fraktor_remote_domain::quarantine::QuarantinedNoticeDecision;
 
 use super::{Quarantined, ThisActorSystemQuarantinedEvent};
 use crate::kernel::control::UniqueAddress;

@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
   },
   serialization::{DeserializeContext, SerializationError, SerializationErrorKind},
 };
-use fraktor_remote_kernel_domain::wire_codec::{WireDuration, WireDurationUnit};
+use fraktor_remote_domain::wire_codec::{WireDuration, WireDurationUnit};
 
 use super::{payload_support::PayloadSupport, wire_fields::WireFields};
 use crate::kernel::control::{ControlPayload, ProtoWriter};

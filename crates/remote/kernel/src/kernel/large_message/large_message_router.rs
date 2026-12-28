@@ -27,7 +27,7 @@ use alloc::{
 use core::iter;
 
 use fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex;
-use fraktor_remote_kernel_domain::association_state::{OutboundMessageKind, OutboundSendDecision};
+use fraktor_remote_domain::association_state::{OutboundMessageKind, OutboundSendDecision};
 
 use super::{LargeMessageError, StreamLaneDecision};
 use crate::kernel::artery::artery_settings::ArterySettings;

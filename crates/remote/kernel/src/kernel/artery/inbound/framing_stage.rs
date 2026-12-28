@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   sync::{Arc, SpinLockFactory},
 };
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::framing::{FrameLimits, TcpMagic};
+use fraktor_remote_domain::framing::{FrameLimits, TcpMagic};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},

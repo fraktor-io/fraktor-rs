@@ -18,7 +18,7 @@
 
 use alloc::{collections::BTreeSet, string::String};
 
-use fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission;
+use fraktor_remote_domain::remote_deployment::DeploymentAdmission;
 
 /// The allow list of remote deployment (`RemoteDaemon.scala:285-315`).
 ///

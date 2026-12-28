@@ -16,7 +16,7 @@
 
 //! Why an envelope is rejected.
 
-use fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError;
+use fraktor_remote_domain::envelope_header::EnvelopeHeaderError;
 
 /// A malformed envelope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

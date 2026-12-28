@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_remote_kernel_domain::RestartWindow;
+use fraktor_remote_domain::RestartWindow;
 use fraktor_remote_port::RemoteClockPort;
 
 /// Counts restarts within a sliding timeout window (`RestartCounter.scala:32-61`).

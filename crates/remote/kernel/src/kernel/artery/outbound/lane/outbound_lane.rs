@@ -25,7 +25,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_domain::framing::StreamId;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   flow_control::{KillSwitch, SharedKillSwitch},

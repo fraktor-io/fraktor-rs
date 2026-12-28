@@ -1,7 +1,7 @@
 import ArteryHandshakeStages.Funs
 
 open Aeneas.Std
-open fraktor_remote_kernel_domain.artery_handshake_stage
+open fraktor_remote_domain.artery_handshake_stage
 open inbound_admission_decision termination_hint_decision
 
 namespace ArteryHandshakeStages.Proofs

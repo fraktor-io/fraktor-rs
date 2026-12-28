@@ -41,16 +41,16 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc as KernelArc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  association_state::{InboundDeliveryDecision, UidRegistrationDecision},
+  framing::StreamId,
+  handshake::HandshakePhase,
+};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   association::{AssociationRegistry, HandshakeInboundOutcome},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::HandshakeTransportSettings,
-};
-use fraktor_remote_kernel_domain::{
-  association_state::{InboundDeliveryDecision, UidRegistrationDecision},
-  framing::StreamId,
-  handshake::HandshakePhase,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};

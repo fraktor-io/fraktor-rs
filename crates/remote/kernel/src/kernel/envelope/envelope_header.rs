@@ -21,7 +21,7 @@ use alloc::{string::String, vec::Vec};
 use core::str;
 
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   compression_table::TableVersion,
   envelope_header::{FixedHeader, HeaderTag, LeWord},
 };

@@ -31,6 +31,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
+use fraktor_remote_domain::framing::{FrameLength, StreamId, TcpMagic};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::{AdvancedSettings, ArterySettings, ArteryValues},
   connection::OutboundConnection,
@@ -38,7 +39,6 @@ use fraktor_remote_kernel::kernel::{
   handshake::{HandshakeOutlet, OutboundItem},
   instrument::{LoggingRemoteInstrument, RemoteInstruments},
 };
-use fraktor_remote_kernel_domain::framing::{FrameLength, StreamId, TcpMagic};
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTransport};
 

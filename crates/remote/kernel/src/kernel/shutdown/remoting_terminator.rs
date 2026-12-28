@@ -31,9 +31,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
   Done,
 };
-use fraktor_remote_kernel_domain::shutdown::{
-  RemotingTerminatorAction, RemotingTerminatorEvent, RemotingTerminatorPhase,
-};
+use fraktor_remote_domain::shutdown::{RemotingTerminatorAction, RemotingTerminatorEvent, RemotingTerminatorPhase};
 
 use super::RemotingTerminatorInternals;
 

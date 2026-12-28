@@ -19,7 +19,7 @@
 
 extern crate fraktor_remote_testkit;
 
-use fraktor_remote_kernel_domain::instrument_metadata::{InstrumentId, MetadataEntry};
+use fraktor_remote_domain::instrument_metadata::{InstrumentId, MetadataEntry};
 
 const MAX_LENGTH: u32 = 1024;
 

@@ -69,7 +69,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | Crate | Environment | Public API |
 | :--- | :--- | :--- |
 | `fraktor-remote-port` | `no_std` | Port traits for Artery remote transport |
-| `fraktor-remote-kernel-domain` | `no_std` | Pure protocol judgments extracted for Lean 4 verification |
+| `fraktor-remote-domain` | `no_std` | Pure protocol judgments extracted for Lean 4 verification |
 | `fraktor-remote-kernel` | `no_std` + `alloc` (optional `std`) | `kernel` sans-IO Artery state machines (TCP framing, envelope header, handshake, compression), and the timers (`SchedulerRemoteTimer`) and the `FlushOnShutdown` actor on an actor system |
 | `fraktor-remote-adaptor-std` | `std` | `StdTcpListener`, `StdTcpConnection`, `StdRemoteClock` |
 | `fraktor-remote-adaptor-tokio` | `std` + Tokio | `TokioTcpListener`, `TokioTcpConnection`, `TokioRemoteClock` |

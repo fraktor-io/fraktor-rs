@@ -1,10 +1,10 @@
 {
   "rust_paths": [
-    "crates/remote/kernel-domain/src/artery_handshake_stage.rs",
-    "crates/remote/kernel-domain/src/artery_handshake_stage/inbound_admission_decision.rs",
-    "crates/remote/kernel-domain/src/artery_handshake_stage/inbound_gate_action.rs",
-    "crates/remote/kernel-domain/src/artery_handshake_stage/termination_hint_action.rs",
-    "crates/remote/kernel-domain/src/artery_handshake_stage/termination_hint_decision.rs"
+    "crates/remote/domain/src/artery_handshake_stage.rs",
+    "crates/remote/domain/src/artery_handshake_stage/inbound_admission_decision.rs",
+    "crates/remote/domain/src/artery_handshake_stage/inbound_gate_action.rs",
+    "crates/remote/domain/src/artery_handshake_stage/termination_hint_action.rs",
+    "crates/remote/domain/src/artery_handshake_stage/termination_hint_decision.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -13,7 +13,7 @@
   ],
   "axioms_file": "product/ArteryHandshakeStages/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/remote/kernel-domain",
+    "crate_dir": "crates/remote/domain",
     "start_from": "crate::artery_handshake_stage::inbound_admission_decision::decide_inbound_gate,crate::artery_handshake_stage::inbound_admission_decision::notify_quarantine,crate::artery_handshake_stage::termination_hint_decision::on_termination_hint",
     "rustc_cap_lints": true,
     "cargo_args": [

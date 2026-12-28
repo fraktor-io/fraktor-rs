@@ -24,11 +24,11 @@ use std::{
   thread::{self, JoinHandle},
 };
 
+use fraktor_remote_domain::framing::StreamId;
 use fraktor_remote_kernel::kernel::artery::{
   outbound::{OutboundListener, TransportKillSwitch},
   tcp::ConnectionFlows,
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
 use fraktor_remote_port::tcp::RemoteTcpConnectorPort;
 use fraktor_stream_kernel::kernel::error::StreamError;
 use quint_connect::runner::{run_test, Config, RunConfig};

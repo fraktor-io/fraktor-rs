@@ -18,7 +18,7 @@
 
 use core::time::Duration;
 
-use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+use fraktor_remote_domain::compression_table::HeavyHitterCapacity;
 
 use super::InvalidArterySetting;
 

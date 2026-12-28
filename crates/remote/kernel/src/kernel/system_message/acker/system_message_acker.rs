@@ -19,7 +19,7 @@
 
 use alloc::collections::BTreeMap;
 
-use fraktor_remote_kernel_domain::system_message::{ReceiptDecision, SeqNo};
+use fraktor_remote_domain::system_message::{ReceiptDecision, SeqNo};
 
 use super::SystemMessageReceipt;
 

@@ -20,12 +20,12 @@
 use std::{slice, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::handshake::HandshakePhase;
 use fraktor_remote_kernel::kernel::{
   association::{AssociationRegistry, HandshakeInboundOutcome},
   control::UniqueAddress,
   handshake::HandshakeSettings,
 };
-use fraktor_remote_kernel_domain::handshake::HandshakePhase;
 use fraktor_remote_testkit::FakeClock;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

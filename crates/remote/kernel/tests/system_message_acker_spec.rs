@@ -19,8 +19,8 @@
 
 extern crate fraktor_remote_testkit;
 
+use fraktor_remote_domain::system_message::{ReplyKind, SeqNo};
 use fraktor_remote_kernel::kernel::system_message::{acker::SystemMessageAcker, SystemMessageReply};
-use fraktor_remote_kernel_domain::system_message::{ReplyKind, SeqNo};
 
 const ADDRESS_A_UID: u64 = 1;
 const ADDRESS_B_UID: u64 = 2;

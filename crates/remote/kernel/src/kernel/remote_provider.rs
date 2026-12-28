@@ -24,7 +24,7 @@
 //! [`RemoteTransport`](transport::RemoteTransport).
 //!
 //! What a path, a watch and the settings lead to is decided in
-//! `fraktor_remote_kernel_domain::remote_provider`.
+//! `fraktor_remote_domain::remote_provider`.
 
 mod daemon_placeholder;
 mod provider_internals;

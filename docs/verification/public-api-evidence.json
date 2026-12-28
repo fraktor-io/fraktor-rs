@@ -3744,7 +3744,7 @@
       "tools/lean/product/RemoteDomain/Proofs.lean#bucket_at_1024_is_mathematical_remainder"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/compression_table_test.rs#indices_and_buckets_stay_in_range"
+      "crates/remote/domain/src/compression_table_test.rs#indices_and_buckets_stay_in_range"
     ],
     "scope": "Count-Min \u306e\u30cf\u30c3\u30b7\u30e5\u5024\u3092\u6307\u5b9a\u3057\u305f\u5e45\u5185\u306e\u30d0\u30b1\u30c3\u30c8\u6dfb\u5b57\u306b\u5909\u63db\u3059\u308b\u3002"
   },
@@ -3844,7 +3844,7 @@
   },
   "remote-compression-version-input": {
     "pbt": [
-      "crates/remote/kernel-domain/src/compression_table_test.rs#versions_wrap_after_127"
+      "crates/remote/domain/src/compression_table_test.rs#versions_wrap_after_127"
     ],
     "scope": "\u3059\u3079\u3066\u306e 1 \u30d0\u30a4\u30c8\u306e\u5165\u529b\u306b\u3064\u3044\u3066\u3001\u5727\u7e2e\u8868\u306e\u7248 0\u301c127 \u3092\u53d7\u3051\u4ed8\u3051\u3001\u7121\u52b9\u5024\u3092\u62d2\u3080\u3002"
   },
@@ -3908,7 +3908,7 @@
       "tools/lean/product/RemoteDomain/Proofs.lean#control_manifest_required_keys"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/envelope_header_test.rs#fields_and_required_keys"
+      "crates/remote/domain/src/envelope_header_test.rs#fields_and_required_keys"
     ],
     "scope": "10 \u7a2e\u306e\u5236\u5fa1\u30de\u30cb\u30d5\u30a7\u30b9\u30c8\u3092 1 \u30d0\u30a4\u30c8\u3067\u5f80\u5fa9\u3057\u3001\u305d\u308c\u305e\u308c\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u306b\u5fc5\u8981\u306a\u5916\u5074\u306e Protobuf \u30ad\u30fc\u3092\u6c42\u3081\u308b\u3002"
   },
@@ -4012,7 +4012,7 @@
       "remote-envelope"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/envelope_header_test.rs#unknown_groups_are_skipped_as_protobuf_java_skips_them"
+      "crates/remote/domain/src/envelope_header_test.rs#unknown_groups_are_skipped_as_protobuf_java_skips_them"
     ],
     "quint": [
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#payloadAdmitted"
@@ -4143,7 +4143,7 @@
   },
   "remote-framing-connection-header": {
     "pbt": [
-      "crates/remote/kernel-domain/src/framing_test.rs#connection_header_is_magic_then_stream"
+      "crates/remote/domain/src/framing_test.rs#connection_header_is_magic_then_stream"
     ],
     "scope": "PEKK \u3068 AKKA \u306e\u63a5\u7d9a\u30d8\u30c3\u30c0\u306b\u3001\u6307\u5b9a\u306e\u30b9\u30c8\u30ea\u30fc\u30e0\u3092\u793a\u3059 1 \u30d0\u30a4\u30c8\u3092\u7d9a\u3051\u3066\u66f8\u304f\u3002"
   },
@@ -4175,7 +4175,7 @@
   },
   "remote-framing-length-wire": {
     "pbt": [
-      "crates/remote/kernel-domain/src/framing_test.rs#frame_header_round_trips"
+      "crates/remote/domain/src/framing_test.rs#frame_header_round_trips"
     ],
     "scope": "\u30d5\u30ec\u30fc\u30e0\u9577\u3092 4 \u30d0\u30a4\u30c8\u306e\u30ea\u30c8\u30eb\u30a8\u30f3\u30c7\u30a3\u30a2\u30f3\u3067\u66f8\u304d\u3001\u7b26\u53f7\u4ed8\u304d\u9577\u306e\u4e0a\u9650\u307e\u3067\u5f80\u5fa9\u3059\u308b\u3002"
   },
@@ -4294,7 +4294,7 @@
       "remote-heavy-hitters"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/compression_table_test.rs#sketch_dimensions_and_heavy_hitter_capacity_validate_bounds",
+      "crates/remote/domain/src/compression_table_test.rs#sketch_dimensions_and_heavy_hitter_capacity_validate_bounds",
       "crates/remote/kernel/tests/heavy_hitters_spec.rs#count_min_sketch_validates_and_estimates_monotonically"
     ],
     "quint": [
@@ -4586,9 +4586,9 @@
       "tools/lean/product/RemoteDomain/VarintProofs.lean#varint_encode_decode_round_trip"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/envelope_header_test.rs#varints_round_trip_and_reject_malformed_input",
-      "crates/remote/kernel-domain/src/envelope_header_test.rs#varint_tenth_byte_keeps_only_the_last_value_bit",
-      "crates/remote/kernel-domain/src/envelope_header_test.rs#protobuf_tags_and_lengths_use_32_bits_while_values_keep_64_bits"
+      "crates/remote/domain/src/envelope_header_test.rs#varints_round_trip_and_reject_malformed_input",
+      "crates/remote/domain/src/envelope_header_test.rs#varint_tenth_byte_keeps_only_the_last_value_bit",
+      "crates/remote/domain/src/envelope_header_test.rs#protobuf_tags_and_lengths_use_32_bits_while_values_keep_64_bits"
     ],
     "scope": "10 \u30d0\u30a4\u30c8\u4ee5\u5185\u3067\u7d42\u7aef\u3057\u305f varint \u306e\u4e0b\u4f4d 64 \u30d3\u30c3\u30c8\u3092\u8aad\u3080\u3002\u672a\u7d42\u7aef\u3084\u9014\u4e2d\u3067\u5207\u308c\u305f\u5165\u529b\u3092\u62d2\u307f\u3001\u6210\u529f\u6642\u306f\u6b21\u306e\u4f4d\u7f6e\u304c\u5165\u529b\u5185\u3067\u524d\u306b\u9032\u3080\u3002"
   },
@@ -4938,9 +4938,9 @@
       "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_long_length_is_refused"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/wire_codec_test.rs#units_have_the_numbers_and_lengths_of_the_wire",
-      "crates/remote/kernel-domain/src/wire_codec_test.rs#a_length_is_written_in_the_largest_exact_unit",
-      "crates/remote/kernel-domain/src/wire_codec_test.rs#a_length_that_no_finite_duration_holds_is_refused"
+      "crates/remote/domain/src/wire_codec_test.rs#units_have_the_numbers_and_lengths_of_the_wire",
+      "crates/remote/domain/src/wire_codec_test.rs#a_length_is_written_in_the_largest_exact_unit",
+      "crates/remote/domain/src/wire_codec_test.rs#a_length_that_no_finite_duration_holds_is_refused"
     ],
     "scope": "For every number of nanoseconds, the unit and the number of units on the wire, and for every int64 and every unit, the nanoseconds read back or the refusal."
   },
@@ -4952,7 +4952,7 @@
       "tools/lean/product/RemoteDomain/WireCodecProofs.lean#selection_pattern_tag_rejects_iff"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/wire_codec_test.rs#selection_patterns_have_the_numbers_of_the_wire"
+      "crates/remote/domain/src/wire_codec_test.rs#selection_patterns_have_the_numbers_of_the_wire"
     ],
     "scope": "For every varint, the kind of path element that has this number in ContainerFormats.proto, or none above 2."
   },
@@ -4964,7 +4964,7 @@
       "tools/lean/product/RemoteDomain/WireCodecProofs.lean#system_message_tag_rejects_iff"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/wire_codec_test.rs#system_messages_have_the_numbers_of_the_wire"
+      "crates/remote/domain/src/wire_codec_test.rs#system_messages_have_the_numbers_of_the_wire"
     ],
     "scope": "For every varint, the kind of system message that has this number in SystemMessageFormats.proto, or none above 9."
   },
@@ -4976,8 +4976,8 @@
       "tools/lean/product/RemoteDomain/WireCodecProofs.lean#compression_table_version_rejects_iff"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/wire_codec_test.rs#every_table_version_survives_the_wire",
-      "crates/remote/kernel-domain/src/wire_codec_test.rs#a_table_version_outside_a_byte_is_refused"
+      "crates/remote/domain/src/wire_codec_test.rs#every_table_version_survives_the_wire",
+      "crates/remote/domain/src/wire_codec_test.rs#a_table_version_outside_a_byte_is_refused"
     ],
     "scope": "For every Byte the uint32 on the wire, and for every varint the version or the refusal of an int outside a Byte."
   },
@@ -8663,7 +8663,7 @@
       "tools/lean/product/LoggingRemoteInstrument/Proofs.lean#silent_within_ten_percent"
     ],
     "pbt": [
-      "crates/remote/kernel-domain/src/logging_remote_instrument_test.rs#the_maximum_is_what_pekko_computes_with_doubles"
+      "crates/remote/domain/src/logging_remote_instrument_test.rs#the_maximum_is_what_pekko_computes_with_doubles"
     ],
     "scope": "Whether the size of a sent message is logged, and the maximum of its class from then on. Lean proves for all i32 thresholds, maxima and sizes that a size below the threshold is silent, that the first one to reach it is logged, that a later one is logged exactly when it is above the maximum, and that the maximum is 11/10 of the size, cut off and saturated. A test compares it with the double arithmetic of Pekko."
   },

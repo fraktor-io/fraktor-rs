@@ -32,7 +32,7 @@ use std::{
   vec::Vec,
 };
 
-use fraktor_remote_kernel_domain::framing::{FrameLimits, StreamId, TcpMagic};
+use fraktor_remote_domain::framing::{FrameLimits, StreamId, TcpMagic};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestConfig, RunConfig},

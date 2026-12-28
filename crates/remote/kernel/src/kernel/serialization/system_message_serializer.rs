@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::wire_codec::SystemMessageTag;
+use fraktor_remote_domain::wire_codec::SystemMessageTag;
 
 use super::{
   actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, throwable::ThrowableSupport,

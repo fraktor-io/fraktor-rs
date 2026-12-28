@@ -24,7 +24,7 @@ use crate::kernel::{
 };
 use alloc::vec::Vec;
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits};
+use fraktor_remote_domain::framing::{FrameLength, FrameLimits};
 use fraktor_remote_port::RemoteSerializerPort;
 
 pub(crate) struct EnvelopeEncoder {

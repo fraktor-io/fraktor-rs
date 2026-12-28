@@ -19,8 +19,8 @@ fraktor-actor = { path = "../crates/actor/bundle" }
 fraktor-actor-kernel = { path = "../crates/actor/kernel" }
 fraktor-config-domain = { path = "../crates/config/domain" }
 fraktor-config-kernel = { path = "../crates/config/kernel" }
+fraktor-remote-domain = { path = "../crates/remote/domain" }
 fraktor-remote-kernel = { path = "../crates/remote/kernel" }
-fraktor-remote-kernel-domain = { path = "../crates/remote/kernel-domain" }
 fraktor-stream-adaptor-deflate = { path = "../crates/stream/adaptor-deflate" }
 fraktor-stream-kernel = { path = "../crates/stream/kernel" }
 

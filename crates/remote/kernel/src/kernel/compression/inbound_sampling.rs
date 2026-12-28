@@ -19,7 +19,7 @@
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_remote_kernel_domain::compression_table::HitSampler;
+use fraktor_remote_domain::compression_table::HitSampler;
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 use crate::kernel::timer::{RemoteTimerSignal, SchedulerRemoteTimer};

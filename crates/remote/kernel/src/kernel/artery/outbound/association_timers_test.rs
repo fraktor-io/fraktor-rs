@@ -18,7 +18,7 @@ use alloc::{boxed::Box, string::String, vec::Vec};
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError, SchedulerTask};
-use fraktor_remote_kernel_domain::association_state::RemoteUidState;
+use fraktor_remote_domain::association_state::RemoteUidState;
 
 use super::*;
 

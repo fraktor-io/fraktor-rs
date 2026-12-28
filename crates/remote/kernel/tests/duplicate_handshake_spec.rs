@@ -20,12 +20,12 @@
 extern crate fraktor_remote_testkit;
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::framing::StreamId;
 use fraktor_remote_kernel::kernel::{
   association::{AssociationRegistry, DuplicateHandshakeStage, RoutedHandshakeItem},
   control::{HandshakeReq, UniqueAddress},
   handshake::HandshakeTransportSettings,
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
 
 fn address_a() -> UniqueAddress {
   UniqueAddress::new(Address::with_host_port("pekko", "sysA", "hostA", 1001), 1)

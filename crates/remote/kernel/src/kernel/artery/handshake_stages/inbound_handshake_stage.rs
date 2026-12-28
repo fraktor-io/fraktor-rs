@@ -23,7 +23,7 @@ use crate::kernel::{
   control::{HandshakeReq, HandshakeRsp},
   handshake::HandshakeMessage,
 };
-use fraktor_remote_kernel_domain::artery_handshake_stage::{decide_inbound_gate, InboundGateAction};
+use fraktor_remote_domain::artery_handshake_stage::{decide_inbound_gate, InboundGateAction};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},

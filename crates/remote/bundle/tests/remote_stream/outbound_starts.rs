@@ -32,6 +32,7 @@ use fraktor_actor_kernel::kernel::{
   execution_context::SerializedSuspendableExecutionContext,
 };
 use fraktor_remote::StdRemoteBundle;
+use fraktor_remote_domain::{association_state::OutboundSendDecision, framing::StreamId};
 use fraktor_remote_kernel::kernel::artery::{
   artery_settings::ArterySettings,
   outbound::{
@@ -40,7 +41,6 @@ use fraktor_remote_kernel::kernel::artery::{
   },
   tcp::ConnectionFlows,
 };
-use fraktor_remote_kernel_domain::{association_state::OutboundSendDecision, framing::StreamId};
 use fraktor_stream_kernel::{
   async_time::FlowWithContext,
   kernel::{dsl::Flow, error::StreamError, operators::MapStage, traversal::NotUsed},

@@ -27,8 +27,8 @@ mod support {
 
 use std::iter::repeat_n;
 
+use fraktor_remote_domain::envelope_header::{FixedHeader, Varint};
 use fraktor_remote_kernel::kernel::envelope::{DecodeResult, DecoderPhase, EnvelopeDecoder};
-use fraktor_remote_kernel_domain::envelope_header::{FixedHeader, Varint};
 use serde::Deserialize;
 use support::{call, load, mismatch};
 

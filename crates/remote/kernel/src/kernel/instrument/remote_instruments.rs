@@ -20,7 +20,7 @@ use alloc::{boxed::Box, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel};
-use fraktor_remote_kernel_domain::{
+use fraktor_remote_domain::{
   envelope_header::LeWord,
   framing::FrameLimits,
   instrument_metadata::{EntryMatch, MetadataEntry},

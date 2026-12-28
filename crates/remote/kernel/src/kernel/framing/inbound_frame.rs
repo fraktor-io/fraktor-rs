@@ -16,7 +16,7 @@
 
 //! A complete frame handed downstream.
 
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_domain::framing::StreamId;
 
 /// A frame the stage emits, borrowed until [`super::TcpFramingDecoder::consume_frame`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

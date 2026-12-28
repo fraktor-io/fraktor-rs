@@ -16,7 +16,7 @@
 
 //! The association around a delivery stage (`OutboundContext`, ArteryTransport.scala:246-283).
 
-use fraktor_remote_kernel_domain::association_state::AssociationIncarnation;
+use fraktor_remote_domain::association_state::AssociationIncarnation;
 
 /// Reads and reports what belongs to the association. The stage holds no lock during a call.
 pub trait DeliveryContext<M>: Send + Sync {

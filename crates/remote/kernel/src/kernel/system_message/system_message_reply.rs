@@ -16,7 +16,7 @@
 
 //! Cumulative `Ack` or `Nack` reply sent from `SystemMessageAcker` to `SystemMessageDelivery`.
 
-use fraktor_remote_kernel_domain::system_message::{ReplyKind, SeqNo};
+use fraktor_remote_domain::system_message::{ReplyKind, SeqNo};
 
 /// Control reply carrying the sender UID, reply kind (`Ack` or `Nack`), and cumulative sequence number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -126,8 +126,8 @@ CLUSTER_NEIGHBOURS = (
     "fraktor-config-kernel",
     "fraktor-persistence-kernel",
     "fraktor-remote",
+    "fraktor-remote-domain",
     "fraktor-remote-kernel",
-    "fraktor-remote-kernel-domain",
     "fraktor-stream-kernel",
     "parking_lot",
 )
@@ -481,8 +481,7 @@ class CrateDependenciesTest(unittest.TestCase):
                     metadata = workspace(package("fraktor-actor-adaptor-std"))
                     metadata["packages"].append(package(source, ("fraktor-persistence-domain", kind)))
                     self.assertEqual(
-                        violations(metadata),
-                        [f"{source} depends on fraktor-persistence-domain ({kind or 'normal'})"],
+                        violations(metadata), [f"{source} depends on fraktor-persistence-domain ({kind or 'normal'})"]
                     )
 
     def test_the_kernel_source_copy_may_use_the_kernel_domain(self) -> None:
@@ -498,7 +497,7 @@ class CrateDependenciesTest(unittest.TestCase):
         metadata = workspace(package("fraktor-actor-adaptor-std"))
         kernel = package(
             "fraktor-remote-kernel",
-            ("fraktor-remote-kernel-domain", None),
+            ("fraktor-remote-domain", None),
             ("fraktor-remote-port", None),
             ("fraktor-actor-kernel-domain", None),
             ("fraktor-actor-kernel", None),
@@ -506,7 +505,7 @@ class CrateDependenciesTest(unittest.TestCase):
         )
         metadata["packages"].extend(
             [
-                package("fraktor-remote-kernel-domain"),
+                package("fraktor-remote-domain"),
                 package("fraktor-remote-port"),
                 kernel,
                 package("fraktor-remote-testkit", ("fraktor-remote-kernel", None), ("fraktor-testkit", None)),
@@ -539,7 +538,7 @@ class CrateDependenciesTest(unittest.TestCase):
 
     def test_remote_forbidden_edges_fail_in_every_kind(self) -> None:
         edges = (
-            ("fraktor-remote-kernel-domain", "spin"),
+            ("fraktor-remote-domain", "spin"),
             ("fraktor-remote-port", "spin"),
             ("fraktor-remote-kernel", "fraktor-remote-adaptor-std"),
             ("fraktor-remote-kernel", "fraktor-actor"),
@@ -550,7 +549,7 @@ class CrateDependenciesTest(unittest.TestCase):
             ("fraktor-remote", "fraktor-remote-testkit"),
             ("fraktor-remote-testkit", "fraktor-remote"),
             ("fraktor-stream", "fraktor-remote"),
-            ("unlisted-tool", "fraktor-remote-kernel-domain"),
+            ("unlisted-tool", "fraktor-remote-domain"),
         )
         for source, target in edges:
             for kind in (None, "dev", "build"):

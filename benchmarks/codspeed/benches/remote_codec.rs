@@ -3,13 +3,13 @@
 use std::{hint::black_box, mem::take};
 
 use codspeed_criterion_compat::{criterion_group, criterion_main, Criterion, Throughput};
+use fraktor_remote_domain::{
+  envelope_header::FixedHeader,
+  framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
+};
 use fraktor_remote_kernel::kernel::{
   envelope::{EnvelopeDecoder, EnvelopeHeader, HeaderRef},
   framing::{ChunkOutcome, TcpFramingDecoder},
-};
-use fraktor_remote_kernel_domain::{
-  envelope_header::FixedHeader,
-  framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
 };
 use fraktor_remote_port::FrameSinkPort;
 

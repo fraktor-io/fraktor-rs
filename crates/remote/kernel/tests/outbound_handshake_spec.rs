@@ -27,13 +27,13 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::handshake::HandshakePhase;
 use fraktor_remote_kernel::kernel::{
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::{
     ArteryAssociation, AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeSettings, OutboundItem,
   },
 };
-use fraktor_remote_kernel_domain::handshake::HandshakePhase;
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

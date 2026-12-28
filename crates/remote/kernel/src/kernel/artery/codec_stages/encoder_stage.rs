@@ -28,7 +28,7 @@ use super::encode_failure_log::EncodeFailureLog;
 use alloc::{boxed::Box, string::ToString};
 use core::{any::Any, fmt::Debug};
 use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, message::Message, sync::Arc};
-use fraktor_remote_kernel_domain::{envelope_header::FixedHeader, framing::FrameLength};
+use fraktor_remote_domain::{envelope_header::FixedHeader, framing::FrameLength};
 use fraktor_remote_port::RemoteSerializerPort;
 
 use crate::kernel::{

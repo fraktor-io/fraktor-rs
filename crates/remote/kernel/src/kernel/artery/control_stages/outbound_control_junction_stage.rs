@@ -22,7 +22,7 @@ use core::marker::PhantomData;
 
 use fraktor_actor_kernel::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::artery_control_stage::{next_outbound_slot, OutboundControlPick};
+use fraktor_remote_domain::artery_control_stage::{next_outbound_slot, OutboundControlPick};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},

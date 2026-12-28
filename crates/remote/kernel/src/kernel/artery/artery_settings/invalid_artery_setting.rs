@@ -22,7 +22,7 @@ use alloc::{
 };
 use core::{error::Error, fmt};
 
-use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+use fraktor_remote_domain::compression_table::HeavyHitterCapacity;
 
 /// Why Artery refuses its settings. The text is the one of Pekko.
 #[derive(Debug, Clone, PartialEq, Eq)]

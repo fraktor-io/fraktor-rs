@@ -17,7 +17,7 @@
 //! What the provider reads of `pekko.remote` (`RemoteSettings.scala`).
 
 use fraktor_actor_kernel::kernel::actor::Props;
-use fraktor_remote_kernel_domain::remote_provider::{StartupPolicy, TransportSecurity};
+use fraktor_remote_domain::remote_provider::{StartupPolicy, TransportSecurity};
 
 use crate::kernel::artery::artery_settings::{ArterySettings, ArteryTransport};
 

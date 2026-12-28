@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-remote-kernel-domain` (#2404, stage 1B) against the stage 1A Quint
+Proofs about `fraktor-remote-domain` (#2404, stage 1B) against the stage 1A Quint
 specifications under `crates/remote/kernel/specs/`:
 
 | Theorem | Quint spec | Quint invariant / action / operator |
@@ -76,7 +76,7 @@ import RemoteDomain.Funs
 
 namespace RemoteDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_remote_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_remote_domain
 
 abbrev StreamId := framing.stream_id.StreamId
 abbrev FrameLimits := framing.frame_limits.FrameLimits

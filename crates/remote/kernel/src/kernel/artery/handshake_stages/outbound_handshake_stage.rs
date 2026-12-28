@@ -21,7 +21,7 @@ use core::{marker::PhantomData, time::Duration};
 
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::handshake::HandshakePhase;
+use fraktor_remote_domain::handshake::HandshakePhase;
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 use fraktor_stream_kernel::{
   async_time::{StageTimers, TimerHandler, TimerKey as StageKey},

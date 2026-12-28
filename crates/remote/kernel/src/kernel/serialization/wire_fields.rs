@@ -19,7 +19,7 @@
 use alloc::{format, string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::serialization::{SerializationError, SerializationErrorKind};
-use fraktor_remote_kernel_domain::envelope_header::WireType;
+use fraktor_remote_domain::envelope_header::WireType;
 
 use crate::kernel::{control::ControlPayload, envelope::EnvelopeError};
 

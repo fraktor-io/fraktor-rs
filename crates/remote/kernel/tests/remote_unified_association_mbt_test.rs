@@ -30,6 +30,10 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_domain::{
+  association_state::{OutboundMessageKind, UidRegistrationDecision},
+  framing::StreamId,
+};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   association::{AssociationRegistry, HandshakeInboundOutcome, RoutedSend, RoutedSendOutcome},
@@ -40,10 +44,6 @@ use fraktor_remote_kernel::kernel::{
   large_message::LargeMessageRouter,
   queue_distribution::SelectionPathElement,
   system_message::delivery::SendRefusal,
-};
-use fraktor_remote_kernel_domain::{
-  association_state::{OutboundMessageKind, UidRegistrationDecision},
-  framing::StreamId,
 };
 use fraktor_remote_port::{FrameDecoderPort, FrameSinkPort};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
