@@ -26,6 +26,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_ref::ActorRef,
     actor_system::WeakActorSystem,
     logging::{marker::LogMarkerAdapter, LogClass, LogLevel, LogMarker},
   },
@@ -35,9 +36,16 @@ use fraktor_actor_kernel::kernel::{
     SerializerWithStringManifest,
   },
 };
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::allow_list::{ClassStanding, ManifestClass, ParseVerdict};
 
-use super::{protobuf_serializer_error::ProtobufSerializerError, protobuf_type::ProtobufType, ProtobufTypeRegistry};
+use super::{
+  super::{actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCachesId},
+  protobuf_serializer_error::ProtobufSerializerError,
+  protobuf_type::ProtobufType,
+  ProtobufTypeRegistry,
+};
+use crate::kernel::control::ControlPayload;
 
 /// Wire serializer of Protobuf messages (`serializer id = 2`).
 ///
@@ -71,6 +79,48 @@ impl ProtobufSerializer {
     let manifests = names.enumerate().map(|(place, name)| (name, place)).collect();
     let admitted = registry.types().iter().map(|_| AtomicBool::new(false)).collect();
     Self { system, identifier, registry, manifests, admitted }
+  }
+
+  /// Writes `reference` as the Protobuf message `WireFormats.ActorRefData`, for a serializer whose own
+  /// messages have actor references in them (`ProtobufSerializer.scala:91-97`).
+  ///
+  /// `default_address` is the address at which peers reach `system`. A reference to an actor of this
+  /// system is written with it. `noSender` is written as an empty path.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system has already been dropped.
+  #[must_use]
+  pub fn serialize_actor_ref(
+    system: &WeakActorSystem,
+    default_address: Option<&Address>,
+    reference: &ActorRef,
+  ) -> Vec<u8> {
+    ActorRefFormat::new(system, default_address, None).encode(reference)
+  }
+
+  /// Resolves the reference that the Protobuf message `WireFormats.ActorRefData` names
+  /// (`ProtobufSerializer.scala:99-105`).
+  ///
+  /// `default_address` is the address that the serializers of remoting were set up with. The path is then
+  /// resolved through the cache that they use (`RemoteActorRefProvider.scala:573-582`). A path that names
+  /// nothing leads to dead letters.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when `bytes` is no Protobuf message or has no path.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system has already been dropped.
+  pub fn deserialize_actor_ref(
+    system: &WeakActorSystem,
+    default_address: Option<&Address>,
+    bytes: &[u8],
+  ) -> Result<ActorRef, SerializationError> {
+    // Without the serializers of remoting there is no cache, as before the start of Pekko's provider.
+    let caches = system.extension(&ActorRefResolveCachesId::new(default_address.cloned())).ok();
+    ActorRefFormat::new(system, default_address, caches.as_deref()).decode(&ControlPayload::Message(bytes))
   }
 
   fn writer(&self, message: &Message) -> Result<&ProtobufType, ProtobufSerializerError> {

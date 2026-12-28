@@ -4527,6 +4527,13 @@
     ],
     "scope": "Each acknowledgement takes one from what a system owes, and the last one ends the wait for the system."
   },
+  "remote-protobuf-actor-ref-data": {
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs#an_actor_ref_round_trips_as_actor_ref_data",
+      "crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs#malformed_actor_ref_data_is_refused"
+    ],
+    "scope": "The references of a real actor system (an actor, dead letters, a remote reference and no sender) are written as ActorRefData with their full path and lead back to the same recipient, and bytes that are truncated or have no path are refused."
+  },
   "remote-protobuf-allow-list-config": {
     "pbt": [
       "crates/remote/bundle/tests/protobuf_type_registry_config_test.rs#the_configured_allow_list_reaches_the_serializer"

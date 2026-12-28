@@ -27184,10 +27184,10 @@ nodes:
     module: remote
     class: ProtobufSerializerSpec
     test_cases_approx: 13
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Ten of the thirteen cases (lines 100-178 and 197) are ported (#2932, #445). The cases of lines 180, 188 and 211 are about reflection and class initializers of the JVM, and wait for the decision of the owner (#445).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -27195,13 +27195,47 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 13
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs
+    tests_not_counted:
+    - test: reject_an_unknown_class_as_a_manifest
+      kind: auxiliary
+      reason: 'Serialization.scala:232-235, a manifest that names no known class (#2932).'
+    - test: reject_a_message_without_a_parser
+      kind: auxiliary
+      reason: 'ProtobufSerializer.scala:148-149 and 41-47, no manifest, and an allowed class without a parser (#2932).'
+    - test: write_every_registered_type_and_no_other
+      kind: auxiliary
+      reason: 'ProtobufSerializer.scala:153-166, the allow list does not concern a message that is written (#2932).'
+    - test: allow_deserialization_of_classes_that_are_bound_to_the_serializer
+      kind: auxiliary
+      reason: 'ProtobufSerializer.scala:179-208, a binding allows a class that is not on the list (#2932).'
+    - test: the_setting_none_removes_the_default_binding
+      kind: auxiliary
+      reason: 'Serialization.scala:462-466, the setting none removes a default binding (#2932).'
+    - test: a_setting_replaces_the_default_binding
+      kind: auxiliary
+      reason: 'ProtobufSerializer.scala:190-192, a class that another serializer is bound to is read only when it is listed (#2932).'
+    - test: a_type_is_written_with_its_first_name
+      kind: auxiliary
+      reason: 'The names of a type in ProtobufTypeRegistry, which stands for the classes of the JVM (#2932).'
+    - test: a_type_may_be_registered_before_its_concrete_parent
+      kind: auxiliary
+      reason: 'The parents of a type in ProtobufTypeRegistry, which stands for the classes of the JVM (#2932).'
+    - test: an_actor_ref_round_trips_as_actor_ref_data
+      kind: auxiliary
+      reason: 'ProtobufSerializer.scala:91-105, the helpers for ActorRefData, which have no upstream case (#445).'
+    - test: actor_ref_data_is_resolved_through_the_cache_of_the_system
+      kind: auxiliary
+      reason: 'RemoteActorRefProvider.scala:573-582, the cache behind the helper that reads ActorRefData (#445).'
+    - test: malformed_actor_ref_data_is_refused
+      kind: auxiliary
+      reason: 'WireFormats.proto:50-52, the required path of ActorRefData (#445).'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/RemoteActorMailboxSpec.scala
   name: remote:RemoteActorMailboxSpec
