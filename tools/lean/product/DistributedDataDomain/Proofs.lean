@@ -302,6 +302,7 @@ theorem version_vector_merge_refines (lawful : LawfulOrd ord) (copies : LawfulCl
   by_cases one : (nodes b).card = 1
   · have one' : alloc.vec.Vec.len b.versions.entries = 1#usize := by rw [cb] at one; scalar_tac
     have few : ¬ alloc.vec.Vec.len b.versions.entries > 1#usize := by rw [one']; simp
+    have some' : ¬ (1#usize = 0#usize) := by scalar_tac
     by_cases many : (nodes a).card > 1
     · have many' : alloc.vec.Vec.len a.versions.entries > 1#usize := by rw [ca] at many; scalar_tac
       have inside : (0#usize).val < b.versions.entries.val.length := by rw [← cb, one]; simp
@@ -320,7 +321,8 @@ theorem version_vector_merge_refines (lawful : LawfulOrd ord) (copies : LawfulCl
       cases drop : JoinMap.unknown (K := N) (V := I64) a.versions.entries.val version.Version.ZERO e with
       | true =>
         have run : VersionVector.merge ord clone a b = ok (false, a) := by
-          simp only [VersionVector.merge, la, lb, bind_ok, one', ↓reduceIte, ite_eq_left many', test', drop]
+          simp only [VersionVector.merge, la, lb, bind_ok, one', ite_eq_right some', ↓reduceIte, ite_eq_left many',
+            test', drop]
         simp only [JoinMap.unknown, decide_eq_true_eq] at drop
         refine ⟨fun _ => ⟨_, _, run⟩, fun changed r hr => ?_⟩
         rw [run, ok.injEq, Prod.mk.injEq] at hr
@@ -336,7 +338,8 @@ theorem version_vector_merge_refines (lawful : LawfulOrd ord) (copies : LawfulCl
             let (raised, jm1) ← join_map.JoinMap.merge ord clone version.Version.Insts.CoreCmpOrd
               version.Version.Insts.CoreMarkerCopy a.versions b.versions
             if false then ok (true, (⟨jm1⟩ : VersionVector N)) else ok (raised, ⟨jm1⟩)) := by
-          simp only [VersionVector.merge, la, lb, bind_ok, one', ↓reduceIte, ite_eq_left many', test', drop]
+          simp only [VersionVector.merge, la, lb, bind_ok, one', ite_eq_right some', ↓reduceIte, ite_eq_left many',
+            test', drop]
           simp
         obtain ⟨total, facts⟩ := plain _ run
         refine ⟨total, fun changed r hr => ?_⟩
@@ -355,7 +358,7 @@ theorem version_vector_merge_refines (lawful : LawfulOrd ord) (copies : LawfulCl
           let (raised, jm1) ← join_map.JoinMap.merge ord clone version.Version.Insts.CoreCmpOrd
             version.Version.Insts.CoreMarkerCopy a.versions b.versions
           if false then ok (true, (⟨jm1⟩ : VersionVector N)) else ok (raised, ⟨jm1⟩)) := by
-        simp only [VersionVector.merge, la, lb, bind_ok, one', ↓reduceIte, ite_eq_right many']
+        simp only [VersionVector.merge, la, lb, bind_ok, one', ite_eq_right some', ↓reduceIte, ite_eq_right many']
         simp
       obtain ⟨total, facts⟩ := plain _ run
       refine ⟨total, fun changed r hr => ?_⟩
@@ -370,6 +373,7 @@ theorem version_vector_merge_refines (lawful : LawfulOrd ord) (copies : LawfulCl
   · have one' : ¬ alloc.vec.Vec.len b.versions.entries = 1#usize := by rw [cb] at one; scalar_tac
     by_cases many : (nodes b).card > 1
     · have many' : alloc.vec.Vec.len b.versions.entries > 1#usize := by rw [cb] at many; scalar_tac
+      have some' : ¬ alloc.vec.Vec.len b.versions.entries = 0#usize := by rw [cb] at many; scalar_tac
       obtain ⟨forgot, m, hm, sm, view, lost⟩ := JoinMap.forget_unknown_ok ord clone
         version.Version.Insts.CoreCmpOrd version.Version.Insts.CoreMarkerCopy lawful version_ord a.versions
         b.versions va vb version.Version.ZERO
@@ -377,7 +381,7 @@ theorem version_vector_merge_refines (lawful : LawfulOrd ord) (copies : LawfulCl
           let (raised, jm1) ← join_map.JoinMap.merge ord clone version.Version.Insts.CoreCmpOrd
             version.Version.Insts.CoreMarkerCopy m b.versions
           if forgot then ok (true, (⟨jm1⟩ : VersionVector N)) else ok (raised, ⟨jm1⟩)) := by
-        simp only [VersionVector.merge, la, lb, bind_ok, ite_eq_right one', ite_eq_left many', hm]
+        simp only [VersionVector.merge, la, lb, bind_ok, ite_eq_right some', ite_eq_right one', ite_eq_left many', hm]
         exact bind_ok _ _
       obtain ⟨total, facts⟩ := join m forgot sm (by
           intro k hk
@@ -415,21 +419,45 @@ theorem version_vector_merge_refines (lawful : LawfulOrd ord) (copies : LawfulCl
       · simp only [mergeVersions, empty, many, show ¬ (nodes b).card = 0 by scalar_tac, ↓reduceIte, added_eq]
         rfl
     · have none : (nodes b).card = 0 := by scalar_tac
-      have few : ¬ alloc.vec.Vec.len b.versions.entries > 1#usize := by rw [cb] at none; scalar_tac
-      have run : VersionVector.merge ord clone a b = (do
-          let (raised, jm1) ← join_map.JoinMap.merge ord clone version.Version.Insts.CoreCmpOrd
-            version.Version.Insts.CoreMarkerCopy a.versions b.versions
-          if false then ok (true, (⟨jm1⟩ : VersionVector N)) else ok (raised, ⟨jm1⟩)) := by
-        simp only [VersionVector.merge, la, lb, bind_ok, ite_eq_right one', ite_eq_right few]
-        simp
-      obtain ⟨total, facts⟩ := plain _ run
-      refine ⟨total, fun changed r hr => ?_⟩
-      obtain ⟨vr, flag, view⟩ := facts changed r hr
-      refine ⟨vr, flag, funext fun n => ?_⟩
-      have gone : at_ b n = ⊥ := by
-        by_contra h; rw [← ne_eq, ← mem_nodes, Finset.card_eq_zero.1 none] at h; simp at h
-      rw [view, gone]
-      simp [mergeVersions, none, show at_ ⟨a.versions⟩ n = at_ a n from rfl]
+      have none' : alloc.vec.Vec.len b.versions.entries = 0#usize := by rw [cb] at none; scalar_tac
+      by_cases lone : (nodes a).card = 1
+      · have lone' : alloc.vec.Vec.len a.versions.entries = 1#usize := by rw [ca] at lone; scalar_tac
+        obtain ⟨forgot, m, hm, sm, view, lost⟩ := JoinMap.forget_unknown_ok ord clone
+          version.Version.Insts.CoreCmpOrd version.Version.Insts.CoreMarkerCopy lawful version_ord a.versions
+          b.versions va vb version.Version.ZERO
+        have run : VersionVector.merge ord clone a b = ok (forgot, ⟨m⟩) := by
+          simp only [VersionVector.merge, la, lb, bind_ok, none', lone', ↓reduceIte, hm]
+          rfl
+        refine ⟨fun _ => ⟨_, _, run⟩, fun changed r hr => ?_⟩
+        rw [run, ok.injEq, Prod.mk.injEq] at hr
+        obtain ⟨rfl, rfl⟩ := hr
+        refine ⟨sm, ?_, funext fun n => ?_⟩
+        · rw [lost]
+          constructor
+          · rintro ⟨k, present, absent, low⟩ same
+            have gone := view k
+            rw [ite_eq_left ⟨absent, low⟩, show m = a.versions from congrArg VersionVector.versions same] at gone
+            exact present gone
+          · intro differs
+            by_contra kept
+            push Not at kept
+            refine differs (version_vector_ext _ _ sm va fun k => (view k).trans ?_)
+            by_cases held : lookup (K := N) (V := I64) a.versions.entries.val k = ⊥
+            · rw [held]; simp [at_, held]
+            · exact ite_eq_right fun h => absurd h.2 (not_le_of_gt (kept k held h.1))
+        · have gone : at_ b n = ⊥ := by
+            by_contra h; rw [← ne_eq, ← mem_nodes, Finset.card_eq_zero.1 none] at h; simp at h
+          have spec : mergeVersions (nodes a).card (nodes b).card (at_ a) (at_ b) = added (at_ b) (at_ a) := by
+            simp [mergeVersions, none, lone]
+          rw [spec, added_eq, max_eq_left (by rw [gone]; exact bot_le)]
+          exact view n
+      · have lone' : ¬ alloc.vec.Vec.len a.versions.entries = 1#usize := by rw [ca] at lone; scalar_tac
+        have run : VersionVector.merge ord clone a b = ok (false, a) := by
+          simp only [VersionVector.merge, la, lb, bind_ok, none', ↓reduceIte, ite_eq_right lone']
+        refine ⟨fun _ => ⟨_, _, run⟩, fun changed r hr => ?_⟩
+        rw [run, ok.injEq, Prod.mk.injEq] at hr
+        obtain ⟨rfl, rfl⟩ := hr
+        exact ⟨va, by simp, by simp [mergeVersions, none, lone]⟩
 
 private theorem empty_iff (v : VersionVector N) : (nodes v).card = 0 ↔ ∀ n, at_ v n = ⊥ := by
   rw [Finset.card_eq_zero, Finset.eq_empty_iff_forall_notMem]
@@ -444,13 +472,12 @@ theorem version_vector_merge_idempotent (lawful : LawfulOrd ord) (copies : Lawfu
   have same : r = a := version_vector_ext r a vr va fun n => by
     rw [view]
     unfold mergeVersions
-    split_ifs
-    · rfl
-    · rw [added_eq]
+    have twice : added (at_ a) (at_ a) n = at_ a n := by
+      rw [added_eq]
       split_ifs with gone
       · simp [gone.1]
       · exact max_self _
-    · exact max_self _
+    split_ifs <;> first | exact twice | exact max_self _ | rfl
   have quiet : changed = false := by
     cases changed with
     | false => rfl
@@ -500,11 +527,14 @@ private theorem added_comm_iff (c1 c2 : N → WithBot I64) :
     rw [l, r, max_comm]
 
 /- Exactly when the order of two vectors does not matter. Pekko drops a version of 0 or less that only one
-of two larger vectors has, and only on the side that is merged into the other (`VersionVector.scala:376-387`). -/
+of two larger vectors has, and only on the side that is merged into the other (`VersionVector.scala:376-387`).
+A vector with one such node loses it to an empty one (`:312-317`), which itself takes it over (`:372`). -/
 theorem version_vector_merge_commutative_iff (lawful : LawfulOrd ord) (copies : LawfulClone clone)
     (a b : VersionVector N) (va : Valid a) (vb : Valid b) (fits : (nodes a ∪ nodes b).card ≤ Usize.max) :
     (∃ x y r, VersionVector.merge ord clone a b = ok (x, r) ∧ VersionVector.merge ord clone b a = ok (y, r)) ↔
-      ¬ ((nodes a).card > 1 ∧ (nodes b).card > 1 ∧ ∃ n, Lone (at_ a) (at_ b) n ∨ Lone (at_ b) (at_ a) n) := by
+      ¬ (((nodes a).card > 1 ∧ (nodes b).card > 1 ∨ (nodes a).card = 1 ∧ (nodes b).card = 0 ∨
+          (nodes a).card = 0 ∧ (nodes b).card = 1) ∧
+        ∃ n, Lone (at_ a) (at_ b) n ∨ Lone (at_ b) (at_ a) n) := by
   obtain ⟨t1, f1⟩ := version_vector_merge_refines ord clone lawful copies a b va vb
   obtain ⟨t2, f2⟩ := version_vector_merge_refines ord clone lawful copies b a vb va
   obtain ⟨x, r1, h1⟩ := t1 fits
@@ -522,18 +552,31 @@ theorem version_vector_merge_commutative_iff (lawful : LawfulOrd ord) (copies : 
       have := version_vector_ext r1 r2 v1 v2 fun n => congrFun same n
       exact ⟨x, y, r1, h1, by rw [h2, this]⟩
   rw [reads, w1, w2]
+  -- Both orders are updates of one vector with the other
+  have updates : ∀ {m1 m2 : N → WithBot I64} {P : Prop}, P → m1 = added (at_ b) (at_ a) →
+      m2 = added (at_ a) (at_ b) →
+      (m1 = m2 ↔ ¬ (P ∧ ∃ n, Lone (at_ a) (at_ b) n ∨ Lone (at_ b) (at_ a) n)) := by
+    intro m1 m2 P holds e1 e2
+    rw [e1, e2, eq_comm, added_comm_iff]
+    exact ⟨fun no h => no h.2, fun no h => no ⟨holds, h⟩⟩
   by_cases many : (nodes a).card > 1 ∧ (nodes b).card > 1
   · have a0 : ¬ (nodes a).card = 0 := by scalar_tac
     have b0 : ¬ (nodes b).card = 0 := by scalar_tac
-    simp only [mergeVersions, a0, b0, many.1, many.2, ↓reduceIte, true_and]
-    rw [eq_comm]
-    exact added_comm_iff _ _
-  · refine iff_of_true ?_ fun h => many ⟨h.1, h.2.1⟩
+    exact updates (.inl many) (by simp only [mergeVersions, a0, b0, many.2, ↓reduceIte])
+      (by simp only [mergeVersions, a0, b0, many.1, ↓reduceIte])
+  by_cases left : (nodes a).card = 1 ∧ (nodes b).card = 0
+  · exact updates (.inr (.inl left)) (by simp [mergeVersions, left.1, left.2])
+      (by funext n; simp [mergeVersions, left.1, left.2, added, (empty_iff b).1 left.2 n])
+  by_cases right : (nodes a).card = 0 ∧ (nodes b).card = 1
+  · exact updates (.inr (.inr right))
+      (by funext n; simp [mergeVersions, right.1, right.2, added, (empty_iff a).1 right.1 n])
+      (by simp [mergeVersions, right.1, right.2])
+  · refine iff_of_true ?_ fun h => h.1.elim many fun h => h.elim left right
     unfold mergeVersions
     by_cases a0 : (nodes a).card = 0 <;> by_cases b0 : (nodes b).card = 0
     · funext n; simp [a0, b0, (empty_iff a).1 a0 n, (empty_iff b).1 b0 n]
-    · simp [a0, b0]
-    · simp [a0, b0]
+    · simp [a0, b0, show ¬ (nodes b).card = 1 from fun h => right ⟨a0, h⟩]
+    · simp [a0, b0, show ¬ (nodes a).card = 1 from fun h => left ⟨h, b0⟩]
     · by_cases a1 : (nodes a).card > 1
       · have b1 : ¬ (nodes b).card > 1 := fun h => many ⟨a1, h⟩
         simp [a0, b0, a1, b1]
@@ -560,7 +603,8 @@ theorem version_vector_merge_counted (lawful : LawfulOrd ord) (copies : LawfulCl
     intro n
     rw [view]
     unfold mergeVersions
-    split_ifs with b0 a0 b1 a1
+    split_ifs with b0 one a0 b1 a1
+    · rw [update _ _ ca]
     · simp [(empty_iff b).1 b0 n]
     · simp [(empty_iff a).1 a0 n]
     · rw [update _ _ ca]

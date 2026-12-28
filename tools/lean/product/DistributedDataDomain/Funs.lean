@@ -1093,7 +1093,7 @@ def version_vector.VersionVector.is_concurrent
   | version_vector.version_ordering.VersionOrdering.Concurrent => ok true
 
 /-- [fraktor_distributed_data_domain::version_vector::{fraktor_distributed_data_domain::version_vector::VersionVector<N>}::merge]:
-    Source: 'crates/distributed-data/domain/src/version_vector.rs', lines 135:2-143:3
+    Source: 'crates/distributed-data/domain/src/version_vector.rs', lines 136:2-147:3
     Visibility: public -/
 def version_vector.VersionVector.merge
   {N : Type _} (corecmpOrdInst : core.cmp.Ord N) (corecloneCloneInst :
@@ -1103,17 +1103,51 @@ def version_vector.VersionVector.merge
   := do
   let mine ← join_map.JoinMap.len self.versions
   let theirs ← join_map.JoinMap.len that.versions
-  if theirs = 1#usize
+  if theirs = 0#usize
   then
-    if mine > 1#usize
+    if mine = 1#usize
     then
-      let b ←
-        join_map.JoinMap.is_unknown corecmpOrdInst corecloneCloneInst
+      let (raised, jm) ←
+        join_map.JoinMap.forget_unknown corecmpOrdInst corecloneCloneInst
           version_vector.version.Version.Insts.CoreCmpOrd
-          version_vector.version.Version.Insts.CoreMarkerCopy that.versions
-          0#usize self.versions version_vector.version.Version.ZERO
-      if b
-      then ok (false, self)
+          version_vector.version.Version.Insts.CoreMarkerCopy self.versions
+          that.versions version_vector.version.Version.ZERO
+      ok (raised, { versions := jm })
+    else ok (false, self)
+  else
+    if theirs = 1#usize
+    then
+      if mine > 1#usize
+      then
+        let b ←
+          join_map.JoinMap.is_unknown corecmpOrdInst corecloneCloneInst
+            version_vector.version.Version.Insts.CoreCmpOrd
+            version_vector.version.Version.Insts.CoreMarkerCopy that.versions
+            0#usize self.versions version_vector.version.Version.ZERO
+        if b
+        then ok (false, self)
+        else
+          let (jm, forgot) ←
+            if theirs > 1#usize
+            then
+              do
+              let (forgot1, jm1) ←
+                join_map.JoinMap.forget_unknown corecmpOrdInst
+                  corecloneCloneInst
+                  version_vector.version.Version.Insts.CoreCmpOrd
+                  version_vector.version.Version.Insts.CoreMarkerCopy
+                  self.versions that.versions
+                  version_vector.version.Version.ZERO
+              ok (jm1, forgot1)
+            else ok (self.versions, false)
+          let (raised, jm1) ←
+            join_map.JoinMap.merge corecmpOrdInst corecloneCloneInst
+              version_vector.version.Version.Insts.CoreCmpOrd
+              version_vector.version.Version.Insts.CoreMarkerCopy jm
+              that.versions
+          if forgot
+          then ok (true, { versions := jm1 })
+          else ok (raised, { versions := jm1 })
       else
         let (jm, forgot) ←
           if theirs > 1#usize
@@ -1153,28 +1187,9 @@ def version_vector.VersionVector.merge
       if forgot
       then ok (true, { versions := jm1 })
       else ok (raised, { versions := jm1 })
-  else
-    let (jm, forgot) ←
-      if theirs > 1#usize
-      then
-        do
-        let (forgot1, jm1) ←
-          join_map.JoinMap.forget_unknown corecmpOrdInst corecloneCloneInst
-            version_vector.version.Version.Insts.CoreCmpOrd
-            version_vector.version.Version.Insts.CoreMarkerCopy self.versions
-            that.versions version_vector.version.Version.ZERO
-        ok (jm1, forgot1)
-      else ok (self.versions, false)
-    let (raised, jm1) ←
-      join_map.JoinMap.merge corecmpOrdInst corecloneCloneInst
-        version_vector.version.Version.Insts.CoreCmpOrd
-        version_vector.version.Version.Insts.CoreMarkerCopy jm that.versions
-    if forgot
-    then ok (true, { versions := jm1 })
-    else ok (raised, { versions := jm1 })
 
 /-- [fraktor_distributed_data_domain::version_vector::{fraktor_distributed_data_domain::version_vector::VersionVector<N>}::prune]:
-    Source: 'crates/distributed-data/domain/src/version_vector.rs', lines 147:2-150:3
+    Source: 'crates/distributed-data/domain/src/version_vector.rs', lines 151:2-154:3
     Visibility: public -/
 def version_vector.VersionVector.prune
   {N : Type _} (corecmpOrdInst : core.cmp.Ord N) (corecloneCloneInst :
@@ -1196,7 +1211,7 @@ def version_vector.VersionVector.prune
   ok { versions := jm1 }
 
 /-- [fraktor_distributed_data_domain::version_vector::{fraktor_distributed_data_domain::version_vector::VersionVector<N>}::pruning_cleanup]:
-    Source: 'crates/distributed-data/domain/src/version_vector.rs', lines 153:2-155:3
+    Source: 'crates/distributed-data/domain/src/version_vector.rs', lines 157:2-159:3
     Visibility: public -/
 def version_vector.VersionVector.pruning_cleanup
   {N : Type _} (corecmpOrdInst : core.cmp.Ord N) (corecloneCloneInst :

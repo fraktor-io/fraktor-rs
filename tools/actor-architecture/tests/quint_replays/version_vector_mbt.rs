@@ -31,7 +31,7 @@ const RUNS: [(&str, usize); 7] = [
   ("mergeTest", 11),
   ("mergeDisjointTest", 6),
   ("pruneTest", 8),
-  ("mergeZeroTest", 17),
+  ("mergeZeroTest", 25),
 ];
 
 type Versions = BTreeMap<Int, Int>;
@@ -339,4 +339,6 @@ fn a_pruned_vector_without_a_new_write_diverges() {
 fn a_merge_that_keeps_a_lone_version_of_zero_diverges() {
   let left = departs("mutantZeroIsKeptTest", 3, "MutantZeroIsKept").left;
   assert_eq!(left, Versions::from([(Int(1), Int(0)), (Int(3), Int(-1))]), "version 0 of node 2 must be dropped");
+  let left = departs("mutantZeroOutlivesEmptyTest", 2, "MutantZeroIsKept").left;
+  assert_eq!(left, Versions::new(), "a merge with an empty vector must drop version 0 of the only node");
 }

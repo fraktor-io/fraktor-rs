@@ -244,7 +244,7 @@ fn a_restarted_node_is_another_node() {
 #[test]
 fn a_merge_drops_a_version_of_zero_that_only_the_smaller_or_calling_vector_has() {
   type Versions = &'static [(Node, i64)];
-  let cases: [(Versions, Versions, Versions); 9] = [
+  let cases: [(Versions, Versions, Versions); 13] = [
     // One node each: both stay.
     (&[(NODE_1, 0)], &[(NODE_2, -1)], &[(NODE_1, 0), (NODE_2, -1)]),
     (&[(NODE_1, -2)], &[(NODE_1, -1)], &[(NODE_1, -1)]),
@@ -257,6 +257,11 @@ fn a_merge_drops_a_version_of_zero_that_only_the_smaller_or_calling_vector_has()
     (&[(NODE_1, -1), (NODE_2, 3)], &[(NODE_1, 0)], &[(NODE_1, 0), (NODE_2, 3)]),
     // An empty vector takes everything.
     (&[], &[(NODE_1, 0), (NODE_2, -1)], &[(NODE_1, 0), (NODE_2, -1)]),
+    (&[], &[(NODE_1, 0)], &[(NODE_1, 0)]),
+    // An empty `that`: the version of a lone node must be above 0, several nodes stay.
+    (&[(NODE_1, 0)], &[], &[]),
+    (&[(NODE_1, -1)], &[], &[]),
+    (&[(NODE_1, 1)], &[], &[(NODE_1, 1)]),
     (&[(NODE_1, 0), (NODE_2, -1)], &[], &[(NODE_1, 0), (NODE_2, -1)]),
   ];
   for (mine, theirs, expected) in cases {
