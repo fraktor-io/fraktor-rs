@@ -31,7 +31,7 @@ members = [
     "crates/persistence/query",
     "crates/persistence/testkit",
     "crates/persistence/typed",
-    "crates/persistence/typed-domain",
+    "crates/persistence-typed/domain",
     "crates/remote/bundle",
     "crates/remote/adaptor-std",
     "crates/remote/adaptor-tokio",
@@ -96,7 +96,7 @@ fraktor-persistence-port = { version = "0.0.0", path = "crates/persistence/port"
 fraktor-persistence-query = { version = "0.0.0", path = "crates/persistence/query" }
 fraktor-persistence-testkit = { version = "0.0.0", path = "crates/persistence/testkit" }
 fraktor-persistence-typed = { version = "0.0.0", path = "crates/persistence/typed" }
-fraktor-persistence-typed-domain = { version = "0.0.0", path = "crates/persistence/typed-domain" }
+fraktor-persistence-typed-domain = { version = "0.0.0", path = "crates/persistence-typed/domain" }
 fraktor-remote = { version = "0.0.0", path = "crates/remote/bundle" }
 fraktor-remote-adaptor-std = { version = "0.0.0", path = "crates/remote/adaptor-std" }
 fraktor-remote-adaptor-tokio = { version = "0.0.0", path = "crates/remote/adaptor-tokio" }

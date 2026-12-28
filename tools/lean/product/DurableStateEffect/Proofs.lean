@@ -1,5 +1,5 @@
 /-
-Proofs about `EffectPlan` and `SideEffectOutcome` (`crates/persistence/typed-domain/src/durable_state/`,
+Proofs about `EffectPlan` and `SideEffectOutcome` (`crates/persistence-typed/domain/src/durable_state/`,
 #950) against the Spec translated from
 `crates/persistence/typed/specs/interface/durable_state_behavior_contract.qnt`:
 

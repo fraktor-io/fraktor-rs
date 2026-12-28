@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt",
+  "spec": "crates/persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt",
   "source": "crates/persistence/typed/tests/effector/persistence_typed_domain_judgments_mbt_test.rs",
   "layer": "domain",
   "target_crate": "fraktor-persistence-typed-domain",

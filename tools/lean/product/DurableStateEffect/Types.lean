@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::durable_state::command_disposition::CommandDisposition]
-    Source: 'crates/persistence/typed-domain/src/durable_state/command_disposition.rs', lines 21:0-28:1
+    Source: 'crates/persistence-typed/domain/src/durable_state/command_disposition.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive durable_state.command_disposition.CommandDisposition where
@@ -30,7 +30,7 @@ inductive durable_state.command_disposition.CommandDisposition where
 | Stashed : durable_state.command_disposition.CommandDisposition
 
 /-- [fraktor_persistence_typed_domain::durable_state::store_operation::StoreOperation]
-    Source: 'crates/persistence/typed-domain/src/durable_state/store_operation.rs', lines 21:0-28:1
+    Source: 'crates/persistence-typed/domain/src/durable_state/store_operation.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive durable_state.store_operation.StoreOperation (S : Type _) where
@@ -39,14 +39,14 @@ inductive durable_state.store_operation.StoreOperation (S : Type _) where
 | Delete : durable_state.store_operation.StoreOperation S
 
 /-- [fraktor_persistence_typed_domain::durable_state::effect_plan::EffectPlan]
-    Source: 'crates/persistence/typed-domain/src/durable_state/effect_plan.rs', lines 23:0-28:1
+    Source: 'crates/persistence-typed/domain/src/durable_state/effect_plan.rs', lines 23:0-28:1
     Visibility: public -/
 structure durable_state.effect_plan.EffectPlan (S : Type _) where
   store : durable_state.store_operation.StoreOperation S
   command : durable_state.command_disposition.CommandDisposition
 
 /-- [fraktor_persistence_typed_domain::durable_state::primary_effect::PrimaryEffect]
-    Source: 'crates/persistence/typed-domain/src/durable_state/primary_effect.rs', lines 21:0-32:1
+    Source: 'crates/persistence-typed/domain/src/durable_state/primary_effect.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive durable_state.primary_effect.PrimaryEffect (S : Type _) where
@@ -57,14 +57,14 @@ inductive durable_state.primary_effect.PrimaryEffect (S : Type _) where
 | Stash : durable_state.primary_effect.PrimaryEffect S
 
 /-- [fraktor_persistence_typed_domain::durable_state::side_effect_outcome::SideEffectOutcome]
-    Source: 'crates/persistence/typed-domain/src/durable_state/side_effect_outcome.rs', lines 23:0-28:1
+    Source: 'crates/persistence-typed/domain/src/durable_state/side_effect_outcome.rs', lines 23:0-28:1
     Visibility: public -/
 structure durable_state.side_effect_outcome.SideEffectOutcome where
   stops : Bool
   unstashes : Bool
 
 /-- [fraktor_persistence_typed_domain::event_sourcing::effect_bridge::side_effect_kind::SideEffectKind]
-    Source: 'crates/persistence/typed-domain/src/event_sourcing/effect_bridge/side_effect_kind.rs', lines 21:0-30:1
+    Source: 'crates/persistence-typed/domain/src/event_sourcing/effect_bridge/side_effect_kind.rs', lines 21:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive event_sourcing.effect_bridge.side_effect_kind.SideEffectKind (F :

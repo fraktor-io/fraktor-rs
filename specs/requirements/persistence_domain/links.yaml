@@ -60,7 +60,7 @@ quint:
   - spec: crates/persistence/domain/specs/interface/persistence_domain_judgments_contract.qnt
     invariant_root: invariant
     step_action: step
-  - spec: crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt
+  - spec: crates/persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt
     invariant_root: invariant
     step_action: step
     # No EARS in this domain states the snapshot after a recovery, so these names stay internal.
@@ -121,7 +121,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-typed-domain-judgments.json
     rust_tests:
-    - crates/persistence/typed-domain/src/event_sourcing_test.rs::snapshot_every_rejects_zero_counts_and_snapshots_at_multiples
+    - crates/persistence-typed/domain/src/event_sourcing_test.rs::snapshot_every_rejects_zero_counts_and_snapshots_at_multiples
     - crates/persistence/typed/tests/effector/persistence_typed_domain_judgments_mbt_test.rs::typed_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RetentionCriteriaImpl.scala:33-34
@@ -137,7 +137,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-typed-domain-judgments.json
     rust_tests:
-    - crates/persistence/typed-domain/src/event_sourcing_test.rs::events_are_deleted_only_on_request_and_never_beyond_the_snapshot
+    - crates/persistence-typed/domain/src/event_sourcing_test.rs::events_are_deleted_only_on_request_and_never_beyond_the_snapshot
     - crates/persistence/typed/tests/effector/persistence_typed_domain_judgments_mbt_test.rs::typed_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-935
@@ -189,8 +189,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-typed-domain-judgments.json
     rust_tests:
-    - crates/persistence/typed-domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
-    - crates/persistence/typed-domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
+    - crates/persistence-typed/domain/src/persistence_mode_test.rs::only_persisted_mode_writes_the_journal
+    - crates/persistence-typed/domain/src/persistence_mode_test.rs::deferred_mode_retains_no_write
     - crates/persistence/typed/tests/effector/persistence_typed_domain_judgments_mbt_test.rs::typed_domain_judgments_replays_all_runs
   SCN-PDM-008:
     # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean deliver_spec, confirm_spec, confirm_is_idempotent, deliver_preserves_invariant, confirm_preserves_invariant.

@@ -1,6 +1,6 @@
 /-
 Proofs about `JournalFailurePolicy` and `JournalFailureBackoff`
-(`crates/persistence/typed-domain/src/journal_failure/`, #2400), against the rules of Apache Pekko v2.0.0 in
+(`crates/persistence-typed/domain/src/journal_failure/`, #2400), against the rules of Apache Pekko v2.0.0 in
 `Spec.lean`, which cites the source lines:
 
 | rule                                    | theorem                              |

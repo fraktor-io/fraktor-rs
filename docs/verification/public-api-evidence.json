@@ -2920,7 +2920,7 @@
       "persistence-event-sourced-behavior-bridge-pool"
     ],
     "pbt": [
-      "crates/persistence/typed-domain/src/event_sourcing/effect_bridge_test.rs#journal_and_command_dispositions_are_exclusive",
+      "crates/persistence-typed/domain/src/event_sourcing/effect_bridge_test.rs#journal_and_command_dispositions_are_exclusive",
       "crates/persistence/typed/tests/event_sourced_behavior_spec.rs#persist_an_event_then_reply",
       "crates/persistence/typed/tests/event_sourced_behavior_spec.rs#bounded_stash_drops_or_fails"
     ],
@@ -2960,7 +2960,7 @@
       "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
     ],
     "pbt": [
-      "crates/persistence/typed-domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
+      "crates/persistence-typed/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
     ],
     "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum."
   },
@@ -3026,7 +3026,7 @@
       "persistence-typed-domain-judgments"
     ],
     "quint": [
-      "crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt#invariant"
+      "crates/persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt#invariant"
     ],
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
@@ -3217,7 +3217,7 @@
       "persistence-typed-domain-judgments"
     ],
     "quint": [
-      "crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt#invariant"
+      "crates/persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt#invariant"
     ],
     "scope": "Decide automatic snapshots, the snapshot after a recovery, the event deletion bound of snapshot-count retention, never beyond the saved snapshot, and the snapshot deletion bounds after a save and after an event deletion, in the persistence domain value object and Lean 4."
   },
@@ -3378,7 +3378,7 @@
       "persistence-typed-stash-overflow"
     ],
     "pbt": [
-      "crates/persistence/typed-domain/src/effector/typed_stash_overflow_strategy_test.rs#typed_policy_defaults_to_drop_and_accepts_only_drop_or_fail",
+      "crates/persistence-typed/domain/src/effector/typed_stash_overflow_strategy_test.rs#typed_policy_defaults_to_drop_and_accepts_only_drop_or_fail",
       "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs#default_drop_names_the_rejected_command_and_preserves_the_first",
       "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs#fail_returns_the_only_permit_without_dropping"
     ],

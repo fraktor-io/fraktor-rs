@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_command_admit::StateCommandAdmit]
-    Source: 'crates/persistence/typed-domain/src/state_effector/state_command_admit.rs', lines 21:0-32:1
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_command_admit.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive state_effector.state_command_admit.StateCommandAdmit where
@@ -32,13 +32,13 @@ inductive state_effector.state_command_admit.StateCommandAdmit where
 | Stopped : state_effector.state_command_admit.StateCommandAdmit
 
 /-- [fraktor_persistence_typed_domain::state_revision::StateRevision]
-    Source: 'crates/persistence/typed-domain/src/state_revision.rs', lines 28:0-30:1
+    Source: 'crates/persistence-typed/domain/src/state_revision.rs', lines 28:0-30:1
     Visibility: public -/
 structure state_revision.StateRevision where
   raw : Std.U64
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_event::StateEffectorEvent]
-    Source: 'crates/persistence/typed-domain/src/state_effector/state_effector_event.rs', lines 23:0-54:1
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_event.rs', lines 23:0-54:1
     Visibility: public -/
 @[discriminant isize]
 inductive state_effector.state_effector_event.StateEffectorEvent where
@@ -58,7 +58,7 @@ inductive state_effector.state_effector_event.StateEffectorEvent where
 | Ended : state_effector.state_effector_event.StateEffectorEvent
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_phase::StateEffectorPhase]
-    Source: 'crates/persistence/typed-domain/src/state_effector/state_effector_phase.rs', lines 21:0-32:1
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_phase.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
 inductive state_effector.state_effector_phase.StateEffectorPhase where
@@ -69,7 +69,7 @@ inductive state_effector.state_effector_phase.StateEffectorPhase where
 | Stopped : state_effector.state_effector_phase.StateEffectorPhase
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_machine::StateEffectorMachine]
-    Source: 'crates/persistence/typed-domain/src/state_effector/state_effector_machine.rs', lines 27:0-33:1
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_machine.rs', lines 27:0-33:1
     Visibility: public -/
 structure state_effector.state_effector_machine.StateEffectorMachine where
   phase : state_effector.state_effector_phase.StateEffectorPhase
@@ -79,7 +79,7 @@ structure state_effector.state_effector_machine.StateEffectorMachine where
   poisoned : Bool
 
 /-- [fraktor_persistence_typed_domain::state_effector::state_effector_step::StateEffectorStep]
-    Source: 'crates/persistence/typed-domain/src/state_effector/state_effector_step.rs', lines 23:0-40:1
+    Source: 'crates/persistence-typed/domain/src/state_effector/state_effector_step.rs', lines 23:0-40:1
     Visibility: public -/
 structure state_effector.state_effector_step.StateEffectorStep where
   accepted : Bool

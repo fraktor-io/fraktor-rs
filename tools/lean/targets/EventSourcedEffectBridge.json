@@ -1,9 +1,9 @@
 {
   "rust_paths": [
-    "crates/persistence/typed-domain/src/event_sourcing/effect_bridge.rs",
-    "crates/persistence/typed-domain/src/event_sourcing/effect_bridge/effect_dispatch_plan.rs",
-    "crates/persistence/typed-domain/src/event_sourcing/effect_bridge/effect_kind.rs",
-    "crates/persistence/typed-domain/src/event_sourcing/effect_bridge/side_effect_kind.rs"
+    "crates/persistence-typed/domain/src/event_sourcing/effect_bridge.rs",
+    "crates/persistence-typed/domain/src/event_sourcing/effect_bridge/effect_dispatch_plan.rs",
+    "crates/persistence-typed/domain/src/event_sourcing/effect_bridge/effect_kind.rs",
+    "crates/persistence-typed/domain/src/event_sourcing/effect_bridge/side_effect_kind.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "product/EventSourcedEffectBridge/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/persistence/typed-domain",
+    "crate_dir": "crates/persistence-typed/domain",
     "start_from": "crate::event_sourcing::effect_bridge::effect_dispatch_plan::classify_effect_dispatch,crate::event_sourcing::effect_bridge::side_effect_kind::SideEffectKind",
     "rustc_cap_lints": true,
     "cargo_args": [
