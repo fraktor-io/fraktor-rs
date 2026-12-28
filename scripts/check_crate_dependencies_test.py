@@ -442,7 +442,7 @@ class CrateDependenciesTest(unittest.TestCase):
         # `fraktor-actor-typed` is built on the kernel, never the other way round (#3425).
         classic = (
             "port",
-            "kernel-domain",
+            "domain",
             "kernel",
             *(f"adaptor-{name}" for name in ("embassy", "std", "tokio", "wasm")),
         )
