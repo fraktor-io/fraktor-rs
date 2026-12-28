@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/typed/specs/interface/typed_pipe_to_self_contract.qnt`
+//! Replays `crates/actor-typed/kernel/specs/interface/typed_pipe_to_self_contract.qnt`
 //! through `quint-connect` against `ActorContext::pipe_to_self` using public
 //! API only (#2684).
 
@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/typed_pipe_to_self_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_pipe_to_self_contract.qnt";
 const SAMPLES: usize = 256;
 const STEPS: usize = 7;
 const SYSTEM: &str = "PipeToSelfContractReplay";

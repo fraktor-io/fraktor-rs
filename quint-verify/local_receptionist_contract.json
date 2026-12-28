@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/local_receptionist_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/local_receptionist_contract.qnt",
   "main": "local_receptionist",
   "invariant": "invariant",
   "max_steps": 5,

@@ -31,7 +31,7 @@ When another call registers the same ID while registration via weak reference is
 
 Pekko's `clear` detaches head and tail while `foreach` and `exists` read values from nodes and invoke callbacks. Because Rust releases the lock before invoking the callback, `clear` can run while a reader holds a lent value. See [Pekko v2.0.0 `StashBufferImpl.scala:93–98,136–155`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala#L93-L155).
 
-`clearWhileLentTest` lends the head element, calls `clear`, and confirms the buffer remains empty after the reader returns. Lent IDs stay tracked until return separately from in-buffer lend markers. See [`stash_buffer_lending.qnt:215–220`](../../crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#L215-L221).
+`clearWhileLentTest` lends the head element, calls `clear`, and confirms the buffer remains empty after the reader returns. Lent IDs stay tracked until return separately from in-buffer lend markers. See [`stash_buffer_lending.qnt:215–220`](../../crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt#L215-L221).
 
 ## `LoggingTestKit` Counts and Verdicts Match Against `run` Expectations
 
@@ -49,7 +49,7 @@ A message delivery is in this state in [executor_value_test.rs, `fatal_stop_all_
 
 Pekko supervision uses `BehaviorInterceptor[Any, I]` with `interceptMessageClass = Any`, routing every message type through `aroundReceive`, so failures from `unsafeUpcast` messages are also governed by the supervisor strategy. See [Pekko v2.0.0 `Supervision.scala:73-74`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala#L73-L74).
 
-Because fraktor's supervisor is `BehaviorInterceptor<T>`, messages of another type bypassed `around_receive` and stopped the actor unsupervised. `around_bypassed_message` now handles those failures under supervision and stashes them during restarts (#1397). See [`behavior_interceptor.rs`](../../crates/actor/typed/src/behavior/behavior_interceptor.rs) and `bypassedFailuresSupervised` in [`typed_supervision.qnt`](../../crates/actor/typed/specs/interface/typed_supervision_contract.qnt).
+Because fraktor's supervisor is `BehaviorInterceptor<T>`, messages of another type bypassed `around_receive` and stopped the actor unsupervised. `around_bypassed_message` now handles those failures under supervision and stashes them during restarts (#1397). See [`behavior_interceptor.rs`](../../crates/actor-typed/kernel/src/behavior/behavior_interceptor.rs) and `bypassedFailuresSupervised` in [`typed_supervision.qnt`](../../crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt).
 
 ## Orphaned Supervisor Timer Signals Reach the Behavior
 
@@ -69,7 +69,7 @@ The kernel logs creation and restart failures under `ActorInitializationExceptio
 
 ## Supervision Matches Failures by Concrete Type
 
-Upstream `onFailure[T]` matches subclasses of `T`. Fraktor's supervisor checks concrete types via `FailureCause::is::<T>()`, so a parent type does not catch child failures. In the `SupervisionSpec` port, thrown types were aligned to the supervisor type and `onFailure[Exception]` mapped to `on_failure_any`; full subtype matching remains an open design decision (#1397). See [`failure_matcher.rs`](../../crates/actor/typed/src/internal/supervision/failure_matcher.rs).
+Upstream `onFailure[T]` matches subclasses of `T`. Fraktor's supervisor checks concrete types via `FailureCause::is::<T>()`, so a parent type does not catch child failures. In the `SupervisionSpec` port, thrown types were aligned to the supervisor type and `onFailure[Exception]` mapped to `on_failure_any`; full subtype matching remains an open design decision (#1397). See [`failure_matcher.rs`](../../crates/actor-typed/kernel/src/internal/supervision/failure_matcher.rs).
 
 ## Duplicate JSON Keys in MBT Registries Silently Drop Earlier Values
 
@@ -87,7 +87,7 @@ Quint parses `x' = a or b` as `(x' = a) or b`. To assign the computed boolean to
 
 Initial startup failures are governed by `handleExceptionOnStart`, which checks `(restartCount + 1) >= maxRestarts` and treats an unset deadline as still within the window, so `with_limit(1, ..)` stops on the first startup failure. Post-restart startup failures are governed by `handleException`, checking `restartCount >= maxRestarts` and the deadline (#1397). See [Pekko v2.0.0 `Supervision.scala:219-221,298-315,337-344`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala#L298-L344).
 
-Upstream `prepareRestart` resets the restart count to 1 if the deadline expired (`Supervision.scala:437-441`). Because childless `Restart` chains synchronously, unbounded limits or windows shorter than the chain recurse until a fatal `StackOverflowError`. When startup fails inside a synchronous restart chain, fraktor propagates immediately if unbounded (matching upstream's initial-start rule, `Supervision.scala:305-306`), or keeps the window open and stops at the finite limit (meaning transient failures that might eventually succeed still stop at the limit). Recorded as an owner-approved environment difference in [`docs/pekko-differences/1397-restart-start-failure-chain.yaml`](../pekko-differences/1397-restart-start-failure-chain.yaml) (#3105). See `handle_restart_start_failure` in [`restart_supervisor.rs`](../../crates/actor/typed/src/internal/supervision/restart_supervisor.rs) and `live_restart_with_tiny_window_start_failure_terminates_without_overflow` in [`supervision_regression_test.rs`](../../crates/actor-typed/testkit/tests/supervision_regression_test.rs).
+Upstream `prepareRestart` resets the restart count to 1 if the deadline expired (`Supervision.scala:437-441`). Because childless `Restart` chains synchronously, unbounded limits or windows shorter than the chain recurse until a fatal `StackOverflowError`. When startup fails inside a synchronous restart chain, fraktor propagates immediately if unbounded (matching upstream's initial-start rule, `Supervision.scala:305-306`), or keeps the window open and stops at the finite limit (meaning transient failures that might eventually succeed still stop at the limit). Recorded as an owner-approved environment difference in [`docs/pekko-differences/1397-restart-start-failure-chain.yaml`](../pekko-differences/1397-restart-start-failure-chain.yaml) (#3105). See `handle_restart_start_failure` in [`restart_supervisor.rs`](../../crates/actor-typed/kernel/src/internal/supervision/restart_supervisor.rs) and `live_restart_with_tiny_window_start_failure_terminates_without_overflow` in [`supervision_regression_test.rs`](../../crates/actor-typed/testkit/tests/supervision_regression_test.rs).
 
 ## `CircuitBreaker` Allowed Exceptions and Listener Notifications
 

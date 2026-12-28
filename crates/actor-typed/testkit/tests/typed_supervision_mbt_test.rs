@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/typed/specs/interface/typed_supervision_contract.qnt`
+//! Replays the runs of `crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt`
 //! directly against real `Behaviors::supervise`, `SupervisorStrategy`,
 //! `Behavior`, `StubbedActorContext`, and `SupervisorSignal` (#2196). The
 //! runs the harness replays are replayed twice, once with the supervisor built
@@ -1692,7 +1692,7 @@ fn typed_supervision_rejects_unlimited_chain_restarts_mutant() {
   );
 }
 
-const SUPERVISION_SPEC: &str = "../../actor/typed/specs/interface/typed_supervision_contract.qnt";
+const SUPERVISION_SPEC: &str = "../kernel/specs/interface/typed_supervision_contract.qnt";
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]

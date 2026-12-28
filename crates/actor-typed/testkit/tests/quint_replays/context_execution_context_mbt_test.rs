@@ -46,7 +46,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/context_execution_context_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/context_execution_context_contract.qnt";
 const STEPS: usize = 6;
 const SYSTEM: &str = "ContextExecutionContextReplay";
 const OWN_DISPATCHER: &str = "own-dispatcher";

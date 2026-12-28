@@ -2,7 +2,7 @@
 
 English | [日本語](./actor-typed-plan.ja.md)
 
-Status: Option B (standalone crates `crates/actor/typed` and `crates/actor-typed/testkit`) is adopted, and implementation and spec porting are in progress. The parent issue is #1177. The rest of this document records the boundary survey and the porting plan for groups T0 through T9 and H as of the start baseline (`20fd58ffd545`).
+Status: Option B (standalone crates `crates/actor-typed/kernel` and `crates/actor-typed/testkit`) is adopted, and implementation and spec porting are in progress. The parent issue is #1177. The rest of this document records the boundary survey and the porting plan for groups T0 through T9 and H as of the start baseline (`20fd58ffd545`).
 
 Pinned revisions: fraktor-rs main `20fd58ffd545`, Pekko v2.0.0 `9fbd2283b1cf`, and the legacy implementation `j5ik2o/fraktor-rs` main `e4c0651b0e9b`.
 
@@ -108,7 +108,7 @@ Among the items raised by operations, #1166 (PR #1170, stopping `TestProbe`) is 
 
 | | Option A: module inside kernel | Option B: standalone crate (recommended) | Option C: split typed into 4 crates |
 |:--|:--|:--|:--|
-| Shape | Add `kernel::typed` to `fraktor-actor-kernel` | `crates/actor/typed` (`no_std`). Depends only on `fraktor-actor-kernel` and `fraktor-actor-port` | `fraktor-actor-typed-port`, `-kernel`, `-adaptor-*`, bundle |
+| Shape | Add `kernel::typed` to `fraktor-actor-kernel` | `crates/actor-typed/kernel` (`no_std`). Depends only on `fraktor-actor-kernel` and `fraktor-actor-port` | `fraktor-actor-typed-port`, `-kernel`, `-adaptor-*`, bundle |
 | Upstream alignment | Upstream actor-typed is a separate module from classic and uses only classic's public and internal entry points. Option A erases that boundary | Matches upstream as a separate layer on top of kernel | Split does not exist upstream |
 | Missing entry points | Can call kernel `pub(crate)` items directly (such as `children_snapshot`) without adding public APIs | Add missing entry points as public kernel APIs. Every one of them mirrors an upstream classic public surface and overlaps with classic porting work (#714, #715, #267, #734) | Same as Option B |
 | Dependency direction checks | Unchanged | Add `fraktor-actor-typed: {kernel, port}` to `ALLOWED` in `scripts/check_crate_dependencies.py`, and add the same rule to `tools/actor-architecture` added in #930 | Typed port and adaptor crates would be empty |
@@ -121,7 +121,7 @@ Reference value (Jev `jev-latest`, advisory): Option A 0.00, Option B 0.96, Opti
 
 ### 3.3 Contents of Option B
 
-**`crates/actor/typed` (`no_std`).** Proposed responsibility modules:
+**`crates/actor-typed/kernel` (`no_std`).** Proposed responsibility modules:
 
 | Module | Contents (upstream counterparts) |
 |:--|:--|

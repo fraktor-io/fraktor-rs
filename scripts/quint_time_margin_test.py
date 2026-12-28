@@ -101,10 +101,10 @@ class RuleTests(unittest.TestCase):
 
 
 STASH_BUFFER_CUT = """\
-2026-12-07T13:00:00.0000000Z ==> Verifying crates/actor/typed/specs/stash_buffer.qnt (invariant=invariant, max_steps=4, timeout=120s, port=40001)
-2026-12-07T13:01:00.0400000Z | crates/actor/typed/specs/stash_buffer.qnt | invariant | 4         | 60.04        | 0         | PASS   |
+2026-12-07T13:00:00.0000000Z ==> Verifying crates/actor-typed/kernel/specs/stash_buffer.qnt (invariant=invariant, max_steps=4, timeout=120s, port=40001)
+2026-12-07T13:01:00.0400000Z | crates/actor-typed/kernel/specs/stash_buffer.qnt | invariant | 4         | 60.04        | 0         | PASS   |
 """
-STASH = "crates/actor/typed/specs/stash_buffer.qnt"
+STASH = "crates/actor-typed/kernel/specs/stash_buffer.qnt"
 
 
 class GuidelineTests(unittest.TestCase):
@@ -334,9 +334,7 @@ class EnforceGuidelineTests(unittest.TestCase):
             log.write_text(DRAFT_READY_PR_2116.replace("70.00", elapsed), encoding="utf-8")
             out = io.StringIO()
             with redirect_stdout(out):
-                code = quint_time_margin.main(
-                    ["--log", str(log), "--mode", "pr", "--root", str(root), *extra_args]
-                )
+                code = quint_time_margin.main(["--log", str(log), "--mode", "pr", "--root", str(root), *extra_args])
             return code, out.getvalue()
 
     def test_enforce_guideline_fails_on_pr_2116_overrun(self):
@@ -419,9 +417,7 @@ class EnforceGuidelineTests(unittest.TestCase):
         cases = {
             "empty": "",
             "truncated_setup": "2026-12-21T08:27:00Z Setting up Java...\n",
-            "row_without_verifying_marker": (
-                "| tools/xtask/specs/draft_ready.qnt | safe | 5 | 70.00 | 0 | PASS |\n"
-            ),
+            "row_without_verifying_marker": ("| tools/xtask/specs/draft_ready.qnt | safe | 5 | 70.00 | 0 | PASS |\n"),
         }
         for label, content in cases.items():
             with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
@@ -530,10 +526,7 @@ class ColdCachePrefetchTests(unittest.TestCase):
         self.assertIn("目安に近い本: 1、判定できなかったジョブ: 0", out)
 
     def test_real_unmatched_spec_including_prefetch_basename_still_fails_closed(self):
-        for unmatched_spec in (
-            "tools/xtask/specs/real_missing.qnt",
-            "tools/xtask/specs/quint_verify_prefetch.qnt",
-        ):
+        for unmatched_spec in ("tools/xtask/specs/real_missing.qnt", "tools/xtask/specs/quint_verify_prefetch.qnt"):
             with self.subTest(unmatched_spec=unmatched_spec):
                 extra_header = (
                     f"2026-12-21T17:58:51.0000000Z ==> Verifying {unmatched_spec} "

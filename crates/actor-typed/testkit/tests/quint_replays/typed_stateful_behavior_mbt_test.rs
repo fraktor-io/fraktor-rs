@@ -48,7 +48,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Recorder, Walks, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/typed_stateful_behavior_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_stateful_behavior_contract.qnt";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tag")]

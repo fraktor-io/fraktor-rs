@@ -11,7 +11,7 @@ quint:
       invariant_root: invariant
       step_action: step
       model_internal: [init, step]
-    - spec: crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt
+    - spec: crates/actor-typed/kernel/specs/interface/typed_receive_timeout_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, step, stepWith]

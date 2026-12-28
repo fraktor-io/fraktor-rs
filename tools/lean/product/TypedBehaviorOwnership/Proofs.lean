@@ -3,7 +3,7 @@ import TypedBehaviorOwnership.Spec
 
 /-! Full-domain proofs for `ActorOwnershipVerdict::decide`
 (`crates/actor-typed/domain/src/behavior/actor_ownership_verdict.rs`, Issue #3169),
-against `TypedBehaviorOwnership.Spec`, `crates/actor/typed/specs/interface/typed_stateful_behavior_contract.qnt`,
+against `TypedBehaviorOwnership.Spec`, `crates/actor-typed/kernel/specs/interface/typed_stateful_behavior_contract.qnt`,
 and Apache Pekko v2.0.0 (`AbstractBehavior.scala:82-88,92,98`, `ActorThreadSpec.scala:244-278`,
 `SupervisionSpec.scala:1557-1580`):
 

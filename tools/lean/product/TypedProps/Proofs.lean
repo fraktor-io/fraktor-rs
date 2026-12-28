@@ -4,10 +4,10 @@ import TypedProps.Model
 /-! Formal proofs of `Props` chain lookup, first-wins override precedence,
 `EmptyProps` termination, `filterNot` / `allOf` consistency, and direct
 correspondence with the Aeneas-extracted Rust `PropsLookup` functions in
-`crates/actor/typed/src/props/props_lookup.rs` (#1337).
+`crates/actor-typed/kernel/src/props/props_lookup.rs` (#1337).
 
 Source Quint specification:
-`crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt`
+`crates/actor-typed/kernel/specs/interface/typed_props_spawn_contract.qnt`
 (module `typed_props_spawn`, invariant `invariant`):
 * `emptyResolvesToDefault`:
   - `empty_has_no_dispatcher`, `empty_resolves_to_default`,

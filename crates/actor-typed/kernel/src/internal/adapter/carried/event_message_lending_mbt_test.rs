@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/typed/specs/impl/event_message_lending_impl.qnt`
-//! from `crates/actor/typed/tests/event_message_lending_traces.json`
+//! Replays the runs of `crates/actor-typed/kernel/specs/impl/event_message_lending_impl.qnt`
+//! from `crates/actor-typed/kernel/tests/event_message_lending_traces.json`
 //! (written by `python3 scripts/quint_run_fixtures.py event_message_lending`)
 //! on real envelopes (#2476).
 //!

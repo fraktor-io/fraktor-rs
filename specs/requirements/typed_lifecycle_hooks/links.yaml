@@ -3,11 +3,11 @@ domain: typed_lifecycle_hooks
 domain_code: TLH
 quint:
   specs:
-  - spec: crates/actor/typed/specs/interface/typed_actor_system_close_contract.qnt
+  - spec: crates/actor-typed/kernel/specs/interface/typed_actor_system_close_contract.qnt
     model_internal:
     - step
     - init
-  - spec: crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt
+  - spec: crates/actor-typed/kernel/specs/interface/typed_stop_and_mdc_contract.qnt
     model_internal:
     - step
     - init

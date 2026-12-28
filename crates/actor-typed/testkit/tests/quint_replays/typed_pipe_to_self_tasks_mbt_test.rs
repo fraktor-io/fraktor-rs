@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/typed/specs/impl/typed_pipe_to_self_tasks_impl.qnt`
+//! Replays `crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt`
 //! through `quint-connect` against `ActorContext::pipe_to_self` and its
 //! per-future `DetachedFuture` dispatcher tasks (#2684).
 
@@ -61,8 +61,8 @@ use tempfile::TempDir;
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/impl/typed_pipe_to_self_tasks_impl.qnt";
-const BOUNDARY_SPEC: &str = "../../actor/typed/specs/boundary/typed_pipe_to_self_tasks_boundary.qnt";
+const SPEC: &str = "../kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt";
+const BOUNDARY_SPEC: &str = "../kernel/specs/boundary/typed_pipe_to_self_tasks_boundary.qnt";
 const STEPS: usize = 8;
 const TASK_DISPATCHER: &str = "pipe-tasks-dispatcher";
 

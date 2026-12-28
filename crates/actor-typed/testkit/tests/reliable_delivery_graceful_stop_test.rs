@@ -31,7 +31,7 @@ use super::{
   },
 };
 
-const SPEC: &str = "../../actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_delivery_graceful_stop_contract.qnt";
 const SEED: &str = "0x433";
 
 fn path(name: &str) -> DeliveryPath {

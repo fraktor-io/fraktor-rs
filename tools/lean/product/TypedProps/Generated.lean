@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed
 
 /-- [fraktor_actor_typed::props::props_entry_kind::PropsEntryKind]
-    Source: 'crates/actor/typed/src/props/props_entry_kind.rs', lines 21:0-28:1
+    Source: 'crates/actor-typed/kernel/src/props/props_entry_kind.rs', lines 21:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive props.props_entry_kind.PropsEntryKind where
@@ -30,7 +30,7 @@ inductive props.props_entry_kind.PropsEntryKind where
 | Tags : props.props_entry_kind.PropsEntryKind
 
 /-- [fraktor_actor_typed::props::props_entry_kind::{impl core::cmp::PartialEq<fraktor_actor_typed::props::props_entry_kind::PropsEntryKind> for fraktor_actor_typed::props::props_entry_kind::PropsEntryKind}::eq]:
-    Source: 'crates/actor/typed/src/props/props_entry_kind.rs', lines 20:29-20:38
+    Source: 'crates/actor-typed/kernel/src/props/props_entry_kind.rs', lines 20:29-20:38
     Visibility: public -/
 def
   props.props_entry_kind.PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq
@@ -43,19 +43,19 @@ def
   ok (self1 = other1)
 
 /-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::DISPATCHER_DEFAULT]
-    Source: 'crates/actor/typed/src/props/props_lookup.rs', lines 32:2-32:39
+    Source: 'crates/actor-typed/kernel/src/props/props_lookup.rs', lines 32:2-32:39
     Visibility: public -/
 @[global_simps, irreducible]
 def props.props_lookup.PropsLookup.DISPATCHER_DEFAULT : Std.U8 := 1#u8
 
 /-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::DISPATCHER_NONE]
-    Source: 'crates/actor/typed/src/props/props_lookup.rs', lines 36:2-36:36
+    Source: 'crates/actor-typed/kernel/src/props/props_lookup.rs', lines 36:2-36:36
     Visibility: public -/
 @[global_simps, irreducible]
 def props.props_lookup.PropsLookup.DISPATCHER_NONE : Std.U8 := 0#u8
 
 /-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::first_index_of]: loop 0:
-    Source: 'crates/actor/typed/src/props/props_lookup.rs', lines 45:4-52:3
+    Source: 'crates/actor-typed/kernel/src/props/props_lookup.rs', lines 45:4-52:3
     Visibility: public -/
 @[rust_loop]
 def props.props_lookup.PropsLookup.first_index_of_loop
@@ -79,7 +79,7 @@ def props.props_lookup.PropsLookup.first_index_of_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::first_index_of]:
-    Source: 'crates/actor/typed/src/props/props_lookup.rs', lines 43:2-52:3
+    Source: 'crates/actor-typed/kernel/src/props/props_lookup.rs', lines 43:2-52:3
     Visibility: public -/
 @[reducible]
 def props.props_lookup.PropsLookup.first_index_of
@@ -90,7 +90,7 @@ def props.props_lookup.PropsLookup.first_index_of
   props.props_lookup.PropsLookup.first_index_of_loop kinds target 0#usize
 
 /-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::count_of]: loop 0:
-    Source: 'crates/actor/typed/src/props/props_lookup.rs', lines 59:4-64:5
+    Source: 'crates/actor-typed/kernel/src/props/props_lookup.rs', lines 59:4-64:5
     Visibility: public -/
 @[rust_loop]
 def props.props_lookup.PropsLookup.count_of_loop
@@ -115,7 +115,7 @@ def props.props_lookup.PropsLookup.count_of_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::count_of]:
-    Source: 'crates/actor/typed/src/props/props_lookup.rs', lines 56:2-66:3
+    Source: 'crates/actor-typed/kernel/src/props/props_lookup.rs', lines 56:2-66:3
     Visibility: public -/
 @[reducible]
 def props.props_lookup.PropsLookup.count_of
@@ -126,7 +126,7 @@ def props.props_lookup.PropsLookup.count_of
   props.props_lookup.PropsLookup.count_of_loop kinds target 0#usize 0#usize
 
 /-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::resolve_dispatcher_code]: loop 0:
-    Source: 'crates/actor/typed/src/props/props_lookup.rs', lines 76:4-84:3
+    Source: 'crates/actor-typed/kernel/src/props/props_lookup.rs', lines 76:4-84:3
     Visibility: public -/
 @[rust_loop]
 def props.props_lookup.PropsLookup.resolve_dispatcher_code_loop
@@ -144,7 +144,7 @@ def props.props_lookup.PropsLookup.resolve_dispatcher_code_loop
 partial_fixpoint
 
 /-- [fraktor_actor_typed::props::props_lookup::{fraktor_actor_typed::props::props_lookup::PropsLookup}::resolve_dispatcher_code]:
-    Source: 'crates/actor/typed/src/props/props_lookup.rs', lines 74:2-84:3
+    Source: 'crates/actor-typed/kernel/src/props/props_lookup.rs', lines 74:2-84:3
     Visibility: public -/
 @[reducible]
 def props.props_lookup.PropsLookup.resolve_dispatcher_code

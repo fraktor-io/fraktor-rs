@@ -3,6 +3,76 @@
 # `xtask qnt-spec-lint` prints one warning for each row on every run.
 # Do not add rows. Delete a row when its spec is rewritten to 0.2.x or goes. When a spec moves without
 # a change, replace its row by `<new path>  # moved from <old path>`. Delete this file at 0.
+crates/actor-typed/kernel/specs/boundary/erased_context_effects_boundary.qnt  # moved from crates/actor/typed/specs/boundary/erased_context_effects_boundary.qnt
+crates/actor-typed/kernel/specs/boundary/erased_context_stack_boundary.qnt  # moved from crates/actor/typed/specs/boundary/erased_context_stack_boundary.qnt
+crates/actor-typed/kernel/specs/boundary/erased_failure_boundary.qnt  # moved from crates/actor/typed/specs/boundary/erased_failure_boundary.qnt
+crates/actor-typed/kernel/specs/boundary/typed_mini_rate_limiter_example_boundary.qnt  # moved from crates/actor/typed/specs/boundary/typed_mini_rate_limiter_example_boundary.qnt
+crates/actor-typed/kernel/specs/boundary/typed_pipe_to_self_tasks_boundary.qnt  # moved from crates/actor/typed/specs/boundary/typed_pipe_to_self_tasks_boundary.qnt
+crates/actor-typed/kernel/specs/boundary/typed_tail_chopping_example_boundary.qnt  # moved from crates/actor/typed/specs/boundary/typed_tail_chopping_example_boundary.qnt
+crates/actor-typed/kernel/specs/boundary/typed_timer_buncher_example_boundary.qnt  # moved from crates/actor/typed/specs/boundary/typed_timer_buncher_example_boundary.qnt
+crates/actor-typed/kernel/specs/impl/event_message_lending_impl.qnt  # moved from crates/actor/typed/specs/impl/event_message_lending_impl.qnt
+crates/actor-typed/kernel/specs/impl/typed_delivery_ask_impl.qnt  # moved from crates/actor/typed/specs/impl/typed_delivery_ask_impl.qnt
+crates/actor-typed/kernel/specs/impl/typed_delivery_impl.qnt  # moved from crates/actor/typed/specs/impl/typed_delivery_impl.qnt
+crates/actor-typed/kernel/specs/impl/typed_delivery_producer_change_impl.qnt  # moved from crates/actor/typed/specs/impl/typed_delivery_producer_change_impl.qnt
+crates/actor-typed/kernel/specs/impl/typed_pipe_to_self_tasks_impl.qnt  # moved from crates/actor/typed/specs/impl/typed_pipe_to_self_tasks_impl.qnt
+crates/actor-typed/kernel/specs/interface/actor_adapter_supervision_contract.qnt  # moved from crates/actor/typed/specs/interface/actor_adapter_supervision_contract.qnt
+crates/actor-typed/kernel/specs/interface/actor_context_adapter_ask_contract.qnt  # moved from crates/actor/typed/specs/interface/actor_context_adapter_ask_contract.qnt
+crates/actor-typed/kernel/specs/interface/actor_context_adapter_real_system_contract.qnt  # moved from crates/actor/typed/specs/interface/actor_context_adapter_real_system_contract.qnt
+crates/actor-typed/kernel/specs/interface/actor_context_log_real_system_contract.qnt  # moved from crates/actor/typed/specs/interface/actor_context_log_real_system_contract.qnt
+crates/actor-typed/kernel/specs/interface/actor_context_system_stub_contract.qnt  # moved from crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt
+crates/actor-typed/kernel/specs/interface/actor_context_timers_contract.qnt  # moved from crates/actor/typed/specs/interface/actor_context_timers_contract.qnt
+crates/actor-typed/kernel/specs/interface/actor_timers_real_system_contract.qnt  # moved from crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt
+crates/actor-typed/kernel/specs/interface/behavior_or_else_contract.qnt  # moved from crates/actor/typed/specs/interface/behavior_or_else_contract.qnt
+crates/actor-typed/kernel/specs/interface/child_end_signal_contract.qnt  # moved from crates/actor/typed/specs/interface/child_end_signal_contract.qnt
+crates/actor-typed/kernel/specs/interface/classic_actor_system_provider_contract.qnt  # moved from crates/actor/typed/specs/interface/classic_actor_system_provider_contract.qnt
+crates/actor-typed/kernel/specs/interface/classic_actor_system_to_typed_contract.qnt  # moved from crates/actor/typed/specs/interface/classic_actor_system_to_typed_contract.qnt
+crates/actor-typed/kernel/specs/interface/classic_typed_watch_contract.qnt  # moved from crates/actor/typed/specs/interface/classic_typed_watch_contract.qnt
+crates/actor-typed/kernel/specs/interface/context_ask_start_contract.qnt  # moved from crates/actor/typed/specs/interface/context_ask_start_contract.qnt
+crates/actor-typed/kernel/specs/interface/context_execution_context_contract.qnt  # moved from crates/actor/typed/specs/interface/context_execution_context_contract.qnt
+crates/actor-typed/kernel/specs/interface/erased_context_access_contract.qnt  # moved from crates/actor/typed/specs/interface/erased_context_access_contract.qnt
+crates/actor-typed/kernel/specs/interface/guardian_end_contract.qnt  # moved from crates/actor/typed/specs/interface/guardian_end_contract.qnt
+crates/actor-typed/kernel/specs/interface/guardian_startup_contract.qnt  # moved from crates/actor/typed/specs/interface/guardian_startup_contract.qnt
+crates/actor-typed/kernel/specs/interface/local_pubsub_topic_contract.qnt  # moved from crates/actor/typed/specs/interface/local_pubsub_topic_contract.qnt
+crates/actor-typed/kernel/specs/interface/local_receptionist_contract.qnt  # moved from crates/actor/typed/specs/interface/local_receptionist_contract.qnt
+crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt  # moved from crates/actor/typed/specs/interface/message_adaption_failure_contract.qnt
+crates/actor-typed/kernel/specs/interface/nested_failure_contract.qnt  # moved from crates/actor/typed/specs/interface/nested_failure_contract.qnt
+crates/actor-typed/kernel/specs/interface/pipe_to_self_panic_contract.qnt  # moved from crates/actor/typed/specs/interface/pipe_to_self_panic_contract.qnt
+crates/actor-typed/kernel/specs/interface/restart_stash_contract.qnt  # moved from crates/actor/typed/specs/interface/restart_stash_contract.qnt
+crates/actor-typed/kernel/specs/interface/spawn_protocol_contract.qnt  # moved from crates/actor/typed/specs/interface/spawn_protocol_contract.qnt
+crates/actor-typed/kernel/specs/interface/stash_buffer_contract.qnt  # moved from crates/actor/typed/specs/interface/stash_buffer_contract.qnt
+crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt  # moved from crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt
+crates/actor-typed/kernel/specs/interface/stash_unstash_failure_contract.qnt  # moved from crates/actor/typed/specs/interface/stash_unstash_failure_contract.qnt
+crates/actor-typed/kernel/specs/interface/supervisor_signal_order_contract.qnt  # moved from crates/actor/typed/specs/interface/supervisor_signal_order_contract.qnt
+crates/actor-typed/kernel/specs/interface/system_actor_supervision_contract.qnt  # moved from crates/actor/typed/specs/interface/system_actor_supervision_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_actor_adapter_receive_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_actor_adapter_receive_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_actor_ref_ignore_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_actor_ref_ignore_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_actor_system_close_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_actor_system_close_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_ask_pattern_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_ask_pattern_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_behavior_interceptor_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_behavior_interceptor_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_behavior_lifecycle_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_behavior_lifecycle_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_children_sweep_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_children_sweep_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_classic_adapter_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_classic_adapter_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_classic_named_spawn_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_classic_named_spawn_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_context_delegate_resolver_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_context_delegate_resolver_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_delivery_graceful_stop_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_delivery_only_flow_control_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_delivery_retry_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_delivery_retry_interval_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_delivery_retry_interval_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_delivery_window_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_delivery_window_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_event_stream_forwarder_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_event_stream_forwarder_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_extensions_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_extensions_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_group_router_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_group_router_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_pipe_to_self_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_pipe_to_self_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_pool_router_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_pool_router_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_props_all_mailboxes_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_props_all_mailboxes_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_props_spawn_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_receive_timeout_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_scheduler_adapter_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_scheduler_adapter_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_stop_and_mdc_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_supervision_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_try_receive_result_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_try_receive_result_contract.qnt
+crates/actor-typed/kernel/specs/interface/typed_watch_lifecycle_contract.qnt  # moved from crates/actor/typed/specs/interface/typed_watch_lifecycle_contract.qnt
 crates/actor-typed/testkit/specs/interface/behavior_test_kit_effects_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt
 crates/actor-typed/testkit/specs/interface/behavior_test_kit_tasks_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/behavior_test_kit_tasks_contract.qnt
 crates/actor-typed/testkit/specs/interface/failure_description_contract.qnt  # moved from crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt
@@ -300,76 +370,6 @@ crates/actor/testkit/specs/interface/test_fsm_ref_decision_contract.qnt
 crates/actor/testkit/specs/interface/test_latch_contract.qnt
 crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt
 crates/actor/testkit/specs/interface/watch_handle_contract.qnt
-crates/actor/typed/specs/boundary/erased_context_effects_boundary.qnt
-crates/actor/typed/specs/boundary/erased_context_stack_boundary.qnt
-crates/actor/typed/specs/boundary/erased_failure_boundary.qnt
-crates/actor/typed/specs/boundary/typed_mini_rate_limiter_example_boundary.qnt
-crates/actor/typed/specs/boundary/typed_pipe_to_self_tasks_boundary.qnt
-crates/actor/typed/specs/boundary/typed_tail_chopping_example_boundary.qnt
-crates/actor/typed/specs/boundary/typed_timer_buncher_example_boundary.qnt
-crates/actor/typed/specs/impl/event_message_lending_impl.qnt
-crates/actor/typed/specs/impl/typed_delivery_ask_impl.qnt
-crates/actor/typed/specs/impl/typed_delivery_impl.qnt
-crates/actor/typed/specs/impl/typed_delivery_producer_change_impl.qnt
-crates/actor/typed/specs/impl/typed_pipe_to_self_tasks_impl.qnt
-crates/actor/typed/specs/interface/actor_adapter_supervision_contract.qnt
-crates/actor/typed/specs/interface/actor_context_adapter_ask_contract.qnt
-crates/actor/typed/specs/interface/actor_context_adapter_real_system_contract.qnt
-crates/actor/typed/specs/interface/actor_context_log_real_system_contract.qnt
-crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt
-crates/actor/typed/specs/interface/actor_context_timers_contract.qnt
-crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt
-crates/actor/typed/specs/interface/behavior_or_else_contract.qnt
-crates/actor/typed/specs/interface/child_end_signal_contract.qnt
-crates/actor/typed/specs/interface/classic_actor_system_provider_contract.qnt
-crates/actor/typed/specs/interface/classic_actor_system_to_typed_contract.qnt
-crates/actor/typed/specs/interface/classic_typed_watch_contract.qnt
-crates/actor/typed/specs/interface/context_ask_start_contract.qnt
-crates/actor/typed/specs/interface/context_execution_context_contract.qnt
-crates/actor/typed/specs/interface/erased_context_access_contract.qnt
-crates/actor/typed/specs/interface/guardian_end_contract.qnt
-crates/actor/typed/specs/interface/guardian_startup_contract.qnt
-crates/actor/typed/specs/interface/local_pubsub_topic_contract.qnt
-crates/actor/typed/specs/interface/local_receptionist_contract.qnt
-crates/actor/typed/specs/interface/message_adaption_failure_contract.qnt
-crates/actor/typed/specs/interface/nested_failure_contract.qnt
-crates/actor/typed/specs/interface/pipe_to_self_panic_contract.qnt
-crates/actor/typed/specs/interface/restart_stash_contract.qnt
-crates/actor/typed/specs/interface/spawn_protocol_contract.qnt
-crates/actor/typed/specs/interface/stash_buffer_contract.qnt
-crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt
-crates/actor/typed/specs/interface/stash_unstash_failure_contract.qnt
-crates/actor/typed/specs/interface/supervisor_signal_order_contract.qnt
-crates/actor/typed/specs/interface/system_actor_supervision_contract.qnt
-crates/actor/typed/specs/interface/typed_actor_adapter_receive_contract.qnt
-crates/actor/typed/specs/interface/typed_actor_ref_ignore_contract.qnt
-crates/actor/typed/specs/interface/typed_actor_system_close_contract.qnt
-crates/actor/typed/specs/interface/typed_ask_pattern_contract.qnt
-crates/actor/typed/specs/interface/typed_behavior_interceptor_contract.qnt
-crates/actor/typed/specs/interface/typed_behavior_lifecycle_contract.qnt
-crates/actor/typed/specs/interface/typed_children_sweep_contract.qnt
-crates/actor/typed/specs/interface/typed_classic_adapter_contract.qnt
-crates/actor/typed/specs/interface/typed_classic_named_spawn_contract.qnt
-crates/actor/typed/specs/interface/typed_context_delegate_resolver_contract.qnt
-crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt
-crates/actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt
-crates/actor/typed/specs/interface/typed_delivery_retry_contract.qnt
-crates/actor/typed/specs/interface/typed_delivery_retry_interval_contract.qnt
-crates/actor/typed/specs/interface/typed_delivery_window_contract.qnt
-crates/actor/typed/specs/interface/typed_event_stream_forwarder_contract.qnt
-crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt
-crates/actor/typed/specs/interface/typed_extensions_contract.qnt
-crates/actor/typed/specs/interface/typed_group_router_contract.qnt
-crates/actor/typed/specs/interface/typed_pipe_to_self_contract.qnt
-crates/actor/typed/specs/interface/typed_pool_router_contract.qnt
-crates/actor/typed/specs/interface/typed_props_all_mailboxes_contract.qnt
-crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt
-crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt
-crates/actor/typed/specs/interface/typed_scheduler_adapter_contract.qnt
-crates/actor/typed/specs/interface/typed_stop_and_mdc_contract.qnt
-crates/actor/typed/specs/interface/typed_supervision_contract.qnt
-crates/actor/typed/specs/interface/typed_try_receive_result_contract.qnt
-crates/actor/typed/specs/interface/typed_watch_lifecycle_contract.qnt
 crates/config/kernel/specs/interface/config_resolution_contract.qnt
 crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt
 crates/edge/adaptor-tokio/specs/interface/edge_hub_lifecycle_contract.qnt

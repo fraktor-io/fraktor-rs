@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/typed/specs/interface/typed_classic_adapter_contract.qnt (#1882).
+"""The fixture of crates/actor-typed/kernel/specs/interface/typed_classic_adapter_contract.qnt (#1882).
 
 Integers as numbers; statuses, signals and handled messages as strings.
 """
@@ -17,7 +17,7 @@ def project(field: str, value: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/interface/typed_classic_adapter_contract.qnt",
+    spec="crates/actor-typed/kernel/specs/interface/typed_classic_adapter_contract.qnt",
     out="crates/actor-typed/testkit/tests/typed_classic_adapter_traces.json",
     runs=(
         "watchTypedCauseTest",

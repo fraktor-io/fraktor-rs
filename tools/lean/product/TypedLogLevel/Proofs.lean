@@ -2,10 +2,10 @@ import TypedLogLevel.Generated
 
 /-! Proofs of pure typed log level ordering, classic-level conversion,
 stream-level enablement, `LoggingTestKit` level matching, and cause retention
-in `crates/actor/typed/src/logging/log_level.rs` (#1719).
+in `crates/actor-typed/kernel/src/logging/log_level.rs` (#1719).
 
 Source Quint specification:
-`crates/actor/typed/specs/interface/actor_context_log_real_system_contract.qnt`
+`crates/actor-typed/kernel/specs/interface/actor_context_log_real_system_contract.qnt`
 (module `actor_context_log_real_system`, invariant `invariant`):
 * `levelOrderStrict` (`Off < Error < Warn < Info < Debug < Trace`):
   - `rank_strict_order`, `rank_injective`

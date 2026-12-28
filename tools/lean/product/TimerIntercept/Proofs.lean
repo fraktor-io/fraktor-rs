@@ -1,11 +1,11 @@
 import TimerIntercept.Generated
 
 /-! Proofs of the real-system typed timer intercept and generation counter in
-`crates/actor/typed/src/internal/timer/timer_intercept_decision.rs` and
-`crates/actor/typed/src/internal/timer/timer_generation.rs` (#1967).
+`crates/actor-typed/kernel/src/internal/timer/timer_intercept_decision.rs` and
+`crates/actor-typed/kernel/src/internal/timer/timer_generation.rs` (#1967).
 
 Source of specification (Quint master):
-`crates/actor/typed/specs/interface/actor_timers_real_system_contract.qnt`:
+`crates/actor-typed/kernel/specs/interface/actor_timers_real_system_contract.qnt`:
 * `init`: `nextGeneration' = 1`, `active' = Keys.mapBy(_ => 0)` (0 denotes inactive).
 * `start`: allocates `nextGeneration`, advances `nextGeneration' = nextGeneration + 1`,
   and retires the previous generation of the key.

@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/actor/typed/src/logging/log_level.rs"
+    "crates/actor-typed/kernel/src/logging/log_level.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -9,7 +9,7 @@
   ],
   "axioms_file": "product/TypedLogLevel/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/actor/typed",
+    "crate_dir": "crates/actor-typed/kernel",
     "start_from": "crate::logging::log_level::LogLevel::rank,crate::logging::log_level::LogLevel::from_classic_code,crate::logging::log_level::LogLevel::to_classic_code,crate::logging::log_level::LogLevel::is_enabled_for_classic_level_code,crate::logging::log_level::LogLevel::matches_filter,crate::logging::log_level::LogLevel::keeps_cause",
     "rustc_cap_lints": true,
     "cargo_args": [

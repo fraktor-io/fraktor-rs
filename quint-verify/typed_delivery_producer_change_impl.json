@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/impl/typed_delivery_producer_change_impl.qnt",
+  "spec": "crates/actor-typed/kernel/specs/impl/typed_delivery_producer_change_impl.qnt",
   "main": "typed_delivery_producer_change",
   "invariant": "invariant",
   "max_steps": 5,

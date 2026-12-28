@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_props_spawn_contract.qnt",
   "main": "typed_props_spawn",
   "invariant": "invariant",
   "max_steps": 6,

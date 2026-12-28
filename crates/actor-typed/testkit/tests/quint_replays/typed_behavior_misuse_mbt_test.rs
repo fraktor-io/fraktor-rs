@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Recorder, Walks, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/typed_behavior_misuse_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_behavior_misuse_contract.qnt";
 const SAMPLES: usize = 100;
 const STEPS: usize = 12;
 const HOSTS: [Host; 2] = [Host::WithoutCatcher, Host::Catching];

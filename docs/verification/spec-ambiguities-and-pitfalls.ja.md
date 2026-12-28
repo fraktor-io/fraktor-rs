@@ -31,7 +31,7 @@ Rust の公開経路と Pekko v2.0.0 を照合したとき、どの条件で何�
 
 Pekko の `clear` はバッファの先頭と末尾を外す。`foreach` や `exists` はノードから値を読んでコールバックを呼ぶ。Rust 版ではロックを外してコールバックを呼ぶため、読み手が値を持っている間に `clear` が実行されることがある。 [Pekko v2.0.0 の `StashBufferImpl.scala:93–98,136–155`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala#L93-L155)
 
-`clearWhileLentTest` は、先頭の値を貸し出してから `clear` を呼び、読み手が戻った後もバッファが空であることを確認する。貸し出し中の ID は返却まで残るため、バッファ内の貸し出し印とは別に追跡する。 [`stash_buffer_lending.qnt:215–220`](../../crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#L215-L221)
+`clearWhileLentTest` は、先頭の値を貸し出してから `clear` を呼び、読み手が戻った後もバッファが空であることを確認する。貸し出し中の ID は返却まで残るため、バッファ内の貸し出し印とは別に追跡する。 [`stash_buffer_lending.qnt:215–220`](../../crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt#L215-L221)
 
 ## LoggingTestKit の計数と判定は `run` の期待値で照合する
 
@@ -49,7 +49,7 @@ Pekko の `TestAppender` はロガーごとに、登録が新しいフィルタ�
 
 Pekko の監督は `BehaviorInterceptor[Any, I]` で、`InterceptorImpl.receive` は `interceptMessageClass` が `Any` なので、どの型のメッセージも `aroundReceive` に渡す。`unsafeUpcast` で届いた別の型のメッセージの失敗も、監督の戦略が決める。 [Pekko v2.0.0 の `Supervision.scala:73-74`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala#L73-L74)
 
-fraktor の監督は `BehaviorInterceptor<T>` なので、型の違うメッセージは `around_receive` を通らない。この経路の失敗は監督を素通りして actor を止めていた。`around_bypassed_message` で監督がこの失敗を扱い、再起動中は stash する（#1397）。 [`behavior_interceptor.rs`](../../crates/actor/typed/src/behavior/behavior_interceptor.rs) [`typed_supervision.qnt` の `bypassedFailuresSupervised`](../../crates/actor/typed/specs/interface/typed_supervision_contract.qnt)
+fraktor の監督は `BehaviorInterceptor<T>` なので、型の違うメッセージは `around_receive` を通らない。この経路の失敗は監督を素通りして actor を止めていた。`around_bypassed_message` で監督がこの失敗を扱い、再起動中は stash する（#1397）。 [`behavior_interceptor.rs`](../../crates/actor-typed/kernel/src/behavior/behavior_interceptor.rs) [`typed_supervision.qnt` の `bypassedFailuresSupervised`](../../crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt)
 
 ## 持ち主のいない監督のタイマーの signal は behavior に届く
 
@@ -69,7 +69,7 @@ kernel は作成や再起動の失敗を `ActorInitializationException`（とそ
 
 ## 監督は失敗の具体的な型で照合する
 
-原典の `onFailure[T]` は `T` のサブクラスも受ける。fraktor の監督は `FailureCause` の `is::<T>()` で具体的な型を比べるので、親の型で子の失敗を受けられない。`SupervisionSpec` の移植では、投げる型を監督の型に合わせ、`onFailure[Exception]` を `on_failure_any` で写した。どう直すかは設計の判断として残っている（#1397）。 [`failure_matcher.rs`](../../crates/actor/typed/src/internal/supervision/failure_matcher.rs)
+原典の `onFailure[T]` は `T` のサブクラスも受ける。fraktor の監督は `FailureCause` の `is::<T>()` で具体的な型を比べるので、親の型で子の失敗を受けられない。`SupervisionSpec` の移植では、投げる型を監督の型に合わせ、`onFailure[Exception]` を `on_failure_any` で写した。どう直すかは設計の判断として残っている（#1397）。 [`failure_matcher.rs`](../../crates/actor-typed/kernel/src/internal/supervision/failure_matcher.rs)
 
 ## MBT の登録の JSON でキーが重なると前の値が読まれない
 
@@ -87,7 +87,7 @@ Quint は `x' = a or b` を `(x' = a) or b` と解釈する。右辺で計算し
 
 最初の起動の失敗は `handleExceptionOnStart` が決め、`(restartCount + 1) >= maxRestarts` で、期限がまだ無ければ期限に余りがあるとみなす。`with_limit(1, ..)` は最初の起動の失敗で止まる。再起動のあとの起動の失敗は `handleException` が決め、`restartCount >= maxRestarts` と期限で比べる（#1397）。 [Pekko v2.0.0 の `Supervision.scala:219-221,298-315,337-344`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala#L298-L344)
 
-原典の `prepareRestart` は、期限が切れていれば再起動の回数を 1 に戻す（`Supervision.scala:437-441`）。子を待たない `Restart` の再起動は同期に続くので、上限が無いか、窓が連鎖より短いと、再起動の後の起動が失敗し続ける限り再帰は終わらない。原典では致命的な `StackOverflowError` でしか抜けられない。fraktor は同期の再起動の連鎖の中で起動が失敗したとき、上限なしならすぐに伝播し（原典が最初の起動に使う規則、`Supervision.scala:305-306`）、有限の上限なら窓を開いたままにして上限の回数で止める。途中で成功し得る一時的な失敗も、上限に届けば止まる。これは原典との差で、環境の違いとして [`docs/pekko-differences/1397-restart-start-failure-chain.yaml`](../pekko-differences/1397-restart-start-failure-chain.yaml) に記録した（オーナー承認・3105）。 [`restart_supervisor.rs` の `handle_restart_start_failure`](../../crates/actor/typed/src/internal/supervision/restart_supervisor.rs) [`supervision_regression_test.rs` の `live_restart_with_tiny_window_start_failure_terminates_without_overflow`](../../crates/actor-typed/testkit/tests/supervision_regression_test.rs)
+原典の `prepareRestart` は、期限が切れていれば再起動の回数を 1 に戻す（`Supervision.scala:437-441`）。子を待たない `Restart` の再起動は同期に続くので、上限が無いか、窓が連鎖より短いと、再起動の後の起動が失敗し続ける限り再帰は終わらない。原典では致命的な `StackOverflowError` でしか抜けられない。fraktor は同期の再起動の連鎖の中で起動が失敗したとき、上限なしならすぐに伝播し（原典が最初の起動に使う規則、`Supervision.scala:305-306`）、有限の上限なら窓を開いたままにして上限の回数で止める。途中で成功し得る一時的な失敗も、上限に届けば止まる。これは原典との差で、環境の違いとして [`docs/pekko-differences/1397-restart-start-failure-chain.yaml`](../pekko-differences/1397-restart-start-failure-chain.yaml) に記録した（オーナー承認・3105）。 [`restart_supervisor.rs` の `handle_restart_start_failure`](../../crates/actor-typed/kernel/src/internal/supervision/restart_supervisor.rs) [`supervision_regression_test.rs` の `live_restart_with_tiny_window_start_failure_terminates_without_overflow`](../../crates/actor-typed/testkit/tests/supervision_regression_test.rs)
 
 ## CircuitBreaker の許可例外とリスナー通知
 

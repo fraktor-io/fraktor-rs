@@ -70,7 +70,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/context_ask_start_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/context_ask_start_contract.qnt";
 const STEPS: usize = 10;
 /// Fewer walks than the replays without real waits, and still every action and
 /// every way in which a broken rule shows.

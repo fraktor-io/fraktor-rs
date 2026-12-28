@@ -18,7 +18,7 @@ fraktor-actor-adaptor-std = { path = "../../crates/actor/adaptor-std" }
 fraktor-actor-adaptor-tokio = { path = "../../crates/actor/adaptor-tokio" }
 fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
 fraktor-actor-port = { path = "../../crates/actor/port" }
-fraktor-actor-typed = { path = "../../crates/actor/typed" }
+fraktor-actor-typed = { path = "../../crates/actor-typed/kernel" }
 futures = "0.3"
 kameo = { version = "0.22.2", default-features = false }
 ractor = { version = "0.16.6", default-features = false, features = ["tokio_runtime"] }

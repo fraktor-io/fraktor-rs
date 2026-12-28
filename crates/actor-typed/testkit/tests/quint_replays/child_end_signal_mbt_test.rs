@@ -55,7 +55,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/child_end_signal_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/child_end_signal_contract.qnt";
 const STEPS: usize = 6;
 const BACKOFF: Duration = Duration::from_millis(100);
 /// The backoff of `Threaded`, which waits for it.

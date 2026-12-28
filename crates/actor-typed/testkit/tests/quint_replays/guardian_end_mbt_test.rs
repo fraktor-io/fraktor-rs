@@ -63,7 +63,7 @@ use crate::{
   worker_pool::WorkerPool,
 };
 
-const SPEC: &str = "../../actor/typed/specs/interface/guardian_end_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/guardian_end_contract.qnt";
 const STEPS: usize = 12;
 const GUARDIAN: &str = "guardian-dispatcher";
 const LISTENER: &str = "listener-dispatcher";

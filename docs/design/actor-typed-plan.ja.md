@@ -2,7 +2,7 @@
 
 [English](./actor-typed-plan.md) | 日本語
 
-状態：案 B（独立 crate `crates/actor/typed`・`crates/actor-typed/testkit`）を採用し、実装・Spec 移植が進行中。親の issue は #1177。以下は着手時点（`20fd58ffd545`）の境界調査と束（T0〜T9・H）の移植計画である。
+状態：案 B（独立 crate `crates/actor-typed/kernel`・`crates/actor-typed/testkit`）を採用し、実装・Spec 移植が進行中。親の issue は #1177。以下は着手時点（`20fd58ffd545`）の境界調査と束（T0〜T9・H）の移植計画である。
 
 固定の版：fraktor-rs main `20fd58ffd545`、Pekko v2.0.0 `9fbd2283b1cf`、旧実装 j5ik2o/fraktor-rs main `e4c0651b0e9b`。
 
@@ -108,7 +108,7 @@ Pekko の typed は classic の上の「適応の層」（`actor-typed/src/main/
 
 | | 案 A：kernel の中のモジュール | 案 B：独立の crate（推奨） | 案 C：typed も4つに割る |
 |:--|:--|:--|:--|
-| 形 | `fraktor-actor-kernel` に `kernel::typed` を足す | `crates/actor/typed`（no_std）。依存は `fraktor-actor-kernel` と `fraktor-actor-port` だけ | `fraktor-actor-typed-port`・`-kernel`・`-adaptor-*`・バンドル |
+| 形 | `fraktor-actor-kernel` に `kernel::typed` を足す | `crates/actor-typed/kernel`（no_std）。依存は `fraktor-actor-kernel` と `fraktor-actor-port` だけ | `fraktor-actor-typed-port`・`-kernel`・`-adaptor-*`・バンドル |
 | 原典との対応 | 原典では actor-typed は classic と別のモジュールで、classic の公開の口と internal の口だけを使う。その境界が消える | 原典と同じく、kernel の上の別の層になる | 原典に無い分け方 |
 | 足りない口 | kernel の `pub(crate)`（`children_snapshot` など）を直接使えるので、口を足さずに済む | 足りない口は kernel の公開 API として足す。どれも原典の classic の公開面を写すもので、classic の移植で要るものと重なる（#714、#715、#267、#734） | 案 B と同じ |
 | 依存の向きの検査 | 変わらない | `scripts/check_crate_dependencies.py` の `ALLOWED` に `fraktor-actor-typed: {kernel, port}` を足す。#930 で main に入った `tools/actor-architecture` の依存の向きの試験にも、同じ向きを足す | typed の port と adaptor は中身が空になる |
@@ -121,7 +121,7 @@ Pekko の typed は classic の上の「適応の層」（`actor-typed/src/main/
 
 ### 3.3 案 B の中身
 
-**`crates/actor/typed`（no_std）**。責務ごとのモジュールの案：
+**`crates/actor-typed/kernel`（no_std）**。責務ごとのモジュールの案：
 
 | モジュール | 中身（原典の対応） |
 |:--|:--|

@@ -148,7 +148,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
     def test_actor_typed_only_runs_no_std_reentry_and_skips_other_heavy_jobs(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-actor-typed.
-        files = ["crates/actor/typed/src/behavior.rs"]
+        files = ["crates/actor-typed/kernel/src/behavior.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
     def test_mbt_replay_for_quint_skips_all_heavy_jobs(self) -> None:

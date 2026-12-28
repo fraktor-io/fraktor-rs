@@ -41,7 +41,7 @@ use serde::Deserialize;
 
 use super::{reliable_delivery_retry_test::ManualClock, reliable_delivery_walk::MutantCopy};
 
-const SPEC: &str = "../../actor/typed/specs/impl/typed_delivery_producer_change_impl.qnt";
+const SPEC: &str = "../kernel/specs/impl/typed_delivery_producer_change_impl.qnt";
 
 /// What the actors around the controllers see after one step. The producer of the
 /// last delivery is the current one.

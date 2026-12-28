@@ -6,8 +6,8 @@
   "role": "negative",
   "mode": "quint-connect",
   "target_files": [
-    "crates/actor/typed/src/internal/adapter/actor/context_adapter.rs",
-    "crates/actor/typed/src/internal/adapter/erased_watch_message.rs"
+    "crates/actor-typed/kernel/src/internal/adapter/actor/context_adapter.rs",
+    "crates/actor-typed/kernel/src/internal/adapter/erased_watch_message.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "quint_replays",

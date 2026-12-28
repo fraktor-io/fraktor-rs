@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/boundary/erased_context_effects_boundary.qnt",
+  "spec": "crates/actor-typed/kernel/specs/boundary/erased_context_effects_boundary.qnt",
   "source": "crates/actor-typed/testkit/tests/erased_context_effects_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "integration",

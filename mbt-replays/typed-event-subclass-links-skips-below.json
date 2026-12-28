@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt",
   "source": "tools/actor-architecture/tests/quint_replays/typed_event_subclass_links_mbt.rs",
   "layer": "domain",
   "target_crate": "fraktor-actor-typed-domain",

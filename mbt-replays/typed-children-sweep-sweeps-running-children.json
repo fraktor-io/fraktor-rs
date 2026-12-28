@@ -1,13 +1,13 @@
 {
-  "spec": "crates/actor/typed/specs/interface/typed_children_sweep_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_children_sweep_contract.qnt",
   "source": "crates/actor-typed/testkit/tests/typed_children_sweep_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/actor/typed/src/internal/adapter/actor/adapter_state.rs",
-    "crates/actor/typed/src/internal/adapter/actor/context_adapter.rs"
+    "crates/actor-typed/kernel/src/internal/adapter/actor/adapter_state.rs",
+    "crates/actor-typed/kernel/src/internal/adapter/actor/context_adapter.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "typed_children_sweep_mbt_test",

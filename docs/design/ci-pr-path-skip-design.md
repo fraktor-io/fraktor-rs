@@ -31,7 +31,7 @@
 | `condition-one-coverage` | `tools/kernel-source-tests`（`-C instrument-coverage`）＋`scripts/condition_one_coverage.py` | `fraktor-actor-kernel`, `fraktor-actor-domain`, `fraktor-actor-port`, `tools/kernel-source-tests/*`, `tools/kernel-test-host/*`, `crates/actor/bundle/tests/*`, `scripts/*` |
 
 **一次確認で判明した重要点**:
-- `tools/no-std-reentry-verify/Cargo.toml` は `fraktor-actor-typed` へ直接依存しているため、`crates/actor/typed/**` の変更は `no-std-reentry` を必ず `true` とし、残る 5 ジョブのみを `false` とする。
+- `tools/no-std-reentry-verify/Cargo.toml` は `fraktor-actor-typed` へ直接依存しているため、`crates/actor-typed/kernel/**` の変更は `no-std-reentry` を必ず `true` とし、残る 5 ジョブのみを `false` とする。
 - `mbt-replays/*.json` には `job == "kernel-no-std"` の登録（36 件）が含まれるため、`mbt-replays/*.json` を一律非影響とはせず、JSON 内の `job` フィールドを読み取って該当ジョブを `true` とする（読取不能・破損 JSON・`mbt-replays.json` は `kernel-no-std` と `no-std-reentry` を `true` にフェイルクローズ）。
 
 ## 3. フェイルクローズ判定仕様（`scripts/select_pr_ci_jobs.py`）
@@ -72,7 +72,7 @@
 
 | # | PR | コミット | ファイル数 | 実行 / スキップ | 実行ジョブ | 主な変更パス | 誤スキップ確認 |
 |---:|---|---|---:|---:|---|---|---|
-| 1 | legacy-2260 | `f03e9a907` | 80 | 6 / 0 | 全 6 本 | `crates/actor/typed`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
+| 1 | legacy-2260 | `f03e9a907` | 80 | 6 / 0 | 全 6 本 | `crates/actor-typed/kernel`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
 | 2 | legacy-2267 | `a8d9fc024` | 33 | 0 / 6 | なし | `crates/stream/kernel`, `docs`, `mbt-replays` (`quint`), `quint-verify`, `specs/requirements` | なし（Stream 仕様・文書のみ） |
 | 3 | legacy-2264 | `9f985c127` | 59 | 6 / 0 | 全 6 本 | `crates/actor/bundle`, `crates/actor/kernel`, `tools/no-std-reentry-verify` | なし（kernel 変更） |
 | 4 | legacy-2269 | `9b542852e` | 63 | 6 / 0 | 全 6 本 | `crates/actor/bundle`, `crates/actor/kernel`, `crates/actor/domain` | なし（kernel 変更） |
@@ -82,7 +82,7 @@
 | 8 | legacy-2253 | `5a003254f` | 104 | 0 / 6 | なし | `crates/fraktor-stream-*`, `ledger`, `mbt-replays` (`quint`/`check`), `specs/requirements`, `tools/lean` | なし（Stream + Lean のみ） |
 | 9 | legacy-2258 | `d4d7bf3b9` | 2 | 0 / 6 | なし | `README.md`, `README.ja.md` | なし（文書のみ） |
 | 10 | legacy-2261 | `d6fa2c324` | 9 | 0 / 6 | なし | `examples/*` | なし（独立例題クレートのみ） |
-| 11 | legacy-2259 | `eccb632c1` | 21 | 6 / 0 | 全 6 本 | `crates/actor/typed`, `crates/actor-typed/testkit`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
+| 11 | legacy-2259 | `eccb632c1` | 21 | 6 / 0 | 全 6 本 | `crates/actor-typed/kernel`, `crates/actor-typed/testkit`, `scripts/quint_fixtures/*`, `tools/lean` | なし（`scripts/*` フェイルクローズ） |
 | 12 | legacy-2255 | `7cd7b2d4b` | 61 | 6 / 0 | 全 6 本 | `docs/pekko-differences`, `scripts/*`, `tools/requirements-trace` | なし（`scripts/*` フェイルクローズ） |
 | 13 | legacy-2256 | `971f3e77c` | 14 | 1 / 5 | `kernel-no-std` | `mbt-replays`（`kernel-no-std` + `quint`）, `quint-verify` | なし（`kernel-no-std` 登録を捕捉） |
 | 14 | legacy-2245 | `a4fedb86d` | 38 | 6 / 0 | 全 6 本 | `crates/actor/kernel`, `tools/kernel-source-tests`, `tools/kernel-test-host` | なし（kernel 修正） |

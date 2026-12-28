@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/boundary/erased_failure_boundary.qnt",
+  "spec": "crates/actor-typed/kernel/specs/boundary/erased_failure_boundary.qnt",
   "source": "crates/actor-typed/testkit/tests/erased_failure_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "erased_failure_mbt_test",

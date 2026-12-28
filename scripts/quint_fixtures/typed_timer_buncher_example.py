@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/boundary/typed_timer_buncher_example_boundary.qnt",
+    spec="crates/actor-typed/kernel/specs/boundary/typed_timer_buncher_example_boundary.qnt",
     out="examples/tests/fixtures/typed_timer_buncher_example_traces.json",
     runs=("maxSizeOneTest", "fullBatchTest"),
     fields=("seen",),

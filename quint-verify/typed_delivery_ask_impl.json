@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/impl/typed_delivery_ask_impl.qnt",
+  "spec": "crates/actor-typed/kernel/specs/impl/typed_delivery_ask_impl.qnt",
   "main": "typed_delivery_ask",
   "invariant": "invariant",
   "max_steps": 10,

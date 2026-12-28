@@ -16,7 +16,7 @@
 
 //! Replays `stash_unstash_failure_contract.qnt` on real typed actors.
 
-// Replays the runs of crates/actor/typed/specs/interface/stash_unstash_failure_contract.qnt
+// Replays the runs of crates/actor-typed/kernel/specs/interface/stash_unstash_failure_contract.qnt
 // on a typed actor in a running system (#1713, #1295). The rows drive the
 // actor: each behavior reads the next row to learn whether to unstash, return
 // a behavior or fail, and an unstash takes as many messages as the run hands
