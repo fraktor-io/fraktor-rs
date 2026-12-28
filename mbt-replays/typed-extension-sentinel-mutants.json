@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/typed/specs/boundary/typed_extension_sentinel_boundary.qnt",
+  "source": "crates/actor/typed/tests/unnamed_context_extension_test/typed_extension_sentinel_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "target_files": [
+    "crates/actor/typed/src/extension/typed_extension_registry.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-typed",
+  "target": "unnamed_context_extension_test",
+  "test": "typed_extension_sentinel_mbt_test::typed_extension_sentinel_rejects_each_mutant",
+  "job": "quint",
+  "step": "Typed extension registry MBT"
+}

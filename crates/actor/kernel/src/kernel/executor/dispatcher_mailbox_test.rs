@@ -14,13 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+// Replays two contexts on a host that answers `Some(usize::MAX)` (#2456).
+mod calling_context_sentinel_mbt_test;
 mod single_consumer_mailbox_mbt_test;
 mod typed_default_mailbox_mbt_test;
 use super::SharedTables;
 use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
-    actor_ref::next_actor_ref,
+    actor_ref::{next_actor_ref, ActorRef},
     actor_system::ActorSystem,
     dispatch_settings::{DispatchSettings, PushTimeout},
     setup::ActorSystemSetup,
@@ -256,22 +258,28 @@ impl Actor for Idle {
   }
 }
 
+/// A calling-thread actor whose mailbox is suspended, below a boundary that names the contexts.
+fn suspended_calling_actor(named: Arc<AtomicUsize>) -> (ActorSystem, ActorRef) {
+  const CALLING: &str = "calling";
+  let boundary = NamingBoundary { inner: ChannelBoundary::new(), named };
+  let dispatchers = Dispatchers::with_defaults()
+    .with_config_if_absent(DispatcherConfig { id: CALLING.into(), kind: DispatcherKind::CallingThread });
+  let setup = ActorSystemSetup::empty().with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("CallingThreadContexts", Arc::new(boundary), setup);
+  let actor = system.actor_of(Props::new(|| Idle).with_dispatcher(CALLING));
+  system.run_until_idle();
+  assert!(actor.mailbox_endpoint().expect("an actor has a mailbox").suspend());
+  (system, actor)
+}
+
 /// A calling-thread mailbox keeps one queue per context. The boundary names the
 /// contexts when the host answers `usize::MAX`, as when it answers `None` (#2456).
 #[test]
 fn a_calling_thread_mailbox_asks_the_boundary_when_the_host_answers_usize_max() {
-  const CALLING: &str = "calling";
   on_a_host_that_answers_usize_max(|| {
     let named = Arc::new(AtomicUsize::new(1));
-    let boundary = NamingBoundary { inner: ChannelBoundary::new(), named: Arc::clone(&named) };
-    let dispatchers = Dispatchers::with_defaults()
-      .with_config_if_absent(DispatcherConfig { id: CALLING.into(), kind: DispatcherKind::CallingThread });
-    let setup = ActorSystemSetup::empty().with_setup(dispatchers);
-    let mut system = ActorSystem::with_setup("CallingThreadContexts", Arc::new(boundary), setup);
-    let actor = system.actor_of(Props::new(|| Idle).with_dispatcher(CALLING));
-    system.run_until_idle();
+    let (system, actor) = suspended_calling_actor(Arc::clone(&named));
     let mailbox = actor.mailbox_endpoint().expect("an actor has a mailbox");
-    assert!(mailbox.suspend());
     actor.tell(7_usize, system.dead_letters());
 
     let queue = mailbox.unstarted_queue().expect("an attached actor");

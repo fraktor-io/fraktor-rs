@@ -446,6 +446,9 @@ dependencies = [
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "fraktor-actor-typed-domain",
+ "fraktor-testkit-itf",
+ "quint-connect",
+ "serde",
  "spin",
 ]
 

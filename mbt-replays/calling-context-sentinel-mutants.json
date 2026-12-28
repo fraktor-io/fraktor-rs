@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/calling_context_sentinel_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/calling_context_sentinel_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::dispatcher_mailbox::tests::calling_context_sentinel_mbt_test::calling_context_sentinel_rejects_each_mutant",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}
