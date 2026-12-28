@@ -9,6 +9,8 @@ import CrateLayout.Types
 |---|---|
 | `isPlaced` | `Placed`: over every byte string, where the model has a list of paths |
 | `endsInDomain` | `EndsInDomain` |
+| `isDomainRole` | `IsDomainRole` |
+| `DOMAIN_ROLES` | `domainRoles` |
 | `nameOfPath` | `nameOfPath` |
 | `requiredName` | `requiredName` |
 | `mayKeepRole` | `MayKeepRole` | -/
@@ -27,12 +29,18 @@ structure Placed (path group role : List U8) : Prop where
   group_is_one_directory : ∀ byte ∈ group, [byte] ≠ ascii "/"
   role_is_one_directory : ∀ byte ∈ role, [byte] ≠ ascii "/"
 
-/-- `<something>-domain`, which the role `domain` itself is not. -/
+/-- `<something>-domain`, which the directory `domain` itself is not. -/
 def EndsInDomain (directory : List U8) : Prop := ∃ stem, directory = stem ++ ascii "-domain"
 
-/-- A role or a group that ends in `-domain` is for the frozen crates only. -/
+/-- The role of a pure domain crate, whether it is one of `domainRoles` or not. -/
+def IsDomainRole (role : List U8) : Prop := role = ascii "domain" ∨ EndsInDomain role
+
+/-- The two roles that a pure domain crate may have. -/
+def domainRoles : List (List U8) := [ascii "kernel-domain", ascii "typed-domain"]
+
+/-- Only a frozen crate has a group that ends in `-domain`, or a domain role other than the two. -/
 def MayKeepRole (frozen : List (List U8)) (path group role : List U8) : Prop :=
-  path ∈ frozen ∨ (¬ EndsInDomain group ∧ ¬ EndsInDomain role)
+  path ∈ frozen ∨ (¬ EndsInDomain group ∧ (IsDomainRole role → role ∈ domainRoles))
 
 /-- The package name of a crate without a row in the table of pinned names. -/
 def nameOfPath (group role : List U8) : List U8 :=

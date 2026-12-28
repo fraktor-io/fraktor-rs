@@ -481,7 +481,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-coordination-domain",
+ "fraktor-coordination-kernel-domain",
  "itf",
  "quint-connect",
  "serde",
@@ -489,7 +489,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "fraktor-coordination-domain"
+name = "fraktor-coordination-kernel-domain"
 version = "0.0.0"
 
 [[package]]

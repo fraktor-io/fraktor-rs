@@ -11,4 +11,5 @@ import CrateLayout
 #print axioms CrateLayout.Proofs.one_level_is_wrong_depth
 #print axioms CrateLayout.Proofs.one_name_for_one_path
 #print axioms CrateLayout.Proofs.freeze_covers_listed_paths_only
+#print axioms CrateLayout.Proofs.bare_domain_needs_a_row
 #print axioms CrateLayout.Proofs.spec_examples

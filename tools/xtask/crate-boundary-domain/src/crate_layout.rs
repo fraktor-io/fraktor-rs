@@ -16,7 +16,10 @@ pub use pinned_name::PinnedName;
 const SLASH: u8 = b'/';
 const CRATES: [u8; 7] = *b"crates/";
 const BUNDLE: [u8; 6] = *b"bundle";
+const DOMAIN: [u8; 6] = *b"domain";
 const DOMAIN_SUFFIX: [u8; 7] = *b"-domain";
+const KERNEL_DOMAIN: [u8; 13] = *b"kernel-domain";
+const TYPED_DOMAIN: [u8; 12] = *b"typed-domain";
 const NAME_PREFIX: [u8; 8] = *b"fraktor-";
 const HYPHEN: [u8; 1] = *b"-";
 
@@ -31,7 +34,7 @@ pub fn judge_crate<'a>(
   let Some((group, role)) = placement(path) else {
     return LayoutVerdict::WrongDepth;
   };
-  if has_domain_suffix(group, role) && !lists(frozen, path) {
+  if is_misplaced_domain(group, role) && !lists(frozen, path) {
     return LayoutVerdict::WrongDomainRole;
   }
   let expected = expected_name(group, role, pinned_name(pinned, path));
@@ -79,8 +82,17 @@ fn placement(path: &[u8]) -> Option<(&[u8], &[u8])> {
   }
 }
 
-fn has_domain_suffix(group: &[u8], role: &[u8]) -> bool {
-  ends_with(group, &DOMAIN_SUFFIX) || ends_with(role, &DOMAIN_SUFFIX)
+/// Whether the path puts a pure domain crate anywhere but at the role `kernel-domain` or `typed-domain`.
+fn is_misplaced_domain(group: &[u8], role: &[u8]) -> bool {
+  ends_with(group, &DOMAIN_SUFFIX) || (is_domain_role(role) && !is_allowed_domain_role(role))
+}
+
+fn is_domain_role(role: &[u8]) -> bool {
+  equal(role, &DOMAIN) || ends_with(role, &DOMAIN_SUFFIX)
+}
+
+fn is_allowed_domain_role(role: &[u8]) -> bool {
+  equal(role, &KERNEL_DOMAIN) || equal(role, &TYPED_DOMAIN)
 }
 
 fn expected_name<'a>(group: &'a [u8], role: &'a [u8], pinned: Option<&'a [u8]>) -> ExpectedName<'a> {

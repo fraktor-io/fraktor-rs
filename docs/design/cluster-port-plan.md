@@ -50,7 +50,7 @@ A module is ported classic first. Its typed API is a separate crate on top, as i
 
 | Pekko module | Pekko dependencies (`build.sbt`) | fraktor crates | Contents |
 |---|---|---|---|
-| `coordination` | actor (622-623) | `fraktor-coordination`, and `fraktor-coordination-domain` for its pure judgments | `Lease`, used by the lease downing strategy, singleton and sharding |
+| `coordination` | actor (622-623) | `fraktor-coordination`, and `fraktor-coordination-kernel-domain` for its pure judgments | `Lease`, used by the lease downing strategy, singleton and sharding |
 | `discovery` | actor (615-616) | `fraktor-discovery` | `ServiceDiscovery` with the config, aggregate and DNS methods |
 | `cluster` | remote, coordination (160-163) | `fraktor-cluster-domain`, `-kernel`, and the bundle `fraktor-cluster` | Membership, gossip, reachability, failure detection, downing, `ClusterActorRefProvider`, `ClusterRemoteWatcher`, cluster-aware routers, `JoinConfigCompatChecker`, multiple data centers |
 | `cluster-tools` | cluster, coordination (205-208) | `fraktor-cluster-tools` | Singleton, distributed publish-subscribe, cluster client |
@@ -86,7 +86,7 @@ flowchart TD
   RK["fraktor-remote-kernel"]
   CFG["fraktor-config-kernel"]
   CO["fraktor-coordination"]
-  COD["fraktor-coordination-domain"]
+  COD["fraktor-coordination-kernel-domain"]
   DI["fraktor-discovery"]
   CK["fraktor-cluster-kernel"]
   CD["fraktor-cluster-domain"]
@@ -651,7 +651,7 @@ Every slice starts with the ported specs of Pekko, seen failing. Its contract is
 | Slice | Contents | Crate | Pekko v2.0.0 | Lane |
 |---|---|---|---|---|
 | C0 | This document, the tables in 9.3 to 9.8, the dependency checks | `tools/xtask`, `scripts` | The sources named in 9.3 to 9.7 | A |
-| C1 | `Lease`, `LeaseProvider` | `fraktor-coordination`, `fraktor-coordination-domain` | `coordination/.../scaladsl/Lease.scala:21-63`, `coordination/.../scaladsl/LeaseProvider.scala:43-120` | A |
+| C1 | `Lease`, `LeaseProvider` | `fraktor-coordination`, `fraktor-coordination-kernel-domain` | `coordination/.../scaladsl/Lease.scala:21-63`, `coordination/.../scaladsl/LeaseProvider.scala:43-120` | A |
 | C2 | `Member`, `VectorClock`, `Reachability`, `Gossip`, convergence, leader | `fraktor-cluster-domain` | `Member.scala:83-92`, `:205-251`, `:301-311`, `:352-356`, `VectorClock.scala:126-202`, `Reachability.scala:132-219`, `Gossip.scala:179-281`, `MembershipState.scala:67-96`, `:179-195` | A |
 | C3 | Decisions of the downing strategies | `fraktor-cluster-domain` | `sbr/DowningStrategy.scala:34-65`, `:225-265`, `:371-392` | A |
 | C4 | Settings, messages, serializer, comparison of settings at a join | `fraktor-cluster-kernel` | `JoinConfigCompatChecker.scala:30-171`, `JoinConfigCompatCheckCluster.scala:35-56`, `protobuf/ClusterMessageSerializer.scala:103-104`, `:267-288` | B |

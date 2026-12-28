@@ -281,7 +281,7 @@ publish = false
             {
                 "crates/foo/bundle": "fraktor-foo",
                 "crates/foo/adaptor-tokio": "fraktor-foo-adaptor-tokio",
-                "crates/distributed-data/domain": "fraktor-distributed-data-domain",
+                "crates/distributed-data/kernel-domain": "fraktor-distributed-data-kernel-domain",
             },
             [],
         )
@@ -303,7 +303,7 @@ publish = false
         self.assert_layout(
             {
                 "crates/coordination/bundle": "fraktor-coordination",
-                "crates/coordination/domain": "fraktor-coordination-domain",
+                "crates/coordination/kernel-domain": "fraktor-coordination-kernel-domain",
             },
             [],
         )
@@ -355,34 +355,44 @@ publish = false
         )
         self.assertIn("PINNED_PACKAGE_NAMES", messages[0])
 
-    def test_domain_role_accepted(self) -> None:
-        self.assert_layout({"crates/foo/domain": "fraktor-foo-domain"}, [])
+    def test_domain_roles_accepted(self) -> None:
+        self.assert_layout(
+            {
+                "crates/foo/kernel-domain": "fraktor-foo-kernel-domain",
+                "crates/foo/typed-domain": "fraktor-foo-typed-domain",
+            },
+            [],
+        )
 
     def test_other_domain_roles_rejected(self) -> None:
         # A frozen crate of one group frees no other group.
-        self.set_tables(pinned={}, legacy=("crates/actor/kernel-domain",))
-        frozen = {"crates/actor/kernel-domain": "fraktor-actor-kernel-domain"}
+        self.set_tables(pinned={}, legacy=("crates/cluster/domain",))
+        frozen = {"crates/cluster/domain": "fraktor-cluster-domain"}
         for crate_rel, name in (
-            ("crates/foo/kernel-domain", "fraktor-foo-kernel-domain"),
-            ("crates/foo/typed-domain", "fraktor-foo-typed-domain"),
+            ("crates/foo/domain", "fraktor-foo-domain"),
             ("crates/foo/other-domain", "fraktor-foo-other-domain"),
             ("crates/foo-domain/bundle", "fraktor-foo-domain"),
         ):
             with self.subTest(crate=crate_rel):
                 messages = self.assert_layout({**frozen, crate_rel: name}, [(crate_rel, "domain-role")])
-                self.assertIn("pure domain crates must be crates/<group>/domain (fraktor-<group>-domain)", messages[0])
+                self.assertIn(
+                    "pure domain crates must be crates/<group>/kernel-domain (fraktor-<group>-kernel-domain) "
+                    "or crates/<group>/typed-domain (fraktor-<group>-typed-domain)",
+                    messages[0],
+                )
 
     def test_frozen_domain_crate_keeps_the_name_of_its_path(self) -> None:
-        self.set_tables(pinned={}, legacy=("crates/actor/kernel-domain",))
+        self.set_tables(pinned={}, legacy=("crates/cluster/domain",))
         self.assert_layout(
-            {"crates/actor/kernel-domain": "fraktor-actor-domain"},
-            [("crates/actor/kernel-domain", "package-name-mismatch")],
+            {"crates/cluster/domain": "fraktor-cluster-kernel-domain"},
+            [("crates/cluster/domain", "package-name-mismatch")],
         )
 
     def test_frozen_domain_crate_that_is_gone_rejected(self) -> None:
-        self.set_tables(pinned={}, legacy=("crates/actor/kernel-domain",))
+        self.set_tables(pinned={}, legacy=("crates/cluster/domain",))
         messages = self.assert_layout(
-            {"crates/actor/domain": "fraktor-actor-domain"}, [("crates/actor/kernel-domain", "stale-layout-row")]
+            {"crates/cluster/kernel-domain": "fraktor-cluster-kernel-domain"},
+            [("crates/cluster/domain", "stale-layout-row")],
         )
         self.assertIn("LEGACY_DOMAIN_CRATES", messages[0])
 
@@ -404,7 +414,7 @@ publish = false
         return out.getvalue().splitlines(), err.getvalue().splitlines()
 
     def test_every_frozen_domain_crate_is_warned_about(self) -> None:
-        legacy = ("crates/actor/kernel-domain", "crates/stream/kernel-domain")
+        legacy = ("crates/cluster/domain", "crates/persistence/domain")
         out, err = self.run_main(legacy, "true")
         annotations = [line for line in out if line.startswith("::warning ")]
         self.assertEqual(len(err), 2)
@@ -414,7 +424,7 @@ publish = false
             self.assertIn(f"title=legacy-domain-crate-name::{crate_rel}: ", annotation)
 
     def test_annotations_are_for_github_actions_only(self) -> None:
-        out, err = self.run_main(("crates/actor/kernel-domain",), "")
+        out, err = self.run_main(("crates/cluster/domain",), "")
         self.assertEqual(len(err), 1)
         self.assertEqual([line for line in out if line.startswith("::")], [])
 
@@ -499,10 +509,11 @@ class RepositoryLayoutTests(unittest.TestCase):
         self.assertLessEqual(
             set(check_crate_packaging.LEGACY_DOMAIN_CRATES),
             {
-                "crates/actor/kernel-domain",
-                "crates/actor/typed-domain",
-                "crates/remote/kernel-domain",
-                "crates/stream/kernel-domain",
+                "crates/cluster/domain",
+                "crates/config/domain",
+                "crates/distributed-data/domain",
+                "crates/edge/domain",
+                "crates/persistence/domain",
             },
         )
 

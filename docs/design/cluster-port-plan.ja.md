@@ -50,7 +50,7 @@ Apache Pekko v2.0.0 のクラスタのモジュールを移植し、Pekko の本
 
 | Pekko のモジュール | Pekko での依存（`build.sbt`） | fraktor の crate | 中身 |
 |---|---|---|---|
-| `coordination` | actor（622-623） | `fraktor-coordination` と、純粋な判定のための `fraktor-coordination-domain` | `Lease`。リースを使うダウン判定の戦略、シングルトン、シャーディングが使う |
+| `coordination` | actor（622-623） | `fraktor-coordination` と、純粋な判定のための `fraktor-coordination-kernel-domain` | `Lease`。リースを使うダウン判定の戦略、シングルトン、シャーディングが使う |
 | `discovery` | actor（615-616） | `fraktor-discovery` | `ServiceDiscovery` と、その config、aggregate、DNS の方式 |
 | `cluster` | remote、coordination（160-163） | `fraktor-cluster-domain`、`-kernel` と、バンドルの `fraktor-cluster` | メンバー管理、ゴシップ、到達可能性、障害検知、ダウン判定、`ClusterActorRefProvider`、`ClusterRemoteWatcher`、クラスタ対応のルーター、`JoinConfigCompatChecker`、複数のデータセンター |
 | `cluster-tools` | cluster、coordination（205-208） | `fraktor-cluster-tools` | シングルトン、分散 publish-subscribe、クラスタクライアント |
@@ -86,7 +86,7 @@ flowchart TD
   RK["fraktor-remote-kernel"]
   CFG["fraktor-config-kernel"]
   CO["fraktor-coordination"]
-  COD["fraktor-coordination-domain"]
+  COD["fraktor-coordination-kernel-domain"]
   DI["fraktor-discovery"]
   CK["fraktor-cluster-kernel"]
   CD["fraktor-cluster-domain"]
@@ -651,7 +651,7 @@ flowchart TD
 | スライス | 中身 | crate | Pekko v2.0.0 | レーン |
 |---|---|---|---|---|
 | C0 | この文書、9.3〜9.8 節の表、依存の検査 | `tools/xtask`, `scripts` | 9.3〜9.7 節に挙げたソース | A |
-| C1 | `Lease`, `LeaseProvider` | `fraktor-coordination`, `fraktor-coordination-domain` | `coordination/.../scaladsl/Lease.scala:21-63`, `coordination/.../scaladsl/LeaseProvider.scala:43-120` | A |
+| C1 | `Lease`, `LeaseProvider` | `fraktor-coordination`, `fraktor-coordination-kernel-domain` | `coordination/.../scaladsl/Lease.scala:21-63`, `coordination/.../scaladsl/LeaseProvider.scala:43-120` | A |
 | C2 | `Member`、`VectorClock`、`Reachability`、`Gossip`、収束、リーダー | `fraktor-cluster-domain` | `Member.scala:83-92`, `:205-251`, `:301-311`, `:352-356`, `VectorClock.scala:126-202`, `Reachability.scala:132-219`, `Gossip.scala:179-281`, `MembershipState.scala:67-96`, `:179-195` | A |
 | C3 | ダウン判定の戦略の判断 | `fraktor-cluster-domain` | `sbr/DowningStrategy.scala:34-65`, `:225-265`, `:371-392` | A |
 | C4 | 設定、メッセージ、シリアライザ、join のときの設定の照合 | `fraktor-cluster-kernel` | `JoinConfigCompatChecker.scala:30-171`, `JoinConfigCompatCheckCluster.scala:35-56`, `protobuf/ClusterMessageSerializer.scala:103-104`, `:267-288` | B |

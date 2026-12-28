@@ -5627,8 +5627,8 @@
       "test": "directionTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "74a96875d954e22d69fcac468b53732f1835a806d48d13c87ed8b128577e1a12"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "67f48c56887779e29a3484e44a98ce853784bb281ae983d4a84b61f969aa929f"
     },
     "cluster_family_boundary/externalTest": {
       "spec": "tools/xtask/specs/boundary/cluster_family_boundary.qnt",
@@ -5638,8 +5638,8 @@
       "test": "externalTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "543d7af8dc3dd0395acdac9b0427265ab2a09ed086bea62af4821cb9e8ac3f9a"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "491b17b87e51b38ee2697f782adba41644de7a38d9070fbc74ddf625e8fd2f04"
     },
     "cluster_family_boundary/init": {
       "spec": "tools/xtask/specs/boundary/cluster_family_boundary.qnt",
@@ -5652,8 +5652,8 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "9a09737bfb986ff4a02da55f1a73a9d88f0fc0c88b7eb565f93e9444575089cc"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "a01999e6c807780eb505628ac5ae3762c248bd270f8e1fc34027e6e9ebb929a8"
     },
     "cluster_family_boundary/mutantFacadeInKernelTest": {
       "spec": "tools/xtask/specs/boundary/cluster_family_boundary.qnt",
@@ -5663,8 +5663,8 @@
       "test": "mutantFacadeInKernelTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "6b37389c9640e2ebcfaf27b71e233efd48c2a0227f8f82502c89eae906e2b007"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "9240c908215f5ccdce63496f76b0c4220df3cb416ef0fa4aad9e47b12d89e56e"
     },
     "cluster_family_boundary/mutantLmdbCrateApprovedTest": {
       "spec": "tools/xtask/specs/boundary/cluster_family_boundary.qnt",
@@ -5674,8 +5674,8 @@
       "test": "mutantLmdbCrateApprovedTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "59b6b743189dfa553a06e6176861b8c79be4dae61568ccebf18c6cca6b1ae0d6"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "48e5741b518964e11be33e87c7af8f9e3c5bc01b089223e4ea922279419ed471"
     },
     "cluster_family_boundary/mutantPersistenceUsesClusterTest": {
       "spec": "tools/xtask/specs/boundary/cluster_family_boundary.qnt",
@@ -5685,8 +5685,8 @@
       "test": "mutantPersistenceUsesClusterTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "34c6ee92ef43165ec3529de89f25797f53900eb444e7e7d14ce1ffd7cfad2f28"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "2fb7ab010c6ad28de4d28254d8a047bb547b4a16cb80d46d6990181985a63bcf"
     },
     "cluster_family_boundary/mutantToolsUseDistributedDataTest": {
       "spec": "tools/xtask/specs/boundary/cluster_family_boundary.qnt",
@@ -5696,8 +5696,8 @@
       "test": "mutantToolsUseDistributedDataTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "dfb2f6164968d88cc82b82cc23b09538fa673986deb248dde0c92eb1b2f57a31"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "1a0cfa596c6d4bc49f0e5e62fef33dc59e0cf05535c12a2ba5feb44aa4eb45b1"
     },
     "cluster_family_boundary/mutantUnregisteredPassesTest": {
       "spec": "tools/xtask/specs/boundary/cluster_family_boundary.qnt",
@@ -5707,8 +5707,8 @@
       "test": "mutantUnregisteredPassesTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "d57d10206e54491ccc4a395d1bc9ccc6c4a077fd23a0d7c8d1e3e5e1e7c64108"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "10e004a5b04ddc0ee7892225721b1dd600e413ed8d98e1e08f123b8c9395c03f"
     },
     "cluster_family_boundary/registrationTest": {
       "spec": "tools/xtask/specs/boundary/cluster_family_boundary.qnt",
@@ -5718,8 +5718,8 @@
       "test": "registrationTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "2d0923f7f419beae775ad23eac5d4e099fec34262a7cb4e6a088a5522e19e495",
-      "itf_json_hash": "c4939bca23f5d52c483ae69661c3e9d69c5209ec74fc329193a2adb54eae41b6"
+      "qnt_closure_hash": "9cf0c0ea618a38f597d52e7fc35063bb4e2c52c0171babb8e3ac26a0531e5130",
+      "itf_json_hash": "1ac32775515432805fc0dcb5e650027a0998b4f636d1ecaca18b91402ee0e8e2"
     },
     "condition_one_clones_impl/call": {
       "spec": "crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt",
@@ -6468,8 +6468,8 @@
       "test": "depthTest",
       "seed": "0x3362",
       "max_samples": 1,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "4663fcef0dda38008c8297b5f0d16515ceb0409684dd9775a9853a1009ee4287"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "0f6fda043b9cc9592c6c72ffecf723cab7a4ac99b4fc14b860ae36630ff08857"
     },
     "crate_layout_boundary/domainRoleTest": {
       "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
@@ -6479,8 +6479,8 @@
       "test": "domainRoleTest",
       "seed": "0x3362",
       "max_samples": 1,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "614363fbfd2a75287342599e78ae253f082485d046f5f541e3df037f0b782768"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "e10332a209b5b42e13b6f3f3e24bb4b30fcf1760cae6c34bf42666e57e84dfa3"
     },
     "crate_layout_boundary/init": {
       "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
@@ -6493,8 +6493,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "c3a11f5833da8474594c2f7dded532e00b496db7acae98df91c49f7a05714d5a"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "ff93aba855e89af33fd0ab9c983f36e7d475eebae62eceecff9778356158a824"
     },
     "crate_layout_boundary/mutantFreezeCoversTheGroupTest": {
       "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
@@ -6504,8 +6504,8 @@
       "test": "mutantFreezeCoversTheGroupTest",
       "seed": "0x3362",
       "max_samples": 1,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "ba542fae250cc529752942aaa0d5e90954455a42b81be892077e406b27db5694"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "10ff4f7f3765dad79464f22f22f54a4a16d339e1d6c6b0e315be85a821a758b1"
     },
     "crate_layout_boundary/mutantFrozenNameIsFreeTest": {
       "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
@@ -6515,8 +6515,8 @@
       "test": "mutantFrozenNameIsFreeTest",
       "seed": "0x3362",
       "max_samples": 1,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "dbb1cc1ad9ab54e161636006fbcfdf4b10a2d9ff88cdf815176dc5be71f8c44b"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "98d8bc0779b1c7517d6957b921da93b2c01a42eae86f5bb7521e63eca6897db9"
     },
     "crate_layout_boundary/mutantOneLevelPassesTest": {
       "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
@@ -6526,8 +6526,8 @@
       "test": "mutantOneLevelPassesTest",
       "seed": "0x3362",
       "max_samples": 1,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "ccd413f5cc65c407f082544a46ab71cf4bb61c0fd09d67731b5d7b29048cf805"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "d10204d32f8250a7cea669cba60b91ac5d077e53bac5dce261dae7ec82aca1b4"
     },
     "crate_layout_boundary/mutantPinnedPathKeepsBothNamesTest": {
       "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
@@ -6537,8 +6537,8 @@
       "test": "mutantPinnedPathKeepsBothNamesTest",
       "seed": "0x3362",
       "max_samples": 1,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "43fb151f42ec54799afef25cffe258dae36c86e9bd19fa978ccb5f72ee3cc160"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "c06c456b9d1247fe282865033f16d892f36fe3085159a585897278220bff1bc1"
     },
     "crate_layout_boundary/mutantStaleRowIsKeptTest": {
       "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
@@ -6548,8 +6548,8 @@
       "test": "mutantStaleRowIsKeptTest",
       "seed": "0x3362",
       "max_samples": 1,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "70f0e1968e796d21bf48330b10e84f9767e6fa0cd66bc2c49bf9c87539abfe69"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "86a13efb47d8edd3beeb12f432ecde5adbfe97137454785e72013d4a259a1119"
     },
     "crate_layout_boundary/nameTest": {
       "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
@@ -6559,8 +6559,8 @@
       "test": "nameTest",
       "seed": "0x3362",
       "max_samples": 1,
-      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
-      "itf_json_hash": "3575d71023f6aee91a95039e4add1bc96d233d4a219c3cba079191f60a046c05"
+      "qnt_closure_hash": "1b026e2f8f0a41ecdebf69e1a2d298428c60ff1ac82933f1958149ceb58257c2",
+      "itf_json_hash": "cee2b5e6e4b85f9321683688e07f83844167ff5a155966ed3002cb368943ea15"
     },
     "custom_guardian_contract/bugBusy_Test": {
       "spec": "crates/actor/kernel/specs/interface/custom_guardian_contract.qnt",
