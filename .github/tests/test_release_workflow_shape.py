@@ -15,7 +15,14 @@ import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from release_switch_support import job_violations, nightly_trigger_violations, nightly_violations, step_violations
+from release_switch_support import (
+    TAG_TOKEN_STEP,
+    job_violations,
+    nightly_trigger_violations,
+    nightly_violations,
+    step_violations,
+    tag_token_violations,
+)
 from release_test_support import WORKSPACE, WORKSPACE_DEPS, load_crates_io, load_gate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1072,6 +1079,30 @@ class ReleaseSwitchTests(unittest.TestCase):
                 text = live.replace(old, new) if old else live
                 found = nightly_violations(text, _parse_job_needs, _split_workflow_jobs(text))
                 self.assertEqual(found, set()) if expected is None else self.assertIn(expected, found)
+
+    def test_release_tag_is_pushed_with_the_app_token(self) -> None:
+        live = BUMP_WORKFLOW_PATH.read_text(encoding="utf-8")
+        job = _split_workflow_jobs(live)["tag-release"]
+        self.assertEqual(tag_token_violations(live, job), set())
+
+        contents = "          permission-contents: write\n"
+        app_token = "GH_TOKEN: ${{ steps.app.outputs.token }}"
+        too_wide = "the token is not limited to contents: write of the merge line app"
+        for old, new, expected in (
+            (TAG_TOKEN_STEP, "Other", "the tag job creates no GitHub App token"),
+            ("@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc", "@v3", "the token action is not the pinned one"),
+            (contents, contents + "          permission-pull-requests: write\n", too_wide),
+            (contents, "", too_wide),
+            (" && steps.verify.outputs.tag != ''", "", "a token is created without a verified tag"),
+            (app_token, "GH_TOKEN: ${{ github.token }}", "the push does not get the app token"),
+            (app_token, "RELEASE_TAG_TOKEN: x", "lib-bump-version.yml uses the personal RELEASE_TAG_TOKEN"),
+            ('"$GH_TOKEN"', '"$OTHER"', "the tag is not pushed with the app token"),
+            ('"${PUSH_RELEASE_TAG:-false}" != "true"', '"" = "x"', "the push step has no PUSH_RELEASE_TAG guard"),
+        ):
+            with self.subTest(expected=expected, new=new.strip()[:60]):
+                self.assertIn(old, job)
+                broken = job.replace(old, new)
+                self.assertIn(expected, tag_token_violations(live.replace(job, broken), broken))
 
     def test_main_pushes_without_a_version_change_request_no_tag(self) -> None:
         """Every push that touches Cargo.toml or Cargo.lock reaches this check once the tag switch is on."""

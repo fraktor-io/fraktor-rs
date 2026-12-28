@@ -26,7 +26,7 @@
 最初のリリースの前に、次の準備をします。
 
 - `[workspace.package]` の `version` を `0.0.0` にし、すべてのライブラリクレートが `version.workspace = true` で引き継ぐようにして、`[workspace.dependencies]` の内部クレートも同じバージョンにそろえます。それまでは、`Lib Bump Version` がバージョン更新の作成を拒否し、`main` への push でもタグは作られません。
-- タグを push できるトークンを、リポジトリのシークレット `RELEASE_TAG_TOKEN` に登録します。既定の `GITHUB_TOKEN` で push したタグでは `Lib Release` が起動しません。
+- リポジトリの変数 `MERGE_LINE_APP_ID` とシークレット `MERGE_LINE_APP_PRIVATE_KEY` に、このリポジトリの GitHub App（`contents: write` と `pull-requests: write` を持つもの）が設定されていることを確認します。`Lib Bump Version` は、リリースブランチとタグをこの App のトークンで push します。既定の `GITHUB_TOKEN` で push したタグでは `Lib Release` が起動しません。
 
 リリースごとの手順は次のとおりです。
 
