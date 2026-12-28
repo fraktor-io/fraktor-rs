@@ -47,6 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{to_value, Value};
 
 mod message_serializer {
+  mod actor_ref_data_replay;
   mod protobuf_replay;
   mod replay;
   mod throwable_replay;
