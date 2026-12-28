@@ -1206,16 +1206,12 @@ nodes:
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala
   name: actor-tests:ActorModelSpec
-  # BalancingDispatcherModelSpec の分（644 行と、共通の 9 件を Balancing の dispatcher で流す分）は共有の列の実装（#258）待ち。
   kind: test
   pekko:
     module: actor-tests
     class: ActorModelSpec
     test_cases_approx: 11
-  status: red
-  triage:
-    kind: pending
-    reason: "原典 11 件のうち、共通の 9 件から 458 行（除外）を除いた 8 件と DispatcherModelSpec の 561 行を移した（#1750）。360 行（not process messages for a suspended actor）は InternalActorRef.suspend に当たる公開の口が無いので kernel の試験 crates/actor/kernel/src/kernel/dispatch/message_dispatcher_interceptor_test.rs の not_process_messages_for_a_suspended_actor で移したが、台帳の Scala の読み手が原典の 122 行（InterceptorStats.toString の文字列の連結）を読めず cases_outside_test_file に登録できないので、移植済みの数には入れていない（読み手の直しは #2684）。BalancingDispatcherModelSpec の 644 行と、共通の 9 件を Balancing の dispatcher で流す分は、共有の列の実装（#258）待ち"
+  status: green
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'default-timeout', 'test-probe', 'expect-terminated', 'event-filter', 'await-cond', 'calling-thread-dispatcher']
     premise_flags: ['thread-sleep', 'current-time-millis']
@@ -1224,8 +1220,8 @@ nodes:
     coverage: approx
   cases:
     total: 11
-    ported: 8
-    passing: 8
+    ported: 10
+    passing: 10
     excluded:
     - name: "continue to process messages without failure when a thread gets interrupted and doesn't throw an exception"
       reason: "環境の違い。v2.0.0 の ActorModelSpec.scala:458-478（と 107 行の InterruptNicely）。目的：アクターが返事をしたあと自分のスレッドの割り込みの印（Thread.currentThread().interrupt()）だけを付けて普通に戻っても、後のメッセージが失敗なく処理されること。Rust のスレッドには割り込みの印が無く、印を残すという刺激そのものを作れないので、割り込みは再現していない。承認：オーナー（オーナー承認、2026-12-13）"
@@ -1239,7 +1235,12 @@ nodes:
     - test: interrupt_nicely_replies_without_a_restart
       kind: auxiliary
       reason: "除外した 458 行の 6 件の返事を、割り込みの印を付けずに確かめる補助の試験（#1750、docs/pekko-differences/1750-thread-interrupt-flag.yaml）"
+    cases_outside_test_file:
+    - case: '"A " + dispatcherType must: not process messages for a suspended actor'
+      file: crates/actor/kernel/src/kernel/dispatch/message_dispatcher_interceptor_test.rs
+      test: not_process_messages_for_a_suspended_actor
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/ActorPathSpec.scala
   name: actor-tests:ActorPathSpec
   kind: test
