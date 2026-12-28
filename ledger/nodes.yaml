@@ -23915,7 +23915,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/effector/recovery_permitter_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/effector/recovery_permitter_spec.rs
     tests_not_counted:
     - test: should_share_one_limit_between_classic_and_typed_persistent_actors
       kind: auxiliary
@@ -24206,7 +24206,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/durable_state_behavior/reply_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/reply_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorStashOverflowSpec.scala
@@ -24233,7 +24233,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/state_sourced_effector/pekko_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/state_sourced_effector/pekko_spec.rs
     tests_not_counted:
     - test: revision_is_accessible_in_the_handlers
       kind: auxiliary
@@ -24299,7 +24299,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/durable_state_behavior/revision_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/revision_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/EventPublishingSpec.scala
@@ -24406,7 +24406,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/event_sourced_behavior_interceptor_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_interceptor_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/java/org/apache/pekko/persistence/typed/javadsl/EventSourcedBehaviorJavaDslTest.java
@@ -24515,7 +24515,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/event_sourced_behavior_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_spec.rs
     tests_not_counted:
     - test: unhandled_and_empty_batches_run_callbacks_in_order
       kind: auxiliary
@@ -24561,7 +24561,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/event_sourced_behavior_retention_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_retention_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorSignalSpec.scala
@@ -24588,7 +24588,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/event_sourced_behavior_signal_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_signal_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorSpec.scala
@@ -24667,7 +24667,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/event_sourced_behavior_timers_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_timers_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorWatchSpec.scala
@@ -24694,7 +24694,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-persistence-typed
-    test_file: crates/persistence/typed/tests/event_sourced_behavior_watch_spec.rs
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_watch_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedEventAdapterSpec.scala

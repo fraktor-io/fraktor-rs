@@ -9,7 +9,7 @@ pekko_source: >-
 current_behavior: >-
   A Rust state type has no null value. A signal handler therefore gets the configured initial
   state from the start of the aggregate until its state is loaded.
-  See `crates/persistence/typed/specs/interface/state_sourced_effector_contract.qnt`.
+  See `crates/persistence-typed/kernel/specs/interface/state_sourced_effector_contract.qnt`.
 issue: '#948'
 resolution_plan: >-
   Approved by the owner on 2026-12-27 (#948). Remove when Pekko passes `emptyState` during the

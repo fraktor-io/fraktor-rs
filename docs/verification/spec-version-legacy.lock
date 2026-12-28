@@ -378,6 +378,9 @@ crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt
 crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt
 crates/edge/kernel/specs/interface/edge_gateway_session_contract.qnt
 crates/edge/kernel/specs/interface/edge_session_contract.qnt
+crates/persistence-typed/kernel/specs/interface/persistence_typed_effector_contract.qnt  # moved from crates/persistence/typed/specs/interface/persistence_typed_effector_contract.qnt
+crates/persistence-typed/kernel/specs/interface/persistence_typed_effector_stash_contract.qnt  # moved from crates/persistence/typed/specs/interface/persistence_typed_effector_stash_contract.qnt
+crates/persistence-typed/kernel/specs/interface/persistence_typed_four_phase_contract.qnt  # moved from crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt
 crates/persistence/adaptor-std/specs/interface/local_snapshot_store_load_contract.qnt
 crates/persistence/adaptor-std/specs/interface/persistence_file_store_parallel_contract.qnt
 crates/persistence/bundle/specs/interface/persistence_journal_plugin_contract.qnt
@@ -398,9 +401,6 @@ crates/persistence/port/specs/interface/persistence_read_journal_port_contract.q
 crates/persistence/port/specs/interface/persistence_snapshot_port_contract.qnt
 crates/persistence/port/specs/interface/persistence_state_error_contract.qnt
 crates/persistence/port/specs/interface/persistence_state_port_contract.qnt
-crates/persistence/typed/specs/interface/persistence_typed_effector_contract.qnt
-crates/persistence/typed/specs/interface/persistence_typed_effector_stash_contract.qnt
-crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt
 crates/remote/kernel/specs/boundary/actor_ref_resolve_caches_boundary.qnt
 crates/remote/kernel/specs/impl/actor_ref_resolve_caches_impl.qnt
 crates/remote/kernel/specs/interface/actor_protocol_override_contract.qnt

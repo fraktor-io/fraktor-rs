@@ -35,7 +35,7 @@ use crate::{
   mbt_support_test::{pick, replay_cached, replay_mbt, run_mbt, ReplayDriver},
 };
 
-const SPEC: &str = "../../persistence-typed/domain/specs/interface/persistence_typed_domain_judgments_contract.qnt";
+const SPEC: &str = "../domain/specs/interface/persistence_typed_domain_judgments_contract.qnt";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "tag", content = "value")]

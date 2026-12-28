@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/typed/specs/interface/typed_stash_overflow_contract.qnt",
+  "spec": "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt",
   "main": "typed_stash_overflow_contract",
   "invariant": "invariant",
   "max_steps": 3,

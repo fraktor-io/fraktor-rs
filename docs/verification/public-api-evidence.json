@@ -2836,10 +2836,10 @@
       "persistence-durable-state-behavior-pool"
     ],
     "pbt": [
-      "crates/persistence/typed/tests/durable_state_behavior/bridge_spec.rs#the_behavior_does_what_its_effector_does"
+      "crates/persistence-typed/kernel/tests/durable_state_behavior/bridge_spec.rs#the_behavior_does_what_its_effector_does"
     ],
     "quint": [
-      "crates/persistence/typed/specs/interface/durable_state_behavior_contract.qnt#invariant"
+      "crates/persistence-typed/kernel/specs/interface/durable_state_behavior_contract.qnt#invariant"
     ],
     "scope": "Replay writes, deletions, stops, failed writes, restarts, poison pills and stashed commands of a durable state behavior against its real actor and store. Prove for every effect and every list of side effects which store call it makes and whether the aggregate stops. The tests compare the behavior with its effector over all sequences of three inputs, and cover the settings and the replies."
   },
@@ -2879,7 +2879,7 @@
       "persistence-typed-four-phase"
     ],
     "quint": [
-      "crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt#invariant"
+      "crates/persistence-typed/kernel/specs/interface/persistence_typed_four_phase_contract.qnt#invariant"
     ],
     "scope": "Classify the phases of a typed event-sourced incarnation, catch the error of a failing teardown handler until Running has begun and propagate it afterwards, and keep that verdict when the incarnation ends."
   },
@@ -2921,11 +2921,11 @@
     ],
     "pbt": [
       "crates/persistence-typed/domain/src/event_sourcing/effect_bridge_test.rs#journal_and_command_dispositions_are_exclusive",
-      "crates/persistence/typed/tests/event_sourced_behavior_spec.rs#persist_an_event_then_reply",
-      "crates/persistence/typed/tests/event_sourced_behavior_spec.rs#bounded_stash_drops_or_fails"
+      "crates/persistence-typed/kernel/tests/event_sourced_behavior_spec.rs#persist_an_event_then_reply",
+      "crates/persistence-typed/kernel/tests/event_sourced_behavior_spec.rs#bounded_stash_drops_or_fails"
     ],
     "quint": [
-      "crates/persistence/typed/specs/interface/event_sourced_behavior_bridge_contract.qnt#invariant"
+      "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt#invariant"
     ],
     "scope": "Compare typed command effects with direct effector writes, committed replies, callback order, user stash draining and termination. Prove journal and command dispositions for every batch length and terminal directive."
   },
@@ -3290,7 +3290,7 @@
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#classic_stash_capacity_spec"
     ],
     "pbt": [
-      "crates/persistence/typed/src/persistence_config_test.rs#persistence_config_has_the_stash_defaults_of_pekko"
+      "crates/persistence-typed/kernel/src/persistence_config_test.rs#persistence_config_has_the_stash_defaults_of_pekko"
     ],
     "scope": "Classic unbounded default and failing bounded overflow alongside the typed default of 4096 in PersistenceConfig, and the admission and overflow decisions of the persistence domain in Lean 4 (#2515, #2516)."
   },
@@ -3322,10 +3322,10 @@
       "persistence-state-sourced-effector-time-out"
     ],
     "pbt": [
-      "crates/persistence/typed/tests/state_sourced_effector/lifecycle_spec.rs#a_waiting_command_survives_several_restarts"
+      "crates/persistence-typed/kernel/tests/state_sourced_effector/lifecycle_spec.rs#a_waiting_command_survives_several_restarts"
     ],
     "quint": [
-      "crates/persistence/typed/specs/interface/state_sourced_effector_contract.qnt#invariant"
+      "crates/persistence-typed/kernel/specs/interface/state_sourced_effector_contract.qnt#invariant"
     ],
     "scope": "Replay recovery permits, writes, deletions, revision conflicts, restarts, poison pills and waiting commands of a state-sourced aggregate against its real actor and store. Prove the revision, permit and stash decisions for every machine and 64-bit revision. The tests cover the modes, the errors and the remaining settings."
   },
@@ -3346,23 +3346,23 @@
       "persistence-typed-four-phase"
     ],
     "pbt": [
-      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_again_when_a_failure_restarts_the_aggregate",
-      "crates/persistence/typed/tests/effector/four_phase_pekko_spec.rs#should_run_retention_and_respect_only_one_snapshot_and_skip_overlapping",
-      "crates/persistence/typed/tests/effector/four_phase_pekko_spec.rs#should_timeout_stalled_snapshot_load_and_event_replay"
+      "crates/persistence-typed/kernel/tests/effector/event_sourced_effector_spec.rs#should_recover_again_when_a_failure_restarts_the_aggregate",
+      "crates/persistence-typed/kernel/tests/effector/four_phase_pekko_spec.rs#should_run_retention_and_respect_only_one_snapshot_and_skip_overlapping",
+      "crates/persistence-typed/kernel/tests/effector/four_phase_pekko_spec.rs#should_timeout_stalled_snapshot_load_and_event_replay"
     ],
     "quint": [
-      "crates/persistence/typed/specs/interface/persistence_typed_effector_contract.qnt#invariant",
-      "crates/persistence/typed/specs/interface/persistence_typed_effector_signals_contract.qnt#invariant",
-      "crates/persistence/typed/specs/interface/persistence_typed_effector_stash_contract.qnt#invariant",
-      "crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt#invariant"
+      "crates/persistence-typed/kernel/specs/interface/persistence_typed_effector_contract.qnt#invariant",
+      "crates/persistence-typed/kernel/specs/interface/persistence_typed_effector_signals_contract.qnt#invariant",
+      "crates/persistence-typed/kernel/specs/interface/persistence_typed_effector_stash_contract.qnt#invariant",
+      "crates/persistence-typed/kernel/specs/interface/persistence_typed_four_phase_contract.qnt#invariant"
     ],
     "scope": "Drive the Pekko 4-phase state machine (RequestingRecoveryPermit, ReplayingSnapshot, ReplayingEvents, Running) over shared /system plugin actors, keep commands stashed in order across recovery/writes/snapshots/onPersistFailure backoff, separate state updates from side effects, emit EventSourcedSignal notifications, enforce retention and recovery timeouts, and fail on rejected writes."
   },
   "persistence-typed-effector-config": {
     "pbt": [
-      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_recover_the_stored_events_in_a_new_aggregate",
-      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_store_what_the_configuration_and_the_adapter_name",
-      "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
+      "crates/persistence-typed/kernel/tests/effector/event_sourced_effector_spec.rs#should_recover_the_stored_events_in_a_new_aggregate",
+      "crates/persistence-typed/kernel/tests/effector/event_sourced_effector_spec.rs#should_store_what_the_configuration_and_the_adapter_name",
+      "crates/persistence-typed/kernel/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
     ],
     "scope": "Configure persistence id, writer id, clock, shared journal/snapshot plugins, event/snapshot adapters, snapshot_when, retention criteria, taggers, recovery bounds, onPersistFailure backoff, and signal handlers."
   },
@@ -3379,11 +3379,11 @@
     ],
     "pbt": [
       "crates/persistence-typed/domain/src/effector/typed_stash_overflow_strategy_test.rs#typed_policy_defaults_to_drop_and_accepts_only_drop_or_fail",
-      "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs#default_drop_names_the_rejected_command_and_preserves_the_first",
-      "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs#fail_returns_the_only_permit_without_dropping"
+      "crates/persistence-typed/kernel/tests/effector/typed_stash_overflow_mbt_test.rs#default_drop_names_the_rejected_command_and_preserves_the_first",
+      "crates/persistence-typed/kernel/tests/effector/typed_stash_overflow_mbt_test.rs#fail_returns_the_only_permit_without_dropping"
     ],
     "quint": [
-      "crates/persistence/typed/specs/interface/typed_stash_overflow_contract.qnt#invariant"
+      "crates/persistence-typed/kernel/specs/interface/typed_stash_overflow_contract.qnt#invariant"
     ],
     "scope": "A full typed persistence stash reports the rejected command by type and publishes a dropped event by default. The fail policy raises a stash overflow error and releases the recovery permit."
   },

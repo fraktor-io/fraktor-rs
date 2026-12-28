@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt",
+  "spec": "crates/persistence-typed/kernel/specs/interface/persistence_typed_four_phase_contract.qnt",
   "main": "persistence_typed_four_phase_induction",
   "invariant": "invariant",
   "max_steps": 1,

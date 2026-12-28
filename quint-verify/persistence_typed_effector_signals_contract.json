@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/typed/specs/interface/persistence_typed_effector_signals_contract.qnt",
+  "spec": "crates/persistence-typed/kernel/specs/interface/persistence_typed_effector_signals_contract.qnt",
   "main": "persistence_typed_effector_signals_contract",
   "invariant": "inductive",
   "max_steps": 1,

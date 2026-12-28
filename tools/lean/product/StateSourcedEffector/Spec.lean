@@ -1,6 +1,6 @@
 /-
 What a state-sourced aggregate does, translated from
-`crates/persistence/typed/specs/interface/state_sourced_effector_contract.qnt` (#948):
+`crates/persistence-typed/kernel/specs/interface/state_sourced_effector_contract.qnt` (#948):
 
 | `.qnt` | here |
 |---|---|
