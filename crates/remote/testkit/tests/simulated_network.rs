@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! How the ends of a simulated connection close (`TcpConnection.scala:125-164,285-344`), and that the
-//! network is freed with its last owner.
+//! How the ends of a simulated connection close (`TcpConnection.scala:125-164,285-344`), which new
+//! connections a node does not get (`ThrottlerTransportAdapter.scala:305-312,339-342,499-515`), and that
+//! the network is freed with its last owner.
 
 mod support {
   mod connection_pair;
@@ -154,6 +155,39 @@ fn an_abort_waits_for_nothing() {
   assert_eq!(read(&mut pair.a), []);
   let heard = read(&mut pair.b);
   assert!(matches!(heard[..], [ConnectionEvent::WriteAck, ConnectionEvent::ErrorClosed(_)]), "{heard:?}");
+}
+
+#[test]
+fn a_node_does_not_get_a_connection_from_a_node_that_it_drops() {
+  let network = SimulatedNetwork::new(Arc::new(FakeClock::new(2_000_000_000)));
+  let (a, b) = (NodeKey::new("a", 1), NodeKey::new("b", 1));
+  for direction in [Direction::Receive, Direction::Both] {
+    network.set_throttle(&b, &a, direction, ThrottleMode::Blackhole);
+    let (near, far, _) = ConnectionPair::connect(&network);
+    assert!(far.is_none(), "`b` gets a connection that it drops: {direction:?}");
+    let mut near = near.expect("`a` is connected before `b` knows who connects");
+    assert_eq!(read(&mut near), [ConnectionEvent::PeerClosed]);
+    near.write(vec![1]);
+    let told = events(&mut near);
+    assert!(matches!(told[..], [ConnectionEvent::ErrorClosed(_)]), "{told:?}");
+
+    network.set_throttle(&b, &a, direction, ThrottleMode::Unthrottled);
+    let mut pair = ConnectionPair::open(&network);
+    pair.a.write(vec![2]);
+    assert_eq!(read(&mut pair.b), [ConnectionEvent::Received(vec![2])]);
+  }
+}
+
+#[test]
+fn a_node_gets_its_own_connection_to_a_node_that_it_drops() {
+  let network = SimulatedNetwork::new(Arc::new(FakeClock::new(2_000_000_000)));
+  let (a, b) = (NodeKey::new("a", 1), NodeKey::new("b", 1));
+  network.set_throttle(&a, &b, Direction::Both, ThrottleMode::Blackhole);
+  let mut pair = ConnectionPair::open(&network);
+  pair.a.write(vec![1]);
+  pair.b.write(vec![2]);
+  assert_eq!(read(&mut pair.a), [ConnectionEvent::WriteAck]);
+  assert_eq!(read(&mut pair.b), [ConnectionEvent::WriteAck]);
 }
 
 #[test]

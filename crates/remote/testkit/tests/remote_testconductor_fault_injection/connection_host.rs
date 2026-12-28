@@ -152,16 +152,27 @@ impl ConnectionHost {
     let clock = Arc::new(FakeClock::new(2_000_000_000));
     let nodes = TestNodes::start(Duration::from_secs(10), Arc::clone(&clock));
     let mut host = Self { nodes, clock, a: Side::default(), b: Side::default() };
-    host.nodes.network.listen(NodeKey::new("b", 1), Box::new(Acceptor(host.b.connection.clone())));
+    for (node, side) in [("a", &host.a), ("b", &host.b)] {
+      host.nodes.network.listen(NodeKey::new(node, 1), Box::new(Acceptor(side.connection.clone())));
+    }
     host.connect();
     host
   }
 
+  /// `a` connects to `b`.
   pub(crate) fn connect(&mut self) {
+    self.open("a", "b", self.a.connection.clone());
+  }
+
+  /// `b` connects to `a`, which may not get the connection.
+  pub(crate) fn peer_connects(&mut self) {
+    self.open("b", "a", self.b.connection.clone());
+  }
+
+  fn open(&mut self, from: &str, to: &str, near: Slot) {
     let target =
-      ConnectTarget { host: "b".to_owned(), port: 1, local_host: None, connect_timeout: Duration::from_secs(1) };
-    let connector = self.nodes.network.connector(NodeKey::new("a", 1));
-    connector.connect(&target, Box::new(Observer(self.a.connection.clone())));
+      ConnectTarget { host: to.to_owned(), port: 1, local_host: None, connect_timeout: Duration::from_secs(1) };
+    self.nodes.network.connector(NodeKey::new(from, 1)).connect(&target, Box::new(Observer(near)));
     self.a.reads_on_demand = false;
   }
 

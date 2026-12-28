@@ -38,8 +38,15 @@ struct Log {
   action: String,
   actions: BTreeSet<String>,
   view: Option<View>,
-  views: Vec<View>,
+  /// The view after each action.
+  seen: Vec<(String, View)>,
   divergence: Option<Divergence>,
+}
+
+impl Log {
+  fn saw(&self, what: impl Fn(&View) -> bool) -> bool {
+    self.seen.iter().any(|(_, view)| what(view))
+  }
 }
 
 #[derive(Debug, Deserialize)]
@@ -122,13 +129,14 @@ impl ReplayDriver for Walk {
       | "disconnect" => host.end(&pick::<String>(step, "node"), false),
       | "abort" | "mutantAbortIsGraceful" => host.end(&pick::<String>(step, "node"), true),
       | "connect" | "mutantForgetsRule" => host.connect(),
+      | "peerConnects" | "mutantAcceptsDropped" => host.peer_connects(),
       | other => panic!("the driver does not know the action `{other}`"),
     }
     let view = host.view();
     let mut log = self.log.borrow_mut();
     log.actions.insert(action.clone());
+    log.seen.push((action.clone(), view.clone()));
     log.action = action;
-    log.views.push(view.clone());
     log.view = Some(view);
     Ok(())
   }
@@ -206,6 +214,7 @@ fn remote_testconductor_fault_injection_matches_quint_spec() {
     "disconnect",
     "abort",
     "connect",
+    "peerConnects",
   ];
   assert_eq!(log.actions, actions.map(str::to_owned).into());
 
@@ -213,8 +222,16 @@ fn remote_testconductor_fault_injection_matches_quint_spec() {
   let log = log.borrow();
   assert_eq!(log.divergence, None, "the code parts from the throttled walk");
   outcome.expect("the replay runs to its end");
-  assert!(log.views.iter().any(|view| view.refused > 0), "a bucket refuses a write");
-  assert!(log.views.iter().any(|view| view.heard_by_a > 0) && log.views.iter().any(|view| view.heard_by_b > 0));
+  assert!(log.saw(|view| view.refused > 0), "a bucket refuses a write");
+  assert!(log.saw(|view| view.heard_by_a > 0) && log.saw(|view| view.heard_by_b > 0));
+
+  let (outcome, log) = replay("peerConnectsStep");
+  let log = log.borrow();
+  assert_eq!(log.divergence, None, "the code parts from the walk of the node that connects to `a`");
+  outcome.expect("the replay runs to its end");
+  let of_peer = || log.seen.iter().filter(|(action, _)| action == "peerConnects").map(|(_, view)| view.end_of_b);
+  assert!(of_peer().any(|end| end == End::PeerClosed), "`a` drops `b`, and does not get its connection");
+  assert!(of_peer().any(|end| end == End::Open), "`a` gets the connection of `b`");
 }
 
 #[test]
@@ -224,7 +241,7 @@ fn remote_testconductor_half_close_matches_quint_spec() {
   let log = log.borrow();
   assert_eq!(log.divergence, None, "the code parts from the walk of the closing ends");
   outcome.expect("the replay runs to its end");
-  let saw = |what: &dyn Fn(&View) -> bool| log.views.iter().any(what);
+  let saw = |what: &dyn Fn(&View) -> bool| log.saw(what);
   assert!(saw(&|view| view.end_of_b == End::Closed && view.end_of_a == End::Open), "`a` still has to read");
   assert!(saw(&|view| view.end_of_a == End::ConfirmedClosed), "the end of `b` confirms the close");
 
@@ -233,7 +250,7 @@ fn remote_testconductor_half_close_matches_quint_spec() {
   assert_eq!(log.divergence, None, "the code parts from the walk of the write that waits");
   outcome.expect("the replay runs to its end");
   let saw = |view: &View| view.heard_by_b > 0 && view.end_of_b == End::PeerClosed;
-  assert!(log.views.iter().any(saw), "the write goes before the end of the output");
+  assert!(log.saw(saw), "the write goes before the end of the output");
 }
 
 /// Replays the walks of `mutant`, and returns where they part from the code.
@@ -287,6 +304,12 @@ fn remote_testconductor_fault_injection_rejects_each_mutant() {
   assert!(["say", "hear"].contains(&action.as_str()), "{action}");
   assert!(expected.heard_by_a + expected.heard_by_b > 0);
   assert_eq!((actual.heard_by_a, actual.heard_by_b), (0, 0));
+
+  // A node does not get a connection from the node that it drops.
+  let Divergence { action, expected, actual } = divergence_of("mutantAcceptsDropped");
+  assert_eq!(action, "mutantAcceptsDropped");
+  assert_eq!((expected.end_of_a, expected.end_of_b), (End::Open, End::Open));
+  assert_eq!((actual.end_of_a, actual.end_of_b), (End::Open, End::PeerClosed));
 
   // What has arrived is read before the close is confirmed.
   let Divergence { action, expected, actual } = divergence_of("mutantLosesUnread");
