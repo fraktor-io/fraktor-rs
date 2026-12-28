@@ -155,10 +155,8 @@ source_cases:
   rust_tests: [crates/stream/testkit/tests/flow_from_future_spec.rs::already_successful_future_waits_for_demand]
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: produce error from already failed Future
-  scenarios:
-  - SCN-SLF-001
-  gaps:
-  - GAP-SLF-001
+  scenarios: [SCN-SLF-004]
+  rust_tests: [crates/stream/testkit/tests/flow_from_future_spec.rs::already_failed_future_fails_the_subscriber_of_its_publisher]
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: fails flow from already failed Future even no demands
   scenarios: [SCN-SLF-004]
