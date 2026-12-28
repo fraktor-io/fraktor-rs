@@ -6,8 +6,9 @@
 // the event stream see it.
 //
 // The model settles after each step: what one input starts has ended, except a store call, which waits
-// for the next step. A digit in `waiting` or `handled` is the number of an input, oldest first. An input
-// is a command or a question of the test kit, which the aggregate answers by itself.
+// for the next step. A digit in `waiting`, `handled`, `questions`, `dropped` or `refused` is the number of
+// an input, oldest first, and 0 is an empty row. An input is a command or a question of the test kit,
+// which the aggregate answers by itself.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:103-179, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/RequestingRecoveryPermit.scala:49-89, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:56-211, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:99-387, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/StashManagement.scala:54-105
@@ -44,12 +45,12 @@ module state_sourced_effector_contract {
     proposed: int,
     written: int,
     sent: int,
-    questions: Set[int],
+    questions: int,
     waiting: int,
     before: int,
     handled: int,
-    dropped: Set[int],
-    refused: Set[int],
+    dropped: int,
+    refused: int,
     completed: int,
     failed: int,
     confirmed: int,
@@ -69,8 +70,8 @@ module state_sourced_effector_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/RequestingRecoveryPermit.scala:49-51
   pure val initial: State = {
-    phase: WaitingPermit, visible: 0, stored: 0, revision: 0, proposed: 0, written: 0, sent: 0, questions: Set(),
-    waiting: 0, before: 0, handled: 0, dropped: Set(), refused: Set(), completed: 0, failed: 0, confirmed: 0, foreign: 0,
+    phase: WaitingPermit, visible: 0, stored: 0, revision: 0, proposed: 0, written: 0, sent: 0, questions: 0,
+    waiting: 0, before: 0, handled: 0, dropped: 0, refused: 0, completed: 0, failed: 0, confirmed: 0, foreign: 0,
     stopping: false,
   }
 
@@ -78,16 +79,19 @@ module state_sourced_effector_contract {
   pure def joined(row: int, later: int): int =
     if (later == 0) row else if (later < 10) row * 10 + later else row * 100 + later
 
-  // fraktor-added: the inputs that nobody dropped or refused, in the order of arrival.
-  pure def kept(sent: int, lost: Set[int]): int = {
-    val one = if (sent >= 1 and not(lost.contains(1))) 1 else 0
-    val two = if (sent >= 2 and not(lost.contains(2))) one * 10 + 2 else one
-    if (sent >= 3 and not(lost.contains(3))) two * 10 + 3 else two
-  }
-
   // fraktor-added: whether a row of at most three input numbers contains `d`.
   pure def hasDigit(row: int, d: int): bool =
     row % 10 == d or (row / 10) % 10 == d or row / 100 == d
+
+  // fraktor-added: whether input `d` is a question. 0 is no input.
+  pure def isQuestion(questions: int, d: int): bool = d > 0 and hasDigit(questions, d)
+
+  // fraktor-added: the inputs that nobody dropped or refused, in the order of arrival.
+  pure def kept(sent: int, dropped: int, refused: int): int = {
+    val one = if (sent >= 1 and not(hasDigit(dropped, 1)) and not(hasDigit(refused, 1))) 1 else 0
+    val two = if (sent >= 2 and not(hasDigit(dropped, 2)) and not(hasDigit(refused, 2))) one * 10 + 2 else one
+    if (sent >= 3 and not(hasDigit(dropped, 3)) and not(hasDigit(refused, 3))) two * 10 + 3 else two
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:379-382
   // fraktor-added: what waits here is handled to its end.
@@ -104,15 +108,15 @@ module state_sourced_effector_contract {
   pure def drain(s: State): State = {
     val first = if (s.waiting < 10) s.waiting else s.waiting / 10
     val second = if (s.waiting < 10) 0 else s.waiting % 10
-    if (s.questions.contains(first)) { ...s, phase: Handling, handled: joined(s.handled, first), waiting: second }
-    else if (s.questions.contains(second)) { ...s, phase: Handling, handled: joined(s.handled, s.waiting), waiting: 0 }
+    if (isQuestion(s.questions, first)) { ...s, phase: Handling, handled: joined(s.handled, first), waiting: second }
+    else if (isQuestion(s.questions, second)) { ...s, phase: Handling, handled: joined(s.handled, s.waiting), waiting: 0 }
     else emptied(s)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/StashManagement.scala:54-72
   pure def stash(s: State, input: int): State =
     if (s.waiting < 10) { ...s, waiting: joined(s.waiting, input) }
-    else { ...s, dropped: s.dropped.union(Set(input)) }
+    else { ...s, dropped: joined(s.dropped, input) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/RequestingRecoveryPermit.scala:59-66
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:94-100
@@ -122,7 +126,7 @@ module state_sourced_effector_contract {
     val command = s.sent + 1
     val after = { ...s, sent: command }
     if (s.phase == Handling) drain({ ...after, handled: joined(s.handled, command) })
-    else if (s.stopping) { ...after, refused: s.refused.union(Set(command)) }
+    else if (s.stopping) { ...after, refused: joined(s.refused, command) }
     else stash(after, command)
   }
 
@@ -133,9 +137,9 @@ module state_sourced_effector_contract {
   // fraktor-added: only an actor without a permit treats a question as a command.
   pure def admitQuestion(s: State): State = {
     val question = s.sent + 1
-    val asked = { ...s, sent: question, questions: s.questions.union(Set(question)) }
+    val asked = { ...s, sent: question, questions: joined(s.questions, question) }
     if (s.phase == Handling) { ...asked, handled: joined(s.handled, question) }
-    else if (s.stopping and s.phase == WaitingPermit) { ...asked, refused: s.refused.union(Set(question)) }
+    else if (s.stopping and s.phase == WaitingPermit) { ...asked, refused: joined(s.refused, question) }
     else stash(asked, question)
   }
 
@@ -260,12 +264,11 @@ module state_sourced_effector_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:103
   // fraktor-added: a command overtakes what a question left in the stash, so only commands keep the order.
   val stashPreservedAcrossBackoffRestart: bool = {
-    val lost = state.dropped.union(state.refused)
-    val expected1 = state.sent >= 1 and not(state.dropped.contains(1)) and not(state.refused.contains(1))
-    val expected2 = state.sent >= 2 and not(state.dropped.contains(2)) and not(state.refused.contains(2))
-    val expected3 = state.sent >= 3 and not(state.dropped.contains(3)) and not(state.refused.contains(3))
+    val expected1 = state.sent >= 1 and not(hasDigit(state.dropped, 1)) and not(hasDigit(state.refused, 1))
+    val expected2 = state.sent >= 2 and not(hasDigit(state.dropped, 2)) and not(hasDigit(state.refused, 2))
+    val expected3 = state.sent >= 3 and not(hasDigit(state.dropped, 3)) and not(hasDigit(state.refused, 3))
     and {
-      state.questions == Set() implies joined(state.handled, state.waiting) == kept(state.sent, lost),
+      state.questions == 0 implies joined(state.handled, state.waiting) == kept(state.sent, state.dropped, state.refused),
       expected1 == (hasDigit(state.handled, 1) or hasDigit(state.waiting, 1)),
       expected2 == (hasDigit(state.handled, 2) or hasDigit(state.waiting, 2)),
       expected3 == (hasDigit(state.handled, 3) or hasDigit(state.waiting, 3)),
@@ -282,11 +285,11 @@ module state_sourced_effector_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:101-103
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:299-301
   val aQuestionOutlivesAPoisonPill: bool =
-    (lastAction == Ask and state.phase != WaitingPermit) implies not(state.refused.contains(state.sent))
+    (lastAction == Ask and state.phase != WaitingPermit) implies not(hasDigit(state.refused, state.sent))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/RequestingRecoveryPermit.scala:59-66
   val aQuestionWithoutAPermitGoesWithThePill: bool =
-    (lastAction == Ask and state.phase == WaitingPermit and state.stopping) implies state.refused.contains(state.sent)
+    (lastAction == Ask and state.phase == WaitingPermit and state.stopping) implies hasDigit(state.refused, state.sent)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:101-103
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:299-301
@@ -301,8 +304,8 @@ module state_sourced_effector_contract {
     val first = if (state.before < 10) state.before else state.before / 10
     val second = if (state.before < 10) 0 else state.before % 10
     (lastAction == Load or lastAction == Commit) implies and {
-      state.questions.contains(first) implies (state.phase == Handling and state.waiting == second),
-      state.questions.contains(second) implies state.phase == Handling,
+      isQuestion(state.questions, first) implies (state.phase == Handling and state.waiting == second),
+      isQuestion(state.questions, second) implies state.phase == Handling,
     }
   }
 
@@ -327,7 +330,7 @@ module state_sourced_effector_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorStashOverflowSpec.scala:109-133
   run overflowTest = init.then(arrive).then(grant).then(arrive).then(arrive).then(load)
-    .expect(state.handled == 12 and state.dropped == Set(3) and invariant)
+    .expect(state.handled == 12 and state.dropped == 3 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:331-354
   run conflictTest = init.then(grant).then(load).then(persist).then(arrive).then(arrive).then(conflict).then(load)
@@ -348,7 +351,7 @@ module state_sourced_effector_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:190-191
   run poisonRecoveryTest = init.then(arrive).then(poison).then(arrive).then(grant).then(arrive).then(load)
-    .expect(state.phase == Stopped and state.handled == 1 and state.refused == Set(2, 3) and invariant)
+    .expect(state.phase == Stopped and state.handled == 1 and state.refused == 23 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:357-363
   run poisonWriteTest = init.then(grant).then(load).then(persist).then(arrive).then(poison).then(arrive).then(commit)
@@ -361,7 +364,7 @@ module state_sourced_effector_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:101-103
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:184-198
   run askRecoveryTest = init.then(ask).then(grant).then(arrive).then(ask).then(load).then(poison).then(persist)
-    .then(commit).expect(state.handled == 12 and state.dropped == Set(3) and state.phase == Stopped and invariant)
+    .then(commit).expect(state.handled == 12 and state.dropped == 3 and state.phase == Stopped and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:116-118
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:299-301
@@ -372,21 +375,21 @@ module state_sourced_effector_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:357-361
   run askPoisonedWriteTest = init.then(grant).then(load).then(persist).then(poison).then(arrive).then(ask)
     .then(commit).then(arrive)
-    .expect(state.refused == Set(1) and state.handled == 23 and state.phase == Stopped and invariant)
+    .expect(state.refused == 1 and state.handled == 23 and state.phase == Stopped and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:101-103
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:113-115
   run askPoisonedRecoveryTest = init.then(grant).then(poison).then(arrive).then(ask).then(load).then(ask)
-    .expect(state.refused == Set(1) and state.handled == 23 and state.phase == Handling and invariant)
+    .expect(state.refused == 1 and state.handled == 23 and state.phase == Handling and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/RequestingRecoveryPermit.scala:59-66
   run askPoisonedPermitTest = init.then(ask).then(poison).then(ask).then(grant).then(load)
-    .expect(state.refused == Set(2) and state.handled == 1 and state.phase == Handling and invariant)
+    .expect(state.refused == 2 and state.handled == 1 and state.phase == Handling and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/StashManagement.scala:54-72
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:299-301
   run askOverflowTest = init.then(grant).then(load).then(persist).then(poison).then(ask).then(ask).then(ask)
-    .then(commit).expect(state.dropped == Set(3) and state.handled == 1 and state.waiting == 2 and invariant)
+    .then(commit).expect(state.dropped == 3 and state.handled == 1 and state.waiting == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:103
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:184-198
