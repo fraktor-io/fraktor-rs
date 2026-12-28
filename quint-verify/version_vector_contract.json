@@ -1,5 +1,5 @@
 {
-  "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+  "spec": "crates/distributed-data/kernel-domain/specs/interface/version_vector_contract.qnt",
   "main": "version_vector_contract",
   "invariant": "invariant",
   "max_steps": 1,

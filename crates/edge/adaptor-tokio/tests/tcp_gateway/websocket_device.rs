@@ -4,11 +4,11 @@
 
 use std::net::SocketAddr;
 
-use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage},
   wire::{EdgeFrameDecoder, EdgeWireCodec},
 };
+use fraktor_edge_kernel_domain::EdgeProfile;
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeCodecPort,

@@ -15,7 +15,7 @@ publish = false
 exclude = ["**/*.qnt"]
 
 [dependencies]
-fraktor-edge-domain.workspace = true
+fraktor-edge-kernel-domain.workspace = true
 fraktor-edge-port.workspace = true
 
 [[test]]

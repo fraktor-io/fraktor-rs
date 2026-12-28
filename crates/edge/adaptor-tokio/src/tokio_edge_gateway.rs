@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, Props};
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
+use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use rustls::ServerConfig;
 use tokio::{net::TcpListener, runtime::Handle};
 use tokio_rustls::TlsAcceptor;

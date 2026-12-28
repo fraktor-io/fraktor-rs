@@ -3,7 +3,7 @@
 //! Tests of the `EdgeConfig` entry point.
 
 use fraktor_edge::EdgeConfig;
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
+use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 
 #[test]
 fn each_configuration_selects_its_profile_and_keeps_queued_messages() {
@@ -22,8 +22,8 @@ mod session {
   use std::collections::VecDeque;
 
   use fraktor_edge::EdgeConfig;
-  use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState};
   use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage, EdgeTellOutcome};
+  use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState};
   use fraktor_edge_port::{frame::EdgeFrame, EdgeClockPort, EdgeLinkError, EdgeLinkPort, EdgeTimerPort};
 
   /// Frames sent in one direction of a link.

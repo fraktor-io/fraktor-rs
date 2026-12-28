@@ -52,9 +52,9 @@ A module is ported classic first. Its typed API is a separate crate on top, as i
 |---|---|---|---|
 | `coordination` | actor (622-623) | `fraktor-coordination`, and `fraktor-coordination-kernel-domain` for its pure judgments | `Lease`, used by the lease downing strategy, singleton and sharding |
 | `discovery` | actor (615-616) | `fraktor-discovery` | `ServiceDiscovery` with the config, aggregate and DNS methods |
-| `cluster` | remote, coordination (160-163) | `fraktor-cluster-domain`, `-kernel`, and the bundle `fraktor-cluster` | Membership, gossip, reachability, failure detection, downing, `ClusterActorRefProvider`, `ClusterRemoteWatcher`, cluster-aware routers, `JoinConfigCompatChecker`, multiple data centers |
+| `cluster` | remote, coordination (160-163) | `fraktor-cluster-kernel-domain`, `-kernel`, and the bundle `fraktor-cluster` | Membership, gossip, reachability, failure detection, downing, `ClusterActorRefProvider`, `ClusterRemoteWatcher`, cluster-aware routers, `JoinConfigCompatChecker`, multiple data centers |
 | `cluster-tools` | cluster, coordination (205-208) | `fraktor-cluster-tools` | Singleton, distributed publish-subscribe, cluster client |
-| `distributed-data` | cluster (216-217) | `fraktor-distributed-data-domain`, `-port`, `-kernel`, an adaptor for the durable store, and the bundle | `Replicator`, the CRDTs and the durable store |
+| `distributed-data` | cluster (216-217) | `fraktor-distributed-data-kernel-domain`, `-port`, `-kernel`, an adaptor for the durable store, and the bundle | `Replicator`, the CRDTs and the durable store |
 | `cluster-typed` | actor-typed, cluster, cluster-tools, distributed-data (548-553) | `fraktor-cluster-typed` | Typed `Cluster`, typed singleton, `ClusterReceptionist`, typed distributed data |
 | `cluster-sharding` | cluster, distributed-data, persistence, cluster-tools (188-197) | `fraktor-cluster-sharding-kernel-domain`, `-kernel`, and the bundle | Coordinator, regions, shards, allocation, passivation, remembered entities, coordinator placement (5), rolling update support (6.4) |
 | `cluster-sharding-typed` | cluster-typed, cluster-sharding, optional persistence-typed (567-573) | `fraktor-cluster-sharding-typed` | `ClusterSharding`, `EntityRef`, `ShardedDaemonProcess`, reliable delivery over sharding |
@@ -89,10 +89,10 @@ flowchart TD
   COD["fraktor-coordination-kernel-domain"]
   DI["fraktor-discovery"]
   CK["fraktor-cluster-kernel"]
-  CD["fraktor-cluster-domain"]
+  CD["fraktor-cluster-kernel-domain"]
   CT["fraktor-cluster-tools"]
   DD["fraktor-distributed-data-kernel"]
-  DDD["fraktor-distributed-data-domain"]
+  DDD["fraktor-distributed-data-kernel-domain"]
   DDP["fraktor-distributed-data-port"]
   CTY["fraktor-cluster-typed"]
   SK["fraktor-cluster-sharding-kernel"]
@@ -652,8 +652,8 @@ Every slice starts with the ported specs of Pekko, seen failing. Its contract is
 |---|---|---|---|---|
 | C0 | This document, the tables in 9.3 to 9.8, the dependency checks | `tools/xtask`, `scripts` | The sources named in 9.3 to 9.7 | A |
 | C1 | `Lease`, `LeaseProvider` | `fraktor-coordination`, `fraktor-coordination-kernel-domain` | `coordination/.../scaladsl/Lease.scala:21-63`, `coordination/.../scaladsl/LeaseProvider.scala:43-120` | A |
-| C2 | `Member`, `VectorClock`, `Reachability`, `Gossip`, convergence, leader | `fraktor-cluster-domain` | `Member.scala:83-92`, `:205-251`, `:301-311`, `:352-356`, `VectorClock.scala:126-202`, `Reachability.scala:132-219`, `Gossip.scala:179-281`, `MembershipState.scala:67-96`, `:179-195` | A |
-| C3 | Decisions of the downing strategies | `fraktor-cluster-domain` | `sbr/DowningStrategy.scala:34-65`, `:225-265`, `:371-392` | A |
+| C2 | `Member`, `VectorClock`, `Reachability`, `Gossip`, convergence, leader | `fraktor-cluster-kernel-domain` | `Member.scala:83-92`, `:205-251`, `:301-311`, `:352-356`, `VectorClock.scala:126-202`, `Reachability.scala:132-219`, `Gossip.scala:179-281`, `MembershipState.scala:67-96`, `:179-195` | A |
+| C3 | Decisions of the downing strategies | `fraktor-cluster-kernel-domain` | `sbr/DowningStrategy.scala:34-65`, `:225-265`, `:371-392` | A |
 | C4 | Settings, messages, serializer, comparison of settings at a join | `fraktor-cluster-kernel` | `JoinConfigCompatChecker.scala:30-171`, `JoinConfigCompatCheckCluster.scala:35-56`, `protobuf/ClusterMessageSerializer.scala:103-104`, `:267-288` | B |
 | C5 | `Cluster` extension, provider, remote watcher | `fraktor-cluster-kernel` | `Cluster.scala:93-99`, `:129-144`, `:168-232`, `ClusterActorRefProvider.scala:52-87`, `ClusterRemoteWatcher.scala:40-222` | B |
 | C6 | Seed nodes, join, welcome, gossip, leader, leave, down | `fraktor-cluster-kernel` | `SeedNodeProcess.scala:95-337`, `ClusterDaemon.scala:308-316`, `:499-635`, `:661-1089`, `:1144-1409` | B |
@@ -669,7 +669,7 @@ M1 is complete when three or more nodes become `Up` through a seed node, and the
 | Slice | Contents | Crate | Pekko v2.0.0 | Lane |
 |---|---|---|---|---|
 | S1 | Singleton manager | `fraktor-cluster-tools` | `cluster-tools/.../ClusterSingletonManager.scala:180-1254` | B |
-| S2 | `LWWRegister`, `VersionVector`, state of pruning, size of a majority | `fraktor-distributed-data-domain` | `ddata/LWWRegister.scala:95-208`, `ddata/VersionVector.scala`, `ddata/PruningState.scala`, `ddata/Replicator.scala:2618-2626` | A |
+| S2 | `LWWRegister`, `VersionVector`, state of pruning, size of a majority | `fraktor-distributed-data-kernel-domain` | `ddata/LWWRegister.scala:95-208`, `ddata/VersionVector.scala`, `ddata/PruningState.scala`, `ddata/Replicator.scala:2618-2626` | A |
 | S3 | `Replicator`: read, write, gossip, subscription, pruning | `fraktor-distributed-data-kernel` | `ddata/Replicator.scala:1282-1480` | B |
 | S4 | Allocation, state table of entities, state of the coordinator | `fraktor-cluster-sharding-kernel-domain` | `internal/ClusterShardAllocationMixin.scala:35-114`, `internal/LeastShardAllocationStrategy.scala:53-136`, `ShardCoordinator.scala:335-363`, `Shard.scala:141-287` | A |
 | S5 | `Shard`, `ShardRegion`, idle passivation | `fraktor-cluster-sharding-kernel` | `Shard.scala:425-620`, `ShardRegion.scala:731-957`, `:1044-1379`, `internal/EntityPassivationStrategy.scala:156-177` | B |
@@ -939,7 +939,7 @@ These cannot be built exactly as in Pekko, or differ for a time. **The project o
 
 | # | What Pekko does | Why it cannot be the same | Decision |
 |---|---|---|---|
-| 1 | The seen digest of a gossip is SHA-1 (`Gossip.scala:299-302`) | The kernel has no SHA-1, and the standard library has none. D4 frees the value, not the algorithm that replaces it | A 128-bit hash written in `fraktor-cluster-domain`. The digest only saves a full gossip, and a collision delays convergence until the next change of `seen` |
+| 1 | The seen digest of a gossip is SHA-1 (`Gossip.scala:299-302`) | The kernel has no SHA-1, and the standard library has none. D4 frees the value, not the algorithm that replaces it | A 128-bit hash written in `fraktor-cluster-kernel-domain`. The digest only saves a full gossip, and a collision delays convergence until the next change of `seen` |
 | 2 | `Welcome` and gossip are compressed with gzip (`protobuf/ClusterMessageSerializer.scala:100`, `:129-138`) | The kernel has no gzip. The one in `fraktor-stream-adaptor-deflate` is an adaptor, on which a kernel must not depend | Send them uncompressed in M1. The format is free (D4). Measure the size with C10 and add compression behind a port if it is needed |
 | 3 | Several data centers. The sender between data centers always starts (`ClusterDaemon.scala:595-598`) | It could be built. It is left out of M1 to reach sharding sooner | Any `self-data-center` other than `default` fails at startup, and the actor does not start. A temporary difference with an issue |
 | 4 | `jmx.enabled` is `on` by default (`cluster/src/main/resources/reference.conf:130`) | There is no JMX (3.2) | The two keys are not in the `reference.conf` of fraktor. `off` is accepted, and `on` fails with a message that names the HTTP endpoints |
@@ -1050,7 +1050,7 @@ The timing follows Q2: the durable store comes with remembered entities, right a
 
 **Decision**: the parts that do not need the remote layer start now. The owner approved this on 2026-12-27.
 
-- **Start now (lane A).** C0 to C3, S2 and S4: `fraktor-coordination`, `fraktor-cluster-domain`, `fraktor-distributed-data-domain` and `fraktor-cluster-sharding-kernel-domain`.
+- **Start now (lane A).** C0 to C3, S2 and S4: `fraktor-coordination`, `fraktor-cluster-kernel-domain`, `fraktor-distributed-data-kernel-domain` and `fraktor-cluster-sharding-kernel-domain`.
 - **Wait (lane B).** Every slice of a kernel, from C4 on, waits for #2804 and for a new approval by the owner of sections 9.3 to 9.7. The items of section 9.8 are approved (Q4).
 - **Reason.** These parts are pure decisions and need the most proofs. A change in the remote layer hardly touches them.
 

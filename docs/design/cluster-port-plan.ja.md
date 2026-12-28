@@ -52,9 +52,9 @@ Apache Pekko v2.0.0 のクラスタのモジュールを移植し、Pekko の本
 |---|---|---|---|
 | `coordination` | actor（622-623） | `fraktor-coordination` と、純粋な判定のための `fraktor-coordination-kernel-domain` | `Lease`。リースを使うダウン判定の戦略、シングルトン、シャーディングが使う |
 | `discovery` | actor（615-616） | `fraktor-discovery` | `ServiceDiscovery` と、その config、aggregate、DNS の方式 |
-| `cluster` | remote、coordination（160-163） | `fraktor-cluster-domain`、`-kernel` と、バンドルの `fraktor-cluster` | メンバー管理、ゴシップ、到達可能性、障害検知、ダウン判定、`ClusterActorRefProvider`、`ClusterRemoteWatcher`、クラスタ対応のルーター、`JoinConfigCompatChecker`、複数のデータセンター |
+| `cluster` | remote、coordination（160-163） | `fraktor-cluster-kernel-domain`、`-kernel` と、バンドルの `fraktor-cluster` | メンバー管理、ゴシップ、到達可能性、障害検知、ダウン判定、`ClusterActorRefProvider`、`ClusterRemoteWatcher`、クラスタ対応のルーター、`JoinConfigCompatChecker`、複数のデータセンター |
 | `cluster-tools` | cluster、coordination（205-208） | `fraktor-cluster-tools` | シングルトン、分散 publish-subscribe、クラスタクライアント |
-| `distributed-data` | cluster（216-217） | `fraktor-distributed-data-domain`、`-port`、`-kernel`、永続の保存先の adaptor と、バンドル | `Replicator`、CRDT、永続の保存先 |
+| `distributed-data` | cluster（216-217） | `fraktor-distributed-data-kernel-domain`、`-port`、`-kernel`、永続の保存先の adaptor と、バンドル | `Replicator`、CRDT、永続の保存先 |
 | `cluster-typed` | actor-typed、cluster、cluster-tools、distributed-data（548-553） | `fraktor-cluster-typed` | typed の `Cluster`、typed のシングルトン、`ClusterReceptionist`、typed の分散データ |
 | `cluster-sharding` | cluster、distributed-data、persistence、cluster-tools（188-197） | `fraktor-cluster-sharding-kernel-domain`、`-kernel` と、バンドル | coordinator、region、シャード、割り当て、passivation、記憶するエンティティ、coordinator の配置（5 節）、ローリングアップデートへの対応（6.4 節） |
 | `cluster-sharding-typed` | cluster-typed、cluster-sharding、任意で persistence-typed（567-573） | `fraktor-cluster-sharding-typed` | `ClusterSharding`、`EntityRef`、`ShardedDaemonProcess`、シャーディング越しの信頼できる配達 |
@@ -89,10 +89,10 @@ flowchart TD
   COD["fraktor-coordination-kernel-domain"]
   DI["fraktor-discovery"]
   CK["fraktor-cluster-kernel"]
-  CD["fraktor-cluster-domain"]
+  CD["fraktor-cluster-kernel-domain"]
   CT["fraktor-cluster-tools"]
   DD["fraktor-distributed-data-kernel"]
-  DDD["fraktor-distributed-data-domain"]
+  DDD["fraktor-distributed-data-kernel-domain"]
   DDP["fraktor-distributed-data-port"]
   CTY["fraktor-cluster-typed"]
   SK["fraktor-cluster-sharding-kernel"]
@@ -652,8 +652,8 @@ flowchart TD
 |---|---|---|---|---|
 | C0 | この文書、9.3〜9.8 節の表、依存の検査 | `tools/xtask`, `scripts` | 9.3〜9.7 節に挙げたソース | A |
 | C1 | `Lease`, `LeaseProvider` | `fraktor-coordination`, `fraktor-coordination-kernel-domain` | `coordination/.../scaladsl/Lease.scala:21-63`, `coordination/.../scaladsl/LeaseProvider.scala:43-120` | A |
-| C2 | `Member`、`VectorClock`、`Reachability`、`Gossip`、収束、リーダー | `fraktor-cluster-domain` | `Member.scala:83-92`, `:205-251`, `:301-311`, `:352-356`, `VectorClock.scala:126-202`, `Reachability.scala:132-219`, `Gossip.scala:179-281`, `MembershipState.scala:67-96`, `:179-195` | A |
-| C3 | ダウン判定の戦略の判断 | `fraktor-cluster-domain` | `sbr/DowningStrategy.scala:34-65`, `:225-265`, `:371-392` | A |
+| C2 | `Member`、`VectorClock`、`Reachability`、`Gossip`、収束、リーダー | `fraktor-cluster-kernel-domain` | `Member.scala:83-92`, `:205-251`, `:301-311`, `:352-356`, `VectorClock.scala:126-202`, `Reachability.scala:132-219`, `Gossip.scala:179-281`, `MembershipState.scala:67-96`, `:179-195` | A |
+| C3 | ダウン判定の戦略の判断 | `fraktor-cluster-kernel-domain` | `sbr/DowningStrategy.scala:34-65`, `:225-265`, `:371-392` | A |
 | C4 | 設定、メッセージ、シリアライザ、join のときの設定の照合 | `fraktor-cluster-kernel` | `JoinConfigCompatChecker.scala:30-171`, `JoinConfigCompatCheckCluster.scala:35-56`, `protobuf/ClusterMessageSerializer.scala:103-104`, `:267-288` | B |
 | C5 | `Cluster` の拡張、provider、遠隔の監視者 | `fraktor-cluster-kernel` | `Cluster.scala:93-99`, `:129-144`, `:168-232`, `ClusterActorRefProvider.scala:52-87`, `ClusterRemoteWatcher.scala:40-222` | B |
 | C6 | seed node、join、welcome、ゴシップ、リーダー、leave、down | `fraktor-cluster-kernel` | `SeedNodeProcess.scala:95-337`, `ClusterDaemon.scala:308-316`, `:499-635`, `:661-1089`, `:1144-1409` | B |
@@ -669,7 +669,7 @@ flowchart TD
 | スライス | 中身 | crate | Pekko v2.0.0 | レーン |
 |---|---|---|---|---|
 | S1 | シングルトンの manager | `fraktor-cluster-tools` | `cluster-tools/.../ClusterSingletonManager.scala:180-1254` | B |
-| S2 | `LWWRegister`、`VersionVector`、刈り込みの状態、過半数の計算 | `fraktor-distributed-data-domain` | `ddata/LWWRegister.scala:95-208`, `ddata/VersionVector.scala`, `ddata/PruningState.scala`, `ddata/Replicator.scala:2618-2626` | A |
+| S2 | `LWWRegister`、`VersionVector`、刈り込みの状態、過半数の計算 | `fraktor-distributed-data-kernel-domain` | `ddata/LWWRegister.scala:95-208`, `ddata/VersionVector.scala`, `ddata/PruningState.scala`, `ddata/Replicator.scala:2618-2626` | A |
 | S3 | `Replicator`：読み、書き、ゴシップ、購読、刈り込み | `fraktor-distributed-data-kernel` | `ddata/Replicator.scala:1282-1480` | B |
 | S4 | 配置、エンティティの状態の表、coordinator の状態 | `fraktor-cluster-sharding-kernel-domain` | `internal/ClusterShardAllocationMixin.scala:35-114`, `internal/LeastShardAllocationStrategy.scala:53-136`, `ShardCoordinator.scala:335-363`, `Shard.scala:141-287` | A |
 | S5 | `Shard`、`ShardRegion`、使われないエンティティの passivation | `fraktor-cluster-sharding-kernel` | `Shard.scala:425-620`, `ShardRegion.scala:731-957`, `:1044-1379`, `internal/EntityPassivationStrategy.scala:156-177` | B |
@@ -939,7 +939,7 @@ MBean が出しているもの：
 
 | # | Pekko の動き | 同じにできない理由 | 決定 |
 |---|---|---|---|
-| 1 | ゴシップの「見た」の要約は SHA-1 である（`Gossip.scala:299-302`） | kernel に SHA-1 が無く、標準ライブラリにも無い。D4 が自由にしたのは値で、代わりの方法は決めていない | `fraktor-cluster-domain` に書く 128 ビットのハッシュ。要約はゴシップの全文を省くためだけのもので、衝突しても、`seen` が次に変わるまで収束が遅れるだけである |
+| 1 | ゴシップの「見た」の要約は SHA-1 である（`Gossip.scala:299-302`） | kernel に SHA-1 が無く、標準ライブラリにも無い。D4 が自由にしたのは値で、代わりの方法は決めていない | `fraktor-cluster-kernel-domain` に書く 128 ビットのハッシュ。要約はゴシップの全文を省くためだけのもので、衝突しても、`seen` が次に変わるまで収束が遅れるだけである |
 | 2 | `Welcome` とゴシップを gzip で圧縮する（`protobuf/ClusterMessageSerializer.scala:100`、`:129-138`） | kernel に gzip が無い。`fraktor-stream-adaptor-deflate` にはあるが、adaptor なので kernel は依存できない | M1 では圧縮せずに送る。形式は自由である（D4）。C10 で大きさを測り、要るなら port の後ろに圧縮を足す |
 | 3 | 複数のデータセンター。データセンターの間の送り手は、いつも始まる（`ClusterDaemon.scala:595-598`） | 作ることはできる。シャーディングに早く届くように、M1 から外す | `default` 以外の `self-data-center` は、始めるときに失敗にする。この actor は始めない。Issue を付けた一時的な差分にする |
 | 4 | `jmx.enabled` の初期値は `on` である（`cluster/src/main/resources/reference.conf:130`） | JMX が無い（3.2 節） | 2 つのキーを、fraktor の `reference.conf` に入れない。`off` は受け入れ、`on` は、HTTP のエンドポイントを案内して失敗にする |
@@ -1050,7 +1050,7 @@ Proto.Actor についての同じ問いは、仮想アクターとともに先�
 
 **決定**：remote の層を必要としない部分を、いま始める。オーナーが 2026-12-27 に承認した。
 
-- **いま始めるもの（レーン A）。** C0〜C3、S2、S4。`fraktor-coordination`、`fraktor-cluster-domain`、`fraktor-distributed-data-domain`、`fraktor-cluster-sharding-kernel-domain` である。
+- **いま始めるもの（レーン A）。** C0〜C3、S2、S4。`fraktor-coordination`、`fraktor-cluster-kernel-domain`、`fraktor-distributed-data-kernel-domain`、`fraktor-cluster-sharding-kernel-domain` である。
 - **待つもの（レーン B）。** C4 以降の、kernel のスライスすべて。#2804 と、9.3〜9.7 節についてのオーナーの改めての承認を待つ。9.8 節の項目は承認済みである（Q4）。
 - **理由。** 始める部分は純粋な判断で、証明が最も要る所である。remote の層が変わっても、ほとんど影響を受けない。
 

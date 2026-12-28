@@ -12,7 +12,7 @@ use std::{
   task::{ready, Context, Poll},
 };
 
-use fraktor_edge_domain::EdgeProfile;
+use fraktor_edge_kernel_domain::EdgeProfile;
 use futures_util::{Sink, Stream};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_tungstenite::{

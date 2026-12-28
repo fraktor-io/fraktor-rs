@@ -10,8 +10,8 @@ use std::{
   sync::atomic::{AtomicU64, Ordering},
 };
 
-use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::wire::EdgeFrameDecoder;
+use fraktor_edge_kernel_domain::EdgeProfile;
 use fraktor_edge_port::EdgeLinkError;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

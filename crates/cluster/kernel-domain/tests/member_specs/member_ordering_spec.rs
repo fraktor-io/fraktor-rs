@@ -22,7 +22,7 @@ use std::{
   hash::{BuildHasher, RandomState},
 };
 
-use fraktor_cluster_domain::member::{Member, MemberStatus, NodeKey};
+use fraktor_cluster_kernel_domain::member::{Member, MemberStatus, NodeKey};
 
 use crate::support::{joining, node, with_status, Node};
 

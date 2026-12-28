@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, Props};
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
+use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use rustls::ServerConfig;
 use tokio::{net::TcpListener, runtime::Handle};
 use tokio_rustls::TlsAcceptor;
@@ -29,7 +29,7 @@ pub(crate) struct HubListener {
 /// Each authenticated device is assigned a child proxy actor inside the host actor system. Inbound
 /// `EdgeMessage` frames from a device are forwarded to `receiver` with the device's proxy
 /// [`ActorRef`] as sender, and cluster actors may send `tell` or `ask` messages directly to that
-/// proxy [`ActorRef`] while respecting `fraktor-edge-domain` credit limits and bounded offline
+/// proxy [`ActorRef`] while respecting `fraktor-edge-kernel-domain` credit limits and bounded offline
 /// buffering.
 ///
 /// Stopping the hub actor closes all listeners, stops its child proxy actors (dead-lettering any

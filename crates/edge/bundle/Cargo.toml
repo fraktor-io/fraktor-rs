@@ -23,8 +23,8 @@ tokio = ["dep:fraktor-actor-kernel", "dep:fraktor-edge-adaptor-tokio", "dep:toki
 [dependencies]
 fraktor-actor-kernel = { workspace = true, optional = true }
 fraktor-edge-adaptor-tokio = { workspace = true, optional = true }
-fraktor-edge-domain.workspace = true
 fraktor-edge-kernel.workspace = true
+fraktor-edge-kernel-domain.workspace = true
 fraktor-edge-port.workspace = true
 tokio = { version = "1", default-features = false, features = ["net", "rt"], optional = true }
 

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_distributed_data_domain::pruning_state::AddressedNode;
+use fraktor_distributed_data_kernel_domain::pruning_state::AddressedNode;
 
 /// Port and uid of a node on one host. The derived order compares the address and then the signed uid, as
 /// `Member.scala:352-356` does.

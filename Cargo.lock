@@ -457,7 +457,7 @@ name = "fraktor-actor-typed-domain"
 version = "0.0.0"
 
 [[package]]
-name = "fraktor-cluster-domain"
+name = "fraktor-cluster-kernel-domain"
 version = "0.0.0"
 
 [[package]]
@@ -493,7 +493,7 @@ name = "fraktor-coordination-kernel-domain"
 version = "0.0.0"
 
 [[package]]
-name = "fraktor-distributed-data-domain"
+name = "fraktor-distributed-data-kernel-domain"
 version = "0.0.0"
 
 [[package]]
@@ -503,8 +503,8 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-edge-adaptor-tokio",
- "fraktor-edge-domain",
  "fraktor-edge-kernel",
+ "fraktor-edge-kernel-domain",
  "fraktor-edge-port",
  "rcgen",
  "rustls",
@@ -519,8 +519,8 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-edge-domain",
  "fraktor-edge-kernel",
+ "fraktor-edge-kernel-domain",
  "fraktor-edge-port",
  "fraktor-testkit-itf",
  "futures-util",
@@ -535,20 +535,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "fraktor-edge-domain"
-version = "0.0.0"
-
-[[package]]
 name = "fraktor-edge-kernel"
 version = "0.0.0"
 dependencies = [
- "fraktor-edge-domain",
+ "fraktor-edge-kernel-domain",
  "fraktor-edge-port",
  "fraktor-testkit-itf",
  "quint-connect",
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "fraktor-edge-kernel-domain"
+version = "0.0.0"
 
 [[package]]
 name = "fraktor-edge-port"

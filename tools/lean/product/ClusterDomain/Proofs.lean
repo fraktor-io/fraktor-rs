@@ -1,4 +1,4 @@
-/- Proofs about the decisions of `fraktor-cluster-domain` (#884).
+/- Proofs about the decisions of `fraktor-cluster-kernel-domain` (#884).
 
 The statements translate `member_status_contract.qnt` (`statusChangesFollowTheTable`,
 `olderMeansLowerNumberThenAddress`, `mergeKeepsTheFurthestStatus`, `nodesOrderByAddressThenSignedUid`)
@@ -9,7 +9,7 @@ import ClusterDomain.Spec
 
 namespace ClusterDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_cluster_domain ClusterDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_cluster_kernel_domain ClusterDomain.Spec
 open member.member_status member.up_number member.age_comparison member.merge_comparison
 open member.node_uid app_version.version_parts
 

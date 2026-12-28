@@ -1,5 +1,5 @@
 {
-  "spec": "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt",
+  "spec": "crates/distributed-data/kernel-domain/specs/interface/lww_register_contract.qnt",
   "main": "lww_register_contract",
   "invariant": "invariant",
   "max_steps": 3,

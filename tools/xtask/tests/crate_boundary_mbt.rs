@@ -243,7 +243,7 @@ impl Driver for KernelReplay {
         optional = bool::deserialize(picked_optional.clone()).unwrap() && kind != "dev";
         kernel_edge(&picked("package"), &picked("dependency"), &kind)
       },
-      | "mutantClusterDomain" => kernel_edge("fraktor-cluster-domain", "fraktor-config-kernel", "normal"),
+      | "mutantClusterDomain" => kernel_edge("fraktor-cluster-kernel-domain", "fraktor-config-kernel", "normal"),
       | "mutantClusterEntry" => kernel_edge(CLUSTER_KERNEL, "fraktor-config", "normal"),
       | "mutantClusterDev" => kernel_edge(CLUSTER_KERNEL, "fraktor-config-kernel", "dev"),
       | "mutantClusterFacade" => kernel_edge("fraktor-cluster", "fraktor-config-kernel", "normal"),
@@ -346,7 +346,7 @@ fn crate_boundary_replays_the_cluster_family() {
   ] {
     assert!(declared.iter().any(|entry| entry.edge == edge), "{edge:?} is never replayed");
   }
-  for package in ["fraktor-cluster-domain", "fraktor-distributed-data-port", "fraktor-cluster-sharding-kernel"] {
+  for package in ["fraktor-cluster-kernel-domain", "fraktor-distributed-data-port", "fraktor-cluster-sharding-kernel"] {
     assert!(declared.iter().any(|entry| entry.edge.0 == package), "{package} is never replayed");
   }
   for package in ["fraktor-cluster", "fraktor-distributed-data", "fraktor-cluster-sharding"] {
@@ -388,7 +388,7 @@ fn crate_boundary_rejects_an_exception_for_any_table() {
 
 #[test]
 fn crate_boundary_rejects_a_cluster_exception_for_the_domain() {
-  let edge = kernel_edge("fraktor-cluster-domain", "fraktor-config-kernel", "normal");
+  let edge = kernel_edge("fraktor-cluster-kernel-domain", "fraktor-config-kernel", "normal");
   assert_kernel_mutant_rejected("clusterStepDomain", "mutantClusterDomain", edge, "reaches-config");
 }
 

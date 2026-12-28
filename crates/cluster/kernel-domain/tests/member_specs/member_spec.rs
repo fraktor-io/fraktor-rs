@@ -16,7 +16,7 @@
 
 //! The transitions, the age and the priority of `Member.scala`, which has no spec of its own.
 
-use fraktor_cluster_domain::{
+use fraktor_cluster_kernel_domain::{
   app_version::AppVersion,
   member::{
     DataCenter, DifferentDataCenters, Member,

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_distributed_data_domain::majority_size;
+use fraktor_distributed_data_kernel_domain::majority_size;
 
 #[test]
 fn respect_majority_min_cap() {

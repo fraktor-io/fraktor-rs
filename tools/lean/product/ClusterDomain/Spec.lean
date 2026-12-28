@@ -1,11 +1,11 @@
-/- The rules of `crates/cluster/domain/specs/interface/member_status_contract.qnt` and
+/- The rules of `crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt` and
 `app_version_contract.qnt`, with the lines of Apache Pekko v2.0.0 that each of them translates. -/
 import ClusterDomain.Types
 import Mathlib.Data.List.DropRight
 
 namespace ClusterDomain.Spec
 
-open Aeneas.Std fraktor_cluster_domain
+open Aeneas.Std fraktor_cluster_kernel_domain
 open member.member_status
 
 deriving instance DecidableEq for MemberStatus

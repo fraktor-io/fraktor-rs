@@ -21,7 +21,7 @@ use std::{
   hash::{BuildHasher, RandomState},
 };
 
-use fraktor_cluster_domain::app_version::{AppVersion, AppVersionError};
+use fraktor_cluster_kernel_domain::app_version::{AppVersion, AppVersionError};
 
 fn version(text: &str) -> AppVersion {
   AppVersion::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))

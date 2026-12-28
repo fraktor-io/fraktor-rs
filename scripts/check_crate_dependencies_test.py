@@ -27,10 +27,10 @@ ACTOR_KERNEL_LAYER = {"fraktor-actor-port", "fraktor-actor-kernel-domain", "frak
 CLUSTER_DIRECTIONS = {
     "fraktor-coordination": {*ACTOR_KERNEL_LAYER, "fraktor-coordination-kernel-domain"},
     "fraktor-coordination-kernel-domain": set(),
-    "fraktor-cluster-domain": set(),
+    "fraktor-cluster-kernel-domain": set(),
     "fraktor-cluster-kernel": {
         *ACTOR_KERNEL_LAYER,
-        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel-domain",
         "fraktor-coordination",
         "fraktor-remote-kernel",
         "fraktor-config-kernel",
@@ -46,19 +46,19 @@ CLUSTER_DIRECTIONS = {
     },
     "fraktor-cluster-tools": {
         *ACTOR_KERNEL_LAYER,
-        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel-domain",
         "fraktor-cluster-kernel",
         "fraktor-coordination",
         "fraktor-remote-kernel",
     },
-    "fraktor-distributed-data-domain": set(),
+    "fraktor-distributed-data-kernel-domain": set(),
     "fraktor-distributed-data-port": set(),
     "fraktor-distributed-data-kernel": {
         *ACTOR_KERNEL_LAYER,
-        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel-domain",
         "fraktor-cluster-kernel",
         "fraktor-remote-kernel",
-        "fraktor-distributed-data-domain",
+        "fraktor-distributed-data-kernel-domain",
         "fraktor-distributed-data-port",
     },
     "fraktor-distributed-data-adaptor-lmdb": {"fraktor-distributed-data-port"},
@@ -74,23 +74,23 @@ CLUSTER_DIRECTIONS = {
     "fraktor-cluster-typed": {
         *ACTOR_KERNEL_LAYER,
         "fraktor-actor-typed",
-        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel-domain",
         "fraktor-cluster-kernel",
         "fraktor-cluster-tools",
         "fraktor-coordination",
         "fraktor-remote-kernel",
-        "fraktor-distributed-data-domain",
+        "fraktor-distributed-data-kernel-domain",
         "fraktor-distributed-data-kernel",
     },
     "fraktor-cluster-sharding-kernel-domain": set(),
     "fraktor-cluster-sharding-kernel": {
         *ACTOR_KERNEL_LAYER,
-        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel-domain",
         "fraktor-cluster-kernel",
         "fraktor-cluster-tools",
         "fraktor-coordination",
         "fraktor-remote-kernel",
-        "fraktor-distributed-data-domain",
+        "fraktor-distributed-data-kernel-domain",
         "fraktor-distributed-data-kernel",
         "fraktor-cluster-sharding-kernel-domain",
     },
@@ -107,11 +107,11 @@ CLUSTER_DIRECTIONS = {
     "fraktor-cluster-sharding-typed": {
         *ACTOR_KERNEL_LAYER,
         "fraktor-actor-typed",
-        "fraktor-cluster-domain",
+        "fraktor-cluster-kernel-domain",
         "fraktor-cluster-kernel",
         "fraktor-cluster-tools",
         "fraktor-cluster-typed",
-        "fraktor-distributed-data-domain",
+        "fraktor-distributed-data-kernel-domain",
         "fraktor-distributed-data-kernel",
         "fraktor-cluster-sharding-kernel-domain",
         "fraktor-cluster-sharding-kernel",
@@ -173,17 +173,17 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             package("fraktor-testkit", ("fraktor-actor", None)),
             package("fraktor-actor-typed", ("fraktor-actor-kernel", None), ("fraktor-actor-typed-domain", None)),
             package("fraktor-actor-typed-domain"),
-            package("fraktor-edge-domain"),
+            package("fraktor-edge-kernel-domain"),
             package("fraktor-edge-port"),
             package(
                 "fraktor-edge-kernel",
-                ("fraktor-edge-domain", None),
+                ("fraktor-edge-kernel-domain", None),
                 ("fraktor-edge-port", None),
                 ("fraktor-actor-kernel-domain", None),
             ),
             package(
                 "fraktor-edge-adaptor-tokio",
-                ("fraktor-edge-domain", None),
+                ("fraktor-edge-kernel-domain", None),
                 ("fraktor-edge-port", None),
                 ("fraktor-edge-kernel", None),
                 ("fraktor-actor-kernel", None),
@@ -196,7 +196,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             ),
             package(
                 "fraktor-edge",
-                ("fraktor-edge-domain", None),
+                ("fraktor-edge-kernel-domain", None),
                 ("fraktor-edge-port", None),
                 ("fraktor-edge-kernel", None),
                 ("fraktor-edge-adaptor-tokio", None),
@@ -318,8 +318,8 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-actor-typed-domain is missing from Cargo metadata",
                 "fraktor-edge is missing from Cargo metadata",
                 "fraktor-edge-adaptor-tokio is missing from Cargo metadata",
-                "fraktor-edge-domain is missing from Cargo metadata",
                 "fraktor-edge-kernel is missing from Cargo metadata",
+                "fraktor-edge-kernel-domain is missing from Cargo metadata",
                 "fraktor-edge-port is missing from Cargo metadata",
                 "fraktor-stream is missing from Cargo metadata",
                 "fraktor-stream-adaptor-deflate is missing from Cargo metadata",
@@ -506,8 +506,8 @@ class CrateDependenciesTest(unittest.TestCase):
             ("fraktor-persistence-kernel", "fraktor-cluster-kernel"),
             ("fraktor-persistence", "fraktor-coordination"),
             ("unlisted-tool", "fraktor-coordination-kernel-domain"),
-            ("unlisted-tool", "fraktor-cluster-domain"),
-            ("unlisted-tool", "fraktor-distributed-data-domain"),
+            ("unlisted-tool", "fraktor-cluster-kernel-domain"),
+            ("unlisted-tool", "fraktor-distributed-data-kernel-domain"),
             ("unlisted-tool", "fraktor-cluster-sharding-kernel-domain"),
         )
         metadata = workspace(package("fraktor-actor-adaptor-std"))
@@ -537,7 +537,7 @@ class CrateDependenciesTest(unittest.TestCase):
     def test_external_crates_of_the_cluster_crates(self) -> None:
         adaptor = "fraktor-distributed-data-adaptor-lmdb"
         cases = {
-            ("fraktor-cluster-domain", "spin", "dev"): "depends on spin (dev)",
+            ("fraktor-cluster-kernel-domain", "spin", "dev"): "depends on spin (dev)",
             ("fraktor-distributed-data-port", "tracing", None): "depends on tracing (normal)",
             ("fraktor-cluster-kernel", "tracing", "dev"): "depends on the logging facade tracing (dev)",
             ("fraktor-cluster-kernel", "spin", None): None,
@@ -890,7 +890,7 @@ class CrateDependenciesTest(unittest.TestCase):
 
     def test_edge_domain_and_port_are_dependency_free(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
-        for name in ("fraktor-edge-domain", "fraktor-edge-port"):
+        for name in ("fraktor-edge-kernel-domain", "fraktor-edge-port"):
             for target in ("fraktor-actor-kernel-domain", "serde"):
                 with self.subTest(name=name, target=target):
                     metadata = workspace(adaptor)
