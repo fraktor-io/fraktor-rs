@@ -31,7 +31,7 @@ use fraktor_actor_typed_kernel::{
 use fraktor_persistence_kernel::{extension::PluginSettings, journal::AsyncWriteJournal};
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_testkit::dilated;
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   behavior::{Effect, EventSourcedBehavior},
   signal::{EffectorSignal, EventSourcedSignal},
   EventSourcedEffector, EventSourcedEffectorConfig,

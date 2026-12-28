@@ -25,11 +25,11 @@ use fraktor_actor_typed_kernel::{
   behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy},
   eventstream::{DeadLetter, EventStream},
 };
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
+use fraktor_persistence_typed_kernel::{
   durable_state::{DurableStateBehavior, Effect},
   SnapshotAdapter,
 };
-use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 
 use crate::{
   effector::{lost_messages, run_until_idle},

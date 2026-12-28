@@ -69,7 +69,7 @@ where
   /// Panics if the persistence identifier is blank.
   ///
   /// ```compile_fail
-  /// use fraktor_persistence_typed::behavior::{Effect,EventSourcedBehavior};
+  /// use fraktor_persistence_typed_kernel::behavior::{Effect,EventSourcedBehavior};
   /// let b = EventSourcedBehavior::<(),i32,i32>::with_enforced_replies(
   ///   "count",0,|_,_| Effect::persist(1),|s,e|s+e);
   /// ```

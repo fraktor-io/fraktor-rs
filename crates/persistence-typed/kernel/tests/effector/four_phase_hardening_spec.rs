@@ -52,11 +52,11 @@ use fraktor_persistence_kernel::{
 use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
 };
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
+use fraktor_persistence_typed_kernel::{
   signal::{EffectorSignal, EventSourcedSignal},
   EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig,
 };
-use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 use fraktor_testkit_typed::ManualTime;
 
 use crate::{

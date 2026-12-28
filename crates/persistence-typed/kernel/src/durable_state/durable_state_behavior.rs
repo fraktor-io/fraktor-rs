@@ -48,7 +48,7 @@ type Handler<M, S> = dyn Fn(&S, &M, &StateSourcedEffector<S, M>) -> Effect<S> + 
 ///
 /// use fraktor_actor_typed_kernel::behavior::Behavior;
 /// use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
-/// use fraktor_persistence_typed::durable_state::{DurableStateBehavior, Effect};
+/// use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
 ///
 /// let store = Arc::new(InMemoryDurableStateStore::new());
 /// let _counter: Behavior<i32> =
@@ -96,7 +96,7 @@ where
   /// use std::sync::Arc;
   ///
   /// use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
-  /// use fraktor_persistence_typed::durable_state::{DurableStateBehavior, Effect};
+  /// use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect};
   ///
   /// let store = Arc::new(InMemoryDurableStateStore::new());
   /// let _counter = DurableStateBehavior::with_enforced_replies("counter", 0, store, |total, amount: &i32| {

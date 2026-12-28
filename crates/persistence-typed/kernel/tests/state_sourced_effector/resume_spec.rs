@@ -22,7 +22,7 @@ use fraktor_actor_typed_kernel::{
   behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy},
 };
 use fraktor_persistence_kernel::extension::PersistenceSetup;
-use fraktor_persistence_typed::state::{DurableStateSignal, StateEffectorSignal, StateSourcedEffectorConfig};
+use fraktor_persistence_typed_kernel::state::{DurableStateSignal, StateEffectorSignal, StateSourcedEffectorConfig};
 
 use super::{
   account::{note, run, store, Do, Fixture},

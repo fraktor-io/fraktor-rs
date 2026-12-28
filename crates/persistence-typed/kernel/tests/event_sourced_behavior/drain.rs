@@ -22,7 +22,7 @@ use fraktor_actor_typed_kernel::{
   behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy},
   eventstream::{DeadLetter, EventStream},
 };
-use fraktor_persistence_typed::behavior::{Effect, EventSourcedBehavior};
+use fraktor_persistence_typed_kernel::behavior::{Effect, EventSourcedBehavior};
 use fraktor_testkit_typed::ManualTime;
 use std::{
   sync::{Arc, Mutex},

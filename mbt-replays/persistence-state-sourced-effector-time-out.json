@@ -2,13 +2,13 @@
   "spec": "crates/persistence-typed/kernel/specs/interface/state_sourced_effector_contract.qnt",
   "source": "crates/persistence-typed/kernel/tests/state_sourced_effector/replay.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-persistence-typed",
+  "target_crate": "fraktor-persistence-typed-kernel",
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
     "persistence-state-sourced-effector-mutants"
   ],
-  "package": "fraktor-persistence-typed",
+  "package": "fraktor-persistence-typed-kernel",
   "target": "state_sourced_effector_mbt_test",
   "job": "quint",
   "step": "Persistence typed state-sourced MBT",

@@ -2,13 +2,13 @@
   "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_bridge_contract.qnt",
   "source": "crates/persistence-typed/kernel/tests/event_sourced_behavior/replay.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-persistence-typed",
+  "target_crate": "fraktor-persistence-typed-kernel",
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
     "persistence-event-sourced-behavior-bridge-mutants"
   ],
-  "package": "fraktor-persistence-typed",
+  "package": "fraktor-persistence-typed-kernel",
   "target": "event_sourced_behavior_mbt_test",
   "job": "quint",
   "step": "Persistence typed behavior MBT",

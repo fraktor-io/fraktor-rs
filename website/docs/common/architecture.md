@@ -68,7 +68,7 @@ Cross-subsystem dependencies follow the same rule:
 - `fraktor-stream-typed-kernel` depends on `fraktor-actor-kernel`, `fraktor-actor-typed-kernel`, and `fraktor-stream-kernel`, connecting typed actors to stream stages.
 - `fraktor-remote-kernel` depends on `fraktor-remote-port`, `fraktor-remote-domain`, `fraktor-actor-kernel`, `fraktor-actor-domain`, and `fraktor-actor-port`, keeping the remote protocol sans-IO.
 - `fraktor-persistence-kernel` depends on `fraktor-persistence-port`, `fraktor-persistence-domain`, `fraktor-actor-kernel`, and `fraktor-actor-port`.
-- `fraktor-persistence-typed` builds on `fraktor-persistence-kernel`, `fraktor-persistence-port`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-actor-typed-kernel`, `fraktor-actor-kernel`, and `fraktor-actor-port`. No classic persistence crate depends on `fraktor-persistence-typed-domain`.
+- `fraktor-persistence-typed-kernel` builds on `fraktor-persistence-kernel`, `fraktor-persistence-port`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-actor-typed-kernel`, `fraktor-actor-kernel`, and `fraktor-actor-port`. No classic persistence crate depends on `fraktor-persistence-typed-domain`.
 - The `fraktor-config-*` and `fraktor-edge*` crates depend only on crates of their own group.
 - Testkits (`fraktor-testkit`, `fraktor-testkit-typed`, `fraktor-stream-testkit`, `fraktor-remote-testkit`, and `fraktor-persistence-testkit`) sit outside production crates so test-only helpers never leak into production builds.
 

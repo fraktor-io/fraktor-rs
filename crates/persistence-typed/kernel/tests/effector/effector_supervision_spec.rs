@@ -26,7 +26,7 @@ use fraktor_actor_typed_kernel::{
   behavior::{poison_pill::PoisonPill, Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_persistence_typed::EventSourcedEffector;
+use fraktor_persistence_typed_kernel::EventSourcedEffector;
 use fraktor_testkit_typed::ManualTime;
 
 use crate::aggregate_fixture::{

@@ -257,7 +257,7 @@ impl<T: 'static> StashBuffer<T> {
   /// returns it and leaves the rest in the buffer, as Pekko's
   /// `interpretOne` does.
   ///
-  /// Inside the `EventSourcedEffector` of `fraktor-persistence-typed`, the call returns before
+  /// Inside the `EventSourcedEffector` of `fraktor-persistence-typed-kernel`, the call returns before
   /// `behavior` handles a message. The effector then hands over the messages one by one, each after
   /// the write of the one before, and only then passes the message through `wrap`. Until their turn
   /// the messages stay in the buffer as they were stashed. When `behavior` unstashes from this

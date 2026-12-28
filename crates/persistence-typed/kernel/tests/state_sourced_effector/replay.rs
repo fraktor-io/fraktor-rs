@@ -37,7 +37,7 @@ use fraktor_persistence_kernel::{
   permitter::{RecoveryPermitGranted, RequestRecoveryPermit, ReturnRecoveryPermit},
 };
 use fraktor_persistence_testkit::dilated;
-use fraktor_persistence_typed::state::{
+use fraktor_persistence_typed_kernel::state::{
   DurableStateSignal, StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};

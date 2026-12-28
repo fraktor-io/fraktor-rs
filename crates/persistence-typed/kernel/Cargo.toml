@@ -1,5 +1,5 @@
 [package]
-name = "fraktor-persistence-typed"
+name = "fraktor-persistence-typed-kernel"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true

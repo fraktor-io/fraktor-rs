@@ -23,7 +23,7 @@ use super::Effect;
 /// An effect with a decision about the reply. It cannot stop the aggregate any more:
 ///
 /// ```compile_fail,E0599
-/// use fraktor_persistence_typed::durable_state::{Effect, ReplyEffect};
+/// use fraktor_persistence_typed_kernel::durable_state::{Effect, ReplyEffect};
 /// let effect: ReplyEffect<i32> = Effect::no_reply().into();
 /// effect.then_stop();
 /// ```

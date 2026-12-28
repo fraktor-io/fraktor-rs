@@ -18,7 +18,7 @@
 
 /// Starts the callback of a write, or the turn of a stashed message, inside an aggregate.
 ///
-/// Only for `EventSourcedEffector` of `fraktor-persistence-typed`. No interceptor gets it as a message,
+/// Only for `EventSourcedEffector` of `fraktor-persistence-typed-kernel`. No interceptor gets it as a message,
 /// not even one of `Box<dyn Any + Send>`: it is not a command, and a transformer could not pass it on.
 #[doc(hidden)]
 pub struct EffectorTurn;

@@ -5,7 +5,7 @@
   "target_crate": "fraktor-persistence-typed-domain",
   "role": "negative",
   "mode": "quint-connect",
-  "package": "fraktor-persistence-typed",
+  "package": "fraktor-persistence-typed-kernel",
   "target": "effector",
   "test": "persistence_typed_domain_judgments_mbt_test::typed_domain_judgments_rejects_broken_runs",
   "job": "quint",

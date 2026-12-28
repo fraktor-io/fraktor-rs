@@ -693,7 +693,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "fraktor-persistence-typed"
+name = "fraktor-persistence-typed-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fraktor-persistence-typed-kernel"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor",
@@ -712,10 +716,6 @@ dependencies = [
  "serde_json",
  "spin",
 ]
-
-[[package]]
-name = "fraktor-persistence-typed-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-remote"

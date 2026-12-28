@@ -50,7 +50,7 @@ use fraktor_persistence_kernel::{
 use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
 };
-use fraktor_persistence_typed::{EffectorError, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig};
+use fraktor_persistence_typed_kernel::{EffectorError, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::{Deserialize, Serialize};
 

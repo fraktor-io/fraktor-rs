@@ -57,7 +57,7 @@ use crate::{
 ///   behavior::{Behavior, Behaviors},
 ///   context::ActorContext,
 /// };
-/// use fraktor_persistence_typed::EventSourcedEffector;
+/// use fraktor_persistence_typed_kernel::EventSourcedEffector;
 ///
 /// struct Added(u32);
 /// struct Add(u32);

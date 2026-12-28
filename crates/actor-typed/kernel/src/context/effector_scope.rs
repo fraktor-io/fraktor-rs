@@ -30,7 +30,7 @@ use crate::{
 
 /// Tells supervisors and stashes that they run inside an effector.
 ///
-/// Only for `EventSourcedEffector` of `fraktor-persistence-typed`. The scope of every other actor
+/// Only for `EventSourcedEffector` of `fraktor-persistence-typed-kernel`. The scope of every other actor
 /// never runs. While it runs:
 ///
 /// - When restart admission is disabled, no supervisor restarts.

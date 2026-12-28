@@ -26,7 +26,7 @@ use fraktor_actor_typed_kernel::{
   behavior::{poison_pill::PoisonPill, Behaviors, Signal},
   context::ActorContext,
 };
-use fraktor_persistence_typed::{signal::EffectorSignal, EventSourcedEffector};
+use fraktor_persistence_typed_kernel::{signal::EffectorSignal, EventSourcedEffector};
 
 use crate::aggregate_fixture::{
   aggregate, config, lost_commands, note, plain, resuming, run_until_idle, stopping, test_kit_with_journal, Answer,

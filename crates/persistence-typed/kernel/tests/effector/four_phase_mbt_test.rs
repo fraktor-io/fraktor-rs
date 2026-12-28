@@ -60,11 +60,11 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
+use fraktor_persistence_typed_kernel::{
   signal::{EffectorSignal, EventSourcedSignal},
   EventSourcedEffector, EventSourcedEffectorConfig, SnapshotAdapter,
 };
-use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State as QuintState, Step};
 use serde::{Deserialize, Serialize};

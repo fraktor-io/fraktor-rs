@@ -49,11 +49,11 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
+use fraktor_persistence_typed_kernel::{
   signal::{EffectorSignal, EventSourcedSignal},
   EventSourcedEffector, EventSourcedEffectorConfig, SnapshotAdapter,
 };
-use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 use fraktor_testkit_typed::ManualTime;
 
 use crate::aggregate_fixture::{run_until_idle, test_kit_with_setup, Event, IdAdapter, State, TestKit};
