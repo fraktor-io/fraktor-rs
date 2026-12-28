@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_distributed_data_domain::pruning_state::{PruningInitialized, PruningPerformed, PruningState};
+use fraktor_distributed_data_kernel_domain::pruning_state::{PruningInitialized, PruningPerformed, PruningState};
 
 use crate::support::{Node, NODE_1, NODE_2, NODE_3, NODE_4};
 

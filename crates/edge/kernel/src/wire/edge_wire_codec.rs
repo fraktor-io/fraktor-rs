@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_edge_domain::EdgeProfile;
+use fraktor_edge_kernel_domain::EdgeProfile;
 use fraktor_edge_port::{frame::EdgeFrame, EdgeCodecPort, EdgeLinkError};
 
 use super::{EdgeFrameDecoder, FrameHeader};

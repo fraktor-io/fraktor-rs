@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Replays the contracts of `crates/cluster/domain/specs/interface`,
+//! Replays the contracts of `crates/cluster/kernel-domain/specs/interface`,
 //! `crates/cluster-sharding/kernel-domain/specs/interface` and
-//! `crates/distributed-data/domain/specs/interface` on the crates.
+//! `crates/distributed-data/kernel-domain/specs/interface` on the crates.
 
 mod app_version_mbt;
 mod coordinator_state_mbt;

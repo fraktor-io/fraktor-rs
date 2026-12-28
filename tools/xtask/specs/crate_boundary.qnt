@@ -16,7 +16,7 @@ module crate_boundary {
   // The bundles of the cluster family (docs/design/cluster-port-plan.md section 2).
   pure val CLUSTER_FACADES = Set("fraktor-cluster", "fraktor-distributed-data", "fraktor-cluster-sharding")
   // The cluster crates without the approved exception: one of each layer.
-  pure val CLUSTER_OTHERS = Set("fraktor-cluster-domain", "fraktor-distributed-data-port",
+  pure val CLUSTER_OTHERS = Set("fraktor-cluster-kernel-domain", "fraktor-distributed-data-port",
     "fraktor-cluster-tools", "fraktor-cluster-sharding-kernel", "fraktor-cluster-typed")
   pure val OTHERS = Set("fraktor-actor-kernel", "fraktor-stream-port", "fraktor-remote-domain",
     "fraktor-actor-adaptor-std", "fraktor-remote-kernel", "fraktor-cluster-kernel").union(CLUSTER_OTHERS)
@@ -147,7 +147,7 @@ module crate_boundary {
     kind: "build", optional: false, path: true })
 
   // Negative control: the exception covers a cluster domain crate as well.
-  action mutantClusterDomain = declareWaved({ package: "fraktor-cluster-domain", dependency: "fraktor-config-kernel",
+  action mutantClusterDomain = declareWaved({ package: "fraktor-cluster-kernel-domain", dependency: "fraktor-config-kernel",
     kind: "normal", optional: false, path: true })
 
   // Negative control: the exception covers the config bundle.
@@ -268,7 +268,7 @@ module crate_boundary {
         optional: false, path: true }))
       .then(declare({ package: "fraktor-cluster-kernel", dependency: "fraktor-config", kind: "normal",
         optional: false, path: true }))
-      .then(declare({ package: "fraktor-cluster-domain", dependency: "fraktor-config-kernel", kind: "normal",
+      .then(declare({ package: "fraktor-cluster-kernel-domain", dependency: "fraktor-config-kernel", kind: "normal",
         optional: false, path: true }))
       .then(declare({ package: "fraktor-distributed-data-port", dependency: "fraktor-config-kernel",
         kind: "normal", optional: false, path: true }))

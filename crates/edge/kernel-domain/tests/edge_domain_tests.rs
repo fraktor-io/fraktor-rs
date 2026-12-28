@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit tests for `fraktor-edge-domain`.
+//! Unit tests for `fraktor-edge-kernel-domain`.
 
-use fraktor_edge_domain::{
+use fraktor_edge_kernel_domain::{
   offline::{EdgeOfflinePolicy, EdgeOutboundDecision},
   sequence::{EdgeAskSequence, EdgeInboundSequence, EdgeSequence},
   session::{EdgeSessionError, EdgeSessionEvent, EdgeSessionState, EdgeSessionTransition},

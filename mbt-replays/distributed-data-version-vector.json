@@ -1,14 +1,14 @@
 {
-  "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+  "spec": "crates/distributed-data/kernel-domain/specs/interface/version_vector_contract.qnt",
   "source": "tools/actor-architecture/tests/quint_replays/version_vector_mbt.rs",
   "layer": "domain",
-  "target_crate": "fraktor-distributed-data-domain",
+  "target_crate": "fraktor-distributed-data-kernel-domain",
   "target_files": [
-    "crates/distributed-data/domain/src/join_map.rs",
-    "crates/distributed-data/domain/src/version_vector.rs",
-    "crates/distributed-data/domain/src/version_vector/version.rs",
-    "crates/distributed-data/domain/src/version_vector/version_counter.rs",
-    "crates/distributed-data/domain/src/version_vector/version_ordering.rs"
+    "crates/distributed-data/kernel-domain/src/join_map.rs",
+    "crates/distributed-data/kernel-domain/src/version_vector.rs",
+    "crates/distributed-data/kernel-domain/src/version_vector/version.rs",
+    "crates/distributed-data/kernel-domain/src/version_vector/version_counter.rs",
+    "crates/distributed-data/kernel-domain/src/version_vector/version_ordering.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",

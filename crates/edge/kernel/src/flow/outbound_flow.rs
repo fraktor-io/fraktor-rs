@@ -4,7 +4,7 @@
 
 use alloc::{collections::VecDeque, vec::Vec};
 
-use fraktor_edge_domain::{
+use fraktor_edge_kernel_domain::{
   offline::{EdgeOfflinePolicy, EdgeOutboundDecision},
   sequence::EdgeSequence,
   session::EdgeSessionState,

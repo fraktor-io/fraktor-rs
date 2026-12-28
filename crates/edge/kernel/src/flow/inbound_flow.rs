@@ -5,7 +5,7 @@
 use alloc::vec::Vec;
 use core::mem;
 
-use fraktor_edge_domain::{
+use fraktor_edge_kernel_domain::{
   sequence::{EdgeInboundSequence, EdgeSequence},
   EdgeCreditBudget, EdgeProfile,
 };

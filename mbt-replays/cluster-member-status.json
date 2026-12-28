@@ -1,15 +1,15 @@
 {
-  "spec": "crates/cluster/domain/specs/interface/member_status_contract.qnt",
+  "spec": "crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt",
   "source": "tools/actor-architecture/tests/quint_replays/member_status_mbt.rs",
   "layer": "domain",
-  "target_crate": "fraktor-cluster-domain",
+  "target_crate": "fraktor-cluster-kernel-domain",
   "target_files": [
-    "crates/cluster/domain/src/member.rs",
-    "crates/cluster/domain/src/member/age_comparison.rs",
-    "crates/cluster/domain/src/member/member_status.rs",
-    "crates/cluster/domain/src/member/merge_comparison.rs",
-    "crates/cluster/domain/src/member/node_uid.rs",
-    "crates/cluster/domain/src/member/up_number.rs"
+    "crates/cluster/kernel-domain/src/member.rs",
+    "crates/cluster/kernel-domain/src/member/age_comparison.rs",
+    "crates/cluster/kernel-domain/src/member/member_status.rs",
+    "crates/cluster/kernel-domain/src/member/merge_comparison.rs",
+    "crates/cluster/kernel-domain/src/member/node_uid.rs",
+    "crates/cluster/kernel-domain/src/member/up_number.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",

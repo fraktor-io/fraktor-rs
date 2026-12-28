@@ -4,7 +4,7 @@
 use std::{cmp::Ordering, collections::BTreeSet};
 
 use anyhow::{anyhow, bail, Result};
-use fraktor_cluster_domain::app_version::{AppVersion, AppVersionError};
+use fraktor_cluster_kernel_domain::app_version::{AppVersion, AppVersionError};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use crate::divergence::{answer_at, Log};
 
-const SPEC: &str = "../../crates/cluster/domain/specs/interface/app_version_contract.qnt";
+const SPEC: &str = "../../crates/cluster/kernel-domain/specs/interface/app_version_contract.qnt";
 const MAIN: &str = "app_version_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.

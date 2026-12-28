@@ -50,13 +50,7 @@ PINNED_PACKAGE_NAMES: dict[str, str] = {
 }
 # Domain crates that still have to move to `crates/<group>/kernel-domain`. Never add a row, and delete
 # the row of a crate in the change that moves it.
-LEGACY_DOMAIN_CRATES: tuple[str, ...] = (
-    "crates/cluster/domain",
-    "crates/config/domain",
-    "crates/distributed-data/domain",
-    "crates/edge/domain",
-    "crates/persistence/domain",
-)
+LEGACY_DOMAIN_CRATES: tuple[str, ...] = ("crates/config/domain", "crates/persistence/domain")
 # The words for each code of `xtask crate-layout`.
 LAYOUT_MESSAGES: dict[str, str] = {
     "crate-layout": (

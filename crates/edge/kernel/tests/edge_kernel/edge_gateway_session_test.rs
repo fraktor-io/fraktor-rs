@@ -2,11 +2,11 @@
 
 //! Tests of the errors that end a connection of `EdgeGatewaySession`.
 
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
   EdgeGatewaySession,
 };
+use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeLinkError, EdgeLinkPort,

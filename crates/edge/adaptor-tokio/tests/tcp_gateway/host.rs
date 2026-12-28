@@ -24,8 +24,8 @@ use fraktor_edge_adaptor_tokio::{
   hub::{EdgeDeviceId, LookupDevice, TokioEdgeHub},
   TokioEdgeGateway,
 };
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage};
+use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use tokio::{
   net::{TcpListener, TcpStream},
   runtime::Handle,

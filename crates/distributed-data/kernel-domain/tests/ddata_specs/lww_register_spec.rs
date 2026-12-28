@@ -16,7 +16,7 @@
 
 use std::cell::Cell;
 
-use fraktor_distributed_data_domain::lww_register::{DefaultClock, LwwRegister, LwwRegisterClock, ReverseClock};
+use fraktor_distributed_data_kernel_domain::lww_register::{DefaultClock, LwwRegister, LwwRegisterClock, ReverseClock};
 
 use crate::support::{Node, NODE_1, NODE_2};
 

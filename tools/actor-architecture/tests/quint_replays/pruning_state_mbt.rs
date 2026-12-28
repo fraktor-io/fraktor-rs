@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{bail, Result};
-use fraktor_distributed_data_domain::pruning_state::{
+use fraktor_distributed_data_kernel_domain::pruning_state::{
   AddressedNode, PruningInitialized, PruningPerformed, PruningState,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
@@ -19,7 +19,7 @@ use crate::{
   values::{pick, Int, Side},
 };
 
-const SPEC: &str = "../../crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt";
+const SPEC: &str = "../../crates/distributed-data/kernel-domain/specs/interface/pruning_state_contract.qnt";
 const MAIN: &str = "pruning_state_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.

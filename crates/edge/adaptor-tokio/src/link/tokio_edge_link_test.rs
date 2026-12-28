@@ -5,11 +5,11 @@ use std::sync::Arc;
 // Links the execution host that the actor kernel needs.
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
   EdgeGatewayProxy, EdgeGatewaySession,
 };
+use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeLinkError, EdgeLinkPort,

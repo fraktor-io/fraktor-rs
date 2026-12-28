@@ -18,7 +18,7 @@
 
 use core::cmp::Ordering;
 
-use fraktor_cluster_domain::{
+use fraktor_cluster_kernel_domain::{
   app_version::AppVersion,
   member::{DataCenter, Member, MemberStatus, NodeKey, NodeUid, Roles},
 };

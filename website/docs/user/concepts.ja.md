@@ -66,7 +66,7 @@
 
 - **Quint 仕様**: アクターのライフサイクル、スーパービジョン、タイマー、ルーティング、ストリームのプロトコルを状態機械として記述します。
 - **モデルベーステスト（MBT）**: Quint のトレースを Rust 実装に対して直接リプレイします。
-- **Lean 4 と Aeneas による証明**: 依存関係ゼロのドメインクレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-stream-kernel-domain`、`fraktor-persistence-domain`、`fraktor-remote-kernel-domain`、`fraktor-config-domain`、`fraktor-edge-domain`）に抽出した純粋な判定ロジックを形式証明します。
+- **Lean 4 と Aeneas による証明**: 依存関係ゼロのドメインクレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-stream-kernel-domain`、`fraktor-persistence-domain`、`fraktor-remote-kernel-domain`、`fraktor-config-domain`、`fraktor-edge-kernel-domain`）に抽出した純粋な判定ロジックを形式証明します。
 
 ## 関連ページ
 

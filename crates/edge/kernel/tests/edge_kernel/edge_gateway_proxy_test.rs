@@ -2,11 +2,11 @@
 
 //! Behaviour of `EdgeGatewayProxy` that `specs/interface/edge_gateway_proxy_contract.qnt` leaves out.
 
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
   EdgeGatewayProxy,
 };
+use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeLinkError, EdgeLinkPort,

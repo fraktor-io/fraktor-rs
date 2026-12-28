@@ -25,16 +25,16 @@ module cluster_family_rules {
   pure val ARROWS: str -> Set[str] = Map(
     "fraktor-coordination" -> Set("fraktor-actor-kernel", "fraktor-coordination-kernel-domain"),
     "fraktor-coordination-kernel-domain" -> Set(),
-    "fraktor-cluster-domain" -> Set(),
+    "fraktor-cluster-kernel-domain" -> Set(),
     "fraktor-cluster-kernel" ->
-      Set("fraktor-cluster-domain", "fraktor-remote-kernel", "fraktor-coordination", "fraktor-config-kernel"),
+      Set("fraktor-cluster-kernel-domain", "fraktor-remote-kernel", "fraktor-coordination", "fraktor-config-kernel"),
     "fraktor-cluster" -> Set("fraktor-cluster-kernel", "fraktor-remote"),
     "fraktor-cluster-tools" -> Set("fraktor-cluster-kernel", "fraktor-coordination"),
     "fraktor-cluster-typed" -> Set("fraktor-actor-typed", "fraktor-cluster-kernel", "fraktor-cluster-tools",
       "fraktor-distributed-data-kernel"),
-    "fraktor-distributed-data-domain" -> Set(),
+    "fraktor-distributed-data-kernel-domain" -> Set(),
     "fraktor-distributed-data-port" -> Set(),
-    "fraktor-distributed-data-kernel" -> Set("fraktor-cluster-kernel", "fraktor-distributed-data-domain",
+    "fraktor-distributed-data-kernel" -> Set("fraktor-cluster-kernel", "fraktor-distributed-data-kernel-domain",
       "fraktor-distributed-data-port"),
     "fraktor-distributed-data-adaptor-lmdb" -> Set("fraktor-distributed-data-port"),
     "fraktor-distributed-data" -> Set("fraktor-distributed-data-kernel", "fraktor-distributed-data-adaptor-lmdb",
@@ -53,8 +53,8 @@ module cluster_family_rules {
     "fraktor-actor-kernel-domain" -> 0,
     "fraktor-config-kernel" -> 0,
     "fraktor-coordination-kernel-domain" -> 0,
-    "fraktor-cluster-domain" -> 0,
-    "fraktor-distributed-data-domain" -> 0,
+    "fraktor-cluster-kernel-domain" -> 0,
+    "fraktor-distributed-data-kernel-domain" -> 0,
     "fraktor-distributed-data-port" -> 0,
     "fraktor-cluster-sharding-kernel-domain" -> 0,
     "fraktor-actor-kernel" -> 1,
@@ -79,8 +79,8 @@ module cluster_family_rules {
   pure val STRANGERS = Set("fraktor-coordination-lease", "fraktor-cluster-gossip", "fraktor-distributed-data-lmdb")
 
   // fraktor-added: the crates that are translated to Lean.
-  pure val DOMAINS = Set("fraktor-coordination-kernel-domain", "fraktor-cluster-domain",
-    "fraktor-distributed-data-domain", "fraktor-cluster-sharding-kernel-domain")
+  pure val DOMAINS = Set("fraktor-coordination-kernel-domain", "fraktor-cluster-kernel-domain",
+    "fraktor-distributed-data-kernel-domain", "fraktor-cluster-sharding-kernel-domain")
 
   // fraktor-added: the crates without any dependency.
   pure val LEAVES = DOMAINS.union(Set("fraktor-distributed-data-port"))
@@ -157,26 +157,26 @@ module cluster_family_boundary {
   pure val ACTOR_LAYERS = Set("fraktor-actor-port", "fraktor-actor-kernel-domain", "fraktor-actor-kernel")
 
   // fraktor-added: the classic crates that the typed crates and sharding build on.
-  pure val CLASSIC = Set("fraktor-cluster-domain", "fraktor-cluster-kernel", "fraktor-cluster-tools",
-    "fraktor-distributed-data-domain", "fraktor-distributed-data-kernel").union(ACTOR_LAYERS)
+  pure val CLASSIC = Set("fraktor-cluster-kernel-domain", "fraktor-cluster-kernel", "fraktor-cluster-tools",
+    "fraktor-distributed-data-kernel-domain", "fraktor-distributed-data-kernel").union(ACTOR_LAYERS)
 
   // fraktor-added: the table `directs_to`, which names every dependency that a registered crate may have.
   pure val DIRECTS: str -> Set[str] = Map(
     "fraktor-coordination" -> ACTOR_LAYERS.union(Set("fraktor-coordination-kernel-domain")),
     "fraktor-coordination-kernel-domain" -> Set(),
-    "fraktor-cluster-domain" -> Set(),
+    "fraktor-cluster-kernel-domain" -> Set(),
     "fraktor-cluster-kernel" -> ACTOR_LAYERS.union(Set("fraktor-remote-kernel", "fraktor-config-kernel",
-      "fraktor-cluster-domain", "fraktor-coordination")),
+      "fraktor-cluster-kernel-domain", "fraktor-coordination")),
     "fraktor-cluster" -> Set("fraktor-actor-kernel", "fraktor-actor", "fraktor-remote-kernel", "fraktor-remote",
       "fraktor-config-kernel", "fraktor-cluster-kernel", "fraktor-coordination"),
-    "fraktor-cluster-tools" -> ACTOR_LAYERS.union(Set("fraktor-remote-kernel", "fraktor-cluster-domain",
+    "fraktor-cluster-tools" -> ACTOR_LAYERS.union(Set("fraktor-remote-kernel", "fraktor-cluster-kernel-domain",
       "fraktor-cluster-kernel", "fraktor-coordination")),
     "fraktor-cluster-typed" ->
       CLASSIC.union(Set("fraktor-actor-typed", "fraktor-remote-kernel", "fraktor-coordination")),
-    "fraktor-distributed-data-domain" -> Set(),
+    "fraktor-distributed-data-kernel-domain" -> Set(),
     "fraktor-distributed-data-port" -> Set(),
-    "fraktor-distributed-data-kernel" -> ACTOR_LAYERS.union(Set("fraktor-remote-kernel", "fraktor-cluster-domain",
-      "fraktor-cluster-kernel", "fraktor-distributed-data-domain", "fraktor-distributed-data-port")),
+    "fraktor-distributed-data-kernel" -> ACTOR_LAYERS.union(Set("fraktor-remote-kernel", "fraktor-cluster-kernel-domain",
+      "fraktor-cluster-kernel", "fraktor-distributed-data-kernel-domain", "fraktor-distributed-data-port")),
     "fraktor-distributed-data-adaptor-lmdb" -> Set("fraktor-distributed-data-port"),
     "fraktor-distributed-data" -> Set("fraktor-actor-kernel", "fraktor-config-kernel",
       "fraktor-distributed-data-kernel", "fraktor-distributed-data-port", "fraktor-distributed-data-adaptor-lmdb",
@@ -303,7 +303,7 @@ module cluster_family_boundary {
 
   // fraktor-added: directions of each layer, and the exceptions of the plan.
   run directionTest = init
-    .then(judge("fraktor-cluster-domain", Dev)).expect(passed(state.seen) == Set() and invariant)
+    .then(judge("fraktor-cluster-kernel-domain", Dev)).expect(passed(state.seen) == Set() and invariant)
     .then(judge("fraktor-cluster-kernel", Normal))
     .expect(passed(state.seen).contains("fraktor-config-kernel") and invariant)
     .then(judge("fraktor-cluster-tools", Normal))

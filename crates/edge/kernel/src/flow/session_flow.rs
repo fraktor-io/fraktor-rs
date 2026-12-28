@@ -4,7 +4,9 @@
 
 use alloc::vec::Vec;
 
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeCreditBudget, EdgeProfile};
+use fraktor_edge_kernel_domain::{
+  offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeCreditBudget, EdgeProfile,
+};
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeLinkError, EdgeLinkPort,

@@ -2,7 +2,7 @@
 
 //! Connections that the session spec leaves out, because the session never sees them.
 
-use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
+use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_port::frame::EdgeFrameKind;
 
 use crate::{host::Host, raw_device::RawDevice};

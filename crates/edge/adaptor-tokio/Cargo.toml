@@ -15,8 +15,8 @@ exclude = ["**/*.qnt"]
 
 [dependencies]
 fraktor-actor-kernel.workspace = true
-fraktor-edge-domain.workspace = true
 fraktor-edge-kernel.workspace = true
+fraktor-edge-kernel-domain.workspace = true
 fraktor-edge-port.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }

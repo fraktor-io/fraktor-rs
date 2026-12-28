@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{bail, Result};
-use fraktor_distributed_data_domain::version_vector::{Version, VersionCounter, VersionOrdering, VersionVector};
+use fraktor_distributed_data_kernel_domain::version_vector::{Version, VersionCounter, VersionOrdering, VersionVector};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
@@ -20,7 +20,7 @@ use crate::{
   values::{pick, Int, Side},
 };
 
-const SPEC: &str = "../../crates/distributed-data/domain/specs/interface/version_vector_contract.qnt";
+const SPEC: &str = "../../crates/distributed-data/kernel-domain/specs/interface/version_vector_contract.qnt";
 const MAIN: &str = "version_vector_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.

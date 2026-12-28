@@ -1,13 +1,13 @@
 {
-  "spec": "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt",
+  "spec": "crates/distributed-data/kernel-domain/specs/interface/pruning_state_contract.qnt",
   "source": "tools/actor-architecture/tests/quint_replays/pruning_state_mbt.rs",
   "layer": "domain",
-  "target_crate": "fraktor-distributed-data-domain",
+  "target_crate": "fraktor-distributed-data-kernel-domain",
   "target_files": [
-    "crates/distributed-data/domain/src/join_map.rs",
-    "crates/distributed-data/domain/src/pruning_state.rs",
-    "crates/distributed-data/domain/src/pruning_state/pruning_initialized.rs",
-    "crates/distributed-data/domain/src/pruning_state/pruning_performed.rs"
+    "crates/distributed-data/kernel-domain/src/join_map.rs",
+    "crates/distributed-data/kernel-domain/src/pruning_state.rs",
+    "crates/distributed-data/kernel-domain/src/pruning_state/pruning_initialized.rs",
+    "crates/distributed-data/kernel-domain/src/pruning_state/pruning_performed.rs"
   ],
   "role": "negative",
   "mode": "quint-connect",
