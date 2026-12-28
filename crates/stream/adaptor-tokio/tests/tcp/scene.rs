@@ -36,6 +36,7 @@ use tokio::{
   io::AsyncWriteExt,
   net::TcpStream,
   runtime::{Builder, Runtime},
+  task::yield_now,
   time::{sleep, timeout},
 };
 
@@ -67,7 +68,7 @@ pub(crate) enum PeerView {
   Reset,
 }
 
-/// Runs the connection on the thread of the test, so the connection only moves inside [`Self::run`].
+/// Runs the connection on the thread of the test, so the connection only moves inside [`Self::tick`].
 pub(crate) struct Scene {
   pub(crate) port: Option<TokioTcpConnection>,
   peer: Option<TcpStream>,
@@ -82,23 +83,27 @@ pub(crate) struct Scene {
   /// Every event but `Received` and `WriteAck`.
   pub(crate) reports: Vec<TcpConnectionEvent>,
   pub(crate) wake_ups: Arc<AtomicUsize>,
+  /// The runtime of the connection.
   pub(crate) runtime: Option<Runtime>,
+  /// The peer has a runtime of its own, and so outlives the one of the connection.
+  peer_runtime: Runtime,
+}
+
+fn runtime() -> Runtime {
+  Builder::new_current_thread().enable_all().build().expect("runtime")
 }
 
 impl Scene {
   pub(crate) fn new() -> Self {
-    let runtime = Builder::new_current_thread().enable_all().build().expect("runtime");
+    let (runtime, peer_runtime) = (runtime(), runtime());
     let wake_ups = Arc::new(AtomicUsize::new(0));
-    let (port, peer) = runtime.block_on(async {
-      let listener = TokioTcpListener::bind(loopback(), 1).await.expect("bind");
-      let peer = TcpStream::connect(listener.local_address()).await.expect("connect");
-      let accepted = listener.accept().await.expect("accept");
-      assert_eq!(accepted.remote_address(), peer.local_addr().expect("address of the peer"));
-      let counter = Arc::clone(&wake_ups);
-      let port = accepted.register(move || {
-        counter.fetch_add(1, Ordering::Relaxed);
-      });
-      (port, peer)
+    let listener = runtime.block_on(TokioTcpListener::bind(loopback(), 1)).expect("bind");
+    let peer = peer_runtime.block_on(TcpStream::connect(listener.local_address())).expect("connect");
+    let accepted = runtime.block_on(listener.accept()).expect("accept");
+    assert_eq!(accepted.remote_address(), peer.local_addr().expect("address of the peer"));
+    let counter = Arc::clone(&wake_ups);
+    let port = accepted.register(move || {
+      counter.fetch_add(1, Ordering::Relaxed);
     });
     Self {
       port: Some(port),
@@ -113,12 +118,17 @@ impl Scene {
       reports: Vec::new(),
       wake_ups,
       runtime: Some(runtime),
+      peer_runtime,
     }
   }
 
-  pub(crate) fn run<T>(&self, future: impl Future<Output = T>) -> T {
-    let runtime = self.runtime.as_ref().expect("running runtime");
-    runtime.block_on(async { timeout(wait(), future).await.expect("in time") })
+  fn run_peer<T>(&self, future: impl Future<Output = T>) -> T {
+    self.peer_runtime.block_on(async { timeout(wait(), future).await.expect("in time") })
+  }
+
+  /// Tells whether the task of the connection still holds the wake-up.
+  pub(crate) fn has_task(&self) -> bool {
+    Arc::strong_count(&self.wake_ups) > 1
   }
 
   /// The number of references that hold the wake-up of the connection.
@@ -146,13 +156,13 @@ impl Scene {
 
   pub(crate) fn peer_sends(&mut self, bytes: &[u8]) {
     let mut peer = self.peer.take().expect("peer");
-    self.run(peer.write_all(bytes)).expect("write of the peer");
+    self.run_peer(peer.write_all(bytes)).expect("write of the peer");
     self.peer = Some(peer);
   }
 
   pub(crate) fn peer_ends(&mut self) {
     let mut peer = self.peer.take().expect("peer");
-    self.run(peer.shutdown()).expect("shutdown of the peer");
+    self.run_peer(peer.shutdown()).expect("shutdown of the peer");
     self.peer = Some(peer);
   }
 
@@ -182,7 +192,11 @@ impl Scene {
 
   /// Lets the connection run for a moment, and takes its events.
   pub(crate) fn tick(&mut self) {
-    self.run(async { sleep(dilated(Duration::from_millis(1))).await });
+    if let Some(runtime) = &self.runtime {
+      runtime.block_on(async { sleep(dilated(Duration::from_millis(1))).await });
+    }
+    // Yielding turns the IO driver of the peer.
+    self.run_peer(yield_now());
     while let Some(event) = self.port.as_mut().and_then(TokioTcpConnection::poll_event) {
       match event {
         | TcpConnectionEvent::Received(bytes) => self.received.push(bytes),

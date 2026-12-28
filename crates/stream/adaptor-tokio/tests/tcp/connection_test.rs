@@ -30,7 +30,7 @@ use fraktor_stream_port::{
 };
 use tokio::{runtime::Builder, sync::mpsc::unbounded_channel, time::timeout};
 
-use crate::scene::{dilated, loopback, wait, PeerView, Scene, BIG};
+use crate::scene::{loopback, wait, PeerView, Scene, BIG};
 
 fn is_error(event: &TcpConnectionEvent) -> bool {
   matches!(event, TcpConnectionEvent::ErrorClosed(_))
@@ -213,31 +213,124 @@ fn a_reset_of_the_peer_ends_a_read_and_a_write() {
 }
 
 // `TcpConnection.scala:404-419`, `TcpConnection.scala:326-330`
+/// Lets the stream leave a big write with a close behind it.
+fn leave(command: TcpCloseCommand, is_reading: bool) -> Scene {
+  let mut scene = Scene::new();
+  if is_reading {
+    scene.resume();
+  }
+  scene.write(BIG);
+  scene.close(command);
+  scene.tick();
+  drop(scene.port.take());
+  scene.tick();
+  assert!(scene.has_task(), "the close waits for the write");
+  scene
+}
+
+fn drain(scene: &mut Scene) {
+  assert!(scene.settle(|scene| {
+    scene.peer_reads();
+    scene.peer_received == BIG
+  }));
+}
+
+fn peer_view_becomes(scene: &mut Scene, view: PeerView) -> bool {
+  scene.settle(|scene| {
+    scene.peer_reads();
+    scene.peer_view == view
+  })
+}
+
+// `TcpConnection.scala:404-419`
 #[test]
-fn a_stream_that_leaves_resets_the_peer_unless_a_close_waits() {
-  for (command, expected) in [
-    (None, PeerView::Reset),
-    (Some(TcpCloseCommand::Close), PeerView::Ended),
-    (Some(TcpCloseCommand::ConfirmedClose), PeerView::Ended),
-  ] {
-    let mut scene = Scene::new();
-    let wake_up = scene.watch_wake_up();
-    if let Some(command) = command {
-      scene.write(BIG);
-      scene.close(command);
+fn a_stream_that_leaves_without_a_close_resets_the_peer() {
+  let mut scene = Scene::new();
+  scene.tick();
+  drop(scene.port.take());
+  assert!(peer_view_becomes(&mut scene, PeerView::Reset));
+  assert!(!scene.has_task());
+}
+
+#[test]
+fn a_close_finishes_after_the_stream_has_left() {
+  let mut scene = leave(TcpCloseCommand::Close, false);
+  assert!(peer_view_becomes(&mut scene, PeerView::Ended));
+  assert_eq!(scene.peer_received, BIG);
+  assert!(!scene.has_task());
+}
+
+// The connection leaves the death pact with its stream at `TcpConnection.scala:326-330`, and then
+// waits for the peer (`:340`). Only a requested read can tell it about the peer (`:151-155`).
+#[test]
+fn a_half_close_waits_for_the_peer_after_the_stream_has_left() {
+  for (is_reading, ends) in [(true, true), (false, false)] {
+    let mut scene = leave(TcpCloseCommand::ConfirmedClose, is_reading);
+    assert!(peer_view_becomes(&mut scene, PeerView::Ended));
+    assert_eq!(scene.peer_received, BIG);
+    assert!(scene.has_task(), "the peer has not confirmed");
+    scene.peer_ends();
+    if ends {
+      assert!(scene.settle(|scene| !scene.has_task()));
+    } else {
+      scene.tick();
+      assert!(scene.has_task(), "nobody has asked for the end of the peer");
     }
-    scene.tick();
-    drop(scene.port.take());
-    assert!(scene.settle(|scene| {
-      scene.peer_reads();
-      scene.peer_view != PeerView::Open
-    }));
-    assert_eq!((scene.peer_view, scene.peer_received == BIG), (expected, command.is_some()), "{command:?}");
-    assert!(scene.settle(|_| wake_up.strong_count() == 0), "the task is gone");
   }
 }
 
-// `TcpStages.scala:390`
+// The death pact does not come back once the write is done.
+#[test]
+fn a_stream_may_leave_a_half_close_whose_write_is_done() {
+  let mut scene = Scene::new();
+  scene.write(BIG);
+  scene.close(TcpCloseCommand::ConfirmedClose);
+  scene.tick();
+  drain(&mut scene);
+  assert!(peer_view_becomes(&mut scene, PeerView::Ended));
+  drop(scene.port.take());
+  scene.tick();
+  assert!(scene.has_task());
+}
+
+// The system takes a small write at once, so the half-close finds none in flight.
+#[test]
+fn a_half_close_without_a_write_in_flight_ends_with_its_stream() {
+  let mut scene = Scene::new();
+  scene.write(4);
+  scene.close(TcpCloseCommand::ConfirmedClose);
+  drop(scene.port.take());
+  assert!(scene.settle(|scene| !scene.has_task()));
+}
+
+// The end of the peer replaces the close (`TcpConnection.scala:320-325`), and the write goes on.
+#[test]
+fn a_peer_that_ends_after_the_stream_has_left_gets_the_whole_write_and_no_reset() {
+  for command in [TcpCloseCommand::Close, TcpCloseCommand::ConfirmedClose] {
+    let mut scene = leave(command, true);
+    scene.peer_ends();
+    scene.tick();
+    drain(&mut scene);
+    scene.tick();
+    scene.peer_reads();
+    assert_eq!(scene.peer_view, PeerView::Open, "{command:?}");
+    assert!(scene.has_task(), "{command:?}");
+  }
+}
+
+#[test]
+fn a_half_close_does_not_hide_a_reset_of_the_peer() {
+  let mut scene = Scene::new();
+  scene.peer_resets();
+  scene.tick();
+  scene.close(TcpCloseCommand::ConfirmedClose);
+  scene.tick();
+  assert!(scene.reports.is_empty(), "{:?}", scene.reports);
+  scene.resume();
+  assert!(scene.settle(|scene| !scene.reports.is_empty()));
+  assert!(matches!(&scene.reports[..], [last] if is_error(last)), "{:?}", scene.reports);
+}
+
 #[test]
 fn a_runtime_that_stops_ends_the_connection() {
   let mut scene = Scene::new();
@@ -271,12 +364,14 @@ fn a_failed_bind_and_a_failed_connect_name_the_address() {
 #[test]
 fn an_established_connection_without_a_stream_resets_the_peer() {
   let (address, peer) = mpsc::channel::<SocketAddr>();
+  let (connected, is_connected) = mpsc::channel();
   let client = thread::spawn(move || {
     let address = peer.recv().expect("address");
     let runtime = Builder::new_current_thread().enable_all().build().expect("runtime");
     runtime.block_on(async {
       let established = TokioEstablishedTcpConnection::connect(address, Some(loopback()), None).await;
       let mut client = stream(established.expect("connect"));
+      connected.send(()).expect("server");
       client(None).await
     })
   });
@@ -284,7 +379,10 @@ fn an_established_connection_without_a_stream_resets_the_peer() {
   runtime.block_on(async {
     let listener = TokioTcpListener::bind(loopback(), 1).await.expect("bind");
     address.send(listener.local_address()).expect("client");
-    drop(timeout(dilated(Duration::from_secs(5)), listener.accept()).await.expect("in time").expect("accept"));
+    let accepted = timeout(wait(), listener.accept()).await.expect("in time").expect("accept");
+    // A reset during the connect would fail the connect instead.
+    is_connected.recv_timeout(wait()).expect("connected client");
+    drop(accepted);
   });
   let last = client.join().expect("client");
   assert!(is_error(&last), "{last:?}");

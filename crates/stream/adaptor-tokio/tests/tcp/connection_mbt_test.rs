@@ -19,7 +19,7 @@
 use std::{cell::RefCell, collections::BTreeSet, fmt, io, rc::Rc};
 
 use fraktor_stream_port::tcp::{TcpCloseCommand, TcpConnectionEvent};
-use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result as QuintResult, State, Step,
@@ -30,7 +30,7 @@ use crate::scene::{PeerView, Scene, BIG};
 
 const SPEC: &str = "specs/boundary/tokio_tcp_connection_boundary.qnt";
 const MAIN: &str = "tokio_tcp_connection_boundary";
-const ACTIONS: [&str; 13] = [
+const ACTIONS: [&str; 15] = [
   "init",
   "smallWrite",
   "bigWrite",
@@ -44,6 +44,8 @@ const ACTIONS: [&str; 13] = [
   "fullClose",
   "abort",
   "afterEnd",
+  "streamLeaves",
+  "runtimeStops",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -67,6 +69,31 @@ struct Seen {
   report: Report,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(tag = "tag")]
+enum Task {
+  Serving,
+  Ended,
+}
+
+/// What the connection shows, or has to show.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+struct Outside {
+  seen: Seen,
+  peer: PeerView,
+  /// Whether the stream still has the port, and so can see `seen`.
+  held: bool,
+  task: Task,
+}
+
+impl Outside {
+  /// Tells whether the two look the same to everybody who can still look.
+  fn matches(&self, other: &Self) -> bool {
+    let is_seen = !self.held || self.seen == other.seen;
+    is_seen && (self.peer, self.held, self.task) == (other.peer, other.held, other.task)
+  }
+}
+
 #[derive(Debug, PartialEq)]
 struct Mismatch {
   action: String,
@@ -88,6 +115,11 @@ fn seen(scene: &Scene) -> Seen {
   Seen { accepted: scene.accepted, refused: scene.refused, acks: scene.acks, received: scene.received.len(), report }
 }
 
+fn outside(scene: &Scene) -> Outside {
+  let task = if scene.has_task() { Task::Serving } else { Task::Ended };
+  Outside { seen: seen(scene), peer: scene.peer_view, held: scene.port.is_some(), task }
+}
+
 struct Stage {
   scene: Scene,
   action: String,
@@ -98,29 +130,32 @@ struct Stage {
 impl Stage {
   /// Lets the connection run until it looks like the specification, and keeps the first field that
   /// never does.
-  fn compare(&mut self, expected: Seen, expected_peer: PeerView) -> bool {
+  fn compare(&mut self, expected: Outside) -> bool {
     // A peer that read during a big write would let that write through, and macOS sometimes loses the
     // reset that follows one.
-    let is_draining = self.action == "peerDrains";
+    let is_draining = matches!(&self.action[..], "peerDrains" | "mutantHalfCloseLeaves" | "mutantPeerEndCuts");
     let is_same = self.scene.settle(|scene| {
-      if is_draining || scene.acks == scene.accepted {
+      if is_draining || expected.seen.acks == expected.seen.accepted {
         scene.peer_reads();
       }
       // The acknowledgement comes once the system has the bytes, before the peer has read them all.
       let is_drained = !is_draining || scene.peer_received == scene.written;
-      is_drained && seen(scene) == expected && scene.peer_view == expected_peer
+      is_drained && expected.matches(&outside(scene))
     });
     if is_same {
       return true;
     }
-    let (actual, actual_peer) = (seen(&self.scene), self.scene.peer_view);
+    let actual = outside(&self.scene);
+    // Nobody can see the events once the stream is gone.
+    let seen = if expected.held { actual.seen } else { expected.seen };
     let fields = [
-      ("refused", format!("{:?}", expected.refused), format!("{:?}", actual.refused)),
-      ("accepted", format!("{:?}", expected.accepted), format!("{:?}", actual.accepted)),
-      ("report", format!("{:?}", expected.report), format!("{:?}", actual.report)),
-      ("acks", format!("{:?}", expected.acks), format!("{:?}", actual.acks)),
-      ("received", format!("{:?}", expected.received), format!("{:?}", actual.received)),
-      ("peer", format!("{expected_peer:?}"), format!("{actual_peer:?}")),
+      ("refused", format!("{:?}", expected.seen.refused), format!("{:?}", seen.refused)),
+      ("accepted", format!("{:?}", expected.seen.accepted), format!("{:?}", seen.accepted)),
+      ("report", format!("{:?}", expected.seen.report), format!("{:?}", seen.report)),
+      ("acks", format!("{:?}", expected.seen.acks), format!("{:?}", seen.acks)),
+      ("received", format!("{:?}", expected.seen.received), format!("{:?}", seen.received)),
+      ("task", format!("{:?}", expected.task), format!("{:?}", actual.task)),
+      ("peer", format!("{:?}", expected.peer), format!("{:?}", actual.peer)),
     ];
     self.mismatch = fields
       .into_iter()
@@ -133,15 +168,15 @@ impl Stage {
 /// The state of the specification, or the stage that has to reach it.
 #[derive(Deserialize)]
 struct Observation {
-  seen: Seen,
-  peer: PeerView,
+  #[serde(flatten)]
+  outside: Outside,
   #[serde(skip)]
   stage: Option<Rc<RefCell<Stage>>>,
 }
 
 impl fmt::Debug for Observation {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(f, "{:?} {:?}", self.seen, self.peer)
+    self.outside.fmt(f)
   }
 }
 
@@ -152,7 +187,7 @@ impl PartialEq for Observation {
       | (Some(stage), None) => (other, stage),
       | _ => panic!("one side has to be the connection"),
     };
-    stage.borrow_mut().compare(expected.seen, expected.peer)
+    stage.borrow_mut().compare(expected.outside)
   }
 }
 
@@ -177,12 +212,19 @@ impl ReplayDriver for ConnectionDriver {
       | "bigWrite" => scene.write(BIG),
       | "secondWrite" | "mutantSecondWrite" => scene.write(1),
       // The comparison lets the peer read.
-      | "peerDrains" => {},
-      | "resume" | "afterEnd" => scene.resume(),
+      | "peerDrains" | "mutantHalfCloseLeaves" | "mutantPeerEndCuts" => {},
+      | "resume" => scene.resume(),
+      | "afterEnd" => {
+        if scene.port.is_some() {
+          scene.resume();
+        }
+      },
       | "peerSends" => scene.peer_sends(b"data"),
       | "peerEnds" => scene.peer_ends(),
       | "peerResets" => scene.peer_resets(),
-      | "halfClose" | "mutantHalfCloseEnds" => scene.close(TcpCloseCommand::ConfirmedClose),
+      | "streamLeaves" | "mutantStreamLeavesTask" => drop(scene.port.take()),
+      | "runtimeStops" | "mutantRuntimeStopIsSilent" => drop(scene.runtime.take()),
+      | "halfClose" | "mutantHalfCloseEnds" | "mutantResetConfirms" => scene.close(TcpCloseCommand::ConfirmedClose),
       | "fullClose" | "mutantCloseLosesWrite" => scene.close(TcpCloseCommand::Close),
       | "abort" | "mutantAbortEnds" => scene.close(TcpCloseCommand::Abort),
       | other => return Err(io::Error::other(format!("unknown action {other}")).into()),
@@ -192,7 +234,7 @@ impl ReplayDriver for ConnectionDriver {
 
   fn observe_state(&self) -> QuintResult<Self::State> {
     let stage = self.0.borrow();
-    Ok(Observation { seen: seen(&stage.scene), peer: stage.scene.peer_view, stage: Some(Rc::clone(&self.0)) })
+    Ok(Observation { outside: outside(&stage.scene), stage: Some(Rc::clone(&self.0)) })
   }
 }
 
@@ -219,24 +261,32 @@ fn stage() -> Rc<RefCell<Stage>> {
   Rc::new(RefCell::new(Stage { scene, action: String::new(), played, mismatch: None }))
 }
 
-fn mutant(step: &str) -> Mismatch {
+/// Plays walks of the action `step`, and returns the outcome with the stage they ended on.
+fn play(step: &str, max_samples: usize) -> (QuintResult, Rc<RefCell<Stage>>) {
   let stage = stage();
   let driver = ConnectionDriver(Rc::clone(&stage));
-  let outcome = run_test(
-    driver,
-    Config {
-      test_name: step.to_string(),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: Some(MAIN.to_string()),
-        init: Some("init".to_string()),
-        step: Some(step.to_string()),
-        seed: "0x3310".to_string(),
-        max_steps: Some(8),
-        max_samples: Some(60),
-      },
+  let config = Config {
+    test_name: step.to_string(),
+    gen_config: RunConfig {
+      spec: SPEC.to_string(),
+      main: Some(MAIN.to_string()),
+      init: Some("init".to_string()),
+      step: Some(step.to_string()),
+      seed: "0x3310".to_string(),
+      max_steps: Some(8),
+      max_samples: Some(max_samples),
     },
-  );
+  };
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else {
+    run_test(driver, config)
+  };
+  (outcome, stage)
+}
+
+fn mutant(step: &str) -> Mismatch {
+  let (outcome, stage) = play(step, 60);
   let mismatch = stage.borrow_mut().mismatch.take();
   mismatch.unwrap_or_else(|| panic!("{step} did not reach a divergence: {outcome:?}"))
 }
@@ -244,27 +294,14 @@ fn mutant(step: &str) -> Mismatch {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn the_connection_matches_the_model() {
-  let stage = stage();
-  let driver = ConnectionDriver(Rc::clone(&stage));
-  let outcome = run_test(
-    driver,
-    Config {
-      test_name: "step".to_string(),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: Some(MAIN.to_string()),
-        init: Some("init".to_string()),
-        step: Some("step".to_string()),
-        seed: "0x3310".to_string(),
-        max_steps: Some(8),
-        max_samples: Some(200),
-      },
-    },
-  );
-  let stage = stage.borrow();
-  assert_eq!(stage.mismatch, None);
-  outcome.expect("replay");
-  assert_eq!(stage.played, ACTIONS.map(str::to_owned).into(), "every action is played");
+  for (step, unplayed) in [("step", &[][..]), ("leaveStep", &["smallWrite", "secondWrite", "abort"])] {
+    let (outcome, stage) = play(step, 200);
+    let stage = stage.borrow();
+    assert_eq!(stage.mismatch, None, "{step}");
+    outcome.expect(step);
+    let missing: Vec<_> = ACTIONS.into_iter().filter(|action| !stage.played.contains(*action)).collect();
+    assert_eq!(missing, unplayed, "{step} plays every other action");
+  }
 }
 
 #[test]
@@ -281,4 +318,19 @@ fn the_connection_rejects_each_mutant() {
   let half = mutant("mutantHalfCloseEndsStep");
   assert_eq!((&half.action[..], half.field), ("mutantHalfCloseEnds", "report"), "{half:?}");
   assert_eq!((&half.expected[..], &half.actual[..]), ("ConfirmedClosed", "Nothing"), "{half:?}");
+  let left = mutant("mutantHalfCloseLeavesStep");
+  assert_eq!((&left.action[..], left.field), ("mutantHalfCloseLeaves", "task"), "{left:?}");
+  assert_eq!((&left.expected[..], &left.actual[..]), ("Ended", "Serving"), "{left:?}");
+  let reset = mutant("mutantPeerEndCutsStep");
+  assert_eq!((&reset.action[..], reset.field), ("mutantPeerEndCuts", "task"), "{reset:?}");
+  assert_eq!((&reset.expected[..], &reset.actual[..]), ("Ended", "Serving"), "{reset:?}");
+  let leaked = mutant("mutantStreamLeavesTaskStep");
+  assert_eq!((&leaked.action[..], leaked.field), ("mutantStreamLeavesTask", "task"), "{leaked:?}");
+  assert_eq!((&leaked.expected[..], &leaked.actual[..]), ("Serving", "Ended"), "{leaked:?}");
+  let silent = mutant("mutantRuntimeStopIsSilentStep");
+  assert_eq!((&silent.action[..], silent.field), ("mutantRuntimeStopIsSilent", "report"), "{silent:?}");
+  assert_eq!(silent.actual, "ErrorClosed", "{silent:?}");
+  let confirmed = mutant("mutantResetConfirmsStep");
+  assert_eq!((&confirmed.action[..], confirmed.field), ("mutantResetConfirms", "report"), "{confirmed:?}");
+  assert_eq!((&confirmed.expected[..], &confirmed.actual[..]), ("ConfirmedClosed", "Nothing"), "{confirmed:?}");
 }
