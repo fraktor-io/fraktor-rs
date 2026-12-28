@@ -113,7 +113,7 @@ fn options_and_actor_refs() {
 fn optionals_keep_their_manifest() {
   let fixture = Fixture::new();
   let value = Message::new(String::from("value2"));
-  let present = Message::new(JavaOptional::of(value.clone()));
+  let present = Message::new(JavaOptional::of(value.clone()).expect("a value"));
   let bound = fixture.serialization.find_serializer_for(&present).expect("a bound serializer");
   assert_eq!(bound.class_name(), NAME);
   let option = fixture.serialize(NAME, &Message::new(Some(value)));
@@ -140,15 +140,16 @@ fn only_an_option_holds_null() {
     let value = option.downcast_ref::<Option<Message>>().expect("an option").as_ref().expect("a value");
     assert!(NullSerializer::is_null_message(value));
     let error = read("H").expect_err("no Optional holds null");
-    assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
-    assert!(error.message().contains("null"), "{error}");
+    assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
+    assert_eq!(error.message(), "An Optional cannot hold null");
   }
 }
 
 #[test]
-#[should_panic(expected = "an Optional cannot hold null")]
 fn an_optional_of_null_is_refused() {
-  drop(JavaOptional::of(NullSerializer::null_message()));
+  let error = JavaOptional::of(NullSerializer::null_message()).expect_err("no Optional holds null");
+  assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
+  assert_eq!(error.message(), "An Optional cannot hold null");
 }
 
 /// Line 120. `setUid` widens the `Int` with its sign, and `getUid.toInt` keeps the low 32 bits
