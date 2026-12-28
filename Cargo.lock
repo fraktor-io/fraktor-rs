@@ -576,6 +576,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "fraktor-actor-typed-kernel",
+ "fraktor-coordination",
  "fraktor-edge",
  "fraktor-edge-kernel",
  "fraktor-edge-port",

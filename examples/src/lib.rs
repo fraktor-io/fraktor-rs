@@ -36,6 +36,8 @@ pub mod classic_pipe_to;
 #[cfg(feature = "std")]
 pub mod classic_tail_chopping;
 #[cfg(feature = "std")]
+pub mod coordination_lease;
+#[cfg(feature = "std")]
 pub mod edge_gateway_lifecycle;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]

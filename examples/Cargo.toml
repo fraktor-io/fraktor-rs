@@ -63,6 +63,7 @@ default = ["std"]
 # Without `std` only the library builds (the thumbv7em check); the examples and tests need `std`.
 std = [
   "dep:fraktor-actor-typed-kernel",
+  "dep:fraktor-coordination",
   "dep:fraktor-edge",
   "dep:fraktor-edge-kernel",
   "dep:fraktor-edge-port",
@@ -74,6 +75,7 @@ tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
 fraktor-actor-kernel = { path = "../crates/actor/kernel" }
 fraktor-actor-port = { path = "../crates/actor/port" }
 fraktor-actor-typed-kernel = { path = "../crates/actor-typed/kernel", optional = true }
+fraktor-coordination = { path = "../crates/coordination/bundle", optional = true }
 fraktor-edge = { path = "../crates/edge/bundle", optional = true }
 fraktor-edge-kernel = { path = "../crates/edge/kernel", optional = true }
 fraktor-edge-port = { path = "../crates/edge/port", optional = true }
@@ -384,6 +386,10 @@ path = "examples/actor/typed/typed_tail_chopping.rs"
 [[example]]
 name = "typed_timer_buncher"
 path = "examples/actor/typed/typed_timer_buncher.rs"
+
+[[example]]
+name = "coordination_lease_lifecycle"
+path = "examples/coordination/coordination_lease_lifecycle.rs"
 
 [[example]]
 name = "edge_gateway_lifecycle"
