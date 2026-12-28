@@ -107,6 +107,7 @@ mod manual_timer_example_spec;
 mod message_adapter_spec;
 mod message_marker_test;
 mod monitor_spec;
+mod nested_restart_test;
 mod on_signal_spec;
 mod or_else_spec;
 mod pipe_to_self_dispatcher_test;
