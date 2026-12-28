@@ -1,0 +1,9 @@
+{
+  "spec": "crates/config/domain/specs/boundary/list_index_probe_boundary.qnt",
+  "main": "list_index_probe_boundary",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 90
+}
