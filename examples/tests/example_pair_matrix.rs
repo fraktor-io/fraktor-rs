@@ -7,8 +7,8 @@ use std::{collections::BTreeSet, path::Path};
 use crate::example_inventory::{example_name, manifest_dir, read, relative_stems};
 
 /// The folders below `examples/examples/` that may hold examples.
-const FOLDERS: [&str; 7] =
-  ["actor/adaptor", "actor/classic", "actor/typed", "edge", "remote", "stream/classic", "stream/typed"];
+const FOLDERS: [&str; 8] =
+  ["actor/adaptor", "actor/classic", "actor/typed", "coordination", "edge", "remote", "stream/classic", "stream/typed"];
 
 /// Pairs whose names differ only in the `classic_` or `typed_` prefix.
 const SAME_NAME: [&str; 16] = [

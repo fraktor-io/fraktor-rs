@@ -15,6 +15,7 @@ The folders of `examples/examples/` follow the `crates/<group>/<role>` split.
 | `actor/typed/` | Typed actors |
 | `actor/adaptor/` | Execution adaptors, custom ports, and the smoke example |
 | `stream/classic/` | Streams on the `fraktor-stream-kernel` API |
+| `coordination/` | Leases with `fraktor-coordination` |
 | `edge/` | Edge gateway and devices |
 | `remote/` | Artery TCP remoting |
 
@@ -26,7 +27,6 @@ These folders are planned. Create each one together with its first example.
 | `persistence/classic/` | Classic persistence |
 | `persistence/typed/` | Typed persistence |
 | `config/` | Configuration |
-| `coordination/` | Coordination |
 | `cluster/` | Cluster |
 | `wasm/` | WebAssembly |
 
@@ -74,6 +74,12 @@ Edge gateway example (in-memory links and a virtual clock, no sockets):
 
 ```sh
 cargo run -p fraktor-examples --example edge_gateway_lifecycle
+```
+
+Lease acquire and release with `fraktor-coordination`:
+
+```sh
+cargo run -p fraktor-examples --example coordination_lease_lifecycle
 ```
 
 ## `no_std` and Embedded Build Verification
@@ -330,6 +336,7 @@ These have no one-to-one Classic counterpart.
 | 81 | `remote_actor_selection` | Protobuf `SelectionEnvelope` transport over Artery TCP, `ActorSelectionQueueDistributor` outbound/inbound lane hashing from TCP wire bytes, and cross-node `Identify` / `ActorIdentity` resolution | Intermediate | remote | None (fraktor extension) |
 | 82 | `remote_association_lifecycle` | Artery TCP association establishment, TCP-backed `RemoteDeathWatch` heartbeats with deterministic `ManualClock` `PhiAccrualFailureDetector`, quarantine enforcement, replacement-TCP peer reincarnation, and transport-event-driven `ArteryTransportShutdown` | Intermediate | remote | None (fraktor extension) |
 | 83 | `edge_gateway_lifecycle` | Hub-and-spoke edge gateway with two devices: registration, forwarding by `EdgeActorId`, messages kept on both ends while a device is offline, reconnect after the backoff delay, and undelivered messages at shutdown (`EdgeClientBridge`, `EdgeGatewaySession`, custom `EdgeLinkPort`) | Intermediate | edge | None (fraktor extension) |
+| 84 | `coordination_lease_lifecycle` | Lease lifecycle with `CoordinationSetup`, `LeaseProvider::get_lease`, and an in-memory `Lease`: acquire, mutual exclusion between two owners, `check_lease`, release, takeover, and the lease-lost callback | Basic | coordination | `docs/src/test/scala/docs/coordination/LeaseDocSpec.scala` (`#lease-example`, `#lease-usage`, `#lost-callback`) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -371,6 +378,7 @@ These have no one-to-one Classic counterpart.
 - `remote_association_lifecycle_test`: Verifies `RemoteDeathWatch` with `PhiAccrualFailureDetector`, `QuarantineAssociation` transitions, `ArteryTransportShutdown` `Terminated` phase convergence, and real TCP quarantine rejection, replacement-peer reincarnation, and transport-driven shutdown (`cargo test -p fraktor-examples --test integration remote_association_lifecycle_test`).
 - `edge_gateway_lifecycle_test`: Runs the hub and devices of the example and verifies forwarding in both directions, in-order delivery after a reconnect, the message lost when the hub's queue is full, refusal of an unregistered device, that no message is lost when a send queue is full, a link ends or a message is too large for its target, and the undelivered messages returned at shutdown (`cargo test -p fraktor-examples --test integration edge_gateway_lifecycle_test`).
 - `edge_gateway_lifecycle_mbt_test`: Replays walks of the Quint model `crates/edge/kernel/specs/impl/edge_gateway_lifecycle_example_impl.qnt` on the hub and devices of the example, and checks that they differ from each broken model at the rule that it breaks (`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test edge_gateway_lifecycle_mbt_test -- --ignored`).
+- `coordination_lease_test`: Looks up in-memory leases through `LeaseProvider` and verifies mutual exclusion, release and takeover by a second owner, that only the holder can release a lease, and that a lost lease is reported once to its holder with the reason (`cargo test -p fraktor-examples --test integration coordination_lease_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test integration classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

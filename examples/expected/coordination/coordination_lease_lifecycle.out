@@ -1,0 +1,15 @@
+LeaseSettings(shard-1, owner-a, TimeoutSettings(1s, 100s, 1s))
+LeaseSettings(shard-1, owner-b, TimeoutSettings(1s, 100s, 1s))
+-- owner-a holds the lease, so owner-b does not get it
+owner-a: acquire=true check_lease=true
+owner-b: acquire=false check_lease=false
+-- owner-a releases the lease, and owner-b takes over
+owner-a: release=true check_lease=false
+owner-b: acquire=true check_lease=true
+owner-b: release=true check_lease=false
+-- owner-a loses the lease without a release
+owner-a: acquire_with_callback=true check_lease=true
+owner-a: lease lost (heartbeat missed) check_lease=false
+owner-b: acquire=true check_lease=true
+owner-b: release=true check_lease=false
+holder at the end: None
