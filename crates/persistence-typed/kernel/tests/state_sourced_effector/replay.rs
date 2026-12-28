@@ -17,6 +17,7 @@
 //! Drives one aggregate, its store and the recovery permitter through the traces of the contract.
 
 use std::{
+  array,
   collections::BTreeSet,
   fmt,
   sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -97,10 +98,17 @@ struct Seen {
   revision: u64,
   proposed: u64,
   written: u64,
-  waiting: u64,
-  handled: u64,
-  dropped: u64,
-  refused: u64,
+  w1: u64,
+  w2: u64,
+  h1: u64,
+  h2: u64,
+  h3: u64,
+  d1: bool,
+  d2: bool,
+  d3: bool,
+  r1: bool,
+  r2: bool,
+  r3: bool,
   completed: u64,
   failed: u64,
   confirmed: u64,
@@ -135,8 +143,9 @@ fn lock(log: &Mutex<Notes>) -> MutexGuard<'_, Notes> {
   log.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn digits(numbers: impl IntoIterator<Item = u64>) -> u64 {
-  numbers.into_iter().fold(0, |row, number| row * 10 + number)
+/// Fills the slots of the contract, of which 0 is an empty one.
+fn slots<const N: usize>(mut numbers: impl Iterator<Item = u64>) -> [u64; N] {
+  array::from_fn(|_| numbers.next().unwrap_or(0))
 }
 
 impl Lane {
@@ -155,6 +164,12 @@ impl Lane {
       }
     };
     let is_open = |n: &u64| !notes.handled.contains(n) && !notes.dropped.contains(n) && !notes.refused.contains(n);
+    assert!(notes.handled.len() <= 3, "an input was handled twice: {:?}", notes.handled);
+    // A third open input has no slot. It is `d3` or `r3` that then differs from the contract.
+    let [w1, w2] = slots((1..=notes.sent).filter(is_open));
+    let [h1, h2, h3] = slots(notes.handled.iter().copied());
+    let [d1, d2, d3] = [1, 2, 3].map(|n| notes.dropped.contains(&n));
+    let [r1, r2, r3] = [1, 2, 3].map(|n| notes.refused.contains(&n));
     Seen {
       phase,
       visible: notes.visible,
@@ -162,10 +177,17 @@ impl Lane {
       revision,
       proposed,
       written,
-      waiting: digits((1..=notes.sent).filter(is_open)),
-      handled: digits(notes.handled.iter().copied()),
-      dropped: digits(notes.dropped.iter().copied()),
-      refused: digits(notes.refused.iter().copied()),
+      w1,
+      w2,
+      h1,
+      h2,
+      h3,
+      d1,
+      d2,
+      d3,
+      r1,
+      r2,
+      r3,
       completed: notes.completed,
       failed: notes.failed,
       confirmed: notes.confirmed,
@@ -501,9 +523,9 @@ fn the_aggregate_rejects_broken_contracts() {
     Mutant {
       name: "BugDroppedStash",
       run: "conflictTest",
-      edits: &[("waiting: state.waiting,", "waiting: 0,")],
+      edits: &[("w1: state.w1, w2: state.w2,", "w1: 0, w2: 0,")],
       violates: ("stashPreservedAcrossBackoffRestart", "conflict"),
-      diverges: "conflictTest step 6 Conflict.waiting: expected 0, got 12",
+      diverges: "conflictTest step 6 Conflict.w1: expected 0, got 1",
     },
     Mutant {
       name: "BugDeleteKeepsRevision",
@@ -517,42 +539,51 @@ fn the_aggregate_rejects_broken_contracts() {
       run: "askOverflowTest",
       edits: &[("s.stopping and s.phase == WaitingPermit", "s.stopping")],
       violates: ("aQuestionOutlivesAPoisonPill", "ask"),
-      diverges: "askOverflowTest step 5 Ask.refused: expected 1, got 0",
+      diverges: "askOverflowTest step 5 Ask.r1: expected true, got false",
     },
     Mutant {
       name: "BugQuestionWaitsWithoutPermit",
       run: "askPoisonedPermitTest",
       edits: &[("s.stopping and s.phase == WaitingPermit", "false")],
       violates: ("aQuestionWithoutAPermitGoesWithThePill", "ask"),
-      diverges: "askPoisonedPermitTest step 3 Ask.refused: expected 0, got 2",
+      diverges: "askPoisonedPermitTest step 3 Ask.r2: expected false, got true",
     },
     Mutant {
       name: "BugAnswerDuringRecovery",
       run: "askRecoveryTest",
-      edits: &[("if (s.phase == Handling) { ...asked,", "if (s.phase.in(Set(Loading, Handling))) { ...asked,")],
+      edits: &[(
+        "if (s.phase == Handling) appendHandled1(asked,",
+        "if (s.phase.in(Set(Loading, Handling))) appendHandled1(asked,",
+      )],
       violates: ("noAnswerBeforeTheStore", "ask"),
-      diverges: "askRecoveryTest step 4 Ask.dropped: expected 0, got 3",
+      diverges: "askRecoveryTest step 4 Ask.d3: expected false, got true",
     },
     Mutant {
       name: "BugAnswerDuringWrite",
       run: "askWriteTest",
-      edits: &[("if (s.phase == Handling) { ...asked,", "if (s.phase.in(Set(Writing, Handling))) { ...asked,")],
+      edits: &[(
+        "if (s.phase == Handling) appendHandled1(asked,",
+        "if (s.phase.in(Set(Writing, Handling))) appendHandled1(asked,",
+      )],
       violates: ("noAnswerBeforeTheStore", "ask"),
-      diverges: "askWriteTest step 6 Ask.handled: expected 13, got 1",
+      diverges: "askWriteTest step 6 Ask.h2: expected 3, got 0",
     },
     Mutant {
       name: "BugQuestionsOverfillTheStash",
       run: "askOverflowTest",
-      edits: &[("else stash(asked, question)", "else { ...asked, waiting: joined(s.waiting, question) }")],
-      violates: ("theStashHoldsTwo", "ask"),
-      diverges: "askOverflowTest step 7 Ask.dropped: expected 0, got 3",
+      edits: &[(
+        "else stash(asked, question)",
+        "else if (s.w2 != 0) { ...asked, w1: s.w2, w2: question } else stash(asked, question)",
+      )],
+      violates: ("stashPreservedAcrossBackoffRestart", "ask"),
+      diverges: "askOverflowTest step 7 Ask.d3: expected false, got true",
     },
     Mutant {
       name: "BugQuestionUnstashesTheRest",
       run: "askRestartTest",
-      edits: &[("if (isQuestion(s.questions, first)) {", "if (false) {")],
+      edits: &[("if (isQuestion(s, s.w1)) {", "if (false) {")],
       violates: ("aQuestionEndsTheUnstashing", "load"),
-      diverges: "askRestartTest step 7 Load.handled: expected 12, got 1",
+      diverges: "askRestartTest step 7 Load.h2: expected 2, got 0",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Aggregate::<false>::start);
