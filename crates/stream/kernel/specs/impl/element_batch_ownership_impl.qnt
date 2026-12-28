@@ -224,7 +224,7 @@ module element_batch_ownership_impl {
   // A single element goes in a cell or its box and leaves the run behind. More go as they are.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:487-505
   action flush(end: Upstream): bool = all {
-    state.phase == Filling, Set(Running, Completing, Failing).contains(end),
+    state.phase == Filling, end == Running or end == Completing or end == Failing,
     state.outgoing.count > 0 or end != Running,
     state' = counted({
       ...state, upstream: end,
@@ -292,7 +292,7 @@ module element_batch_ownership_impl {
   // Both islands stop, wherever the elements are. The batch that was flushed keeps its memory, like the array in Pekko.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:507-515
   action abort: bool = all {
-    Set(InFlight, Arrived, Cancelled).contains(state.phase),
+    state.phase == InFlight or state.phase == Arrived or state.phase == Cancelled,
     state' = counted({
       ...state, phase: Aborted, inFlight: EMPTY, buffer: EMPTY, alone: NONE, slot: 0, isPulled: false,
       hasUpCell: false, hasDownCell: false, seen: contract::aborts(state.seen),
@@ -308,10 +308,10 @@ module element_batch_ownership_impl {
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = {
-    nondet form = Set(Small, Other, InBox).oneOf()
-    nondet end = Set(Running, Completing, Failing).oneOf()
-    any { push(form), flush(end), receive, hear, pull, grab, cancel, abort, release }
+  action step: bool = any {
+    push(Small), push(Other), push(InBox),
+    flush(Running), flush(Completing), flush(Failing),
+    receive, hear, pull, grab, cancel, abort, release,
   }
 
   // fraktor-added: negative control, the element is in its batch and still in its cell.
