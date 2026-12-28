@@ -29,9 +29,9 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "quint", Job::Quint),
   ("ci.yml", "no-std-reentry", Job::Heavy),
   ("ci.yml", "kernel-no-std", Job::Heavy),
-  ("lean-verify.yml", "changes", Job::Entry),
+  ("lean-verify.yml", "changes", Job::LightQueue),
   ("lean-verify.yml", "verify", Job::LeanProofs),
-  ("lean-verify.yml", "gate", Job::Gate),
+  ("lean-verify.yml", "gate", Job::LightQueue),
   ("quint-verify.yml", "changes", Job::Entry),
   ("quint-verify.yml", "schedule-gate", Job::Entry),
   ("quint-verify.yml", "quint-verify-pr", Job::Heavy),
@@ -44,6 +44,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("docs-ci.yml", "detect-doc-changes", Job::LightQueue),
   ("docs-ci.yml", "docs-hygiene", Job::LightQueue),
   ("docs-ci.yml", "gate", Job::LightQueue),
+  ("pr-readiness-tests.yml", "readiness-tests", Job::LightQueue),
 ];
 /// The runner of the control-plane jobs: the pool for light work alone, 1.5 CPU and 4 GiB of memory
 /// (#3094).
@@ -230,7 +231,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
-  ("lean-verify.yml", "4d3fc5e52d32ee64b715cbea4b2e6903ac1b0037acc18846857ad724c1be443e"),
+  ("lean-verify.yml", "d8a4ca85694fc4043dbda251b500959f4889e95f8120c1c695c90c9fefd25e6a"),
   ("main-pr-ci.yml", "e5e61706baa470df233a1acd8a56c917eba14892bb5f45a07edd391a986442a9"),
   ("quint-verify.yml", "bf6dc2fb0512897e772c8504b5d29a9c60033bac2cafcf9fd98731b837506145"),
 ];

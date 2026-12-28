@@ -287,6 +287,20 @@ theorem merge_group_pool_jobs_take_the_queue_pool (d : routing.Draft) (o : routi
       onPool x = (if lightKind j then onLightPool x else onQueuePool x) := by
   cases s <;> cases j <;> exact ⟨_, rfl, rfl⟩
 
+/-- Whether a job is an entry job or a gate, the kinds that no merge group starts (#3396). -/
+def hostedKind : routing.Job → Bool
+  | routing.Job.Entry | routing.Job.Gate => true
+  | _ => false
+
+/-- GitHub runs a limited number of hosted jobs at once, so a job there can wait behind any other
+workflow. No Linux job that a merge group starts takes a GitHub runner (#3396). It is the merge group
+rule of `sound` in tools/xtask/specs/workflow_routing.qnt. -/
+theorem merge_group_linux_jobs_never_wait_for_github (d : routing.Draft) (o : routing.Origin)
+    (p : routing.Phase) (w : routing.DispatchRunner) (h : routing.Hourly) (j : routing.Job) :
+    ∃ x, routing.route ⟨routing.Event.MergeGroup, d, o, p, w, routing.Os.Linux, h⟩ j = ok x ∧
+      (hostedKind j = false → onPool x = true) := by
+  cases j <;> exact ⟨_, rfl, by simp [onPool, hostedKind]⟩
+
 /-- The first hourly heavy run is always due (#1349). -/
 theorem heavy_first_run_due : heavy.heavy_run_due none = ok true := by rfl
 

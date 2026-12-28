@@ -1,0 +1,17 @@
+{
+  "issue": 3396,
+  "behavior": "In a merge group, the change detection and gate of Lean Verify and the PR readiness tests take the fraktor-light pool, so CI Success never waits for a GitHub-hosted runner. Every other event keeps them on ubuntu-latest.",
+  "spec": "tools/xtask/specs/workflow_routing.qnt",
+  "module": "workflow_routing",
+  "run": "mergeGroupLightJobsTest",
+  "replay": "workflow-routing",
+  "evidence": {
+    "operation": "Replay all 154 cases of the model through workflows_domain::route and the xtask workflow-route command, then move each of the three jobs back to ubuntu-latest in a copy of the workflows and run xtask check-workflows.",
+    "observation": "The positive trace passes. A route that keeps light-queue hosted in a merge group diverges at case 98 on the runner, and check-workflows rejects each moved job by its file, job and route.",
+    "pending": {
+      "reach": "The CI job for mergeGroupLightJobsTest has not been linked.",
+      "quint": "The CI job for the Apalache check of workflow_routing has not been linked.",
+      "rust": "The CI job for replays_workflow_routing_trace and its negative controls has not been linked."
+    }
+  }
+}

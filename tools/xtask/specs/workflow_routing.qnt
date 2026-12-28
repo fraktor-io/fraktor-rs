@@ -70,7 +70,8 @@ module workflow_routing {
 
   pure def route(r: Run): str =
     // The entry jobs and gates stay on GitHub's runners for every event, so they never queue behind
-    // heavy jobs on the self-hosted pools.
+    // heavy jobs on the self-hosted pools. No merge group starts one: its entry jobs and gates are
+    // light jobs (#3396).
     if (r.job == "entry" or r.job == "gate") "ubuntu-latest"
     else if (r.job == "fast-gates" or r.job == "heavy")
       if (r.event == "merge_group") "fraktor-mq"
@@ -127,6 +128,9 @@ module workflow_routing {
       // The light pool has 4 GiB of memory: no other job takes it, and it is the only pool of a light job (#3094).
       runner == "fraktor-light" implies takesLightPool(r.job),
       (takesLightPool(r.job) and isPool(runner)) implies runner == "fraktor-light",
+      // GitHub runs a limited number of hosted jobs at once (20 on the Free plan), so a job there can
+      // wait behind any other workflow. No Linux job that a merge group starts takes one (#3396).
+      (r.event == "merge_group" and r.os == "linux" and not(staysHosted(r.job))) implies isPool(runner),
       // A light job of a merge group never waits for a GitHub runner.
       (r.event == "merge_group" and takesLightPool(r.job)) implies runner == "fraktor-light",
       runner == route({ ...r, phase: otherPhase }),
@@ -174,5 +178,11 @@ module workflow_routing {
   run routingTest = init
     .then(all { assert(current.event == "pull_request" and current.draft == "draft"), assert(runner == "ubuntu-latest"), step })
     .then(all { assert(runner == "ubuntu-latest"), step })
+    .expect(safe)
+
+  // Cases 97 and 98: the light jobs of a merge group, Lean Verify's entry job and gate among them (#3396).
+  run mergeGroupLightJobsTest = visit(97)
+    .then(all { assert(current.event == "merge_group" and current.job == "light"), assert(runner == "fraktor-light"), step })
+    .then(all { assert(current.event == "merge_group" and current.job == "light-queue"), assert(runner == "fraktor-light"), step })
     .expect(safe)
 }

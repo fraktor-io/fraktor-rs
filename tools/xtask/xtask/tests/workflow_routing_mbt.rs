@@ -386,10 +386,10 @@ fn rejects_an_entry_job_moved_to_the_pool() {
     "an entry job stays on GitHub's runners in the model"
   );
   assert_eq!(
-    reject("lean-verify.yml", "changes", |_| "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]".to_owned()),
+    reject("quint-verify.yml", "changes", |_| "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]".to_owned()),
     (
       Some(1),
-      "lean-verify.yml: job changes runs-on is not the entry route of the workflow routing table (#1319)".to_owned()
+      "quint-verify.yml: job changes runs-on is not the entry route of the workflow routing table (#1319)".to_owned()
     ),
   );
 }
@@ -435,13 +435,21 @@ fn rejects_a_merge_group_light_job_moved_back_to_hosted() {
     (98, "merge_group", "light-queue", "ubuntu-latest"),
     "first divergence: {error:#}"
   );
-  assert_eq!(
-    reject("docs-ci.yml", "gate", |_| "    runs-on: ubuntu-latest".to_owned()),
-    (
-      Some(1),
-      "docs-ci.yml: job gate runs-on is not the light-queue route of the workflow routing table (#1319)".to_owned()
-    ),
-  );
+  // The last three are the jobs that CI Success waits for and that GitHub's queue held up (#3396).
+  for (file, job) in [
+    ("docs-ci.yml", "gate"),
+    ("lean-verify.yml", "changes"),
+    ("lean-verify.yml", "gate"),
+    ("pr-readiness-tests.yml", "readiness-tests"),
+  ] {
+    assert_eq!(
+      reject(file, job, |_| "    runs-on: ubuntu-latest".to_owned()),
+      (
+        Some(1),
+        format!("{file}: job {job} runs-on is not the light-queue route of the workflow routing table (#1319)")
+      ),
+    );
+  }
 }
 
 // The YAML is rendered from `rules`; the Lean theorems are about `route`. They must agree on every

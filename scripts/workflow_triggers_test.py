@@ -1692,7 +1692,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
             )
         )
         lean_changes = load("lean-verify.yml")["jobs"]["changes"]
-        self.assertEqual(lean_changes["runs-on"], "ubuntu-latest")
+        self.assertEqual(evaluate(lean_changes["runs-on"], ci_context("schedule")), "ubuntu-latest")
         self.assertEqual(lean_changes["permissions"], {"actions": "read", "contents": "read"})
         defer_step = next(s for s in lean_changes["steps"] if s.get("id") == "defer")
         self.assertEqual(defer_step["if"], "github.event_name == 'schedule'")
@@ -2127,10 +2127,46 @@ class WorkflowTokenPermissions(unittest.TestCase):
 
 
 class MergeGroupRunners(unittest.TestCase):
-    def test_quint_and_lean_gates_use_ubuntu_latest_unconditionally(self):
-        for name in ("quint-verify.yml", "lean-verify.yml"):
-            with self.subTest(workflow=name):
-                self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
+    def test_the_quint_gate_uses_ubuntu_latest_unconditionally(self):
+        # Quint Verify has no merge group, so its gate never holds up the merge queue (#3396).
+        workflow = load("quint-verify.yml")
+        self.assertNotIn("merge_group", workflow["on"])
+        self.assertEqual(workflow["jobs"]["gate"]["runs-on"], "ubuntu-latest")
+
+    def test_no_job_that_ci_success_waits_for_takes_a_hosted_runner_in_a_merge_group(self):
+        # A hosted job can wait behind every other workflow of the account (#3396).
+        merge_group = ci_context("merge_group")
+        other_events = ("github.event_name == 'pull_request' ", "github.event_name == 'schedule' ")
+        seen = set()
+        for name in ("main-pr-ci.yml", "lean-verify.yml", "pr-readiness-tests.yml"):
+            for job, body in load(name)["jobs"].items():
+                # ci.yml runs under a `uses` job, and these conditions leave merge groups out.
+                if "uses" in body or body.get("if", "").startswith(other_events):
+                    continue
+                with self.subTest(workflow=name, job=job):
+                    self.assertIn("self-hosted", evaluate(body["runs-on"], merge_group))
+                seen.add((name, job))
+        self.assertLessEqual(
+            {
+                ("main-pr-ci.yml", "gate"),
+                ("lean-verify.yml", "changes"),
+                ("lean-verify.yml", "verify"),
+                ("lean-verify.yml", "gate"),
+                ("pr-readiness-tests.yml", "readiness-tests"),
+            },
+            seen,
+        )
+
+    def test_the_scheduled_fuzz_run_leaves_hosted_runners_free(self):
+        # Eight targets at once took 8 of the 20 hosted jobs of the Free plan (#3396).
+        self.assertEqual(load("fuzz.yml")["jobs"]["fuzz"]["strategy"]["max-parallel"], 2)
+
+    def test_the_readiness_tests_bring_node_to_the_light_pool(self):
+        steps = load("pr-readiness-tests.yml")["jobs"]["readiness-tests"]["steps"]
+        node = [i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/setup-node@")]
+        npm = [i for i, step in enumerate(steps) if step.get("run") == "npm ci"]
+        self.assertEqual((len(node), len(npm)), (1, 1))
+        self.assertLess(node[0], npm[0])
 
     def test_light_jobs_take_the_light_pool_only_for_trusted_runs(self):
         merge_group, ready = ci_context("merge_group"), ci_context("pull_request")
@@ -2143,6 +2179,9 @@ class MergeGroupRunners(unittest.TestCase):
             ("docs-ci.yml", "detect-doc-changes", "ubuntu-latest"),
             ("docs-ci.yml", "docs-hygiene", "ubuntu-latest"),
             ("docs-ci.yml", "gate", "ubuntu-latest"),
+            ("lean-verify.yml", "changes", "ubuntu-latest"),
+            ("lean-verify.yml", "gate", "ubuntu-latest"),
+            ("pr-readiness-tests.yml", "readiness-tests", "ubuntu-latest"),
         ):
             with self.subTest(workflow=name, job=job):
                 runs_on = load(name)["jobs"][job]["runs-on"]

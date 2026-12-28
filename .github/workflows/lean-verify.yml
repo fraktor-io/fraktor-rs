@@ -44,8 +44,11 @@ env:
 jobs:
   changes:
     name: Detect Lean Changes
-    # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render light-queue` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       actions: read
@@ -417,8 +420,11 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     permissions:
       pull-requests: read
-    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render light-queue` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A

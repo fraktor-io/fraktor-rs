@@ -15,14 +15,24 @@ concurrency:
 jobs:
   readiness-tests:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Rendered by `xtask workflow-route render light-queue` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || 'ubuntu-latest' }}
+    # The light pool has 1.5 CPUs; GitHub's runner takes about 4.5 minutes with 4 (#3396).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
       - run: cargo test --locked --manifest-path tools/xtask/Cargo.toml -p pr-readiness-domain -p xtask-domain
+      # The image of the light pool has no Node.js (#3396).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
       - run: npm ci
       - uses: ./.github/actions/quint-evaluator
         with:
