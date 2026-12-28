@@ -7371,6 +7371,15 @@
     ],
     "scope": "Supervision directives and error recovery driven on the real GraphInterpreter: stop, resume, restart and continue, recover emitting its replacement and completing, and recoverWith switching to failing sources until its retry budget is exhausted."
   },
+  "stream-supervision-recovery-optional": {
+    "mbt": [
+      "stream-supervision-recovery-optional"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/map_null_element_contract.qnt#invariant"
+    ],
+    "scope": "MapStage::new_optional on the real GraphInterpreter: Some passes converted, and None is supervised as Pekko supervises a null element, which fails the stream under stop and is dropped with a new demand under resume and restart."
+  },
   "stream-switch-map": {
     "mbt": [
       "stream-switch-map"
