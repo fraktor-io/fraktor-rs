@@ -148,6 +148,45 @@ fn a_released_lease_is_not_reported_as_lost() {
 }
 
 #[test]
+fn an_acquire_takes_the_lease_when_its_future_is_dropped_unpolled() {
+  let fixture = Fixture::new();
+  let lease = fixture.lease(LEASE_NAME, "owner-a");
+
+  drop(lease.acquire());
+
+  assert!(lease.check_lease());
+  assert_eq!(fixture.holder().as_deref(), Some("owner-a"));
+}
+
+#[test]
+fn an_acquire_registers_its_callback_when_its_future_is_dropped_unpolled() {
+  let fixture = Fixture::new();
+  let lease = fixture.lease(LEASE_NAME, "owner-a");
+  let (lost, losses) = mpsc::channel();
+  let callback = Arc::new(move |reason: Option<LeaseError>| {
+    lost.send(reason.map(|error| error.to_string())).expect("the test listens");
+  });
+
+  drop(lease.acquire_with_callback(callback));
+
+  assert!(lease.check_lease());
+  assert!(fixture.coordinator.revoke(LEASE_NAME, LeaseError::Failed("cut off".to_owned())).expect("a holder"));
+  assert_eq!(losses.try_recv(), Ok(Some("cut off".to_owned())));
+}
+
+#[test]
+fn a_release_frees_the_lease_when_its_future_is_dropped_unpolled() {
+  let fixture = Fixture::new();
+  let lease = fixture.lease(LEASE_NAME, "owner-a");
+  assert!(acquire(&lease));
+
+  drop(lease.release());
+
+  assert!(!lease.check_lease());
+  assert_eq!(fixture.holder(), None);
+}
+
+#[test]
 fn both_readme_files_list_the_example() {
   let root = Path::new(env!("CARGO_MANIFEST_DIR"));
   for name in ["README.md", "README.ja.md"] {
