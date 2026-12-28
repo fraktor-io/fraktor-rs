@@ -14,7 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::panic::resume_unwind;
+use std::{
+  panic::resume_unwind,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
+};
 
 use super::contain;
 
@@ -29,9 +35,39 @@ impl Drop for Panics {
   }
 }
 
+/// Counts its drops.
+struct Counted(Arc<AtomicUsize>);
+
+impl Drop for Counted {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+  }
+}
+
 #[test]
 fn a_payload_whose_drop_panics_again_and_again_is_contained() {
   for depth in 0..4 {
     contain(|| drop(Panics(depth)));
   }
+}
+
+#[test]
+fn a_text_payload_is_contained() {
+  contain(|| resume_unwind(Box::new("text")));
+  contain(|| resume_unwind(Box::new(String::from("text"))));
+}
+
+#[test]
+fn a_payload_is_dropped_once() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let payload = Counted(Arc::clone(&drops));
+
+  contain(|| resume_unwind(Box::new(payload)));
+
+  assert_eq!(drops.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_payload_whose_drop_panics_with_a_payload_that_panics_too_is_contained() {
+  contain(|| resume_unwind(Box::new(Panics(2))));
 }

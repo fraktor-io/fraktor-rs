@@ -18,7 +18,7 @@
 
 use core::{
   future::poll_fn,
-  mem,
+  mem::{self, ManuallyDrop},
   num::NonZeroU32,
   pin::Pin,
   task::{Context, Poll},
@@ -145,11 +145,20 @@ fn dispose(payload: Box<dyn Any + Send>) {
   });
 }
 
-/// Runs `act` and stops a panic in it. The payload of that panic stays in memory,
-/// because its drop may panic too.
+/// Runs `act`, stops a panic in it and drops the payload of that panic.
+///
+/// The drop of a payload that is not a text may panic too. That second panic is
+/// stopped as well, and only its own payload stays in memory, because its drop
+/// could panic again.
 fn contain(act: impl FnOnce()) {
   if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(act)) {
-    mem::forget(payload);
+    if payload.is::<&'static str>() || payload.is::<String>() {
+      drop(payload);
+      return;
+    }
+    if let Err(drop_failure) = panic::catch_unwind(AssertUnwindSafe(move || drop(payload))) {
+      let _leaked = ManuallyDrop::new(drop_failure);
+    }
   }
 }
 
