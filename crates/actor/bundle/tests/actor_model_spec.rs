@@ -14,13 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Ports `ActorModelSpec` as `DispatcherModelSpec` runs it (Pekko v2.0.0
+//! Ports `ActorModelSpec` as `DispatcherModelSpec` and
+//! `BalancingDispatcherModelSpec` run it (Pekko v2.0.0
 //! `actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala`, #1750).
+//! A case that both classes inherit runs on each [`DispatcherType`] in turn.
 //!
 //! The original makes its dispatcher through a configurator that mixes
-//! `MessageDispatcherInterceptor` into a `Dispatcher`; here the system takes
-//! the interceptor through `Dispatchers::with_interceptor`, and the counts it
-//! keeps are the original's `InterceptorStats`. Each case builds a system of
+//! `MessageDispatcherInterceptor` into a `Dispatcher` (`:528-543`) or a
+//! `BalancingDispatcher` (`:610-625`); here the system takes the interceptor
+//! through `Dispatchers::with_interceptor`, and the counts it keeps are the
+//! original's `InterceptorStats`. Each case builds a system of
 //! its own, so each has a dispatcher of its own, as the original's numbered
 //! `test-dispatcher-N` gives each case one. `awaitStarted` has no
 //! counterpart: `actor_of` returns once the actor is attached to its
@@ -33,7 +36,6 @@
 //! "continue to process messages without failure when a thread gets
 //! interrupted and doesn't throw an exception" is excluded: a Rust thread has
 //! no interrupt flag (`docs/pekko-differences/1750-thread-interrupt-flag.yaml`).
-//! `BalancingDispatcherModelSpec` waits for the balancing dispatcher (#258).
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -54,8 +56,8 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status, Terminated};
 use fraktor_actor_kernel::kernel::dispatch::{
-  DispatcherPrerequisites, Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID,
-  DEFAULT_SHUTDOWN_TIMEOUT,
+  DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, MessageDispatcherInterceptor, Throughput,
+  DEFAULT_DISPATCHER_ID, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
@@ -195,19 +197,47 @@ impl MessageDispatcherInterceptor for Interceptor {
   }
 }
 
-/// The original's test system: `test-dispatcher` takes the settings of the
-/// default dispatcher, throughput 5, and `boss` is a pinned dispatcher.
-fn spec_system(interceptor: &Arc<Interceptor>) -> ActorSystem {
+/// The `dispatcherType` of the class that runs the inherited cases.
+#[derive(Clone, Copy, Debug)]
+enum DispatcherType {
+  /// `DispatcherModelSpec`: the settings of the default dispatcher, throughput 5.
+  Dispatcher,
+  /// `BalancingDispatcherModelSpec`: throughput 1 (`ActorModelSpec.scala:606`).
+  BalancingDispatcher,
+}
+
+impl DispatcherType {
+  const ALL: [Self; 2] = [Self::Dispatcher, Self::BalancingDispatcher];
+
+  fn kind(self) -> DispatcherKind {
+    match self {
+      | Self::Dispatcher => DispatcherKind::ForkJoin,
+      | Self::BalancingDispatcher => DispatcherKind::Balancing,
+    }
+  }
+
+  fn throughput(self) -> Throughput {
+    match self {
+      | Self::Dispatcher => Throughput::new(5),
+      | Self::BalancingDispatcher => Throughput::new(1),
+    }
+  }
+}
+
+/// The original's test system: `test-dispatcher` is of the given type, and
+/// `boss` is a pinned dispatcher.
+fn spec_system(dispatcher_type: DispatcherType, interceptor: &Arc<Interceptor>) -> ActorSystem {
   let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(8).expect("eight threads")));
-  let dispatchers = Dispatchers::with_defaults()
+  let config = DispatcherConfig { id: TEST_DISPATCHER.to_string(), kind: dispatcher_type.kind() };
+  let dispatchers = Dispatchers::new(vec![config])
     .with_executor(DEFAULT_DISPATCHER_ID, pool.clone(), Throughput::new(5))
-    .with_executor(TEST_DISPATCHER, pool.clone(), Throughput::new(5))
+    .with_executor(TEST_DISPATCHER, pool.clone(), dispatcher_type.throughput())
     .with_interceptor(TEST_DISPATCHER, Arc::clone(interceptor) as Arc<dyn MessageDispatcherInterceptor>)
     .with_pinned(BOSS, pool);
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(dispatchers);
-  ActorSystem::with_setup("DispatcherModelSpec", Arc::new(ChannelBoundary::new()), setup)
+  ActorSystem::with_setup("ActorModelSpec", Arc::new(ChannelBoundary::new()), setup)
 }
 
 /// Waits at most `max` for `condition`, driving the system's scheduler while
@@ -374,11 +404,15 @@ fn run_tasks(context: &Arc<dyn TaskExecutor>) {
   }
 }
 
-// A Dispatcher must: dynamically handle its own life cycle
+// "A " + dispatcherType must: dynamically handle its own life cycle
 #[test]
 fn dynamically_handle_its_own_life_cycle() {
+  DispatcherType::ALL.into_iter().for_each(check_dynamically_handle_its_own_life_cycle);
+}
+
+fn check_dynamically_handle_its_own_life_cycle(dispatcher_type: DispatcherType) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   let dispatcher = system.dispatcher_execution_context(TEST_DISPATCHER).expect("the test dispatcher");
   assert_dispatcher(&mut system, &interceptor, 0);
   let a = new_test_actor(&mut system, &interceptor);
@@ -399,11 +433,15 @@ fn dynamically_handle_its_own_life_cycle() {
   assert_dispatcher(&mut system, &interceptor, 3);
 }
 
-// A Dispatcher must: process messages one at a time
+// "A " + dispatcherType must: process messages one at a time
 #[test]
 fn process_messages_one_at_a_time() {
+  DispatcherType::ALL.into_iter().for_each(check_process_messages_one_at_a_time);
+}
+
+fn check_process_messages_one_at_a_time(dispatcher_type: DispatcherType) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   let start = CountDownLatch::new(1);
   let one_at_a_time = CountDownLatch::new(1);
   let a = new_test_actor(&mut system, &interceptor);
@@ -436,11 +474,15 @@ fn process_messages_one_at_a_time() {
   );
 }
 
-// A Dispatcher must: handle queueing from multiple threads
+// "A " + dispatcherType must: handle queueing from multiple threads
 #[test]
 fn handle_queueing_from_multiple_threads() {
+  DispatcherType::ALL.into_iter().for_each(check_handle_queueing_from_multiple_threads);
+}
+
+fn check_handle_queueing_from_multiple_threads(dispatcher_type: DispatcherType) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   let counter = CountDownLatch::new(200);
   let a = new_test_actor(&mut system, &interceptor);
 
@@ -489,11 +531,15 @@ impl Actor for Boss {
   }
 }
 
-// A Dispatcher must: handle waves of actors
+// "A " + dispatcherType must: handle waves of actors
 #[test]
 fn handle_waves_of_actors() {
+  DispatcherType::ALL.into_iter().for_each(check_handle_waves_of_actors);
+}
+
+fn check_handle_waves_of_actors(dispatcher_type: DispatcherType) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   let dispatcher = system.dispatcher_execution_context(TEST_DISPATCHER).expect("the test dispatcher");
   let props = DispatcherActor::props(&interceptor);
 
@@ -548,7 +594,7 @@ fn handle_waves_of_actors() {
   }
 }
 
-// A Dispatcher must: continue to process messages when a thread gets interrupted and throws an exception
+// "A " + dispatcherType must: continue to process messages when a thread gets interrupted and throws an exception
 //
 // A Rust thread cannot be interrupted, so the actor answers `Interrupt` as the
 // original's does after the interrupt: it sends `Status.Failure` of an
@@ -556,8 +602,16 @@ fn handle_waves_of_actors() {
 // supervisor restarts it.
 #[test]
 fn continue_to_process_messages_when_a_thread_gets_interrupted_and_throws_an_exception() {
+  DispatcherType::ALL
+    .into_iter()
+    .for_each(check_continue_to_process_messages_when_a_thread_gets_interrupted_and_throws_an_exception);
+}
+
+fn check_continue_to_process_messages_when_a_thread_gets_interrupted_and_throws_an_exception(
+  dispatcher_type: DispatcherType,
+) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   let a = new_test_actor(&mut system, &interceptor);
   let f1 = a.ask(Reply("foo"));
   let f2 = a.ask(Reply("bar"));
@@ -591,8 +645,12 @@ fn continue_to_process_messages_when_a_thread_gets_interrupted_and_throws_an_exc
 // interrupt flag to leave set, so `InterruptNicely` only replies.
 #[test]
 fn interrupt_nicely_replies_without_a_restart() {
+  DispatcherType::ALL.into_iter().for_each(check_interrupt_nicely_replies_without_a_restart);
+}
+
+fn check_interrupt_nicely_replies_without_a_restart(dispatcher_type: DispatcherType) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   let a = new_test_actor(&mut system, &interceptor);
   let f1 = a.ask(Reply("foo"));
   let f2 = a.ask(Reply("bar"));
@@ -611,11 +669,15 @@ fn interrupt_nicely_replies_without_a_restart() {
   assert_eq!(interceptor.get_stats(&a).restarts.load(Ordering::SeqCst), 0);
 }
 
-// A Dispatcher must: continue to process messages when exception is thrown
+// "A " + dispatcherType must: continue to process messages when exception is thrown
 #[test]
 fn continue_to_process_messages_when_exception_is_thrown() {
+  DispatcherType::ALL.into_iter().for_each(check_continue_to_process_messages_when_exception_is_thrown);
+}
+
+fn check_continue_to_process_messages_when_exception_is_thrown(dispatcher_type: DispatcherType) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   let a = new_test_actor(&mut system, &interceptor);
   let f1 = a.ask(Reply("foo"));
   let f2 = a.ask(Reply("bar"));
@@ -633,11 +695,15 @@ fn continue_to_process_messages_when_exception_is_thrown() {
   assert!(!f5.is_completed());
 }
 
-// A Dispatcher must: not double-deregister
+// "A " + dispatcherType must: not double-deregister
 #[test]
 fn not_double_deregister() {
+  DispatcherType::ALL.into_iter().for_each(check_not_double_deregister);
+}
+
+fn check_not_double_deregister(dispatcher_type: DispatcherType) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   for _ in 0..1000 {
     system.actor_of(Props::empty());
   }
@@ -652,8 +718,18 @@ fn not_double_deregister() {
 // A Dispatcher must: process messages in parallel
 #[test]
 fn process_messages_in_parallel() {
+  check_process_messages_in_parallel(DispatcherType::Dispatcher);
+}
+
+// A Balancing Dispatcher must: process messages in parallel
+#[test]
+fn process_messages_in_parallel_on_a_balancing_dispatcher() {
+  check_process_messages_in_parallel(DispatcherType::BalancingDispatcher);
+}
+
+fn check_process_messages_in_parallel(dispatcher_type: DispatcherType) {
   let interceptor = Arc::new(Interceptor::default());
-  let mut system = spec_system(&interceptor);
+  let mut system = spec_system(dispatcher_type, &interceptor);
   let mut probe_a = TestProbe::new(&mut system);
   let mut probe_b = TestProbe::new(&mut system);
   let a_start = CountDownLatch::new(1);

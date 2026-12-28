@@ -53,7 +53,8 @@ use crate::kernel::dispatch::{
   mailbox::Mailbox,
   message_queue::UnboundedQueue,
   pool::{DispatcherPool, LazyDispatcherExecutor, LazyDispatcherPrerequisites},
-  DispatcherPrerequisites, Dispatchers, RunLimits, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
+  DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, RunLimits, SystemMessage, Throughput,
+  DEFAULT_DISPATCHER_ID,
 };
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::{Envelope, Message};
@@ -184,13 +185,19 @@ fn assert_counts(system: &mut ActorSystem, interceptor: &Interceptor, processed:
   assert_eq!(counts(interceptor, processed), required, "(susp, res, reg, unreg, recv, proc)");
 }
 
-// A Dispatcher must: not process messages for a suspended actor
+// "A " + dispatcherType must: not process messages for a suspended actor
 #[test]
 fn not_process_messages_for_a_suspended_actor() {
+  // `DispatcherModelSpec` and `BalancingDispatcherModelSpec` both inherit the case.
+  check_not_process_messages_for_a_suspended_actor(DispatcherKind::ForkJoin, Throughput::new(5));
+  check_not_process_messages_for_a_suspended_actor(DispatcherKind::Balancing, Throughput::new(1));
+}
+
+fn check_not_process_messages_for_a_suspended_actor(kind: DispatcherKind, throughput: Throughput) {
   let interceptor = Arc::new(Interceptor::default());
-  let dispatchers = Dispatchers::with_defaults()
+  let dispatchers = Dispatchers::new(vec![DispatcherConfig { id: TEST_DISPATCHER.into(), kind }])
     .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(ThreadPerTaskFactory), Throughput::new(5))
-    .with_executor(TEST_DISPATCHER, Arc::new(ThreadPerTaskFactory), Throughput::new(5))
+    .with_executor(TEST_DISPATCHER, Arc::new(ThreadPerTaskFactory), throughput)
     .with_interceptor(TEST_DISPATCHER, Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>);
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
