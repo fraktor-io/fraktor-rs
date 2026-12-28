@@ -2,7 +2,7 @@
 Proofs about `HashRingUpdate` (`crates/actor-typed/domain/src/routing/hash_ring_update.rs`, #3167)
 against `HashRingUpdate.Spec`, which states the two set differences of Pekko v2.0.0
 `RoutingLogic.scala:111-116`. The action `routeKey` of
-`crates/actor/typed/specs/interface/typed_pool_router_contract.qnt` rests on them: a ring that is
+`crates/actor-typed/kernel/specs/interface/typed_pool_router_contract.qnt` rests on them: a ring that is
 kept is the ring of the updated routees, so a key keeps its owner.
 -/
 import HashRingUpdate.Generated

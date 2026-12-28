@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/typed/specs/boundary/typed_extension_sentinel_boundary.qnt` on the
+//! Replays `crates/actor-typed/kernel/specs/boundary/typed_extension_sentinel_boundary.qnt` on the
 //! extensions of a real typed system, whose callers run on a host that answers `Some(usize::MAX)`
 //! to those without a name (#2456).
 //!

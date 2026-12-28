@@ -3,7 +3,7 @@
 """Check that every public typed ActorContext method has an ActorTestKit test (#2039).
 
 Extracts every public entry point from
-`crates/actor/typed/src/context/actor_context.rs`:
+`crates/actor-typed/kernel/src/context/actor_context.rs`:
 - every `pub fn` in `impl ... dyn ActorContext<...>`, and
 - every `fn` in `pub trait ActorContext<...>` not delegated to by one of those
   `dyn ActorContext` methods.
@@ -36,7 +36,7 @@ from typed_actor_context_scan import (  # noqa: E402
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-ACTOR_CONTEXT_REL = Path("crates/actor/typed/src/context/actor_context.rs")
+ACTOR_CONTEXT_REL = Path("crates/actor-typed/kernel/src/context/actor_context.rs")
 TESTKIT_CARGO_REL = Path("crates/actor-typed/testkit/Cargo.toml")
 TESTKIT_TESTS_REL = Path("crates/actor-typed/testkit/tests")
 SUGGESTED_TEST_FILE = "crates/actor-typed/testkit/tests/actor_context_real_system_test.rs"

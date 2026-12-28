@@ -23,7 +23,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-const SPEC: &str = "../../crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt";
+const SPEC: &str = "../../crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt";
 const MAIN: &str = "typed_event_subclass_links";
 const CLASSES: [i64; 4] = [0, 1, 2, 3];
 const WALKS: usize = 40;

@@ -142,7 +142,7 @@ fn hourly_reconciliation_paginates_over_100_items_and_excludes_prs() {
       item.input.body = "See `crates/remote/bundle/src/lib.rs`".to_string();
     }
     if num == 75 {
-      item.input.body = "See `crates/actor/typed/src/lib.rs`".to_string();
+      item.input.body = "See `crates/actor-typed/kernel/src/lib.rs`".to_string();
       client.push_live(item.clone());
     }
     page1.push(item);

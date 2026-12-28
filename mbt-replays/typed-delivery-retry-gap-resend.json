@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/typed_delivery_retry_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_delivery_retry_contract.qnt",
   "source": "crates/actor-typed/testkit/tests/reliable_delivery_retry_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
@@ -11,13 +11,13 @@
   "role": "negative",
   "test": "reliable_delivery_retry_test::rejects_missing_gap_resend",
   "target_files": [
-    "crates/actor/typed/src/delivery.rs",
-    "crates/actor/typed/src/delivery/consumer.rs",
-    "crates/actor/typed/src/delivery/consumer_command.rs",
-    "crates/actor/typed/src/delivery/consumer_controller.rs",
-    "crates/actor/typed/src/delivery/producer.rs",
-    "crates/actor/typed/src/delivery/producer_command.rs",
-    "crates/actor/typed/src/delivery/producer_connection.rs",
-    "crates/actor/typed/src/delivery/producer_controller.rs"
+    "crates/actor-typed/kernel/src/delivery.rs",
+    "crates/actor-typed/kernel/src/delivery/consumer.rs",
+    "crates/actor-typed/kernel/src/delivery/consumer_command.rs",
+    "crates/actor-typed/kernel/src/delivery/consumer_controller.rs",
+    "crates/actor-typed/kernel/src/delivery/producer.rs",
+    "crates/actor-typed/kernel/src/delivery/producer_command.rs",
+    "crates/actor-typed/kernel/src/delivery/producer_connection.rs",
+    "crates/actor-typed/kernel/src/delivery/producer_controller.rs"
   ]
 }

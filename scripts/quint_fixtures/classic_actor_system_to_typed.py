@@ -9,7 +9,7 @@ def project(_field: str, systems: object) -> object:
 
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/interface/classic_actor_system_to_typed_contract.qnt",
+    spec="crates/actor-typed/kernel/specs/interface/classic_actor_system_to_typed_contract.qnt",
     out="crates/actor-typed/testkit/tests/classic_actor_system_to_typed_traces.json",
     fields=("systems",),
     project=project,

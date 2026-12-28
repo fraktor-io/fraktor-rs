@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Recorder, Walks, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/receptionist_setup_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/receptionist_setup_contract.qnt";
 const SAMPLES: usize = 200;
 const STEPS: usize = 10;
 const SYSTEM: &str = "ReceptionistSetupReplay";

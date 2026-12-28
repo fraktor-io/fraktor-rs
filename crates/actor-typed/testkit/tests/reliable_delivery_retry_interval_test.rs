@@ -47,7 +47,7 @@ use super::{
   reliable_delivery_walk::mutant_copy,
 };
 
-const SPEC: &str = "../../actor/typed/specs/interface/typed_delivery_retry_interval_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_delivery_retry_interval_contract.qnt";
 const SEED: &str = "0x2394";
 const MIN: Duration = Duration::from_millis(200);
 const MAX: Duration = Duration::from_millis(450);

@@ -1,6 +1,6 @@
 /-
 Proofs that `declare` keeps the invariants of
-`crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt` (#431).
+`crates/actor-typed/kernel/specs/interface/typed_event_subclass_links_contract.qnt` (#431).
 
 | `typed_event_subclass_links.qnt` | theorem                  |
 |----------------------------------|--------------------------|

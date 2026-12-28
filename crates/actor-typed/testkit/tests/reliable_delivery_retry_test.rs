@@ -70,7 +70,7 @@ use super::{reliable_delivery_threads::Threads, reliable_delivery_walk::mutant_c
 
 /// Its walks reroute the path before and after the rest of a full resend arrives.
 const SEED: &str = "0x672795";
-const SPEC: &str = "../../actor/typed/specs/interface/typed_delivery_retry_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_delivery_retry_contract.qnt";
 const SCHEDULER_TICK: Duration = Duration::from_millis(10);
 const RESEND_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MIN: Duration = Duration::from_millis(100);

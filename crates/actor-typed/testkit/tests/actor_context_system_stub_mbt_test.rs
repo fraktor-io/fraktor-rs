@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! MBT replay of `crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt`
+//! MBT replay of `crates/actor-typed/kernel/specs/interface/actor_context_system_stub_contract.qnt`
 //! (#1363) against `ActorContext::system` and `ActorSystemStub`.
 
 use std::{

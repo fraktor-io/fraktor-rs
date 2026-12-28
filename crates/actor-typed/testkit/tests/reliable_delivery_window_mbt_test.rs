@@ -47,7 +47,7 @@ use serde::Deserialize;
 
 use super::reliable_delivery_walk::mutant_copy;
 
-const SPEC: &str = "../../actor/typed/specs/interface/typed_delivery_window_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_delivery_window_contract.qnt";
 const SCHEDULER_TICK: Duration = Duration::from_millis(10);
 const RETRY_MIN: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_millis(500);

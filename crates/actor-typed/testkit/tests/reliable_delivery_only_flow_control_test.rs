@@ -40,7 +40,7 @@ use super::{
   },
 };
 
-const SPEC: &str = "../../actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_delivery_only_flow_control_contract.qnt";
 const SEED: &str = "0x433";
 
 // ConsumerControllerImpl.scala:376 and 565-575: without resending, a message that is not marked

@@ -2,7 +2,7 @@
   "issue": 2502,
   "tracking_issue": 2502,
   "behavior": "A ReceptionistSetup wins over the local receptionist, and the receptionist of a system is created once (Receptionist.scala:465-477, ExtensionsImpl.scala:94-104).",
-  "spec": "crates/actor/typed/specs/interface/receptionist_setup_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/receptionist_setup_contract.qnt",
   "module": "receptionist_setup_contract",
   "run": "setupReplacesTheReceptionistTest",
   "replay": "receptionist-setup",

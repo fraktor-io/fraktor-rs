@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 Quint model-based test replay for
-//! `crates/actor/typed/specs/interface/typed_behavior_interceptor_contract.qnt`.
+//! `crates/actor-typed/kernel/specs/interface/typed_behavior_interceptor_contract.qnt`.
 
 use std::{
   any::Any,

@@ -6,8 +6,8 @@
     "crates/actor-typed/domain/src/delivery_demand.rs",
     "crates/actor-typed/domain/src/delivery_stash.rs",
     "crates/actor-typed/domain/src/delivery_window.rs",
-    "crates/actor/typed/src/delivery/producer.rs",
-    "crates/actor/typed/src/delivery/consumer.rs"
+    "crates/actor-typed/kernel/src/delivery/producer.rs",
+    "crates/actor-typed/kernel/src/delivery/consumer.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

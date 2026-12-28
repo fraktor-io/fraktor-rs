@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/typed/specs/interface/message_adaption_failure_contract.qnt` (#2316,
+//! Replays `crates/actor-typed/kernel/specs/interface/message_adaption_failure_contract.qnt` (#2316,
 //! #2793) through `quint-connect` against `ActorAdapter` in
 //! `fraktor-actor-typed`.
 
@@ -64,7 +64,7 @@ use crate::{
   worker_pool::WorkerPool,
 };
 
-const SPEC: &str = "../../actor/typed/specs/interface/message_adaption_failure_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/message_adaption_failure_contract.qnt";
 const STEPS: usize = 6;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

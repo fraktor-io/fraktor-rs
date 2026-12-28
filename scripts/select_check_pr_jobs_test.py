@@ -77,7 +77,7 @@ class SelectJobsTest(unittest.TestCase):
         self.assertIn("condition-one-coverage", jobs_for(list(PR_1976)))
 
     def test_a_crate_outside_the_kernel_graph_selects_no_kernel_job(self):
-        self.assertEqual(jobs_for(["crates/actor/typed/src/lib.rs"]), [])
+        self.assertEqual(jobs_for(["crates/actor-typed/kernel/src/lib.rs"]), [])
 
     def test_a_change_without_rust_selects_nothing(self):
         self.assertEqual(jobs_for(["docs/guides/README.md", "scripts/check_pr_entry_test.py"]), [])

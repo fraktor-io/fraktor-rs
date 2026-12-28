@@ -60,7 +60,7 @@ use crate::{
   worker_system::WorkerSystem,
 };
 
-const SPEC: &str = "../../actor/typed/specs/interface/restart_stash_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/restart_stash_contract.qnt";
 const STEPS: usize = 8;
 const BACKOFF: Duration = Duration::from_millis(100);
 /// The backoff of `ThreadedRun`, which waits for it.

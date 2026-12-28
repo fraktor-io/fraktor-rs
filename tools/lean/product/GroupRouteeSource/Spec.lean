@@ -1,6 +1,6 @@
 /-
 The routee-source selection of the typed group router, translated from the Quint model
-`crates/actor/typed/specs/interface/typed_group_router_contract.qnt` (#134), which is checked by Quint Verify
+`crates/actor-typed/kernel/specs/interface/typed_group_router_contract.qnt` (#134), which is checked by Quint Verify
 and replayed against the Rust code by
 `crates/actor-typed/testkit/tests/typed_group_router_mbt_test.rs`. The model names Pekko v2.0.0
 `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/routing/GroupRouterImpl.scala:80-128`.

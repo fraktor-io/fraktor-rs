@@ -8107,20 +8107,20 @@ nodes:
     reason: "Cases 1-8 use compile-time context borrows and runtime checks on the actor thread. Case 9 runs as sharing_one_mutable_behavior_rejects_the_second_actor."
     alternatives:
     - kind: rust_doc_test
-      target: "crates/actor/typed/src/behavior/behaviors.rs"
+      target: "crates/actor-typed/kernel/src/behavior/behaviors.rs"
       description: "Cases 1-4: compile_fail doctests proving &mut dyn ActorContext<T> cannot escape setup, escape into spawned threads, or be captured by a child setup closure."
       fulfilled: true
-      evidence: "crates/actor/typed/src/behavior/behaviors.rs"
+      evidence: "crates/actor-typed/kernel/src/behavior/behaviors.rs"
     - kind: rust_test
       target: "crates/actor-typed/testkit/tests/actor_thread_spec.rs"
       description: "Cases 5-6: ActorTestKit runtime tests verifying message_adapter and ask mappers execute on the target actor's receive thread and ctx.children() succeeds on delivery."
       fulfilled: true
       evidence: "crates/actor-typed/testkit/tests/actor_thread_spec.rs"
     - kind: rust_doc_test
-      target: "crates/actor/typed/src/behavior/extensible_behavior.rs"
+      target: "crates/actor-typed/kernel/src/behavior/extensible_behavior.rs"
       description: "Cases 7-8: compile_fail doctest proving ExtensibleBehavior cannot store &mut dyn ActorContext<T>, paired with shared_extensible_behavior_receives_distinct_actor_context_self_paths."
       fulfilled: true
-      evidence: "crates/actor/typed/src/behavior/extensible_behavior.rs"
+      evidence: "crates/actor-typed/kernel/src/behavior/extensible_behavior.rs"
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/javadsl/AdaptationFailureSpec.scala
   name: actor-typed-tests:AdaptationFailureSpec
   kind: test

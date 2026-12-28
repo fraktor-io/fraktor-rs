@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/typed_classic_named_spawn_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_classic_named_spawn_contract.qnt",
   "out": "crates/actor-typed/testkit/tests/typed_classic_named_spawn_traces.json",
   "fields": ["hasAlpha", "hasBeta", "lastOutcome", "classicSelfMatched", "classicObserved"],
   "projection": {"bigint": "integer"},

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/typed_classic_adapter_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_classic_adapter_contract.qnt",
   "source": "crates/actor-typed/testkit/tests/typed_classic_adapter_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
@@ -15,14 +15,14 @@
     "typed-classic-adapter-unwatches-after-signal"
   ],
   "target_files": [
-    "crates/actor/typed/src/internal/adapter/actor/adapter.rs",
-    "crates/actor/typed/src/internal/adapter/actor/adapter_state.rs",
-    "crates/actor/typed/src/internal/adapter/actor/context_adapter.rs",
-    "crates/actor/typed/src/internal/adapter/classic/message_ref.rs",
-    "crates/actor/typed/src/adapter/classic/classic_actor_ref_ops.rs",
-    "crates/actor/typed/src/adapter/classic/classic_actor_system_ops.rs",
-    "crates/actor/typed/src/adapter/props_adapter.rs",
-    "crates/actor/typed/src/adapter/typed/typed_actor_context_ops.rs"
+    "crates/actor-typed/kernel/src/internal/adapter/actor/adapter.rs",
+    "crates/actor-typed/kernel/src/internal/adapter/actor/adapter_state.rs",
+    "crates/actor-typed/kernel/src/internal/adapter/actor/context_adapter.rs",
+    "crates/actor-typed/kernel/src/internal/adapter/classic/message_ref.rs",
+    "crates/actor-typed/kernel/src/adapter/classic/classic_actor_ref_ops.rs",
+    "crates/actor-typed/kernel/src/adapter/classic/classic_actor_system_ops.rs",
+    "crates/actor-typed/kernel/src/adapter/props_adapter.rs",
+    "crates/actor-typed/kernel/src/adapter/typed/typed_actor_context_ops.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "typed_classic_adapter_mbt_test",

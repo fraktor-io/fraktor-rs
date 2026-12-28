@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/typed_supervision_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_supervision_contract.qnt",
   "source": "crates/actor-typed/testkit/tests/typed_supervision_mbt_test.rs",
   "package": "fraktor-testkit-typed",
   "target": "typed_supervision_mbt_test",

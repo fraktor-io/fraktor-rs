@@ -224,7 +224,7 @@ pub(super) fn divergences<O>(replayed: Result, judge: &Judge<O>) -> Vec<Divergen
 
 #[test]
 fn a_mutant_copy_keeps_the_file_name_of_its_spec() {
-  let spec = "../../actor/typed/specs/impl/typed_delivery_impl.qnt";
+  let spec = "../kernel/specs/impl/typed_delivery_impl.qnt";
   let copy = mutant_copy(spec, "module typed_delivery ", "module typed_delivery_mutant ");
   assert_eq!(copy.path().file_name(), Path::new(spec).file_name(), "the evidence check finds the spec by this name");
   let written = fs::read_to_string(copy.path()).expect("read the mutant");
@@ -233,7 +233,7 @@ fn a_mutant_copy_keeps_the_file_name_of_its_spec() {
 
 #[test]
 fn a_mutant_copy_stands_beside_the_specs_it_imports() {
-  let spec = "../../actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt";
+  let spec = "../kernel/specs/interface/typed_delivery_only_flow_control_contract.qnt";
   let copy = mutant_copy(spec, "pure val WINDOW: int = 4", "pure val WINDOW: int = 5");
   let imported = copy.path().with_file_name("typed_delivery_chunked_contract.qnt");
   assert!(fs::read_to_string(imported).expect("read the import").contains("module typed_delivery_chunked_rules "));

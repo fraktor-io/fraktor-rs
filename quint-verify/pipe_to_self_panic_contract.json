@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/pipe_to_self_panic_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/pipe_to_self_panic_contract.qnt",
   "main": "pipe_to_self_panic",
   "invariant": "invariant",
   "max_steps": 6,

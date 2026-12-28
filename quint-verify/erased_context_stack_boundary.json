@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/boundary/erased_context_stack_boundary.qnt",
+  "spec": "crates/actor-typed/kernel/specs/boundary/erased_context_stack_boundary.qnt",
   "main": "erased_context_stack",
   "invariant": "invariant",
   "max_steps": 5,

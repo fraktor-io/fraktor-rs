@@ -62,7 +62,7 @@ use serde::{Deserialize, Serialize};
 use crate::assertion_error::AssertionErrorSource;
 use crate::walks::{Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/actor_adapter_supervision_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/actor_adapter_supervision_contract.qnt";
 const STEPS: usize = 6;
 const WAIT: Duration = Duration::from_secs(2);
 

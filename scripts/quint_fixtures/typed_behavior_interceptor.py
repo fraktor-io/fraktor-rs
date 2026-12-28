@@ -1,11 +1,11 @@
-"""The fixture of crates/actor/typed/specs/interface/typed_behavior_interceptor_contract.qnt (#1822, #1311)."""
+"""The fixture of crates/actor-typed/kernel/specs/interface/typed_behavior_interceptor_contract.qnt (#1822, #1311)."""
 
 from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/typed/specs/interface/typed_behavior_interceptor_contract.qnt",
+    spec="crates/actor-typed/kernel/specs/interface/typed_behavior_interceptor_contract.qnt",
     out="crates/actor-typed/testkit/tests/typed_behavior_interceptor_traces.json",
     runs=(
         "monitorReturnTest",

@@ -1,7 +1,7 @@
 import TypedDelivery.Generated
 
 /-! Demand and confirmation boundaries of the extracted DeliveryWindow and DeliveryDemand.
-Translated from `crates/actor/typed/specs/impl/typed_delivery_impl.qnt`
+Translated from `crates/actor-typed/kernel/specs/impl/typed_delivery_impl.qnt`
 (actions `send`, `confirm`, `restart` and `replaced`; invariant `invariant`).
 The four-slot examples follow the Quint model and the twenty-slot
 examples cover the window used by ReliableDeliverySpec. A replacement
@@ -10,20 +10,20 @@ consumer opens its window at the first unconfirmed sequence.
 `DeliveryDemand` is the producer side. `send` answers an open request,
 `request` is `renews` in the same model and keeps the highest limit from
 any consumer, and `acknowledge` is the Ack of `confirm` in
-`crates/actor/typed/specs/impl/typed_delivery_ask_impl.qnt`, which raises the
+`crates/actor-typed/kernel/specs/impl/typed_delivery_ask_impl.qnt`, which raises the
 confirmation and never changes the demand.
 
 `DeliveryArrival.decide` is the choice of `arrive` in
-`crates/actor/typed/specs/impl/typed_delivery_producer_change_impl.qnt` for one message
+`crates/actor-typed/kernel/specs/impl/typed_delivery_producer_change_impl.qnt` for one message
 while no delivery is in flight.
 
 The `flow_` theorems cover `only-flow-control`. They state what
-`crates/actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt`
+`crates/actor-typed/kernel/specs/interface/typed_delivery_only_flow_control_contract.qnt`
 does in `send`, `receiveRequest` and `retry`. `drained_iff` is `drained` of
-`crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt`.
+`crates/actor-typed/kernel/specs/interface/typed_delivery_graceful_stop_contract.qnt`.
 
 The last theorems cover messages in chunks. They state what
-`crates/actor/typed/specs/interface/typed_delivery_chunked_contract.qnt` does:
+`crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt` does:
 `chunk_is_group` is `split` (actions `sendOne`, `sendTwo` and `sendThree`),
 `send_chunk_asks_after_last` is one chunk of `sendAllowed`, and `collection_iff` and
 `collecting_renews_iff_half_window` are `deliver` (action `pass`). -/

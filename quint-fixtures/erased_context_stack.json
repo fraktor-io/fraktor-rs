@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/boundary/erased_context_stack_boundary.qnt",
+  "spec": "crates/actor-typed/kernel/specs/boundary/erased_context_stack_boundary.qnt",
   "out": "crates/actor-typed/testkit/tests/erased_context_stack_traces.json",
   "fields": ["depth", "current"],
   "projection": {"bigint": "integer"},

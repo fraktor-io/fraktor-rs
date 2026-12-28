@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 model-based test replaying `crates/actor/typed/specs/interface/typed_extensions_contract.qnt`.
+//! 1:1 model-based test replaying `crates/actor-typed/kernel/specs/interface/typed_extensions_contract.qnt`.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;

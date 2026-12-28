@@ -24,7 +24,7 @@ fn repo_rules() -> Vec<LabelRule> {
     LabelRule {
       label: "area:actor-typed".to_string(),
       globs: vec![
-        "crates/actor/typed/**".to_string(),
+        "crates/actor-typed/kernel/**".to_string(),
         "crates/actor-typed/domain/**".to_string(),
         "crates/actor-typed/testkit/**".to_string(),
       ],
@@ -90,7 +90,7 @@ fn pr_fixture_parity_including_overlapping_matches() {
   let cases: &[(&str, &[&str])] = &[
     ("crates/actor/kernel/src/lib.rs", &["area:actor-classic"]),
     ("crates/actor/adaptor-tokio/src/lib.rs", &["area:actor-classic"]),
-    ("crates/actor/typed/src/lib.rs", &["area:actor-typed"]),
+    ("crates/actor-typed/kernel/src/lib.rs", &["area:actor-typed"]),
     ("crates/stream-typed/kernel/src/lib.rs", &["area:stream"]),
     ("crates/remote/kernel/src/lib.rs", &["area:remote"]),
     ("crates/actor/kernel/specs/lifecycle.qnt", &["area:actor-classic", "area:formal-verification"]),
@@ -331,7 +331,7 @@ fn reconcile_preserves_existing_excludes_prs_and_closed_and_rechecks() {
 
   assert_eq!(missing_labels(&["ci".to_string(), "bug".to_string()], &["BUG".to_string()]), vec!["ci"]);
   assert!(matches_glob("**/*.md", ".hidden/.notes.md"));
-  assert!(!matches_glob("crates/actor/typed/**", "crates/actor/typed-other/lib.rs"));
+  assert!(!matches_glob("crates/actor-typed/kernel/**", "crates/actor/typed-other/lib.rs"));
 }
 
 #[test]

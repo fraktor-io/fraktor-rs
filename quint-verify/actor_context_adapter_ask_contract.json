@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/actor_context_adapter_ask_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/actor_context_adapter_ask_contract.qnt",
   "main": "actor_context_adapter_ask",
   "invariant": "invariant",
   "max_steps": 5,

@@ -53,7 +53,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../../actor/typed/specs/interface/pipe_to_self_panic_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/pipe_to_self_panic_contract.qnt";
 const STEPS: usize = 8;
 
 /// Fields of the spec's state that the actor and its system show.

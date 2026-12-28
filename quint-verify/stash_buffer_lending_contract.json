@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt",
   "main": "stash_buffer_lending",
   "invariant": "invariant",
   "max_steps": 6,

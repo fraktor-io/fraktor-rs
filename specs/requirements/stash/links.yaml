@@ -188,21 +188,21 @@ source_cases:
     case: enforce capacity
     other_domain:
       domain: stash_buffer
-      spec: crates/actor/typed/specs/interface/stash_buffer_contract.qnt
+      spec: crates/actor-typed/kernel/specs/interface/stash_buffer_contract.qnt
       contract: stash-buffer-overflow
       reason: typed StashBuffer の容量・FIFO・clear・unstash 振る舞いは stash_buffer.qnt が持つ（#1805・#1935 で不変条件と性能を整備済み）
   - node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala
     case: process elements in the right order
     other_domain:
       domain: stash_buffer
-      spec: crates/actor/typed/specs/interface/stash_buffer_contract.qnt
+      spec: crates/actor-typed/kernel/specs/interface/stash_buffer_contract.qnt
       contract: stash-buffer-fifo
       reason: typed StashBuffer の FIFO 順序を stash_buffer.qnt の firstInFirstOut が検証する（#1805）
   - node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashSpec.scala
     case: signal PostStop to the latest unstashed behavior on failure
     other_domain:
       domain: stash_unstash_failure
-      spec: crates/actor/typed/specs/interface/stash_unstash_failure_contract.qnt
+      spec: crates/actor-typed/kernel/specs/interface/stash_unstash_failure_contract.qnt
       reason: typed unstash 中の失敗時 PostStop 配送先は stash_unstash_failure.qnt が持つ（負の対照と PreRestart は #1906 で追跡中）
 
 # 契約 ID は公開 API 台帳と証拠プロファイルで共通。観測値と順序はプロファイルの scope に置く。
@@ -231,7 +231,7 @@ public_contracts:
         approval: オーナー承認
         difference: docs/pekko-differences/128-stash-reentrant-exists-lent-head.yaml
         compatibility_counted: false
-        quint: crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#lendAgainTest
+        quint: crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt#lendAgainTest
         mbt: mbt-replays/stash-buffer-lending.json
         rust_observation: 貸出中の先頭に達した再読は位置 0 で panic する。配送は 0 件。捕捉して外側の exists が戻ると [1, 2] が順序どおり残り、後続の通常の exists と unstash(1) は正常に動作する（1 を 1 回配送して [2] を残す）。
         issue: https://github.com/fraktor-io/fraktor-rs/issues/128
@@ -240,7 +240,7 @@ public_contracts:
         approval: オーナー承認
         difference: docs/pekko-differences/2587-stash-take-lent-head.yaml
         compatibility_counted: false
-        quint: crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#takeLentHeadTest
+        quint: crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt#takeLentHeadTest
         mbt: mbt-replays/stash-buffer-lending.json
         rust_observation: 貸出中の先頭を取り出そうとすると位置 0 で panic する。配送は 0 件。外側の exists が戻ると [1, 2] が残り、次の unstash(1) は 1 を配送して [2] を残す。
         issue: https://github.com/fraktor-io/fraktor-rs/issues/2587
@@ -250,16 +250,16 @@ implementation_properties:
     contract: stash-buffer-fifo
     rule: 取り出しごとに現在の先頭を選び、指定された回数の範囲でメッセージを渡す。
     quint:
-      - crates/actor/typed/specs/interface/stash_buffer_contract.qnt#takeStep
+      - crates/actor-typed/kernel/specs/interface/stash_buffer_contract.qnt#takeStep
   reject-before-inserting:
     contract: stash-buffer-overflow
     rule: 空きの有無を判定し、満杯なら格納列を書き換えずに拒否を記録する。
     quint:
-      - crates/actor/typed/specs/interface/stash_buffer_contract.qnt#add
+      - crates/actor-typed/kernel/specs/interface/stash_buffer_contract.qnt#add
   mark-lent-until-return:
     contract: stash-buffer-lending
     rule: コールバックの間だけ要素を貸出中として扱い、貸出中の要素を配送しない。返却先がまだあれば元の位置に戻す。
     quint:
-      - crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#lentWhileLoaned
-      - crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#takenNeverLent
-      - crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#giveBack
+      - crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt#lentWhileLoaned
+      - crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt#takenNeverLent
+      - crates/actor-typed/kernel/specs/interface/stash_buffer_lending_contract.qnt#giveBack

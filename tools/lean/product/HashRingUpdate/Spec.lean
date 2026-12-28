@@ -1,7 +1,7 @@
 /-
 What a change of the routees asks of the ring of the typed consistent hashing logic (#3167).
 
-The action `routeKey` of `crates/actor/typed/specs/interface/typed_pool_router_contract.qnt` keeps
+The action `routeKey` of `crates/actor-typed/kernel/specs/interface/typed_pool_router_contract.qnt` keeps
 the owner of a key while it is a routee. The ring behind it is below that model, so the change of
 the ring is stated here from Pekko v2.0.0
 `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/routing/RoutingLogic.scala:111-116`:

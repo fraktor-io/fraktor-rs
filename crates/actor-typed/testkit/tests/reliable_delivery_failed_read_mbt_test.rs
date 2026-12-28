@@ -46,7 +46,7 @@ use super::{
   },
 };
 
-const SPEC: &str = "../../actor/typed/specs/interface/typed_delivery_failed_read_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/typed_delivery_failed_read_contract.qnt";
 const SEED: &str = "0x3168";
 const SHORTEST: Duration = Duration::from_millis(200);
 const LONGEST: Duration = Duration::from_millis(450);

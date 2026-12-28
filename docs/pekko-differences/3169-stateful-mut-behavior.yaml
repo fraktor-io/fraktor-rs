@@ -10,7 +10,7 @@ current_behavior: >-
   A different actor fails with WrongActorContextError before a message or signal handler runs.
   Only one handler can hold a mutable reference to the instance. Synchronous re-entry or concurrent
   access through a clone fails with ReentrantBehaviorBorrowError. A deferred setup can replay stashed
-  messages after the outer borrow ends. See `crates/actor/typed/specs/interface/typed_stateful_behavior_contract.qnt`.
+  messages after the outer borrow ends. See `crates/actor-typed/kernel/specs/interface/typed_stateful_behavior_contract.qnt`.
 issue: '#3169'
 resolution_plan: >-
   Lasting difference approved on 2026-12-27 (#3169). Revisit if Rust can safely express overlapping

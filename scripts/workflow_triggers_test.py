@@ -4133,7 +4133,11 @@ LABELER_GLOBS = {
         "crates/actor/adaptor-*/**",
         "crates/actor/testkit/**",
     ],
-    "area:actor-typed": ["crates/actor/typed/**", "crates/actor-typed/domain/**", "crates/actor-typed/testkit/**"],
+    "area:actor-typed": [
+        "crates/actor-typed/kernel/**",
+        "crates/actor-typed/domain/**",
+        "crates/actor-typed/testkit/**",
+    ],
     "area:stream": ["crates/stream/**", "crates/stream-typed/**"],
     "area:remote": ["crates/remote/**"],
     "area:examples": ["examples/**"],
@@ -4345,7 +4349,7 @@ class LabelerConfig(unittest.TestCase):
         cases = {
             "crates/actor/kernel/src/lib.rs": {"area:actor-classic"},
             "crates/actor/adaptor-tokio/src/lib.rs": {"area:actor-classic"},
-            "crates/actor/typed/src/lib.rs": {"area:actor-typed"},
+            "crates/actor-typed/kernel/src/lib.rs": {"area:actor-typed"},
             "crates/stream-typed/kernel/src/lib.rs": {"area:stream"},
             "crates/remote/kernel/src/lib.rs": {"area:remote"},
             "crates/actor/kernel/specs/lifecycle.qnt": {"area:actor-classic", "area:formal-verification"},

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/typed/specs/interface/erased_context_access_contract.qnt",
+  "spec": "crates/actor-typed/kernel/specs/interface/erased_context_access_contract.qnt",
   "source": "crates/actor-typed/testkit/tests/erased_context_access_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
@@ -17,9 +17,9 @@
     "erased-context-access-skipped-callback"
   ],
   "target_files": [
-    "crates/actor/typed/src/internal/context/erased/erased_actor_context.rs",
-    "crates/actor/typed/src/internal/context/erased/context_view.rs",
-    "crates/actor/typed/src/internal/adapter/actor/context_adapter.rs"
+    "crates/actor-typed/kernel/src/internal/context/erased/erased_actor_context.rs",
+    "crates/actor-typed/kernel/src/internal/context/erased/context_view.rs",
+    "crates/actor-typed/kernel/src/internal/adapter/actor/context_adapter.rs"
   ],
   "test": "erased_context_access_mbt_test::replays_context_access",
   "fixture": "crates/actor-typed/testkit/tests/erased_context_access_traces.json"
