@@ -9,14 +9,20 @@ current_behavior: >-
   shards counts only between members of the same status and version (line 60). So the comparison is not transitive.
   With one version and the shards in brackets, `Leaving(4) == Exiting(0)` and `Exiting(0) == Leaving(3)`, but
   `Leaving(3) < Leaving(4)`. In the input order `Leaving(4)`, `Exiting(0)`, `Leaving(3)` no order satisfies both the
-  comparison and the stability of the sort. The result is then what the sort of the JVM library happens to give.
-  Neither the source of Pekko nor the documentation of `sorted` says which one that is, and the clean-room policy
-  forbids reading the OpenJDK source of it (`Arrays.sort`, `TimSort.java`).
+  comparison and the stability of the sort. The public contract of the Scala `Seq.sorted` asks for a consistent
+  ordering and does not say what a contradictory one gives. Neither does the source of Pekko. The result is then what
+  the sort of the JVM library happens to give.
   `RegionEntry::sorted` in `fraktor-cluster-sharding-kernel-domain` is a stable insertion sort. It gives the order of
   Pekko whenever the comparison is consistent, for example when all members have the same status. Otherwise a round
   may move the first shards of another region than Pekko does. With the current strategy the number of shards that
   move is the same. With the deprecated one it can differ too, because the region with the fewest shards is searched
   in that order. The limits of a round hold in both cases.
+  The order of Pekko could be observed on a running JVM, but the owner decided not to reproduce it. Observations show
+  the result for the inputs and the JVM version that were tried. They do not give a rule, and the unspecified result
+  may change with the JVM version. It is not part of the public contract of Pekko, and rebuilding the internal
+  behavior of the JVM sort from its results is not wanted under the clean-room policy. The sort of the Rust standard
+  library is no substitute: `slice::sort_by` requires a total order, and otherwise its result is unspecified and it
+  may panic. The insertion sort gives a defined result for every input.
   The owner approved this as a lasting difference (2026-12-28, #3399). The contract is
   `crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt`.
 issue: '#3399'
