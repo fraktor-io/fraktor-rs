@@ -48,7 +48,12 @@ ROLES: tuple[str, ...] = ("domain", "kernel", "port", "testkit", "bundle", "adap
 PINNED_PACKAGE_NAMES: dict[str, str] = {
     "crates/actor/testkit": "fraktor-testkit",
     "crates/actor/testkit-typed": "fraktor-testkit-typed",
+    "crates/stream-typed/kernel": "fraktor-stream-typed",
 }
+# The rows of `PINNED_PACKAGE_NAMES` that are not permanent, each with the issue whose next change renames the
+# crate and deletes both rows. A crate moves under its old name first, because `xtask` finds a moved crate by
+# its name. Every run warns about each row.
+TEMPORARY_PACKAGE_NAMES: dict[str, str] = {"crates/stream-typed/kernel": "#3426"}
 # Crates whose role is not in the closed list yet, with the path that each one moves to. Never add a row, and
 # delete the row of a crate in the change that moves it.
 LEGACY_ROLE_CRATES: dict[str, str] = {
@@ -56,7 +61,6 @@ LEGACY_ROLE_CRATES: dict[str, str] = {
     "crates/actor/typed": "crates/actor-typed/kernel",
     "crates/persistence/query": "a path that is not decided yet",
     "crates/persistence/typed": "crates/persistence-typed/kernel",
-    "crates/stream/typed": "crates/stream-typed/kernel",
 }
 # The words for each code of `xtask crate-layout`.
 LAYOUT_MESSAGES: dict[str, str] = {
@@ -210,12 +214,27 @@ def legacy_role_message(crate_rel: str, target: str) -> str:
     )
 
 
-def warn_legacy_role_crates(freeze_notice: str) -> None:
+def temporary_name_warnings() -> list[tuple[str, str]]:
+    return [
+        (
+            "temporary-package-name",
+            (
+                f"{crate_rel}: still holds {PINNED_PACKAGE_NAMES[crate_rel]!r}; the change of {issue} that renames it "
+                "deletes its rows from PINNED_PACKAGE_NAMES and TEMPORARY_PACKAGE_NAMES"
+            ),
+        )
+        for crate_rel, issue in TEMPORARY_PACKAGE_NAMES.items()
+        if crate_rel in PINNED_PACKAGE_NAMES
+    ]
+
+
+def warn_layout_exceptions(freeze_notice: str) -> None:
     """Print one diagnostic per crate on stderr, and its GitHub Actions annotation on stdout."""
     warnings = [("legacy-crate-role", legacy_role_message(*row)) for row in LEGACY_ROLE_CRATES.items()]
     if freeze_notice == "empty-table":
         message = "LEGACY_ROLE_CRATES has 0 rows; delete it and the code that reads it"
         warnings = [("empty-legacy-role-crates", message)]
+    warnings += temporary_name_warnings()
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
     for rule, message in warnings:
         sys.stderr.write(f"warning[{rule}]: {message}\n")
@@ -337,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 
-    warn_legacy_role_crates(report.freeze_notice)
+    warn_layout_exceptions(report.freeze_notice)
     violations = report.violations
     for violation in violations:
         sys.stderr.write(f"{format_violation(violation)}\n")

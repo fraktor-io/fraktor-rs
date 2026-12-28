@@ -29,7 +29,10 @@ fn repo_rules() -> Vec<LabelRule> {
         "crates/actor/testkit-typed/**".to_string(),
       ],
     },
-    LabelRule { label: "area:stream".to_string(), globs: vec!["crates/stream/**".to_string()] },
+    LabelRule {
+      label: "area:stream".to_string(),
+      globs: vec!["crates/stream/**".to_string(), "crates/stream-typed/**".to_string()],
+    },
     LabelRule { label: "area:remote".to_string(), globs: vec!["crates/remote/**".to_string()] },
     LabelRule { label: "area:examples".to_string(), globs: vec!["examples/**".to_string()] },
     LabelRule {
@@ -88,7 +91,7 @@ fn pr_fixture_parity_including_overlapping_matches() {
     ("crates/actor/kernel/src/lib.rs", &["area:actor-classic"]),
     ("crates/actor/adaptor-tokio/src/lib.rs", &["area:actor-classic"]),
     ("crates/actor/typed/src/lib.rs", &["area:actor-typed"]),
-    ("crates/stream/typed/src/lib.rs", &["area:stream"]),
+    ("crates/stream-typed/kernel/src/lib.rs", &["area:stream"]),
     ("crates/remote/kernel/src/lib.rs", &["area:remote"]),
     ("crates/actor/kernel/specs/lifecycle.qnt", &["area:actor-classic", "area:formal-verification"]),
     ("specs/actor/mailbox.qnt", &["area:formal-verification"]),

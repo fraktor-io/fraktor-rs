@@ -99,7 +99,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
     def test_stream_crates_and_lean_only_skips_all_heavy_jobs(self) -> None:
         files = [
             "crates/stream/testkit/src/lib.rs",
-            "crates/stream/typed/src/lib.rs",
+            "crates/stream-typed/kernel/src/lib.rs",
             "tools/lean/product/StreamDomain/Proofs.lean",
         ]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)

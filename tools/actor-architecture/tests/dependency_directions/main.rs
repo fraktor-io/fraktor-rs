@@ -111,6 +111,9 @@ fn forbidden_direction(
   }
   let source = reference.source();
   let target = reference.internal_target()?;
+  if source.starts_with("crates/stream/") && target.starts_with("crates/stream-typed/") {
+    return Some("crates/stream must not depend on crates/stream-typed");
+  }
   let from = layout.actor_crate(source)?;
   let to = layout.actor_crate(target)?;
   if from != to {

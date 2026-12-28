@@ -7480,13 +7480,13 @@
       "stream-typed-actor-source-sink"
     ],
     "quint": [
-      "crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt#sourceCreateOrReject",
-      "crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt#sourceEnqueueBackpressure",
-      "crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkSendElementNoBackpressure",
-      "crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkShutdown",
-      "crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkSendInit",
-      "crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkReceiveAck",
-      "crates/stream/typed/specs/interface/stream_typed_actor_source_sink_contract.qnt#invariant"
+      "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#sourceCreateOrReject",
+      "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#sourceEnqueueBackpressure",
+      "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkSendElementNoBackpressure",
+      "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkShutdown",
+      "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkSendInit",
+      "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkReceiveAck",
+      "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#invariant"
     ],
     "scope": "Typed ActorSource and ActorSink builders, direct typed delivery, and delivery actor ownership for backpressure."
   },

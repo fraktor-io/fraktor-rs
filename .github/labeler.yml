@@ -16,7 +16,8 @@
     "crates/actor/testkit-typed/**"
   ]}]}],
   "area:stream": [{"changed-files": [{"any-glob-to-any-file": [
-    "crates/stream/**"
+    "crates/stream/**",
+    "crates/stream-typed/**"
   ]}]}],
   "area:remote": [{"changed-files": [{"any-glob-to-any-file": [
     "crates/remote/**"

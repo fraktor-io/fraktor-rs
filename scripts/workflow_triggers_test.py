@@ -4134,7 +4134,7 @@ LABELER_GLOBS = {
         "crates/actor/testkit/**",
     ],
     "area:actor-typed": ["crates/actor/typed/**", "crates/actor-typed/domain/**", "crates/actor/testkit-typed/**"],
-    "area:stream": ["crates/stream/**"],
+    "area:stream": ["crates/stream/**", "crates/stream-typed/**"],
     "area:remote": ["crates/remote/**"],
     "area:examples": ["examples/**"],
     "area:formal-verification": [
@@ -4346,7 +4346,7 @@ class LabelerConfig(unittest.TestCase):
             "crates/actor/kernel/src/lib.rs": {"area:actor-classic"},
             "crates/actor/adaptor-tokio/src/lib.rs": {"area:actor-classic"},
             "crates/actor/typed/src/lib.rs": {"area:actor-typed"},
-            "crates/stream/typed/src/lib.rs": {"area:stream"},
+            "crates/stream-typed/kernel/src/lib.rs": {"area:stream"},
             "crates/remote/kernel/src/lib.rs": {"area:remote"},
             "crates/actor/kernel/specs/lifecycle.qnt": {"area:actor-classic", "area:formal-verification"},
             "specs/actor/mailbox.qnt": {"area:formal-verification"},

@@ -35,7 +35,7 @@ fn sample_metadata() -> Metadata {
       PackageMetadata {
         id:            "id-typed".into(),
         name:          "fraktor-stream-typed".into(),
-        manifest_path: PathBuf::from("/repo/crates/stream/typed/Cargo.toml"),
+        manifest_path: PathBuf::from("/repo/crates/stream-typed/kernel/Cargo.toml"),
         targets:       vec![TargetMetadata { kind: vec!["lib".into()] }],
         dependencies:  vec![
           DependencyMetadata { name: "fraktor-actor-kernel".into(), kind: None },
@@ -67,7 +67,7 @@ fn changed_selection_propagates_to_transitive_library_dependents() {
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
   assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
 
-  let leaf_changed = vec!["crates/stream/typed/src/lib.rs".into()];
+  let leaf_changed = vec!["crates/stream-typed/kernel/src/lib.rs".into()];
   assert_eq!(select_changed_and_dependents(&metadata, &leaf_changed).unwrap(), vec!["fraktor-stream-typed"]);
 
   let docs_only = vec!["README.md".into()];
@@ -143,14 +143,14 @@ fn git_changed_files_reports_both_source_and_destination_on_rename() {
   run_git(dir.path(), &["add", "."]);
   run_git(dir.path(), &["commit", "-m", "initial"]);
 
-  let dst_file = dir.path().join("crates/stream/typed/src/moved.rs");
+  let dst_file = dir.path().join("crates/stream-typed/kernel/src/moved.rs");
   fs::create_dir_all(dst_file.parent().unwrap()).unwrap();
-  run_git(dir.path(), &["mv", "crates/actor/kernel/src/moved.rs", "crates/stream/typed/src/moved.rs"]);
+  run_git(dir.path(), &["mv", "crates/actor/kernel/src/moved.rs", "crates/stream-typed/kernel/src/moved.rs"]);
   run_git(dir.path(), &["commit", "-m", "move file across crates"]);
 
   let changed = git_changed_files(dir.path(), "HEAD~1").unwrap();
   assert!(changed.contains(&"crates/actor/kernel/src/moved.rs".to_string()), "got: {changed:?}");
-  assert!(changed.contains(&"crates/stream/typed/src/moved.rs".to_string()), "got: {changed:?}");
+  assert!(changed.contains(&"crates/stream-typed/kernel/src/moved.rs".to_string()), "got: {changed:?}");
 
   let metadata = sample_metadata();
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
@@ -269,9 +269,9 @@ fn normalize_repo_path_handles_nested_and_ancestor_rules() {
 #[test]
 fn extract_error_lines_prefers_specific_compiler_errors() {
   let stderr = "\
-   Compiling fraktor-stream-typed v0.0.0 (/repo/crates/stream/typed)
+   Compiling fraktor-stream-typed v0.0.0 (/repo/crates/stream-typed/kernel)
 error[E0432]: unresolved import `fraktor_actor_kernel::AskError`
- --> crates/stream/typed/src/actor_flow.rs:5:5
+ --> crates/stream-typed/kernel/src/actor_flow.rs:5:5
 error: could not compile `fraktor-stream-typed` (lib) due to 1 previous error
 ";
   assert_eq!(extract_error_lines(stderr), vec!["error[E0432]: unresolved import `fraktor_actor_kernel::AskError`"]);
