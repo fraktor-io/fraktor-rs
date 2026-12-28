@@ -14,10 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of `stream-tests/.../StreamDispatcherSpec.scala` (#1888, #2787).
-//!
-//! "The deprecated default stream io dispatcher" (`:34-40`) is not ported: the actor system does not know the alias
-//! `pekko.stream.default-blocking-io-dispatcher` (stream `reference.conf:204`) yet.
+//! Port of `stream-tests/.../StreamDispatcherSpec.scala` (#1888, #2787, #2790).
 
 extern crate fraktor_actor;
 
@@ -38,6 +35,15 @@ fn the_default_blocking_io_dispatcher_is_the_one_for_actors() {
   let mut system = StreamSystem::start();
   let lookup = |id| system.actors().lookup_dispatcher(id).expect("a configured dispatcher");
   let [stream, actor] = [DispatcherAttribute::IO_DISPATCHER, DEFAULT_BLOCKING_IO_DISPATCHER_ID].map(lookup);
+  assert_eq!(stream, actor);
+}
+
+/// `StreamDispatcherSpec.scala:34-40`.
+#[test]
+fn the_deprecated_default_stream_io_dispatcher_is_the_one_for_actors() {
+  let mut system = StreamSystem::start();
+  let lookup = |id| system.actors().lookup_dispatcher(id).expect("a configured dispatcher");
+  let [stream, actor] = ["pekko.stream.default-blocking-io-dispatcher", DEFAULT_BLOCKING_IO_DISPATCHER_ID].map(lookup);
   assert_eq!(stream, actor);
 }
 

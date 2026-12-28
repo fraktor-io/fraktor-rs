@@ -58,9 +58,11 @@ const BOUNDED_CONTROL_AWARE: &str = "pekko.actor.mailbox.bounded-control-aware-q
 const LOGGER_QUEUE: &str = "pekko.actor.mailbox.logger-queue";
 const TYPED_DEFAULT_MAILBOX: &str = "pekko.actor.typed.default-mailbox";
 const STREAM_DEFAULT_MAILBOX: &str = "pekko.stream.materializer.mailbox";
-/// Stream's `reference.conf:35`: `pekko.stream.materializer.blocking-io-dispatcher`
-/// aliases `pekko.actor.default-blocking-io-dispatcher` by default.
-const STREAM_BLOCKING_IO_DISPATCHER: &str = "pekko.stream.materializer.blocking-io-dispatcher";
+/// The ids that stream's `reference.conf:35, 204` aliases to
+/// `pekko.actor.default-blocking-io-dispatcher` by default. Each names that
+/// dispatcher itself, so an alias of the user for one leaves the other as it is.
+const STREAM_BLOCKING_IO_DISPATCHERS: [&str; 2] =
+  ["pekko.stream.materializer.blocking-io-dispatcher", "pekko.stream.default-blocking-io-dispatcher"];
 
 static BUILTIN_MAILBOX_KINDS: &[(&str, MailboxKind)] = &[
   ("unbounded", MailboxKind::Unbounded),
@@ -479,7 +481,7 @@ impl DispatchSettings {
         return Ok(Some((current, Some(*definition))));
       }
       let configured_alias = self.dispatcher_aliases.get(current).map(String::as_str);
-      let is_stream_blocking_io = current == STREAM_BLOCKING_IO_DISPATCHER;
+      let is_stream_blocking_io = STREAM_BLOCKING_IO_DISPATCHERS.contains(&current);
       let follows_builtin = DispatcherLookupVerdict::follows_builtin_blocking_io_alias(
         is_stream_blocking_io,
         configured_alias.is_some(),

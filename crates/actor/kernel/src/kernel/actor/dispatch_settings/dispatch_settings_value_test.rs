@@ -530,29 +530,48 @@ fn the_stream_materializer_mailbox_is_a_builtin_single_consumer_unbounded_mailbo
   assert!(overridden_kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
 }
 
-// stream's `reference.conf:35` aliases `pekko.stream.materializer.blocking-io-dispatcher`
-// to `pekko.actor.default-blocking-io-dispatcher` unless overridden.
+// stream's `reference.conf:35, 204` aliases `pekko.stream.materializer.blocking-io-dispatcher`
+// and the deprecated `pekko.stream.default-blocking-io-dispatcher` to
+// `pekko.actor.default-blocking-io-dispatcher` unless overridden.
 #[test]
-fn the_stream_blocking_io_dispatcher_aliases_default_blocking_io_by_default() {
-  let settings = DispatchSettings::new();
-  let id = "pekko.stream.materializer.blocking-io-dispatcher";
+fn the_stream_blocking_io_dispatchers_alias_default_blocking_io_by_default() {
   let default_blocking = "pekko.actor.default-blocking-io-dispatcher";
-  assert_eq!(settings.resolve_dispatcher(id), Ok(None));
-  assert_eq!(
-    settings.resolve_dispatcher_with_fallback(id, |target| target == default_blocking),
-    Ok(Some((default_blocking, None)))
-  );
+  for id in ["pekko.stream.materializer.blocking-io-dispatcher", "pekko.stream.default-blocking-io-dispatcher"] {
+    let settings = DispatchSettings::new();
+    assert_eq!(settings.resolve_dispatcher(id), Ok(None), "{id}");
+    assert_eq!(
+      settings.resolve_dispatcher_with_fallback(id, |target| target == default_blocking),
+      Ok(Some((default_blocking, None))),
+      "{id}"
+    );
 
-  let mut aliased = DispatchSettings::new();
-  aliased.alias_dispatcher(id, "custom-io");
-  assert_eq!(
-    aliased.resolve_dispatcher_with_fallback(id, |target| target == "custom-io"),
-    Ok(Some(("custom-io", None)))
-  );
+    let mut aliased = DispatchSettings::new();
+    aliased.alias_dispatcher(id, "custom-io");
+    assert_eq!(
+      aliased.resolve_dispatcher_with_fallback(id, |target| target == "custom-io"),
+      Ok(Some(("custom-io", None))),
+      "{id}"
+    );
 
-  let mut defined = DispatchSettings::new();
-  defined.define_dispatcher(id, MailboxDefinition::bounded(4, 8));
-  assert_eq!(defined.resolve_dispatcher(id), Ok(Some(MailboxDefinition::bounded(4, 8))));
+    let mut defined = DispatchSettings::new();
+    defined.define_dispatcher(id, MailboxDefinition::bounded(4, 8));
+    assert_eq!(defined.resolve_dispatcher(id), Ok(Some(MailboxDefinition::bounded(4, 8))), "{id}");
+  }
+}
+
+// Both lines of `reference.conf` name the actor dispatcher, not each other.
+#[test]
+fn an_alias_of_one_stream_blocking_io_dispatcher_leaves_the_other() {
+  let default_blocking = "pekko.actor.default-blocking-io-dispatcher";
+  let materializer = "pekko.stream.materializer.blocking-io-dispatcher";
+  let deprecated = "pekko.stream.default-blocking-io-dispatcher";
+  for (redirected, other) in [(materializer, deprecated), (deprecated, materializer)] {
+    let mut settings = DispatchSettings::new();
+    settings.alias_dispatcher(redirected, "custom-io");
+    let known = |target: &str| target == default_blocking || target == "custom-io";
+    assert_eq!(settings.resolve_dispatcher_with_fallback(redirected, known), Ok(Some(("custom-io", None))));
+    assert_eq!(settings.resolve_dispatcher_with_fallback(other, known), Ok(Some((default_blocking, None))));
+  }
 }
 
 #[test]
