@@ -18,10 +18,16 @@
 //! returned by a `recoverWith` handler (`Ops.scala:2375-2435`).
 
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
+use core::{
+  future::Future,
+  iter,
+  task::{Context, Poll, Waker},
+};
 
 use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::SupervisionDirective};
 
-use crate::kernel::operators::SourceStage;
+use crate::async_map::StageFuture;
+use crate::kernel::operators::{lazy_future_unfold::FutureSource, SourceStage};
 use crate::kernel::{
   error::StreamError,
   shape::OutletId,
@@ -37,6 +43,8 @@ type BoxedVecFactory<T> = Box<dyn Fn() -> Vec<T> + Send + Sync>;
 type VecFactory<T> = Arc<dyn Fn() -> Vec<T> + Send + Sync>;
 type BoxedResultIterFactory<T> = Box<dyn Fn() -> ResultIter<T> + Send + Sync>;
 type ElementIterFactory<T> = Arc<dyn Fn() -> ElementIter<T> + Send + Sync>;
+type BoxedFutureFactory<T> = Box<dyn Fn() -> StageFuture<T> + Send + Sync>;
+type FutureFactory<T> = Arc<dyn Fn() -> StageFuture<T> + Send + Sync>;
 type ResultIterFactory<T> = Arc<dyn Fn() -> ResultIter<T> + Send + Sync>;
 
 /// Per-materialization alternative source instance.
@@ -50,6 +58,9 @@ pub(crate) enum RecoverSourceKind<T> {
   /// Any other source graph: counts an attempt and is run element by element; its failure is
   /// recovered again.
   Switched(ResultIter<T>),
+  /// `Source.future` of a future that is not complete: counts an attempt and is run as a source of
+  /// its own; its failure is recovered again.
+  Pending(StageFuture<T>),
   /// A source graph whose materialization fails: counts an attempt and fails the stage.
   MaterializationFailure(StreamError),
 }
@@ -60,6 +71,7 @@ enum BlueprintKind<T> {
   Presented(ElementIterFactory<T>),
   Failed(StreamError),
   Switched(ResultIterFactory<T>),
+  Future(FutureFactory<T>),
   MaterializationFailure(StreamError),
 }
 
@@ -71,6 +83,7 @@ impl<T> Clone for BlueprintKind<T> {
       | Self::Presented(factory) => Self::Presented(factory.clone()),
       | Self::Failed(err) => Self::Failed(err.clone()),
       | Self::Switched(factory) => Self::Switched(factory.clone()),
+      | Self::Future(factory) => Self::Future(factory.clone()),
       | Self::MaterializationFailure(err) => Self::MaterializationFailure(err.clone()),
     }
   }
@@ -143,6 +156,20 @@ impl<T: Send + 'static> RecoverSource<T> {
     Self { kind: BlueprintKind::Switched(Arc::from(boxed)) }
   }
 
+  /// `Source.future(create())`: `create` makes a fresh future on every materialization or recovery
+  /// switch.
+  ///
+  /// As an alternative, a future that is ready at once gives its element without counting an attempt,
+  /// and its failure is recovered again. A future that is not ready is run as a source of its own.
+  #[must_use]
+  pub fn future<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self
+  where
+    F: Future<Output = Result<T, StreamError>> + Send + 'static,
+  {
+    let boxed: BoxedFutureFactory<T> = Box::new(move || Box::pin(create()));
+    Self { kind: BlueprintKind::Future(Arc::from(boxed)) }
+  }
+
   /// A source graph whose materialization fails with `error` (`createLogic` throws).
   #[must_use]
   pub const fn failing_materialization(error: StreamError) -> Self {
@@ -158,7 +185,19 @@ impl<T: Send + 'static> RecoverSource<T> {
       | BlueprintKind::Presented(factory) => StreamError::catching(|| factory()).map(RecoverSourceKind::Presented),
       | BlueprintKind::Failed(err) => Ok(RecoverSourceKind::Failed(err.clone())),
       | BlueprintKind::Switched(factory) => StreamError::catching(|| factory()).map(RecoverSourceKind::Switched),
+      | BlueprintKind::Future(factory) => StreamError::catching(|| factory()).map(Self::read_future),
       | BlueprintKind::MaterializationFailure(err) => Ok(RecoverSourceKind::MaterializationFailure(err.clone())),
+    }
+  }
+
+  /// Reads the future once without waiting for it (`futureSource.future.value`, `Ops.scala:2387-2395`).
+  /// The source that a pending one becomes polls it again with a waker of its own.
+  fn read_future(mut future: StageFuture<T>) -> RecoverSourceKind<T> {
+    let mut context = Context::from_waker(Waker::noop());
+    match StreamError::catching(|| future.as_mut().poll(&mut context)) {
+      | Ok(Poll::Ready(Ok(element))) => RecoverSourceKind::Presented(Box::new(iter::once(element))),
+      | Ok(Poll::Ready(Err(error))) | Err(error) => RecoverSourceKind::Failed(error),
+      | Ok(Poll::Pending) => RecoverSourceKind::Pending(future),
     }
   }
 }
@@ -318,6 +357,10 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
         });
       },
       | BlueprintKind::MaterializationFailure(err) => return Err(err.clone()),
+      | BlueprintKind::Future(factory) => {
+        let factory = factory.clone();
+        return FutureSource::new(move || factory()).create_logic_and_materialized_value(out_conn, cx);
+      },
       | BlueprintKind::Presented(factory) => {
         let factory = factory.clone();
         let boxed: BoxedResultIterFactory<T> = Box::new(move || Box::new(factory().map(Ok)) as ResultIter<T>);

@@ -7964,6 +7964,7 @@ pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResou
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_graph<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = Result<T, StreamError>> + Send + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_iterator<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = T> + Send + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_vec(elements: Vec<T>) -> Self where T: Clone + Sync	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::future<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: Future<Output = Result<T, StreamError>> + Send + 'static	stream-recover-with-future
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::single(element: T) -> Self where T: Clone + Sync	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverStage::new(pf: impl Fn(&StreamError) -> Option<T> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-operator-builders-pending

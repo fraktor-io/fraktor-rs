@@ -59,6 +59,7 @@ mod partition_hub_mbt_test;
 mod port_protocol_mbt_test;
 mod port_user;
 mod rate_buffer_ops_mbt_test;
+mod recover_with_future_mbt_test;
 mod replay;
 mod restart_backoff_mbt_test;
 mod resting_system;

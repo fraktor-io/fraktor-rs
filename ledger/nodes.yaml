@@ -33468,7 +33468,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 4B (#1889) で 42 件中 31 件を flow_recover_with_spec.rs へ移植・緑化。残り 11 件は Source.future（GAP-SSR-001、#1893）と Source.fromJavaStream（GAP-SSR-002）に依存し、specs/requirements/supervision_recovery/links.yaml の GAP として追跡。"
+    reason: "42 件中 40 件を flow_recover_with_spec.rs へ移植・緑化。残り 2 件（recover with a java stream source、recover with failed source then java stream source）は Source.fromJavaStream に依存し、specs/requirements/supervision_recovery/links.yaml の GAP-SSR-002 として追跡。"
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -33477,12 +33477,16 @@ nodes:
     coverage: approx
   cases:
     total: 42
-    ported: 31
-    passing: 31
+    ported: 40
+    passing: 40
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/flow_recover_with_spec.rs
+    tests_not_counted:
+    - test: a_future_source_runs_as_a_primary_source
+      kind: auxiliary
+      reason: "Source.future の対応（#1893）で足した、原典に無い補助試験。RecoverSource::future を最初の Source として使う経路（GraphStages.scala:406-433）を確かめる。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
   name: stream-tests:FlowReduceSpec

@@ -195,12 +195,12 @@ source_cases:
   - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with a completed future source
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with a failed future source
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with a failed source
   scenarios:
@@ -252,24 +252,24 @@ source_cases:
   - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: terminate with exception after set number of retries with failed future source
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: count retries correctly with failed source
   scenarios:
   - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: count retries correctly with failed future source
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: exhaust retries with failed source and then fail
   scenarios:
   - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: exhaust retries with failed future source and then fail
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: not attempt recovering when attempts is zero
   scenarios:
@@ -309,8 +309,8 @@ source_cases:
   - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with a pending future source
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover infinitely with failed source when negative (-1) number of attempts
     given
@@ -319,12 +319,12 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover infinitely with failed future source when negative (-1) number of
     attempts given
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: count retries correctly with mixed failed source and failed future source
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with failed source then iterable source
   scenarios:
@@ -343,8 +343,8 @@ source_cases:
   - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with failed source then completed future source
-  gaps:
-  - GAP-SSR-001
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with failed source carrying different exception types
   scenarios:
@@ -434,9 +434,6 @@ source_cases:
   scenarios:
   - SCN-SSR-002
 gaps:
-- id: GAP-SSR-001
-  issue: '#75'
-  reason: recoverWith cases using Source.future are resolved in Stage 6 (#1893)
 - id: GAP-SSR-002
   issue: '#73'
   reason: JVM-specific cases using Source.fromJavaStream (FlowRecoverWithSpec:120) are tracked with owner exclusion approval
