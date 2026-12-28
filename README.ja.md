@@ -27,9 +27,9 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 
 - **Typed ファーストのアクターモデル。** `fraktor-actor-typed` は `Behavior<T>`・`Behaviors`・`ActorRef<T>` を提供し、メッセージのプロトコルをコンパイル時に検査します。監督・タイマー・stash も同じ `no_std` の型付き層に収めています。
 - **リアクティブストリームランタイム。** `fraktor-stream-kernel` は `no_std` で動くリアクティブストリームの実行カーネルを提供します。型付きマテリアライズ用の `fraktor-stream-typed`、圧縮コーデック用の `fraktor-stream-adaptor-deflate` と `fraktor-stream-adaptor-zstd`、`std` 向けバンドルの `fraktor-stream`、テスト用プローブの `fraktor-stream-testkit` を備えています。
-- **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` は `no_std` の sans-IO プラグイン SPI を定義し、`fraktor-persistence-kernel-domain` と `fraktor-persistence-typed-domain` は純粋な永続化ドメインロジックを持ちます。
+- **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` は `no_std` の sans-IO プラグイン SPI を定義し、`fraktor-persistence-domain` と `fraktor-persistence-typed-domain` は純粋な永続化ドメインロジックを持ちます。
 - **`no_std` カーネルと Port & Adaptor 構成。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` と `fraktor-actor-adaptor-tokio` が実行環境ごとの実装を提供します。最終的なバイナリは実行ホストを 1 つリンクします。
-- **形式検証と静的アーキテクチャ検査。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`・`fraktor-persistence-kernel-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-kernel-domain`・`fraktor-distributed-data-kernel-domain`・`fraktor-cluster-sharding-kernel-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。さらに `tools/syn-check` が `package-cohesion` を含む構造ルールを抑制コメントなしで検査し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
+- **形式検証と静的アーキテクチャ検査。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`・`fraktor-persistence-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-domain`・`fraktor-distributed-data-domain`・`fraktor-cluster-sharding-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。さらに `tools/syn-check` が `package-cohesion` を含む構造ルールを抑制コメントなしで検査し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
 - **Apache Pekko v2.0.0 互換。** ランタイムの意味論は Apache Pekko v2.0.0（Akka 由来）に合わせています。既知の差分は [docs/pekko-differences/](docs/pekko-differences/README.ja.md) に記録し、テストクラス単位の互換状況は [ledger/nodes.yaml](ledger/nodes.yaml) の台帳で追跡しています。
 
 ## クイックスタート
@@ -149,11 +149,11 @@ fn main() {
 | `fraktor-remote-kernel` | Sans-IO の Artery リモート通信カーネル。 | `no_std`（任意で `std`） |
 | `fraktor-remote-adaptor-std` | リモート通信向けの標準ライブラリ TCP・タイマー・時計・フライトレコーダーアダプター。 | `std` |
 | `fraktor-persistence-port` | 永続化向けの sans-IO プラグイン SPI trait とプラグインレジストリ契約。 | `no_std` |
-| `fraktor-persistence-kernel-domain` | classic の永続化と永続化クエリ向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
+| `fraktor-persistence-domain` | classic の永続化と永続化クエリ向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-persistence-typed-domain` | 型付きのイベントソーシングと永続状態の振る舞い向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
-| `fraktor-cluster-kernel-domain` | クラスタのメンバーシップ向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。クラスタのほかの crate は[移植計画](docs/design/cluster-port-plan.ja.md)に沿って続きます。 | `no_std` |
-| `fraktor-distributed-data-kernel-domain` | 分散データ向けの純粋な複製データ型と判定ロジック（Lean 4 / Aeneas の証明対象）。レプリケーターは後続の変更で追加します。 | `no_std` |
-| `fraktor-cluster-sharding-kernel-domain` | クラスタシャーディング向けの純粋な値オブジェクトと判定ロジック（割り当て、コーディネーターの状態、エンティティの状態。Lean 4 / Aeneas の証明対象）。クラスタのほかの crate は[移植計画](docs/design/cluster-port-plan.ja.md)に沿って続きます。 | `no_std` |
+| `fraktor-cluster-domain` | クラスタのメンバーシップ向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。クラスタのほかの crate は[移植計画](docs/design/cluster-port-plan.ja.md)に沿って続きます。 | `no_std` |
+| `fraktor-distributed-data-domain` | 分散データ向けの純粋な複製データ型と判定ロジック（Lean 4 / Aeneas の証明対象）。レプリケーターは後続の変更で追加します。 | `no_std` |
+| `fraktor-cluster-sharding-domain` | クラスタシャーディング向けの純粋な値オブジェクトと判定ロジック（割り当て、コーディネーターの状態、エンティティの状態。Lean 4 / Aeneas の証明対象）。クラスタのほかの crate は[移植計画](docs/design/cluster-port-plan.ja.md)に沿って続きます。 | `no_std` |
 | `fraktor-testkit` | classic カーネル上に書いたコードを試験するテスト用アクターとプローブ。 | `std` |
 | `fraktor-testkit-typed` | 型付きアクターを試験する `BehaviorTestKit`・`ActorTestKit`・`TestProbe`・`LoggingTestKit`。 | `std` |
 | `fraktor-stream-testkit` | ストリームのテスト用プローブ（`TestSubscriber`・`TestPublisher`・`TestSink`）。 | `std` |
@@ -171,7 +171,7 @@ fn main() {
 ## 検証と CI
 
 - **Quint と 1 対 1 MBT。** 振る舞いのプロトコルを Quint（`.qnt`）で仕様化し、負の対照を含むモデルベース再生テストで Rust の実経路を検証しています。詳細は[テストと検証](docs/guides/testing-and-verification.ja.md)を参照してください。
-- **Lean 4 と Aeneas。** 9 つのドメイン crate（`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`・`fraktor-persistence-kernel-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-kernel-domain`・`fraktor-distributed-data-kernel-domain`・`fraktor-cluster-sharding-kernel-domain`）の純粋な判定ロジックを、Charon と Aeneas を通じて Lean 4 で検証しています（`tools/lean/targets/`）。詳細は[Lean 4 と Aeneas](docs/guides/lean-aeneas.ja.md)を参照してください。
+- **Lean 4 と Aeneas。** 9 つのドメイン crate（`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`・`fraktor-persistence-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-domain`・`fraktor-distributed-data-domain`・`fraktor-cluster-sharding-domain`）の純粋な判定ロジックを、Charon と Aeneas を通じて Lean 4 で検証しています（`tools/lean/targets/`）。詳細は[Lean 4 と Aeneas](docs/guides/lean-aeneas.ja.md)を参照してください。
 - **静的構造チェッカー。** [tools/syn-check](tools/syn-check/README.md) は stable ツールチェーンで動作し、`type-per-file`・`module-wiring`・`port-adaptor-boundary`・`cfg-std-forbid`・`lock-callback`・`tell-self-sender`・`inline-qualified-path`・`package-cohesion`（`tools/syn-check/cohesion.lock`）を抑制コメントなしで強制します。
 - **日次ファジング。** 独立した `cargo-fuzz` ワークスペース（[fuzz/](fuzz/README.ja.md)）が毎日実行され、リモート通信のフレーミング・protobuf デコーダー、アクターパスと `ByteString` パーサー、ストリームの JSON フレーミングおよび deflate・gzip デコーダーを検証します。
 

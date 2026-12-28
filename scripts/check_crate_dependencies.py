@@ -54,7 +54,7 @@ CONFIG_KERNEL = "fraktor-config-kernel"
 BUNDLE = "fraktor-actor"
 TYPED = "fraktor-actor-typed"
 TYPED_DOMAIN = "fraktor-actor-typed-domain"
-EDGE_DOMAIN = "fraktor-edge-kernel-domain"
+EDGE_DOMAIN = "fraktor-edge-domain"
 EDGE_PORT = "fraktor-edge-port"
 EDGE_KERNEL = "fraktor-edge-kernel"
 EDGE_ADAPTOR_TOKIO = "fraktor-edge-adaptor-tokio"
@@ -76,7 +76,7 @@ STREAM_ADAPTOR_DEFLATE = "fraktor-stream-adaptor-deflate"
 STREAM_ADAPTOR_ZSTD = "fraktor-stream-adaptor-zstd"
 STREAM_BUNDLE = "fraktor-stream"
 PERSISTENCE_PORT = "fraktor-persistence-port"
-PERSISTENCE_KERNEL_DOMAIN = "fraktor-persistence-kernel-domain"
+PERSISTENCE_DOMAIN = "fraktor-persistence-domain"
 PERSISTENCE_KERNEL = "fraktor-persistence-kernel"
 PERSISTENCE_QUERY = "fraktor-persistence-query"
 PERSISTENCE_ADAPTOR_STD = "fraktor-persistence-adaptor-std"
@@ -165,11 +165,11 @@ ALLOWED = {
     TESTKIT_ITF: set(),
     TESTKIT_PBT: set(),
     TESTKIT_TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE, TESTKIT},
-    PERSISTENCE_KERNEL_DOMAIN: set(),
-    PERSISTENCE_KERNEL: {PORT, KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL_DOMAIN},
-    PERSISTENCE_QUERY: {KERNEL, STREAM_KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL_DOMAIN},
+    PERSISTENCE_DOMAIN: set(),
+    PERSISTENCE_KERNEL: {PORT, KERNEL, PERSISTENCE_PORT, PERSISTENCE_DOMAIN},
+    PERSISTENCE_QUERY: {KERNEL, STREAM_KERNEL, PERSISTENCE_PORT, PERSISTENCE_DOMAIN},
     # Both crates implement `TaskExecutor`, whose `execute` returns the `ExecutionFailure` of the port (#3040).
-    PERSISTENCE_ADAPTOR_STD: {PORT, KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_KERNEL_DOMAIN},
+    PERSISTENCE_ADAPTOR_STD: {PORT, KERNEL, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_DOMAIN},
     # The conformance suites of the plugins start an actor system (`JournalSpec.scala:60`).
     PERSISTENCE_TESTKIT: {
         PORT,
@@ -178,7 +178,7 @@ ALLOWED = {
         BUNDLE,
         PERSISTENCE_PORT,
         PERSISTENCE_KERNEL,
-        PERSISTENCE_KERNEL_DOMAIN,
+        PERSISTENCE_DOMAIN,
     },
     PERSISTENCE_TYPED_DOMAIN: set(),
     PERSISTENCE_TYPED: {
@@ -187,7 +187,7 @@ ALLOWED = {
         TYPED,
         PERSISTENCE_PORT,
         PERSISTENCE_KERNEL,
-        PERSISTENCE_KERNEL_DOMAIN,
+        PERSISTENCE_DOMAIN,
         PERSISTENCE_TYPED_DOMAIN,
     },
     **REMOTE_ALLOWED,
@@ -287,7 +287,7 @@ DEPENDENCY_FREE = {
     REMOTE_KERNEL_DOMAIN,
     REMOTE_PORT,
     TESTKIT_PBT,
-    PERSISTENCE_KERNEL_DOMAIN,
+    PERSISTENCE_DOMAIN,
     PERSISTENCE_TYPED_DOMAIN,
 }
 # Enforce the actor, edge, remote, and persistence domain boundaries for packages without an allowlist.
@@ -295,7 +295,7 @@ DOMAIN_USERS = {
     KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
     EDGE_DOMAIN: {EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, EDGE_BUNDLE},
     REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL},
-    PERSISTENCE_KERNEL_DOMAIN: {PERSISTENCE_KERNEL},
+    PERSISTENCE_DOMAIN: {PERSISTENCE_KERNEL},
     PERSISTENCE_TYPED_DOMAIN: {PERSISTENCE_TYPED},
 }
 

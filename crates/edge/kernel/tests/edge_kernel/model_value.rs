@@ -4,8 +4,8 @@
 
 use std::{io, result};
 
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState};
 use fraktor_edge_kernel::message::EdgeMessage;
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState};
 use fraktor_edge_port::EdgeLinkError;
 use fraktor_testkit_itf::replay::StepView;
 use quint_connect::Result;

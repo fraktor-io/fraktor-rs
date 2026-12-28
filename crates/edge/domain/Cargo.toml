@@ -1,0 +1,21 @@
+[package]
+name = "fraktor-edge-domain"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Pure no_std zero-alloc domain models and decision logic for fraktor-edge"
+keywords = ["actor", "edge", "embedded", "no-std", "fraktor"]
+categories = ["concurrency", "embedded", "no-std"]
+publish = false
+exclude = ["**/*.qnt"]
+
+# No dependencies, of any kind: the whole crate is translated to Lean 4 with
+# Charon and Aeneas, and scripts/check_crate_dependencies.py keeps it so.
+
+[lints]
+workspace = true

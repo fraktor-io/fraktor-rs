@@ -28,11 +28,11 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError},
   message::Message,
 };
+use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 use fraktor_persistence_kernel::{
   classic::{CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext, RecoveryEvent},
   snapshot::protocol::{SaveSnapshotFailure, SaveSnapshotSuccess},
 };
-use fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria;
 use fraktor_persistence_testkit::{
   dilated,
   kit::{

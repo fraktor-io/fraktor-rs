@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::{Serialization, SerializerId, Serializers},
   sync::Arc as KernelArc,
 };
-use fraktor_persistence_kernel_domain::DurableStateRevision;
+use fraktor_persistence_domain::DurableStateRevision;
 use fraktor_persistence_port::{durable_state::DurableStateRecord, registry::ErasedDurableStateStore};
 
 use super::{ephemeral_states::EphemeralStates, store_failure::StoreFailure};

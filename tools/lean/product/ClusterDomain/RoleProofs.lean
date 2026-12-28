@@ -7,7 +7,7 @@ import ClusterDomain.Spec
 
 namespace ClusterDomain.RoleProofs
 
-open Aeneas Aeneas.Std Result fraktor_cluster_kernel_domain ClusterDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_cluster_domain ClusterDomain.Spec
 open member.reserved_role
 
 /-- The slice holds the UTF-8 bytes of the text, as `str::as_bytes` gives them. -/

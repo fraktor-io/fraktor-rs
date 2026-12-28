@@ -21,7 +21,7 @@ use core::num::NonZeroU64;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::behavior::BackoffSupervisorStrategy;
-use fraktor_persistence_kernel_domain::event_sourcing::Recovery;
+use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, event_sourcing::RetentionCriteria};
 

@@ -18,7 +18,7 @@
 
 use alloc::string::String;
 
-use fraktor_persistence_kernel_domain::is_persistence_id;
+use fraktor_persistence_domain::is_persistence_id;
 
 /// A nonempty name as stored by the journal.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

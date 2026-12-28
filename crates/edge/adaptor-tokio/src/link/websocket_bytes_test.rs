@@ -2,7 +2,7 @@
 
 use std::io::ErrorKind;
 
-use fraktor_edge_kernel_domain::EdgeProfile;
+use fraktor_edge_domain::EdgeProfile;
 use futures_util::{SinkExt, StreamExt};
 use tokio::{
   io::{AsyncReadExt, AsyncWriteExt},

@@ -39,12 +39,12 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
+use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_kernel::{
   extension::{PersistenceSetup, PluginSettings},
   journal::{AsyncWriteJournal, JournalSettings},
   snapshot::{SnapshotStore, SnapshotStoreSettings},
 };
-use fraktor_persistence_kernel_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},

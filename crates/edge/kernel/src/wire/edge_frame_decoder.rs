@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_edge_kernel_domain::{
+use fraktor_edge_domain::{
   wire::{EdgeFrameLimit, EdgePayloadProgress},
   EdgeProfile,
 };

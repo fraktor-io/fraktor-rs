@@ -1,12 +1,12 @@
 {
-  "spec": "crates/cluster/kernel-domain/specs/interface/app_version_contract.qnt",
+  "spec": "crates/cluster/domain/specs/interface/app_version_contract.qnt",
   "source": "tools/actor-architecture/tests/quint_replays/app_version_mbt.rs",
   "layer": "domain",
-  "target_crate": "fraktor-cluster-kernel-domain",
+  "target_crate": "fraktor-cluster-domain",
   "target_files": [
-    "crates/cluster/kernel-domain/src/app_version.rs",
-    "crates/cluster/kernel-domain/src/app_version/version_parser.rs",
-    "crates/cluster/kernel-domain/src/app_version/version_parts.rs"
+    "crates/cluster/domain/src/app_version.rs",
+    "crates/cluster/domain/src/app_version/version_parser.rs",
+    "crates/cluster/domain/src/app_version/version_parts.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",

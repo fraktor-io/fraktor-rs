@@ -10,7 +10,7 @@ import ClusterDomain.Spec
 
 namespace ClusterDomain.ParserProofs
 
-open Aeneas Aeneas.Std Result fraktor_cluster_kernel_domain ClusterDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_cluster_domain ClusterDomain.Spec
 open app_version.version_parser app_version.version_parts app_version.app_version_error
 
 /-! ### Lists -/

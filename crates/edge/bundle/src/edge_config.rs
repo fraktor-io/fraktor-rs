@@ -6,11 +6,11 @@
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 #[cfg(all(feature = "gateway", feature = "tokio"))]
 use fraktor_edge_adaptor_tokio::{hub::TokioEdgeHub, TokioEdgeGateway};
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 #[cfg(feature = "client")]
 use fraktor_edge_kernel::EdgeClientBridge;
 #[cfg(feature = "gateway")]
 use fraktor_edge_kernel::EdgeGatewayProxy;
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 #[cfg(all(feature = "gateway", feature = "tokio"))]
 use tokio::{net::TcpListener, runtime::Handle};
 

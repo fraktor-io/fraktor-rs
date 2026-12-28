@@ -36,6 +36,7 @@ use fraktor_actor_kernel::kernel::{
     Serializer, SerializerId, SerializerWithStringManifest,
   },
 };
+use fraktor_persistence_domain::journal::ReplayFilterConfigError;
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages,
@@ -43,7 +44,6 @@ use fraktor_persistence_kernel::{
   replay::{ReplayFailure, ReplayFilter, ReplayFilterMode, ReplayPager},
   resolve_journal, resolve_snapshot_store, OperationTimeout, OperationTimeouts,
 };
-use fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError;
 use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},

@@ -4,7 +4,7 @@
 use std::{cmp::Ordering, collections::BTreeSet, mem::discriminant};
 
 use anyhow::{anyhow, bail, Result};
-use fraktor_cluster_kernel_domain::{
+use fraktor_cluster_domain::{
   app_version::AppVersion,
   member::{
     DataCenter, DifferentDataCenters, InvalidStatusTransitionError, Member, MemberStatus, NodeKey, NodeUid, Roles,
@@ -23,7 +23,7 @@ use serde::{
 
 use crate::divergence::{answer_at, Log};
 
-const SPEC: &str = "../../crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt";
+const SPEC: &str = "../../crates/cluster/domain/specs/interface/member_status_contract.qnt";
 const MAIN: &str = "member_status_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.

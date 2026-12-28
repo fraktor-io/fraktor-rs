@@ -10,8 +10,8 @@ use fraktor_edge_adaptor_tokio::{
   hub::{EdgeDeviceEvent, EdgeDeviceId, EdgeDisconnectPolicy, TokioEdgeHub},
   TokioEdgeGateway,
 };
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage};
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_port::frame::EdgeFrameKind;
 use rustls::pki_types::ServerName;
 use tokio::{

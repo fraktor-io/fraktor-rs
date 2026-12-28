@@ -2,7 +2,7 @@ import EdgeSession.Types
 import EdgeSession.Funs
 import EdgeSession.Spec
 
-/-! Proofs of `fraktor-edge-kernel-domain` (`crates/edge/kernel-domain/src/`, #2065), extracted by
+/-! Proofs of `fraktor-edge-domain` (`crates/edge/domain/src/`, #2065), extracted by
 Aeneas into `EdgeSession.Funs`, against `EdgeSession.Spec` translated from
 `crates/edge/kernel/specs/interface/edge_session_contract.qnt`,
 `crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt`,
@@ -41,7 +41,7 @@ The specs leave sequence wrap-around out, so `sequence_successor_is_newer`,
 
 namespace EdgeSession.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_edge_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_edge_domain
 open edge_credit_budget edge_profile edge_reconnect_backoff
 open offline.edge_offline_policy offline.edge_outbound_decision
 open sequence.edge_sequence sequence.edge_inbound_sequence sequence.edge_ask_sequence

@@ -4,11 +4,11 @@
 
 use std::path::Path;
 
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage, EdgeTellOutcome},
   EdgeClientBridge, EdgeGatewayProxy,
 };
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_port::{frame::EdgeFrameKind, EdgeLinkError, EdgeLinkPort};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

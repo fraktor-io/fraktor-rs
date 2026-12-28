@@ -16,7 +16,7 @@
 
 //! Target of a snapshot deletion signal.
 
-use fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria;
+use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 
 use super::SnapshotMetadata;
 

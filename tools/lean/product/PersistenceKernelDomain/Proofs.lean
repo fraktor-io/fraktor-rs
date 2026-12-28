@@ -1,10 +1,10 @@
-/- Proofs about `fraktor-persistence-kernel-domain` (#940) against Apache Pekko v2.0.0 persistence semantics. -/
+/- Proofs about `fraktor-persistence-domain` (#940) against Apache Pekko v2.0.0 persistence semantics. -/
 import PersistenceKernelDomain.Types
 import PersistenceKernelDomain.Funs
 
 namespace PersistenceKernelDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_persistence_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_persistence_domain
 open event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event_sourcing.recovery
 open durable_state_revision
 open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy

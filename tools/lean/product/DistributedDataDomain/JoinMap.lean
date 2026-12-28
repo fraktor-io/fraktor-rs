@@ -5,7 +5,7 @@ import DistributedDataDomain.Spec
 
 namespace DistributedDataDomain.JoinMap
 
-open Aeneas Aeneas.Std Result fraktor_distributed_data_kernel_domain DistributedDataDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_distributed_data_domain DistributedDataDomain.Spec
 open join_map
 
 variable {K V : Type _} [LinearOrder K]

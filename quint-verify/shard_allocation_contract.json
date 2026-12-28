@@ -1,5 +1,5 @@
 {
-  "spec": "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt",
+  "spec": "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt",
   "main": "shard_allocation_contract",
   "invariant": "invariant",
   "max_steps": 1,

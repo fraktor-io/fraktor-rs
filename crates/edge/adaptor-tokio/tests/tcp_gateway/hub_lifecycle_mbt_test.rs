@@ -31,7 +31,7 @@ use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, Executio
 use fraktor_edge_adaptor_tokio::hub::{
   EdgeDeviceEvent, EdgeDeviceId, EdgeDisconnectPolicy, LookupDevice, TokioEdgeHub,
 };
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_port::frame::EdgeFrameKind;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

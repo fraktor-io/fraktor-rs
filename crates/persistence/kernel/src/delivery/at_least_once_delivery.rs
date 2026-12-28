@@ -18,7 +18,7 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use fraktor_persistence_kernel_domain::at_least_once_delivery::{DeliveryWindow, RedeliveryPolicy};
+use fraktor_persistence_domain::at_least_once_delivery::{DeliveryWindow, RedeliveryPolicy};
 
 use super::{DeliveryError, DeliverySnapshot, RedeliveryTick, UnconfirmedDelivery};
 

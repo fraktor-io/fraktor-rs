@@ -5,8 +5,8 @@
 use std::collections::VecDeque;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_edge_domain::sequence::EdgeAskSequence;
 use fraktor_edge_kernel::message::EdgeActorId;
-use fraktor_edge_kernel_domain::sequence::EdgeAskSequence;
 
 /// Reply handle of an ask, with the number of its message.
 struct PendingAsk {

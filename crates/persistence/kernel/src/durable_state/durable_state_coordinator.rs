@@ -14,12 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Optimistic-CAS durable state coordinator delegating revision predicates to `fraktor-persistence-kernel-domain`.
+//! Optimistic-CAS durable state coordinator delegating revision predicates to `fraktor-persistence-domain`.
 
 use alloc::string::String;
 use core::task::Waker;
 
-use fraktor_persistence_kernel_domain::DurableStateRevision;
+use fraktor_persistence_domain::DurableStateRevision;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
   PersistencePluginId, PersistencePluginRegistry,

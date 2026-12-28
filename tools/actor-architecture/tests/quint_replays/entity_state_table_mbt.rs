@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{bail, Result};
-use fraktor_cluster_sharding_kernel_domain::entity::{AckTargets, EntityState};
+use fraktor_cluster_sharding_domain::entity::{AckTargets, EntityState};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
@@ -17,7 +17,7 @@ use crate::{
   values::{pick, Int},
 };
 
-const SPEC: &str = "../../crates/cluster-sharding/kernel-domain/specs/interface/entity_state_table_contract.qnt";
+const SPEC: &str = "../../crates/cluster-sharding/domain/specs/interface/entity_state_table_contract.qnt";
 const MAIN: &str = "entity_state_table_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.

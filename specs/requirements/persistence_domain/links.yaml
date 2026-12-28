@@ -57,7 +57,7 @@ quint:
     - deliverySentInRecoveryNotRepeatedTest
     - deliveryOverdueAgainAtRecoveryEndTest
     - deliveryRestartWithoutSnapshotTest
-  - spec: crates/persistence/kernel-domain/specs/interface/persistence_domain_judgments_contract.qnt
+  - spec: crates/persistence/domain/specs/interface/persistence_domain_judgments_contract.qnt
     invariant_root: invariant
     step_action: step
   - spec: crates/persistence/typed-domain/specs/interface/persistence_typed_domain_judgments_contract.qnt
@@ -87,7 +87,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-domain-judgments.json
     rust_tests:
-    - crates/persistence/kernel-domain/src/event_sourcing_test.rs::criteria_match_only_within_every_inclusive_bound
+    - crates/persistence/domain/src/event_sourcing_test.rs::criteria_match_only_within_every_inclusive_bound
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/SnapshotProtocol.scala:186-191
@@ -104,8 +104,8 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-domain-judgments.json
     rust_tests:
-    - crates/persistence/kernel-domain/src/event_sourcing_test.rs::custom_recovery_limits_the_snapshot_to_the_replay_bound
-    - crates/persistence/kernel-domain/src/event_sourcing_test.rs::default_recovery_is_unbounded_and_none_recovery_replays_nothing
+    - crates/persistence/domain/src/event_sourcing_test.rs::custom_recovery_limits_the_snapshot_to_the_replay_bound
+    - crates/persistence/domain/src/event_sourcing_test.rs::default_recovery_is_unbounded_and_none_recovery_replays_nothing
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:103-112
@@ -159,7 +159,7 @@ scenarios:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
-    - crates/persistence/kernel-domain/src/durable_state_revision_test.rs::a_write_is_accepted_only_with_the_next_revision
+    - crates/persistence/domain/src/durable_state_revision_test.rs::a_write_is_accepted_only_with_the_next_revision
     - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/state/scaladsl/DurableStateUpdateStore.scala:50-63
@@ -174,7 +174,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/persistence-domain-judgments.json
     rust_tests:
-    - crates/persistence/kernel-domain/src/event_sourcing_test.rs::sequence_nr_successor_is_strictly_greater_until_the_maximum
+    - crates/persistence/domain/src/event_sourcing_test.rs::sequence_nr_successor_is_strictly_greater_until_the_maximum
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:357-360
@@ -213,9 +213,9 @@ scenarios:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
-    - crates/persistence/kernel-domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
-    - crates/persistence/kernel-domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
-    - crates/persistence/kernel-domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
+    - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_ids_start_at_one_and_increase_by_one
+    - crates/persistence/domain/src/at_least_once_delivery_test.rs::delivery_is_rejected_at_the_unconfirmed_cap
+    - crates/persistence/domain/src/at_least_once_delivery_test.rs::confirm_counts_only_the_first_confirm_of_an_issued_id
     - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:263-319
@@ -235,17 +235,17 @@ scenarios:
     - mbt-replays/persistence-state-and-delivery.json
     rust_tests:
     - crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs::persistence_domain_judgments_replays_all_runs
-    - crates/persistence/kernel-domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
+    - crates/persistence/domain/src/at_least_once_delivery_test.rs::redelivery_waits_the_interval_and_respects_burst_and_warning
     - crates/persistence/kernel/tests/quint_replays/persistence_state_and_delivery_mbt_test.rs::state_and_delivery_replays_all_runs
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-346
   SCN-PDM-010:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/product/PersistenceKernelDomain/Proofs.lean persist_starts_only_from_ready, stopped_is_terminal, stop_request_is_kept, command_gate_spec).
     rust_tests:
-    - crates/persistence/kernel-domain/src/effector_test.rs::effector_recovers_persists_and_returns_to_ready
-    - crates/persistence/kernel-domain/src/effector_test.rs::persisting_is_illegal_outside_ready
-    - crates/persistence/kernel-domain/src/effector_test.rs::a_stop_waits_for_recovery_or_the_write_and_then_terminates
-    - crates/persistence/kernel-domain/src/effector_test.rs::commands_are_handled_only_when_ready_and_stashed_up_to_capacity
+    - crates/persistence/domain/src/effector_test.rs::effector_recovers_persists_and_returns_to_ready
+    - crates/persistence/domain/src/effector_test.rs::persisting_is_illegal_outside_ready
+    - crates/persistence/domain/src/effector_test.rs::a_stop_waits_for_recovery_or_the_write_and_then_terminates
+    - crates/persistence/domain/src/effector_test.rs::commands_are_handled_only_when_ready_and_stashed_up_to_capacity
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:43-72
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765

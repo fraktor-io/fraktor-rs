@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 use fraktor_actor_port::execution_host;
-use fraktor_persistence_kernel_domain::{
+use fraktor_persistence_domain::{
   effector::{CommandDecision, EventsourcedMode},
   event_sourcing::SnapshotSelectionCriteria,
 };

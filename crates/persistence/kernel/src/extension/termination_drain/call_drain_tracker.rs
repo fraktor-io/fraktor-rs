@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   sync::{Arc, LendCell},
 };
-use fraktor_persistence_kernel_domain::plugin_drain::{PluginDrainAction, PluginDrainState};
+use fraktor_persistence_domain::plugin_drain::{PluginDrainAction, PluginDrainState};
 
 use super::{AcceptedCallGuard, DrainAcceptedCallsDone};
 

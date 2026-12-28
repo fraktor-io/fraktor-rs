@@ -9,9 +9,9 @@ dependencies = [
  "anyhow",
  "archunit",
  "fraktor-actor-typed-domain",
- "fraktor-cluster-kernel-domain",
- "fraktor-cluster-sharding-kernel-domain",
- "fraktor-distributed-data-kernel-domain",
+ "fraktor-cluster-domain",
+ "fraktor-cluster-sharding-domain",
+ "fraktor-distributed-data-domain",
  "fraktor-testkit-itf",
  "quint-connect",
  "serde",
@@ -315,15 +315,15 @@ name = "fraktor-actor-typed-domain"
 version = "0.0.0"
 
 [[package]]
-name = "fraktor-cluster-kernel-domain"
+name = "fraktor-cluster-domain"
 version = "0.0.0"
 
 [[package]]
-name = "fraktor-cluster-sharding-kernel-domain"
+name = "fraktor-cluster-sharding-domain"
 version = "0.0.0"
 
 [[package]]
-name = "fraktor-distributed-data-kernel-domain"
+name = "fraktor-distributed-data-domain"
 version = "0.0.0"
 
 [[package]]

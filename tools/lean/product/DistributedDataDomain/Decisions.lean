@@ -1,10 +1,10 @@
 /- Proofs about the registers, the pruning states and the majority size of
-`fraktor-distributed-data-kernel-domain` (#884). The names of `Spec` cite the lines of Apache Pekko v2.0.0. -/
+`fraktor-distributed-data-domain` (#884). The names of `Spec` cite the lines of Apache Pekko v2.0.0. -/
 import DistributedDataDomain.JoinMap
 
 namespace DistributedDataDomain.Decisions
 
-open Aeneas Aeneas.Std Result fraktor_distributed_data_kernel_domain DistributedDataDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_distributed_data_domain DistributedDataDomain.Spec
 
 variable {N A : Type _} [LinearOrder N] (ord : core.cmp.Ord N)
 

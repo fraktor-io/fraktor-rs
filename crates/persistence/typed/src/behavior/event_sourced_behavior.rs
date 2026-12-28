@@ -23,7 +23,7 @@ use fraktor_actor_typed::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_kernel_domain::event_sourcing::Recovery;
+use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_domain::{effector::StashOverflowStrategy, event_sourcing::RetentionCriteria};
 

@@ -1,10 +1,10 @@
-/- Proofs about the public decisions of `fraktor-distributed-data-kernel-domain` (#884), on top of the map laws
+/- Proofs about the public decisions of `fraktor-distributed-data-domain` (#884), on top of the map laws
 in `JoinMap.lean`. The names of `Spec` cite the lines of Apache Pekko v2.0.0. -/
 import DistributedDataDomain.JoinMap
 
 namespace DistributedDataDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_distributed_data_kernel_domain DistributedDataDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_distributed_data_domain DistributedDataDomain.Spec
 open version_vector version_vector.version_ordering
 
 variable {N A : Type _} [LinearOrder N] (ord : core.cmp.Ord N) (clone : core.clone.Clone N)

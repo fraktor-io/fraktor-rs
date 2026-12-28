@@ -2,8 +2,8 @@
 
 //! Which ask gets an answer of the device, both at the gateway and at the proxy of a hub.
 
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage};
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_port::frame::EdgeFrameKind;
 
 use crate::{host::Host, raw_device::RawDevice};

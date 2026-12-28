@@ -4,8 +4,8 @@
 
 use std::{io::ErrorKind, iter};
 
+use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::wire::{EdgeFrameDecoder, EdgeWireCodec};
-use fraktor_edge_kernel_domain::EdgeProfile;
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeCodecPort,
