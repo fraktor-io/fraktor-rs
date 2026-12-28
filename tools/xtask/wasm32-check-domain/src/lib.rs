@@ -197,6 +197,9 @@ pub fn name_shape(name: &str) -> NameShape {
   };
   // `distributed-data` is one family with two words.
   let rest = rest.strip_prefix("distributed-").filter(|family| family.split('-').next() == Some("data")).unwrap_or(rest);
+  // `cluster-sharding` is one family too, beside the family `cluster`.
+  let rest =
+    rest.strip_prefix("cluster-").filter(|family| family.split('-').next() == Some("sharding")).unwrap_or(rest);
   if rest.split('-').any(|word| word == "testkit") {
     return NameShape::Testkit;
   }
