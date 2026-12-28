@@ -23,8 +23,8 @@ module cluster_family_rules {
 
   // fraktor-added: the edges that the diagram draws, and the bundles over the kernels of their layer.
   pure val ARROWS: str -> Set[str] = Map(
-    "fraktor-coordination" -> Set("fraktor-actor-kernel", "fraktor-coordination-domain"),
-    "fraktor-coordination-domain" -> Set(),
+    "fraktor-coordination" -> Set("fraktor-actor-kernel", "fraktor-coordination-kernel-domain"),
+    "fraktor-coordination-kernel-domain" -> Set(),
     "fraktor-cluster-domain" -> Set(),
     "fraktor-cluster-kernel" ->
       Set("fraktor-cluster-domain", "fraktor-remote-kernel", "fraktor-coordination", "fraktor-config-kernel"),
@@ -52,7 +52,7 @@ module cluster_family_rules {
     "fraktor-actor-port" -> 0,
     "fraktor-actor-kernel-domain" -> 0,
     "fraktor-config-kernel" -> 0,
-    "fraktor-coordination-domain" -> 0,
+    "fraktor-coordination-kernel-domain" -> 0,
     "fraktor-cluster-domain" -> 0,
     "fraktor-distributed-data-domain" -> 0,
     "fraktor-distributed-data-port" -> 0,
@@ -79,8 +79,8 @@ module cluster_family_rules {
   pure val STRANGERS = Set("fraktor-coordination-lease", "fraktor-cluster-gossip", "fraktor-distributed-data-lmdb")
 
   // fraktor-added: the crates that are translated to Lean.
-  pure val DOMAINS = Set("fraktor-coordination-domain", "fraktor-cluster-domain", "fraktor-distributed-data-domain",
-    "fraktor-cluster-sharding-kernel-domain")
+  pure val DOMAINS = Set("fraktor-coordination-kernel-domain", "fraktor-cluster-domain",
+    "fraktor-distributed-data-domain", "fraktor-cluster-sharding-kernel-domain")
 
   // fraktor-added: the crates without any dependency.
   pure val LEAVES = DOMAINS.union(Set("fraktor-distributed-data-port"))
@@ -119,7 +119,7 @@ module cluster_family_rules {
     not(BUNDLES.contains(c.package)) implies BUNDLES.subseteq(c.wrong),
     passed(c).contains("fraktor-config-kernel") iff
       (BUNDLES.contains(c.package) or c.package == "fraktor-cluster-kernel"),
-    passed(c).contains("fraktor-coordination-domain") iff c.package == "fraktor-coordination",
+    passed(c).contains("fraktor-coordination-kernel-domain") iff c.package == "fraktor-coordination",
   }
 
   // fraktor-added: what holds for the edges of a registered crate that leave the repository.
@@ -162,8 +162,8 @@ module cluster_family_boundary {
 
   // fraktor-added: the table `directs_to`, which names every dependency that a registered crate may have.
   pure val DIRECTS: str -> Set[str] = Map(
-    "fraktor-coordination" -> ACTOR_LAYERS.union(Set("fraktor-coordination-domain")),
-    "fraktor-coordination-domain" -> Set(),
+    "fraktor-coordination" -> ACTOR_LAYERS.union(Set("fraktor-coordination-kernel-domain")),
+    "fraktor-coordination-kernel-domain" -> Set(),
     "fraktor-cluster-domain" -> Set(),
     "fraktor-cluster-kernel" -> ACTOR_LAYERS.union(Set("fraktor-remote-kernel", "fraktor-config-kernel",
       "fraktor-cluster-domain", "fraktor-coordination")),

@@ -31,13 +31,21 @@ module crate_layout_rules {
   // fraktor-added: rule A, `crates/<group>/<role>`.
   pure def isPlaced(path: List[Words]): bool = path.length() == 3 and path[0] == ["crates"]
 
-  // fraktor-added: `<something>-domain`. The role `domain` itself is one word.
+  // fraktor-added: `<something>-domain`. The directory `domain` itself is one word.
   pure def endsInDomain(directory: Words): bool =
     directory.length() > 1 and directory[directory.length() - 1] == "domain"
 
+  // fraktor-added: the two roles that a pure domain crate may have.
+  pure val DOMAIN_ROLES: Set[Words] = Set(["kernel", "domain"], ["typed", "domain"])
+
+  // fraktor-added: the role of a pure domain crate, whether it is one of the two or not.
+  pure def isDomainRole(role: Words): bool = role == ["domain"] or endsInDomain(role)
+
   // fraktor-added: rule C, which only a frozen path escapes.
-  pure def mayKeepRole(t: Tree): bool =
-    t.frozen.contains(t.path) or not(endsInDomain(t.path[1]) or endsInDomain(t.path[2]))
+  pure def mayKeepRole(t: Tree): bool = or {
+    t.frozen.contains(t.path),
+    not(endsInDomain(t.path[1])) and (isDomainRole(t.path[2]) implies DOMAIN_ROLES.contains(t.path[2])),
+  }
 
   // fraktor-added: rule B, the name of a path that has no pinned row.
   pure def nameOfPath(path: List[Words]): Words =
@@ -79,7 +87,7 @@ module crate_layout_boundary {
   pure val TESTKIT: List[Words] = [["crates"], ["actor"], ["testkit"]]
 
   // fraktor-added: the frozen path of the model.
-  pure val FROZEN: List[Words] = [["crates"], ["actor"], ["kernel", "domain"]]
+  pure val FROZEN: List[Words] = [["crates"], ["cluster"], ["domain"]]
 
   // fraktor-added: one level, two levels, three levels, and another first directory.
   pure val PATHS: Set[List[Words]] = Set(
@@ -87,9 +95,11 @@ module crate_layout_boundary {
     [["crates"], ["coordination"]],
     [["crates"], ["coordination", "domain"]],
     [["crates"], ["coordination"], ["bundle"]],
-    [["crates"], ["coordination"], ["domain"]],
+    [["crates"], ["coordination"], ["kernel", "domain"]],
+    [["crates"], ["actor"], ["typed", "domain"]],
+    [["crates"], ["actor"], ["other", "domain"]],
     [["crates"], ["distributed", "data"], ["adaptor", "lmdb"]],
-    [["crates"], ["stream"], ["kernel", "domain"]],
+    [["crates"], ["stream"], ["domain"]],
     [["crates"], ["actor", "domain"], ["bundle"]],
     [["crates"], ["a"], ["b"], ["c"]],
     [["tools"], ["actor"], ["testkit"]],
@@ -103,12 +113,13 @@ module crate_layout_boundary {
     ["testkit"],
     ["fraktor", "testkit"],
     ["fraktor", "actor", "testkit"],
-    ["fraktor", "actor", "domain"],
-    ["fraktor", "actor", "kernel", "domain"],
-    ["fraktor", "stream", "kernel", "domain"],
+    ["fraktor", "actor", "typed", "domain"],
+    ["fraktor", "cluster", "domain"],
+    ["fraktor", "cluster", "kernel", "domain"],
+    ["fraktor", "stream", "domain"],
     ["fraktor", "coordination"],
     ["fraktor", "coordination", "bundle"],
-    ["fraktor", "coordination", "domain"],
+    ["fraktor", "coordination", "kernel", "domain"],
     ["fraktor", "distributed", "data", "adaptor", "lmdb"]
   )
 
@@ -131,8 +142,8 @@ module crate_layout_boundary {
 
   // fraktor-added: a crate of another group with the role of the frozen one.
   pure val OTHER_GROUP: Tree = {
-    path: [["crates"], ["stream"], ["kernel", "domain"]],
-    name: ["fraktor", "stream", "kernel", "domain"],
+    path: [["crates"], ["stream"], ["domain"]],
+    name: ["fraktor", "stream", "domain"],
     pinned: ROWS,
     frozen: Set(FROZEN),
   }
@@ -148,7 +159,7 @@ module crate_layout_boundary {
   // fraktor-added: the frozen crate with the name of the path that it has to move to.
   pure val NAME_OF_THE_MOVE: Tree = {
     path: FROZEN,
-    name: ["fraktor", "actor", "domain"],
+    name: ["fraktor", "cluster", "kernel", "domain"],
     pinned: ROWS,
     frozen: Set(FROZEN),
   }
@@ -184,10 +195,14 @@ module crate_layout_boundary {
   pure def expected(t: Tree): Words =
     t.pinned.filter(row => row._1 == t.path).fold(nameOfPath(t.path), (name, row) => row._2)
 
+  // fraktor-added: `is_misplaced_domain`.
+  pure def isMisplacedDomain(group: Words, role: Words): bool =
+    endsInDomain(group) or (isDomainRole(role) and role != ["kernel", "domain"] and role != ["typed", "domain"])
+
   // fraktor-added: `judge_crate`, in the order in which it decides.
   pure def verdictOf(t: Tree): Verdict =
     if (not(isPlaced(t.path))) WrongDepth
-    else if ((endsInDomain(t.path[1]) or endsInDomain(t.path[2])) and not(t.frozen.contains(t.path))) WrongDomainRole
+    else if (isMisplacedDomain(t.path[1], t.path[2]) and not(t.frozen.contains(t.path))) WrongDomainRole
     else if (t.name == expected(t)) Accepted
     else WrongName(expected(t))
 
@@ -277,13 +292,18 @@ module crate_layout_boundary {
 
   // fraktor-added: rule C with and without the frozen row.
   run domainRoleTest = init
-    .then(judge(withRows([["crates"], ["coordination"], ["domain"]], ["fraktor", "coordination", "domain"])))
+    .then(judge(withRows([["crates"], ["coordination"], ["kernel", "domain"]],
+      ["fraktor", "coordination", "kernel", "domain"])))
     .expect(state.seen.verdict == Accepted and invariant)
+    .then(judge(withRows([["crates"], ["actor"], ["typed", "domain"]], ["fraktor", "actor", "typed", "domain"])))
+    .expect(state.seen.verdict == Accepted and invariant)
+    .then(judge(withRows([["crates"], ["actor"], ["other", "domain"]], [])))
+    .expect(state.seen.verdict == WrongDomainRole and invariant)
     .then(judge(OTHER_GROUP)).expect(state.seen.verdict == WrongDomainRole and invariant)
-    .then(judge(withRows(FROZEN, ["fraktor", "actor", "kernel", "domain"])))
+    .then(judge(withRows(FROZEN, ["fraktor", "cluster", "domain"])))
     .expect(state.seen.verdict == Accepted and state.seen.staleFrozen == Set() and invariant)
     .then(judge(NAME_OF_THE_MOVE))
-    .expect(state.seen.verdict == WrongName(["fraktor", "actor", "kernel", "domain"]) and invariant)
+    .expect(state.seen.verdict == WrongName(["fraktor", "cluster", "domain"]) and invariant)
     .then(judge({ ...NAME_OF_THE_MOVE, frozen: Set() }))
     .expect(state.seen.verdict == WrongDomainRole and state.seen.notice == EmptyTable and invariant)
 

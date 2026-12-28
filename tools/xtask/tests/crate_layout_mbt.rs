@@ -24,9 +24,9 @@ const SPEC: &str = "specs/boundary/crate_layout_boundary.qnt";
 const MAIN: &str = "crate_layout_boundary";
 const SEED: &str = "0x3362";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 3] = [("depthTest", 4), ("nameTest", 5), ("domainRoleTest", 6)];
+const RUNS: [(&str, usize); 3] = [("depthTest", 4), ("nameTest", 5), ("domainRoleTest", 8)];
 /// Every path of the model, which the random walks must reach.
-const PATHS: usize = 12;
+const PATHS: usize = 14;
 
 /// Words that are joined by `-`.
 type Words = Vec<String>;
@@ -305,8 +305,8 @@ fn accept_frozen_role_of_another_group_diverges() {
   let answer = departs(
     "mutantFreezeCoversTheGroupTest",
     "MutantFreezeCoversTheGroup",
-    "crates/stream/kernel-domain",
-    "fraktor-stream-kernel-domain",
+    "crates/stream/domain",
+    "fraktor-stream-domain",
   );
   assert_eq!(answer.verdict, ("WrongDomainRole".to_owned(), None), "the freeze covers the listed path only");
 }
@@ -330,10 +330,10 @@ fn accept_other_name_of_frozen_crate_diverges() {
   let answer = departs(
     "mutantFrozenNameIsFreeTest",
     "MutantFrozenNameIsFree",
-    "crates/actor/kernel-domain",
-    "fraktor-actor-domain",
+    "crates/cluster/domain",
+    "fraktor-cluster-kernel-domain",
   );
-  let expected = ("WrongName".to_owned(), Some("fraktor-actor-kernel-domain".to_owned()));
+  let expected = ("WrongName".to_owned(), Some("fraktor-cluster-domain".to_owned()));
   assert_eq!(answer.verdict, expected, "a frozen crate keeps the name of its path");
 }
 
@@ -342,6 +342,6 @@ fn accept_other_name_of_frozen_crate_diverges() {
 fn keep_stale_row_diverges() {
   let answer =
     departs("mutantStaleRowIsKeptTest", "MutantStaleRowIsKept", "crates/coordination/bundle", "fraktor-coordination");
-  let stale = BTreeSet::from(["crates/actor/kernel-domain".to_owned()]);
+  let stale = BTreeSet::from(["crates/cluster/domain".to_owned()]);
   assert_eq!(answer.stale_frozen, stale, "the command reports the row whose crate is gone");
 }

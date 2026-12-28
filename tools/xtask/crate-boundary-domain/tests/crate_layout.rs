@@ -8,7 +8,7 @@ fn pinned() -> Vec<PinnedName> {
 }
 
 fn frozen() -> Vec<Vec<u8>> {
-  vec![b"crates/actor/kernel-domain".to_vec()]
+  vec![b"crates/cluster/domain".to_vec()]
 }
 
 fn assert_verdict(path: &str, name: &str, expected: LayoutVerdict<'_>) {
@@ -21,10 +21,11 @@ fn assert_verdict(path: &str, name: &str, expected: LayoutVerdict<'_>) {
 fn accepts_the_name_that_the_path_asks_for() {
   for (path, name) in [
     ("crates/foo/bundle", "fraktor-foo"),
-    ("crates/foo/domain", "fraktor-foo-domain"),
+    ("crates/foo/kernel-domain", "fraktor-foo-kernel-domain"),
+    ("crates/foo/typed-domain", "fraktor-foo-typed-domain"),
     ("crates/distributed-data/adaptor-lmdb", "fraktor-distributed-data-adaptor-lmdb"),
     ("crates/actor/testkit", "fraktor-testkit"),
-    ("crates/actor/kernel-domain", "fraktor-actor-kernel-domain"),
+    ("crates/cluster/domain", "fraktor-cluster-domain"),
   ] {
     assert_verdict(path, name, LayoutVerdict::Accepted);
   }
@@ -52,10 +53,16 @@ fn refuses_every_other_depth() {
 
 #[test]
 fn refuses_domain_roles_that_are_not_frozen() {
-  for path in
-    ["crates/foo/kernel-domain", "crates/foo-domain/bundle", "crates/foo/-domain", "crates/stream/kernel-domain"]
-  {
-    assert_verdict(path, "fraktor-foo-kernel-domain", LayoutVerdict::WrongDomainRole);
+  for path in [
+    "crates/foo/domain",
+    "crates/foo/other-domain",
+    "crates/foo/-domain",
+    "crates/foo/xkernel-domain",
+    "crates/foo/kernel-domain-domain",
+    "crates/foo-domain/bundle",
+    "crates/foo-domain/kernel-domain",
+  ] {
+    assert_verdict(path, "fraktor-foo-domain", LayoutVerdict::WrongDomainRole);
   }
   let near = LayoutVerdict::WrongName(ExpectedName::Role { group: b"foo", role: b"subdomain" });
   assert_verdict("crates/foo/subdomain", "", near);
@@ -65,8 +72,8 @@ fn refuses_domain_roles_that_are_not_frozen() {
 fn an_exception_frees_from_one_rule_only() {
   let pinned = LayoutVerdict::WrongName(ExpectedName::Pinned(b"fraktor-testkit"));
   assert_verdict("crates/actor/testkit", "fraktor-actor-testkit", pinned);
-  let frozen = LayoutVerdict::WrongName(ExpectedName::Role { group: b"actor", role: b"kernel-domain" });
-  assert_verdict("crates/actor/kernel-domain", "fraktor-actor-domain", frozen);
+  let frozen = LayoutVerdict::WrongName(ExpectedName::Role { group: b"cluster", role: b"domain" });
+  assert_verdict("crates/cluster/domain", "fraktor-cluster-kernel-domain", frozen);
 }
 
 #[test]
@@ -82,8 +89,8 @@ fn refuses_a_name_that_is_absent_or_differs_in_one_byte() {
 
 #[test]
 fn a_table_lists_whole_paths_and_is_never_silent() {
-  assert!(lists(&frozen(), b"crates/actor/kernel-domain"));
-  assert!(!lists(&frozen(), b"crates/actor/kernel"));
+  assert!(lists(&frozen(), b"crates/cluster/domain"));
+  assert!(!lists(&frozen(), b"crates/cluster"));
   assert!(!lists(&[], b""));
   assert_eq!(notice_for(&frozen()), FreezeNotice::EachCrate);
   assert_eq!(notice_for(&[]), FreezeNotice::EmptyTable);

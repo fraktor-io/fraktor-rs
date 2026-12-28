@@ -6,7 +6,7 @@ what that rule means for the timeouts of Pekko v2.0.0 `TimeoutSettings.scala:22-
 
 namespace LeaseHeartbeat.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_coordination_domain
+open Aeneas Aeneas.Std Result fraktor_coordination_kernel_domain
 open LeaseHeartbeat.Spec
 
 /-- `heartbeat_interval` refines `accepted`. It neither overflows nor panics. -/

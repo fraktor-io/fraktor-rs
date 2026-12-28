@@ -693,7 +693,7 @@ pub const fn fraktor_coordination::lease::config::LeaseConfig::lease_operation_t
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_interval(mut self, interval: HeartbeatInterval) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_timeout(mut self, timeout: Duration) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_lease_operation_timeout(mut self, timeout: Duration) -> Self	data-value
-pub const fn fraktor_coordination_domain::heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128>	coordination-lease
+pub const fn fraktor_coordination_kernel_domain::heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128>	coordination-lease
 pub const fn fraktor_distributed_data_domain::lww_register::DefaultClock::at(now_millis: i64) -> Self	ddata-lww-clock
 pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::from_parts(node: N, value: A, timestamp: i64) -> Self	data-value
 pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::timestamp(&self) -> i64	stored-value

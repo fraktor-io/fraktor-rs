@@ -47,7 +47,7 @@ const DEPENDENCIES: [&str; 33] = [
   "fraktor-remote",
   "fraktor-config-kernel",
   "fraktor-coordination",
-  "fraktor-coordination-domain",
+  "fraktor-coordination-kernel-domain",
   "fraktor-cluster-domain",
   "fraktor-cluster-kernel",
   "fraktor-cluster",

@@ -6,8 +6,8 @@ Every `Cargo.toml` under `crates/`, whether or not it is a workspace member, sit
 at `crates/<group>/<role>/Cargo.toml`, and the path decides the package name:
 `crates/<group>/bundle` holds `fraktor-<group>`, and every other
 `crates/<group>/<role>` holds `fraktor-<group>-<role>`. A pure domain crate has the
-role `domain`. The crates in `LEGACY_DOMAIN_CRATES` still have another one, and
-every run warns about each of them until it has moved. This script finds the
+role `kernel-domain` or `typed-domain`. The crates in `LEGACY_DOMAIN_CRATES` still have
+the bare role `domain`, and every run warns about each of them until it has moved. This script finds the
 manifests, holds the two tables of exceptions, and words the messages. The verdicts
 come from `xtask crate-layout`, whose rules (`crate-boundary-domain::crate_layout`)
 are proven in `tools/lean/tooling/CrateLayout`.
@@ -41,20 +41,21 @@ REQUIRED_ROOT_FILES: tuple[str, ...] = ("LICENSE-APACHE", "NOTICE")
 REQUIRED_EXCLUDE_PATTERNS: tuple[str, ...] = ("**/*.qnt",)
 CRATE_LAYOUT = "crates/<group>/<role>/Cargo.toml"
 BUNDLE_ROLE = "bundle"
-DOMAIN_ROLE = "domain"
+DOMAIN_ROLES: tuple[str, ...] = ("kernel-domain", "typed-domain")
 # Permanent public names that follow Pekko's modules (docs/guides/porting-and-design.md:140).
 # No other name is accepted at these paths, and the check fails when a path is gone.
 PINNED_PACKAGE_NAMES: dict[str, str] = {
     "crates/actor/testkit": "fraktor-testkit",
     "crates/actor/testkit-typed": "fraktor-testkit-typed",
 }
-# Domain crates that still have to move to `crates/<group>/domain`. Never add a row, and delete the
-# row of a crate in the change that moves it.
+# Domain crates that still have to move to `crates/<group>/kernel-domain`. Never add a row, and delete
+# the row of a crate in the change that moves it.
 LEGACY_DOMAIN_CRATES: tuple[str, ...] = (
-    "crates/actor/kernel-domain",
-    "crates/actor/typed-domain",
-    "crates/remote/kernel-domain",
-    "crates/stream/kernel-domain",
+    "crates/cluster/domain",
+    "crates/config/domain",
+    "crates/distributed-data/domain",
+    "crates/edge/domain",
+    "crates/persistence/domain",
 )
 # The words for each code of `xtask crate-layout`.
 LAYOUT_MESSAGES: dict[str, str] = {
@@ -64,7 +65,7 @@ LAYOUT_MESSAGES: dict[str, str] = {
     ),
     "domain-role": (
         "{path}/Cargo.toml (package {name!r}): pure domain crates must be "
-        f"crates/<group>/{DOMAIN_ROLE} (fraktor-<group>-{DOMAIN_ROLE})"
+        + " or ".join(f"crates/<group>/{role} (fraktor-<group>-{role})" for role in DOMAIN_ROLES)
     ),
     "package-name-mismatch": (
         "{path}/Cargo.toml must hold package {expected!r}, found {name!r}: fraktor-<group> lives at "
@@ -203,7 +204,7 @@ def layout_report(root: Path) -> PackagingReport:
 
 def legacy_domain_message(crate_rel: str) -> str:
     return (
-        f"{crate_rel}: frozen legacy domain crate; pure domain crates belong at crates/<group>/{DOMAIN_ROLE}, "
+        f"{crate_rel}: frozen legacy domain crate; it belongs at crates/<group>/{DOMAIN_ROLES[0]}, "
         "and the change that moves it deletes its row from LEGACY_DOMAIN_CRATES"
     )
 
