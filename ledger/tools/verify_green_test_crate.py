@@ -291,6 +291,54 @@ def test_main_fails_when_response_cannot_be_read() -> None:
     print("12. --response read failure:", result["detail"])
 
 
+def run_kernel_gate(failing: str | None) -> tuple[dict, list[str]]:
+    """kernel のクレートの test ゲートを走らせ、その結果と cargo test の呼び出しを返す。
+
+    failing を含む cargo の呼び出しだけを、スタブが失敗させる。
+    """
+    crate = "fraktor-actor-kernel"
+    with tempfile.TemporaryDirectory() as temporary:
+        workspace = Path(temporary).resolve()
+        path = make_stub_bin(workspace, crate)
+        log = workspace / "cargo.log"
+        manifest = workspace / "crates/actor/kernel/Cargo.toml"
+        (workspace / "test-bin" / "cargo").write_text(
+            "#!/bin/sh\n"
+            f'echo "$*" >> "{log}"\n'
+            f'case "$*" in\n'
+            f'  metadata*) echo \'{{"packages":[{{"name":"{crate}","manifest_path":"{manifest}"}}]}}\' ;;\n'
+            + (f'  *"{failing}"*) echo "test moved_spec ... FAILED"; exit 101 ;;\n' if failing else "")
+            + "esac\nexit 0\n",
+            encoding="utf-8",
+        )
+        proc = run_main(workspace, "--crate", crate, path=path)
+        assert proc.returncode == 0, (proc.returncode, proc.stderr)
+        calls = [line for line in log.read_text(encoding="utf-8").splitlines() if line.startswith("test ")]
+        return json.loads(proc.stdout), calls
+
+
+def test_kernel_test_gate_runs_the_source_tests() -> None:
+    # kernel のクレートは lib の試験を切っているので、`cargo test -p` だけでは
+    # src の中の spec が走らない。tools/kernel-source-tests の実行も続けて走らせ、
+    # その失敗で test ゲートを落とす。
+    own = "test -p fraktor-actor-kernel"
+    source = (
+        "test --manifest-path tools/kernel-source-tests/Cargo.toml --lib "
+        "--no-default-features --features test-support,blocking-api"
+    )
+    result, calls = run_kernel_gate(None)
+    assert result["all_pass"] is True, result
+    assert calls == [own, source], calls
+    result, calls = run_kernel_gate("kernel-source-tests")
+    assert result["gates"]["test"]["result"] == "fail", result
+    assert "moved_spec ... FAILED" in result["gates"]["test"]["detail"], result
+    assert result["all_pass"] is False, result
+    result, calls = run_kernel_gate("-p fraktor-actor-kernel")
+    assert result["gates"]["test"]["result"] == "fail", result
+    assert calls == [own], calls
+    print("13. kernel test gate runs the source tests:", source)
+
+
 def main() -> int:
     module = load_module()
     test_explicit_crate_wins_over_ledger_head(module)
@@ -305,6 +353,7 @@ def main() -> int:
     test_main_fails_when_response_lacks_crate_line()
     test_main_ledger_fallback_when_no_response_flag()
     test_main_fails_when_response_cannot_be_read()
+    test_kernel_test_gate_runs_the_source_tests()
     print("ok")
     return 0
 

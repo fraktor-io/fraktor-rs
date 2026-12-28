@@ -57,6 +57,20 @@ TEST_RUNS = {
 }
 
 
+def crate_test_commands(package: str, crate_dir: str | None) -> list[list[str]]:
+    """Return the commands that together run every test of a package.
+
+    `cargo test -p <package>` skips the lib tests of a crate that has a row in
+    TEST_RUNS, so the row's own run follows it. crate_dir is relative to the
+    repository root.
+    """
+    commands = [["cargo", "test", "-p", package]]
+    run = TEST_RUNS.get(crate_dir) if crate_dir is not None else None
+    if run is not None:
+        commands.append(run.cargo_test())
+    return commands
+
+
 def test_run_for(repo_root, crate_dir) -> tuple[TestRun | None, str]:
     """Return (the run that reaches the crate's lib tests, why none does)."""
     root = Path(repo_root).resolve()

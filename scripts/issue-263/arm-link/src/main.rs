@@ -16,9 +16,9 @@ use core::{
   ptr::null_mut,
 };
 
-use fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 
-// The empty list needs no allocation. Fail any allocation if the ELF is run.
+// The ELF is linked and disassembled, never run. Fail any allocation if it is.
 struct LinkOnlyAllocator;
 
 unsafe impl GlobalAlloc for LinkOnlyAllocator {
@@ -39,7 +39,9 @@ fn panic(_info: &PanicInfo<'_>) -> ! {
 
 #[no_mangle]
 pub extern "C" fn entry() -> ! {
-  black_box(DoubleLinkedList::<u8>::new());
+  // The first use creates the handle, which takes its identifier from the
+  // kernel's `IdAllocator`: the critical section that this probe links.
+  black_box(ActorRef::ignore());
   halt()
 }
 

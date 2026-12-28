@@ -72,12 +72,15 @@ The provider symbols were absent from the linked baseline ELF. The `required`
 check was red on the candidate because the provider-free executable still
 linked.
 
-On the integrated revision, `required` produced a static ARM EABI5 executable
-with the provider. Without the provider, the link failed on both
+On the integrated revision, `required` produced a static ARM EABI5 executable with
+the provider. Without the provider, the link failed on both
 `_critical_section_1_0_acquire` and `_critical_section_1_0_release`. The listing
-in `target/issue-263-arm/provider.dis` shows `entry` calling `IdAllocator::next_list`
-on `NEXT_LIST`. The success path acquires, loads both words, checks and stores
-the incremented value, then releases. The exhaustion path releases before
-calling `panic_fmt`. The provider saves PRIMASK and masks IRQs on acquire,
-then restores the saved PRIMASK on release.
+in `target/issue-263-arm/provider.dis` shows `ActorRef::ignore`, which `entry`
+calls, reaching `next_actor_ref`, into which `IdAllocator::next` on `NEXT_ID` is
+inlined. The probe created a `DoubleLinkedList` until that collection became
+internal to the kernel (#1203); both counters are an `IdAllocator` and share the
+critical section. The success path acquires, loads both words, checks and stores
+the incremented value, then releases. The exhaustion path releases before calling
+`panic_fmt`. The provider saves PRIMASK and masks IRQs on acquire, then restores
+the saved PRIMASK on release.
 Cortex-M hardware progress and interrupt latency are outside this test scope.

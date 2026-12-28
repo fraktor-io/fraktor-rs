@@ -285,7 +285,12 @@ def parse_rust_tests(path):
     return tests
 
 
-def _scan_rust_modules(result, path, prefix):
+def _scan_rust_modules(result, path, prefix, loaded_by_path=False):
+    """Record path under prefix and follow its mod declarations.
+
+    A file that `#[path = "..."]` loads looks for its own child modules
+    beside itself, as `lib.rs` and `mod.rs` do.
+    """
     path = Path(path)
     key = str(path.resolve()) if path.exists() else str(path)
     paths = result.setdefault(key, [])
@@ -331,7 +336,7 @@ def _scan_rust_modules(result, path, prefix):
             if pending_path is not None:
                 candidates = [path.parent / pending_path]
             else:
-                if path.name in ("lib.rs", "mod.rs"):
+                if loaded_by_path or path.name in ("lib.rs", "mod.rs"):
                     base = path.parent
                 else:
                     base = path.parent / path.stem
@@ -340,7 +345,7 @@ def _scan_rust_modules(result, path, prefix):
             if reached:
                 for candidate in candidates:
                     if candidate.is_file():
-                        _scan_rust_modules(result, candidate, base_prefix + [name])
+                        _scan_rust_modules(result, candidate, base_prefix + [name], pending_path is not None)
                         break
             pending_path = None
             continue
