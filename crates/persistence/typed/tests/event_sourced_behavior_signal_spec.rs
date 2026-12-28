@@ -173,20 +173,20 @@ fn signal_tracking_behavior(signal_probe: ActorRef<String>) -> Behavior<Command>
 }
 
 /// Sends `command` to a recovered actor, and lets `check` look at the signals that follow.
-fn after(command: Command, check: impl FnOnce(&TestProbe<String>)) {
+fn after(command: Command, check: impl FnOnce(&ActorTestKit, &TestProbe<String>)) {
   let kit = test_kit();
   let signal_probe = kit.create_test_probe::<String>();
   let actor = kit.spawn(signal_tracking_behavior(signal_probe.actor_ref().clone()));
   signal_probe.expect_message("RecoveryCompleted".to_owned());
   actor.tell(command);
-  check(&signal_probe);
+  check(&kit, &signal_probe);
 }
 
 /// `EventSourcedBehaviorSignalSpec.scala:154-172`. The signal carries the error of the journal itself
 /// (`Running.scala:853`), whose text starts with its kind.
 #[test]
 fn receive_journal_persist_rejected_signal_when_journal_rejects_events() {
-  after(Command::IncrementWithReject, |signals| {
+  after(Command::IncrementWithReject, |_, signals| {
     let failure = JournalError::Rejected("Journal rejected the event".into());
     signals.expect_message_within(MAX, format!("JournalPersistRejected: {failure}"));
   });
@@ -196,7 +196,7 @@ fn receive_journal_persist_rejected_signal_when_journal_rejects_events() {
 /// (`Running.scala:863`), whose text starts with its kind.
 #[test]
 fn receive_journal_persist_failed_signal_when_journal_fails_to_persist_events() {
-  after(Command::IncrementWithFailure, |signals| {
+  after(Command::IncrementWithFailure, |_, signals| {
     let failure = JournalError::IoFailure("Journal failed to persist the event".into());
     signals.expect_message_within(MAX, format!("JournalPersistFailed: {failure}"));
   });
@@ -205,5 +205,7 @@ fn receive_journal_persist_failed_signal_when_journal_fails_to_persist_events() 
 /// `EventSourcedBehaviorSignalSpec.scala:194-212`.
 #[test]
 fn receive_no_signal_when_journal_doesnt_fail() {
-  after(Command::Increment, |signals| signals.expect_no_message_within(MAX));
+  after(Command::Increment, |kit, signals| {
+    signals.expect_no_message_within(kit.test_kit_settings().dilated(MAX));
+  });
 }
