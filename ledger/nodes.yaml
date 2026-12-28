@@ -36706,7 +36706,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 5B-2（#1891）で型付きポートからの逆方向配線 5 件を移植。Scala 固有のコンパイル境界、Source/Sink DSL の変換、および配線失敗後の再利用は残件。"
+    reason: "19 件中 16 件を移植（#1891）。コンパイルできない矢印のうち L66-82 の 2 件は、残りの配線を実行し、矢印は GraphDsl::to の rustdoc の compile_fail の例で示す。L84-86 は実行する部分が無く、同じ所の compile_fail の例だけで示すので数えない。残り 2 件（L191-204、L220-235）は、失敗した配線の後もビルダーを使い続けられることを観測する。GraphBuildStatus::after_step（fraktor-stream-domain）が失敗でビルダーを Rejected にするため、通らない。"
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -36715,8 +36715,8 @@ nodes:
     coverage: approx
   cases:
     total: 19
-    ported: 5
-    passing: 5
+    ported: 16
+    passing: 16
     excluded: []
   rust:
     crate: fraktor-stream-testkit
