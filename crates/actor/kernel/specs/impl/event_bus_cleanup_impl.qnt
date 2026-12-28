@@ -26,7 +26,8 @@
 // | `isRegistered`, `isMarked` | `Mappings::watches`, for the subscriber of `home` and the one of the other system |
 // | `isSubscribed` | the pair of the subscriber of the other system in `Mappings` |
 // | `watcher`, `isWatched` | `ActorEventBus::foreign_watcher`, and its watch in the other system |
-// | `registerForeign`, `unsubscribeForeign` | `ActorEventBus::subscribe`, `ActorEventBus::unsubscribe` |
+// | `registerForeign` | `ActorEventBus::subscribe` |
+// | `unsubscribeForeign`, `unsubscribeAllForeign` | `ActorEventBus::unsubscribe`, `ActorEventBus::unsubscribe_all` |
 // | `stopForeign` | the other system stops the subscriber |
 // | `failStopForeign` | the same, while a listener panics at the debug event of the end |
 // | `endHome` | the system of the bus terminates |
@@ -73,6 +74,7 @@ module event_bus_cleanup_impl {
     actorRegistrationAlive: bool,
     foreignSubscribed: bool,
     foreignMarked: bool,
+    foreignWatched: bool,
     watcherRuns: bool,
     watcherHeld: bool,
     failuresReported: int,
@@ -97,10 +99,10 @@ module event_bus_cleanup_impl {
   }
 
   // fraktor-added: the step that a replay plays.
-  type Action = Init | RegisterSubscriber | RegisterForeign | UnsubscribeForeign | StopForeign | FailStopForeign
-    | EndHome | DropActorBus | StartForwarder | PublishUnhandled | DropStreamSystem
+  type Action = Init | RegisterSubscriber | RegisterForeign | UnsubscribeForeign | UnsubscribeAllForeign
+    | StopForeign | FailStopForeign | EndHome | DropActorBus | StartForwarder | PublishUnhandled | DropStreamSystem
     | BugDropActorBusLeaksRegistration | BugDropActorBusKeepsWatcher | BugRegisterForeignMarksUnwatched
-    | BugFailStopForeignEscapes | BugStartForwarderHoldsStrongRef
+    | BugUnsubscribeForeignKeepsWatch | BugFailStopForeignEscapes | BugStartForwarderHoldsStrongRef
 
   // fraktor-added: the one state variable.
   var state: State
@@ -120,6 +122,7 @@ module event_bus_cleanup_impl {
       actorRegistrationAlive: false,
       foreignSubscribed: false,
       foreignMarked: false,
+      foreignWatched: false,
       watcherRuns: false,
       watcherHeld: false,
       failuresReported: 0,
@@ -141,6 +144,7 @@ module event_bus_cleanup_impl {
       actorRegistrationAlive: s.isRegistered,
       foreignSubscribed: s.foreign.isSubscribed,
       foreignMarked: s.foreign.isMarked,
+      foreignWatched: s.foreign.isWatched,
       watcherRuns: s.watcher == WatcherRuns,
       watcherHeld: isWatcherHeld(s),
       failuresReported: shown.failuresReported,
@@ -166,6 +170,10 @@ module event_bus_cleanup_impl {
       seen: contract::registers(s.seen, isMarked, isWatched),
     }
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:55-61
+  pure def withoutForeign(s: State, isWatched: bool): State =
+    { ...s, foreign: { ...s.foreign, isSubscribed: false, isMarked: false, isWatched: isWatched } }
 
   // fraktor-added: the bus is dropped, with its table and its watcher.
   pure def withoutBus(s: State, isRegistered: bool, watcher: Watcher): State = {
@@ -235,8 +243,13 @@ module event_bus_cleanup_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:55-61
   action unsubscribeForeign: bool = all {
     state.foreign.isSubscribed,
-    become({ ...state, foreign: { ...state.foreign, isSubscribed: false, isMarked: false, isWatched: false } },
-      QUIET, UnsubscribeForeign),
+    become(withoutForeign(state, false), QUIET, UnsubscribeForeign),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
+  action unsubscribeAllForeign: bool = all {
+    state.foreign.isSubscribed,
+    become(withoutForeign(state, false), QUIET, UnsubscribeAllForeign),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:66-72
@@ -299,6 +312,7 @@ module event_bus_cleanup_impl {
     registerSubscriber,
     registerForeign,
     unsubscribeForeign,
+    unsubscribeAllForeign,
     stopForeign,
     failStopForeign,
     endHome,
@@ -327,6 +341,12 @@ module event_bus_cleanup_impl {
     become(withForeign(state, startedWatcher(state.watcher), true), QUIET, BugRegisterForeignMarksUnwatched),
   }
 
+  // fraktor-added: negative control (#2830), a subscriber that has left the bus stays watched.
+  action bugUnsubscribeForeignKeepsWatch: bool = all {
+    state.foreign.isSubscribed,
+    become(withoutForeign(state, state.foreign.isWatched), QUIET, BugUnsubscribeForeignKeepsWatch),
+  }
+
   // fraktor-added: negative control (#2830), the panic of a listener reaches the system that stops the subscriber.
   action bugFailStopForeignEscapes: bool = all {
     state.foreign.isWatched,
@@ -339,6 +359,9 @@ module event_bus_cleanup_impl {
     not(state.stream.hasForwarder),
     become(withForwarder(state, 1), QUIET, BugStartForwarderHoldsStrongRef),
   }
+
+  // fraktor-added: no step has broken what the owner of the bus or of the stream relies on.
+  val contractKept: bool = contract::contractHolds(state.seen)
 
   // fraktor-added: the termination callback holds the table weakly.
   val droppedBusReleasesRegistration: bool = state.bus == Dropped implies not(state.isRegistered)
@@ -356,7 +379,7 @@ module event_bus_cleanup_impl {
 
   // fraktor-added: the invariant that `quint verify` checks.
   val invariant: bool = and {
-    contract::contractHolds(state.seen),
+    contractKept,
     droppedBusReleasesRegistration,
     droppedBusReleasesWatcher,
     droppedStreamReleasesTable,
@@ -377,6 +400,13 @@ module event_bus_cleanup_impl {
   run stoppedForeignLeavesTest = init
     .then(registerForeign).expect(state.observed.foreignSubscribed)
     .then(stopForeign).expect(not(state.observed.foreignSubscribed or state.observed.foreignMarked) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:55-61
+  run unsubscribedForeignIsReleasedTest = init
+    .then(registerForeign).expect(state.observed.foreignWatched)
+    .then(unsubscribeForeign).expect(state.foreign.isRunning and not(state.observed.foreignWatched) and invariant)
+    .then(registerForeign).expect(state.observed.foreignWatched)
+    .then(unsubscribeAllForeign).expect(state.foreign.isRunning and not(state.observed.foreignWatched) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/event/EventBus.scala:419-422
   run endedHomeWatchesNobodyTest = init
@@ -415,12 +445,17 @@ module event_bus_cleanup_impl {
     .then(registerForeign)
     .then(unsubscribeForeign)
     .then(endHome).expect(invariant)
-    .then(bugRegisterForeignMarksUnwatched).expect(state.seen.falselyWatched and not(invariant))
+    .then(bugRegisterForeignMarksUnwatched).expect(state.seen.falselyWatched and not(contractKept) and not(invariant))
+
+  // fraktor-added: the negative control breaks the release of the subscriber.
+  run bugUnsubscribeForeignKeepsWatchTest = init
+    .then(registerForeign).expect(invariant)
+    .then(bugUnsubscribeForeignKeepsWatch).expect(not(watchedByRunningWatcher) and not(invariant))
 
   // fraktor-added: the negative control breaks the contract.
   run bugFailStopForeignEscapesTest = init
     .then(registerForeign).expect(invariant)
-    .then(bugFailStopForeignEscapes).expect(state.seen.escaped and not(invariant))
+    .then(bugFailStopForeignEscapes).expect(state.seen.escaped and not(contractKept) and not(invariant))
 
   // fraktor-added: the negative control breaks the release of the stream.
   run bugForwarderStrongRefLeaksStreamTest = init

@@ -20,7 +20,9 @@
 //! The bus has one subscriber in its own system and one in another system
 //! (#2830). `FailStopForeign` stops the latter while a listener of the bus's
 //! system panics at the debug event of the end. The replay holds the watcher of
-//! the bus weakly, so it sees whether anybody else still holds it.
+//! the bus weakly, so it sees whether anybody else still holds it. Whether the
+//! subscriber is watched comes from the tables of the two references, not from
+//! the mark in the bus.
 
 use alloc::{format, string::ToString};
 
@@ -54,6 +56,7 @@ const SEED: &str = "0x889";
 const DROPPED_ACTOR_BUS: &str = "droppedActorBusTest";
 const FORWARDER_RELEASES_STREAM: &str = "forwarderReleasesStreamTest";
 const DROPPED_BUS_STOPS_WATCHER: &str = "droppedBusStopsWatcherTest";
+const UNSUBSCRIBED_FOREIGN_IS_RELEASED: &str = "unsubscribedForeignIsReleasedTest";
 const STOPPED_FOREIGN_LEAVES: &str = "stoppedForeignLeavesTest";
 const ENDED_HOME_WATCHES_NOBODY: &str = "endedHomeWatchesNobodyTest";
 const FAILING_LISTENER_STAYS_AT_HOME: &str = "failingListenerStaysAtHomeTest";
@@ -117,6 +120,30 @@ impl ActorBusFixture {
   fn unsubscribe_foreign(&mut self) {
     let (foreign, classifier) = (self.foreign.clone(), self.classifier.clone());
     assert!(self.bus().unsubscribe(&foreign, &classifier));
+  }
+
+  fn unsubscribe_all_foreign(&mut self) {
+    let foreign = self.foreign.clone();
+    self.bus().unsubscribe_all(&foreign);
+  }
+
+  /// Returns whether the watcher watches the subscriber of the other system. A
+  /// watcher that is gone watches nobody.
+  ///
+  /// # Errors
+  ///
+  /// Fails when only one of the two still has the watch in its table.
+  fn is_foreign_watched(&self) -> Result<bool> {
+    let Some(watcher) = self.watcher.as_ref().and_then(WeakActorRef::upgrade) else {
+      return Ok(false);
+    };
+    let is_watching = watcher.function_ref_state().is_some_and(|state| state.is_watching_outside(&self.foreign));
+    let is_listed = self.foreign.function_ref_state().is_some_and(|state| state.is_watched_by(&watcher));
+    if is_watching != is_listed {
+      let detail = format!("the watcher has the watch: {is_watching}, the subscriber has it: {is_listed}");
+      return Err(io::Error::other(detail).into());
+    }
+    Ok(is_watching)
   }
 
   /// Stops the subscriber of the other system, and answers whether a panic
@@ -183,6 +210,7 @@ impl World {
       | "RegisterSubscriber" => self.actor.register(self.actor.subscriber.clone()),
       | "RegisterForeign" => self.actor.register(self.actor.foreign.clone()),
       | "UnsubscribeForeign" => self.actor.unsubscribe_foreign(),
+      | "UnsubscribeAllForeign" => self.actor.unsubscribe_all_foreign(),
       | "StopForeign" => self.failure_escaped = self.actor.stop_foreign(false),
       | "FailStopForeign" => self.failure_escaped = self.actor.stop_foreign(true),
       | "EndHome" => {
@@ -210,6 +238,7 @@ struct Observation {
   actor_registration_alive: bool,
   foreign_subscribed: bool,
   foreign_marked: bool,
+  foreign_watched: bool,
   watcher_runs: bool,
   watcher_held: bool,
   failures_reported: usize,
@@ -262,6 +291,7 @@ impl State<CleanupDriver> for Observation {
       actor_registration_alive: actor.holds(|mappings| mappings.watches(&actor.subscriber)),
       foreign_subscribed: actor.holds(|mappings| mappings.subscribers_of(&actor.classifier).contains(&actor.foreign)),
       foreign_marked: actor.holds(|mappings| mappings.watches(&actor.foreign)),
+      foreign_watched: actor.is_foreign_watched()?,
       watcher_runs: watcher.and_then(WeakActorRef::upgrade).is_some_and(|watcher| !watcher.is_terminated()),
       watcher_held: watcher.is_some_and(|watcher| !watcher.is_gone()),
       failures_reported: world.failures_reported,
@@ -301,9 +331,13 @@ fn replay_live(test: &str) {
 /// cache, so that every run of the unit tests plays them.
 #[test]
 fn the_ends_of_a_foreign_subscription_match_the_cached_traces() {
-  for scenario in
-    [DROPPED_BUS_STOPS_WATCHER, STOPPED_FOREIGN_LEAVES, ENDED_HOME_WATCHES_NOBODY, FAILING_LISTENER_STAYS_AT_HOME]
-  {
+  for scenario in [
+    DROPPED_BUS_STOPS_WATCHER,
+    UNSUBSCRIBED_FOREIGN_IS_RELEASED,
+    STOPPED_FOREIGN_LEAVES,
+    ENDED_HOME_WATCHES_NOBODY,
+    FAILING_LISTENER_STAYS_AT_HOME,
+  ] {
     replay(scenario, ReplayMode::Cache);
   }
 }
@@ -330,6 +364,12 @@ fn dropping_stream_system_releases_forwarder_subscription_table() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn dropping_actor_bus_stops_the_watcher_of_a_foreign_subscriber() {
   replay_live(DROPPED_BUS_STOPS_WATCHER);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn an_unsubscribed_foreign_subscriber_is_not_watched() {
+  replay_live(UNSUBSCRIBED_FOREIGN_IS_RELEASED);
 }
 
 #[test]
@@ -382,8 +422,26 @@ fn event_bus_cleanup_rejects_each_mutant() {
         run: DROPPED_BUS_STOPS_WATCHER,
         at: "DropActorBus",
         differs: |model, rust| {
-          only_differs(model, rust, |model| (model.watcher_runs, model.watcher_held) = (false, false))
+          only_differs(model, rust, |model| {
+            (model.watcher_runs, model.watcher_held, model.foreign_watched) = (false, false, false)
+          })
         },
+      },
+      RunMutant {
+        name: "unsubscribed-foreign-stays-watched",
+        from: "withoutForeign(state, false), QUIET, UnsubscribeForeign)",
+        to: "withoutForeign(state, state.foreign.isWatched), QUIET, UnsubscribeForeign)",
+        run: UNSUBSCRIBED_FOREIGN_IS_RELEASED,
+        at: "UnsubscribeForeign",
+        differs: |model, rust| only_differs(model, rust, |model| model.foreign_watched = false),
+      },
+      RunMutant {
+        name: "foreign-that-left-all-stays-watched",
+        from: "withoutForeign(state, false), QUIET, UnsubscribeAllForeign)",
+        to: "withoutForeign(state, state.foreign.isWatched), QUIET, UnsubscribeAllForeign)",
+        run: UNSUBSCRIBED_FOREIGN_IS_RELEASED,
+        at: "UnsubscribeAllForeign",
+        differs: |model, rust| only_differs(model, rust, |model| model.foreign_watched = false),
       },
       RunMutant {
         name: "stopped-watcher-is-taken-for-a-running-one",

@@ -27,14 +27,14 @@ use crate::kernel::tests::ChannelBoundary;
 
 impl FunctionRefState {
   /// Returns whether an outside `ActorSystem::watch` watches `target`.
-  pub(in super::super::super) fn is_watching_outside(&self, target: &ActorRef) -> bool {
+  pub(crate) fn is_watching_outside(&self, target: &ActorRef) -> bool {
     self
       .watch
       .with(|state| state.outside_watching.iter().any(|watched| SharedTables::same_watch_target(watched, target)))
   }
 
   /// Returns whether `watcher` is currently listed in `watched_by` (for tests).
-  pub(in super::super::super) fn is_watched_by(&self, watcher: &ActorRef) -> bool {
+  pub(crate) fn is_watched_by(&self, watcher: &ActorRef) -> bool {
     self.watch.with(|state| state.watched_by.iter().any(|(_, listed)| listed == watcher))
   }
 }
