@@ -379,6 +379,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "scheduler_thread_mbt_test",
       "--test",
+      "scheduler_zero_delay_failure_mbt_test",
+      "--test",
       "system_clock_requirement_mbt_test",
       "--test",
       "supplied_scheduler_mbt_test",
