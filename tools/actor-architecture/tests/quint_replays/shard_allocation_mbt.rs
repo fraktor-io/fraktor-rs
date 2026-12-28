@@ -16,8 +16,8 @@ use quint_connect::{
 use serde::Deserialize;
 
 use crate::{
-  divergence::{pick, view_at, Log},
-  integer::Integer,
+  divergence::{answer_at, Log},
+  values::{pick, Int},
 };
 
 const SPEC: &str = "../../crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt";
@@ -92,8 +92,8 @@ struct Other {
 #[serde(tag = "tag")]
 enum Answer {
   Nothing,
-  Chosen { value: Integer },
-  Moved { value: BTreeSet<Integer> },
+  Chosen { value: Int },
+  Moved { value: BTreeSet<Int> },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -173,7 +173,7 @@ impl Allocation {
       | "Allocate" | "MutantAllocateToOldVersion" | "MutantAllocateToLeaving" => {
         let entries = self.entries();
         let Some(best) = RegionEntry::most_suitable(&entries) else { bail!("no region takes the shard") };
-        self.facts.answer = Answer::Chosen { value: Integer(i64::try_from(*best.region())?) };
+        self.facts.answer = Answer::Chosen { value: Int(i64::try_from(*best.region())?) };
       },
       | "Rebalance"
       | "MutantRebalanceDuringUpdate"
@@ -198,7 +198,7 @@ impl Allocation {
 }
 
 fn moved_once(moved: &[i64]) -> Answer {
-  let value: BTreeSet<Integer> = moved.iter().copied().map(Integer).collect();
+  let value: BTreeSet<Int> = moved.iter().copied().map(Int).collect();
   assert_eq!(value.len(), moved.len(), "a round names every shard once");
   Answer::Moved { value }
 }
@@ -208,7 +208,7 @@ fn moved<const N: usize>(shards: [i64; N]) -> Answer {
 }
 
 fn chosen(region: i64) -> Answer {
-  Answer::Chosen { value: Integer(region) }
+  Answer::Chosen { value: Int(region) }
 }
 
 impl ReplayDriver for Allocation {
@@ -314,7 +314,7 @@ fn replay_rounds(driver: Allocation) -> Result<()> {
 /// What the crate has where the model breaks its rule after `before` calls.
 fn departs(run: &str, before: usize, mutant: &str) -> View {
   let log = Log::default();
-  view_at(replay_run(run, Allocation::new(log.clone())), &log, before, mutant)
+  answer_at(replay_run(run, Allocation::new(log.clone())), &log, before, mutant)
 }
 
 #[test]

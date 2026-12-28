@@ -1,6 +1,6 @@
 {
   "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
-  "source": "tools/cluster-sharding-domain-replay/tests/quint_replays/coordinator_state_mbt.rs",
+  "source": "tools/actor-architecture/tests/quint_replays/coordinator_state_mbt.rs",
   "layer": "domain",
   "target_crate": "fraktor-cluster-sharding-domain",
   "target_files": [
@@ -18,9 +18,9 @@
     "cluster-coordinator-state-forgets-remembered-shards-negative",
     "cluster-coordinator-state-waits-without-remembering-negative"
   ],
-  "manifest": "tools/cluster-sharding-domain-replay/Cargo.toml",
+  "manifest": "tools/actor-architecture/Cargo.toml",
   "target": "quint_replays",
   "test": "coordinator_state_mbt::coordinators_follow_every_run_and_random_walks",
   "job": "quint",
-  "step": "Cluster sharding domain MBT"
+  "step": "Cluster domain MBT"
 }
