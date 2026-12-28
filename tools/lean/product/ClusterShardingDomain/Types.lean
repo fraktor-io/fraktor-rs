@@ -77,7 +77,7 @@ structure allocation.suitability.Suitability where
   other_shards : Std.Usize
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::RelativeLimit]
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 34:0-36:1 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 38:0-40:1 -/
 structure allocation.relative_limit.RelativeLimit where
   bits : Std.U64
 

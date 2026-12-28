@@ -798,12 +798,12 @@ def
     else ok (alloc.vec.Vec.new S)
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::UNIT]
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 26:0-26:23 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 30:0-30:23 -/
 @[global_simps, irreducible]
 def allocation.relative_limit.UNIT : Std.U64 := 1075#u64
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::whole_part]:
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 79:0-98:1 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 83:0-102:1 -/
 def allocation.relative_limit.whole_part
   (number : Std.U128) (exponent : Std.U64) : Result Std.Usize := do
   let largest ← lift (UScalar.cast .U128 core.num.Usize.MAX)
@@ -831,12 +831,12 @@ def allocation.relative_limit.whole_part
            ok (UScalar.cast .Usize i1)
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::PRECISION]
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 28:0-28:46 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 32:0-32:46 -/
 @[global_simps, irreducible]
 def allocation.relative_limit.PRECISION : Std.U128 := 9007199254740992#u128
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::round]: loop 0:
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 66:2-68:3 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 70:2-72:3 -/
 @[rust_loop]
 def allocation.relative_limit.round_loop
   (product : Std.U128) (spacing : Std.U128) : Result Std.U128 := do
@@ -849,7 +849,7 @@ def allocation.relative_limit.round_loop
 partial_fixpoint
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::round]:
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 64:0-76:1 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 68:0-80:1 -/
 def allocation.relative_limit.round
   (product : Std.U128) : Result Std.U128 := do
   let spacing ← allocation.relative_limit.round_loop product 1#u128
@@ -870,27 +870,27 @@ def allocation.relative_limit.round
     else lower * spacing
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::SPECIAL]
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 24:0-24:26 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 28:0-28:26 -/
 @[global_simps, irreducible]
 def allocation.relative_limit.SPECIAL : Std.U64 := 2047#u64
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::INFINITY]
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 22:0-22:44 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 26:0-26:44 -/
 @[global_simps, irreducible]
 def allocation.relative_limit.INFINITY : Std.U64 := 9218868437227405312#u64
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::HIDDEN]
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 20:0-20:42 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 24:0-24:42 -/
 @[global_simps, irreducible]
 def allocation.relative_limit.HIDDEN : Std.U64 := 4503599627370496#u64
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::SIGN]
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 18:0-18:40 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 22:0-22:40 -/
 @[global_simps, irreducible]
 def allocation.relative_limit.SIGN : Std.U64 := 9223372036854775808#u64
 
 /-- [fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::{fraktor_cluster_sharding_kernel_domain::allocation::relative_limit::RelativeLimit}::share_of]:
-    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 46:2-60:3 -/
+    Source: 'crates/cluster-sharding/kernel-domain/src/allocation/relative_limit.rs', lines 50:2-64:3 -/
 def allocation.relative_limit.RelativeLimit.share_of
   (self : allocation.relative_limit.RelativeLimit) (shards : Std.Usize) :
   Result Std.Usize

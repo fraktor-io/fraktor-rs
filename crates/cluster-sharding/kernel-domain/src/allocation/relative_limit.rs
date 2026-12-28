@@ -14,6 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+#[cfg(test)]
+#[path = "relative_limit_test.rs"]
+mod tests;
+
 /// The bit of a negative `f64`.
 const SIGN: u64 = 0x8000_0000_0000_0000;
 /// The first bit of a normal `f64`, which its fraction leaves out: 2^52.
@@ -96,7 +100,3 @@ const fn whole_part(number: u128, exponent: u64) -> usize {
     (number << up) as usize
   }
 }
-
-#[cfg(test)]
-#[path = "relative_limit_test.rs"]
-mod tests;
