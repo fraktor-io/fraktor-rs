@@ -341,6 +341,14 @@ fn the_rest_shard_excludes_exactly_the_packages_of_the_other_shards() {
   let packages: Vec<_> = others.iter().flat_map(|(_, selection)| named(selection, "-p")).collect();
   let unique: BTreeSet<_> = packages.iter().copied().collect();
   assert_eq!(unique.len(), packages.len(), "a package runs in two shards: {packages:?}");
+  // A selector may be a glob, so two different selectors can still select the same package.
+  let names: Vec<_> = packages.iter().map(|selector| selector.trim_matches('\'')).collect();
+  for glob in &names {
+    let Some((prefix, suffix)) = glob.split_once('*') else { continue };
+    let twice: Vec<_> =
+      names.iter().filter(|name| *name != glob && name.starts_with(prefix) && name.ends_with(suffix)).collect();
+    assert!(twice.is_empty(), "{glob} also selects {twice:?} of another shard");
+  }
   assert_eq!(rest.len(), 1);
   assert!(rest[0].1.starts_with("--workspace "));
   assert_eq!(named(rest[0].1, "--exclude").into_iter().collect::<BTreeSet<_>>(), unique);

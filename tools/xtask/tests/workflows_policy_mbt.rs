@@ -1123,10 +1123,14 @@ fn rejects_ignored_test_fail_fast() {
     ("              --exclude fraktor-remote\n", "              --exclude fraktor-edge-kernel\n".into(), shards),
     ("              --features fraktor-actor/tokio\n", String::new(), shards),
     (
-      "          - shard: persistence-typed\n            selection: -p fraktor-persistence-typed\n",
+      "          - shard: persistence-typed\n            selection: -p 'fraktor-persistence-typed*'\n",
       String::new(),
       shards,
     ),
+    // Cargo only warns about an `--exclude` that matches nothing, so a selector that differs must fail here.
+    ("--exclude 'fraktor-persistence-typed*'", "--exclude 'fraktor-persistence-tpyed*'".into(), shards),
+    ("--exclude 'fraktor-persistence-typed*'", "--exclude fraktor-persistence-typed".into(), shards),
+    ("-p 'fraktor-persistence-typed*'", "-p fraktor-persistence-typed*".into(), shards),
   ] {
     assert_eq!(original.matches(from).count(), 1, "{from}");
     fs::write(&path, original.replace(from, &to)).unwrap();
