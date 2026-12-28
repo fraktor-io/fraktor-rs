@@ -275,7 +275,6 @@ crates/actor/kernel/specs/interface/wildcard_index_contract.qnt
 crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt
 crates/actor/testkit-typed/specs/interface/behavior_test_kit_tasks_contract.qnt
 crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt
-crates/actor/testkit-typed/specs/interface/logging_event_message_contract.qnt
 crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt
 crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt
 crates/actor/testkit-typed/specs/interface/typed_test_probe_fishing_contract.qnt

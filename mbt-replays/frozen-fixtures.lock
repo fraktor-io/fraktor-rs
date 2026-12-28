@@ -339,8 +339,6 @@ mbt-replays/local-receptionist-merge-watches.json
 mbt-replays/local-receptionist-retain-terminated-service.json
 mbt-replays/local-receptionist-silent-duplicate.json
 mbt-replays/local-receptionist.json
-mbt-replays/logging-event-message-mutants.json
-mbt-replays/logging-event-message.json
 mbt-replays/logging-filter-marker-mutants.json
 mbt-replays/logging-filter-marker.json
 mbt-replays/logging-test-kit-counts-every-filter.json

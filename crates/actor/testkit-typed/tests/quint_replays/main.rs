@@ -25,6 +25,7 @@ mod context_execution_context_mbt_test;
 mod failure_description_mbt_test;
 mod guardian_end_mbt_test;
 mod guardian_startup_mbt_test;
+mod logging_event_message_mbt_test;
 mod message_adaption_failure_mbt_test;
 mod pipe_to_self_panic_mbt_test;
 mod receptionist_setup_mbt_test;

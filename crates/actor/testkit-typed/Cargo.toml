@@ -64,10 +64,6 @@ name = "local_receptionist_mbt_test"
 path = "tests/local_receptionist_mbt_test.rs"
 
 [[test]]
-name = "logging_event_message_mbt_test"
-path = "tests/logging_event_message_mbt_test.rs"
-
-[[test]]
 name = "logging_test_kit_mbt_test"
 path = "tests/logging_test_kit_mbt_test.rs"
 
