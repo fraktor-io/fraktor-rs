@@ -20,7 +20,7 @@ use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   interpreter::ChaseBudget,
   lifecycle::{CancelCauseKind, EmittingLifecycleState, ShutdownCounter, StageOutcome},
   port::{PortPhase, PortProtocolError},
@@ -454,7 +454,7 @@ impl<'a> StageContext<'a> {
 
   /// Cancels `inlet` immediately, aborting `chasedPull` (`GraphInterpreter.scala:920-935`).
   ///
-  /// [`PortState::cancel_discards_element`](fraktor_stream_kernel_domain::port::PortState::cancel_discards_element)
+  /// [`PortState::cancel_discards_element`](fraktor_stream_domain::port::PortState::cancel_discards_element)
   /// decides whether an element that was not grabbed yet stays available for `grab`.
   fn cancel_now(&mut self, inlet: InletId, cause: Option<StreamError>) {
     let conn_id = self.in_connections[inlet.index()];

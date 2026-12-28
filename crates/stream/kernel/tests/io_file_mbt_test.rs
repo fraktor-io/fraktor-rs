@@ -38,6 +38,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_domain::file_io::{ChunkRead, DispatcherSelection};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::{AbruptTerminationError, StreamError},
@@ -47,7 +48,6 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_kernel_domain::file_io::{ChunkRead, DispatcherSelection};
 use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions};
 use fraktor_stream_port::{IoErrorKind, PortIoError};
 use serde::Deserialize;

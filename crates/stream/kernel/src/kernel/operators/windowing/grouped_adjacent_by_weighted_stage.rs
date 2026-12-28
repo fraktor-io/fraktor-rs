@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::mem;
 
-use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
+use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use crate::kernel::{
   error::StreamError,

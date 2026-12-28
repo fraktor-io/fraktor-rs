@@ -16,7 +16,7 @@
 
 //! Throttle mode of the stream API (`ThrottleMode.scala:24-50`).
 
-use fraktor_stream_kernel_domain::async_time::ThrottleMode as DomainThrottleMode;
+use fraktor_stream_domain::async_time::ThrottleMode as DomainThrottleMode;
 
 /// How a throttle reacts when an element arrives before enough tokens are available
 /// (`org.apache.pekko.stream.ThrottleMode`).

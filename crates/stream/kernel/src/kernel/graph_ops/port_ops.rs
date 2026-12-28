@@ -16,7 +16,7 @@
 
 //! Chained port operations of `~>` (`Graph.scala:1930-1960`).
 
-use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
+use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use super::GraphDsl;
 use crate::kernel::{

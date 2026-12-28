@@ -1,9 +1,9 @@
 {
   "rust_paths": [
-    "crates/stream/kernel-domain/Cargo.toml",
-    "crates/stream/kernel-domain/src/lib.rs",
-    "crates/stream/kernel-domain/src/interpreter.rs",
-    "crates/stream/kernel-domain/src/interpreter/driver_resume_decision.rs"
+    "crates/stream/domain/Cargo.toml",
+    "crates/stream/domain/src/lib.rs",
+    "crates/stream/domain/src/interpreter.rs",
+    "crates/stream/domain/src/interpreter/driver_resume_decision.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "product/StreamDriverResume/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/stream/kernel-domain",
+    "crate_dir": "crates/stream/domain",
     "start_from": "crate::interpreter::driver_resume_decision::DriverResumeDecision::evaluate,crate::interpreter::driver_resume_decision::DriverResumeDecision::is_resume_pending,crate::interpreter::driver_resume_decision::DriverResumeDecision::must_remove_queued_resume",
     "rustc_cap_lints": true,
     "cargo_args": [

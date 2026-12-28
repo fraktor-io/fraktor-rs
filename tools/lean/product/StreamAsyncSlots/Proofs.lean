@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain::async_slots` (#1893, stage 6B-2) against the
+Proofs about `fraktor-stream-domain::async_slots` (#1893, stage 6B-2) against the
 stage 6A Quint specification `crates/stream/kernel/specs/interface/async_callback_map_contract.qnt`:
 
 | Theorem | Quint invariant / action / operator |
@@ -39,7 +39,7 @@ import StreamAsyncSlots.Funs
 
 namespace StreamAsyncSlots.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 abbrev Phase := async_slots.async_callback_phase.AsyncCallbackPhase
 abbrev Budget := async_slots.in_flight_budget.InFlightBudget

@@ -23,7 +23,7 @@ use alloc::{
 };
 use core::mem;
 
-use fraktor_stream_kernel_domain::hub::PartitionIntake;
+use fraktor_stream_domain::hub::PartitionIntake;
 
 use super::{
   consumer_event::ConsumerEvent,

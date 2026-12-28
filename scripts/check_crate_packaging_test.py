@@ -516,7 +516,6 @@ class RepositoryLayoutTests(unittest.TestCase):
                 "crates/persistence/query",
                 "crates/persistence/typed",
                 "crates/persistence/typed-domain",
-                "crates/stream/kernel-domain",
                 "crates/stream/typed",
             },
         )

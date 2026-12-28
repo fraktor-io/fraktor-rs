@@ -59,7 +59,7 @@ EDGE_PORT = "fraktor-edge-port"
 EDGE_KERNEL = "fraktor-edge-kernel"
 EDGE_ADAPTOR_TOKIO = "fraktor-edge-adaptor-tokio"
 EDGE_BUNDLE = "fraktor-edge"
-STREAM_KERNEL_DOMAIN = "fraktor-stream-kernel-domain"
+STREAM_DOMAIN = "fraktor-stream-domain"
 STREAM_KERNEL = "fraktor-stream-kernel"
 STREAM_TESTKIT = "fraktor-stream-testkit"
 STREAM_TYPED = "fraktor-stream-typed"
@@ -130,27 +130,27 @@ ALLOWED = {
     EDGE_ADAPTOR_TOKIO: {EDGE_DOMAIN, EDGE_PORT, EDGE_KERNEL, KERNEL},
     # The bundle wires the Tokio gateway adaptor under features `gateway,tokio` (#2068).
     EDGE_BUNDLE: {EDGE_DOMAIN, EDGE_PORT, EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, KERNEL},
-    STREAM_KERNEL_DOMAIN: set(),
+    STREAM_DOMAIN: set(),
     STREAM_PORT: set(),
-    STREAM_KERNEL: {PORT, KERNEL, STREAM_KERNEL_DOMAIN, STREAM_PORT},
+    STREAM_KERNEL: {PORT, KERNEL, STREAM_DOMAIN, STREAM_PORT},
     STREAM_ADAPTOR_STD: {STREAM_PORT},
     STREAM_ADAPTOR_DEFLATE: {STREAM_PORT},
     STREAM_ADAPTOR_ZSTD: {STREAM_PORT},
     # The bundle wires the adaptors into the kernel stages and names `ByteString` from the actor kernel and the
-    # zstd limits from the stream kernel domain (#1900).
+    # zstd limits from the stream domain (#1900).
     STREAM_BUNDLE: {
         KERNEL,
         CONFIG_KERNEL,
         STREAM_KERNEL,
-        STREAM_KERNEL_DOMAIN,
+        STREAM_DOMAIN,
         STREAM_PORT,
         STREAM_ADAPTOR_STD,
         STREAM_ADAPTOR_DEFLATE,
         STREAM_ADAPTOR_ZSTD,
     },
     STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE},
-    # The typed and classic actor sinks share TerminalSignal from the stream kernel domain.
-    STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL, STREAM_KERNEL_DOMAIN},
+    # The typed and classic actor sinks share TerminalSignal from the stream domain.
+    STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL, STREAM_DOMAIN},
     TESTKIT: {PORT, KERNEL, KERNEL_DOMAIN, ADAPTOR_STD, BUNDLE},
     # As actor-testkit-typed depends on testkit in Pekko's build.sbt (owner, 2026-12-07, #1728).
     TESTKIT_ITF: set(),
@@ -230,7 +230,7 @@ EXTERNAL_ALLOWED = {
 }
 STREAM_CODECS = {"miniz_oxide", "zstd"}
 STREAM_PACKAGES = {
-    STREAM_KERNEL_DOMAIN,
+    STREAM_DOMAIN,
     STREAM_KERNEL,
     STREAM_PORT,
     STREAM_ADAPTOR_STD,
@@ -264,7 +264,7 @@ DEPENDENCY_FREE = {
     KERNEL_DOMAIN,
     EDGE_DOMAIN,
     EDGE_PORT,
-    STREAM_KERNEL_DOMAIN,
+    STREAM_DOMAIN,
     STREAM_PORT,
     TYPED_DOMAIN,
     REMOTE_DOMAIN,

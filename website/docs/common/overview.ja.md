@@ -50,7 +50,7 @@
 | クレート | 役割 | 実行環境 |
 |:---|:---|:---|
 | `fraktor-stream-port` | ストリームカーネルをコーデックやホスト I/O から切り離すポートトレイト | `no_std` |
-| `fraktor-stream-kernel-domain` | Lean 4 検証向けの純粋な値オブジェクトと判定ロジック | `no_std` |
+| `fraktor-stream-domain` | Lean 4 検証向けの純粋な値オブジェクトと判定ロジック | `no_std` |
 | `fraktor-stream-kernel` | リアクティブストリーム実行カーネル（`Source`、`Flow`、`Sink`、`Graph`、マテリアライザー） | `no_std` + `alloc` |
 | `fraktor-stream-adaptor-std` | 標準ライブラリによる `fraktor-stream-port` 実装 | `std` |
 | `fraktor-stream-adaptor-deflate` | `miniz_oxide` を使う deflate・gzip コーデックアダプター | `no_std` + `alloc` |

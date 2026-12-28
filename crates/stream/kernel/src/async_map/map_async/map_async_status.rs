@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use fraktor_stream_kernel_domain::async_slots::HeadSlot;
+use fraktor_stream_domain::async_slots::HeadSlot;
 
 use crate::kernel::sync::{Arc, LockCell};
 

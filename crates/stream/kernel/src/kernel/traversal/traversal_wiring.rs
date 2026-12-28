@@ -24,7 +24,7 @@
 
 use alloc::{collections::BTreeSet, vec, vec::Vec};
 
-use fraktor_stream_kernel_domain::traversal::WireLocality;
+use fraktor_stream_domain::traversal::WireLocality;
 
 use super::{
   atomic_wiring::AtomicWiring, boundary_wire::BoundaryWire, island_tracking::IslandTracking, wire_end::WireEnd,

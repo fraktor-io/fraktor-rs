@@ -16,7 +16,7 @@
 
 use core::{any::Any, ptr};
 
-use fraktor_stream_kernel_domain::actor_interop::NumericAck;
+use fraktor_stream_domain::actor_interop::NumericAck;
 
 use crate::kernel::sync::Arc;
 

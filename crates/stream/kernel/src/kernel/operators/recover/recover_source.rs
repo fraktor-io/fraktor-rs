@@ -19,7 +19,7 @@
 
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 
-use fraktor_stream_kernel_domain::{lifecycle::IteratorCompletion, supervision::SupervisionDirective};
+use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::SupervisionDirective};
 
 use crate::kernel::operators::SourceStage;
 use crate::kernel::{

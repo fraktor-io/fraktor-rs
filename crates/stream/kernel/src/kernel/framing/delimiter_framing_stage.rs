@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, format, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel_domain::framing::FrameLengthLimit;
+use fraktor_stream_domain::framing::FrameLengthLimit;
 
 use super::FramingError;
 use crate::kernel::{

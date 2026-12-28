@@ -20,6 +20,7 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_stream_domain::graph_ops::GraphWiringError;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
@@ -31,7 +32,6 @@ use fraktor_stream_kernel::kernel::{
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
-use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
 const LIMIT: usize = 1_000;
 

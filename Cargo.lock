@@ -813,8 +813,8 @@ dependencies = [
  "fraktor-stream-adaptor-deflate",
  "fraktor-stream-adaptor-std",
  "fraktor-stream-adaptor-zstd",
+ "fraktor-stream-domain",
  "fraktor-stream-kernel",
- "fraktor-stream-kernel-domain",
  "fraktor-stream-port",
  "fraktor-stream-testkit",
  "fraktor-testkit-itf",
@@ -856,6 +856,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-stream-domain"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-stream-kernel"
 version = "0.0.0"
 dependencies = [
@@ -863,7 +867,7 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
- "fraktor-stream-kernel-domain",
+ "fraktor-stream-domain",
  "fraktor-stream-port",
  "fraktor-testkit-itf",
  "portable-atomic",
@@ -874,10 +878,6 @@ dependencies = [
  "spin",
  "tokio",
 ]
-
-[[package]]
-name = "fraktor-stream-kernel-domain"
-version = "0.0.0"
 
 [[package]]
 name = "fraktor-stream-port"
@@ -903,8 +903,8 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-actor-typed",
+ "fraktor-stream-domain",
  "fraktor-stream-kernel",
- "fraktor-stream-kernel-domain",
  "fraktor-stream-testkit",
  "fraktor-testkit",
  "fraktor-testkit-itf",

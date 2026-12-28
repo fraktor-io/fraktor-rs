@@ -19,7 +19,7 @@
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_stream_kernel_domain::actor_interop::{LogLevelKind, LogLevelsPolicy};
+use fraktor_stream_domain::actor_interop::{LogLevelKind, LogLevelsPolicy};
 
 use super::Attribute;
 

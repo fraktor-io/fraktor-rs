@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, collections::BTreeMap};
 
-use fraktor_stream_kernel_domain::hub::DemandSignal;
+use fraktor_stream_domain::hub::DemandSignal;
 
 use super::{hub_event::HubEvent, hub_queue::HubQueue, producer_command::ProducerCommand};
 use crate::kernel::{

@@ -16,7 +16,7 @@
 
 //! Uniform draws for the backoff jitter (`ThreadLocalRandom.nextDouble()` in `calculateDelay`).
 
-use fraktor_stream_kernel_domain::async_time::BackoffDelay;
+use fraktor_stream_domain::async_time::BackoffDelay;
 
 /// A xorshift generator of draws in parts per million, `[0, 10^6)`.
 ///

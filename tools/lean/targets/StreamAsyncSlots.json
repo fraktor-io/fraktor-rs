@@ -1,15 +1,15 @@
 {
   "rust_paths": [
-    "crates/stream/kernel-domain/src/async_slots.rs",
-    "crates/stream/kernel-domain/src/async_slots/async_callback_phase.rs",
-    "crates/stream/kernel-domain/src/async_slots/async_invoke_decision.rs",
-    "crates/stream/kernel-domain/src/async_slots/directive_cache.rs",
-    "crates/stream/kernel-domain/src/async_slots/head_slot.rs",
-    "crates/stream/kernel-domain/src/async_slots/in_flight_budget.rs",
-    "crates/stream/kernel-domain/src/async_slots/map_async_parallelism.rs",
-    "crates/stream/kernel-domain/src/async_slots/map_async_parallelism_error.rs",
-    "crates/stream/kernel-domain/src/async_slots/ordered_emit_decision.rs",
-    "crates/stream/kernel-domain/src/async_slots/slot_tenancy.rs"
+    "crates/stream/domain/src/async_slots.rs",
+    "crates/stream/domain/src/async_slots/async_callback_phase.rs",
+    "crates/stream/domain/src/async_slots/async_invoke_decision.rs",
+    "crates/stream/domain/src/async_slots/directive_cache.rs",
+    "crates/stream/domain/src/async_slots/head_slot.rs",
+    "crates/stream/domain/src/async_slots/in_flight_budget.rs",
+    "crates/stream/domain/src/async_slots/map_async_parallelism.rs",
+    "crates/stream/domain/src/async_slots/map_async_parallelism_error.rs",
+    "crates/stream/domain/src/async_slots/ordered_emit_decision.rs",
+    "crates/stream/domain/src/async_slots/slot_tenancy.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -18,7 +18,7 @@
   ],
   "axioms_file": "product/StreamAsyncSlots/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/stream/kernel-domain",
+    "crate_dir": "crates/stream/domain",
     "start_from": "crate::async_slots::map_async_parallelism::MapAsyncParallelism::validate,crate::async_slots::map_async_parallelism::MapAsyncParallelism::get,crate::async_slots::in_flight_budget::InFlightBudget::new,crate::async_slots::in_flight_budget::InFlightBudget::held,crate::async_slots::in_flight_budget::InFlightBudget::has_room,crate::async_slots::in_flight_budget::InFlightBudget::take,crate::async_slots::in_flight_budget::InFlightBudget::release,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_invoke,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_start,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_stop,crate::async_slots::async_callback_phase::AsyncCallbackPhase::runs_handler,crate::async_slots::ordered_emit_decision::OrderedEmitDecision::decide,crate::async_slots::directive_cache::DirectiveCache::new,crate::async_slots::directive_cache::DirectiveCache::needs_evaluation,crate::async_slots::directive_cache::DirectiveCache::resolve,crate::async_slots::slot_tenancy::SlotTenancy::new,crate::async_slots::slot_tenancy::SlotTenancy::generation,crate::async_slots::slot_tenancy::SlotTenancy::lease,crate::async_slots::slot_tenancy::SlotTenancy::occupy,crate::async_slots::slot_tenancy::SlotTenancy::vacate,crate::async_slots::slot_tenancy::SlotTenancy::admits",
     "rustc_cap_lints": true,
     "cargo_args": [

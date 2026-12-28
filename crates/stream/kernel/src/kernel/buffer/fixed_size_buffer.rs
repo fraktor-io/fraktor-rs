@@ -18,7 +18,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_stream_kernel_domain::buffer::{BufferAllocationKind, ModuloRebase};
+use fraktor_stream_domain::buffer::{BufferAllocationKind, ModuloRebase};
 
 use super::{BufferError, StreamBuffer};
 use crate::kernel::error::StreamError;

@@ -21,7 +21,7 @@ use core::{
   fmt::Debug,
 };
 
-use fraktor_stream_kernel_domain::attributes::AttributeKind;
+use fraktor_stream_domain::attributes::AttributeKind;
 
 /// Trait for built-in and user-defined stream attributes.
 pub trait Attribute: Debug + Send + Sync + 'static {

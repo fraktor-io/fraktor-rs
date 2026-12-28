@@ -17,7 +17,7 @@
 use alloc::{format, vec::Vec};
 use core::{any::Any, ptr};
 
-use fraktor_stream_kernel_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
+use fraktor_stream_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
 
 use super::Attributes;
 use crate::kernel::{

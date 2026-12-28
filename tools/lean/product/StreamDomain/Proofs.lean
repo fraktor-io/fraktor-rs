@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint specifications:
+Proofs about `fraktor-stream-domain` (#1884) against the Stage 1A Quint specifications:
 
 | Theorem | Quint spec | Quint invariant / action / operator |
 |---|---|---|
@@ -131,7 +131,7 @@ import StreamDomain.Funs
 
 namespace StreamDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 abbrev PortState := port.port_state.PortState
 abbrev PortPhase := port.port_phase.PortPhase

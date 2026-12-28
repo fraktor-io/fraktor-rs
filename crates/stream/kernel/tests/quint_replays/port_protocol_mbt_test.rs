@@ -32,6 +32,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_stream_domain::port::{PortChaseState, PortPhase, PortProtocolError};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -39,7 +40,6 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_kernel_domain::port::{PortChaseState, PortPhase, PortProtocolError};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, Config as TestRunner, RunConfig, TestConfig},

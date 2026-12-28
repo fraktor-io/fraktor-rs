@@ -624,8 +624,8 @@ git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- exa
 - 所有の替え方（`Box<dyn FnOnce>` から `Arc<dyn Fn>`、`self` から `&self`）とトレイトの配線は、④（新しい判定を含まない薄い委譲・型配線）に当たる。対象：`K:kernel/graph_ops/stage_node.rs:26`、`K:kernel/dsl/source.rs:31`・`flow.rs:25-26`・`sink.rs:30`・`runnable_graph.rs:23`、`K:kernel/graph_ops/graph_stage.rs:38`、`K:kernel/operators/flow_stage.rs:28`・`sink_stage.rs:26`・`source_stage.rs:26`。
 - 実体化どうしの独立、外への登録と解除、未実行の破棄、再入は、①（並行・寿命）に当たり、9 節で受け持つ。
 - 持ち札を数える判定は今の純粋な判定（`K:async_time/throttle_stage.rs:150-157` の先）で、変えない。
-- **Lean 対象に入る見込みのもの（配線の検査）**：`build_partial` の「開いたポートの集合と形が公開するポートの集合の一致」と、`connect` の「ポートの存在」の判定は、新しい純粋な判定になる。`fraktor-stream-kernel-domain` の `graph_ops`（今の `PortSlot`・`FreePortSearch` の隣）に切り出し、Lean で証明する（U10 と同じ issue に結ぶ）。
-- **Lean 対象に入る見込みのもの**：値の手順の付け替えと消費の規則（`add_partial` での段の番号とスロットのオフセット、各値をちょうど 1 度取り出すか捨てること、別の builder の値を断ること）は、新しい純粋な計算になる。段 2 で `fraktor-stream-kernel-domain` に切り出し、「付け替えた後も、手順の各スロットはちょうど 1 度作られ、ちょうど 1 度取り出されるか捨てられる」を Lean で証明する。`Lean #1707` か新しい issue に結ぶ（U10）。Quint の `consumeOnce` はこの規則の 1 本の実体化の版で、Lean は手順の全部の形に対する証明になる。
+- **Lean 対象に入る見込みのもの（配線の検査）**：`build_partial` の「開いたポートの集合と形が公開するポートの集合の一致」と、`connect` の「ポートの存在」の判定は、新しい純粋な判定になる。`fraktor-stream-domain` の `graph_ops`（今の `PortSlot`・`FreePortSearch` の隣）に切り出し、Lean で証明する（U10 と同じ issue に結ぶ）。
+- **Lean 対象に入る見込みのもの**：値の手順の付け替えと消費の規則（`add_partial` での段の番号とスロットのオフセット、各値をちょうど 1 度取り出すか捨てること、別の builder の値を断ること）は、新しい純粋な計算になる。段 2 で `fraktor-stream-domain` に切り出し、「付け替えた後も、手順の各スロットはちょうど 1 度作られ、ちょうど 1 度取り出されるか捨てられる」を Lean で証明する。`Lean #1707` か新しい issue に結ぶ（U10）。Quint の `consumeOnce` はこの規則の 1 本の実体化の版で、Lean は手順の全部の形に対する証明になる。
 - 遅れた callback を受けるか捨てるかの判定を新しく書くなら、それも切り出して Lean 対象にする。6B-2 の `AsyncCallbackPhase`（domain にある）を使うなら新しい判定は足さない。
 
 段 2 のコミットメッセージには、9.1 節の仕様の val と action の名前ごとに `Lean 対象外：<名前>（理由）` か `Lean #<issue>：<名前>` を書く（#1710 の検査）。

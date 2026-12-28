@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::{any::Any, mem};
 
-use fraktor_stream_kernel_domain::boundary::InputBufferBudget;
+use fraktor_stream_domain::boundary::InputBufferBudget;
 
 use super::{
   downstream_boundary_event::DownstreamBoundaryEvent, upstream_boundary_event::UpstreamBoundaryEvent,

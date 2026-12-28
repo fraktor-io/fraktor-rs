@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::{AskError, AskFuture},
   timing::timeout::Timeout,
 };
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   actor_interop::{AskReplyOutcome, WatchedStageKind},
   async_slots::{DirectiveCache, HeadSlot, InFlightBudget, MapAsyncParallelism, OrderedEmitDecision},
   supervision::SupervisionDirective,

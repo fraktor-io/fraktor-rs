@@ -24,7 +24,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_port::execution_host;
-use fraktor_stream_kernel_domain::{async_slots::MapAsyncParallelismError, port::PortProtocolError};
+use fraktor_stream_domain::{async_slots::MapAsyncParallelismError, port::PortProtocolError};
 
 use super::MessageStreamError;
 use crate::kernel::{io::IllegalArgumentError, sync::Arc};

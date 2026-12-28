@@ -16,7 +16,7 @@
 
 //! How a completion message ends an actor-ref source (`CompletionStrategy.scala:22-50`).
 
-use fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind;
+use fraktor_stream_domain::actor_interop::CompletionStrategyKind;
 
 /// The strategy a [`CompletionMatcher`](super::CompletionMatcher) returns for a completion message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -12,7 +12,7 @@ English | [日本語](stream-port-plan.ja.md)
 
 ## Summary
 
-1. **Match the actor crate layout and add a domain crate.** The crates are `fraktor-stream-kernel-domain` (pure decision logic and values; `no_std`, zero dependencies), `fraktor-stream-port`, `fraktor-stream-kernel`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-tokio`, bundle `fraktor-stream`, `fraktor-stream-testkit`, and `fraktor-stream-typed`. Dependencies are strictly unidirectional and the kernel does not know about adaptors (§1). Each crate is created in the phase where its contents arrive, while the dependency-direction table is added in Phase 1 including reserved names for crates not yet created (Owner Decision 3).
+1. **Match the actor crate layout and add a domain crate.** The crates are `fraktor-stream-domain` (pure decision logic and values; `no_std`, zero dependencies), `fraktor-stream-port`, `fraktor-stream-kernel`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-tokio`, bundle `fraktor-stream`, `fraktor-stream-testkit`, and `fraktor-stream-typed`. Dependencies are strictly unidirectional and the kernel does not know about adaptors (§1). Each crate is created in the phase where its contents arrive, while the dependency-direction table is added in Phase 1 including reserved names for crates not yet created (Owner Decision 3).
 2. **Preserve the core model: one island driven single-threaded by one actor.** Inside an island, `GraphInterpreter` stores connections and stages by index with neither `Arc` nor locks. `Arc` is needed only at island entry points (async callbacks, the virtual publisher for `Sink.asPublisher`, `KillSwitch`, `Hub`, queues) and for failure values crossing islands, and even there callbacks are never invoked while holding a lock (§2).
 3. **Keep the island-boundary demand protocol (`Publisher`, `Subscriber`, `Subscription`) internal from Phase 1, separate from public interop.** Upstream island boundaries (`impl/PhasedFusingActorMaterializer.scala:795-829`) and `TestSource`/`TestSink` (`stream-testkit/.../StreamTestKit.scala:1133-1150`) sit on this protocol. Public interop with external Reactive Streams crates is left open as options only (§3.2).
 4. **User-function failures inside stages default to upstream's `map(f)` shape, catching panics in `std` and routing them to the decider.** `Result`-returning variants such as `try_map` are added as non-breaking extensions that do not alter default behavior (Owner Decision 2, §2.3).
@@ -27,7 +27,7 @@ English | [日本語](stream-port-plan.ja.md)
 | Decision | Summary | Source |
 |:---|:---|:---|
 | Crate shape | Match the actor layout (`port`, `kernel`, `adaptor-std`, `adaptor-tokio`, bundle) and propose a zero-dependency domain crate for Lean-proved decisions and values | Owner 2026-12-07 |
-| Decision 1 | Option A: introduce `fraktor-stream-kernel-domain`. Inclusion/exclusion boundaries are defined in §1.2 | Owner |
+| Decision 1 | Option A: introduce `fraktor-stream-domain`. Inclusion/exclusion boundaries are defined in §1.2 | Owner |
 | Decision 2 | Option E2: keep default `map` identical to upstream and add `Result`-based `try_map` etc. as extensions. The `no_std` gap differs from prior precedents (#730, #737) and requires owner approval; submit it together with the implementation-start approval request. Until then, list options in §2.3 as unapproved and do not edit `docs/pekko-differences.md` | Owner |
 | Decision 3 | Option T1: create each crate in the phase where it receives code. Add the dependency-direction table in `scripts/check_crate_dependencies.py` in Phase 1, including not-yet-created crates | Owner |
 | Decision 4 | Investigate L3 (moving `LockCell` to `fraktor-actor-port`) first; fall back to L1 if it does not fit. Findings are in §2.15; L1 was selected (approved by owner) | Owner |
@@ -43,7 +43,7 @@ English | [日本語](stream-port-plan.ja.md)
 ### 1.1 Crates and Dependency Directions
 
 ```text
-fraktor-stream (bundle) ──┬──> fraktor-stream-kernel ──┬──> fraktor-stream-kernel-domain
+fraktor-stream (bundle) ──┬──> fraktor-stream-kernel ──┬──> fraktor-stream-domain
                           │                            ├──> fraktor-stream-port
                           │                            ├──> fraktor-actor-kernel ──> (actor port & domain)
                           │                            └──> fraktor-actor-port
@@ -56,9 +56,9 @@ fraktor-stream-typed ──> fraktor-stream-kernel, fraktor-actor-typed
 
 | Crate | Production Dependencies (within `fraktor`) | Environment | Phase Created |
 |:---|:---|:---|:---|
-| `fraktor-stream-kernel-domain` | None (zero external crates as well) | `no_std` | Phase 1 |
+| `fraktor-stream-domain` | None (zero external crates as well) | `no_std` | Phase 1 |
 | `fraktor-stream-port` | None | `no_std` | Phase 10 (I/O; no external output ports exist earlier) |
-| `fraktor-stream-kernel` | `stream-kernel-domain`, `stream-port` (from Phase 10), `actor-kernel`, `actor-port` | `no_std` (`alloc`) | Phase 1 |
+| `fraktor-stream-kernel` | `stream-domain`, `stream-port` (from Phase 10), `actor-kernel`, `actor-port` | `no_std` (`alloc`) | Phase 1 |
 | `fraktor-stream-adaptor-std` | `stream-port` | `std` | Phase 10 |
 | `fraktor-stream-adaptor-tokio` | `stream-port` | `std` / `tokio` | Phase requiring Tokio (depends on Phase 10 TCP option) |
 | `fraktor-stream` (bundle) | `stream-kernel`, `stream-adaptor-std`, `stream-adaptor-tokio` (feature), `stream-port`, `fraktor-actor` | Default `std` | First phase needing assembly (Phase 10) |
@@ -81,7 +81,7 @@ Placement is decided per spec in each phase issue and recorded in `rust.test_fil
 
 ### 1.2 Domain Crate (Decision 1: Option A)
 
-`fraktor-stream-kernel-domain` follows `fraktor-actor-kernel-domain` (#1760): `no_std`, `publish = false`, zero dependencies, and not exposed to end users. The kernel is a shell invoking domain decisions, keeping locks, time-dependent state, concurrency, and I/O inside the kernel.
+`fraktor-stream-domain` follows `fraktor-actor-kernel-domain` (#1760): `no_std`, `publish = false`, zero dependencies, and not exposed to end users. The kernel is a shell invoking domain decisions, keeping locks, time-dependent state, concurrency, and I/O inside the kernel.
 
 | Decisions and Values Placed in `domain` | Upstream Reference | Prototype |
 |:---|:---|:---|
@@ -138,9 +138,9 @@ Add stream entries to `scripts/check_crate_dependencies.py` in Phase 1 (Decision
 
 | Crate | Allowed Dependencies (within `fraktor`) |
 |:---|:---|
-| `fraktor-stream-kernel-domain` | None (no external, dev, or build dependencies) |
+| `fraktor-stream-domain` | None (no external, dev, or build dependencies) |
 | `fraktor-stream-port` | None |
-| `fraktor-stream-kernel` | `stream-kernel-domain`, `stream-port`, `actor-kernel`, `actor-port` |
+| `fraktor-stream-kernel` | `stream-domain`, `stream-port`, `actor-kernel`, `actor-port` |
 | `fraktor-stream-adaptor-std` / `-tokio` | `stream-port` |
 | `fraktor-stream` | All of the above plus `fraktor-actor` |
 | `fraktor-stream-testkit` | `stream-kernel`, `fraktor-testkit` |

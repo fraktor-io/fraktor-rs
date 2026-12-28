@@ -22,7 +22,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_stream_kernel_domain::converters::{OutputStreamPermits, PermitAcquisition};
+use fraktor_stream_domain::converters::{OutputStreamPermits, PermitAcquisition};
 
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},

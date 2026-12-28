@@ -195,8 +195,8 @@
 | `tools/lean/product/ChildSelection/Proofs.lean` | `pick_eq` | `crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs` | Pekko `Children.getSingleChild` の値オブジェクト選択規則 |
 | `tools/lean/product/ChildSelection/Proofs.lean` | `pick_from_eq` | `crates/actor/kernel/src/kernel/actor/actor_ref/single_child.rs` | 終了済み親セルからの選択拒否規則 |
 | `tools/lean/product/FraktorBits/Proofs.lean` | `ceiling_spec` | `crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs` | 2 の冪乗切り上げの純粋ビット演算証明 |
-| `tools/lean/product/StreamNumericAck/Matches.lean` | `extractedMatches` | `crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs` | 抽出した `NumericAck::matches` が全ビットで原典の数値の値比較 `specMatches`（`BoxesRunTime.equalsNumNum`）を判定する証明。同じ個体の比較は対象外（#78） |
-| `tools/lean/product/StreamNumericAck/IntegerRounding.lean` | `binary32Rounds` | `crates/stream/kernel-domain/src/actor_interop/numeric_ack.rs` | 全 i64 を binary32 へ1回だけ最近接偶数で丸める証明（#78） |
+| `tools/lean/product/StreamNumericAck/Matches.lean` | `extractedMatches` | `crates/stream/domain/src/actor_interop/numeric_ack.rs` | 抽出した `NumericAck::matches` が全ビットで原典の数値の値比較 `specMatches`（`BoxesRunTime.equalsNumNum`）を判定する証明。同じ個体の比較は対象外（#78） |
+| `tools/lean/product/StreamNumericAck/IntegerRounding.lean` | `binary32Rounds` | `crates/stream/domain/src/actor_interop/numeric_ack.rs` | 全 i64 を binary32 へ1回だけ最近接偶数で丸める証明（#78） |
 | `tools/lean/product/RoundUp/Proofs.lean` | `round_up_spec` | `crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs` | スケジューラ tick 切り上げの純粋計算証明 |
 | `tools/lean/product/RoundUpModel.lean` | `roundUp_on_grid` | `crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs` | `round_up` 参照モデルの格子整列証明 |
 | `tools/lean/tooling/ledger-domain/LedgerDomain/Goal.lean` | `goal_complete_iff` | `tools/ledger-domain/src/lib.rs` | 台帳ゴール完了判定器の純粋判定証明 |

@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::time::Duration;
 
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
+use fraktor_stream_domain::supervision::SupervisionDirective;
 
 use super::{
   source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},

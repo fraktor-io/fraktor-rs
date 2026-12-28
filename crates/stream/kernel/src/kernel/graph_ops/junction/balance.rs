@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_kernel_domain::graph_ops::BalanceDemand;
+use fraktor_stream_domain::graph_ops::BalanceDemand;
 
 use super::JunctionConfigError;
 use crate::kernel::{

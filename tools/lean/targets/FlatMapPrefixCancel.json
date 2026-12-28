@@ -1,11 +1,11 @@
 {
   "rust_paths": [
-    "crates/stream/kernel-domain/Cargo.toml",
-    "crates/stream/kernel-domain/src/lib.rs",
-    "crates/stream/kernel-domain/src/substream.rs",
-    "crates/stream/kernel-domain/src/substream/flat_map_prefix_cancel.rs",
-    "crates/stream/kernel-domain/src/substream/flat_map_prefix_downstream_action.rs",
-    "crates/stream/kernel-domain/src/substream/nested_cancel_policy.rs"
+    "crates/stream/domain/Cargo.toml",
+    "crates/stream/domain/src/lib.rs",
+    "crates/stream/domain/src/substream.rs",
+    "crates/stream/domain/src/substream/flat_map_prefix_cancel.rs",
+    "crates/stream/domain/src/substream/flat_map_prefix_downstream_action.rs",
+    "crates/stream/domain/src/substream/nested_cancel_policy.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -14,7 +14,7 @@
   ],
   "axioms_file": "product/FlatMapPrefixCancel/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/stream/kernel-domain",
+    "crate_dir": "crates/stream/domain",
     "start_from": "crate::substream::flat_map_prefix_cancel::FlatMapPrefixCancel::new,crate::substream::flat_map_prefix_cancel::FlatMapPrefixCancel::on_downstream_finish",
     "rustc_cap_lints": true,
     "cargo_args": [

@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::execution_context_id;
-use fraktor_stream_kernel_domain::interpreter::{DriverResumeDecision, ShellEventBudget};
+use fraktor_stream_domain::interpreter::{DriverResumeDecision, ShellEventBudget};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{

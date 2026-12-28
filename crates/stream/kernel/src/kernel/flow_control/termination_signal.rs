@@ -17,7 +17,7 @@
 //! The shared result of a kill switch and its listeners (`TerminationSignal`,
 //! `KillSwitch.scala:167-198`).
 
-use fraktor_stream_kernel_domain::termination_signal::TerminationState;
+use fraktor_stream_domain::termination_signal::TerminationState;
 
 use super::{signal_core::SignalCore, termination_listener::TerminationListener, KillSwitchOutcome};
 use crate::kernel::{

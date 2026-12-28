@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Raw-input and chunk-split property tests for `fraktor-stream-kernel-domain::compression`
+//! Raw-input and chunk-split property tests for `fraktor-stream-domain::compression`
 //! (`Crc32`, `GzipHeaderDecision`, `GzipFlags`, `GzipTrailerDecision`) and
 //! `Compression::gzip_decompress`, matching the stage 10B-2 Lean theorems in
 //! `tools/lean/product/StreamDomain/Proofs.lean`.
@@ -24,11 +24,11 @@ use std::slice;
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::Compression;
 use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
+use fraktor_stream_domain::compression::{Crc32, GzipFlags, GzipHeaderDecision, GzipTrailerDecision};
 use fraktor_stream_kernel::kernel::{
   compression::{Compressor, DataFormatError, GzipCompressor, ZipError, BEST_SPEED},
   error::StreamError,
 };
-use fraktor_stream_kernel_domain::compression::{Crc32, GzipFlags, GzipHeaderDecision, GzipTrailerDecision};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 use fraktor_testkit_pbt::{
   rng::SplitMix64,

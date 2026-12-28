@@ -57,7 +57,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | :--- | :--- | :--- |
 | `fraktor-stream-port` | 対応（Cargo 依存なし、`alloc` 使用） | `fraktor-stream-kernel` とホスト IO・コーデックを結ぶポートトレイト |
 | `fraktor-stream-typed` | 対応 (`alloc`) | `actor_flow`, `actor_sink`, `actor_source`, `materializer`, `pub_sub` |
-| `fraktor-stream-kernel-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
+| `fraktor-stream-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
 | `fraktor-stream-kernel` | 対応（`alloc`） | `kernel`（`attributes`、`boundary`、`dsl`、`error`、`materializer`）、`async_map`、`async_time` |
 | `fraktor-stream-adaptor-std` | `std` | `fraktor-stream-port` を実装する標準ライブラリ IO アダプター |
 | `fraktor-stream-adaptor-deflate` | `no_std` + `alloc` | `fraktor-stream-port` を実装する Deflate コーデックアダプター |

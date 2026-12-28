@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain` Wave 2 pure decision logic (#2788) against
+Proofs about `fraktor-stream-domain` Wave 2 pure decision logic (#2788) against
 Apache Pekko v2.0.0 (`ActorGraphInterpreter.scala:459-508,718-722,839-861`) and
 `crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt`:
 
@@ -17,7 +17,7 @@ import StreamWave2.Funs
 
 namespace StreamWave2.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 open interpreter.shell_event_budget
 open boundary.output_batch_flush_kind

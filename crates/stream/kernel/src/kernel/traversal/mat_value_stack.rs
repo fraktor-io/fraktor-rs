@@ -18,7 +18,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
+use fraktor_stream_domain::traversal::{MatOpKind, MatStackDelta};
 
 use super::MatValue;
 use crate::kernel::error::StreamError;

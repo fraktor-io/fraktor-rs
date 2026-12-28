@@ -3,7 +3,7 @@ import StreamNumericAck.Generated
 namespace StreamNumericAck.Equality
 
 open Aeneas Aeneas.Std Result
-open fraktor_stream_kernel_domain.actor_interop.numeric_ack
+open fraktor_stream_domain.actor_interop.numeric_ack
 
 def fieldEqual (unit maxExp a b : Nat) : Bool :=
   let sign (x : Nat) := x / (unit * (maxExp + 1))

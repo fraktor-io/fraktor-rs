@@ -21,7 +21,7 @@ use alloc::string::String;
 use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_stream_kernel_domain::actor_interop::WatchedStageKind;
+use fraktor_stream_domain::actor_interop::WatchedStageKind;
 
 /// Signals that the actor watched by `Flow.watch` (`"Watch"`) or `Flow.ask` (`"ask()"`)
 /// terminated before upstream finished.

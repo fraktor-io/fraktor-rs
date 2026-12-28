@@ -18,7 +18,7 @@
 
 use alloc::collections::{BTreeMap, VecDeque};
 
-use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
+use fraktor_stream_domain::async_slots::AsyncCallbackPhase;
 
 use super::FeedbackPromise;
 use crate::kernel::stage::{AsyncBinding, AsyncInput, InputAction};

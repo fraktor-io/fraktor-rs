@@ -23,6 +23,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_stream_domain::{port::PortPhase, supervision::SupervisionDirective};
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
   kernel::{
@@ -35,7 +36,6 @@ use fraktor_stream_kernel::{
     supervision::SupervisionDecider,
   },
 };
-use fraktor_stream_kernel_domain::{port::PortPhase, supervision::SupervisionDirective};
 use serde::{Deserialize, Serialize};
 
 use crate::substream_consumer::Consumer;

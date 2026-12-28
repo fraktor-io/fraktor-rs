@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_kernel_domain::graph_ops::{BroadcastCancelPolicy, BroadcastDemand};
+use fraktor_stream_domain::graph_ops::{BroadcastCancelPolicy, BroadcastDemand};
 
 use super::JunctionConfigError;
 use crate::kernel::{

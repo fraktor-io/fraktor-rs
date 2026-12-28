@@ -20,7 +20,7 @@ use alloc::{boxed::Box, format, string::String, vec};
 use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogClass, LogMarker};
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   actor_interop::{LogEventKind, LogLevelsPolicy},
   supervision::SupervisionOutcome,
 };

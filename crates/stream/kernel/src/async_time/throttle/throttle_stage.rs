@@ -20,7 +20,7 @@ use alloc::{boxed::Box, vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket;
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   async_time::{ThrottleDecision, ThrottleRate, ThrottleRateError},
   supervision::SupervisionOutcome,
 };

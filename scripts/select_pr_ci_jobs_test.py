@@ -106,7 +106,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
     def test_stream_kernel_runs_no_std_reentry_and_skips_other_heavy_jobs(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-stream-kernel.
-        files = ["crates/stream/kernel/src/lib.rs", "crates/stream/kernel-domain/src/attributes.rs"]
+        files = ["crates/stream/kernel/src/lib.rs", "crates/stream/domain/src/attributes.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
     def test_testkit_typed_only_skips_all_heavy_jobs(self) -> None:
@@ -908,10 +908,7 @@ class CiWorkflowWiringTests(unittest.TestCase):
     def test_quint_runs_when_quint_parts_succeeded_even_after_a_skipped_selector(self) -> None:
         # #2477: pr-ci-jobs is skipped on push and workflow_dispatch, so success() is false there.
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
-        for event, outputs, docs_only in (
-            ("push", None, None),
-            ("workflow_dispatch", None, None),
-        ):
+        for event, outputs, docs_only in (("push", None, None), ("workflow_dispatch", None, None)):
             context = _context(event, outputs, "all", docs_only)
             self.assertTrue(self._runs("quint-parts", context), event)
             self.assertTrue(self._runs("quint", {**context, "needs.quint-parts.result": "success"}), event)
@@ -980,15 +977,8 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertTrue(
             mod.needs_quint_pr_checks("pull_request", ["quint-fixtures/stream_byte_reader_le.json"], base_ref="main")
         )
-        for tooling_path in (
-            "tools/xtask/Cargo.lock",
-            "tools/xtask/xtask/src/main.rs",
-            "scripts/select_pr_ci_jobs.py",
-        ):
-            self.assertTrue(
-                mod.needs_quint_pr_checks("pull_request", [tooling_path], base_ref="main"),
-                tooling_path,
-            )
+        for tooling_path in ("tools/xtask/Cargo.lock", "tools/xtask/xtask/src/main.rs", "scripts/select_pr_ci_jobs.py"):
+            self.assertTrue(mod.needs_quint_pr_checks("pull_request", [tooling_path], base_ref="main"), tooling_path)
         self.assertFalse(
             mod.needs_quint_pr_checks("merge_group", ["quint-fixtures/stream_byte_reader_le.json"], base_ref="main")
         )
@@ -1103,7 +1093,9 @@ class FraktorCiGateTests(unittest.TestCase):
         for ran in ("", "false"):
             self.assertEqual(self._exit_code("success", "pull_request", "false", ITF_MBT_RAN=ran), 1, ran)
             self.assertEqual(
-                self._exit_code("success", "pull_request", "false", QUINT_PR_CHECKS_NEEDED="true", QUINT_PR_CHECKS_RAN=ran),
+                self._exit_code(
+                    "success", "pull_request", "false", QUINT_PR_CHECKS_NEEDED="true", QUINT_PR_CHECKS_RAN=ran
+                ),
                 1,
                 ran,
             )
@@ -1113,7 +1105,9 @@ class FraktorCiGateTests(unittest.TestCase):
                 ran,
             )
         self.assertEqual(
-            self._exit_code("success", "pull_request", "false", QUINT_PR_CHECKS_NEEDED="true", QUINT_PR_CHECKS_RAN="true"),
+            self._exit_code(
+                "success", "pull_request", "false", QUINT_PR_CHECKS_NEEDED="true", QUINT_PR_CHECKS_RAN="true"
+            ),
             0,
         )
 

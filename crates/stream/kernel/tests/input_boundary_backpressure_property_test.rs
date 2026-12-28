@@ -30,7 +30,7 @@
 
 use std::collections::BTreeSet;
 
-use fraktor_stream_kernel_domain::boundary::{BoundaryDemand, BoundaryDemandError, InputBufferBudget};
+use fraktor_stream_domain::boundary::{BoundaryDemand, BoundaryDemandError, InputBufferBudget};
 
 const SEED: u64 = 0x2306_BAC4_9E55_0001;
 const CASES: usize = 400;

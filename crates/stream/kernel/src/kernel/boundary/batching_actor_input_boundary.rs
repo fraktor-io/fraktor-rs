@@ -19,7 +19,7 @@
 
 use alloc::collections::VecDeque;
 
-use fraktor_stream_kernel_domain::boundary::{InputBufferBudget, InputBufferConfig, InputBufferError};
+use fraktor_stream_domain::boundary::{InputBufferBudget, InputBufferConfig, InputBufferError};
 
 use super::Subscription;
 use crate::kernel::{error::StreamError, sync::Arc};

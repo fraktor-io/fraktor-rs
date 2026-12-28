@@ -14,17 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Raw-input and chunk-split property tests for `fraktor-stream-kernel-domain::byte_string_parser`
+//! Raw-input and chunk-split property tests for `fraktor-stream-domain::byte_string_parser`
 //! and `ByteStringParserStage`, matching `StreamDomain.Proofs.parse_loop_fails_after_limit`.
 
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_domain::byte_string_parser::ParseRecursionBudget;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   io::{ByteReader, ByteStringParserStage, IllegalStateError, NextParseStep, ParseError, ParseResult, ParseStep},
 };
-use fraktor_stream_kernel_domain::byte_string_parser::ParseRecursionBudget;
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 use fraktor_testkit_pbt::{
   rng::SplitMix64,

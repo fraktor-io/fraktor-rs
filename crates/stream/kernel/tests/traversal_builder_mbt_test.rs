@@ -31,6 +31,7 @@ use std::sync::{
   Arc, Mutex,
 };
 
+use fraktor_stream_domain::traversal::KeepKind;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -38,7 +39,6 @@ use fraktor_stream_kernel::kernel::{
   stage::StageLogic,
   traversal::{MatValue, NotUsed, TraversalBuilder, TraversalStep},
 };
-use fraktor_stream_kernel_domain::traversal::KeepKind;
 use serde::Deserialize;
 use support::{load, mismatch, TestSystem};
 

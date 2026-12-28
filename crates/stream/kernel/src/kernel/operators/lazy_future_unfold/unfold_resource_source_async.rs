@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   actor::scheduler::{InlineTaskExecutor, TaskExecutor},
   pattern::detached::DetachedFuture,
 };
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
+use fraktor_stream_domain::supervision::SupervisionDirective;
 
 use crate::{
   async_map::StageFuture,

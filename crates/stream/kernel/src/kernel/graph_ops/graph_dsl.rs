@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 use core::any::type_name;
 
-use fraktor_stream_kernel_domain::graph_ops::{
+use fraktor_stream_domain::graph_ops::{
   FreePortSearch, GraphBuildStatus, GraphWiringError, MatOwnerCheck, PortBounds, PortSlot,
 };
 use portable_atomic::{AtomicUsize, Ordering};

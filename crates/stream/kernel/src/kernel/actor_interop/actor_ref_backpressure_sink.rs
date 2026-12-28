@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, Terminated},
   message::Message,
 };
-use fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer;
+use fraktor_stream_domain::actor_interop::BackpressureSinkBuffer;
 
 use super::{
   numeric_ack::{is_same_shared_float, numeric_ack_from_payload},

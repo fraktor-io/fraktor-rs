@@ -16,7 +16,7 @@
 
 //! One timer waiting in a [`StageTimerRegistry`](super::StageTimerRegistry).
 
-use fraktor_stream_kernel_domain::async_time::TimerCadence;
+use fraktor_stream_domain::async_time::TimerCadence;
 
 use super::TimerKey;
 

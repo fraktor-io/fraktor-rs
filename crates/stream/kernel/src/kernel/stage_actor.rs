@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, FunctionRef, Terminated},
   message::Message,
 };
-use fraktor_stream_kernel_domain::actor_interop::TerminatedRouting;
+use fraktor_stream_domain::actor_interop::TerminatedRouting;
 
 use crate::kernel::{
   error::StreamError,

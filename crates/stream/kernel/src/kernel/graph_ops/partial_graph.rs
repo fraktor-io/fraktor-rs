@@ -20,7 +20,7 @@
 use alloc::{string::String, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
+use fraktor_stream_domain::graph_ops::GraphWiringError;
 
 use super::{stage_node::StageNode, GraphDsl, Mat};
 use crate::kernel::{

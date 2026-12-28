@@ -18,7 +18,7 @@
 
 use core::task::Waker;
 
-use fraktor_stream_kernel_domain::async_slots::{DirectiveCache, HeadSlot, SlotTenancy};
+use fraktor_stream_domain::async_slots::{DirectiveCache, HeadSlot, SlotTenancy};
 
 use crate::{
   async_map::StageFuture,

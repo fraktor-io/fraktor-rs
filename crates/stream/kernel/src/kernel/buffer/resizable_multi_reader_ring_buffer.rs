@@ -18,7 +18,7 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use fraktor_stream_kernel_domain::buffer::RingBufferBounds;
+use fraktor_stream_domain::buffer::RingBufferBounds;
 
 use super::{BufferError, RingCursor};
 use crate::kernel::error::StreamError;

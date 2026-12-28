@@ -20,7 +20,7 @@ use alloc::{boxed::Box, vec};
 use core::marker::PhantomData;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, Terminated};
-use fraktor_stream_kernel_domain::actor_interop::WatchedStageKind;
+use fraktor_stream_domain::actor_interop::WatchedStageKind;
 
 use crate::kernel::{
   error::{StreamError, WatchedActorTerminatedError},

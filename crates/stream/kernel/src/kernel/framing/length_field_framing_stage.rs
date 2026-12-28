@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, vec};
 
 use fraktor_actor_kernel::kernel::bytes::{byte_iterator::ByteOrder, byte_string::ByteString};
-use fraktor_stream_kernel_domain::framing::LengthFieldDecision;
+use fraktor_stream_domain::framing::LengthFieldDecision;
 
 use super::FramingError;
 use crate::kernel::{

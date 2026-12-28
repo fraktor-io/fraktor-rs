@@ -37,6 +37,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::bytes::{byte_iterator::ByteOrder, byte_string::ByteString};
+use fraktor_stream_domain::framing::{FrameLengthLimit, LengthFieldDecision, OuterByteClass};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -48,7 +49,6 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_kernel_domain::framing::{FrameLengthLimit, LengthFieldDecision, OuterByteClass};
 use serde::Deserialize;
 
 const LIMIT: usize = 10_000;

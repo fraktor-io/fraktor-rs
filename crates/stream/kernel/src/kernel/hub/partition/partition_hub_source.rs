@@ -16,7 +16,7 @@
 
 //! The source that a [`PartitionHub`](super::PartitionHub) materializes.
 
-use fraktor_stream_kernel_domain::hub::PartitionIntake;
+use fraktor_stream_domain::hub::PartitionIntake;
 
 use super::{consumer_logic, consumer_queues::SharedQueues};
 use crate::kernel::{

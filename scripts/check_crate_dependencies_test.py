@@ -204,13 +204,13 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-actor", "dev"),
                 ("tokio", None),
             ),
-            package("fraktor-stream-kernel-domain"),
+            package("fraktor-stream-domain"),
             package("fraktor-stream-port"),
             package(
                 "fraktor-stream-kernel",
                 ("fraktor-actor-port", None),
                 ("fraktor-actor-kernel", None),
-                ("fraktor-stream-kernel-domain", None),
+                ("fraktor-stream-domain", None),
                 ("fraktor-stream-port", None),
             ),
             package("fraktor-stream-adaptor-std", ("fraktor-stream-port", None)),
@@ -226,7 +226,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 "fraktor-stream",
                 ("fraktor-actor-kernel", None),
                 ("fraktor-stream-kernel", None),
-                ("fraktor-stream-kernel-domain", None),
+                ("fraktor-stream-domain", None),
                 ("fraktor-stream-port", None),
                 ("fraktor-stream-adaptor-std", None),
                 ("fraktor-stream-adaptor-deflate", None),
@@ -375,8 +375,8 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-stream-adaptor-deflate is missing from Cargo metadata",
                 "fraktor-stream-adaptor-std is missing from Cargo metadata",
                 "fraktor-stream-adaptor-zstd is missing from Cargo metadata",
+                "fraktor-stream-domain is missing from Cargo metadata",
                 "fraktor-stream-kernel is missing from Cargo metadata",
-                "fraktor-stream-kernel-domain is missing from Cargo metadata",
                 "fraktor-stream-port is missing from Cargo metadata",
                 "fraktor-stream-testkit is missing from Cargo metadata",
                 "fraktor-stream-typed is missing from Cargo metadata",
@@ -397,7 +397,7 @@ class CrateDependenciesTest(unittest.TestCase):
         for name in (
             "fraktor-actor-kernel-domain",
             "fraktor-actor-typed-domain",
-            "fraktor-stream-kernel-domain",
+            "fraktor-stream-domain",
             "fraktor-persistence-domain",
             "fraktor-persistence-typed-domain",
         ):
@@ -916,7 +916,7 @@ class CrateDependenciesTest(unittest.TestCase):
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
         metadata = workspace(adaptor)
         typed = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream-typed")
-        typed["dependencies"].append({"name": "fraktor-stream-kernel-domain", "kind": None})
+        typed["dependencies"].append({"name": "fraktor-stream-domain", "kind": None})
         replay = {"name": "fraktor-testkit-itf", "kind": "dev"}
         typed["dependencies"].append(replay)
         self.assertEqual(violations(metadata), [])

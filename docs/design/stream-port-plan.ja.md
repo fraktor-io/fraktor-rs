@@ -12,7 +12,7 @@
 
 ## 結論
 
-1. **crate は actor と同じ形にそろえ、domain の crate を足す。** `fraktor-stream-kernel-domain`（判定と値。no_std・依存なし）、`fraktor-stream-port`、`fraktor-stream-kernel`、`fraktor-stream-adaptor-std`、`fraktor-stream-adaptor-tokio`、バンドル `fraktor-stream`、`fraktor-stream-testkit`、`fraktor-stream-typed` である。依存は一方向で、kernel は adaptor を知らない（§1）。crate は中身が入る段で作り、依存の向きの表は段1で、まだ無い crate の名前も含めて入れる（オーナー判断3）。
+1. **crate は actor と同じ形にそろえ、domain の crate を足す。** `fraktor-stream-domain`（判定と値。no_std・依存なし）、`fraktor-stream-port`、`fraktor-stream-kernel`、`fraktor-stream-adaptor-std`、`fraktor-stream-adaptor-tokio`、バンドル `fraktor-stream`、`fraktor-stream-testkit`、`fraktor-stream-typed` である。依存は一方向で、kernel は adaptor を知らない（§1）。crate は中身が入る段で作り、依存の向きの表は段1で、まだ無い crate の名前も含めて入れる（オーナー判断3）。
 2. **中心は「1つの島を1つの actor が単一スレッドで回す」形をそのまま写す。** 島の中の GraphInterpreter は接続と stage を添字で持ち、`Arc` もロックも使わない。`Arc` が要るのは島の外から入る口（非同期の callback、`Sink.asPublisher` の仮の publisher、KillSwitch、Hub、キュー）と、島をまたぐ失敗の値だけで、そこでもロックの中から callback を呼ばない（§2）。
 3. **島の境目の要求の規約（Publisher・Subscriber・Subscription の形）は、公開の相互運用と切り離して段1から内部に持つ。** 原典の島の境目（`impl/PhasedFusingActorMaterializer.scala:795-829`）と `TestSource`・`TestSink`（`stream-testkit/.../StreamTestKit.scala:1133-1150`）がこの規約の上にあるからである。Reactive Streams の crate との公開の相互運用は決めずに案だけにする（§3.2）。
 4. **段の中の利用者の関数の失敗は、既定は原典と同じ `map(f)` の形で、std では panic を捕まえて decider に渡す。** 失敗を `Result` で返す `try_map` などは、既定を変えない拡張として足す（オーナー判断2、§2.3）。
@@ -27,7 +27,7 @@
 | 決め | 中身 | 出どころ |
 |:---|:---|:---|
 | crate の形 | actor と同じ形（port・kernel・adaptor-std・adaptor-tokio・バンドル）にそろえ、Lean で証明する判定と値は依存の無い domain の crate に置く案を出す | オーナー 2026-12-07 |
-| 判断1 | 案A：`fraktor-stream-kernel-domain` を置く。入れるもの・入れないものは §1.2 の線引き | オーナー |
+| 判断1 | 案A：`fraktor-stream-domain` を置く。入れるもの・入れないものは §1.2 の線引き | オーナー |
 | 判断2 | 案E2：既定の `map` は原典と同じにし、`try_map` などの `Result` の版を拡張として足す。no_std の穴は前例（#730・#737）と違うので、オーナーへの伺いが要る。伺いは stream の実装の開始を伺うときに一緒に出す。それまでは §2.3 に案を「オーナー未承認」として並べ、`docs/pekko-differences.md` は触らない | オーナー |
 | 判断3 | 案T1：crate は中身が入る段で作る。`scripts/check_crate_dependencies.py` の依存の向きの表は段1で、まだ無い crate も含めて入れる | オーナー |
 | 判断4 | まず L3（`LockCell` を `fraktor-actor-port` へ移す）を調べ、合わなければ L1。調べた結果は §2.15 で、L1 にした（オーナーが了承） | オーナー |
@@ -43,7 +43,7 @@
 ### 1.1 crate と依存の向き
 
 ```text
-fraktor-stream (バンドル) ──┬──> fraktor-stream-kernel ──┬──> fraktor-stream-kernel-domain
+fraktor-stream (バンドル) ──┬──> fraktor-stream-kernel ──┬──> fraktor-stream-domain
                             │                          ├──> fraktor-stream-port
                             │                          ├──> fraktor-actor-kernel ──> (actor の port・domain)
                             │                          └──> fraktor-actor-port
@@ -56,9 +56,9 @@ fraktor-stream-typed ──> fraktor-stream-kernel, fraktor-actor-typed
 
 | crate | 本番の依存（fraktor の中） | 環境 | 作る段 |
 |:---|:---|:---|:---|
-| `fraktor-stream-kernel-domain` | なし（外の crate も無し） | no_std | 段1 |
+| `fraktor-stream-domain` | なし（外の crate も無し） | no_std | 段1 |
 | `fraktor-stream-port` | なし | no_std | 段10（io）。それまで外と話す出力が無い |
-| `fraktor-stream-kernel` | stream-kernel-domain、stream-port（段10 から）、actor-kernel、actor-port | no_std（alloc） | 段1 |
+| `fraktor-stream-kernel` | stream-domain、stream-port（段10 から）、actor-kernel、actor-port | no_std（alloc） | 段1 |
 | `fraktor-stream-adaptor-std` | stream-port | std | 段10 |
 | `fraktor-stream-adaptor-tokio` | stream-port | std / tokio | tokio の実装が要る段（段10 の TCP の案による） |
 | `fraktor-stream`（バンドル） | stream-kernel、stream-adaptor-std、stream-adaptor-tokio（feature）、stream-port、`fraktor-actor` | 既定 std | 組み立てが要る最初の段（段10） |
@@ -81,7 +81,7 @@ fraktor-stream-typed ──> fraktor-stream-kernel, fraktor-actor-typed
 
 ### 1.2 domain の crate（判断1：案A）
 
-`fraktor-stream-kernel-domain` は `fraktor-actor-kernel-domain`（#1760）と同じ作りにする。no_std、`publish = false`、依存なし、利用者に見せない。kernel は判定を呼ぶ殻で、ロック・時間で変わる状態・並行・入出力は kernel に残す。
+`fraktor-stream-domain` は `fraktor-actor-kernel-domain`（#1760）と同じ作りにする。no_std、`publish = false`、依存なし、利用者に見せない。kernel は判定を呼ぶ殻で、ロック・時間で変わる状態・並行・入出力は kernel に残す。
 
 | domain に入れる判定と値 | 原典 | 試作 |
 |:---|:---|:---|
@@ -138,9 +138,9 @@ Lean にかけるのは上の表の「入れる」の行だけで、Charon・Aen
 
 | crate | 許す依存（fraktor の中） |
 |:---|:---|
-| `fraktor-stream-kernel-domain` | なし（外の crate も、dev も build も無し） |
+| `fraktor-stream-domain` | なし（外の crate も、dev も build も無し） |
 | `fraktor-stream-port` | なし |
-| `fraktor-stream-kernel` | stream-kernel-domain、stream-port、actor-kernel、actor-port |
+| `fraktor-stream-kernel` | stream-domain、stream-port、actor-kernel、actor-port |
 | `fraktor-stream-adaptor-std`・`-tokio` | stream-port |
 | `fraktor-stream` | 上のすべてと `fraktor-actor` |
 | `fraktor-stream-testkit` | stream-kernel、`fraktor-testkit` |

@@ -27,6 +27,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_stream_domain::port::PortPhase;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -39,7 +40,6 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   substream::sink::SubSink,
 };
-use fraktor_stream_kernel_domain::port::PortPhase;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, Config as TestRunner, RunConfig, TestConfig},

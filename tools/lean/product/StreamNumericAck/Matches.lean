@@ -9,7 +9,7 @@ import StreamNumericAck.Widen
 namespace StreamNumericAck.Matches
 
 open Aeneas Aeneas.Std Result
-open fraktor_stream_kernel_domain.actor_interop.numeric_ack
+open fraktor_stream_domain.actor_interop.numeric_ack
 open StreamNumericAck.Specification StreamNumericAck.Equality StreamNumericAck.IntegerRounding
 
 /-- Scala's numeric `==` between the values of two acknowledgements: both sides compared in the

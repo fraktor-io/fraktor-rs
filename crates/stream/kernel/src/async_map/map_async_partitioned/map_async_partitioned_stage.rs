@@ -24,7 +24,7 @@ use core::{
 };
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
-use fraktor_stream_kernel_domain::{
+use fraktor_stream_domain::{
   async_slots::{InFlightBudget, MapAsyncParallelism},
   supervision::SupervisionDirective,
 };

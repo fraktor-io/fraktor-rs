@@ -1,5 +1,5 @@
 /-
-Proofs about `fraktor-stream-kernel-domain::async_time` (#1893, stage 6B-1) against the
+Proofs about `fraktor-stream-domain::async_time` (#1893, stage 6B-1) against the
 stage 6A Quint specifications:
 
 | Theorem | Quint spec | Quint invariant / action / operator |
@@ -52,7 +52,7 @@ import StreamStage6.Funs
 
 namespace StreamStage6.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 abbrev ThrottleRate := async_time.throttle_rate.ThrottleRate
 abbrev ThrottleMode := async_time.throttle_mode.ThrottleMode

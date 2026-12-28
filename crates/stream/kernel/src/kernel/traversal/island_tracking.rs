@@ -18,7 +18,7 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use fraktor_stream_kernel_domain::traversal::{IslandCursor, WireLocality};
+use fraktor_stream_domain::traversal::{IslandCursor, WireLocality};
 
 use crate::kernel::error::StreamError;
 use alloc::vec;

@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_kernel_domain::graph_ops::OrElseInput;
+use fraktor_stream_domain::graph_ops::OrElseInput;
 
 use crate::kernel::{
   error::StreamError,

@@ -1,9 +1,9 @@
 {
   "rust_paths": [
-    "crates/stream/kernel-domain/Cargo.toml",
-    "crates/stream/kernel-domain/src/lib.rs",
-    "crates/stream/kernel-domain/src/termination_signal.rs",
-    "crates/stream/kernel-domain/src/termination_signal/*"
+    "crates/stream/domain/Cargo.toml",
+    "crates/stream/domain/src/lib.rs",
+    "crates/stream/domain/src/termination_signal.rs",
+    "crates/stream/domain/src/termination_signal/*"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -12,7 +12,7 @@
   ],
   "axioms_file": "product/StreamStage8/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/stream/kernel-domain",
+    "crate_dir": "crates/stream/domain",
     "start_from": "crate::termination_signal::termination_state::TerminationState::new,crate::termination_signal::termination_state::TerminationState::try_complete,crate::termination_signal::termination_state::TerminationState::register,crate::termination_signal::termination_state::TerminationState::signal",
     "rustc_cap_lints": true,
     "cargo_args": [

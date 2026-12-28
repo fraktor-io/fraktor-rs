@@ -33,7 +33,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 ### 2.1 `port_protocol.qnt` → `crates/stream/kernel/tests/quint_replays/port_protocol_mbt_test.rs`
 
 - 再生登録：`mbt-replays/stream-port-protocol.json`（名前付きの run）、`mbt-replays/stream-port-protocol-walks.json`（乱数の経路）、`mbt-replays/stream-port-protocol-mutants.json`（負の対照）
-- 対象 Rust 実装：`fraktor-stream-kernel-domain::port_state`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
+- 対象 Rust 実装：`fraktor-stream-domain::port_state`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
 
 | Quint `run` | 種別 | Stage 1B Rust 再生テスト関数 | 検証内容・壊した版（負の対照） |
 |---|---|---|---|
@@ -56,7 +56,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 ### 2.2 `stage_lifecycle.qnt` → `crates/stream/kernel/tests/stage_lifecycle_mbt_test.rs`
 
 - 再生登録予定：`mbt-replays/stream-stage-lifecycle.json`
-- 対象 Rust 実装：`fraktor-stream-kernel-domain::stage_shutdown`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
+- 対象 Rust 実装：`fraktor-stream-domain::stage_shutdown`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
 
 | Quint `run` | 種別 | Stage 1B Rust 再生テスト関数 | 検証内容・壊した版（負の対照） |
 |---|---|---|---|
@@ -91,7 +91,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 ### 2.4 `boundary_demand.qnt` → `crates/stream/kernel/tests/boundary_demand_mbt_test.rs`
 
 - 再生登録予定：`mbt-replays/stream-boundary-demand.json`
-- 対象 Rust 実装：`fraktor-stream-kernel-domain::boundary_demand`＋`fraktor-stream-kernel::kernel::boundary::{BatchingActorInputBoundary, ActorOutputBoundary}`
+- 対象 Rust 実装：`fraktor-stream-domain::boundary_demand`＋`fraktor-stream-kernel::kernel::boundary::{BatchingActorInputBoundary, ActorOutputBoundary}`
 
 | Quint `run` | 種別 | Stage 1B Rust 再生テスト関数 | 検証内容・壊した版（負の対照） |
 |---|---|---|---|
@@ -108,13 +108,13 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 
 ---
 
-## 3. `fraktor-stream-kernel-domain` Lean 4 定理証明対象設計
+## 3. `fraktor-stream-domain` Lean 4 定理証明対象設計
 
-`fraktor-stream-kernel-domain`（no_std・外部依存なし・`publish = false`）に配置し、Stage 1B で Charon・Aeneas により `tools/lean/` へ抽出して `sorry` なしで証明する純粋判定と定理文を以下に定める。
+`fraktor-stream-domain`（no_std・外部依存なし・`publish = false`）に配置し、Stage 1B で Charon・Aeneas により `tools/lean/` へ抽出して `sorry` なしで証明する純粋判定と定理文を以下に定める。
 
 ### 3.1 証明対象一覧と定理文
 
-| モジュール（`crates/stream/kernel-domain/src/`） | 純粋関数・値型 | 原典 `file:line` | Lean 4 定理文（概要） |
+| モジュール（`crates/stream/domain/src/`） | 純粋関数・値型 | 原典 `file:line` | Lean 4 定理文（概要） |
 |---|---|---|---|
 | `port_state.rs` | `PortState`、`pull_in`、`deliver_pull`、`push_out`、`deliver_push`、`complete_out`、`fail_out`、`cancel_in`、`decode_event` | `GraphInterpreter.scala:46-58,646-700,884-935`、`GraphStage.scala:735-752,872-893` | 1. `theorem pull_preserves_phase_exclusivity`: 活性相が高々 1 つの状態から `pull_in` が成功した後の状態も活性相が高々 1 つ。<br>2. `theorem push_requires_out_ready`: `push_out` が `Ok` を返すならば入力状態は `OutReady` かつ未閉鎖。<br>3. `theorem decode_never_push_after_cancel`: `InClosed` が立った状態に対して `decode_event` は `PortEvent.Push` を返さない。<br>4. `theorem decode_push_before_close`: `OutClosed ∧ Pushing ∧ ¬InClosed` が同時に立つとき `decode_event` は `PortEvent.PushAndReenqueueClose` を返す。<br>5. `theorem fail_sets_out_closed`: `fail_out` 後の状態で `InFailed` が立つならば必ず `OutClosed` が立つ。 |
 | `boundary_demand.rs` | `request_batch_size(buf_size)`、`dequeue_replenish(batch_rem, batch_size, upstream_completed)`、`add_demand_saturating(current, n)`、`consume_demand(current)` | `ActorGraphInterpreter.scala:174,209-223,295-299,457-461,584-594` | 1. `theorem batch_size_bounds`: `size > 0` に対して `1 ≤ request_batch_size size ∧ request_batch_size size ≤ size`。<br>2. `theorem replenish_preserves_budget`: `batch_rem ≤ batch_size` かつ予算不変条件を満たすとき、`dequeue_replenish` 後も `in_flight + buf_count ≤ buf_size`。<br>3. `theorem saturating_demand_never_negative`: `n ≥ 1` かつ `d ≥ 0` のとき `d ≤ add_demand_saturating d n ≤ i64::MAX`。<br>4. `theorem consume_demand_decrements_positive`: `d > 0` に対して `consume_demand d = d - 1`（原典 `ActorGraphInterpreter.scala:458` の減算契約）。<br>5. `theorem non_positive_request_rejected`: `n < 1` に対して `validate_request n = Err(NonPositiveRequest)`。 |
@@ -126,7 +126,7 @@ Stage 1B（legacy-1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 
 
 オーナー方針（厳格 4 類：①内部可変性・ロック・スレッド・並行・スケジューラ駆動、②I/O・FFI・外部環境アダプタ、③CI・スクリプト・文書・テストハーネスのみ、④薄い委譲・型配線）に従い、4 つの `.qnt` の項目のうち純粋判定へ切り出せないもののみを `Lean 対象外` とする。
 
-| `.qnt` | `Lean` legacy-1884（Stage 1B で `fraktor-stream-kernel-domain` へ切り出し Lean 4 証明） | `Lean 対象外`（厳格 4 類根拠＋代替検証） |
+| `.qnt` | `Lean` legacy-1884（Stage 1B で `fraktor-stream-domain` へ切り出し Lean 4 証明） | `Lean 対象外`（厳格 4 類根拠＋代替検証） |
 |---|---|---|
 | `port_protocol.qnt` | `atMostOneActivePhase`, `noPushWithoutPull`, `noPushDeliveredAfterCancel`, `pendingPushDeliveredBeforeClose`, `terminalSignalAtMostOnce`, `failedFlagRequiresOutClosed`, `pullIn`, `deliverPull`, `pushOut`, `deliverPush`, `completeOut`, `failOut`, `cancelIn`, `deliverCancel`, `deliverCompleteOrFail`, `dropStaleClosedEvent` | `idle`（④モデル終端の stutter 補助。Quint/Apalache が検証） |
 | `stage_lifecycle.qnt` | `noFinalizationWhilePortsOpenOrKeepGoing`, `failStageMarksOutClosed`, `closeInPort`, `closeOutPort`, `enableKeepGoing`, `disableKeepGoing`, `completeStageAction`, `failStageAction` | `preStartAtMostOnce`, `postStopAtMostOnce`, `postStopRequiresPreStart`, `noHandlerBeforeStartOrAfterStop`, `preStartStage`, `finalizeStageAction`, `idle`（①GraphInterpreter 内のステージ寿命・可変ハンドラ表駆動の順序性質。Quint/Apalache＋Stage 1B MBT が検証） |

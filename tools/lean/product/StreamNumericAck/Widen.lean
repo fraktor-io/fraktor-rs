@@ -117,7 +117,7 @@ theorem orAdd {high low k : Nat} (lowFits : low < 2 ^ k) (aligned : high % 2 ^ k
   exact (Nat.two_pow_add_eq_or_of_lt lowFits a).symm
 
 open Aeneas Aeneas.Std Result
-open fraktor_stream_kernel_domain.actor_interop.numeric_ack
+open fraktor_stream_domain.actor_interop.numeric_ack
 
 theorem extractedWidenValue (x : U32) : widen x ⦃ out => out.val = widenNat x.val ⦄ := by
   have bounded : x.val < 4294967296 := by scalar_tac

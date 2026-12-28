@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec};
 
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
+use fraktor_stream_domain::supervision::SupervisionDirective;
 
 use crate::kernel::{
   error::StreamError,

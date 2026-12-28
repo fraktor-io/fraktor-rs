@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::mem;
 
-use fraktor_stream_kernel_domain::async_time::{TimerCadence, TimerSlot};
+use fraktor_stream_domain::async_time::{TimerCadence, TimerSlot};
 
 use super::{ScheduledTimer, TimerHandler, TimerKey};
 use crate::kernel::sync::Arc;

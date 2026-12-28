@@ -26,13 +26,13 @@ extern crate fraktor_actor;
 
 use std::collections::BTreeMap;
 
+use fraktor_stream_domain::port::PortPhase;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, ConnectionSnapshotState, GraphInterpreter},
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_kernel_domain::port::PortPhase;
 use serde::Deserialize;
 
 const IN: InletId = InletId::new(0);

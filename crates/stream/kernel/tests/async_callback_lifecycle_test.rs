@@ -34,12 +34,12 @@ use std::{
   task::{Context, Wake, Waker},
 };
 
+use fraktor_stream_domain::async_slots::AsyncCallbackPhase;
 use fraktor_stream_kernel::kernel::{
   error::{StreamDetachedError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
 const EVENT_LIMIT: usize = 1_000;
 

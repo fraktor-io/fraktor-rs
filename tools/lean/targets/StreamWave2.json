@@ -1,12 +1,12 @@
 {
   "rust_paths": [
-    "crates/stream/kernel-domain/Cargo.toml",
-    "crates/stream/kernel-domain/src/lib.rs",
-    "crates/stream/kernel-domain/src/interpreter.rs",
-    "crates/stream/kernel-domain/src/interpreter/shell_event_budget.rs",
-    "crates/stream/kernel-domain/src/boundary.rs",
-    "crates/stream/kernel-domain/src/boundary/output_batch_flush_kind.rs",
-    "crates/stream/kernel-domain/src/boundary/output_batch_policy.rs"
+    "crates/stream/domain/Cargo.toml",
+    "crates/stream/domain/src/lib.rs",
+    "crates/stream/domain/src/interpreter.rs",
+    "crates/stream/domain/src/interpreter/shell_event_budget.rs",
+    "crates/stream/domain/src/boundary.rs",
+    "crates/stream/domain/src/boundary/output_batch_flush_kind.rs",
+    "crates/stream/domain/src/boundary/output_batch_policy.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -15,7 +15,7 @@
   ],
   "axioms_file": "product/StreamWave2/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/stream/kernel-domain",
+    "crate_dir": "crates/stream/domain",
     "start_from": "crate::interpreter::shell_event_budget::ShellEventBudget::shell_event_limit,crate::interpreter::shell_event_budget::ShellEventBudget::interpreter_limit,crate::interpreter::shell_event_budget::ShellEventBudget::remaining_actor_quota,crate::interpreter::shell_event_budget::ShellEventBudget::should_yield_turn,crate::boundary::output_batch_policy::OutputBatchPolicy::needs_flush_before_enqueue,crate::boundary::output_batch_policy::OutputBatchPolicy::flush_kind,crate::boundary::output_batch_policy::OutputBatchPolicy::next_len_after_enqueue,crate::boundary::output_batch_policy::OutputBatchPolicy::should_batch,crate::boundary::output_batch_policy::OutputBatchPolicy::sends_immediately",
     "rustc_cap_lints": true,
     "cargo_args": [

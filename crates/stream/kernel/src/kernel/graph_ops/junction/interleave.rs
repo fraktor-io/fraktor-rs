@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_kernel_domain::graph_ops::InterleaveCursor;
+use fraktor_stream_domain::graph_ops::InterleaveCursor;
 
 use super::JunctionConfigError;
 use crate::kernel::{

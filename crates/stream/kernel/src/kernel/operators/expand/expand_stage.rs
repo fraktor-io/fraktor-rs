@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::error::Error;
 
-use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
+use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use super::{ExpandIter, Expander, ExtrapolationExpander, IteratorExpander};
 use crate::kernel::operators::FlowStage;

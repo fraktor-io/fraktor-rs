@@ -18,7 +18,7 @@
 
 use core::task::Waker;
 
-use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
+use fraktor_stream_domain::async_slots::AsyncCallbackPhase;
 
 use super::{AsyncFeedback, CallbackShared, CallbackWaker, FeedbackPromise};
 use crate::kernel::{

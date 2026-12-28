@@ -19,7 +19,7 @@ use super::inventory::Inventory;
 pub(super) const LEDGER: &str = "docs/verification/public-api-coverage.tsv";
 pub(super) const PROFILES: &str = "docs/verification/public-api-evidence.json";
 pub(super) const BASELINE: &str = "docs/verification/public-api-baseline.sha256";
-pub(super) const BASELINE_SNAPSHOT_HASH: &str = "60576e7cf5c95bcb0b996975647febf7c7fbeff3ea6c44de2ae5a5159fade1d8";
+pub(super) const BASELINE_SNAPSHOT_HASH: &str = "3c718e4ad30d72b66feb263e4bb4f6cabda0f8c24d7b82be9882f4aaeabcac49";
 pub(super) const AXES: [&str; 4] = ["quint", "mbt", "pbt", "lean"];
 const TESTKITS: [&str; 3] = ["fraktor_testkit::", "fraktor_testkit_typed::", "fraktor_stream_testkit::"];
 const EMPTY_REASONS: [&str; 10] = ["", "-", "なし", "None", "none", "N/A", "n/a", "TBD", "TODO", ""];

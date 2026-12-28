@@ -26,6 +26,7 @@ mod support {
 
 use std::sync::{Arc, Mutex};
 
+use fraktor_stream_domain::supervision::SupervisionDirective;
 use fraktor_stream_kernel::kernel::{
   attributes::{AsyncBoundaryAttribute, Attributes, DispatcherAttribute},
   error::StreamError,
@@ -34,7 +35,6 @@ use fraktor_stream_kernel::kernel::{
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
-use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 use serde::Deserialize;
 use support::{load, mismatch};
 

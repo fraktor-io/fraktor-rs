@@ -23,7 +23,7 @@ use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel_domain::tls::{
+use fraktor_stream_domain::tls::{
   unwrap::{TlsUnwrapHandshake, TlsUnwrapStatus},
   TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput,
 };

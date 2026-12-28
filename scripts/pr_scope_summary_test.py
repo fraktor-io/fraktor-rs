@@ -56,7 +56,7 @@ class PrScopeSummaryTest(unittest.TestCase):
             touched_crates=(
                 "fraktor-stream",
                 "fraktor-stream-kernel",
-                "fraktor-stream-kernel-domain",
+                "fraktor-stream-domain",
                 "fraktor-stream-port",
                 "fraktor-stream-testkit",
             ),
@@ -228,12 +228,9 @@ class PrScopeSummaryTest(unittest.TestCase):
             repo = Path(tmp)
             _init_repo(
                 repo,
-                (
-                    ("fraktor-actor-kernel", "crates/actor/kernel"),
-                    ("fraktor-stream-kernel-domain", "crates/stream/kernel-domain"),
-                ),
+                (("fraktor-actor-kernel", "crates/actor/kernel"), ("fraktor-stream-domain", "crates/stream/domain")),
             )
-            shutil.rmtree(repo / "crates/stream/kernel-domain")
+            shutil.rmtree(repo / "crates/stream/domain")
             (repo / "Cargo.toml").write_text(
                 '[workspace]\nmembers = ["crates/actor/kernel"]\nresolver = "2"\n', encoding="utf-8"
             )
@@ -241,7 +238,7 @@ class PrScopeSummaryTest(unittest.TestCase):
             base = pr_scope_summary.detect_base_ref(repo, "origin/main")
             assert base is not None
             report = pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
-            self.assertEqual(report.touched_crates, ("fraktor-stream-kernel-domain",))
+            self.assertEqual(report.touched_crates, ("fraktor-stream-domain",))
             self.assertIn("domain-lean", report.layers)
 
         # 2. Moving a crate from flat to 2-level counts old and new paths as one crate.

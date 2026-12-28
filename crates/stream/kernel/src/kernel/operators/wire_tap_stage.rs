@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec};
 
-use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
+use fraktor_stream_domain::supervision::SupervisionOutcome;
 
 use super::{FlowStage, PullUpstreamOutHandler};
 use crate::kernel::{

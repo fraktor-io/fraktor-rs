@@ -3,7 +3,7 @@
 // port protocol including Stage 2 event chasing (Pekko v2.0.0,
 // commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
-// PortPhase (crates/stream/kernel-domain/src/port/port_phase.rs)
+// PortPhase (crates/stream/domain/src/port/port_phase.rs)
 // is encoded by exactly one of inReady, pulling, pushing and outReady.
 // port_protocol_mbt_test.rs compares it with GraphInterpreter::port_state.
 //
