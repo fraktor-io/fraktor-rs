@@ -19,3 +19,4 @@
 mod connection_mbt_test;
 mod connection_test;
 mod scene;
+mod stage_test;

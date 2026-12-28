@@ -885,6 +885,8 @@ dependencies = [
 name = "fraktor-stream-adaptor-tokio"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor",
+ "fraktor-stream-kernel",
  "fraktor-stream-port",
  "fraktor-testkit-itf",
  "quint-connect",

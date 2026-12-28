@@ -39,7 +39,9 @@ fn is_error(event: &TcpConnectionEvent) -> bool {
 /// Registers a stream, and returns its connection with the next event of it.
 fn stream(established: TokioEstablishedTcpConnection) -> impl AsyncFnMut(Option<&[u8]>) -> TcpConnectionEvent {
   let (woken, mut wake_ups) = unbounded_channel();
-  let mut port: TokioTcpConnection = established.register(move || woken.send(()).unwrap_or_default());
+  let mut port: Option<TokioTcpConnection> = None;
+  established.register(|connection| port = Some(connection), move || woken.send(()).unwrap_or_default());
+  let mut port = port.expect("attached connection");
   async move |written| {
     match written {
       | Some(bytes) => port.write(bytes.to_vec()).expect("write"),
