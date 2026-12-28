@@ -123,7 +123,7 @@ fn each_registered_replay_is_checked_on_the_cached_shard_that_runs_it() {
 
 /// A crate lies at `crates/<group>/<role>`, and the suites of `crates/<group>-typed` run with those of `<group>`,
 /// whose crates they build too. The suites with a manifest of their own choose a group, and the examples, which lie
-/// outside `crates/`, replay an edge gateway.
+/// outside `crates/`, run with the edge crates.
 #[test]
 fn a_suite_names_the_group_of_its_crate() {
   let mut groups = BTreeMap::from([("fraktor-examples".to_owned(), "edge".to_owned())]);

@@ -12,6 +12,10 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
+name = "coordination_lease_mbt_test"
+path = "tests/coordination_lease_mbt_test.rs"
+
+[[test]]
 name = "edge_gateway_lifecycle_mbt_test"
 path = "tests/edge_gateway_lifecycle_mbt_test.rs"
 
