@@ -35,6 +35,8 @@ quint:
     - spec: crates/actor/kernel/specs/interface/event_bus_classification_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/event_bus_cleanup_impl.qnt
+      # `invariant` joins the term of `contractKept` itself, the form that `xtask spec-kind` looks for.
+      extra_invariants: [contractKept]
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt
       model_internal: [init, step]
