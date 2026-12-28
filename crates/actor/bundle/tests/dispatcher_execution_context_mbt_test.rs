@@ -23,12 +23,12 @@ use std::{
   any::{self, Any, TypeId},
   cell::RefCell,
   collections::BTreeSet,
-  env, io,
+  env, io, iter, mem,
   num::NonZeroUsize,
   panic::{self, AssertUnwindSafe},
   rc::Rc,
   sync::{
-    atomic::{AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc, Arc, Mutex,
   },
   thread::{self, ThreadId},
@@ -57,8 +57,8 @@ use fraktor_actor_kernel::kernel::{
   pattern::circuit_breaker::{CircuitBreaker, CircuitBreakerSettings},
 };
 use fraktor_actor_port::{
-  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution,
-  Runnable,
+  scheduler::TickOutcome, thread::NoThread, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure,
+  RejectedExecution, Runnable,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
@@ -135,6 +135,9 @@ struct ModelState {
   last_ran_off_caller: bool,
   executors: i64,
   last_ran_on: i64,
+  last_failure: String,
+  kept_ran: i64,
+  last_retired: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +155,9 @@ struct Observed {
   last_ran_off_caller: bool,
   executors: i64,
   last_ran_on: i64,
+  last_failure: String,
+  kept_ran: i64,
+  last_retired: bool,
 }
 
 impl From<&ModelState> for Observed {
@@ -170,6 +176,9 @@ impl From<&ModelState> for Observed {
       last_ran_off_caller: state.last_ran_off_caller,
       executors: state.executors,
       last_ran_on: state.last_ran_on,
+      last_failure: state.last_failure.clone(),
+      kept_ran: state.kept_ran,
+      last_retired: state.last_retired,
     }
   }
 }
@@ -220,6 +229,18 @@ impl Drop for TakenTask {
   }
 }
 
+/// The threads that the executors of a walk do not get.
+///
+/// An executor without a thread keeps the task, as a pool with a core of 0 does. Its next thread runs
+/// the kept tasks first. Up to the end of the system that is the thread of a task of the walk, so
+/// that the guardians, which hand over tasks from threads of their own, do not bring it early.
+#[derive(Default)]
+struct ThreadShortage {
+  armed: AtomicBool,
+  kept_on: AtomicUsize,
+  system_ends: AtomicBool,
+}
+
 /// Tells of each message that it handles.
 struct Telling(mpsc::Sender<()>);
 
@@ -242,6 +263,7 @@ struct ArmableFactory {
   made: AtomicUsize,
   accepted: Arc<AtomicUsize>,
   taken: Arc<AtomicUsize>,
+  shortage: Arc<ThreadShortage>,
   shutdown_tx: Option<mpsc::Sender<usize>>,
 }
 
@@ -252,6 +274,8 @@ struct ArmableExecutor {
   id: usize,
   accepted: Arc<AtomicUsize>,
   taken: Arc<AtomicUsize>,
+  shortage: Arc<ThreadShortage>,
+  kept: Mutex<Vec<Runnable>>,
   shutdown_tx: Option<mpsc::Sender<usize>>,
 }
 
@@ -265,6 +289,8 @@ impl ArmableFactory {
       id,
       accepted: Arc::clone(&self.accepted),
       taken: Arc::clone(&self.taken),
+      shortage: Arc::clone(&self.shortage),
+      kept: Mutex::default(),
       shutdown_tx: self.shutdown_tx.clone(),
     })
   }
@@ -284,11 +310,29 @@ impl ArmableExecutor {
   /// Takes one of the armed refusals, if the task comes from a thread that they are for,
   /// and returns why the executor refuses.
   fn refuses_next(&self) -> Option<&'static str> {
-    if self.refused_thread.is_some_and(|refused| refused != thread::current().id()) {
+    if !self.is_for_this_thread() {
       return None;
     }
     let armed = self.refusals.try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1)).ok()?;
     Some(if armed == 2 { "first refusal" } else { "second refusal" })
+  }
+
+  fn is_for_this_thread(&self) -> bool {
+    self.refused_thread.is_none_or(|refused| refused == thread::current().id())
+  }
+
+  /// Whether the executor gets no thread for the next task.
+  fn lacks_thread(&self) -> bool {
+    self.is_for_this_thread() && self.shortage.armed.swap(false, Ordering::AcqRel)
+  }
+
+  /// The kept tasks that the thread of the next task runs first.
+  fn kept_for_next_thread(&self) -> Vec<Runnable> {
+    if self.is_for_this_thread() || self.shortage.system_ends.load(Ordering::Acquire) {
+      mem::take(&mut *self.kept.lock().unwrap())
+    } else {
+      Vec::new()
+    }
   }
 }
 
@@ -297,9 +341,16 @@ impl DispatcherExecutor for ArmableExecutor {
     if let Some(reason) = self.refuses_next() {
       return Err(RejectedExecution::new(task).with_cause(reason.into()).into());
     }
+    if self.lacks_thread() {
+      self.kept.lock().unwrap().push(task);
+      self.shortage.kept_on.store(self.id, Ordering::Release);
+      return Err(NoThread::new("the walk has none".into()).into());
+    }
     let counted = TakenTask::count(&self.taken);
+    let kept = self.kept_for_next_thread();
     let taken = self.inner.execute(Runnable::new(move || {
       let _counted = counted;
+      kept.into_iter().for_each(Runnable::run);
       task.run();
     }));
     if taken.is_ok() {
@@ -310,6 +361,8 @@ impl DispatcherExecutor for ArmableExecutor {
 
   fn shutdown(&self) {
     self.inner.shutdown();
+    let never_run = mem::take(&mut *self.kept.lock().unwrap());
+    drop(never_run);
     if let Some(tx) = &self.shutdown_tx {
       let _ = tx.send(self.id);
     }
@@ -367,6 +420,15 @@ impl EventSink for ErrorChannelSink {
   }
 }
 
+/// `lastFailure` of the model.
+const fn failure_name(result: &result::Result<(), ExecutionFailure>) -> &'static str {
+  match result {
+    | Ok(()) => "",
+    | Err(ExecutionFailure::Rejected(_)) => "rejected",
+    | Err(ExecutionFailure::NoThread(_)) => "no-thread",
+  }
+}
+
 struct Harness {
   system: ActorSystem,
   actor: ActorRef,
@@ -375,6 +437,8 @@ struct Harness {
   refusals: Arc<AtomicUsize>,
   accepted: Arc<AtomicUsize>,
   taken: Arc<AtomicUsize>,
+  shortage: Arc<ThreadShortage>,
+  kept_ran: Arc<AtomicUsize>,
   ran_on: Vec<usize>,
   last_ran_on: i64,
   errors: mpsc::Receiver<LoggedError>,
@@ -389,6 +453,8 @@ struct Harness {
   last_log_cause_message: String,
   last_log_cause_message_missing: bool,
   last_ran_off_caller: bool,
+  last_failure: &'static str,
+  last_retired: bool,
 }
 
 impl Harness {
@@ -396,6 +462,7 @@ impl Harness {
     let refusals = Arc::new(AtomicUsize::new(0));
     let accepted = Arc::new(AtomicUsize::new(0));
     let taken = Arc::new(AtomicUsize::new(0));
+    let shortage = Arc::new(ThreadShortage::default());
     let (shutdown_tx, shutdowns) = mpsc::channel();
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
     let clock_setup = ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>);
@@ -413,6 +480,7 @@ impl Harness {
         made: AtomicUsize::new(0),
         accepted: Arc::clone(&accepted),
         taken: Arc::clone(&taken),
+        shortage: Arc::clone(&shortage),
         shutdown_tx: Some(shutdown_tx),
       });
       let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
@@ -440,6 +508,8 @@ impl Harness {
       refusals,
       accepted,
       taken,
+      shortage,
+      kept_ran: Arc::new(AtomicUsize::new(0)),
       ran_on: Vec::new(),
       last_ran_on: 0,
       errors: rx,
@@ -454,6 +524,8 @@ impl Harness {
       last_log_cause_message: String::new(),
       last_log_cause_message_missing: false,
       last_ran_off_caller: false,
+      last_failure: "",
+      last_retired: false,
     }
   }
 
@@ -469,6 +541,12 @@ impl Harness {
     };
     self.last_log_cause_message_missing = canonical_cause.is_none();
     self.last_log_cause_message = canonical_cause.unwrap_or_default();
+  }
+
+  /// The step is over without a failure of `execute`, and with no executor of its own.
+  fn succeeded(&mut self) {
+    self.last_failure = "";
+    self.last_retired = false;
   }
 
   fn cleared(&mut self) {
@@ -497,14 +575,10 @@ impl Harness {
     }
   }
 
-  fn wait_post_shutdown_retirement(&self, executor_id: usize) {
+  /// Whether the executor is shut down after its task, as the system has ended.
+  fn retires_after_shutdown(&self, executor_id: usize) -> bool {
     let limit = TestTimeFactor::from_env().dilated(WAIT);
-    loop {
-      let retired = self.shutdowns.recv_timeout(limit).expect("post-shutdown executor retired");
-      if retired == executor_id {
-        break;
-      }
-    }
+    iter::from_fn(|| self.shutdowns.recv_timeout(limit).ok()).any(|retired| retired == executor_id)
   }
 
   fn execute_task(&mut self, end: TaskEnd) {
@@ -522,6 +596,8 @@ impl Harness {
       }
     }));
     self.caller_blocked = false;
+    self.last_retired = false;
+    self.last_failure = failure_name(&call_result);
     match call_result {
       | Err(_) => {
         self.caller_panicked = true;
@@ -549,11 +625,34 @@ impl Harness {
         }
         if self.shut_down {
           if let Some(id) = executor_id {
-            self.wait_post_shutdown_retirement(id);
+            self.last_retired = self.retires_after_shutdown(id);
           }
         }
       },
     }
+  }
+
+  /// Hands over a task that the executor keeps without a thread. The task counts once
+  /// it has run on a thread of the executor.
+  fn execute_task_without_thread(&mut self) {
+    let caller = thread::current().id();
+    let ran = Arc::clone(&self.kept_ran);
+    self.shortage.armed.store(true, Ordering::Release);
+    let result = self.system.execution_context().execute(Box::new(move || {
+      if thread::current().id() != caller {
+        ran.fetch_add(1, Ordering::AcqRel);
+      }
+    }));
+    self.caller_blocked = false;
+    self.caller_panicked = result.is_err();
+    self.last_failure = failure_name(&result);
+    self.last_ran_off_caller = false;
+    // The dispatcher logs before `execute` returns, on the thread of the caller.
+    match self.errors.try_recv() {
+      | Ok(logged) => self.logged(logged),
+      | Err(_) => self.cleared(),
+    }
+    self.last_retired = self.shut_down && self.retires_after_shutdown(self.shortage.kept_on.load(Ordering::Acquire));
   }
 
   /// Sends a message to an idle actor while the executor refuses twice. The cell of
@@ -568,6 +667,7 @@ impl Harness {
     let sent = panic::catch_unwind(AssertUnwindSafe(|| actor.tell("refused", sender)));
     self.caller_blocked = false;
     self.caller_panicked = sent.is_err();
+    self.succeeded();
     self.last_ran_off_caller = false;
     let [by_dispatcher, by_cell] = [(); 2]
       .map(|()| self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("a refused run emits Error"));
@@ -597,6 +697,7 @@ impl Harness {
     let _ = handle.cancel();
     self.caller_blocked = false;
     self.caller_panicked = false;
+    self.succeeded();
     self.last_ran_off_caller = worker != caller;
     let _ = self.record_pool_executor();
     self.logged(logged);
@@ -604,9 +705,10 @@ impl Harness {
 
   /// Ends the system and returns whether it has ended. The refusals are for the tasks
   /// of the walk. The model drops them here, and the system hands its own end to the
-  /// same executor.
+  /// same executor, whose threads then also run the kept tasks.
   fn end_system(&mut self) -> bool {
     self.refusals.store(0, Ordering::Release);
+    self.shortage.system_ends.store(true, Ordering::Release);
     self.system.terminate_and_run().is_completed()
   }
 
@@ -626,6 +728,7 @@ impl Harness {
         self.shut_down = true;
         self.caller_blocked = false;
         self.caller_panicked = false;
+        self.succeeded();
         self.cleared();
       },
       | "reportFailure"
@@ -652,11 +755,13 @@ impl Harness {
           self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("reportFailure emits Error");
         self.caller_blocked = false;
         self.caller_panicked = false;
+        self.succeeded();
         self.logged(logged);
       },
       | "executeTaskOk" => self.execute_task(TaskEnd::Return),
       | "executeTaskPanicking" => self.execute_task(TaskEnd::Panic),
       | "executeTaskPanickingWithoutMessage" => self.execute_task(TaskEnd::PanicWithoutMessage),
+      | "executeTaskWithoutThread" => self.execute_task_without_thread(),
       | "sendRefusedTwice" => self.send_refused_twice(),
       | "executeRepeatingTaskPanicking" => self.execute_repeating_panicking_task(),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
@@ -679,6 +784,9 @@ impl Harness {
       last_ran_off_caller: self.last_ran_off_caller,
       executors: i64::try_from(self.ran_on.len()).expect("a small count"),
       last_ran_on: self.last_ran_on,
+      last_failure: self.last_failure.to_owned(),
+      kept_ran: i64::try_from(self.kept_ran.load(Ordering::Acquire)).expect("a small count"),
+      last_retired: self.last_retired,
     }
   }
 }
@@ -773,6 +881,15 @@ fn first_differing_field(expected: &Observed, actual: &Observed) -> Option<&'sta
   }
   if expected.last_log_message_missing != actual.last_log_message_missing {
     return Some("lastLogMessageMissing");
+  }
+  if expected.last_failure != actual.last_failure {
+    return Some("lastFailure");
+  }
+  if expected.kept_ran != actual.kept_ran {
+    return Some("keptRan");
+  }
+  if expected.last_retired != actual.last_retired {
+    return Some("lastRetired");
   }
   if expected.caller_panicked != actual.caller_panicked {
     return Some("callerPanicked");
@@ -870,6 +987,7 @@ fn dispatcher_execution_context_replays_every_run_of_the_spec() {
     "executeTaskPanicking",
     "executeRepeatingTaskPanicking",
     "armTwoRejections",
+    "executeTaskWithoutThread",
     "sendRefusedTwice",
     "reportFailure",
     "shutdown",
@@ -878,12 +996,16 @@ fn dispatcher_execution_context_replays_every_run_of_the_spec() {
   }
 }
 
-const MUTANTS: [(&str, (&str, &str)); 5] = [
+const MUTANTS: [(&str, (&str, &str)); 9] = [
   ("initBugNoRejectionCause", ("executeTaskOk", "lastLogHasCause")),
   ("initBugRepeatingUsesDispatcher", ("executeRepeatingTaskPanicking", "lastLogSource")),
   ("initBugReportUsesDispatcherId", ("reportFailure", "lastLogSource")),
   ("initBugTaskReportsSecondRefusal", ("executeTaskOk", "lastLogCauseMessage")),
   ("initBugRunReportsFirstRefusal", ("sendRefusedTwice", "lastLogCauseMessage")),
+  ("initBugNoThreadIsLogged", ("executeTaskWithoutThread", "lastLogSource")),
+  ("initBugNoThreadIsARejection", ("executeTaskWithoutThread", "lastFailure")),
+  ("initBugNoThreadKeepsInhabitant", ("executeTaskWithoutThread", "lastRetired")),
+  ("initBugKeptTaskIsLost", ("executeTaskOk", "keptRan")),
 ];
 
 #[test]
@@ -902,6 +1024,32 @@ fn dispatcher_execution_context_rejects_each_mutant() {
   }
 }
 
+/// The walk of `threadlessTaskReachesTheCallerAndRunsLaterTest` and `endOfTheSystemRunsKeptTasksTest`
+/// on the real dispatcher, without quint.
+#[test]
+fn a_threadless_task_fails_unlogged_and_runs_with_the_next_thread() {
+  let mut harness = Harness::new("pool");
+  let mut after = |action: &str| {
+    harness.step(action).expect("the walk knows the action");
+    let seen = harness.observe();
+    (seen.last_failure, seen.last_log_source, seen.kept_ran, seen.last_retired)
+  };
+  let threadless = |ran, retired| (String::from("no-thread"), String::new(), ran, retired);
+  let fine = |ran, retired| (String::new(), String::new(), ran, retired);
+
+  assert_eq!(after("executeTaskWithoutThread"), threadless(0, false), "the caller alone learns of it");
+  after("armOneRejection");
+  assert_eq!(after("executeTaskWithoutThread"), threadless(0, false), "one refusal before it is not logged");
+  assert_eq!(after("executeTaskOk"), fine(2, false), "the next thread runs both kept tasks");
+  assert_eq!(after("executeTaskWithoutThread"), threadless(2, false));
+  let (_, source, ran, _) = after("executeRepeatingTaskPanicking");
+  assert_eq!((source.as_str(), ran), (TASK_INVOCATION_SOURCE, 3), "a scheduled task brings a thread too");
+  assert_eq!(after("executeTaskWithoutThread"), threadless(3, false));
+  assert_eq!(after("shutdown"), fine(4, false), "the end of the system runs the kept task");
+  assert_eq!(after("executeTaskWithoutThread"), threadless(4, true), "the kept task is no inhabitant");
+  assert_eq!(after("executeTaskOk"), fine(4, true), "a new executor runs the next task");
+}
+
 /// `/system` starts the dead letter listener on the default dispatcher from a thread of its own, also
 /// after a walk has armed its refusals. That start must not take them.
 #[test]
@@ -914,6 +1062,7 @@ fn a_task_from_another_thread_leaves_the_refusals_to_the_walk() {
     made: AtomicUsize::new(0),
     accepted: Arc::new(AtomicUsize::new(0)),
     taken: Arc::new(AtomicUsize::new(0)),
+    shortage: Arc::default(),
     shutdown_tx: None,
   };
   let executor = factory.create("refusals-of-the-walk");
@@ -1001,6 +1150,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
       made: AtomicUsize::new(0),
       accepted,
       taken: Arc::new(AtomicUsize::new(0)),
+      shortage: Arc::default(),
       shutdown_tx: None,
     });
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
@@ -1034,6 +1184,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
       made: AtomicUsize::new(0),
       accepted,
       taken: Arc::new(AtomicUsize::new(0)),
+      shortage: Arc::default(),
       shutdown_tx: None,
     });
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));

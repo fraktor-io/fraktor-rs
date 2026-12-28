@@ -8076,8 +8076,20 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "2e375c208ed0be99a8196571dd2e3fb3d69c13a1660ff956338a09921145e49d",
-      "itf_json_hash": "5d2b7767d1da7bd35d91fc14b954a1de9649fe2d683db5a2a54807e8aaeeb9da"
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "b99ff0ff07658bcac451bea16f6e73e2e2c6006abf7da5cdabb972bdd291946e"
+    },
+    "dispatcher_execution_context_contract/initBugKeptTaskIsLost": {
+      "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
+      "trace": "itf-cache/traces/dispatcher_execution_context_contract/initBugKeptTaskIsLost.itf.json",
+      "kind": "run",
+      "init": "initBugKeptTaskIsLost",
+      "seed": "0x2595",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "f3975769db7a272f37c0294f77939b63e84ae647c8e40cf61b48db33e9c46825"
     },
     "dispatcher_execution_context_contract/initBugNoRejectionCause": {
       "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
@@ -8088,8 +8100,44 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "2e375c208ed0be99a8196571dd2e3fb3d69c13a1660ff956338a09921145e49d",
-      "itf_json_hash": "4fa2229c11d2580eaf8ff2ecbebe97f34b4cfccb694d05ed09a0a14521afbb87"
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "e4f9a4ff0409312e09ad6c9eeda366dcb31e872caa16f3ccbdfe0a9798948b6b"
+    },
+    "dispatcher_execution_context_contract/initBugNoThreadIsARejection": {
+      "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
+      "trace": "itf-cache/traces/dispatcher_execution_context_contract/initBugNoThreadIsARejection.itf.json",
+      "kind": "run",
+      "init": "initBugNoThreadIsARejection",
+      "seed": "0x2595",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "0466238610a3dac195dc11ab8b49319cfc833806a8ba8ae4388ea8843c9f740d"
+    },
+    "dispatcher_execution_context_contract/initBugNoThreadIsLogged": {
+      "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
+      "trace": "itf-cache/traces/dispatcher_execution_context_contract/initBugNoThreadIsLogged.itf.json",
+      "kind": "run",
+      "init": "initBugNoThreadIsLogged",
+      "seed": "0x2595",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "69dc70098eb5b6958955fafb6d8f35ea27aba5fe0646b31391442515210930ee"
+    },
+    "dispatcher_execution_context_contract/initBugNoThreadKeepsInhabitant": {
+      "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
+      "trace": "itf-cache/traces/dispatcher_execution_context_contract/initBugNoThreadKeepsInhabitant.itf.json",
+      "kind": "run",
+      "init": "initBugNoThreadKeepsInhabitant",
+      "seed": "0x2595",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "286e79b87da2cc5d0f9125a17019aa91db7324fc833a1be38ff02fb00dcb298a"
     },
     "dispatcher_execution_context_contract/initBugRepeatingUsesDispatcher": {
       "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
@@ -8100,8 +8148,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "2e375c208ed0be99a8196571dd2e3fb3d69c13a1660ff956338a09921145e49d",
-      "itf_json_hash": "d2ef7c73fb4159102085e11b8ebbd2436356fb82249495dd2ee7ad826073504d"
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "9d32d982b5ce81f84d51348a7e2ef53b3a07416157f73c2ed0cc271823d7e797"
     },
     "dispatcher_execution_context_contract/initBugReportUsesDispatcherId": {
       "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
@@ -8112,8 +8160,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "2e375c208ed0be99a8196571dd2e3fb3d69c13a1660ff956338a09921145e49d",
-      "itf_json_hash": "5bfdb2cdccefd00c952ae6eabbe28d956108dc728d22774d93d2ac320c9d9a94"
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "a349e468db5b4e6aef88f38dc4b2e25d9bdd114e14251f43fa95186b9d66787a"
     },
     "dispatcher_execution_context_contract/initBugRunReportsFirstRefusal": {
       "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
@@ -8124,8 +8172,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "2e375c208ed0be99a8196571dd2e3fb3d69c13a1660ff956338a09921145e49d",
-      "itf_json_hash": "027c902f70d016e047923a718dd3e0ef75462c9a0c9f84e0c3924db77b2abbb3"
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "b9ce2361dba46a0a3ddfdbbc5dc03452e5172ca2aaad4f3d86121f8c02a8ac14"
     },
     "dispatcher_execution_context_contract/initBugTaskReportsSecondRefusal": {
       "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
@@ -8136,8 +8184,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "2e375c208ed0be99a8196571dd2e3fb3d69c13a1660ff956338a09921145e49d",
-      "itf_json_hash": "b322960e4ae77a3ef0462042b12f9802cde84e0f838cd2ee9815b768e5f3b5bb"
+      "qnt_closure_hash": "3a531fc82c984694f5b53fafcf15cb44b86423f68c9cc852d09fffbba42d35ee",
+      "itf_json_hash": "eec40c25fd426bd614176064b1660e95a09b0032bb87fb13a8785c45799eea77"
     },
     "dispatcher_lifecycle_impl/init": {
       "spec": "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt",
