@@ -515,12 +515,38 @@
     "scope": "ByteString::grouped, the six numeric reads, and ByteStringBuilder::put_long_part against independent flat models: every positive group size, every offset including usize::MAX with IndexOutOfBoundsError past the end, and long parts of 0 to 1024 bytes, whose bytes repeat past eight as in Pekko 2.0.0. The negative control tells a dropped short group, a bound that is one byte too loose, and a part cut at eight bytes apart."
   },
   "byte-string-serialization-proxy": {
+    "lean": [
+      "tools/lean/product/ByteStringProxy/Proofs.lean#from_byte_refines",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#written_identity_is_read_back",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#fixed_count_refines",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#of_fragments_refines",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#written_identity_names_every_fragment",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#length_verdict_refines",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#negative_length_is_refused",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#left_over_bytes_change_nothing",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#fragment_verdict_refines",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#other_empty_fragment_is_left_out",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#written_length_refines",
+      "tools/lean/product/ByteStringProxy/Proofs.lean#written_length_is_read_back"
+    ],
+    "mbt": [
+      "actor-byte-string-serialization-proxy"
+    ],
     "pbt": [
       "crates/actor/bundle/tests/byte_string_spec.rs#serialized_bytes_match_the_model_of_the_proxy",
       "crates/actor/bundle/tests/byte_string_spec.rs#damaged_serialized_bytes_are_rejected",
       "crates/actor/bundle/tests/byte_string_spec.rs#broken_models_of_the_serialized_bytes_are_told_apart"
     ],
-    "scope": "ByteString::to_serialized_bytes and from_serialized_bytes against an independent model of what Pekko's SerializationProxy writes: the identity of each representation, the big-endian lengths and the bytes of every fragment, and the fragments that reading restores. A cut at any place, an unknown identity, a negative length and an empty first fragment each give their own error. The negative control tells one identity for every representation, joined fragments, and a little-endian length apart. LengthOverflow needs a fragment of more than 2 GiB and is not reached by a test."
+    "quint": [
+      "crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt#onlyKnownIdentities",
+      "crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt#negativeLengthRefused",
+      "crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt#everyByteRestored",
+      "crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt#fragmentsKept",
+      "crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt#onlyEmptyFirstRefused",
+      "crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt#endOnlyWhenBytesMiss",
+      "crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt#invariant"
+    ],
+    "scope": "ByteString::to_serialized_bytes and from_serialized_bytes, and the four decisions of the domain crate behind them. The proofs hold for every byte, i32 and usize: a byte names a representation exactly when Pekko's Companion knows it, a length is refused when it is negative and ends the stream when it passes the bytes that remain, bytes left over change nothing, exactly an empty first fragment of three or more is refused, and a length past i32::MAX is the only one that is not written. The MBT reads inputs that are cut or followed by more bytes, writes and reads back byte strings of up to three whole or sliced fragments, and rejects an accepted unknown identity, negative length, length past the end and empty first fragment, a refused later empty fragment, a left-over byte that is read or refused, a lost byte and joined fragments. The property tests compare the written bytes with an independent model, big-endian lengths included. The LengthOverflow that ByteString returns needs a fragment of more than 2 GiB; its decision is proved, and no test reaches the error."
   },
   "calling-thread-lock": {
     "lean": [

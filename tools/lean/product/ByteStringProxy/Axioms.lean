@@ -1,0 +1,16 @@
+import ByteStringProxy
+
+#print axioms ByteStringProxy.Proofs.from_byte_refines
+#print axioms ByteStringProxy.Proofs.written_identity_is_read_back
+#print axioms ByteStringProxy.Proofs.fixed_count_refines
+#print axioms ByteStringProxy.Proofs.of_fragments_refines
+#print axioms ByteStringProxy.Proofs.written_identity_names_every_fragment
+#print axioms ByteStringProxy.Proofs.unsigned_value
+#print axioms ByteStringProxy.Proofs.signed_value
+#print axioms ByteStringProxy.Proofs.length_verdict_refines
+#print axioms ByteStringProxy.Proofs.negative_length_is_refused
+#print axioms ByteStringProxy.Proofs.left_over_bytes_change_nothing
+#print axioms ByteStringProxy.Proofs.fragment_verdict_refines
+#print axioms ByteStringProxy.Proofs.other_empty_fragment_is_left_out
+#print axioms ByteStringProxy.Proofs.written_length_refines
+#print axioms ByteStringProxy.Proofs.written_length_is_read_back

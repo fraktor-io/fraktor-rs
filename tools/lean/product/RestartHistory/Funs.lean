@@ -3452,6 +3452,207 @@ def actor.wheel_turn.WheelTurn.goes_on
   (self : actor.wheel_turn.WheelTurn) : Result Bool := do
   ok self.turned_away
 
+/-- [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}::clone]:
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:9-27:14
+    Visibility: public -/
+def
+  bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCloneClone.clone
+  (self : bytes.fragment_length_verdict.FragmentLengthVerdict) :
+  Result bytes.fragment_length_verdict.FragmentLengthVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:9-27:14 -/
+@[reducible]
+def bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCloneClone :
+  core.clone.Clone bytes.fragment_length_verdict.FragmentLengthVerdict := {
+  clone :=
+    bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::marker::Copy for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:16-27:20 -/
+@[reducible]
+def bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreMarkerCopy :
+  core.marker.Copy bytes.fragment_length_verdict.FragmentLengthVerdict := {
+  cloneInst :=
+    bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict> for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}::eq]:
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:22-27:31
+    Visibility: public -/
+def
+  bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCmpPartialEqFragmentLengthVerdict.eq
+  (self : bytes.fragment_length_verdict.FragmentLengthVerdict)
+  (other : bytes.fragment_length_verdict.FragmentLengthVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | bytes.fragment_length_verdict.FragmentLengthVerdict.Complete __self_0 =>
+      match other with
+      | bytes.fragment_length_verdict.FragmentLengthVerdict.Complete __arg1_0
+        =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+      | bytes.fragment_length_verdict.FragmentLengthVerdict.Negative => ok true
+      | bytes.fragment_length_verdict.FragmentLengthVerdict.EndOfStream =>
+        ok true
+    | bytes.fragment_length_verdict.FragmentLengthVerdict.Negative => ok true
+    | bytes.fragment_length_verdict.FragmentLengthVerdict.EndOfStream =>
+      ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict> for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:22-27:31 -/
+@[reducible]
+impl_def
+  bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCmpPartialEqFragmentLengthVerdict
+  : core.cmp.PartialEq bytes.fragment_length_verdict.FragmentLengthVerdict
+  bytes.fragment_length_verdict.FragmentLengthVerdict := {
+  eq :=
+    bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCmpPartialEqFragmentLengthVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCmpPartialEqFragmentLengthVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:22-27:31 -/
+@[reducible]
+def
+  bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  bytes.fragment_length_verdict.FragmentLengthVerdict := {
+}
+
+/-- [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::cmp::Eq for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:33-27:35
+    Visibility: public -/
+def
+  bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : bytes.fragment_length_verdict.FragmentLengthVerdict) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_length_verdict::{impl core::cmp::Eq for fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 27:33-27:35 -/
+@[reducible]
+def bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCmpEq :
+  core.cmp.Eq bytes.fragment_length_verdict.FragmentLengthVerdict := {
+  partialEqInst :=
+    bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCmpPartialEqFragmentLengthVerdict
+  assert_fields_are_eq :=
+    bytes.fragment_length_verdict.FragmentLengthVerdict.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::bytes::fragment_length_verdict::{fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict}::decide]:
+    Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 43:2-53:3
+    Visibility: public -/
+def bytes.fragment_length_verdict.FragmentLengthVerdict.decide
+  (length : Std.I32) (remaining : Std.Usize) :
+  Result bytes.fragment_length_verdict.FragmentLengthVerdict
+  := do
+  if length < 0#i32
+  then ok bytes.fragment_length_verdict.FragmentLengthVerdict.Negative
+  else
+    let i ← core.num.I32.cast_unsigned length
+    let length1 ← lift (UScalar.cast .Usize i)
+    if length1 <= remaining
+    then
+      ok (bytes.fragment_length_verdict.FragmentLengthVerdict.Complete length1)
+    else ok bytes.fragment_length_verdict.FragmentLengthVerdict.EndOfStream
+
+/-- [fraktor_actor_domain::bytes::fragment_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict}::clone]:
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 28:9-28:14
+    Visibility: public -/
+def bytes.fragment_verdict.FragmentVerdict.Insts.CoreCloneClone.clone
+  (self : bytes.fragment_verdict.FragmentVerdict) :
+  Result bytes.fragment_verdict.FragmentVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 28:9-28:14 -/
+@[reducible]
+def bytes.fragment_verdict.FragmentVerdict.Insts.CoreCloneClone :
+  core.clone.Clone bytes.fragment_verdict.FragmentVerdict := {
+  clone := bytes.fragment_verdict.FragmentVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_verdict::{impl core::marker::Copy for fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 28:16-28:20 -/
+@[reducible]
+def bytes.fragment_verdict.FragmentVerdict.Insts.CoreMarkerCopy :
+  core.marker.Copy bytes.fragment_verdict.FragmentVerdict := {
+  cloneInst := bytes.fragment_verdict.FragmentVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::bytes::fragment_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict> for fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict}::eq]:
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 28:22-28:31
+    Visibility: public -/
+def
+  bytes.fragment_verdict.FragmentVerdict.Insts.CoreCmpPartialEqFragmentVerdict.eq
+  (self : bytes.fragment_verdict.FragmentVerdict)
+  (other : bytes.fragment_verdict.FragmentVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict> for fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 28:22-28:31 -/
+@[reducible]
+impl_def
+  bytes.fragment_verdict.FragmentVerdict.Insts.CoreCmpPartialEqFragmentVerdict
+  : core.cmp.PartialEq bytes.fragment_verdict.FragmentVerdict
+  bytes.fragment_verdict.FragmentVerdict := {
+  eq :=
+    bytes.fragment_verdict.FragmentVerdict.Insts.CoreCmpPartialEqFragmentVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    bytes.fragment_verdict.FragmentVerdict.Insts.CoreCmpPartialEqFragmentVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 28:22-28:31 -/
+@[reducible]
+def bytes.fragment_verdict.FragmentVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq bytes.fragment_verdict.FragmentVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::fragment_verdict::{impl core::cmp::Eq for fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict}]
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 28:33-28:35 -/
+@[reducible]
+impl_def bytes.fragment_verdict.FragmentVerdict.Insts.CoreCmpEq : core.cmp.Eq
+  bytes.fragment_verdict.FragmentVerdict := {
+  partialEqInst :=
+    bytes.fragment_verdict.FragmentVerdict.Insts.CoreCmpPartialEqFragmentVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    bytes.fragment_verdict.FragmentVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::bytes::fragment_verdict::{fraktor_actor_domain::bytes::fragment_verdict::FragmentVerdict}::decide]:
+    Source: 'crates/actor/domain/src/bytes/fragment_verdict.rs', lines 43:2-51:3
+    Visibility: public -/
+def bytes.fragment_verdict.FragmentVerdict.decide
+  (count : Std.I32) (index : Std.I32) (length : Std.Usize) :
+  Result bytes.fragment_verdict.FragmentVerdict
+  := do
+  if length > 0#usize
+  then ok bytes.fragment_verdict.FragmentVerdict.Keep
+  else
+    if count > 2#i32
+    then
+      if index = 0#i32
+      then ok bytes.fragment_verdict.FragmentVerdict.Refuse
+      else ok bytes.fragment_verdict.FragmentVerdict.LeaveOut
+    else ok bytes.fragment_verdict.FragmentVerdict.LeaveOut
+
 /-- [fraktor_actor_domain::bytes::numeric_read_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::numeric_read_verdict::NumericReadVerdict}::clone]:
     Source: 'crates/actor/domain/src/bytes/numeric_read_verdict.rs', lines 28:9-28:14
     Visibility: public -/
@@ -3539,6 +3740,234 @@ def bytes.numeric_read_verdict.NumericReadVerdict.decide
     then ok bytes.numeric_read_verdict.NumericReadVerdict.Readable
     else ok bytes.numeric_read_verdict.NumericReadVerdict.OutOfBounds
   else ok bytes.numeric_read_verdict.NumericReadVerdict.OutOfBounds
+
+/-- [fraktor_actor_domain::bytes::proxy_identity::{impl core::clone::Clone for fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}::clone]:
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 27:9-27:14
+    Visibility: public -/
+def bytes.proxy_identity.ProxyIdentity.Insts.CoreCloneClone.clone
+  (self : bytes.proxy_identity.ProxyIdentity) :
+  Result bytes.proxy_identity.ProxyIdentity
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::proxy_identity::{impl core::clone::Clone for fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}]
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 27:9-27:14 -/
+@[reducible]
+def bytes.proxy_identity.ProxyIdentity.Insts.CoreCloneClone : core.clone.Clone
+  bytes.proxy_identity.ProxyIdentity := {
+  clone := bytes.proxy_identity.ProxyIdentity.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::proxy_identity::{impl core::marker::Copy for fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}]
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 27:16-27:20 -/
+@[reducible]
+def bytes.proxy_identity.ProxyIdentity.Insts.CoreMarkerCopy : core.marker.Copy
+  bytes.proxy_identity.ProxyIdentity := {
+  cloneInst := bytes.proxy_identity.ProxyIdentity.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::bytes::proxy_identity::{impl core::cmp::PartialEq<fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity> for fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}::eq]:
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 27:22-27:31
+    Visibility: public -/
+def bytes.proxy_identity.ProxyIdentity.Insts.CoreCmpPartialEqProxyIdentity.eq
+  (self : bytes.proxy_identity.ProxyIdentity)
+  (other : bytes.proxy_identity.ProxyIdentity) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::proxy_identity::{impl core::cmp::PartialEq<fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity> for fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}]
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 27:22-27:31 -/
+@[reducible]
+impl_def bytes.proxy_identity.ProxyIdentity.Insts.CoreCmpPartialEqProxyIdentity
+  : core.cmp.PartialEq bytes.proxy_identity.ProxyIdentity
+  bytes.proxy_identity.ProxyIdentity := {
+  eq :=
+    bytes.proxy_identity.ProxyIdentity.Insts.CoreCmpPartialEqProxyIdentity.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    bytes.proxy_identity.ProxyIdentity.Insts.CoreCmpPartialEqProxyIdentity
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::proxy_identity::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}]
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 27:22-27:31 -/
+@[reducible]
+def bytes.proxy_identity.ProxyIdentity.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq bytes.proxy_identity.ProxyIdentity := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::proxy_identity::{impl core::cmp::Eq for fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}]
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 27:33-27:35 -/
+@[reducible]
+impl_def bytes.proxy_identity.ProxyIdentity.Insts.CoreCmpEq : core.cmp.Eq
+  bytes.proxy_identity.ProxyIdentity := {
+  partialEqInst :=
+    bytes.proxy_identity.ProxyIdentity.Insts.CoreCmpPartialEqProxyIdentity
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    bytes.proxy_identity.ProxyIdentity.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::bytes::proxy_identity::{fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}::from_byte]:
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 44:2-52:3
+    Visibility: public -/
+def bytes.proxy_identity.ProxyIdentity.from_byte
+  (identity : Std.U8) :
+  Result (Option bytes.proxy_identity.ProxyIdentity)
+  := do
+  match identity with
+  | 0#uscalar => ok (some bytes.proxy_identity.ProxyIdentity.ByteString1)
+  | 1#uscalar => ok (some bytes.proxy_identity.ProxyIdentity.ByteString1C)
+  | 2#uscalar => ok (some bytes.proxy_identity.ProxyIdentity.ByteStrings)
+  | 3#uscalar => ok (some bytes.proxy_identity.ProxyIdentity.ByteString2)
+  | _ => ok none
+
+/-- [fraktor_actor_domain::bytes::proxy_identity::{fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}::to_byte]:
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 56:2-63:3
+    Visibility: public -/
+def bytes.proxy_identity.ProxyIdentity.to_byte
+  (self : bytes.proxy_identity.ProxyIdentity) : Result Std.U8 := do
+  match self with
+  | bytes.proxy_identity.ProxyIdentity.ByteString1 => ok 0#u8
+  | bytes.proxy_identity.ProxyIdentity.ByteString1C => ok 1#u8
+  | bytes.proxy_identity.ProxyIdentity.ByteStrings => ok 2#u8
+  | bytes.proxy_identity.ProxyIdentity.ByteString2 => ok 3#u8
+
+/-- [fraktor_actor_domain::bytes::proxy_identity::{fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}::of_fragments]:
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 69:2-82:3
+    Visibility: public -/
+def bytes.proxy_identity.ProxyIdentity.of_fragments
+  (fragments : Std.Usize) (is_whole_array : Bool) :
+  Result bytes.proxy_identity.ProxyIdentity
+  := do
+  match fragments.val with
+  | 0 => ok bytes.proxy_identity.ProxyIdentity.ByteString1C
+  | 1 =>
+    if is_whole_array
+    then ok bytes.proxy_identity.ProxyIdentity.ByteString1C
+    else ok bytes.proxy_identity.ProxyIdentity.ByteString1
+  | 2 => ok bytes.proxy_identity.ProxyIdentity.ByteString2
+  | _ => ok bytes.proxy_identity.ProxyIdentity.ByteStrings
+
+/-- [fraktor_actor_domain::bytes::proxy_identity::{fraktor_actor_domain::bytes::proxy_identity::ProxyIdentity}::fixed_count]:
+    Source: 'crates/actor/domain/src/bytes/proxy_identity.rs', lines 87:2-93:3
+    Visibility: public -/
+def bytes.proxy_identity.ProxyIdentity.fixed_count
+  (self : bytes.proxy_identity.ProxyIdentity) : Result (Option Std.I32) := do
+  match self with
+  | bytes.proxy_identity.ProxyIdentity.ByteString1 => ok (some 1#i32)
+  | bytes.proxy_identity.ProxyIdentity.ByteString1C => ok (some 1#i32)
+  | bytes.proxy_identity.ProxyIdentity.ByteStrings => ok none
+  | bytes.proxy_identity.ProxyIdentity.ByteString2 => ok (some 2#i32)
+
+/-- [fraktor_actor_domain::bytes::written_length_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}::clone]:
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 28:9-28:14
+    Visibility: public -/
+def
+  bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCloneClone.clone
+  (self : bytes.written_length_verdict.WrittenLengthVerdict) :
+  Result bytes.written_length_verdict.WrittenLengthVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::written_length_verdict::{impl core::clone::Clone for fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 28:9-28:14 -/
+@[reducible]
+def bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCloneClone :
+  core.clone.Clone bytes.written_length_verdict.WrittenLengthVerdict := {
+  clone :=
+    bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::written_length_verdict::{impl core::marker::Copy for fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 28:16-28:20 -/
+@[reducible]
+def bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreMarkerCopy :
+  core.marker.Copy bytes.written_length_verdict.WrittenLengthVerdict := {
+  cloneInst :=
+    bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::bytes::written_length_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict> for fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}::eq]:
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 28:22-28:31
+    Visibility: public -/
+def
+  bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCmpPartialEqWrittenLengthVerdict.eq
+  (self : bytes.written_length_verdict.WrittenLengthVerdict)
+  (other : bytes.written_length_verdict.WrittenLengthVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | bytes.written_length_verdict.WrittenLengthVerdict.Fits __self_0 =>
+      match other with
+      | bytes.written_length_verdict.WrittenLengthVerdict.Fits __arg1_0 =>
+        lift (core.cmp.impls.PartialEqI32.eq __self_0 __arg1_0)
+      | bytes.written_length_verdict.WrittenLengthVerdict.Overflow => ok true
+    | bytes.written_length_verdict.WrittenLengthVerdict.Overflow => ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::written_length_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict> for fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 28:22-28:31 -/
+@[reducible]
+impl_def
+  bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCmpPartialEqWrittenLengthVerdict
+  : core.cmp.PartialEq bytes.written_length_verdict.WrittenLengthVerdict
+  bytes.written_length_verdict.WrittenLengthVerdict := {
+  eq :=
+    bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCmpPartialEqWrittenLengthVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCmpPartialEqWrittenLengthVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::written_length_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 28:22-28:31 -/
+@[reducible]
+def
+  bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  bytes.written_length_verdict.WrittenLengthVerdict := {
+}
+
+/-- [fraktor_actor_domain::bytes::written_length_verdict::{impl core::cmp::Eq for fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 28:33-28:35
+    Visibility: public -/
+def
+  bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : bytes.written_length_verdict.WrittenLengthVerdict) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::bytes::written_length_verdict::{impl core::cmp::Eq for fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}]
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 28:33-28:35 -/
+@[reducible]
+def bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCmpEq :
+  core.cmp.Eq bytes.written_length_verdict.WrittenLengthVerdict := {
+  partialEqInst :=
+    bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCmpPartialEqWrittenLengthVerdict
+  assert_fields_are_eq :=
+    bytes.written_length_verdict.WrittenLengthVerdict.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::bytes::written_length_verdict::{fraktor_actor_domain::bytes::written_length_verdict::WrittenLengthVerdict}::decide]:
+    Source: 'crates/actor/domain/src/bytes/written_length_verdict.rs', lines 40:2-46:3
+    Visibility: public -/
+def bytes.written_length_verdict.WrittenLengthVerdict.decide
+  (length : Std.Usize) :
+  Result bytes.written_length_verdict.WrittenLengthVerdict
+  := do
+  let i ← core.num.I32.cast_unsigned core.num.I32.MAX
+  let i1 ← lift (UScalar.cast .Usize i)
+  if length <= i1
+  then
+    let i2 ← lift (UScalar.cast .U32 length)
+    let i3 ← core.num.U32.cast_signed i2
+    ok (bytes.written_length_verdict.WrittenLengthVerdict.Fits i3)
+  else ok bytes.written_length_verdict.WrittenLengthVerdict.Overflow
 
 /-- [fraktor_actor_domain::dispatch::actor_executor_placement::{impl core::clone::Clone for fraktor_actor_domain::dispatch::actor_executor_placement::ActorExecutorPlacement}::clone]:
     Source: 'crates/actor/domain/src/dispatch/actor_executor_placement.rs', lines 21:9-21:14

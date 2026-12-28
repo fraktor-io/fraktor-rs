@@ -93,4 +93,6 @@ Pekko v2.0.0 の `ByteStringSpec.scala` には `"ケース名" in {` が246件�
 | 2475、2486 | 原典は、出力にクラス名 `ByteString1C` が無いことで `SerializationProxy` を通ったことを確かめる。Rust にクラス記述子は無いので、出力の全体が `ByteString1C` の印・長さ・バイト列に等しいことを確かめる。あわせて往復した値の等価性 |
 | 2506、2515 | 往復した値の等価性と、断片が2つのままであること。2515 は断片の長さ 2 と 3 も |
 
+表現の印、断片の数と長さ、空の断片の扱いの判定は `fraktor-actor-domain` の `bytes` にあり、`tools/lean/product/ByteStringProxy/` で全入力について証明した。契約は `crates/actor/kernel/specs/interface/byte_string_serialization_proxy_contract.qnt` にあり、実物の `ByteString` で再生する。断片の後に余ったバイトは、原典と同じく読まない。
+
 配列全体を持つ `ByteString1` は、`ByteString` の型が1つなので `ByteString1C` と区別できず、`ByteString1C` の印で書く。読み戻した値は、原典でもどちらも `isCompact` である。

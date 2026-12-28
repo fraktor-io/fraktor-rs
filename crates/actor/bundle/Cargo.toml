@@ -217,6 +217,11 @@ path = "tests/byte_string_reads_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "byte_string_serialization_proxy_mbt_test"
+path = "tests/byte_string_serialization_proxy_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "bounded_blocking_queue_refusal_mbt_test"
 path = "tests/bounded_blocking_queue_refusal_mbt_test.rs"
 
