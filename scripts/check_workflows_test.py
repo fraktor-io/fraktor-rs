@@ -10,8 +10,6 @@ ci.yml before #1040 (#1034).
 from __future__ import annotations
 
 import io
-import json
-import os
 import shutil
 import subprocess
 import sys
@@ -631,65 +629,22 @@ class LeanVerifyRunnerSelectionTest(unittest.TestCase):
                 return step
         raise AssertionError(f"step not found: {name}")
 
-    def run_aeneas_download(self, script: str, wf_env: dict, arch: str) -> tuple[int, str, str]:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "tools" / "lean").mkdir(parents=True)
-            bin_dir = root / "bin"
-            bin_dir.mkdir()
-            curl_log = root / "curl.log"
-            sha_log = root / "sha.log"
-            stubs = {
-                "uname": f"#!/bin/sh\necho {arch}\n",
-                "curl": f'#!/bin/sh\necho "$@" >> "{curl_log}"\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = "-o" ]; then touch "$2"; shift 2; else shift; fi\ndone\n',
-                "sha256sum": f'#!/bin/sh\ncat >> "{sha_log}"\n',
-                "tar": "#!/bin/sh\nexit 0\n",
-            }
-            for name, body in stubs.items():
-                path = bin_dir / name
-                path.write_text(body, encoding="utf-8")
-                path.chmod(0o755)
-            env = {
-                "PATH": f"{bin_dir}:/usr/bin:/bin",
-                "HOME": temporary,
-                "GITHUB_WORKSPACE": temporary,
-                "GITHUB_REPOSITORY": "fraktor-io/fraktor-rs",
-                **{k: str(v) for k, v in wf_env.items()},
-            }
-            result = subprocess.run(
-                ["bash", "-c", script], cwd=root, env=env, capture_output=True, text=True, timeout=30, check=False
-            )
-            curl_out = curl_log.read_text(encoding="utf-8") if curl_log.exists() else ""
-            sha_out = sha_log.read_text(encoding="utf-8") if sha_log.exists() else ""
-            return result.returncode, curl_out, sha_out
-
-    def test_aeneas_fallback_selects_arch_specific_binaries_and_cache_key(self):
-        workflow = self.load_lean_verify_workflow()
-        wf_env = workflow["env"]
-        cache_key = self.find_step(workflow, "Cache the Aeneas release")["with"]["key"]
+    def test_aeneas_cache_key_names_the_arch_and_its_pins(self):
+        cache_key = self.find_step(self.load_lean_verify_workflow(), "Cache the Aeneas release")["with"]["key"]
         self.assertIn("${{ runner.arch }}", cache_key)
         self.assertIn("AENEAS_SHA256_ARM64", cache_key)
         self.assertIn("AENEAS_LEAN_BUILD_SHA256_ARM64", cache_key)
 
-        script = self.find_step(workflow, "Download and check the Aeneas release")["run"]
-
-        arm_rc, arm_curl, arm_sha = self.run_aeneas_download(script, wf_env, "aarch64")
-        self.assertEqual(arm_rc, 0, arm_curl)
-        self.assertIn("aeneas-linux-aarch64.tar.gz", arm_curl)
-        self.assertIn("lean-build-aeneas-aarch64-unknown-linux-gnu.tar.gz", arm_curl)
-        self.assertNotIn("x86_64", arm_curl)
-        self.assertIn(wf_env["AENEAS_SHA256_ARM64"], arm_sha)
-        self.assertIn(wf_env["AENEAS_LEAN_BUILD_SHA256_ARM64"], arm_sha)
-
-        x86_rc, x86_curl, x86_sha = self.run_aeneas_download(script, wf_env, "x86_64")
-        self.assertEqual(x86_rc, 0, x86_curl)
-        self.assertIn("aeneas-linux-x86_64.tar.gz", x86_curl)
-        self.assertIn("lean-build-aeneas-x86_64-unknown-linux-gnu.tar.gz", x86_curl)
-        self.assertIn(wf_env["AENEAS_SHA256"], x86_sha)
-        self.assertIn(wf_env["AENEAS_LEAN_BUILD_SHA256"], x86_sha)
-
-        bad_rc, _, _ = self.run_aeneas_download(script, wf_env, "riscv64")
-        self.assertNotEqual(bad_rc, 0)
+    def test_lean_workflows_fetch_aeneas_only_through_the_checked_script(self):
+        for name in ("lean-verify.yml", "lean-clean-check.yml"):
+            with self.subTest(name):
+                text = (check_workflows.WORKFLOWS / name).read_text(encoding="utf-8")
+                steps = [step for job in yaml.safe_load(text)["jobs"].values() for step in job["steps"]]
+                fetches = [step for step in steps if "scripts/fetch_aeneas_release.py" in step.get("run", "")]
+                self.assertEqual(len(fetches), 1)
+                self.assertNotIn("continue-on-error", fetches[0])
+                self.assertNotIn("releases/download/aeneas-mirror-", text)
+                self.assertNotIn("AeneasVerif/aeneas/releases/download", text)
 
 
 QUINT_VERIFY_HOURLY_BEFORE_2098 = """

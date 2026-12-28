@@ -245,7 +245,7 @@ pub const LEAN_PROOFS: &[(&str, &str)] = &[
   ("Cap Lean threads to the CPU quota", "1c0a61b11b79a64b8db8bfe0f2bb79e5606074a2009c252e9b660eedc298456c"),
   ("Use the runner host's Lean Layer 1", "bc82f2ad7805837a02981abcabe151310ae4525ce37a26ac34d53bc7a2d8cac5"),
   ("Cache the Aeneas release", "3c3f93c9b13d9b14e99fc1fdf3b1a4dd56b058562d23dc0d3e66e0e83031fc6b"),
-  ("Download and check the Aeneas release", "721bb4e02d234e4401cb2fee66a8c894979e1a792af4a57ada81e5210313f7bd"),
+  ("Download and check the Aeneas release", "dffecb54cc1b98bf6f4390e36fe48f89b210eb5455d849e38f9d250b598e9cb8"),
   ("Install the Charon toolchain", "20461f78dfc18b8a6df6a27030bbf28659d8f7e52b67f989204169bd9dc02a55"),
   ("Charon and Aeneas (from tools/lean/targets)", "90653c048ff7b491d272da948ebd9c4a33d9ba9b3b6d69af9c7ff677b1ace17b"),
   (

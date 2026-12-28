@@ -3,7 +3,8 @@
 """Drive .github/workflows/lean-clean-check.yml for clean-cache Lean rebuilds and kernel re-checks (#1998, #2094).
 
 Subcommands:
-  aeneas-pins   Read the pinned Aeneas release tag and archive SHA-256 hashes from lean-verify.yml.
+  aeneas-pins   Read the pinned Aeneas release tag, archive SHA-256 hashes, GHCR repository, and GHCR manifest
+                digest from lean-verify.yml.
   clean-verify  Wipe tools/lean/.lake/build, rebuild registered targets (all registered targets by
                 default, or only the deterministic round-robin subset selected by `--shard <i/N>`),
                 and verify each selected target with an axiom audit, `leanexport`,
@@ -38,6 +39,8 @@ REQUIRED_AENEAS_PINS = (
     "AENEAS_LEAN_BUILD_SHA256",
     "AENEAS_SHA256_ARM64",
     "AENEAS_LEAN_BUILD_SHA256_ARM64",
+    "AENEAS_GHCR_REPO",
+    "AENEAS_GHCR_MANIFEST_DIGEST",
 )
 SORRY_RE = re.compile(r"declaration uses .sorry.")
 SHARD_SPEC_RE = re.compile(r"^([1-9][0-9]*)/([1-9][0-9]*)$")
@@ -99,7 +102,7 @@ def select_shard_targets(targets: list[dict], shard: ShardSpec) -> list[dict]:
 
 
 def load_aeneas_pins(workflow_path: Path) -> dict[str, str]:
-    """Read Aeneas release tag and SHA-256 pins from lean-verify.yml."""
+    """Read the Aeneas release tag, SHA-256, and GHCR pins from lean-verify.yml."""
     import yaml
 
     if not workflow_path.is_file():

@@ -201,7 +201,7 @@ Charon と Aeneas で再生成した Lean に対して証明を検査する。�
 
 ### Aeneas の更新手順
 
-フォークからの PR は x86_64（amd64）の GitHub ホストランナーで実行し、このリポジトリのミラーからアーカイブを取得する。ARM64（`aarch64`、`arm64`）の Spark ランナーは、アーカイブが必要なときに `AeneasVerif/aeneas` の上流リリースを参照する。
+フォークからの PR は x86_64（amd64）の GitHub ホストランナーで実行し、公開の GHCR パッケージ [`ghcr.io/fraktor-io/aeneas-mirror`](https://github.com/orgs/fraktor-io/packages/container/package/aeneas-mirror) からアーカイブを取得する。ARM64（`aarch64`、`arm64`）の Spark ランナーは、アーカイブが必要なときに `AeneasVerif/aeneas` の上流リリースを参照する。
 
 | Linux のアーキテクチャ | リリースのファイル名 | SHA-256 を設定する変数 |
 |---|---|---|
@@ -211,12 +211,12 @@ Charon と Aeneas で再生成した Lean に対して証明を検査する。�
 | ARM64 | `lean-build-aeneas-aarch64-unknown-linux-gnu.tar.gz` | `AENEAS_LEAN_BUILD_SHA256_ARM64` |
 
 1. 更新する上流タグを選び、表の4ファイルを取得する。`sha256sum`（macOS では `shasum -a 256`）で各ファイルの SHA-256 を計算し、上流リリースに記録されたダイジェストと照合する。 [Aeneas のリリース一覧](https://github.com/AeneasVerif/aeneas/releases)
-2. `aeneas-mirror-<上流タグ>` をタグとするプレリリースをこのリポジトリに作る。x86_64 の2ファイルを上流と同じ名前で置き、SHA-256 がそれぞれ上流と一致することを確認する。
-3. `.github/workflows/lean-verify.yml` の `AENEAS_RELEASE_TAG` に上流タグを設定し、表の4変数を同じリリースの SHA-256 に更新する。
+2. x86_64 の2ファイルを変更せずに、1つの OCI イメージマニフェストのレイヤーとして `ghcr.io/fraktor-io/aeneas-mirror:<上流タグ>` へ push する。各レイヤーの `org.opencontainers.image.title` アノテーションには上流のファイル名を設定する。各レイヤーのダイジェストが上流の SHA-256 と一致することと、パッケージが公開されていることを確認し、マニフェストのダイジェストを控える。
+3. `.github/workflows/lean-verify.yml` の `AENEAS_RELEASE_TAG` に上流タグを設定し、表の4変数を同じリリースの SHA-256 に、`AENEAS_GHCR_MANIFEST_DIGEST` を控えたダイジェストに更新する。`lean-clean-check.yml` も同じ値を読む。CI はマニフェストをタグではなくこのダイジェストで取得する。
 4. `aeneas-linux-*.tar.gz` に同梱された Charon を使う。アーカイブ内の `rust-toolchain` が指定する Rust nightly に `rustc-dev`、`rust-src`、`llvm-tools` を入れる。Aeneas が要求する Lean や Mathlib のバージョンが変わるときは、`tools/lean/lean-toolchain` と `tools/lean/lake-manifest.json` を合わせる。
 5. 更新した設定で Lean Verify を実行し、再生成した Lean に対する証明が通ることを確認する。
 
-CI はアーカイブを展開する前に、対象アーキテクチャの2ファイルの SHA-256 を検証する。キャッシュキーにはアーキテクチャと `AENEAS_RELEASE_TAG` が入る。アーカイブのキーには対応する2つの SHA-256 が、Lean の依存パッケージとビルドのキーには `lean-toolchain` と `lake-manifest.json` のハッシュが入る。
+[`scripts/fetch_aeneas_release.py`](../../scripts/fetch_aeneas_release.py) は、アーカイブを展開する前に対象アーキテクチャの2ファイルの SHA-256 を検証する。x86_64 では、その前にマニフェストのダイジェストと、マニフェストに載る2つのレイヤーのダイジェストも検証する。キャッシュキーにはアーキテクチャと `AENEAS_RELEASE_TAG` が入る。アーカイブのキーには対応する2つの SHA-256 が、Lean の依存パッケージとビルドのキーには `lean-toolchain` と `lake-manifest.json` のハッシュが入る。
 
 Spark のイメージにバイナリと依存パッケージがそろい、Aeneas のタグと Lean のツールチェーンが設定と一致するときは、その環境を再利用する。タグやツールチェーンが変わると、対応するイメージが用意されるまでアーカイブで検証する。
 

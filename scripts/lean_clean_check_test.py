@@ -50,6 +50,15 @@ class AeneasPinsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing or empty env.AENEAS_SHA256"):
                 lean_clean_check.load_aeneas_pins(wf)
 
+    def test_rejects_missing_ghcr_pin(self) -> None:
+        pins = lean_clean_check.load_aeneas_pins(ROOT / lean_clean_check.LEAN_VERIFY_WORKFLOW)
+        for key in ("AENEAS_GHCR_REPO", "AENEAS_GHCR_MANIFEST_DIGEST"):
+            with self.subTest(key), tempfile.TemporaryDirectory() as tmp:
+                env = {name: value for name, value in pins.items() if name != key}
+                wf = _write(Path(tmp), "lean-verify.yml", yaml.safe_dump({"env": env}))
+                with self.assertRaisesRegex(ValueError, f"missing or empty env.{key}$"):
+                    lean_clean_check.load_aeneas_pins(wf)
+
 
 class TargetRootCollectionTests(unittest.TestCase):
     def test_collects_all_registered_roots_including_non_default(self) -> None:
