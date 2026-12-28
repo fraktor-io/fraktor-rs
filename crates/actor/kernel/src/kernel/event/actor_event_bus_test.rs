@@ -239,7 +239,7 @@ fn a_failing_termination_callback_does_not_escape_the_drop_of_a_bus() {
     let mut other = ActorSystem::new("FailingDropSubscriber", Arc::new(ChannelBoundary::new()));
     let subscriber = other.function_ref("subscriber", |_, _| {});
     let (mut bus, classifier) = dead_letters_bus(&home);
-    assert!(bus.subscribe(subscriber.clone(), classifier));
+    assert!(bus.subscribe(subscriber, classifier));
     let watcher = bus.foreign_watcher.clone().expect("the bus watches the subscriber");
     home.downgrade().on_termination({
       let watcher = watcher.clone();
@@ -331,7 +331,7 @@ fn a_failing_listener_of_the_bus_does_not_fail_the_stop_of_a_subscriber() {
         ends_to.send(()).ok();
       }
     });
-    assert!(bus.subscribe(subscriber.clone(), classifier.clone()));
+    assert!(bus.subscribe(subscriber.clone(), classifier));
     subscriber_home.watch(&watcher, &subscriber);
 
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| subscriber_home.stop(&subscriber)));
