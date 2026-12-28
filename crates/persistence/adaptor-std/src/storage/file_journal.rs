@@ -36,9 +36,12 @@ use fraktor_persistence_port::journal::{
 
 use crate::{
   driver::{dispatcher_of, BlockingPortFuture},
-  storage::atomic_io::{
-    atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame_into, invalid,
-    sync_dir, write_bytes, write_str, Cursor, RootLock,
+  storage::{
+    atomic_io::{
+      atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame_into, invalid,
+      sync_dir, write_bytes, write_str, Cursor, RootLock,
+    },
+    event_index::EventIndex,
   },
 };
 
@@ -46,7 +49,8 @@ use crate::{
 #[path = "file_journal_test.rs"]
 mod tests;
 
-const JOURNAL_MAGIC: [u8; 4] = *b"FJ01";
+/// Version 2 stores the global offset of each event.
+const JOURNAL_MAGIC: [u8; 4] = *b"FJ02";
 const TAG_BATCH: u8 = 1;
 const TAG_HIGH_WATER: u8 = 2;
 
@@ -57,9 +61,20 @@ struct OwnedRead {
   max: u64,
 }
 
-enum JournalFrame {
-  Batch(Vec<JournalRecord>),
-  HighWater { pid: String, highest: u64 },
+/// An event with its position in the order of all events of the journal.
+pub(super) struct StoredEvent {
+  pub(super) offset: u64,
+  pub(super) record: JournalRecord,
+}
+
+pub(super) enum JournalFrame {
+  Batch(Vec<StoredEvent>),
+  /// `offset` is not below any offset that the journal had given out when it wrote the frame.
+  HighWater {
+    pid: Arc<str>,
+    highest: u64,
+    offset: u64,
+  },
 }
 
 #[derive(Clone, Copy, Default)]
@@ -73,7 +88,7 @@ struct LogFileState {
   deleting: bool,
 }
 
-struct JournalMeta {
+pub(super) struct JournalMeta {
   highest: BTreeMap<String, u64>,
   pending_truncate: BTreeMap<String, u64>,
   dir_sync_dirty: BTreeMap<String, u64>,
@@ -81,6 +96,7 @@ struct JournalMeta {
   log_state: BTreeMap<String, LogFileState>,
   /// The persistence IDs whose log a write or a delete is changing.
   changing: BTreeSet<String>,
+  pub(super) events: EventIndex,
 }
 
 const MAX_SCRATCH_POOL_LEN: usize = 4;
@@ -114,10 +130,10 @@ impl Drop for WriteScratchGuard<'_> {
   }
 }
 
-struct FileJournalCore {
+pub(crate) struct FileJournalCore {
   scratch_pool: Mutex<Vec<WriteScratch>>,
   root_lock: RootLock,
-  meta: Mutex<JournalMeta>,
+  pub(super) meta: Mutex<JournalMeta>,
   /// Notified when a persistence ID leaves [`JournalMeta::changing`].
   log_released: Condvar,
 }
@@ -132,6 +148,18 @@ impl Drop for LogTurn<'_> {
   fn drop(&mut self) {
     self.core.meta.lock().unwrap_or_else(|e| e.into_inner()).changing.remove(self.pid);
     self.core.log_released.notify_all();
+  }
+}
+
+/// The offsets of one write. Queries stop below them until it is dropped, whether the write succeeds or not.
+struct OffsetReservation<'a> {
+  core: &'a FileJournalCore,
+  first: u64,
+}
+
+impl Drop for OffsetReservation<'_> {
+  fn drop(&mut self) {
+    self.core.meta.lock().unwrap_or_else(|e| e.into_inner()).events.release(self.first);
   }
 }
 
@@ -168,6 +196,7 @@ impl FileJournal {
     cleanup_temp_files(canonical)?;
     let mut highest = BTreeMap::new();
     let mut log_state = BTreeMap::new();
+    let mut events = EventIndex::default();
     for entry in fs::read_dir(canonical)? {
       let path = entry?.path();
       if let Some(stem) = path
@@ -177,7 +206,7 @@ impl FileJournal {
         .and_then(|n| n.strip_prefix("j_"))
         .and_then(|n| n.strip_suffix(".log"))
       {
-        let committed_len = recover_log_file(&path, &mut highest)?;
+        let committed_len = recover_log_file(&path, &mut highest, &mut events)?;
         log_state.insert(stem.to_owned(), LogFileState { epoch: 0, committed_len, deleting: false });
       }
     }
@@ -193,6 +222,7 @@ impl FileJournal {
           dir_sync_synced: BTreeMap::new(),
           log_state,
           changing: BTreeSet::new(),
+          events,
         }),
         log_released: Condvar::new(),
       }),
@@ -239,6 +269,11 @@ impl FileJournal {
     .with_dispatcher(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)
   }
 
+  /// The storage and the replay dispatcher for a reader that takes no root lock.
+  pub(crate) fn read_side(&self) -> (Arc<FileJournalCore>, Arc<dyn TaskExecutor>) {
+    (Arc::clone(&self.core), Arc::clone(&self.replay_dispatcher))
+  }
+
   fn share(&self) -> Self {
     Self { core: Arc::clone(&self.core), replay_dispatcher: Arc::clone(&self.replay_dispatcher) }
   }
@@ -265,6 +300,11 @@ impl FileJournalCore {
       self.log_released.wait_while(meta, |meta| meta.changing.contains(pid)).unwrap_or_else(|e| e.into_inner());
     meta.changing.insert(pid.to_owned());
     LogTurn { core: self, pid }
+  }
+
+  fn reserve_offsets(&self, count: usize) -> io::Result<OffsetReservation<'_>> {
+    let first = self.meta.lock().unwrap_or_else(|e| e.into_inner()).events.reserve(count)?;
+    Ok(OffsetReservation { core: self, first })
   }
 
   fn pending_truncate(&self, pid: &str) -> Option<u64> {
@@ -379,13 +419,18 @@ impl FileJournalCore {
       let pid = batch.persistence_id().to_owned();
       let records = batch.into_records();
       let max_seq = records.iter().map(|r| r.sequence_nr).max().unwrap_or(0);
-      scratch.frame.clear();
-      scratch.append_batch(&records).map_err(io_err)?;
       let _turn = self.log_turn(&pid);
+      let offsets = self.reserve_offsets(records.len()).map_err(io_err)?;
+      scratch.frame.clear();
+      scratch.append_batch(records.len(), (offsets.first..).zip(&records)).map_err(io_err)?;
       self.append_log_frame(&pid, &scratch.frame).map_err(io_err)?;
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
       let entry = meta.highest.entry(pid.clone()).or_insert(0);
       *entry = (*entry).max(max_seq);
+      for (offset, record) in (offsets.first..).zip(&records) {
+        meta.events.record_event(&record.persistence_id, offset, query_tags(record));
+      }
+      drop(meta);
       decisions.push(Ok(()));
     }
     Ok(decisions)
@@ -404,14 +449,24 @@ impl FileJournalCore {
     if read.max == 0 || read.from > read.to {
       return Ok(());
     }
-    if let Some(generation) = self.pending_dir_sync_gen(&read.pid) {
-      sync_parent(self.root()).map_err(io_err)?;
-      self.advance_dir_sync(&read.pid, generation);
-    }
+    self.sync_pending_dir(&read.pid, sync_parent)?;
     match self.read_committed_log(&read.pid)? {
       | Some(data) => replay_events(&data, read, recovery_callback),
       | None => Ok(()),
     }
+  }
+
+  /// Completes the directory sync that a failed change of `pid` has left, before a reader sees its log.
+  pub(super) fn sync_pending_dir(
+    &self,
+    pid: &str,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+  ) -> Result<(), JournalError> {
+    if let Some(generation) = self.pending_dir_sync_gen(pid) {
+      sync_parent(self.root()).map_err(io_err)?;
+      self.advance_dir_sync(pid, generation);
+    }
+    Ok(())
   }
 
   fn log_file_state(&self, key: &str) -> LogFileState {
@@ -420,7 +475,7 @@ impl FileJournalCore {
 
   /// Reads a durable, complete snapshot of `pid`'s log without observing in-flight appends or
   /// torn writes during concurrent deletes (#2479).
-  fn read_committed_log(&self, pid: &str) -> Result<Option<Vec<u8>>, JournalError> {
+  pub(super) fn read_committed_log(&self, pid: &str) -> Result<Option<Vec<u8>>, JournalError> {
     let key = encode_entity_key(pid);
     let path = self.log_path(pid);
     loop {
@@ -468,21 +523,19 @@ impl FileJournalCore {
       self.clear_pending_truncate(pid);
     }
     let Some(data) = read_optional(&path)? else {
-      if let Some(generation) = self.pending_dir_sync_gen(pid) {
-        sync_parent(self.root()).map_err(io_err)?;
-        self.advance_dir_sync(pid, generation);
-      }
-      return Ok(());
+      return self.sync_pending_dir(pid, sync_parent);
     };
     let frames = decode_all_frames(&data)?;
     let highest = self.exec_read_highest(pid);
     let mut guard = self.take_write_scratch();
     let rewritten = &mut guard.scratch;
     if highest > 0 {
-      rewritten.append_high_water(pid, highest).map_err(io_err)?;
+      let offset = self.meta.lock().unwrap_or_else(|e| e.into_inner()).events.last();
+      rewritten.append_high_water(pid, highest, offset).map_err(io_err)?;
     }
+    let mut removed = Vec::new();
     for frame in frames {
-      rewrite_frame(frame, pid, to_seq, rewritten)?;
+      rewrite_frame(frame, pid, to_seq, rewritten, &mut removed)?;
     }
     {
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
@@ -507,12 +560,15 @@ impl FileJournalCore {
       }
       entry.deleting = false;
       entry.epoch = entry.epoch.wrapping_add(1);
+      for event in removed.iter().filter(|_| renamed) {
+        meta.events.forget_event(event.offset, &event.record.tags);
+      }
     }
     write_res?;
     Ok(())
   }
 
-  fn exec_read_highest(&self, pid: &str) -> u64 {
+  pub(super) fn exec_read_highest(&self, pid: &str) -> u64 {
     self.meta.lock().unwrap_or_else(|e| e.into_inner()).highest.get(pid).copied().unwrap_or(0)
   }
 }
@@ -591,7 +647,7 @@ fn truncate_and_sync(file: &mut File, len: u64) -> io::Result<()> {
   file.sync_all()
 }
 
-fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Result<u64> {
+fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>, events: &mut EventIndex) -> io::Result<u64> {
   let data = fs::read(path)?;
   let (mut offset, mut truncated) = (0usize, false);
   while offset < data.len() {
@@ -599,6 +655,7 @@ fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Res
       | Ok(Some((body, next))) => {
         let frame = decode_frame_body(&body)?;
         apply_highest(&frame, highest);
+        index_frame(&frame, events);
         offset = next;
       },
       | Ok(None) => break,
@@ -618,8 +675,8 @@ fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Res
 
 fn apply_highest(frame: &JournalFrame, highest: &mut BTreeMap<String, u64>) {
   match frame {
-    | JournalFrame::Batch(records) => {
-      for r in records {
+    | JournalFrame::Batch(events) => {
+      for StoredEvent { record: r, .. } in events {
         if let Some(seq) = highest.get_mut(r.persistence_id.as_ref()) {
           *seq = (*seq).max(r.sequence_nr);
         } else {
@@ -627,14 +684,34 @@ fn apply_highest(frame: &JournalFrame, highest: &mut BTreeMap<String, u64>) {
         }
       }
     },
-    | JournalFrame::HighWater { pid, highest: v } => {
-      let e = highest.entry(pid.clone()).or_insert(0);
+    | JournalFrame::HighWater { pid, highest: v, .. } => {
+      let e = highest.entry(pid.to_string()).or_insert(0);
       *e = (*e).max(*v);
     },
   }
 }
 
-fn decode_all_frames(data: &[u8]) -> Result<Vec<JournalFrame>, JournalError> {
+fn index_frame(frame: &JournalFrame, index: &mut EventIndex) {
+  match frame {
+    | JournalFrame::Batch(events) => {
+      for StoredEvent { offset, record } in events {
+        index.record_event(&record.persistence_id, *offset, query_tags(record));
+      }
+    },
+    | JournalFrame::HighWater { pid, offset, .. } => index.record_name(pid, *offset),
+  }
+}
+
+/// A deleted event answers no query.
+fn query_tags(record: &JournalRecord) -> &[String] {
+  if record.deleted {
+    &[]
+  } else {
+    &record.tags
+  }
+}
+
+pub(super) fn decode_all_frames(data: &[u8]) -> Result<Vec<JournalFrame>, JournalError> {
   let (mut frames, mut offset) = (Vec::new(), 0usize);
   while let Some((body, next)) = decode_next_log_frame(JOURNAL_MAGIC, data, offset).map_err(io_err)? {
     offset = next;
@@ -643,16 +720,25 @@ fn decode_all_frames(data: &[u8]) -> Result<Vec<JournalFrame>, JournalError> {
   Ok(frames)
 }
 
-fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut WriteScratch) -> Result<(), JournalError> {
+fn rewrite_frame(
+  frame: JournalFrame,
+  pid: &str,
+  to_seq: u64,
+  out: &mut WriteScratch,
+  removed: &mut Vec<StoredEvent>,
+) -> Result<(), JournalError> {
   match frame {
-    | JournalFrame::Batch(mut records) => {
-      records.retain(|r| r.persistence_id.as_ref() != pid || r.sequence_nr > to_seq);
-      if !records.is_empty() {
-        out.append_batch(&records).map_err(io_err)?;
+    | JournalFrame::Batch(events) => {
+      let (deleted, kept): (Vec<_>, Vec<_>) = events
+        .into_iter()
+        .partition(|event| event.record.persistence_id.as_ref() == pid && event.record.sequence_nr <= to_seq);
+      removed.extend(deleted);
+      if !kept.is_empty() {
+        out.append_batch(kept.len(), kept.iter().map(|event| (event.offset, &event.record))).map_err(io_err)?;
       }
     },
-    | JournalFrame::HighWater { pid: ref p, highest } if p != pid => {
-      out.append_high_water(p, highest).map_err(io_err)?;
+    | JournalFrame::HighWater { pid: ref p, highest, offset } if p.as_ref() != pid => {
+      out.append_high_water(p, highest, offset).map_err(io_err)?;
     },
     | JournalFrame::HighWater { .. } => {},
   }
@@ -663,10 +749,10 @@ fn replay_events(data: &[u8], read: &OwnedRead, mut recovery_callback: RecoveryC
   let (mut left, mut offset) = (read.max, 0usize);
   while let Some((body, next)) = decode_next_log_frame(JOURNAL_MAGIC, data, offset).map_err(io_err)? {
     offset = next;
-    let JournalFrame::Batch(records) = decode_frame_body(&body).map_err(io_err)? else {
+    let JournalFrame::Batch(events) = decode_frame_body(&body).map_err(io_err)? else {
       continue;
     };
-    for event in records {
+    for StoredEvent { record: event, .. } in events {
       if event.deleted
         || event.persistence_id.as_ref() != read.pid
         || !(read.from..=read.to).contains(&event.sequence_nr)
@@ -684,13 +770,18 @@ fn replay_events(data: &[u8], read: &OwnedRead, mut recovery_callback: RecoveryC
 }
 
 impl WriteScratch {
-  fn append_batch(&mut self, records: &[JournalRecord]) -> io::Result<()> {
+  fn append_batch<'r>(
+    &mut self,
+    count: usize,
+    events: impl Iterator<Item = (u64, &'r JournalRecord)>,
+  ) -> io::Result<()> {
     let body = &mut self.body;
     body.clear();
     body.push(TAG_BATCH);
-    let count = u32::try_from(records.len()).map_err(|_| invalid("batch too large"))?;
+    let count = u32::try_from(count).map_err(|_| invalid("batch too large"))?;
     body.extend_from_slice(&count.to_le_bytes());
-    for r in records {
+    for (offset, r) in events {
+      body.extend_from_slice(&offset.to_le_bytes());
       write_str(body, &r.persistence_id)?;
       body.extend_from_slice(&r.sequence_nr.to_le_bytes());
       write_bytes(body, &r.payload)?;
@@ -709,11 +800,12 @@ impl WriteScratch {
     encode_log_frame_into(JOURNAL_MAGIC, body, &mut self.frame)
   }
 
-  fn append_high_water(&mut self, pid: &str, highest: u64) -> io::Result<()> {
+  fn append_high_water(&mut self, pid: &str, highest: u64, offset: u64) -> io::Result<()> {
     self.body.clear();
     self.body.push(TAG_HIGH_WATER);
     write_str(&mut self.body, pid)?;
     self.body.extend_from_slice(&highest.to_le_bytes());
+    self.body.extend_from_slice(&offset.to_le_bytes());
     encode_log_frame_into(JOURNAL_MAGIC, &self.body, &mut self.frame)
   }
 }
@@ -723,13 +815,15 @@ fn decode_frame_body(body: &[u8]) -> io::Result<JournalFrame> {
   let frame = match c.read_u8()? {
     | TAG_BATCH => {
       let count = c.read_u32()? as usize;
-      let mut records = Vec::new();
+      let mut events = Vec::new();
       for _ in 0..count {
-        records.push(decode_record(&mut c)?);
+        events.push(StoredEvent { offset: c.read_u64()?, record: decode_record(&mut c)? });
       }
-      JournalFrame::Batch(records)
+      JournalFrame::Batch(events)
     },
-    | TAG_HIGH_WATER => JournalFrame::HighWater { pid: c.read_str()?, highest: c.read_u64()? },
+    | TAG_HIGH_WATER => {
+      JournalFrame::HighWater { pid: decode_shared_str(&mut c)?, highest: c.read_u64()?, offset: c.read_u64()? }
+    },
     | _ => return Err(invalid("unknown journal frame tag")),
   };
   if !c.is_exhausted() {

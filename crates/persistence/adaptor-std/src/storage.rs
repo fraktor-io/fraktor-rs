@@ -17,12 +17,18 @@
 //! Crash-safe file-based persistence plugins backed by atomic writes and fsync.
 
 mod atomic_io;
+mod change_index;
+mod event_index;
+mod event_queries;
 mod file_durable_state_store;
 mod file_journal;
+mod file_read_journal;
 mod local_snapshot_store;
 mod snapshot_load_failure;
+mod tag_index;
 
 pub use file_durable_state_store::FileDurableStateStore;
 pub use file_journal::FileJournal;
+pub use file_read_journal::FileReadJournal;
 pub use local_snapshot_store::LocalSnapshotStore;
 pub use snapshot_load_failure::SnapshotLoadFailure;

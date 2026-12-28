@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Standard-library blocking I/O bridge and crash-safe file-based storage plugins
-//! (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`) for `fraktor-rs`
+//! (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`, `FileReadJournal`) for `fraktor-rs`
 //! persistence (#886, #945, #2799).
 
 #![deny(
