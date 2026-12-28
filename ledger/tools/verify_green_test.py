@@ -332,7 +332,8 @@ def main() -> int:
         lonely = Path(temporary) / "elsewhere" / "ledger" / "tools" / "verify_green.py"
         lonely.parent.mkdir(parents=True)
         shutil.copy(VERIFY_GREEN, lonely)
-        shutil.copy(VERIFY_GREEN.with_name("ledger_test_runs.py"), lonely.parent)
+        for module in ("verify_green_gates.py", "ledger_test_runs.py"):
+            shutil.copy(VERIFY_GREEN.with_name(module), lonely.parent)
         write(lonely.parents[2] / "scripts" / "aislop-check-bootstrap.mjs", PASSING_CHECK_AISLOP)
         shutil.copy(GUARD, lonely.parents[2] / "scripts" / GUARD.name)
         absent = run_verify(lonely, workspace, "stub-dirty")
