@@ -17,15 +17,23 @@
 //! Flow whose elements carry a context (`FlowWithContext`, `FlowWithContextOps.scala`).
 
 use alloc::{boxed::Box, format, vec::Vec};
-use core::{convert::identity, mem};
+use core::{convert::identity, mem, time::Duration};
 
-use super::{ContextOperator, ContextStage, ContextStep};
+use super::{
+  timers::{DropWithinStage, TakeWithinStage},
+  ContextOperator, ContextStage, ContextStep,
+};
 use crate::kernel::{
-  dsl::Flow,
+  dsl::{Flow, Sink},
   error::StreamError,
+  graph_ops::{
+    junction::{Broadcast, WireTap},
+    GraphFragment, GraphStage,
+  },
   operators::{MapErrorStage, MapStage, TypedFlowStage},
+  shape::{FlowShape, UniformFanOutShape},
   sync::Arc,
-  traversal::NotUsed,
+  traversal::{Keep, NotUsed},
 };
 
 type SameKeyFn<O> = Arc<dyn Fn(&O, &O) -> bool + Send + Sync>;
@@ -368,6 +376,18 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     })
   }
 
+  /// Emits the pairs that arrive within `duration` of the start, then completes (`takeWithin`).
+  #[must_use]
+  pub fn take_within(self, duration: Duration) -> Self {
+    self.append(TakeWithinStage::new(duration))
+  }
+
+  /// Drops the pairs that arrive within `duration` of the start (`dropWithin`).
+  #[must_use]
+  pub fn drop_within(self, duration: Duration) -> Self {
+    self.append(DropWithinStage::new(duration))
+  }
+
   /// Emits pairs while `p` holds and completes at the first that fails it, emitting that
   /// one too when `inclusive` (`takeWhile`).
   #[must_use]
@@ -504,13 +524,93 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     self,
     next: FlowWithContext<(O, C), O2, C2, Mat2>,
   ) -> FlowWithContext<I, O2, C2, Mat> {
-    FlowWithContext { flow: self.flow.via(next.flow) }
+    self.via_mat(next, Keep::left)
+  }
+
+  /// Appends the context flow `next` and combines both materialized values (`viaMat`).
+  #[must_use]
+  pub fn via_mat<O2: Send + 'static, C2: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(
+    self,
+    next: FlowWithContext<(O, C), O2, C2, Mat2>,
+    combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
+  ) -> FlowWithContext<I, O2, C2, Mat3> {
+    FlowWithContext { flow: self.flow.via_mat(next.flow, combine) }
+  }
+
+  /// Transforms the materialized value of this flow (`mapMaterializedValue`).
+  #[must_use]
+  pub fn map_materialized_value<Mat2: Send + 'static>(
+    self,
+    f: impl Fn(Mat) -> Mat2 + Send + Sync + 'static,
+  ) -> FlowWithContext<I, O, C, Mat2> {
+    FlowWithContext { flow: self.flow.map_materialized_value(f) }
+  }
+
+  /// Sends every element to `sink` too. A slow `sink` holds the stream back, and a cancelled one
+  /// cancels it (`alsoTo`).
+  #[must_use]
+  pub fn also_to<Mat2: Send + 'static>(self, sink: Sink<O, Mat2>) -> Self
+  where
+    O: Clone,
+    C: Clone,
+  {
+    self.beside(Broadcast::eager_pair(), |(element, _)| element, sink)
+  }
+
+  /// Sends every context to `sink` too, like [`also_to`](Self::also_to) (`alsoToContext`).
+  #[must_use]
+  pub fn also_to_context<Mat2: Send + 'static>(self, sink: Sink<C, Mat2>) -> Self
+  where
+    O: Clone,
+    C: Clone,
+  {
+    self.beside(Broadcast::eager_pair(), |(_, context)| context, sink)
+  }
+
+  /// Sends the elements to `sink` too. A slow `sink` misses elements, and the end of `sink` does not
+  /// end the stream (`wireTap`).
+  #[must_use]
+  pub fn wire_tap<Mat2: Send + 'static>(self, sink: Sink<O, Mat2>) -> Self
+  where
+    O: Clone,
+    C: Clone,
+  {
+    self.beside(WireTap::new(), |(element, _)| element, sink)
+  }
+
+  /// Sends the contexts to `sink` too, like [`wire_tap`](Self::wire_tap) (`wireTapContext`).
+  #[must_use]
+  pub fn wire_tap_context<Mat2: Send + 'static>(self, sink: Sink<C, Mat2>) -> Self
+  where
+    O: Clone,
+    C: Clone,
+  {
+    self.beside(WireTap::new(), |(_, context)| context, sink)
   }
 
   /// Returns the flow of `(element, context)` tuples (`asFlow`, `asSource`).
   #[must_use]
   pub fn as_flow(self) -> Flow<I, (O, C), Mat> {
     self.flow
+  }
+
+  /// Appends `junction`, whose second outlet feeds `sink` with the `part` of each pair (`alsoToGraph`,
+  /// `wireTapGraph`, `Flow.scala:3920-3926,4034-4040`, over `Sink.contramapImpl`).
+  fn beside<S: Send + 'static, Mat2: Send + 'static>(
+    self,
+    junction: impl GraphStage<Shape = UniformFanOutShape<(O, C)>, Mat = NotUsed>,
+    part: impl Fn((O, C)) -> S + Send + Sync + 'static,
+    sink: Sink<S, Mat2>,
+  ) -> Self {
+    let side = Flow::from_function(part).to_mat(sink, Keep::right);
+    let graph = GraphFragment::new(move |builder| {
+      let ports = builder.add(junction);
+      let (inlet, value) = side.graph().add_to(builder)?;
+      builder.discard(value)?;
+      builder.connect(ports.outlets()[1], inlet)?;
+      Ok((FlowShape::new(ports.inlet(), ports.outlets()[0]), builder.not_used()))
+    });
+    Self { flow: self.flow.via(Flow::from_graph(graph)) }
   }
 
   /// Appends one stage.

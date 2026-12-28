@@ -7215,6 +7215,8 @@ pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedS
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::also_to<Mat2: Send + 'static>(self, sink: Sink<O, Mat2>) -> Self where O: Clone, C: Clone	stream-with-context-side-sink
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::also_to_context<Mat2: Send + 'static>(self, sink: Sink<C, Mat2>) -> Self where O: Clone, C: Clone	stream-with-context-side-sink
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow(self) -> Flow<I, (O, C), Mat>	stream-with-context-propagation
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow_with_context<U: 'static>(flow: impl Fn(U) -> V + Send + Sync + 'static, collapse_context: impl Fn(In, CtxIn) -> U + Send + Sync + 'static, extract_context: impl Fn(&V) -> CtxOut + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_source_with_context(extract_context: impl Fn(&T) -> C + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -7225,6 +7227,7 @@ pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop(self, n: usize) 
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_repeated(self) -> Self where O: Clone + PartialEq	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_repeated_with(self, same: impl Fn(&O, &O) -> bool + Send + Sync + 'static) -> Self where O: Clone	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_while(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_within(self, duration: Duration) -> Self	stream-time-window
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::filter(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::filter_not(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::grouped(self, n: usize) -> FlowWithContext<I, Vec<O>, Vec<C>, Mat>	stream-with-context-propagation
@@ -7235,13 +7238,18 @@ pub fn fraktor_stream_kernel::async_time::FlowWithContext::map<O2: Send + 'stati
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_concat<O2: Send + 'static, It>(self, f: impl Fn(O) -> It + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat> where It: IntoIterator<Item = O2> + 'static, It::IntoIter: Send + 'static, C: Clone	stream-with-context-propagation
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_context<C2: Send + 'static>(self, f: impl Fn(C) -> C2 + Send + Sync + 'static) -> FlowWithContext<I, O, C2, Mat>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_error(self, f: impl Fn(StreamError) -> StreamError + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_materialized_value<Mat2: Send + 'static>(self, f: impl Fn(Mat) -> Mat2 + Send + Sync + 'static) -> FlowWithContext<I, O, C, Mat2>	stream-with-context-side-sink
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::take(self, n: usize) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::take_until(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::take_while(self, p: impl Fn(&O) -> bool + Send + Sync + 'static, inclusive: bool) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::take_within(self, duration: Duration) -> Self	stream-time-window
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::try_map<O2: Send + 'static>(self, f: impl Fn(O) -> Result<O2, StreamError> + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_data_via<O2: Send + 'static>(self, flow: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-with-context-propagation
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_optional_data_via<V: Send + 'static, O2: Send + 'static>(self, flow: impl Fn(V) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, Option<O2>, C, Mat> where O: Into<Option<V>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::via<O2: Send + 'static, C2: Send + 'static, Mat2: Send + 'static>(self, next: FlowWithContext<(O, C), O2, C2, Mat2>) -> FlowWithContext<I, O2, C2, Mat>	stream-with-context-propagation
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::via_mat<O2: Send + 'static, C2: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(self, next: FlowWithContext<(O, C), O2, C2, Mat2>, combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static) -> FlowWithContext<I, O2, C2, Mat3>	stream-with-context-side-sink
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::wire_tap<Mat2: Send + 'static>(self, sink: Sink<O, Mat2>) -> Self where O: Clone, C: Clone	stream-with-context-side-sink
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::wire_tap_context<Mat2: Send + 'static>(self, sink: Sink<C, Mat2>) -> Self where O: Clone, C: Clone	stream-with-context-side-sink
 pub fn fraktor_stream_kernel::async_time::ManualClock::advance(&self, by: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::ManualClock::now(&self) -> Duration	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff<In: Clone + Send + 'static, Out: Send + 'static, Mat: Send + 'static>(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, flow: Flow<In, Out, Mat>, decide_retry: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static) -> Flow<In, Out, Mat>	stream-retry-flow
