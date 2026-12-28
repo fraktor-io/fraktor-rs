@@ -226,14 +226,16 @@ source_cases:
   - GAP-RCP-001
 gaps:
 - id: GAP-RCP-001
-  issue: '#1'
-  reason: Stage 1B (#2404) ported CompressionTableSpec and OutboundCompressionSpec and registered real-path MBT replays and mutation-based negative controls in mbt-replays/remote-compression*.json. HandshakeShouldDropCompressionTableSpec requires restarting a real ActorSystem, so its port is scheduled for stage 6 and tracked in #179.
+  issue: '#2805'
+  reason: >-
+    HandshakeShouldDropCompressionTableSpec restarts a real ActorSystem and is not ported. It waits for the
+    compression integration over two real systems. SCN-RCP-006 models the drop of the tables.
+- id: GAP-RCP-002
+  issue: '#438'
+  reason: >-
+    No Quint run violates these EARS requirements yet. The remote roadmap requires negative controls for all
+    remote specs.
   ears_ids:
   - EARS-RCP-001
-  - EARS-RCP-002
-  - EARS-RCP-003
-  - EARS-RCP-004
   - EARS-RCP-005
-  - EARS-RCP-006
-  - EARS-RCP-007
   - EARS-RCP-008

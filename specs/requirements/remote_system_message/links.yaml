@@ -628,12 +628,17 @@ source_cases:
   - GAP-RSM-002
 gaps:
 - id: GAP-RSM-001
-  issue: '#1'
-  reason: EARS-RSM-009・010・012（アイドル停止・世代交代・応答待ち行列）の負の対照 Quint run は後続のフォーマル検証拡充で追加する。
+  issue: '#438'
+  reason: >-
+    No Quint run violates these EARS requirements (idle stop, new incarnation, waiting replies) yet. The
+    remote roadmap requires negative controls for all remote specs.
   ears_ids:
   - EARS-RSM-009
   - EARS-RSM-010
   - EARS-RSM-012
 - id: GAP-RSM-002
-  issue: '#1'
-  reason: クラスタ外で DeathWatch を許す設定の差は RemoteWatcher の配線を移植するときに検証する。制御レーンに入った封筒の信頼配信から独立している。
+  issue: '#453'
+  reason: >-
+    SystemMessageDeliverySpec.scala:171-194 runs two systems over the real transport. The port drives the
+    delivery stage alone, and the setting that allows a remote watch outside a cluster has no effect on
+    RemoteWatcher yet (docs/pekko-differences/453-remote-watch-setting.yaml).

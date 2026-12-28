@@ -330,8 +330,11 @@ source_cases:
   - SCN-REN-005
 gaps:
 - id: GAP-REN-001
-  issue: '#1'
-  reason: Stage 1B (#2404) ported EnvelopeBufferSpec and registered real-path MBT replays and mutation-based negative controls in mbt-replays/remote-envelope*.json. The stage 1A specification lacks Quint negative control runs that violate these EARS requirements. The gap covers adding those runs and checking round trips with the Pekko JVM.
+  issue: '#438'
+  reason: >-
+    EnvelopeBufferSpec is ported, and mbt-replays/remote-envelope*.json replay the contract with negative
+    controls, but no Quint run violates these EARS requirements yet. The remote roadmap requires negative
+    controls for all remote specs. Round trips with the Pekko JVM are also unchecked.
   ears_ids:
   - EARS-REN-003
   - EARS-REN-004

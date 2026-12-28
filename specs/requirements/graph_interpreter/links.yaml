@@ -296,37 +296,39 @@ source_cases:
 
 gaps:
   - id: GAP-SGI-001
-    issue: "#1"
+    issue: '#34'
     reason: >-
-      instrumentation_points_spec.rs の process_push_instrumentation_hook_observes_every_push_delivery は
-      キュー経由と追従経由で push フックを検証する。台帳の条件付き除外に必要な push・pull 境界の
-      tracing span/event の検証が残っている。
+      No Quint run traces the instrumentation point.
+      process_push_instrumentation_hook_observes_every_push_delivery in instrumentation_points_spec.rs
+      verifies the push hook on the queued and the chased path. The tracing span or event at the push and pull
+      boundaries, which the conditional exclusion in the ledger requires, is still unverified.
   - id: GAP-SGI-002
-    issue: "#1"
+    issue: '#34'
     reason: >-
-      graph_stage_logic_spec.rs の emit_properly_after_empty_iterable は空イテレータ後の配送と完了を検証する。
-      stage_lifecycle.qnt は保留中の配送と完了の順序を扱う。空イテレータ後の配送はモデル化されていない。
-      readN の必要件数到達・早期完了・早期失敗と分割イテレータのケースの移植も残っている。
+      No Quint run traces these cases. stage_lifecycle_contract.qnt covers the order of a pending emission and
+      completion, but not the emission after an empty iterator, which emit_properly_after_empty_iterable in
+      graph_stage_logic_spec.rs verifies. The readN cases (N elements reached, early completion, early
+      failure) and the split iterator case are not ported.
   - id: GAP-SGI-003
-    issue: "#1"
+    issue: '#34'
     reason: >-
-      StageLogic の構築には push・pull に必要な StageContext がない。
-      detect_missing_in_and_out_handlers はハンドラ未設定を確認する。原典の実体化時の診断、
-      境界や島をまたぐ診断、SubSource の二重 push の診断は未検証。
+      No Quint run traces these cases. A StageLogic is built without the StageContext that push and pull need,
+      so a constructor cannot call them. detect_missing_in_and_out_handlers verifies that a missing handler is
+      detected. The diagnostics at materialization, across a boundary or an island, and for a sub source that
+      is pushed twice are unverified.
   - id: GAP-SGI-004
-    issue: "#1"
+    issue: '#34'
     reason: >-
-      GraphInterpreterSpec.scala の identity・chained identity・detacher・broadcast-zip・
-      zip-broadcast・non-divergent cycle は個別演算子構成や非発散サイクルの配線実行を検証する。
-      SCN-SGI-001 は eventLimit・chase 予算・中断再開の検証であり演算子固有挙動や複合トポロジを
-      モデル化していないため GAP として追跡する。
+      The identity, chained identity, detacher, broadcast-zip, zip-broadcast, and non-divergent cycle cases of
+      GraphInterpreterSpec.scala run single operators and composed wirings. SCN-SGI-001 verifies the event
+      limit, the chase budget, and suspend and resume. No Quint run models the operators or the composed
+      topologies.
   - id: GAP-SGI-005
-    issue: "#1"
+    issue: '#34'
     reason: >-
-      GraphInterpreterSpec.scala:370 の snapshot connections whose stage ids cannot be resolved は
-      未解決ステージ ID を含む接続スナップショットの構築を検証する。graph_interpreter.qnt および
-      SCN-SGI-006（postStop 失敗隔離・finish 参照解放）はステージ ID 解決と接続スナップショットを
-      モデル化していないため GAP として追跡する。
+      GraphInterpreterSpec.scala:370 builds a connection snapshot that contains stage IDs which cannot be
+      resolved. Neither graph_interpreter_contract.qnt nor SCN-SGI-006 (isolation of a postStop failure and
+      release of references at finish) models stage ID resolution or connection snapshots.
   - id: GAP-SGI-006
     issue: "#74"
     reason: >-
