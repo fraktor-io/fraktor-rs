@@ -4580,6 +4580,24 @@
     ],
     "scope": "An OutboundConnection and an InboundConnection carry messages with the MessageSerializer of a real actor system: which identifier and manifest a message gets, which messages are dropped at the sender, and which headers the receiver refuses, with negative controls naming the action and the fields that differ."
   },
+  "remote-misc-messages": {
+    "mbt": [
+      "remote-misc-messages"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#only_an_option_holds_null",
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#a_heartbeat_response_carries_the_uid",
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#messages_without_content"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_misc_messages_contract.qnt#manifestNamesTheType",
+      "crates/remote/kernel/specs/interface/remote_misc_messages_contract.qnt#messagesAreKept",
+      "crates/remote/kernel/specs/interface/remote_misc_messages_contract.qnt#noOptionalHoldsNull",
+      "crates/remote/kernel/specs/interface/remote_misc_messages_contract.qnt#uidIsWidenedWithItsSign",
+      "crates/remote/kernel/specs/interface/remote_misc_messages_contract.qnt#onlyMissingValuesAreRefused"
+    ],
+    "scope": "The serialization of a real actor system writes and reads Option, Optional, NotUsed and the classic heartbeats: which manifest each gets, that it is kept when the message is sent back, that no Optional holds null, and that a UID keeps its sign, with negative controls naming the action and the fields that differ."
+  },
   "remote-outbound-size-limit": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#envelope_capacity_conserved",
