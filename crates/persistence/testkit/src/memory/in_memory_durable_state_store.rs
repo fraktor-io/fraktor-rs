@@ -28,6 +28,10 @@ use crate::{
   memory::{pending_port_future::StoreControl, PendingPortFuture},
 };
 
+#[cfg(test)]
+#[path = "in_memory_durable_state_store_test.rs"]
+mod tests;
+
 #[derive(Default)]
 struct StoredEntry {
   record: Option<DurableStateRecord>,
@@ -38,6 +42,38 @@ struct StoredEntry {
 struct DurableStateStorage {
   entries: BTreeMap<String, StoredEntry>,
   control: StoreControl<DurableStateFault>,
+  clears: Clears,
+}
+
+/// Which writes a clear has overtaken.
+///
+/// Pekko's store has a write when the call that begins it returns
+/// (`PersistenceTestKitDurableStateStore.scala:81-88`), so each clear comes after every write that has
+/// begun. Here a write ends when its future does, and one that began before a clear must leave
+/// nothing behind.
+#[derive(Default)]
+struct Clears {
+  count: u64,
+  last_of_all: u64,
+  last_of: BTreeMap<String, u64>,
+}
+
+impl Clears {
+  fn clear_all(&mut self) {
+    self.count += 1;
+    self.last_of_all = self.count;
+    self.last_of.clear();
+  }
+
+  fn clear(&mut self, persistence_id: &str) {
+    self.count += 1;
+    self.last_of.insert(persistence_id.to_owned(), self.count);
+  }
+
+  /// Returns whether a clear followed a write that began after `begun` clears.
+  fn overtook(&self, persistence_id: &str, begun: u64) -> bool {
+    self.last_of.get(persistence_id).copied().unwrap_or_default().max(self.last_of_all) > begun
+  }
 }
 
 /// Deterministic in-memory [`DurableStateStorePort`] enforcing optimistic CAS revisions,
@@ -85,16 +121,26 @@ impl InMemoryDurableStateStore {
   /// `PersistenceTestKitDurableStateStore.clearAll`
   /// (`PersistenceTestKitDurableStateStore.scala:56-58`).
   pub(crate) fn clear_all(&self) {
-    self.lock_state().entries.clear();
+    let mut state = self.lock_state();
+    state.clears.clear_all();
+    state.entries.clear();
   }
 
   /// Forgets the state and the revision (`PersistenceTestKitDurableStateStore.scala:60-62`).
   pub(crate) fn clear_by_persistence_id(&self, persistence_id: &str) {
-    self.lock_state().entries.remove(persistence_id);
+    let mut state = self.lock_state();
+    state.clears.clear(persistence_id);
+    state.entries.remove(persistence_id);
   }
 
   fn lock_state(&self) -> MutexGuard<'_, DurableStateStorage> {
     self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
+  /// Takes the schedule of a write, and the number of clears before it.
+  fn begin_write(&self) -> ((usize, Option<WakeGate>), u64) {
+    let mut state = self.lock_state();
+    (state.control.take_schedule(), state.clears.count)
   }
 
   fn exec_get(&self, pid: &str) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {
@@ -107,12 +153,15 @@ impl InMemoryDurableStateStore {
     Ok(state.entries.get(pid).map_or((None, 0), |slot| (slot.record.clone(), slot.revision)))
   }
 
-  fn exec_upsert(&self, record: DurableStateRecord) -> Result<(), DurableStateError> {
+  fn exec_upsert(&self, record: DurableStateRecord, begun: u64) -> Result<(), DurableStateError> {
     let mut state = self.lock_state();
     if let Some(DurableStateFault::UpsertFail(err)) =
       state.control.pop_fault(|f| matches!(f, DurableStateFault::UpsertFail(_)))
     {
       return Err(err);
+    }
+    if state.clears.overtook(&record.persistence_id, begun) {
+      return Ok(());
     }
     let slot = state.entries.entry(record.persistence_id.clone()).or_default();
     let Some(expected) = slot.revision.checked_add(1) else {
@@ -126,12 +175,15 @@ impl InMemoryDurableStateStore {
     Ok(())
   }
 
-  fn exec_delete(&self, pid: &str, expected_revision: Option<u64>) -> Result<(), DurableStateError> {
+  fn exec_delete(&self, pid: &str, expected_revision: Option<u64>, begun: u64) -> Result<(), DurableStateError> {
     let mut state = self.lock_state();
     if let Some(DurableStateFault::DeleteFail(err)) =
       state.control.pop_fault(|f| matches!(f, DurableStateFault::DeleteFail(_)))
     {
       return Err(err);
+    }
+    if state.clears.overtook(pid, begun) {
+      return Ok(());
     }
     let slot = state.entries.entry(pid.to_owned()).or_default();
     let Some(expected) = slot.revision.checked_add(1) else {
@@ -157,12 +209,12 @@ impl DurableStateStorePort for InMemoryDurableStateStore {
   }
 
   fn upsert_object(&self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
-    let (polls, gate) = self.lock_state().control.take_schedule();
-    PendingPortFuture::new(polls, gate, move || self.exec_upsert(record))
+    let ((polls, gate), begun) = self.begin_write();
+    PendingPortFuture::new(polls, gate, move || self.exec_upsert(record, begun))
   }
 
   fn delete_object<'a>(&'a self, pid: &'a str, expected_rev: Option<u64>) -> Self::DeleteFuture<'a> {
-    let (polls, gate) = self.lock_state().control.take_schedule();
-    PendingPortFuture::new(polls, gate, move || self.exec_delete(pid, expected_rev))
+    let ((polls, gate), begun) = self.begin_write();
+    PendingPortFuture::new(polls, gate, move || self.exec_delete(pid, expected_rev, begun))
   }
 }

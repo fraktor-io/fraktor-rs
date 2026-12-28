@@ -37,6 +37,7 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_testkit::{
   dilated,
+  fault::WakeGate,
   memory::InMemoryDurableStateStore,
   state_kit::{DurableStateBehaviorTestKit, SerializationSettings},
 };
@@ -278,6 +279,28 @@ fn clear_the_state_and_restart() {
   kit.run_command(Command::Increment);
   kit.clear();
   assert_eq!(kit.state(), State::Real(0));
+}
+
+/// Pekko's store has a write as soon as the actor has begun it, so a clear always comes after it
+/// (`PersistenceTestKitDurableStateStore.scala:60-62,81-88`).
+#[test]
+fn clear_the_state_for_good_while_a_write_is_open() {
+  let (actors, store) = (actors(), Arc::new(InMemoryDurableStateStore::new()));
+  let mut kit = Kit::new(&actors, store.clone(), counter(&store, State::Real(0)).into_behavior());
+  let gate = WakeGate::new();
+  store.arm_gate(gate.clone());
+  assert_starts_with(
+    &failure(|| kit.run_command(Command::Increment)),
+    "The DurableStateBehavior did not tell its state",
+  );
+  assert!(gate.is_parked(), "the write is open");
+  kit.clear();
+  gate.release();
+  // Nothing tells that a write without an effect has ended, so the store gets time to apply it.
+  let probe = actors.create_test_probe::<()>();
+  probe.expect_no_message_within(dilated(Duration::from_millis(100)));
+  assert_eq!(store.stored_revision("durable-state-test"), 0);
+  assert_eq!(kit.restart().state(), &State::Real(0));
 }
 
 #[test]
