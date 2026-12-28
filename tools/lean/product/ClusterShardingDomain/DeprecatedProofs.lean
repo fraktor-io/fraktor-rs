@@ -265,6 +265,13 @@ theorem deprecated_rebalance_bounded (hv : ∀ a b, versions.compare_version a b
       core.slice.Slice.is_empty, hsne, decide_false, Bool.false_eq_true, index_at _ _ h0, hl, hm,
       index_at entries _ hlb, index_at entries _ hmb, RegionEntry.impl.shards, hs, movable, hmv, hn, sorted_shards,
       hso, take_first, hout]
+    by_cases h0 : n = 0#usize
+    · have hnil : out.val = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (by simpa [h0] using hol))
+      have hout : alloc.vec.Vec.new S = out := by
+        apply alloc.vec.Vec.ext
+        simp [hnil]
+      simp only [h0, ↓reduceIte, hout]
+    · simp only [h0, ↓reduceIte]
   · refine Nat.le_trans hol (hnv ▸ ?_)
     exact Nat.le_trans (Nat.min_le_left _ _) (Nat.min_le_right _ _)
   · refine Nat.le_trans hol (hnv ▸ ?_)

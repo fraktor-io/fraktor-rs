@@ -56,6 +56,13 @@ theorem saturating_sub_val (x y : Usize) : (core.num.Usize.saturating_sub x y).v
   · have := y.bv.toNat
     exact Nat.lt_of_le_of_lt (by simp) x.bv.isLt
 
+theorem saturating_add_val (x y : Usize) : (core.num.Usize.saturating_add x y).val = min (x.val + y.val) Usize.max := by
+  simp only [core.num.Usize.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt]
+  · rw [Nat.min_comm]
+    simp [UScalar.max, Usize.max, Usize.numBits]
+  · exact Nat.lt_of_le_of_lt (Nat.min_le_left _ _) (by simp [UScalar.max])
+
 theorem contains_eq {T : Type} [DecidableEq T] {inst : core.cmp.PartialEq T T} (h : LawfulEq inst)
     (s : Slice T) (x : T) : core.slice.Slice.contains inst s x = ok (decide (x ∈ s.val)) := by
   unfold core.slice.Slice.contains

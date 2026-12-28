@@ -11,6 +11,7 @@
     "crates/cluster-sharding/domain/src/allocation/rebalance_member.rs",
     "crates/cluster-sharding/domain/src/allocation/rebalance_round.rs",
     "crates/cluster-sharding/domain/src/allocation/region_entry.rs",
+    "crates/cluster-sharding/domain/src/allocation/relative_limit.rs",
     "crates/cluster-sharding/domain/src/allocation/suitability.rs"
   ],
   "role": "positive",

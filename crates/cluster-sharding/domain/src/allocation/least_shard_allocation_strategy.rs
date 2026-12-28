@@ -16,7 +16,9 @@
 
 use alloc::vec::Vec;
 
-use super::{rebalance_round::RebalanceRound, RebalanceMember, RegionEntry, VersionOrder};
+use super::{
+  rebalance_round::RebalanceRound, relative_limit::RelativeLimit, RebalanceMember, RegionEntry, VersionOrder,
+};
 
 /// Allocates new shards to the region with the fewest shards, and moves shards from the regions with the most
 /// (`LeastShardAllocationStrategy.scala:33-136`).
@@ -26,7 +28,7 @@ use super::{rebalance_round::RebalanceRound, RebalanceMember, RegionEntry, Versi
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LeastShardAllocationStrategy {
   absolute_limit: usize,
-  relative_limit: f64,
+  relative_limit: RelativeLimit,
 }
 
 impl LeastShardAllocationStrategy {
@@ -36,7 +38,7 @@ impl LeastShardAllocationStrategy {
   /// least one shard may move. So every pair of values is a valid setting, also zero, a negative fraction and `NaN`
   /// (`LeastShardAllocationStrategy.scala:63-64`).
   pub const fn new(absolute_limit: usize, relative_limit: f64) -> Self {
-    Self { absolute_limit, relative_limit }
+    Self { absolute_limit, relative_limit: RelativeLimit::from_bits(relative_limit.to_bits()) }
   }
 
   /// The shards to move in this round.
@@ -48,9 +50,7 @@ impl LeastShardAllocationStrategy {
     members: &[RebalanceMember],
     rebalance_in_progress: &[S],
   ) -> Vec<S> {
-    let shards = RegionEntry::count_shards(entries);
-    // A cast from a float rounds toward zero, saturates and turns `NaN` into 0, as `toInt` does.
-    let relative_share = (self.relative_limit * shards as f64) as usize;
+    let relative_share = self.relative_limit.share_of(RegionEntry::count_shards(entries));
     let round = RebalanceRound { absolute_limit: self.absolute_limit, relative_share };
     round.select(entries, members, rebalance_in_progress)
   }
