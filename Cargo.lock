@@ -791,6 +791,8 @@ name = "fraktor-remote-adaptor-std"
 version = "0.1.0"
 dependencies = [
  "fraktor-remote-port",
+ "miniz_oxide",
+ "rcgen",
  "rustls",
  "serde_json",
  "socket2",

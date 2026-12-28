@@ -18,10 +18,20 @@
 
 use std::{fmt, sync::Arc};
 
-use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsError, TlsRecordProcessor, TlsSession};
-use rustls::{pki_types::ServerName, ClientConfig, ClientConnection, Connection, ServerConfig, ServerConnection};
+use fraktor_remote_port::{
+  tls::{RemoteTlsEnginePort, TlsError, TlsRecordProcessor, TlsSession},
+  RemoteFlightRecorderPort,
+};
+use rustls::{
+  crypto::CryptoProvider, pki_types::ServerName, server::WebPkiClientVerifier, ClientConfig, ClientConnection,
+  Connection, ServerConfig, ServerConnection, SupportedProtocolVersion,
+};
 
-use super::rustls_record_processor::RustlsRecordProcessor;
+use super::{
+  any_name_verifier::AnyNameVerifier,
+  rustls_record_processor::{failed, RustlsRecordProcessor},
+  SslCredentials, SslSettings,
+};
 
 type Verifier = dyn Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync;
 
@@ -30,6 +40,7 @@ type Verifier = dyn Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync;
 /// The configurations decide what Pekko reads from `config-ssl-engine`: the key and the certificate of
 /// this node, which peers it trusts, the versions, and the cipher suites. For mutual authentication, which
 /// is the default of Pekko, give the server a client certificate verifier and the client a certificate.
+/// [`Self::from_settings`] makes the configurations of the settings of Pekko.
 ///
 /// Every session is accepted unless a verifier is set, as with `ConfigSSLEngineProvider`.
 #[derive(Clone)]
@@ -45,6 +56,30 @@ impl RustlsEngineProvider {
   #[must_use]
   pub fn new(server: Arc<ServerConfig>, client: Arc<ClientConfig>) -> Self {
     Self { server, client, client_verifier: Arc::new(|_, _| Ok(())), server_verifier: Arc::new(|_, _| Ok(())) }
+  }
+
+  /// Makes the engines that `settings` describe, out of what `cryptography` offers
+  /// (`ConfigSSLEngineProvider.scala:79-109,153-171`).
+  ///
+  /// Tells `recorder` once whether the clients verify hostnames. Pekko logs a warning when they do not.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`TlsError::Failed`] when `cryptography` does not have what the settings name, or when the
+  /// certificate, the key, or the trusted authorities cannot be used.
+  pub fn from_settings(
+    settings: &SslSettings,
+    credentials: &SslCredentials,
+    cryptography: &CryptoProvider,
+    recorder: &dyn RemoteFlightRecorderPort,
+  ) -> Result<Self, TlsError> {
+    let version = settings.protocol_version()?;
+    let cryptography = Arc::new(settings.cryptography(cryptography)?);
+    let server = server_config(settings, credentials, &cryptography, version)?;
+    let client = client_config(settings, credentials, &cryptography, version)?;
+    let state = if settings.hostname_verification { "enabled" } else { "disabled" };
+    recorder.transport_lifecycle("tls_hostname_verification", state);
+    Ok(Self::new(Arc::new(server), Arc::new(client)))
   }
 
   /// Sets what verifies the session of an outbound connection, by the hostname of the peer
@@ -88,6 +123,43 @@ impl RemoteTlsEnginePort for RustlsEngineProvider {
   fn verify_server_session(&self, hostname: &str, session: &TlsSession) -> Result<(), TlsError> {
     (self.server_verifier)(hostname, session)
   }
+}
+
+fn server_config(
+  settings: &SslSettings,
+  credentials: &SslCredentials,
+  cryptography: &Arc<CryptoProvider>,
+  version: &'static SupportedProtocolVersion,
+) -> Result<ServerConfig, TlsError> {
+  let config = ServerConfig::builder_with_provider(Arc::clone(cryptography));
+  let config = config.with_protocol_versions(&[version]).map_err(failed)?;
+  let config = if settings.require_mutual_authentication {
+    let trusted = Arc::clone(&credentials.trusted);
+    let clients = WebPkiClientVerifier::builder_with_provider(trusted, Arc::clone(cryptography));
+    config.with_client_cert_verifier(clients.build().map_err(failed)?)
+  } else {
+    config.with_no_client_auth()
+  };
+  config.with_single_cert(credentials.certificate_chain.clone(), credentials.private_key.clone_key()).map_err(failed)
+}
+
+fn client_config(
+  settings: &SslSettings,
+  credentials: &SslCredentials,
+  cryptography: &Arc<CryptoProvider>,
+  version: &'static SupportedProtocolVersion,
+) -> Result<ClientConfig, TlsError> {
+  let config = ClientConfig::builder_with_provider(Arc::clone(cryptography));
+  let config = config.with_protocol_versions(&[version]).map_err(failed)?;
+  let trusted = Arc::clone(&credentials.trusted);
+  let config = if settings.hostname_verification {
+    config.with_root_certificates(trusted)
+  } else {
+    let verifier = AnyNameVerifier::new(trusted, cryptography.signature_verification_algorithms);
+    config.dangerous().with_custom_certificate_verifier(Arc::new(verifier))
+  };
+  let (chain, key) = (credentials.certificate_chain.clone(), credentials.private_key.clone_key());
+  config.with_client_auth_cert(chain, key).map_err(failed)
 }
 
 fn processor(

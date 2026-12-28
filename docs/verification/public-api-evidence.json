@@ -5264,6 +5264,12 @@
     ],
     "scope": "TLS sessions of the tls-tcp transport: the engine port, the rustls engine provider, and the handshakes of the std and the Tokio adaptor. A walk presents trusted, untrusted, misnamed, and missing certificates and refusing verifiers over loopback sockets, with a negative control for each rule. On the same listener, a handshake waits for a silent peer, is interrupted or cancelled, and leaves the other session usable, with negative controls for a blocked listener and a leaked handshake. The loopback tests of remote_tls_spec add TLSv1.2, an expired certificate, large frames, and a peer that does not speak TLS."
   },
+  "remote-tls-settings": {
+    "pbt": [
+      "crates/remote/adaptor-std/tests/ssl_settings_spec.rs#every_combination_of_checks_and_certificates_ends_as_in_pekko"
+    ],
+    "scope": "The engines made of SslSettings. All 32 combinations of hostname verification, mutual authentication, a matching or another server name, and trusted or untrusted certificates run a loopback handshake and end as the settings say. Example tests cover the defaults, both protocols, the order of the cipher suites, unknown names, and the random number generator. The Quint contract of the TLS session does not model hostname verification that is turned off."
+  },
   "remote-unified-association": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#outbound_message_kind_pierces_quarantine_spec",
