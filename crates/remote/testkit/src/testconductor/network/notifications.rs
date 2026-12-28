@@ -16,17 +16,26 @@
 
 use std::sync::Arc;
 
-use fraktor_remote_port::tcp::RemoteTcpObserver;
+use fraktor_remote_port::tcp::{ConnectionAcceptor, RemoteTcpObserver};
 
-/// The observers to tell of new events, and those to let go, once the lock of the network is free.
+use super::{SimulatedIncoming, SimulatedNetwork};
+
+/// The listeners to hand new connections, the observers to tell of new events, and those to let go, once the
+/// lock of the network is free.
 #[derive(Default)]
 #[must_use]
 pub(super) struct Notifications {
+  /// Each listener with the number of its end.
+  accepted: Vec<(Arc<dyn ConnectionAcceptor>, u64)>,
   ready: Vec<Arc<dyn RemoteTcpObserver>>,
   released: Vec<Arc<dyn RemoteTcpObserver>>,
 }
 
 impl Notifications {
+  pub(super) fn accept(&mut self, acceptor: Arc<dyn ConnectionAcceptor>, number: u64) {
+    self.accepted.push((acceptor, number));
+  }
+
   pub(super) fn add(&mut self, observer: &Arc<dyn RemoteTcpObserver>) {
     self.ready.push(Arc::clone(observer));
   }
@@ -35,7 +44,10 @@ impl Notifications {
     self.released.push(observer);
   }
 
-  pub(super) fn send(self) {
+  pub(super) fn send(self, network: &SimulatedNetwork) {
+    for (acceptor, number) in self.accepted {
+      acceptor.accepted(Box::new(SimulatedIncoming::new(network.downgrade(), number)));
+    }
     for observer in self.ready {
       observer.events_ready();
     }

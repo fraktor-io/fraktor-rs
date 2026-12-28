@@ -35,21 +35,21 @@ impl RemoteTcpConnectionPort for SimulatedConnection {
     if let Some(network) = SimulatedNetwork::upgrade(&self.network) {
       let now = network.now();
       let told = network.board().write(now, self.number, bytes);
-      told.send();
+      told.send(&network);
     }
   }
 
   fn resume_reading(&mut self) {
     if let Some(network) = SimulatedNetwork::upgrade(&self.network) {
       let told = network.board().resume_reading(self.number);
-      told.send();
+      told.send(&network);
     }
   }
 
   fn close(&mut self, command: ConnectionCloseCommand) {
     if let Some(network) = SimulatedNetwork::upgrade(&self.network) {
       let told = network.board().close(self.number, command);
-      told.send();
+      told.send(&network);
     }
   }
 
@@ -64,7 +64,7 @@ impl Drop for SimulatedConnection {
   fn drop(&mut self) {
     if let Some(network) = SimulatedNetwork::upgrade(&self.network) {
       let told = network.board().forget(self.number);
-      told.send();
+      told.send(&network);
     }
   }
 }

@@ -129,7 +129,7 @@ impl ReplayDriver for Walk {
       | "disconnect" => host.end(&pick::<String>(step, "node"), false),
       | "abort" | "mutantAbortIsGraceful" => host.end(&pick::<String>(step, "node"), true),
       | "connect" | "mutantForgetsRule" => host.connect(),
-      | "peerConnects" | "mutantAcceptsDropped" => host.peer_connects(),
+      | "peerConnects" | "mutantAcceptsDropped" | "mutantSkipsWait" => host.peer_connects(),
       | other => panic!("the driver does not know the action `{other}`"),
     }
     let view = host.view();
@@ -231,7 +231,14 @@ fn remote_testconductor_fault_injection_matches_quint_spec() {
   outcome.expect("the replay runs to its end");
   let of_peer = || log.seen.iter().filter(|(action, _)| action == "peerConnects").map(|(_, view)| view.end_of_b);
   assert!(of_peer().any(|end| end == End::PeerClosed), "`a` drops `b`, and does not get its connection");
-  assert!(of_peer().any(|end| end == End::Open), "`a` gets the connection of `b`");
+  assert!(of_peer().any(|end| end == End::Open), "`a` gets the connection of `b`, or lets it wait");
+  let after =
+    |name: &str, what: &dyn Fn(&View) -> bool| log.seen.iter().any(|(action, view)| action == name && what(view));
+  assert!(after("passThrough", &|view| view.heard_by_a > 0), "a command gives `a` the connection that has waited");
+  assert!(after("blackhole", &|view| view.end_of_b == End::PeerClosed), "a command ends the connection that waits");
+  let unheard = |view: &View| view.end_of_a == End::Open && view.end_of_b != End::Open;
+  assert!(after("disconnect", &unheard), "`a` hears nothing of the end of a connection that waits");
+  assert!(after("abort", &unheard), "`a` hears nothing of the reset of a connection that waits");
 }
 
 #[test]
@@ -310,6 +317,12 @@ fn remote_testconductor_fault_injection_rejects_each_mutant() {
   assert_eq!(action, "mutantAcceptsDropped");
   assert_eq!((expected.end_of_a, expected.end_of_b), (End::Open, End::Open));
   assert_eq!((actual.end_of_a, actual.end_of_b), (End::Open, End::PeerClosed));
+
+  // A node gets a new connection only with a command for what it receives.
+  let Divergence { action, expected, actual } = divergence_of("mutantSkipsWait");
+  assert_eq!(action, "hear");
+  assert!(expected.heard_by_a > 0);
+  assert_eq!((actual.heard_by_a, actual.end_of_a, actual.end_of_b), (0, End::Open, End::Open));
 
   // What has arrived is read before the close is confirmed.
   let Divergence { action, expected, actual } = divergence_of("mutantLosesUnread");

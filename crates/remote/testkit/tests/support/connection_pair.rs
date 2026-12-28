@@ -28,10 +28,11 @@ use fraktor_remote_port::tcp::{
 };
 use fraktor_remote_testkit::testconductor::network::{NodeKey, SimulatedNetwork};
 
-type End = Option<Box<dyn RemoteTcpConnectionPort>>;
-type Slot = Arc<Mutex<End>>;
+pub(crate) type End = Option<Box<dyn RemoteTcpConnectionPort>>;
+pub(crate) type Slot = Arc<Mutex<End>>;
 
-struct Observer(Slot);
+/// Puts the end that a node gets into the slot.
+pub(crate) struct Observer(pub(crate) Slot);
 
 impl RemoteTcpObserver for Observer {
   fn connected(&self, connection: Box<dyn RemoteTcpConnectionPort>) {
@@ -69,21 +70,31 @@ pub(crate) struct ConnectionPair {
 impl ConnectionPair {
   pub(crate) fn open(network: &SimulatedNetwork) -> Self {
     let (a, b, network_alive) = Self::connect(network);
-    Self { a: a.expect("`a` is connected"), b: b.expect("`b` is connected"), network_alive }
+    Self { a, b: take(&b).expect("`b` is connected"), network_alive }
   }
 
-  /// Connects `a` to `b`, and returns the ends that the nodes `a` and `b` have got.
-  pub(crate) fn connect(network: &SimulatedNetwork) -> (End, End, Weak<()>) {
-    let (a, b) = (Slot::default(), Slot::default());
+  /// Connects `a` to `b`, and returns the end of `a` and where `b` gets its own one.
+  pub(crate) fn connect(network: &SimulatedNetwork) -> (Box<dyn RemoteTcpConnectionPort>, Slot, Weak<()>) {
+    let b = Slot::default();
     let owned = Arc::new(());
     let network_alive = Arc::downgrade(&owned);
     network.listen(NodeKey::new("b", 1), Box::new(Acceptor { slot: b.clone(), _owned_by_network: owned }));
-    let target =
-      ConnectTarget { host: "b".to_owned(), port: 1, local_host: None, connect_timeout: Duration::from_secs(1) };
-    network.connector(NodeKey::new("a", 1)).connect(&target, Box::new(Observer(a.clone())));
-    let take = |slot: &Slot| slot.lock().expect("no panic").take();
-    (take(&a), take(&b), network_alive)
+    (connect_a(network), b, network_alive)
   }
+}
+
+/// Connects `a` to the node that listens as `b`.
+pub(crate) fn connect_a(network: &SimulatedNetwork) -> Box<dyn RemoteTcpConnectionPort> {
+  let target =
+    ConnectTarget { host: "b".to_owned(), port: 1, local_host: None, connect_timeout: Duration::from_secs(1) };
+  let slot = Slot::default();
+  network.connector(NodeKey::new("a", 1)).connect(&target, Box::new(Observer(slot.clone())));
+  take(&slot).expect("`a` is connected at once")
+}
+
+/// Takes the end that a node has got.
+pub(crate) fn take(slot: &Slot) -> End {
+  slot.lock().expect("no panic").take()
 }
 
 /// Reads once, and returns all events that are there.
