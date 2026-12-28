@@ -467,11 +467,14 @@ fn schedule_failure_cancels_existing_timer_and_leaves_no_invalid_entry() {
   assert!(matches!(timers.intercept_timer_msg(old_header), TimerInterceptOutcome::Removed));
 }
 
+/// One of the five ways to start a timer.
+type TimerStart = fn(&mut dyn TimerScheduler) -> Result<(), ScheduleError>;
+
 /// Pekko throws out of `startTimer` before it adds the new timer (`TimerSchedulerImpl.scala:98-108`).
 #[test]
 fn every_start_returns_the_refusal_and_keeps_the_other_timers() {
   const PERIOD: Duration = Duration::from_millis(10);
-  let starts: [fn(&mut dyn TimerScheduler) -> Result<(), ScheduleError>; 5] = [
+  let starts: [TimerStart; 5] = [
     |timers| timers.start_single_timer("T", Message::new("refused"), PERIOD),
     |timers| timers.start_timer_with_fixed_delay("T", Message::new("refused"), PERIOD),
     |timers| timers.start_timer_with_fixed_delay_with_initial("T", Message::new("refused"), PERIOD, PERIOD),
