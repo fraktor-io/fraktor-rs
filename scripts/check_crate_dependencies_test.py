@@ -324,9 +324,13 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 "fraktor-persistence-testkit",
                 ("fraktor-actor", None),
                 ("fraktor-actor-port", None),
+                ("fraktor-actor-typed-kernel", None),
                 ("fraktor-persistence-kernel", None),
                 ("fraktor-persistence-domain", None),
                 ("fraktor-persistence-port", None),
+                ("fraktor-persistence-typed-kernel", None),
+                ("fraktor-testkit-typed", None),
+                ("fraktor-persistence-typed-domain", "dev"),
             ),
             package("fraktor-testkit-itf"),
             package("fraktor-testkit-pbt"),
@@ -514,7 +518,6 @@ class CrateDependenciesTest(unittest.TestCase):
             "fraktor-persistence-domain",
             "fraktor-persistence-query",
             "fraktor-persistence-adaptor-std",
-            "fraktor-persistence-testkit",
             "fraktor-persistence",
             "fraktor-persistence-typed",
             "fraktor-actor-typed-kernel",
@@ -528,10 +531,23 @@ class CrateDependenciesTest(unittest.TestCase):
                         [f"{source} depends on fraktor-persistence-typed-domain ({kind or 'normal'})"],
                     )
 
+    def test_the_persistence_testkit_reaches_the_typed_domain_in_its_tests_alone(self) -> None:
+        # Pekko's `persistence-testkit` depends on `persistenceTyped` (`build.sbt:348-353`).
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                metadata = workspace(package("fraktor-actor-adaptor-std"))
+                metadata["packages"].append(
+                    package("fraktor-persistence-testkit", ("fraktor-persistence-typed-domain", kind))
+                )
+                edge = "fraktor-persistence-testkit depends on fraktor-persistence-typed-domain"
+                self.assertEqual(violations(metadata), [] if kind == "dev" else [f"{edge} ({kind or 'normal'})"])
+
     def test_the_classic_persistence_crates_never_reach_the_typed_one(self) -> None:
         sources = ("kernel", "domain", "typed-domain", "query", "adaptor-std", "testkit")
         targets = ("fraktor-persistence-typed", "fraktor-persistence-typed-kernel")
         for source, target, kind in itertools.product(sources, targets, KINDS):
+            if (source, target) == ("testkit", "fraktor-persistence-typed-kernel"):
+                continue  # As in Pekko (`build.sbt:348-353`).
             with self.subTest(source=source, target=target, kind=kind):
                 metadata = workspace(package("fraktor-actor-adaptor-std"))
                 metadata["packages"].append(package(f"fraktor-persistence-{source}", (target, kind)))
