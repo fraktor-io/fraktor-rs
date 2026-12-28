@@ -249,37 +249,40 @@ impl<S, M: 'static> StateCell<S, M> {
   /// commands. They wait then, as they do in Pekko's `Recovering`.
   pub(super) fn admit(&self, input: Input<M>) -> AdmitOutcome<M> {
     let (stashed, capacity) = self.stash.usage();
-    let (verdict, poisoned, current) = {
+    let (verdict, current) = {
       let meta = self.meta.lock();
-      let verdict = meta.machine.admit_command(stashed, capacity);
-      (verdict, meta.machine.is_poisoned(), meta.current.clone())
+      let verdict = match meta.machine.admit_command(stashed, capacity) {
+        | StateCommandAdmit::HandleNow if meta.current.is_none() && meta.machine.is_poisoned() => {
+          StateCommandAdmit::Unhandled
+        },
+        | verdict => verdict,
+      };
+      (verdict, meta.current.clone())
     };
+    self.settle(verdict, current, input)
+  }
+
+  /// The same for a question of a test kit, as [`StateEffectorMachine::admit_question`] decides.
+  pub(super) fn admit_question(&self, question: Input<M>) -> AdmitOutcome<M> {
+    let (stashed, capacity) = self.stash.usage();
+    let (verdict, current) = {
+      let meta = self.meta.lock();
+      (meta.machine.admit_question(stashed, capacity), meta.current.clone())
+    };
+    self.settle(verdict, current, question)
+  }
+
+  fn settle(&self, verdict: StateCommandAdmit, current: Option<Behavior<M>>, input: Input<M>) -> AdmitOutcome<M> {
     match (verdict, current) {
       | (StateCommandAdmit::HandleNow, Some(current)) => AdmitOutcome::Handle(input, current),
       | (StateCommandAdmit::Stopped, _) => AdmitOutcome::Discard(input),
       | (StateCommandAdmit::Unhandled, _) => AdmitOutcome::Unhandled(input),
-      | _ if poisoned || self.stash.awaits_stop() => AdmitOutcome::Unhandled(input),
+      | _ if self.stash.awaits_stop() => AdmitOutcome::Unhandled(input),
       | (StateCommandAdmit::Overflow, _) => AdmitOutcome::Overflow(input),
       | (StateCommandAdmit::Stash | StateCommandAdmit::HandleNow, _) => match self.stash.stash(input) {
         | Ok(()) => AdmitOutcome::Stashed,
         | Err(input) => AdmitOutcome::Overflow(input),
       },
-    }
-  }
-
-  /// The same for a question of a test kit. It waits also after a poison pill, unless the aggregate
-  /// has no recovery permit yet (`RequestingRecoveryPermit.scala:59-66`,
-  /// `Recovering.scala:101-103`, `Running.scala:299-301`).
-  pub(super) fn admit_query(&self, query: Input<M>) -> AdmitOutcome<M> {
-    let is_kept = {
-      let machine = self.meta.lock().machine;
-      machine.is_poisoned()
-        && matches!(machine.phase(), StateEffectorPhase::Recovering | StateEffectorPhase::Persisting)
-    };
-    if is_kept {
-      self.stash.stash(query).map_or_else(AdmitOutcome::Overflow, |()| AdmitOutcome::Stashed)
-    } else {
-      self.admit(query)
     }
   }
 
@@ -290,6 +293,11 @@ impl<S, M: 'static> StateCell<S, M> {
     } else {
       None
     }
+  }
+
+  /// Returns whether a stop waits behind the commands.
+  pub(super) fn awaits_stop(&self) -> bool {
+    self.stash.awaits_stop()
   }
 
   /// Stops after the open write and the waiting commands.

@@ -9,3 +9,5 @@ import StateSourcedEffector
 #print axioms StateSourcedEffector.Proofs.poison_pill_defers_while_busy
 #print axioms StateSourcedEffector.Proofs.a_deferred_stop_follows_the_last_command
 #print axioms StateSourcedEffector.Proofs.commands_stashed_only_under_capacity
+#print axioms StateSourcedEffector.Proofs.questions_wait_until_the_store_answers
+#print axioms StateSourcedEffector.Proofs.a_poison_pill_spares_questions_after_the_permit

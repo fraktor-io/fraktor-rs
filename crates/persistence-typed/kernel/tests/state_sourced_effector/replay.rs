@@ -38,7 +38,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_persistence_testkit::dilated;
 use fraktor_persistence_typed_kernel::state::{
-  DurableStateSignal, StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig,
+  DurableStateSignal, StateEffectorSignal, StateQuery, StateSourcedEffector, StateSourcedEffectorConfig,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as ReplayResult, State, Step};
@@ -53,7 +53,7 @@ const ID: &str = "total";
 const FOREIGN: u64 = 10;
 
 /// `writeTest` and the other runs, each with its number of states.
-const RUNS: [(&str, usize); 8] = [
+const RUNS: [(&str, usize); 15] = [
   ("writeTest", 13),
   ("overflowTest", 6),
   ("conflictTest", 10),
@@ -62,6 +62,13 @@ const RUNS: [(&str, usize); 8] = [
   ("poisonRecoveryTest", 7),
   ("poisonWriteTest", 8),
   ("poisonRestartTest", 9),
+  ("askRecoveryTest", 9),
+  ("askWriteTest", 8),
+  ("askPoisonedWriteTest", 9),
+  ("askPoisonedRecoveryTest", 7),
+  ("askPoisonedPermitTest", 6),
+  ("askOverflowTest", 9),
+  ("askRestartTest", 9),
 ];
 
 enum Command {
@@ -103,6 +110,8 @@ struct Seen {
 #[derive(Default)]
 struct Notes {
   sent: u64,
+  /// Whether the newest input is a question.
+  asks: bool,
   visible: u64,
   during_writes: usize,
   handled: Vec<u64>,
@@ -279,6 +288,14 @@ fn aggregate(store: HeldStore, log: Log) -> Behavior<Command> {
   })
 }
 
+/// Counts one more input, and returns its number.
+fn send_next(log: &Log, asks: bool) -> u64 {
+  let mut notes = lock(log);
+  notes.asks = asks;
+  notes.sent += 1;
+  notes.sent
+}
+
 fn number(command: &Command) -> Option<u64> {
   if let Command::Handle(number) = command {
     Some(*number)
@@ -304,7 +321,10 @@ fn observe_lost(host: &Host, log: &Log) {
   let on_unhandled = host.spawn(
     Behaviors::receive_message(move |event: UnhandledMessage| {
       let number = event.with_message(|command: &Command| number(command)).flatten();
-      lock(&refused).refused.extend(number);
+      // The event of a question carries nothing, and the replay waits for it as for a drop.
+      let mut notes = lock(&refused);
+      let question = notes.asks.then_some(notes.sent);
+      notes.refused.extend(number.or(question));
       Behaviors::same()
     }),
     "unhandled",
@@ -349,6 +369,19 @@ impl<const THREADS: bool> Aggregate<THREADS> {
     wait(host, || lock(notes).during_writes == writes + 1);
   }
 
+  /// Sends the next question of a test kit, whose answer the aggregate itself gives.
+  fn ask(&self) {
+    let Lane { aggregate, notes, .. } = &*self.lane;
+    let number = send_next(notes, true);
+    let log = notes.clone();
+    let answer = move |total: &Total| {
+      let mut notes = lock(&log);
+      notes.visible = total.0;
+      notes.handled.push(number);
+    };
+    assert!(StateQuery::State(Arc::new(answer)).ask(aggregate));
+  }
+
   /// Waits until the restarted aggregate asks the store for its state.
   fn await_restart(&self) {
     let Lane { host, store, .. } = &*self.lane;
@@ -386,11 +419,8 @@ impl<const THREADS: bool> ItfReplayDriver for Aggregate<THREADS> {
     let Lane { host, store, aggregate, notes } = &*self.lane;
     match step.action_taken() {
       | "Init" => {},
-      | "Arrive" => {
-        let number = lock(notes).sent + 1;
-        lock(notes).sent = number;
-        aggregate.tell(Command::Handle(number));
-      },
+      | "Arrive" => aggregate.tell(Command::Handle(send_next(notes, false))),
+      | "Ask" => self.ask(),
       | "Grant" => self.permitter.tell(ReturnRecoveryPermit, self.blocker.to_classic().expect("classic")),
       | "Load" | "Commit" => store.answer(),
       | "Persist" => self.write(Command::Persist),
@@ -481,6 +511,48 @@ fn the_aggregate_rejects_broken_contracts() {
       edits: &[("proposed: 1 + state.revision", "proposed: state.revision")],
       violates: ("revisionMonotonicOnCommittedWrite", "delete"),
       diverges: "failedWriteTest step 5 Delete.proposed: expected 1, got 2",
+    },
+    Mutant {
+      name: "BugPillRefusesQuestions",
+      run: "askOverflowTest",
+      edits: &[("s.stopping and s.phase == WaitingPermit", "s.stopping")],
+      violates: ("aQuestionOutlivesAPoisonPill", "ask"),
+      diverges: "askOverflowTest step 5 Ask.refused: expected [1], got []",
+    },
+    Mutant {
+      name: "BugQuestionWaitsWithoutPermit",
+      run: "askPoisonedPermitTest",
+      edits: &[("s.stopping and s.phase == WaitingPermit", "false")],
+      violates: ("aQuestionWithoutAPermitGoesWithThePill", "ask"),
+      diverges: "askPoisonedPermitTest step 3 Ask.refused: expected [], got [2]",
+    },
+    Mutant {
+      name: "BugAnswerDuringRecovery",
+      run: "askRecoveryTest",
+      edits: &[("if (s.phase == Handling) { ...asked,", "if (s.phase.in(Set(Loading, Handling))) { ...asked,")],
+      violates: ("noAnswerBeforeTheStore", "ask"),
+      diverges: "askRecoveryTest step 4 Ask.dropped: expected [], got [3]",
+    },
+    Mutant {
+      name: "BugAnswerDuringWrite",
+      run: "askWriteTest",
+      edits: &[("if (s.phase == Handling) { ...asked,", "if (s.phase.in(Set(Writing, Handling))) { ...asked,")],
+      violates: ("noAnswerBeforeTheStore", "ask"),
+      diverges: "askWriteTest step 6 Ask.handled: expected 13, got 1",
+    },
+    Mutant {
+      name: "BugQuestionsOverfillTheStash",
+      run: "askOverflowTest",
+      edits: &[("else stash(asked, question)", "else { ...asked, waiting: joined(s.waiting, question) }")],
+      violates: ("theStashHoldsTwo", "ask"),
+      diverges: "askOverflowTest step 7 Ask.dropped: expected [], got [3]",
+    },
+    Mutant {
+      name: "BugQuestionUnstashesTheRest",
+      run: "askRestartTest",
+      edits: &[("if (s.questions.contains(first)) {", "if (false) {")],
+      violates: ("aQuestionEndsTheUnstashing", "load"),
+      diverges: "askRestartTest step 7 Load.handled: expected 12, got 1",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, Aggregate::<false>::start);

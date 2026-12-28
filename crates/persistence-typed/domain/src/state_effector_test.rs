@@ -132,6 +132,24 @@ fn commands_wait_while_the_actor_is_busy() {
 }
 
 #[test]
+fn a_question_waits_also_after_a_poison_pill() {
+  let pill = Event::PoisonPill { idle: false };
+  let verdicts = |pills: &[Event], stashed, capacity| {
+    let poisoned =
+      phases().into_iter().map(|machine| pills.iter().fold(machine, |machine, pill| machine.step(*pill).0));
+    poisoned.map(|machine| machine.admit_question(stashed, capacity)).collect::<Vec<_>>()
+  };
+  let (stash, full, refused) = (StateCommandAdmit::Stash, StateCommandAdmit::Overflow, StateCommandAdmit::Unhandled);
+  let (now, stopped) = (StateCommandAdmit::HandleNow, StateCommandAdmit::Stopped);
+  assert_eq!(verdicts(&[], 1, 2), [stash, stash, now, stash, stopped]);
+  assert_eq!(verdicts(&[pill], 1, 2), [refused, stash, now, stash, stopped]);
+  for (stashed, capacity) in [(0, 0), (2, 2), (3, 2), (u64::MAX, u64::MAX)] {
+    assert_eq!(verdicts(&[], stashed, capacity), [full, full, now, full, stopped]);
+    assert_eq!(verdicts(&[pill], stashed, capacity), [refused, full, now, full, stopped]);
+  }
+}
+
+#[test]
 fn an_answer_of_another_phase_changes_nothing() {
   let answers = [loaded(9), Event::GetFailed, Event::RecoveryTimedOut, Event::WriteSucceeded, Event::WriteFailed];
   for (index, machine) in phases().into_iter().enumerate() {

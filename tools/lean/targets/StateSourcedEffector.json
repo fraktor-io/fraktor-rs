@@ -16,7 +16,7 @@
   "axioms_file": "product/StateSourcedEffector/Axioms.lean",
   "extract": {
     "crate_dir": "crates/persistence-typed/domain",
-    "start_from": "crate::state_effector::state_effector_machine::StateEffectorMachine::new,crate::state_effector::state_effector_machine::StateEffectorMachine::phase,crate::state_effector::state_effector_machine::StateEffectorMachine::committed_revision,crate::state_effector::state_effector_machine::StateEffectorMachine::current_revision,crate::state_effector::state_effector_machine::StateEffectorMachine::is_poisoned,crate::state_effector::state_effector_machine::StateEffectorMachine::admit_command,crate::state_effector::state_effector_machine::StateEffectorMachine::step",
+    "start_from": "crate::state_effector::state_effector_machine::StateEffectorMachine::new,crate::state_effector::state_effector_machine::StateEffectorMachine::phase,crate::state_effector::state_effector_machine::StateEffectorMachine::committed_revision,crate::state_effector::state_effector_machine::StateEffectorMachine::current_revision,crate::state_effector::state_effector_machine::StateEffectorMachine::is_poisoned,crate::state_effector::state_effector_machine::StateEffectorMachine::admit_command,crate::state_effector::state_effector_machine::StateEffectorMachine::admit_question,crate::state_effector::state_effector_machine::StateEffectorMachine::step",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"
