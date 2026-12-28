@@ -6256,6 +6256,10 @@ pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run_mode<S: SnapshotS
 pub fn fraktor_persistence_testkit::tck::drive_port_future<F: PortFuture>(future: F, timeout: Duration) -> Option<F::Output>	persistence-testkit
 pub fn fraktor_persistence_testkit::tck::file_dispatcher() -> Arc<dyn TaskExecutor>	persistence-testkit
 pub fn fraktor_persistence_testkit::test_time_factor() -> f64	persistence-testkit
+pub fn fraktor_persistence_typed::PersistenceTypedBundle::bind<M, E, S>(&self, behavior: EventSourcedBehavior<M, E, S>) -> EventSourcedBehavior<M, E, S> where M: Clone + Send + 'static, E: Send + 'static, S: Clone + Send + Sync + 'static	persistence-typed-bundle
+pub fn fraktor_persistence_typed::PersistenceTypedBundle::file(root: impl AsRef<Path>, journal_id: PersistencePluginId, snapshot_store_id: PersistencePluginId) -> Self	persistence-typed-bundle
+pub fn fraktor_persistence_typed::PersistenceTypedBundle::new(journal_id: PersistencePluginId, journal: PluginSettings, snapshot_store_id: PersistencePluginId, snapshot_store: PluginSettings) -> Self	persistence-typed-bundle
+pub fn fraktor_persistence_typed::PersistenceTypedBundle::register(&self, setup: PersistenceSetup) -> PersistenceSetup	persistence-typed-bundle
 pub fn fraktor_persistence_typed_domain::durable_state::EffectPlan::of(effect: PrimaryEffect<S>) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::parse_config_str(value: &str) -> Result<Self, UnknownTypedStashStrategy<'_>>	persistence-typed-stash-overflow
 pub fn fraktor_persistence_typed_kernel::EventAdapter::adapt_from_journal(&self, payload: &Message, manifest: &str) -> Result<Vec<E>, ActorError>	persistence-typed-effector-config
@@ -12833,6 +12837,7 @@ pub struct fraktor_persistence_testkit::memory::PendingPortFuture<'a, T>	persist
 pub struct fraktor_persistence_testkit::tck::DurableStateStoreTck	persistence-testkit
 pub struct fraktor_persistence_testkit::tck::JournalTck	persistence-testkit
 pub struct fraktor_persistence_testkit::tck::SnapshotStoreTck	persistence-testkit
+pub struct fraktor_persistence_typed::PersistenceTypedBundle	persistence-typed-bundle
 pub struct fraktor_persistence_typed_domain::StateRevision	data-value
 pub struct fraktor_persistence_typed_domain::durable_state::EffectPlan<S>	persistence-durable-state-behavior
 pub struct fraktor_persistence_typed_domain::durable_state::SideEffectOutcome	persistence-durable-state-behavior

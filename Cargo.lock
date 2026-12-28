@@ -706,6 +706,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-persistence-typed"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-adaptor-std",
+ "fraktor-actor-kernel",
+ "fraktor-actor-typed-kernel",
+ "fraktor-persistence",
+ "fraktor-persistence-kernel",
+ "fraktor-persistence-port",
+ "fraktor-persistence-testkit",
+ "fraktor-persistence-typed-kernel",
+ "fraktor-testkit-typed",
+ "tokio",
+]
+
+[[package]]
 name = "fraktor-persistence-typed-domain"
 version = "0.0.0"
 

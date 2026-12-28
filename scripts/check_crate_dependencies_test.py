@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import itertools
 import subprocess
 import sys
 import tomllib
@@ -292,6 +293,19 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-persistence-testkit", "dev"),
             ),
             package(
+                "fraktor-persistence-typed",
+                ("fraktor-persistence", None),
+                ("fraktor-persistence-kernel", None),
+                ("fraktor-persistence-port", None),
+                ("fraktor-persistence-typed-kernel", None),
+                ("fraktor-actor", "dev"),
+                ("fraktor-actor-adaptor-std", "dev"),
+                ("fraktor-actor-kernel", "dev"),
+                ("fraktor-actor-typed-kernel", "dev"),
+                ("fraktor-persistence-testkit", "dev"),
+                ("fraktor-testkit-typed", "dev"),
+            ),
+            package(
                 "fraktor-persistence-query",
                 ("fraktor-persistence-domain", None),
                 ("fraktor-persistence-port", None),
@@ -393,6 +407,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-persistence-kernel is missing from Cargo metadata",
                 "fraktor-persistence-query is missing from Cargo metadata",
                 "fraktor-persistence-testkit is missing from Cargo metadata",
+                "fraktor-persistence-typed is missing from Cargo metadata",
                 "fraktor-persistence-typed-domain is missing from Cargo metadata",
                 "fraktor-persistence-typed-kernel is missing from Cargo metadata",
                 "fraktor-stream is missing from Cargo metadata",
@@ -499,6 +514,7 @@ class CrateDependenciesTest(unittest.TestCase):
             "fraktor-persistence-adaptor-std",
             "fraktor-persistence-testkit",
             "fraktor-persistence",
+            "fraktor-persistence-typed",
             "fraktor-actor-typed-kernel",
         ):
             for kind in KINDS:
@@ -511,20 +527,15 @@ class CrateDependenciesTest(unittest.TestCase):
                     )
 
     def test_the_classic_persistence_crates_never_reach_the_typed_one(self) -> None:
-        for source in ("kernel", "domain", "typed-domain", "query", "adaptor-std", "testkit"):
-            for kind in KINDS:
-                with self.subTest(source=source, kind=kind):
-                    metadata = workspace(package("fraktor-actor-adaptor-std"))
-                    metadata["packages"].append(
-                        package(f"fraktor-persistence-{source}", ("fraktor-persistence-typed-kernel", kind))
-                    )
-                    self.assertEqual(
-                        violations(metadata),
-                        [
-                            f"fraktor-persistence-{source} depends on fraktor-persistence-typed-kernel "
-                            f"({kind or 'normal'})"
-                        ],
-                    )
+        sources = ("kernel", "domain", "typed-domain", "query", "adaptor-std", "testkit")
+        targets = ("fraktor-persistence-typed", "fraktor-persistence-typed-kernel")
+        for source, target, kind in itertools.product(sources, targets, KINDS):
+            with self.subTest(source=source, target=target, kind=kind):
+                metadata = workspace(package("fraktor-actor-adaptor-std"))
+                metadata["packages"].append(package(f"fraktor-persistence-{source}", (target, kind)))
+                self.assertEqual(
+                    violations(metadata), [f"fraktor-persistence-{source} depends on {target} ({kind or 'normal'})"]
+                )
 
     def test_the_persistence_bundle_does_not_reach_the_domain(self) -> None:
         for source in ("fraktor-persistence", "fraktor-persistence-adaptor-tokio", "unlisted-package"):

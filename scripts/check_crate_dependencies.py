@@ -88,8 +88,10 @@ PERSISTENCE_KERNEL = "fraktor-persistence-kernel"
 PERSISTENCE_QUERY = "fraktor-persistence-query"
 PERSISTENCE_ADAPTOR_STD = "fraktor-persistence-adaptor-std"
 PERSISTENCE_TESTKIT = "fraktor-persistence-testkit"
+PERSISTENCE_BUNDLE = "fraktor-persistence"
 PERSISTENCE_TYPED_DOMAIN = "fraktor-persistence-typed-domain"
 PERSISTENCE_TYPED = "fraktor-persistence-typed-kernel"
+PERSISTENCE_TYPED_BUNDLE = "fraktor-persistence-typed"
 TESTKIT = "fraktor-testkit"
 TESTKIT_ITF = "fraktor-testkit-itf"
 TESTKIT_PBT = "fraktor-testkit-pbt"
@@ -184,6 +186,8 @@ ALLOWED = {
         PERSISTENCE_DOMAIN,
         PERSISTENCE_TYPED_DOMAIN,
     },
+    # The bundle takes the storage plugins from the classic bundle and never names a domain crate (#3427).
+    PERSISTENCE_TYPED_BUNDLE: {PERSISTENCE_BUNDLE, PERSISTENCE_PORT, PERSISTENCE_KERNEL, PERSISTENCE_TYPED},
     **REMOTE_ALLOWED,
 }
 KERNEL_TEST_ALLOWED = {KERNEL_TESTS: {PORT, KERNEL_DOMAIN}, KERNEL_TEST_HOST: {PORT}}
@@ -227,6 +231,7 @@ DEV_ONLY = {
     PERSISTENCE_ADAPTOR_STD: {BUNDLE, ADAPTOR_STD, PERSISTENCE_TESTKIT, TESTKIT, TESTKIT_ITF},
     PERSISTENCE_TESTKIT: {TESTKIT},
     PERSISTENCE_TYPED: {BUNDLE, PERSISTENCE_TESTKIT, TESTKIT_TYPED, TESTKIT_ITF},
+    PERSISTENCE_TYPED_BUNDLE: {BUNDLE, ADAPTOR_STD, KERNEL, TYPED, PERSISTENCE_TESTKIT, TESTKIT_TYPED},
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {
