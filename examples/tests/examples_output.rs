@@ -237,6 +237,8 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
     "typed_scheduler",
     "typed_graceful_stop",
     "typed_receive_timeout",
+    "persistence_durable_state_typed",
+    "persistence_event_sourced_typed",
   ];
 
   for example in examples {

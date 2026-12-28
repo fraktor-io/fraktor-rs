@@ -1,0 +1,14 @@
+recovered: [] open
+add apple x2: [apple x2] open
+add bread x1: [apple x2, bread x1] open
+remove milk: rejected, no milk in the cart
+add apple x3: [apple x5, bread x1] open
+snapshot saved at event 3
+remove bread: [apple x5] open
+stopped
+recovered: [apple x5] open
+check out: [apple x5] checked out
+add milk x1: rejected, the cart is checked out
+stopped
+recovered: [apple x5] checked out
+stopped
