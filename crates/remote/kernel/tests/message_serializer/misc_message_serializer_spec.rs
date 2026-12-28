@@ -16,16 +16,22 @@
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala`.
 //!
-//! Left out are the messages that the workspace does not have or that other issues bring: `Optional`,
-//! `NotUsed`, the classic heartbeats, and `RemoteRouterConfig`. `Config` is in
-//! `daemon_msg_create/config_spec.rs`, and the exceptions are in `throwable_support_spec.rs`.
+//! Left out is `RemoteRouterConfig`, which another issue brings (#455). An `Optional` can only be read, because
+//! Rust has one `Option`. More of `Config` is in `daemon_msg_create/config_spec.rs`, and the exceptions are in
+//! `throwable_support_spec.rs`.
 
-use std::{borrow::Cow, time::Duration};
+use std::{
+  borrow::Cow,
+  env, fs,
+  path::{Path, PathBuf},
+  process,
+  time::Duration,
+};
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    deploy::{DefaultResizer, LocalScope},
+    deploy::{DefaultResizer, DeploymentValue, LocalScope},
     error::ActorInitializationError,
     supervision::ActorError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
@@ -39,8 +45,10 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_remote_kernel::kernel::{
   control::{ProtoWriter, UniqueAddress},
   remote_deployer::RemoteScope,
-  serialization::{MiscMessageSerializer, ThrowableNotSerializableError},
+  remote_watcher::heartbeat_message::{RemoteWatcherHeartbeat, RemoteWatcherHeartbeatRsp},
+  serialization::{remote_deployment::Config, MiscMessageSerializer, ThrowableNotSerializableError},
 };
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 
 use crate::{
   assert_replaced, start_system_with,
@@ -100,6 +108,43 @@ fn options_and_actor_refs() {
   assert!(path.starts_with("pekko://serializers@127.0.0.1:25520/user/"), "{path}");
 }
 
+/// Lines 115-116. A Pekko node writes a `java.util.Optional` like an `Option`, with a manifest of its own
+/// (`MiscMessageSerializer.scala:114-119, 473-480`).
+#[test]
+fn an_optional_of_a_pekko_node_is_read_as_an_option() {
+  let fixture = Fixture::new();
+  let sent = Message::new(Some(Message::new(String::from("value2"))));
+  let read = |bytes: &[u8]| {
+    let read = fixture.serialization.deserialize(bytes, MiscMessageSerializer::DEFAULT_ID, "H").expect("an Optional");
+    assert_eq!(fixture.serialize(NAME, &read).manifest(), "C");
+    read.downcast_ref::<Option<Message>>().expect("an option").clone()
+  };
+  let present = read(fixture.serialize(NAME, &sent).message()).expect("a value");
+  assert_eq!(text(&present), Some("value2"));
+  assert!(read(b"").is_none());
+}
+
+/// Line 120. `setUid` widens the `Int` with its sign, and `getUid.toInt` keeps the low 32 bits
+/// (`MiscMessageSerializer.scala:124-126, 523-525`).
+#[test]
+fn a_heartbeat_response_carries_the_uid() {
+  let fixture = Fixture::new();
+  for uid in [65_537, 0, 1, -1, i32::MAX, i32::MIN] {
+    let sent = RemoteWatcherHeartbeatRsp::new(uid);
+    assert_eq!(round_trip(&fixture, "RWHR", sent).address_uid(), uid);
+  }
+  let written = |uid| fixture.serialize(NAME, &Message::new(RemoteWatcherHeartbeatRsp::new(uid)));
+  assert_eq!(written(65_537).message(), b"\x08\x81\x80\x04");
+  assert_eq!(written(-1).message(), b"\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01");
+
+  let mut long = ProtoWriter::new();
+  long.varint::<1>((7 << 32) | 0x8000_0001);
+  let read = fixture.serialization.deserialize(&long.finish(), MiscMessageSerializer::DEFAULT_ID, "RWHR");
+  let read = read.expect("a response");
+  let read = read.downcast_ref::<RemoteWatcherHeartbeatRsp>().expect("the type is kept");
+  assert_eq!(read.address_uid(), i32::MIN + 1);
+}
+
 #[test]
 fn messages_without_content() {
   let fixture = Fixture::new();
@@ -107,7 +152,16 @@ fn messages_without_content() {
   assert_eq!(round_trip(&fixture, "K", Kill), Kill);
   assert_eq!(round_trip(&fixture, "LS", LocalScope), LocalScope);
   assert_eq!(round_trip(&fixture, "DONE", Done), Done);
-  for message in [Message::new(PoisonPill), Message::new(Kill), Message::new(LocalScope), Message::new(Done)] {
+  assert_eq!(round_trip(&fixture, "NU", NotUsed), NotUsed);
+  assert_eq!(round_trip(&fixture, "RWHB", RemoteWatcherHeartbeat), RemoteWatcherHeartbeat);
+  for message in [
+    Message::new(PoisonPill),
+    Message::new(Kill),
+    Message::new(LocalScope),
+    Message::new(Done),
+    Message::new(NotUsed),
+    Message::new(RemoteWatcherHeartbeat),
+  ] {
     assert!(fixture.serialize(NAME, &message).message().is_empty());
   }
 }
@@ -346,6 +400,40 @@ fn unreadable_durations_are_refused() {
   }
 }
 
+/// A file that is deleted when the test ends.
+struct TemporaryFile(PathBuf);
+
+impl TemporaryFile {
+  fn new(content: &str) -> Self {
+    let file = Self(env::temp_dir().join(format!("misc-message-serializer-spec-{}.conf", process::id())));
+    fs::write(&file.0, content).expect("a writable directory");
+    file
+  }
+
+  fn path(&self) -> &Path {
+    &self.0
+  }
+}
+
+impl Drop for TemporaryFile {
+  fn drop(&mut self) {
+    fs::remove_file(&self.0).unwrap_or_else(|error| eprintln!("{} stays: {error}", self.0.display()));
+  }
+}
+
+/// Lines 163-178.
+#[test]
+fn not_resolve_includes_in_a_serialized_config() {
+  let secret = TemporaryFile::new(r#"secret = "leaked""#);
+  let fixture = Fixture::new();
+  let hocon = format!("include file({:?})\n a = 1", secret.path());
+  let read = fixture.serialization.deserialize(hocon.as_bytes(), MiscMessageSerializer::DEFAULT_ID, "CF");
+  let read = read.expect("a Config");
+  let root = read.downcast_ref::<Config>().expect("a Config").root();
+  assert!(!root.contains_key("secret"), "{root:?}");
+  assert_eq!(root.get("a"), Some(&DeploymentValue::Number(String::from("1"))));
+}
+
 /// Lines 180-185.
 #[test]
 fn reject_invalid_manifest() {
@@ -359,9 +447,10 @@ fn reject_invalid_manifest() {
 #[test]
 fn reject_deserialization_with_invalid_manifest() {
   let fixture = Fixture::new();
-  for manifest in
-    ["INVALID", "A", "B", "D", "E", "F", "G", "AD", "UD", "DR", "RORP", "ROSGP", "ROTCP", "S", "SM", "SE", "AIEX"]
-  {
+  for manifest in [
+    "INVALID", "A", "B", "D", "E", "F", "G", "AD", "UD", "DR", "RORP", "ROSGP", "ROTCP", "S", "SM", "SE", "AIEX",
+    "RWHR",
+  ] {
     let read = fixture.serialization.deserialize(&[], MiscMessageSerializer::DEFAULT_ID, manifest);
     assert_eq!(read.expect_err("refused").kind(), SerializationErrorKind::NotSerializable, "{manifest}");
   }

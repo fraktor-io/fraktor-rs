@@ -26772,7 +26772,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: 'Nine of the twelve cases (lines 180, 187, 210, 274 and 289, #2803, and lines 216, 231, 246 and 260, #2933) are ported. The scenarios of lines 153 and 158 run for every message that the workspace has, with Done and the exceptions of ThrowableSupport among them. They are not counted because the workspace has no Optional, NotUsed, cluster heartbeat and RemoteRouterConfig to send yet (#2933). The Config case (line 163) has no serializer for Config.'
+    reason: 'Ten of the twelve cases (lines 180, 187, 210, 274 and 289, #2803, lines 216, 231, 246 and 260, #2933, and line 163, #445) are ported. The scenarios of lines 153 and 158 run for every message that the workspace has, with Done, NotUsed, the classic heartbeats and the exceptions of ThrowableSupport among them. They are not counted because RemoteRouterConfig (manifest RORRC) comes with #455, and because Rust has one Option: an Optional (manifest H) is read as an Option, and nothing is written with H (#445).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor']
     premise_flags: ['java-serialization']
@@ -26781,8 +26781,8 @@ nodes:
     coverage: approx
   cases:
     total: 12
-    ported: 9
-    passing: 9
+    ported: 10
+    passing: 10
     excluded: []
   rust:
     crate: fraktor-remote-kernel
@@ -26799,7 +26799,13 @@ nodes:
       reason: 'The Option and ActorRef scenarios of lines 100-150 (#2803).'
     - test: messages_without_content
       kind: auxiliary
-      reason: 'The PoisonPill, Kill, LocalScope and Done scenarios of lines 100-150 (#2803, #2933).'
+      reason: 'The PoisonPill, Kill, LocalScope, Done, NotUsed and RemoteWatcher.Heartbeat scenarios of lines 100-150 (#2803, #2933, #445).'
+    - test: a_heartbeat_response_carries_the_uid
+      kind: auxiliary
+      reason: 'The RemoteWatcher.HeartbeatRsp scenario of line 120, and MiscMessageSerializer.scala:124-126,523-525 (#445).'
+    - test: an_optional_of_a_pekko_node_is_read_as_an_option
+      kind: auxiliary
+      reason: 'The bytes of the Optional scenarios of lines 115-116, and MiscMessageSerializer.scala:473-480 (#445).'
     - test: status_and_status_reply
       kind: auxiliary
       reason: 'The Status and StatusReply scenarios of lines 100-150 (#2803).'
