@@ -73,7 +73,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 
 | Crate | Role | Environment |
 |:---|:---|:---|
-| `fraktor-persistence-kernel-domain` | Classic event sourcing, at-least-once delivery, query cursors, and `DurableStateRevision` | `no_std` |
+| `fraktor-persistence-domain` | Classic event sourcing, at-least-once delivery, query cursors, and `DurableStateRevision` | `no_std` |
 | `fraktor-persistence-typed-domain` | Effects, retention, failure backoff, and the state-sourced effector of typed persistent behaviors | `no_std` |
 | `fraktor-persistence-port` | Plugin contracts for journals, snapshots, durable state, and queries | `no_std` + `alloc` |
 | `fraktor-persistence-kernel` | Event sourcing recovery, delivery, and durable state logic, independent of any executor | `no_std` + `alloc` |
@@ -93,7 +93,7 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | Crate | Role | Environment |
 |:---|:---|:---|
 | `fraktor-edge-port` | Port traits for the link, codec, clock, and timer, plus wire frame types | `no_std` + `alloc` |
-| `fraktor-edge-kernel-domain` | Session, sequence, credit, and offline queue decisions | `no_std` |
+| `fraktor-edge-domain` | Session, sequence, credit, and offline queue decisions | `no_std` |
 | `fraktor-edge-kernel` | `EdgeClientBridge` and `EdgeGatewayProxy` without I/O, plus the byte format of frames | `no_std` + `alloc` |
 | `fraktor-edge` | Bundle that creates the `client` and `gateway` entry points from `EdgeConfig` | `no_std` |
 

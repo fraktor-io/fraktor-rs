@@ -1,4 +1,4 @@
-/- The results of the operations that every loop of `fraktor-cluster-sharding-kernel-domain` uses. -/
+/- The results of the operations that every loop of `fraktor-cluster-sharding-domain` uses. -/
 import ClusterShardingDomain.Funs
 import ClusterShardingDomain.Spec
 

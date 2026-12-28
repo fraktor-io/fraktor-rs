@@ -3,7 +3,7 @@ import ClusterShardingDomain.Basics
 
 namespace ClusterShardingDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_cluster_sharding_kernel_domain ClusterShardingDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_cluster_sharding_domain ClusterShardingDomain.Spec
 open coordinator.coordinator_state coordinator.region_shards coordinator.coordinator_state_error
 open coordinator.coordinator_domain_event
 

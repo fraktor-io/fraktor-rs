@@ -1,12 +1,12 @@
 {
-  "spec": "crates/cluster-sharding/kernel-domain/specs/interface/entity_state_table_contract.qnt",
+  "spec": "crates/cluster-sharding/domain/specs/interface/entity_state_table_contract.qnt",
   "source": "tools/actor-architecture/tests/quint_replays/entity_state_table_mbt.rs",
   "layer": "domain",
-  "target_crate": "fraktor-cluster-sharding-kernel-domain",
+  "target_crate": "fraktor-cluster-sharding-domain",
   "target_files": [
-    "crates/cluster-sharding/kernel-domain/src/entity/ack_targets.rs",
-    "crates/cluster-sharding/kernel-domain/src/entity/entity_state.rs",
-    "crates/cluster-sharding/kernel-domain/src/entity/invalid_entity_transition_error.rs"
+    "crates/cluster-sharding/domain/src/entity/ack_targets.rs",
+    "crates/cluster-sharding/domain/src/entity/entity_state.rs",
+    "crates/cluster-sharding/domain/src/entity/invalid_entity_transition_error.rs"
   ],
   "role": "negative",
   "mode": "quint-connect",

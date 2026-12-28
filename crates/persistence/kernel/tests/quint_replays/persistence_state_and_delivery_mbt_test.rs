@@ -27,13 +27,13 @@ use std::{
   task::{Context, Poll, Wake, Waker},
 };
 
+use fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy;
 use fraktor_persistence_kernel::{
   delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, RedeliveryTick, UnconfirmedDelivery},
   dispatch_delete_object, dispatch_get_object, dispatch_upsert_object, drive,
   durable_state::{DurableStateCoordinator, DurableStateOutcome},
   resolve_durable_state_store,
 };
-use fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},

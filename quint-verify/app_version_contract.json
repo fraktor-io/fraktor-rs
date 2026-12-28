@@ -1,5 +1,5 @@
 {
-  "spec": "crates/cluster/kernel-domain/specs/interface/app_version_contract.qnt",
+  "spec": "crates/cluster/domain/specs/interface/app_version_contract.qnt",
   "main": "app_version_contract",
   "invariant": "invariant",
   "max_steps": 3,

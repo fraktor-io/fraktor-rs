@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel-domain/specs/interface/persistence_effector_contract.qnt",
+  "spec": "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt",
   "main": "persistence_effector_contract",
   "invariant": "invariant",
   "max_steps": 6,

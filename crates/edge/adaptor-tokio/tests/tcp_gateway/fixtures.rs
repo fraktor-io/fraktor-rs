@@ -19,11 +19,11 @@ use fraktor_actor_kernel::kernel::{
   timing::timeout::Timeout,
 };
 use fraktor_edge_adaptor_tokio::hub::{EdgeDeviceEvent, EdgeDeviceId, LookupDevice};
+use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage},
   wire::{EdgeFrameDecoder, EdgeWireCodec},
 };
-use fraktor_edge_kernel_domain::EdgeProfile;
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeCodecPort,

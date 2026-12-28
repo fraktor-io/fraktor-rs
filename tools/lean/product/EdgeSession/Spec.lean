@@ -1,10 +1,10 @@
-/- Pure specification predicates and transition table for `fraktor-edge-kernel-domain` (#2065). -/
+/- Pure specification predicates and transition table for `fraktor-edge-domain` (#2065). -/
 import EdgeSession.Types
 import EdgeSession.Funs
 
 namespace EdgeSession.Spec
 
-open fraktor_edge_kernel_domain
+open fraktor_edge_domain
 open edge_credit_budget edge_reconnect_backoff
 open session.edge_session_state session.edge_session_event session.edge_session_error
 open offline.edge_offline_policy offline.edge_outbound_decision

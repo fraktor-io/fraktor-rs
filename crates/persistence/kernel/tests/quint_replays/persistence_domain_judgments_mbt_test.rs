@@ -16,14 +16,14 @@
 
 //! Compares the persistence judgments with domain values and their kernel callers.
 
-use fraktor_persistence_kernel::{
-  delivery::AtLeastOnceDelivery,
-  durable_state::{DurableStateCoordinator, DurableStateOutcome},
-};
-use fraktor_persistence_kernel_domain::{
+use fraktor_persistence_domain::{
   at_least_once_delivery::{DeliveryWindow, RedeliveryPolicy},
   event_sourcing::{Recovery, SequenceNr, SnapshotSelectionCriteria},
   DurableStateRevision,
+};
+use fraktor_persistence_kernel::{
+  delivery::AtLeastOnceDelivery,
+  durable_state::{DurableStateCoordinator, DurableStateOutcome},
 };
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
@@ -33,7 +33,7 @@ use serde_json::to_value;
 
 use crate::mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt};
 
-const SPEC: &str = "../kernel-domain/specs/interface/persistence_domain_judgments_contract.qnt";
+const SPEC: &str = "../domain/specs/interface/persistence_domain_judgments_contract.qnt";
 const SEQ_MAX: u64 = 10;
 const POLICY: RedeliveryPolicy = RedeliveryPolicy::new(5, 2, 3);
 

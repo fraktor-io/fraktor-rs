@@ -16,8 +16,8 @@
 
 //! Replays the writer and sequence-number checks of `ReplayFilter` (#2404).
 
+use fraktor_persistence_domain::journal::ReplayFilterConfigError;
 use fraktor_persistence_kernel::replay::{ReplayFilter, ReplayFilterMode};
-use fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError;
 use fraktor_persistence_port::journal::JournalRecord;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};

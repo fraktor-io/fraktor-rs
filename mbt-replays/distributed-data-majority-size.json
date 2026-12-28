@@ -1,10 +1,10 @@
 {
-  "spec": "crates/distributed-data/kernel-domain/specs/interface/majority_size_contract.qnt",
+  "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
   "source": "tools/actor-architecture/tests/quint_replays/majority_size_mbt.rs",
   "layer": "domain",
-  "target_crate": "fraktor-distributed-data-kernel-domain",
+  "target_crate": "fraktor-distributed-data-domain",
   "target_files": [
-    "crates/distributed-data/kernel-domain/src/majority.rs"
+    "crates/distributed-data/domain/src/majority.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",

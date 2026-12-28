@@ -14,14 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/persistence/kernel-domain/specs/interface/persistence_effector_contract.qnt`
+//! 1:1 MBT replay of `crates/persistence/domain/specs/interface/persistence_effector_contract.qnt`
 //! against `EffectorPhase`, plus negative controls. The replay lives here because the domain crate has
 //! no dependencies.
 //!
 //! Each event step applies `EffectorPhase::on_event`, and an illegal event leaves the phase. Each
 //! command step applies `EffectorPhase::on_command` with the commands stashed so far.
 
-use fraktor_persistence_kernel_domain::effector::{CommandDecision, EffectorEvent, EffectorPhase};
+use fraktor_persistence_domain::effector::{CommandDecision, EffectorEvent, EffectorPhase};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ use serde_json::to_value;
 
 use crate::mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt};
 
-const SPEC: &str = "../kernel-domain/specs/interface/persistence_effector_contract.qnt";
+const SPEC: &str = "../domain/specs/interface/persistence_effector_contract.qnt";
 
 /// The spec's `STASH_CAPACITY`.
 const STASH_CAPACITY: u64 = 2;

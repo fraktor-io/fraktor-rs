@@ -4,7 +4,7 @@ import ClusterDomain.Proofs
 
 namespace ClusterDomain.TraitLaws
 
-open Aeneas Aeneas.Std Result fraktor_cluster_kernel_domain ClusterDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_cluster_domain ClusterDomain.Spec
 open app_version app_version.version_parts member
 
 /-! ### Versions -/

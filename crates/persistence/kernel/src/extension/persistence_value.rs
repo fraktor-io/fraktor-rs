@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   },
   sync::{Arc, LendCell},
 };
-use fraktor_persistence_kernel_domain::slice::{PersistenceIdHash, SliceRanges, NUMBER_OF_SLICES};
+use fraktor_persistence_domain::slice::{PersistenceIdHash, SliceRanges, NUMBER_OF_SLICES};
 
 use super::{
   lazy_value::LazyValue,

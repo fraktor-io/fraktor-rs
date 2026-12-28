@@ -1,21 +1,21 @@
 {
   "rust_paths": [
-    "crates/distributed-data/kernel-domain/*",
-    "crates/distributed-data/kernel-domain/src/join_map.rs",
-    "crates/distributed-data/kernel-domain/src/lww_register.rs",
-    "crates/distributed-data/kernel-domain/src/lww_register/default_clock.rs",
-    "crates/distributed-data/kernel-domain/src/lww_register/lww_register_clock.rs",
-    "crates/distributed-data/kernel-domain/src/lww_register/reverse_clock.rs",
-    "crates/distributed-data/kernel-domain/src/majority.rs",
-    "crates/distributed-data/kernel-domain/src/pruning_state.rs",
-    "crates/distributed-data/kernel-domain/src/pruning_state/addressed_node.rs",
-    "crates/distributed-data/kernel-domain/src/pruning_state/pruning_initialized.rs",
-    "crates/distributed-data/kernel-domain/src/pruning_state/pruning_performed.rs",
-    "crates/distributed-data/kernel-domain/src/pruning_state/seen.rs",
-    "crates/distributed-data/kernel-domain/src/version_vector.rs",
-    "crates/distributed-data/kernel-domain/src/version_vector/version.rs",
-    "crates/distributed-data/kernel-domain/src/version_vector/version_counter.rs",
-    "crates/distributed-data/kernel-domain/src/version_vector/version_ordering.rs"
+    "crates/distributed-data/domain/*",
+    "crates/distributed-data/domain/src/join_map.rs",
+    "crates/distributed-data/domain/src/lww_register.rs",
+    "crates/distributed-data/domain/src/lww_register/default_clock.rs",
+    "crates/distributed-data/domain/src/lww_register/lww_register_clock.rs",
+    "crates/distributed-data/domain/src/lww_register/reverse_clock.rs",
+    "crates/distributed-data/domain/src/majority.rs",
+    "crates/distributed-data/domain/src/pruning_state.rs",
+    "crates/distributed-data/domain/src/pruning_state/addressed_node.rs",
+    "crates/distributed-data/domain/src/pruning_state/pruning_initialized.rs",
+    "crates/distributed-data/domain/src/pruning_state/pruning_performed.rs",
+    "crates/distributed-data/domain/src/pruning_state/seen.rs",
+    "crates/distributed-data/domain/src/version_vector.rs",
+    "crates/distributed-data/domain/src/version_vector/version.rs",
+    "crates/distributed-data/domain/src/version_vector/version_counter.rs",
+    "crates/distributed-data/domain/src/version_vector/version_ordering.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -24,7 +24,7 @@
   ],
   "axioms_file": "product/DistributedDataDomain/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/distributed-data/kernel-domain",
+    "crate_dir": "crates/distributed-data/domain",
     "start_from": "crate::version_vector::VersionVector::new,crate::version_vector::VersionVector::len,crate::version_vector::VersionVector::is_empty,crate::version_vector::VersionVector::increment,crate::version_vector::VersionVector::version_at,crate::version_vector::VersionVector::contains,crate::version_vector::VersionVector::compare,crate::version_vector::VersionVector::is_before,crate::version_vector::VersionVector::is_after,crate::version_vector::VersionVector::is_same,crate::version_vector::VersionVector::is_concurrent,crate::version_vector::VersionVector::merge,crate::version_vector::VersionVector::prune,crate::version_vector::VersionVector::pruning_cleanup,crate::version_vector::version::Version::new,crate::version_vector::version::Version::get,crate::version_vector::version_counter::VersionCounter::new,crate::version_vector::version_counter::VersionCounter::take,crate::lww_register::LwwRegister::new,crate::lww_register::LwwRegister::with_value,crate::lww_register::LwwRegister::merge,crate::lww_register::default_clock::DefaultClock::at,crate::lww_register::reverse_clock::ReverseClock::at,crate::lww_register::default_clock::DefaultClock::after,crate::lww_register::reverse_clock::ReverseClock::before,crate::pruning_state::PruningState::add_seen,crate::pruning_state::PruningState::merge,crate::pruning_state::pruning_initialized::PruningInitialized::new,crate::pruning_state::pruning_initialized::PruningInitialized::is_seen_by,crate::pruning_state::pruning_performed::PruningPerformed::is_obsolete,crate::majority::majority_size",
     "rustc_cap_lints": true,
     "cargo_args": [

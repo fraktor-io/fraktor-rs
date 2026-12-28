@@ -12,7 +12,7 @@ current_behavior: >-
   comparison and the stability of the sort. The public contract of the Scala `Seq.sorted` asks for a consistent
   ordering and does not say what a contradictory one gives. Neither does the source of Pekko. The result is then what
   the sort of the JVM library happens to give.
-  `RegionEntry::sorted` in `fraktor-cluster-sharding-kernel-domain` is a stable insertion sort. It gives the order of
+  `RegionEntry::sorted` in `fraktor-cluster-sharding-domain` is a stable insertion sort. It gives the order of
   Pekko whenever the comparison is consistent, for example when all members have the same status. Otherwise a round
   may move the first shards of another region than Pekko does. With the current strategy the number of shards that
   move is the same. With the deprecated one it can differ too, because the region with the fewest shards is searched
@@ -24,7 +24,7 @@ current_behavior: >-
   library is no substitute: `slice::sort_by` requires a total order, and otherwise its result is unspecified and it
   may panic. The insertion sort gives a defined result for every input.
   The owner approved this as a lasting difference (2026-12-28, #3399). The contract is
-  `crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt`.
+  `crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt`.
 issue: '#3399'
 resolution_plan: >-
   None. The order belongs to the JVM library. The reason ends when the baseline of Pekko compares the regions

@@ -1,10 +1,10 @@
-/- The rules of the four contracts in `crates/distributed-data/kernel-domain/specs/interface/`, with the lines
+/- The rules of the four contracts in `crates/distributed-data/domain/specs/interface/`, with the lines
 of Apache Pekko v2.0.0 that each of them translates. Nothing here mentions how the crate stores a map. -/
 import DistributedDataDomain.Types
 
 namespace DistributedDataDomain.Spec
 
-open Aeneas Aeneas.Std Result fraktor_distributed_data_kernel_domain
+open Aeneas Aeneas.Std Result fraktor_distributed_data_domain
 open version_vector.version_ordering
 
 variable {K V N A : Type _}

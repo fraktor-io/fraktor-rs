@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/coordination/kernel-domain/src/heartbeat_rule.rs"
+    "crates/coordination/domain/src/heartbeat_rule.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -9,7 +9,7 @@
   ],
   "axioms_file": "product/LeaseHeartbeat/Axioms.lean",
   "extract": {
-    "crate_dir": "crates/coordination/kernel-domain",
+    "crate_dir": "crates/coordination/domain",
     "start_from": "crate::heartbeat_rule::heartbeat_interval",
     "rustc_cap_lints": true,
     "cargo_args": [

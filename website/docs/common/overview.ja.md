@@ -73,7 +73,7 @@
 
 | クレート | 役割 | 実行環境 |
 |:---|:---|:---|
-| `fraktor-persistence-kernel-domain` | classic のイベントソーシング、少なくとも 1 回の配信、クエリのカーソル、`DurableStateRevision` | `no_std` |
+| `fraktor-persistence-domain` | classic のイベントソーシング、少なくとも 1 回の配信、クエリのカーソル、`DurableStateRevision` | `no_std` |
 | `fraktor-persistence-typed-domain` | 型付きの永続化の振る舞いが使うエフェクト、保持期間、失敗時のバックオフ、状態を保存するエフェクター | `no_std` |
 | `fraktor-persistence-port` | ジャーナル、スナップショット、永続状態、クエリのプラグイン契約 | `no_std` + `alloc` |
 | `fraktor-persistence-kernel` | 特定のエグゼキューターに依存しない、イベントソーシングの復旧、配信、永続状態の処理 | `no_std` + `alloc` |
@@ -93,7 +93,7 @@
 | クレート | 役割 | 実行環境 |
 |:---|:---|:---|
 | `fraktor-edge-port` | リンク、コーデック、時計、タイマーのポートトレイトと、通信フレームの型 | `no_std` + `alloc` |
-| `fraktor-edge-kernel-domain` | セッション、シーケンス、クレジット、オフラインキューの判定ロジック | `no_std` |
+| `fraktor-edge-domain` | セッション、シーケンス、クレジット、オフラインキューの判定ロジック | `no_std` |
 | `fraktor-edge-kernel` | I/O を持たない `EdgeClientBridge` と `EdgeGatewayProxy`、フレームのバイト形式 | `no_std` + `alloc` |
 | `fraktor-edge` | `EdgeConfig` から `client` と `gateway` の入口を作るバンドル | `no_std` |
 

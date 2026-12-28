@@ -33,8 +33,8 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
+use fraktor_persistence_domain::DurableStateRevision;
 use fraktor_persistence_kernel::permitter::{RequestRecoveryPermit, ReturnRecoveryPermit};
-use fraktor_persistence_kernel_domain::DurableStateRevision;
 use fraktor_persistence_port::PortFuture;
 use fraktor_persistence_typed_domain::state_effector::{StateEffectorEvent, StateEffectorStep};
 

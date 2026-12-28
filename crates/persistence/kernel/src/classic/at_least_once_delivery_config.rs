@@ -19,7 +19,7 @@
 
 use core::time::Duration;
 
-use fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy;
+use fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy;
 
 /// Settings governing redelivery interval, burst limit, warning threshold, and unconfirmed cap
 /// for an [`EventsourcedActor`](super::EventsourcedActor) with integrated at-least-once delivery.

@@ -19,7 +19,7 @@
 use alloc::{collections::VecDeque, format, string::ToString, vec, vec::Vec};
 use core::{mem, num::NonZeroUsize};
 
-use fraktor_persistence_kernel_domain::journal::{ReplayFilterBounds, ReplayFilterConfigError};
+use fraktor_persistence_domain::journal::{ReplayFilterBounds, ReplayFilterConfigError};
 use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 
 use super::{Admission, ReplayFilterIssue, ReplayFilterMode, WriterHistory};

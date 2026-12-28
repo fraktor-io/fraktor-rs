@@ -17,7 +17,7 @@
 use alloc::string::ToString;
 use core::num::{NonZeroU64, NonZeroUsize};
 
-use fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError;
+use fraktor_persistence_domain::journal::ReplayFilterConfigError;
 use fraktor_persistence_typed_domain::effector::StashOverflowStrategy;
 
 use super::PersistenceConfig;

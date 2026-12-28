@@ -4,7 +4,7 @@ import ClusterShardingDomain.Basics
 
 namespace ClusterShardingDomain.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_cluster_sharding_kernel_domain ClusterShardingDomain.Spec
+open Aeneas Aeneas.Std Result fraktor_cluster_sharding_domain ClusterShardingDomain.Spec
 open allocation.host_status allocation.suitability allocation.rebalance_member allocation.region_entry
 open allocation.rebalance_round allocation.version_order allocation.insertion
 

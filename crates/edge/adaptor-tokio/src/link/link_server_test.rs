@@ -9,8 +9,8 @@ use std::{
 // Links the execution host that the actor kernel needs.
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::{wire::EdgeWireCodec, EdgeGatewaySession};
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeCodecPort, EdgeLinkError, EdgeLinkPort,

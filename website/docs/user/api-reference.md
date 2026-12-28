@@ -79,7 +79,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 | Crate | Environment | Public API |
 | :--- | :--- | :--- |
-| `fraktor-persistence-kernel-domain` | `no_std` | `at_least_once_delivery`, `effector` (`EventsourcedMode`), `event_sourcing` (`Recovery`, `SequenceNr`, `SnapshotSelectionCriteria`), `journal`, `plugin_drain`, `slice`, `DurableStateRevision`, `QueryCursor`, `TimeUuid` |
+| `fraktor-persistence-domain` | `no_std` | `at_least_once_delivery`, `effector` (`EventsourcedMode`), `event_sourcing` (`Recovery`, `SequenceNr`, `SnapshotSelectionCriteria`), `journal`, `plugin_drain`, `slice`, `DurableStateRevision`, `QueryCursor`, `TimeUuid` |
 | `fraktor-persistence-typed-domain` | `no_std` | `durable_state`, `effector` (`EffectorLifecycle`, `TypedStashOverflowStrategy`), `event_sourcing` (`RetentionCriteria`), `journal_failure`, `state_effector`, `PersistenceMode` |
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
 | `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`, `classic`, `delivery`, `durable_state`, `extension` (`Persistence`, `PersistenceSetup`, `PluginSettings`), `journal`, `lifecycle`, `permitter`, `replay`, `snapshot` |
@@ -114,7 +114,7 @@ keep shutdown waiting. The `new` and `plugin_settings` constructors that take a
 | Crate | Environment | Public API |
 | :--- | :--- | :--- |
 | `fraktor-edge-port` | `no_std` + `alloc` | `EdgeLinkPort`, `EdgeCodecPort`, `EdgeClockPort`, `EdgeTimerPort`, `frame` |
-| `fraktor-edge-kernel-domain` | `no_std` | `EdgeProfile`, `EdgeCreditBudget`, `EdgeReconnectBackoff`, `offline`, `sequence`, `session`, `wire` |
+| `fraktor-edge-domain` | `no_std` | `EdgeProfile`, `EdgeCreditBudget`, `EdgeReconnectBackoff`, `offline`, `sequence`, `session`, `wire` |
 | `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`, `EdgeGatewayProxy`, `message`, `wire` |
 | `fraktor-edge` | `no_std` | `EdgeConfig` (with the `client` and `gateway` features) |
 

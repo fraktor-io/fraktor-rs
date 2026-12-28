@@ -635,36 +635,36 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
-pub const fn fraktor_cluster_kernel_domain::member::InvalidStatusTransitionError::from(&self) -> MemberStatus	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::InvalidStatusTransitionError::to(&self) -> MemberStatus	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::Member::app_version(&self) -> &AppVersion	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::Member::data_center(&self) -> &DataCenter	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::Member::new(node: N, roles: Roles, app_version: AppVersion) -> Self	data-value
-pub const fn fraktor_cluster_kernel_domain::member::Member::node(&self) -> &N	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::Member::roles(&self) -> &Roles	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::Member::status(&self) -> MemberStatus	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::Member::up_number(&self) -> Option<UpNumber>	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::MemberStatus::can_become(self, next: Self) -> bool	cluster-member-transition
-pub const fn fraktor_cluster_kernel_domain::member::MemberStatus::merge_priority(self) -> u8	cluster-member-merge
-pub const fn fraktor_cluster_kernel_domain::member::NodeUid::bits(self) -> u64	cluster-node-order
-pub const fn fraktor_cluster_kernel_domain::member::NodeUid::compare_nodes(address: Ordering, this: Self, other: Self) -> Ordering	cluster-node-order
-pub const fn fraktor_cluster_kernel_domain::member::NodeUid::new(bits: u64) -> Self	cluster-node-order
-pub const fn fraktor_cluster_kernel_domain::member::Roles::data_center(&self) -> &DataCenter	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::UpNumber::get(self) -> i32	stored-value
-pub const fn fraktor_cluster_kernel_domain::member::UpNumber::new(value: i32) -> Option<Self>	cluster-up-number
-pub const fn fraktor_cluster_sharding_kernel_domain::allocation::DeprecatedLeastShardAllocationStrategy::new(rebalance_threshold: usize, max_simultaneous_rebalance: usize) -> Self	data-value
-pub const fn fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::is_joining(self) -> bool	cluster-sharding-good-time
-pub const fn fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::is_leaving(self) -> bool	cluster-sharding-suitability
-pub const fn fraktor_cluster_sharding_kernel_domain::allocation::LeastShardAllocationStrategy::new(absolute_limit: usize, relative_limit: f64) -> Self	cluster-sharding-rebalance
-pub const fn fraktor_cluster_sharding_kernel_domain::allocation::RebalanceMember::blocks_rebalance(self) -> bool	cluster-sharding-good-time
-pub const fn fraktor_cluster_sharding_kernel_domain::allocation::RebalanceMember::new(status: HostStatus, same_data_center: bool, unreachable: bool) -> Self	data-value
-pub const fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::new(region: R, status: HostStatus, app_version: V, shards: L) -> Self	data-value
-pub const fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::region(&self) -> &R	stored-value
-pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::is_empty(&self) -> bool	cluster-sharding-coordinator-state
-pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::new() -> Self	cluster-sharding-coordinator-state
-pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::remember_entities(&self) -> bool	stored-value
-pub const fn fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards::region(&self) -> &R	stored-value
-pub const fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::new() -> Self	data-value
+pub const fn fraktor_cluster_domain::member::InvalidStatusTransitionError::from(&self) -> MemberStatus	stored-value
+pub const fn fraktor_cluster_domain::member::InvalidStatusTransitionError::to(&self) -> MemberStatus	stored-value
+pub const fn fraktor_cluster_domain::member::Member::app_version(&self) -> &AppVersion	stored-value
+pub const fn fraktor_cluster_domain::member::Member::data_center(&self) -> &DataCenter	stored-value
+pub const fn fraktor_cluster_domain::member::Member::new(node: N, roles: Roles, app_version: AppVersion) -> Self	data-value
+pub const fn fraktor_cluster_domain::member::Member::node(&self) -> &N	stored-value
+pub const fn fraktor_cluster_domain::member::Member::roles(&self) -> &Roles	stored-value
+pub const fn fraktor_cluster_domain::member::Member::status(&self) -> MemberStatus	stored-value
+pub const fn fraktor_cluster_domain::member::Member::up_number(&self) -> Option<UpNumber>	stored-value
+pub const fn fraktor_cluster_domain::member::MemberStatus::can_become(self, next: Self) -> bool	cluster-member-transition
+pub const fn fraktor_cluster_domain::member::MemberStatus::merge_priority(self) -> u8	cluster-member-merge
+pub const fn fraktor_cluster_domain::member::NodeUid::bits(self) -> u64	cluster-node-order
+pub const fn fraktor_cluster_domain::member::NodeUid::compare_nodes(address: Ordering, this: Self, other: Self) -> Ordering	cluster-node-order
+pub const fn fraktor_cluster_domain::member::NodeUid::new(bits: u64) -> Self	cluster-node-order
+pub const fn fraktor_cluster_domain::member::Roles::data_center(&self) -> &DataCenter	stored-value
+pub const fn fraktor_cluster_domain::member::UpNumber::get(self) -> i32	stored-value
+pub const fn fraktor_cluster_domain::member::UpNumber::new(value: i32) -> Option<Self>	cluster-up-number
+pub const fn fraktor_cluster_sharding_domain::allocation::DeprecatedLeastShardAllocationStrategy::new(rebalance_threshold: usize, max_simultaneous_rebalance: usize) -> Self	data-value
+pub const fn fraktor_cluster_sharding_domain::allocation::HostStatus::is_joining(self) -> bool	cluster-sharding-good-time
+pub const fn fraktor_cluster_sharding_domain::allocation::HostStatus::is_leaving(self) -> bool	cluster-sharding-suitability
+pub const fn fraktor_cluster_sharding_domain::allocation::LeastShardAllocationStrategy::new(absolute_limit: usize, relative_limit: f64) -> Self	cluster-sharding-rebalance
+pub const fn fraktor_cluster_sharding_domain::allocation::RebalanceMember::blocks_rebalance(self) -> bool	cluster-sharding-good-time
+pub const fn fraktor_cluster_sharding_domain::allocation::RebalanceMember::new(status: HostStatus, same_data_center: bool, unreachable: bool) -> Self	data-value
+pub const fn fraktor_cluster_sharding_domain::allocation::RegionEntry::new(region: R, status: HostStatus, app_version: V, shards: L) -> Self	data-value
+pub const fn fraktor_cluster_sharding_domain::allocation::RegionEntry::region(&self) -> &R	stored-value
+pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::is_empty(&self) -> bool	cluster-sharding-coordinator-state
+pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::new() -> Self	cluster-sharding-coordinator-state
+pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::remember_entities(&self) -> bool	stored-value
+pub const fn fraktor_cluster_sharding_domain::coordinator::RegionShards::region(&self) -> &R	stored-value
+pub const fn fraktor_cluster_sharding_domain::entity::AckTargets::new() -> Self	data-value
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
@@ -695,26 +695,26 @@ pub const fn fraktor_coordination::lease::config::LeaseConfig::lease_operation_t
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_interval(mut self, interval: HeartbeatInterval) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_timeout(mut self, timeout: Duration) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_lease_operation_timeout(mut self, timeout: Duration) -> Self	data-value
-pub const fn fraktor_coordination_kernel_domain::heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128>	coordination-lease
-pub const fn fraktor_distributed_data_kernel_domain::lww_register::DefaultClock::at(now_millis: i64) -> Self	ddata-lww-clock
-pub const fn fraktor_distributed_data_kernel_domain::lww_register::LwwRegister::from_parts(node: N, value: A, timestamp: i64) -> Self	data-value
-pub const fn fraktor_distributed_data_kernel_domain::lww_register::LwwRegister::timestamp(&self) -> i64	stored-value
-pub const fn fraktor_distributed_data_kernel_domain::lww_register::LwwRegister::updated_by(&self) -> &N	stored-value
-pub const fn fraktor_distributed_data_kernel_domain::lww_register::LwwRegister::value(&self) -> &A	stored-value
-pub const fn fraktor_distributed_data_kernel_domain::lww_register::ReverseClock::at(now_millis: i64) -> Self	ddata-lww-clock
-pub const fn fraktor_distributed_data_kernel_domain::majority_size(node_count: i32, min_cap: i32, additional: i32) -> i32	ddata-majority-size
-pub const fn fraktor_distributed_data_kernel_domain::pruning_state::PruningInitialized::new(owner: N) -> Self	data-value
-pub const fn fraktor_distributed_data_kernel_domain::pruning_state::PruningInitialized::owner(&self) -> &N	stored-value
-pub const fn fraktor_distributed_data_kernel_domain::pruning_state::PruningPerformed::is_obsolete(self, now: i64) -> bool	ddata-pruning-obsolete
-pub const fn fraktor_distributed_data_kernel_domain::pruning_state::PruningPerformed::new(obsolete_time: i64) -> Self	data-value
-pub const fn fraktor_distributed_data_kernel_domain::pruning_state::PruningPerformed::obsolete_time(self) -> i64	stored-value
-pub const fn fraktor_distributed_data_kernel_domain::version_vector::Version::get(self) -> i64	ddata-version-counter
-pub const fn fraktor_distributed_data_kernel_domain::version_vector::Version::new(value: i64) -> Self	ddata-version-counter
-pub const fn fraktor_distributed_data_kernel_domain::version_vector::VersionCounter::new() -> Self	ddata-version-counter
-pub const fn fraktor_distributed_data_kernel_domain::version_vector::VersionCounter::take(&mut self) -> Version	ddata-version-counter
-pub const fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::is_empty(&self) -> bool	ddata-version-vector-read
-pub const fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::len(&self) -> usize	ddata-version-vector-read
-pub const fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::new() -> Self	ddata-version-vector-read
+pub const fn fraktor_coordination_domain::heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128>	coordination-lease
+pub const fn fraktor_distributed_data_domain::lww_register::DefaultClock::at(now_millis: i64) -> Self	ddata-lww-clock
+pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::from_parts(node: N, value: A, timestamp: i64) -> Self	data-value
+pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::timestamp(&self) -> i64	stored-value
+pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::updated_by(&self) -> &N	stored-value
+pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::value(&self) -> &A	stored-value
+pub const fn fraktor_distributed_data_domain::lww_register::ReverseClock::at(now_millis: i64) -> Self	ddata-lww-clock
+pub const fn fraktor_distributed_data_domain::majority_size(node_count: i32, min_cap: i32, additional: i32) -> i32	ddata-majority-size
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::new(owner: N) -> Self	data-value
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::owner(&self) -> &N	stored-value
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningPerformed::is_obsolete(self, now: i64) -> bool	ddata-pruning-obsolete
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningPerformed::new(obsolete_time: i64) -> Self	data-value
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningPerformed::obsolete_time(self) -> i64	stored-value
+pub const fn fraktor_distributed_data_domain::version_vector::Version::get(self) -> i64	ddata-version-counter
+pub const fn fraktor_distributed_data_domain::version_vector::Version::new(value: i64) -> Self	ddata-version-counter
+pub const fn fraktor_distributed_data_domain::version_vector::VersionCounter::new() -> Self	ddata-version-counter
+pub const fn fraktor_distributed_data_domain::version_vector::VersionCounter::take(&mut self) -> Version	ddata-version-counter
+pub const fn fraktor_distributed_data_domain::version_vector::VersionVector::is_empty(&self) -> bool	ddata-version-vector-read
+pub const fn fraktor_distributed_data_domain::version_vector::VersionVector::len(&self) -> usize	ddata-version-vector-read
+pub const fn fraktor_distributed_data_domain::version_vector::VersionVector::new() -> Self	ddata-version-vector-read
 pub const fn fraktor_edge::EdgeConfig::client_bridge(&self) -> EdgeClientBridge	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::constrained() -> Self	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::gateway_proxy(&self) -> EdgeGatewayProxy	edge-bundle
@@ -728,6 +728,50 @@ pub const fn fraktor_edge_adaptor_tokio::hub::EdgePeerInfo::peer_addr(&self) -> 
 pub const fn fraktor_edge_adaptor_tokio::hub::LookupDevice::device_id(&self) -> &EdgeDeviceId	edge-tokio-hub
 pub const fn fraktor_edge_adaptor_tokio::hub::LookupDevice::new(device_id: EdgeDeviceId) -> Self	edge-tokio-hub
 pub const fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_disconnect_policy(mut self, policy: EdgeDisconnectPolicy) -> Self	edge-tokio-hub
+pub const fn fraktor_edge_domain::EdgeCreditBudget::admissible_grant(&self, count: u16, buffered: u16) -> u16	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::available(&self) -> u16	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::can_send(&self, count: u16) -> bool	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::capacity(&self) -> u16	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::full(capacity: u16) -> Self	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::new(capacity: u16, initial: u16) -> Self	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::reconnect_window(capacity: u16, buffered: u16) -> u16	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeProfile::admits_connection(&self, waiting: u16) -> bool	edge-waiting-connections
+pub const fn fraktor_edge_domain::EdgeProfile::connect_timeout_millis(&self) -> u32	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::constrained() -> Self	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::empty_credit_budget(&self) -> EdgeCreditBudget	edge-credit-budget
+pub const fn fraktor_edge_domain::EdgeProfile::initial_credits(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_frame_bytes(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_offline_queue(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_outbound_queue(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::max_waiting_connections(&self) -> u16	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeProfile::reconnect_backoff(&self) -> EdgeReconnectBackoff	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeProfile::standard() -> Self	edge-profile-dto
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::advance(&mut self)	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::delay_millis(&self) -> u32	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::new(min_millis: u32, max_millis: u32) -> Self	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::EdgeReconnectBackoff::reset(&mut self)	edge-reconnect-backoff
+pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide(self, state: EdgeSessionState, credits: EdgeCreditBudget, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
+pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide_offline(self, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::accept(&mut self) -> u64	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::begin_connection(&mut self, sent: u64)	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::evicted(&self, queued: u64) -> Option<u64>	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::expects_answer(&self, number: u64, sent: u64, ended: bool) -> bool	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::new() -> Self	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::sent(&self, queued: u64) -> u64	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::accept(&mut self, candidate: EdgeSequence) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::admits(&self, candidate: EdgeSequence) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::last(&self) -> Option<EdgeSequence>	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::new() -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::is_newer_than(self, other: Self) -> bool	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::new(value: u32) -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::successor(self) -> Self	edge-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeSequence::value(self) -> u32	edge-sequence
+pub const fn fraktor_edge_domain::session::EdgeSessionState::deadline_event(self) -> Option<EdgeSessionEvent>	edge-session-domain
+pub const fn fraktor_edge_domain::session::EdgeSessionTransition::next_state(state: EdgeSessionState, event: EdgeSessionEvent) -> Result<EdgeSessionState, EdgeSessionError>	edge-session-domain
+pub const fn fraktor_edge_domain::wire::EdgeFrameLimit::new(max_payload_bytes: u16) -> Self	edge-frame-limit
+pub const fn fraktor_edge_domain::wire::EdgeFrameLimit::progress(self, announced: u16, arrived: usize) -> EdgePayloadProgress	edge-frame-limit
 pub const fn fraktor_edge_kernel::EdgeClientBridge::credits(&self) -> EdgeCreditBudget	edge-client-bridge
 pub const fn fraktor_edge_kernel::EdgeClientBridge::inbound_window(&self) -> EdgeCreditBudget	edge-client-bridge
 pub const fn fraktor_edge_kernel::EdgeClientBridge::new(profile: EdgeProfile, policy: EdgeOfflinePolicy) -> Self	edge-client-bridge
@@ -750,50 +794,6 @@ pub const fn fraktor_edge_kernel::message::EdgeMessage::target(&self) -> EdgeAct
 pub const fn fraktor_edge_kernel::wire::EdgeFrameDecoder::is_empty(&self) -> bool	edge-frame-decoder
 pub const fn fraktor_edge_kernel::wire::EdgeFrameDecoder::new(profile: EdgeProfile) -> Self	edge-frame-decoder
 pub const fn fraktor_edge_kernel::wire::EdgeWireCodec::new(profile: EdgeProfile) -> Self	edge-wire-codec
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::admissible_grant(&self, count: u16, buffered: u16) -> u16	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::available(&self) -> u16	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::can_send(&self, count: u16) -> bool	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::capacity(&self) -> u16	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::full(capacity: u16) -> Self	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::new(capacity: u16, initial: u16) -> Self	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::reconnect_window(capacity: u16, buffered: u16) -> u16	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::replenish(&mut self, count: u16)	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeCreditBudget::try_consume(&mut self, count: u16) -> bool	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::admits_connection(&self, waiting: u16) -> bool	edge-waiting-connections
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::connect_timeout_millis(&self) -> u32	edge-profile-dto
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::constrained() -> Self	edge-profile-dto
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::empty_credit_budget(&self) -> EdgeCreditBudget	edge-credit-budget
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::initial_credits(&self) -> u16	edge-profile-dto
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::max_frame_bytes(&self) -> u16	edge-profile-dto
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::max_offline_queue(&self) -> u16	edge-profile-dto
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::max_outbound_queue(&self) -> u16	edge-profile-dto
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::max_waiting_connections(&self) -> u16	edge-profile-dto
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::reconnect_backoff(&self) -> EdgeReconnectBackoff	edge-reconnect-backoff
-pub const fn fraktor_edge_kernel_domain::EdgeProfile::standard() -> Self	edge-profile-dto
-pub const fn fraktor_edge_kernel_domain::EdgeReconnectBackoff::advance(&mut self)	edge-reconnect-backoff
-pub const fn fraktor_edge_kernel_domain::EdgeReconnectBackoff::delay_millis(&self) -> u32	edge-reconnect-backoff
-pub const fn fraktor_edge_kernel_domain::EdgeReconnectBackoff::new(min_millis: u32, max_millis: u32) -> Self	edge-reconnect-backoff
-pub const fn fraktor_edge_kernel_domain::EdgeReconnectBackoff::reset(&mut self)	edge-reconnect-backoff
-pub const fn fraktor_edge_kernel_domain::offline::EdgeOfflinePolicy::decide(self, state: EdgeSessionState, credits: EdgeCreditBudget, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
-pub const fn fraktor_edge_kernel_domain::offline::EdgeOfflinePolicy::decide_offline(self, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeAskSequence::accept(&mut self) -> u64	edge-ask-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeAskSequence::begin_connection(&mut self, sent: u64)	edge-ask-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeAskSequence::evicted(&self, queued: u64) -> Option<u64>	edge-ask-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeAskSequence::expects_answer(&self, number: u64, sent: u64, ended: bool) -> bool	edge-ask-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeAskSequence::new() -> Self	edge-ask-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeAskSequence::sent(&self, queued: u64) -> u64	edge-ask-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeInboundSequence::accept(&mut self, candidate: EdgeSequence) -> bool	edge-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeInboundSequence::admits(&self, candidate: EdgeSequence) -> bool	edge-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeInboundSequence::last(&self) -> Option<EdgeSequence>	edge-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeInboundSequence::new() -> Self	edge-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeSequence::is_newer_than(self, other: Self) -> bool	edge-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeSequence::new(value: u32) -> Self	edge-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeSequence::successor(self) -> Self	edge-sequence
-pub const fn fraktor_edge_kernel_domain::sequence::EdgeSequence::value(self) -> u32	edge-sequence
-pub const fn fraktor_edge_kernel_domain::session::EdgeSessionState::deadline_event(self) -> Option<EdgeSessionEvent>	edge-session-domain
-pub const fn fraktor_edge_kernel_domain::session::EdgeSessionTransition::next_state(state: EdgeSessionState, event: EdgeSessionEvent) -> Result<EdgeSessionState, EdgeSessionError>	edge-session-domain
-pub const fn fraktor_edge_kernel_domain::wire::EdgeFrameLimit::new(max_payload_bytes: u16) -> Self	edge-frame-limit
-pub const fn fraktor_edge_kernel_domain::wire::EdgeFrameLimit::progress(self, announced: u16, arrived: usize) -> EdgePayloadProgress	edge-frame-limit
 pub const fn fraktor_edge_port::frame::EdgeFrame::kind(&self) -> EdgeFrameKind	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::new(seq: u32, kind: EdgeFrameKind, payload: Vec<u8>) -> Self	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::seq(&self) -> u32	edge-port-dto
@@ -803,6 +803,82 @@ pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_publis
 pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_state_recovery_timeout(mut self, timeout: Duration) -> Self	persistence-hocon-config
 pub const fn fraktor_persistence_adaptor_tokio::TokioJournal::new(inner: J, handle: Handle) -> Self	persistence-adaptor-tokio-plugin
 pub const fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::new(inner: S, handle: Handle) -> Self	persistence-adaptor-tokio-plugin
+pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
+pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
+pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::PersistenceIdScan::after_page(rows: usize, fresh: usize, wrapped: bool, passed: bool) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_domain::PersistenceIdScan::keeps(rows: usize, limit: usize, delivered: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool, beyond: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::after_row(row: u64, end: u64) -> (u64, bool)	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::captures_bound(captured: bool, live: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::in_range(next: u64, row: u64, end: u64) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::limit(size: usize) -> usize	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::on_deliver(self, delivered: u64, upper: bool) -> (Self, u64)	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::on_page_received(self, generation: u64, rows: usize, limit: usize, live: bool) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::on_pull(self, buffered: usize, generation: u64) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::reads_ahead(self, buffered: usize, live: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::reports_bound(rows: usize, positioned: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::upper_bound(to: u64, highest: u64, live: bool) -> u64	persistence-query-cursor
+pub const fn fraktor_persistence_domain::TimeUuid::order(self, other: Self) -> Ordering	persistence-query-cursor
+pub const fn fraktor_persistence_domain::TimeUuid::parse(text: &[u8]) -> Option<Self>	persistence-query-cursor
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver_with_existing(self, replaces_existing: bool) -> Option<Self>	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::last_delivery_id(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::max_unconfirmed(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::new(max_unconfirmed: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Self	persistence-delivery-window
+pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::unconfirmed(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::is_overdue(self, sent_at: Option<u64>, now: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::classic_stash_capacity(limit: i64) -> Option<u64>	persistence-stash-capacity
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command(self, stashed: u64, stash_capacity: u64) -> CommandDecision	persistence-effector-phase
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command_with_backlog(self, stashed: u64, stash_capacity: Option<u64>) -> CommandDecision	persistence-stash-capacity
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_event(self, event: EffectorEvent) -> Option<Self>	persistence-effector-phase
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_stash_overflow(self, strategy: StashOverflowStrategy) -> Self	persistence-stash-capacity
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::can_persist(self) -> bool	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::delete_messages_allowed(to_sequence_nr: u64, last_sequence_nr: u64) -> bool	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::internal_stash_decision(stashed: u64, capacity: Option<u64>) -> CommandDecision	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::next_processing_mode(pending_stashing: u64) -> Self	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::on_stashing_complete(pending_stashing: u64) -> u64	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::EventsourcedMode::recovery_running(self) -> bool	persistence-eventsourced-mode
+pub const fn fraktor_persistence_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-stash-capacity
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::Recovery::to_sequence_nr(self) -> u64	persistence-recovery
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::new(raw: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::next(self) -> Option<Self>	persistence-sequence-nr
+pub const fn fraktor_persistence_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::max_sequence_nr(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::max_timestamp(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::is_persistence_id(name: &[u8]) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::max_old_writers(self) -> u64	persistence-replay-filter
+pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::new(window_size: u64, max_old_writers: u64) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
+pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::window_size(self) -> u64	persistence-replay-filter
+pub const fn fraktor_persistence_domain::journal::ReplaySession::acknowledge(self) -> Option<Self>	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::ReplaySession::batch_end(self, batch_size: u64) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::ReplaySession::complete_batch(self, batch_end: u64, replayed: u64) -> Option<Self>	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::ReplaySession::new(from: u64, to: u64, max: u64, highest: u64) -> Option<Self>	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::ReplaySession::next(self) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::ReplaySession::remaining(self) -> u64	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::ResponseOrder::awaited(self) -> Option<u64>	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::ResponseOrder::deliver(self, number: u64) -> Option<Self>	persistence-journal-domain
+pub const fn fraktor_persistence_domain::journal::ResponseOrder::new() -> Self	persistence-journal-domain
+pub const fn fraktor_persistence_domain::plugin_drain::PluginDrainState::new() -> Self	persistence-plugin-termination
+pub const fn fraktor_persistence_domain::slice::PersistenceIdHash::slice(self) -> usize	persistence-slice-domain
+pub const fn fraktor_persistence_domain::slice::PersistenceIdHash::with_unit(self, unit: u16) -> Self	persistence-slice-domain
+pub const fn fraktor_persistence_domain::slice::SliceRanges::bounds(self, index: usize) -> Option<(usize, usize)>	persistence-slice-domain
+pub const fn fraktor_persistence_domain::slice::SliceRanges::new(number_of_ranges: usize) -> Option<Self>	persistence-slice-domain
 pub const fn fraktor_persistence_kernel::OperationTimeout::limit(self) -> Option<Duration>	persistence-operation-timeouts
 pub const fn fraktor_persistence_kernel::OperationTimeouts::uniform(timeout: OperationTimeout) -> Self	persistence-operation-timeouts
 pub const fn fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::new() -> Self	data-value
@@ -885,82 +961,6 @@ pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::snapsh
 pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_circuit_breaker(mut self, settings: CircuitBreakerSettings) -> Self	persistence-snapshot-store
 pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_only_one_snapshot(mut self, only_one: bool) -> Self	persistence-snapshot-store
 pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_snapshot_is_optional(mut self, optional: bool) -> Self	persistence-snapshot-store
-pub const fn fraktor_persistence_kernel_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
-pub const fn fraktor_persistence_kernel_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
-pub const fn fraktor_persistence_kernel_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
-pub const fn fraktor_persistence_kernel_domain::DurableStateRevision::value(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::PersistenceIdScan::after_page(rows: usize, fresh: usize, wrapped: bool, passed: bool) -> Self	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::PersistenceIdScan::keeps(rows: usize, limit: usize, delivered: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool, beyond: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::after_row(row: u64, end: u64) -> (u64, bool)	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::captures_bound(captured: bool, live: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::in_range(next: u64, row: u64, end: u64) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::limit(size: usize) -> usize	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::on_deliver(self, delivered: u64, upper: bool) -> (Self, u64)	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::on_page_received(self, generation: u64, rows: usize, limit: usize, live: bool) -> Self	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::on_pull(self, buffered: usize, generation: u64) -> Self	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::reads_ahead(self, buffered: usize, live: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::reports_bound(rows: usize, positioned: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::QueryCursor::upper_bound(to: u64, highest: u64, live: bool) -> u64	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::TimeUuid::order(self, other: Self) -> Ordering	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::TimeUuid::parse(text: &[u8]) -> Option<Self>	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::deliver_with_existing(self, replaces_existing: bool) -> Option<Self>	persistence-delivery-window
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::last_delivery_id(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::max_unconfirmed(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::new(max_unconfirmed: u64) -> Self	data-value
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::restore(last_delivery_id: u64, unconfirmed: u64, max_unconfirmed: u64) -> Self	persistence-delivery-window
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow::unconfirmed(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy::is_overdue(self, sent_at: Option<u64>, now: u64) -> bool	persistence-redelivery
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
-pub const fn fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
-pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::classic_stash_capacity(limit: i64) -> Option<u64>	persistence-stash-capacity
-pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::on_command(self, stashed: u64, stash_capacity: u64) -> CommandDecision	persistence-effector-phase
-pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::on_command_with_backlog(self, stashed: u64, stash_capacity: Option<u64>) -> CommandDecision	persistence-stash-capacity
-pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::on_event(self, event: EffectorEvent) -> Option<Self>	persistence-effector-phase
-pub const fn fraktor_persistence_kernel_domain::effector::EffectorPhase::on_stash_overflow(self, strategy: StashOverflowStrategy) -> Self	persistence-stash-capacity
-pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::can_persist(self) -> bool	persistence-eventsourced-mode
-pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::delete_messages_allowed(to_sequence_nr: u64, last_sequence_nr: u64) -> bool	persistence-eventsourced-mode
-pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::internal_stash_decision(stashed: u64, capacity: Option<u64>) -> CommandDecision	persistence-eventsourced-mode
-pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::next_processing_mode(pending_stashing: u64) -> Self	persistence-eventsourced-mode
-pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::on_stashing_complete(pending_stashing: u64) -> u64	persistence-eventsourced-mode
-pub const fn fraktor_persistence_kernel_domain::effector::EventsourcedMode::recovery_running(self) -> bool	persistence-eventsourced-mode
-pub const fn fraktor_persistence_kernel_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-stash-capacity
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::Recovery::to_sequence_nr(self) -> u64	persistence-recovery
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SequenceNr::new(raw: u64) -> Self	data-value
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SequenceNr::next(self) -> Option<Self>	persistence-sequence-nr
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SequenceNr::value(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::limit(self, to_sequence_nr: u64) -> Self	persistence-snapshot-selection
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::matches(self, sequence_nr: u64, timestamp: u64) -> bool	persistence-snapshot-selection
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::max_sequence_nr(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::max_timestamp(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
-pub const fn fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
-pub const fn fraktor_persistence_kernel_domain::is_persistence_id(name: &[u8]) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_kernel_domain::journal::ReplayFilterBounds::max_old_writers(self) -> u64	persistence-replay-filter
-pub const fn fraktor_persistence_kernel_domain::journal::ReplayFilterBounds::new(window_size: u64, max_old_writers: u64) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
-pub const fn fraktor_persistence_kernel_domain::journal::ReplayFilterBounds::window_size(self) -> u64	persistence-replay-filter
-pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::acknowledge(self) -> Option<Self>	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::batch_end(self, batch_size: u64) -> u64	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::complete_batch(self, batch_end: u64, replayed: u64) -> Option<Self>	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::new(from: u64, to: u64, max: u64, highest: u64) -> Option<Self>	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::next(self) -> u64	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::journal::ReplaySession::remaining(self) -> u64	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::journal::ResponseOrder::awaited(self) -> Option<u64>	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::journal::ResponseOrder::deliver(self, number: u64) -> Option<Self>	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::journal::ResponseOrder::new() -> Self	persistence-journal-domain
-pub const fn fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState::new() -> Self	persistence-plugin-termination
-pub const fn fraktor_persistence_kernel_domain::slice::PersistenceIdHash::slice(self) -> usize	persistence-slice-domain
-pub const fn fraktor_persistence_kernel_domain::slice::PersistenceIdHash::with_unit(self, unit: u16) -> Self	persistence-slice-domain
-pub const fn fraktor_persistence_kernel_domain::slice::SliceRanges::bounds(self, index: usize) -> Option<(usize, usize)>	persistence-slice-domain
-pub const fn fraktor_persistence_kernel_domain::slice::SliceRanges::new(number_of_ranges: usize) -> Option<Self>	persistence-slice-domain
 pub const fn fraktor_persistence_port::durable_state::DurableStateError::is_revision_conflict(&self) -> bool	persistence-durable-state-error
 pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
@@ -2365,9 +2365,9 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	da
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_actor_typed_domain::DeliveryDemand::INITIAL: Self	typed-delivery
-pub const fraktor_cluster_kernel_domain::member::DataCenter::DEFAULT_NAME: &'static str	data-value
-pub const fraktor_cluster_kernel_domain::member::Roles::DATA_CENTER_PREFIX: &'static str	data-value
-pub const fraktor_cluster_kernel_domain::member::UpNumber::MAX: Self	cluster-up-number
+pub const fraktor_cluster_domain::member::DataCenter::DEFAULT_NAME: &'static str	data-value
+pub const fraktor_cluster_domain::member::Roles::DATA_CENTER_PREFIX: &'static str	data-value
+pub const fraktor_cluster_domain::member::UpNumber::MAX: Self	cluster-up-number
 pub const fraktor_config_domain::resolve::VisitStack::MAX_CAPACITY: usize	config-resolve-domain
 pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
 pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_BYTES: u64	config-kernel-resolve
@@ -2379,18 +2379,18 @@ pub const fraktor_persistence::config::PluginConfigResolver::JOURNAL_FALLBACK_PA
 pub const fraktor_persistence::config::PluginConfigResolver::SNAPSHOT_STORE_FALLBACK_PATH: &str	persistence-hocon-config
 pub const fraktor_persistence::config::PluginConfigResolver::STATE_FALLBACK_PATH: &str	persistence-hocon-config
 pub const fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize	persistence-adaptor-std-storage
+pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
+pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
+pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
+pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
+pub const fraktor_persistence_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
+pub const fraktor_persistence_domain::slice::NUMBER_OF_SLICES: usize	persistence-slice-domain
+pub const fraktor_persistence_domain::slice::PersistenceIdHash::EMPTY: Self	persistence-slice-domain
 pub const fraktor_persistence_kernel::extension::Persistence::NUMBER_OF_SLICES: usize	persistence-slice-and-runtime-config
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID: &'static str	persistence-plugins
-pub const fraktor_persistence_kernel_domain::DurableStateRevision::ZERO: Self	data-value
-pub const fraktor_persistence_kernel_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
-pub const fraktor_persistence_kernel_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
-pub const fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
-pub const fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
-pub const fraktor_persistence_kernel_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
-pub const fraktor_persistence_kernel_domain::slice::NUMBER_OF_SLICES: usize	persistence-slice-domain
-pub const fraktor_persistence_kernel_domain::slice::PersistenceIdHash::EMPTY: Self	persistence-slice-domain
 pub const fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_typed::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
@@ -2742,12 +2742,12 @@ pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_actor_typed_domain::routing::HashRingUpdate	typed-pool-router
-pub enum fraktor_cluster_kernel_domain::app_version::AppVersionError	data-value
-pub enum fraktor_cluster_kernel_domain::member::MemberStatus	data-value
-pub enum fraktor_cluster_sharding_kernel_domain::allocation::HostStatus	data-value
-pub enum fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent<R, S>	data-value
-pub enum fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError<R, S>	data-value
-pub enum fraktor_cluster_sharding_kernel_domain::entity::EntityState<A>	data-value
+pub enum fraktor_cluster_domain::app_version::AppVersionError	data-value
+pub enum fraktor_cluster_domain::member::MemberStatus	data-value
+pub enum fraktor_cluster_sharding_domain::allocation::HostStatus	data-value
+pub enum fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent<R, S>	data-value
+pub enum fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError<R, S>	data-value
+pub enum fraktor_cluster_sharding_domain::entity::EntityState<A>	data-value
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
@@ -2775,20 +2775,31 @@ pub enum fraktor_coordination::lease::LeaseError	data-value
 pub enum fraktor_coordination::lease::TimeoutSettingsError	data-value
 pub enum fraktor_coordination::lease::config::HeartbeatInterval	data-value
 pub enum fraktor_coordination::lease::provider::LeaseProviderError	data-value
-pub enum fraktor_distributed_data_kernel_domain::pruning_state::PruningState<N: AddressedNode>	data-value
-pub enum fraktor_distributed_data_kernel_domain::version_vector::VersionOrdering	data-value
+pub enum fraktor_distributed_data_domain::pruning_state::PruningState<N: AddressedNode>	data-value
+pub enum fraktor_distributed_data_domain::version_vector::VersionOrdering	data-value
 pub enum fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent	edge-tokio-hub
 pub enum fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy	edge-tokio-hub
+pub enum fraktor_edge_domain::offline::EdgeOfflinePolicy	edge-offline-policy
+pub enum fraktor_edge_domain::offline::EdgeOutboundDecision	edge-offline-policy
+pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
+pub enum fraktor_edge_domain::session::EdgeSessionEvent	edge-session-domain
+pub enum fraktor_edge_domain::session::EdgeSessionState	edge-session-domain
+pub enum fraktor_edge_domain::wire::EdgePayloadProgress	edge-frame-limit
 pub enum fraktor_edge_kernel::message::EdgeTellOutcome	edge-message
-pub enum fraktor_edge_kernel_domain::offline::EdgeOfflinePolicy	edge-offline-policy
-pub enum fraktor_edge_kernel_domain::offline::EdgeOutboundDecision	edge-offline-policy
-pub enum fraktor_edge_kernel_domain::session::EdgeSessionError	edge-session-domain
-pub enum fraktor_edge_kernel_domain::session::EdgeSessionEvent	edge-session-domain
-pub enum fraktor_edge_kernel_domain::session::EdgeSessionState	edge-session-domain
-pub enum fraktor_edge_kernel_domain::wire::EdgePayloadProgress	edge-frame-limit
 pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
 pub enum fraktor_persistence::config::PersistenceConfigError	persistence-hocon-config
+pub enum fraktor_persistence_domain::PersistenceIdScan	persistence-query-cursor
+pub enum fraktor_persistence_domain::QueryCursor	persistence-query-cursor
+pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
+pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
+pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
+pub enum fraktor_persistence_domain::effector::EventsourcedMode	data-value
+pub enum fraktor_persistence_domain::effector::StashOverflowStrategy	persistence-stash-capacity
+pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
+pub enum fraktor_persistence_domain::journal::ReplayFilterConfigError	data-value
+pub enum fraktor_persistence_domain::plugin_drain::PluginDrainAction	persistence-plugin-termination
+pub enum fraktor_persistence_domain::plugin_drain::PluginDrainPhase	persistence-plugin-termination
 pub enum fraktor_persistence_kernel::OperationTimeout	persistence-operation-timeouts
 pub enum fraktor_persistence_kernel::adapter::EventAdaptersError	persistence-event-adapters
 pub enum fraktor_persistence_kernel::classic::EventsourcedError	persistence-classic-eventsourced
@@ -2808,17 +2819,6 @@ pub enum fraktor_persistence_kernel::journal::protocol::WriteResponse	persistenc
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceCommand	data-value
 pub enum fraktor_persistence_kernel::permitter::RecoveryPermitterError	persistence-recovery-permitter
 pub enum fraktor_persistence_kernel::replay::ReplayFilterMode	data-value
-pub enum fraktor_persistence_kernel_domain::PersistenceIdScan	persistence-query-cursor
-pub enum fraktor_persistence_kernel_domain::QueryCursor	persistence-query-cursor
-pub enum fraktor_persistence_kernel_domain::effector::CommandDecision	data-value
-pub enum fraktor_persistence_kernel_domain::effector::EffectorEvent	data-value
-pub enum fraktor_persistence_kernel_domain::effector::EffectorPhase	data-value
-pub enum fraktor_persistence_kernel_domain::effector::EventsourcedMode	data-value
-pub enum fraktor_persistence_kernel_domain::effector::StashOverflowStrategy	persistence-stash-capacity
-pub enum fraktor_persistence_kernel_domain::event_sourcing::Recovery	data-value
-pub enum fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError	data-value
-pub enum fraktor_persistence_kernel_domain::plugin_drain::PluginDrainAction	persistence-plugin-termination
-pub enum fraktor_persistence_kernel_domain::plugin_drain::PluginDrainPhase	persistence-plugin-termination
 pub enum fraktor_persistence_port::durable_state::DurableStateError	data-value
 pub enum fraktor_persistence_port::journal::JournalError	data-value
 pub enum fraktor_persistence_port::read_journal::ReadJournalError	data-value
@@ -5562,41 +5562,41 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&sel
 pub fn fraktor_actor_typed_domain::routing::HashRingUpdate::between<P: PartialEq>(current: &[P], updated: &[P]) -> Self	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
-pub fn fraktor_cluster_kernel_domain::app_version::AppVersion::as_str(&self) -> &str	stored-value
-pub fn fraktor_cluster_kernel_domain::app_version::AppVersion::compare(&self, other: &Self) -> Ordering	cluster-app-version-order
-pub fn fraktor_cluster_kernel_domain::app_version::AppVersion::parse(text: &str) -> Result<Self, AppVersionError>	cluster-app-version-parse
-pub fn fraktor_cluster_kernel_domain::member::DataCenter::as_str(&self) -> &str	stored-value
-pub fn fraktor_cluster_kernel_domain::member::DataCenter::new(name: impl Into<Arc<str>>) -> Self	data-value
-pub fn fraktor_cluster_kernel_domain::member::Member::copy_status(&self, status: MemberStatus) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
-pub fn fraktor_cluster_kernel_domain::member::Member::copy_up(&self, up_number: UpNumber) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
-pub fn fraktor_cluster_kernel_domain::member::Member::has_role(&self, role: &str) -> bool	cluster-member-roles
-pub fn fraktor_cluster_kernel_domain::member::Member::highest_priority(first: Self, second: Self) -> Result<Self, DifferentDataCenters>	cluster-member-merge
-pub fn fraktor_cluster_kernel_domain::member::Member::is_older_than(&self, other: &Self) -> Result<bool, DifferentDataCenters>	cluster-member-age
-pub fn fraktor_cluster_kernel_domain::member::MemberStatus::change_to(self, next: Self) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
-pub fn fraktor_cluster_kernel_domain::member::NodeKey::compare_address(&self, other: &Self) -> Ordering	cluster-node-order
-pub fn fraktor_cluster_kernel_domain::member::ReservedRoleError::role(&self) -> &str	stored-value
-pub fn fraktor_cluster_kernel_domain::member::Roles::contains(&self, role: &str) -> bool	cluster-member-roles
-pub fn fraktor_cluster_kernel_domain::member::Roles::iter(&self) -> impl Iterator<Item = & str>	cluster-member-roles
-pub fn fraktor_cluster_kernel_domain::member::Roles::new<R: Into<Arc<str>>>(roles: impl IntoIterator<Item = R>, data_center: DataCenter) -> Result<Self, ReservedRoleError>	cluster-member-roles
-pub fn fraktor_cluster_sharding_kernel_domain::allocation::DeprecatedLeastShardAllocationStrategy::rebalance<R, V: VersionOrder, L: AsRef<[S]>, S: Ord + Clone>(&self, entries: &[RegionEntry<R, V, L>], members: &[RebalanceMember], rebalance_in_progress: &[S]) -> Vec<S>	cluster-sharding-deprecated-rebalance
-pub fn fraktor_cluster_sharding_kernel_domain::allocation::LeastShardAllocationStrategy::rebalance<R, V: VersionOrder, L: AsRef<[S]>, S: Clone>(&self, entries: &[RegionEntry<R, V, L>], members: &[RebalanceMember], rebalance_in_progress: &[S]) -> Vec<S>	cluster-sharding-rebalance
-pub fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::compare_suitability<S>(&self, other: &Self) -> Ordering where V: VersionOrder, L: AsRef<[S]>	cluster-sharding-suitability
-pub fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::is_good_time_to_rebalance(entries: &[Self], members: &[RebalanceMember]) -> bool where V: VersionOrder	cluster-sharding-good-time
-pub fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::most_suitable<S>(entries: &[Self]) -> Option<&Self> where V: VersionOrder, L: AsRef<[S]>	cluster-sharding-suitability
-pub fn fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry::shards<S>(&self) -> &[S] where L: AsRef<[S]>	stored-value
-pub fn fraktor_cluster_sharding_kernel_domain::allocation::VersionOrder::compare_version(&self, other: &Self) -> Ordering	cluster-sharding-suitability
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::all_shards(&self) -> impl Iterator<Item = & S>	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::region_proxies(&self) -> &[R]	stored-value
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::regions(&self) -> &[RegionShards<R, S>]	stored-value
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::shard_home(&self, shard: &S) -> Option<&R>	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::shards(&self) -> impl Iterator<Item = (&S, &R)>	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::unallocated_shards(&self) -> &[S]	stored-value
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::updated(&mut self, event: CoordinatorDomainEvent<R, S>) -> Result<(), CoordinatorStateError<R, S>>	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState::with_remember_entities(mut self, enabled: bool) -> Self	cluster-sharding-coordinator-state
-pub fn fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards::shards(&self) -> &[S]	stored-value
-pub fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::as_slice(&self) -> &[A]	stored-value
-pub fn fraktor_cluster_sharding_kernel_domain::entity::AckTargets::of(target: Option<A>) -> Self	cluster-sharding-entity-state
-pub fn fraktor_cluster_sharding_kernel_domain::entity::EntityState::transition(self, next: Self, remember_entities: bool) -> Result<Self, InvalidEntityTransitionError<A>>	cluster-sharding-entity-state
+pub fn fraktor_cluster_domain::app_version::AppVersion::as_str(&self) -> &str	stored-value
+pub fn fraktor_cluster_domain::app_version::AppVersion::compare(&self, other: &Self) -> Ordering	cluster-app-version-order
+pub fn fraktor_cluster_domain::app_version::AppVersion::parse(text: &str) -> Result<Self, AppVersionError>	cluster-app-version-parse
+pub fn fraktor_cluster_domain::member::DataCenter::as_str(&self) -> &str	stored-value
+pub fn fraktor_cluster_domain::member::DataCenter::new(name: impl Into<Arc<str>>) -> Self	data-value
+pub fn fraktor_cluster_domain::member::Member::copy_status(&self, status: MemberStatus) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
+pub fn fraktor_cluster_domain::member::Member::copy_up(&self, up_number: UpNumber) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
+pub fn fraktor_cluster_domain::member::Member::has_role(&self, role: &str) -> bool	cluster-member-roles
+pub fn fraktor_cluster_domain::member::Member::highest_priority(first: Self, second: Self) -> Result<Self, DifferentDataCenters>	cluster-member-merge
+pub fn fraktor_cluster_domain::member::Member::is_older_than(&self, other: &Self) -> Result<bool, DifferentDataCenters>	cluster-member-age
+pub fn fraktor_cluster_domain::member::MemberStatus::change_to(self, next: Self) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
+pub fn fraktor_cluster_domain::member::NodeKey::compare_address(&self, other: &Self) -> Ordering	cluster-node-order
+pub fn fraktor_cluster_domain::member::ReservedRoleError::role(&self) -> &str	stored-value
+pub fn fraktor_cluster_domain::member::Roles::contains(&self, role: &str) -> bool	cluster-member-roles
+pub fn fraktor_cluster_domain::member::Roles::iter(&self) -> impl Iterator<Item = & str>	cluster-member-roles
+pub fn fraktor_cluster_domain::member::Roles::new<R: Into<Arc<str>>>(roles: impl IntoIterator<Item = R>, data_center: DataCenter) -> Result<Self, ReservedRoleError>	cluster-member-roles
+pub fn fraktor_cluster_sharding_domain::allocation::DeprecatedLeastShardAllocationStrategy::rebalance<R, V: VersionOrder, L: AsRef<[S]>, S: Ord + Clone>(&self, entries: &[RegionEntry<R, V, L>], members: &[RebalanceMember], rebalance_in_progress: &[S]) -> Vec<S>	cluster-sharding-deprecated-rebalance
+pub fn fraktor_cluster_sharding_domain::allocation::LeastShardAllocationStrategy::rebalance<R, V: VersionOrder, L: AsRef<[S]>, S: Clone>(&self, entries: &[RegionEntry<R, V, L>], members: &[RebalanceMember], rebalance_in_progress: &[S]) -> Vec<S>	cluster-sharding-rebalance
+pub fn fraktor_cluster_sharding_domain::allocation::RegionEntry::compare_suitability<S>(&self, other: &Self) -> Ordering where V: VersionOrder, L: AsRef<[S]>	cluster-sharding-suitability
+pub fn fraktor_cluster_sharding_domain::allocation::RegionEntry::is_good_time_to_rebalance(entries: &[Self], members: &[RebalanceMember]) -> bool where V: VersionOrder	cluster-sharding-good-time
+pub fn fraktor_cluster_sharding_domain::allocation::RegionEntry::most_suitable<S>(entries: &[Self]) -> Option<&Self> where V: VersionOrder, L: AsRef<[S]>	cluster-sharding-suitability
+pub fn fraktor_cluster_sharding_domain::allocation::RegionEntry::shards<S>(&self) -> &[S] where L: AsRef<[S]>	stored-value
+pub fn fraktor_cluster_sharding_domain::allocation::VersionOrder::compare_version(&self, other: &Self) -> Ordering	cluster-sharding-suitability
+pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::all_shards(&self) -> impl Iterator<Item = & S>	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::region_proxies(&self) -> &[R]	stored-value
+pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::regions(&self) -> &[RegionShards<R, S>]	stored-value
+pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::shard_home(&self, shard: &S) -> Option<&R>	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::shards(&self) -> impl Iterator<Item = (&S, &R)>	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::unallocated_shards(&self) -> &[S]	stored-value
+pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::updated(&mut self, event: CoordinatorDomainEvent<R, S>) -> Result<(), CoordinatorStateError<R, S>>	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::with_remember_entities(mut self, enabled: bool) -> Self	cluster-sharding-coordinator-state
+pub fn fraktor_cluster_sharding_domain::coordinator::RegionShards::shards(&self) -> &[S]	stored-value
+pub fn fraktor_cluster_sharding_domain::entity::AckTargets::as_slice(&self) -> &[A]	stored-value
+pub fn fraktor_cluster_sharding_domain::entity::AckTargets::of(target: Option<A>) -> Self	cluster-sharding-entity-state
+pub fn fraktor_cluster_sharding_domain::entity::EntityState::transition(self, next: Self, remember_entities: bool) -> Result<Self, InvalidEntityTransitionError<A>>	cluster-sharding-entity-state
 pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
 pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
@@ -5786,29 +5786,29 @@ pub fn fraktor_coordination::lease::config::LeaseConfig::with_lease_class(mut se
 pub fn fraktor_coordination::lease::config::LeaseConfig::with_property(mut self, key: &str, value: &str) -> Self	data-value
 pub fn fraktor_coordination::lease::provider::LeaseProvider::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	coordination-lease
 pub fn fraktor_coordination::lease::provider::LeaseProvider::get_lease(&self, lease_name: &str, config_path: &str, owner_name: &str) -> Result<Arc<dyn Lease>, LeaseProviderError>	coordination-lease
-pub fn fraktor_distributed_data_kernel_domain::lww_register::LwwRegister::merge(&mut self, that: Self) -> bool	ddata-lww-merge
-pub fn fraktor_distributed_data_kernel_domain::lww_register::LwwRegister::new(node: N, value: A, clock: &impl LwwRegisterClock<A>) -> Self	ddata-lww-clock
-pub fn fraktor_distributed_data_kernel_domain::lww_register::LwwRegister::with_value(self, node: N, value: A, clock: &impl LwwRegisterClock<A>) -> Self	ddata-lww-clock
-pub fn fraktor_distributed_data_kernel_domain::lww_register::LwwRegisterClock::next_timestamp(&self, current: i64, value: &A) -> i64	ddata-lww-clock
-pub fn fraktor_distributed_data_kernel_domain::pruning_state::AddressedNode::address(&self) -> &Self::Address	data-value
-pub fn fraktor_distributed_data_kernel_domain::pruning_state::PruningInitialized::add_seen(&mut self, address: N::Address) -> bool	ddata-pruning-seen
-pub fn fraktor_distributed_data_kernel_domain::pruning_state::PruningInitialized::is_seen_by(&self, address: &N::Address) -> bool	ddata-pruning-seen
-pub fn fraktor_distributed_data_kernel_domain::pruning_state::PruningInitialized::seen(&self) -> impl Iterator<Item = & N::Address>	ddata-pruning-seen
-pub fn fraktor_distributed_data_kernel_domain::pruning_state::PruningState::add_seen(&mut self, address: N::Address) -> bool	ddata-pruning-seen
-pub fn fraktor_distributed_data_kernel_domain::pruning_state::PruningState::merge(&mut self, that: Self) -> bool	ddata-pruning-merge
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::compare(&self, that: &Self) -> VersionOrdering	ddata-version-vector-compare
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::contains(&self, node: &N) -> bool	ddata-version-vector-read
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::increment(&mut self, node: N, version: Version)	ddata-version-vector-write
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::is_after(&self, that: &Self) -> bool	ddata-version-vector-compare
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::is_before(&self, that: &Self) -> bool	ddata-version-vector-compare
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::is_concurrent(&self, that: &Self) -> bool	ddata-version-vector-compare
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::is_same(&self, that: &Self) -> bool	ddata-version-vector-compare
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::iter(&self) -> impl Iterator<Item = (&N, Version)>	ddata-version-vector-read
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::merge(&mut self, that: &Self) -> bool	ddata-version-vector-merge
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::modified_by_nodes(&self) -> impl Iterator<Item = & N>	ddata-version-vector-read
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::prune(&mut self, removed_node: &N, collapse_into: N, version: Version)	ddata-version-vector-write
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::pruning_cleanup(&mut self, removed_node: &N) -> bool	ddata-version-vector-write
-pub fn fraktor_distributed_data_kernel_domain::version_vector::VersionVector::version_at(&self, node: &N) -> Option<Version>	ddata-version-vector-read
+pub fn fraktor_distributed_data_domain::lww_register::LwwRegister::merge(&mut self, that: Self) -> bool	ddata-lww-merge
+pub fn fraktor_distributed_data_domain::lww_register::LwwRegister::new(node: N, value: A, clock: &impl LwwRegisterClock<A>) -> Self	ddata-lww-clock
+pub fn fraktor_distributed_data_domain::lww_register::LwwRegister::with_value(self, node: N, value: A, clock: &impl LwwRegisterClock<A>) -> Self	ddata-lww-clock
+pub fn fraktor_distributed_data_domain::lww_register::LwwRegisterClock::next_timestamp(&self, current: i64, value: &A) -> i64	ddata-lww-clock
+pub fn fraktor_distributed_data_domain::pruning_state::AddressedNode::address(&self) -> &Self::Address	data-value
+pub fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::add_seen(&mut self, address: N::Address) -> bool	ddata-pruning-seen
+pub fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::is_seen_by(&self, address: &N::Address) -> bool	ddata-pruning-seen
+pub fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::seen(&self) -> impl Iterator<Item = & N::Address>	ddata-pruning-seen
+pub fn fraktor_distributed_data_domain::pruning_state::PruningState::add_seen(&mut self, address: N::Address) -> bool	ddata-pruning-seen
+pub fn fraktor_distributed_data_domain::pruning_state::PruningState::merge(&mut self, that: Self) -> bool	ddata-pruning-merge
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::compare(&self, that: &Self) -> VersionOrdering	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::contains(&self, node: &N) -> bool	ddata-version-vector-read
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::increment(&mut self, node: N, version: Version)	ddata-version-vector-write
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::is_after(&self, that: &Self) -> bool	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::is_before(&self, that: &Self) -> bool	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::is_concurrent(&self, that: &Self) -> bool	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::is_same(&self, that: &Self) -> bool	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::iter(&self) -> impl Iterator<Item = (&N, Version)>	ddata-version-vector-read
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::merge(&mut self, that: &Self) -> bool	ddata-version-vector-merge
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::modified_by_nodes(&self) -> impl Iterator<Item = & N>	ddata-version-vector-read
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::prune(&mut self, removed_node: &N, collapse_into: N, version: Version)	ddata-version-vector-write
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::pruning_cleanup(&mut self, removed_node: &N) -> bool	ddata-version-vector-write
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::version_at(&self, node: &N) -> Option<Version>	ddata-version-vector-read
 pub fn fraktor_edge::EdgeConfig::tokio_gateway(&self, listener: TcpListener, executor: Handle, receiver: ActorRef) -> TokioEdgeGateway	edge-bundle
 pub fn fraktor_edge::EdgeConfig::tokio_gateway_hub(&self, executor: Handle, receiver: ActorRef) -> TokioEdgeHub	edge-bundle
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::into_props(self) -> Props	edge-tokio-gateway
@@ -5910,6 +5910,9 @@ pub fn fraktor_persistence_adaptor_tokio::TokioPortFuture::new(handle: Handle, f
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::owned(inner: S, owner: &TokioPluginExecutor) -> Self	persistence-adaptor-tokio-executor
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::owned_plugin_settings(owner: &TokioPluginExecutor, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-executor
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::plugin_settings(handle: Handle, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-plugin
+pub fn fraktor_persistence_domain::plugin_drain::PluginDrainState::accept(&mut self) -> bool	persistence-plugin-termination
+pub fn fraktor_persistence_domain::plugin_drain::PluginDrainState::finish(&mut self) -> PluginDrainAction	persistence-plugin-termination
+pub fn fraktor_persistence_domain::plugin_drain::PluginDrainState::request_drain(&mut self) -> PluginDrainAction	persistence-plugin-termination
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError>	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::identity() -> Self	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::manifest(&self, event: &Message) -> Result<String, ActorError>	persistence-event-adapters
@@ -6082,9 +6085,6 @@ pub fn fraktor_persistence_kernel::resolve_snapshot_store<'a, R: PersistencePlug
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static) -> Props	persistence-snapshot-store
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_context<S: SnapshotStorePort>(create: impl Fn(&mut ActorContext<'_>) -> Result<S, ExtensionError> + Send + Sync + 'static) -> Props	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_plugin_internal<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static, receive: impl Fn(&S, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-snapshot-store
-pub fn fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState::accept(&mut self) -> bool	persistence-plugin-termination
-pub fn fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState::finish(&mut self) -> PluginDrainAction	persistence-plugin-termination
-pub fn fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState::request_drain(&mut self) -> PluginDrainAction	persistence-plugin-termination
 pub fn fraktor_persistence_port::PersistencePluginId::as_str(&self) -> &str	data-value
 pub fn fraktor_persistence_port::PersistencePluginId::new(raw: impl AsRef<str>) -> Option<Self>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_durable_state_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
@@ -9740,50 +9740,50 @@ pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-g
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::HashRingUpdate::Keep	typed-pool-router
 pub fraktor_actor_typed_domain::routing::HashRingUpdate::Rebuild	typed-pool-router
-pub fraktor_cluster_kernel_domain::app_version::AppVersionError::Empty	data-value
-pub fraktor_cluster_kernel_domain::app_version::AppVersionError::InvalidNumber	data-value
-pub fraktor_cluster_kernel_domain::app_version::AppVersionError::UnsupportedParts	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::Down	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::Exiting	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::Joining	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::Leaving	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::PreparingForShutdown	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::ReadyForShutdown	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::Removed	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::Up	data-value
-pub fraktor_cluster_kernel_domain::member::MemberStatus::WeaklyUp	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Down	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Exiting	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Joining	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Leaving	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::PreparingForShutdown	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::ReadyForShutdown	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Removed	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::Up	data-value
-pub fraktor_cluster_sharding_kernel_domain::allocation::HostStatus::WeaklyUp	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardCoordinatorInitialized	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardHomeAllocated { shard: S, region: R }	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardHomeDeallocated(S)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardRegionProxyRegistered(R)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardRegionProxyTerminated(R)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardRegionRegistered(R)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorDomainEvent::ShardRegionTerminated(R)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::RegionAlreadyRegistered(R)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::RegionNotRegistered(R)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::RegionProxyAlreadyRegistered(R)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::RegionProxyNotRegistered(R)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::ShardAlreadyAllocated(S)	data-value
-pub fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorStateError::ShardNotAllocated(S)	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::Active(A)	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::NoState	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::Passivating(A)	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::RememberedButNotCreated	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::RememberingStart(AckTargets<A>)	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::RememberingStop	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::EntityState::WaitingForRestart	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::from: EntityState<A>	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::remember_entities: bool	data-value
-pub fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError::requested: EntityState<A>	data-value
+pub fraktor_cluster_domain::app_version::AppVersionError::Empty	data-value
+pub fraktor_cluster_domain::app_version::AppVersionError::InvalidNumber	data-value
+pub fraktor_cluster_domain::app_version::AppVersionError::UnsupportedParts	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Down	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Exiting	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Joining	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Leaving	data-value
+pub fraktor_cluster_domain::member::MemberStatus::PreparingForShutdown	data-value
+pub fraktor_cluster_domain::member::MemberStatus::ReadyForShutdown	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Removed	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Up	data-value
+pub fraktor_cluster_domain::member::MemberStatus::WeaklyUp	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::Down	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::Exiting	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::Joining	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::Leaving	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::PreparingForShutdown	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::ReadyForShutdown	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::Removed	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::Up	data-value
+pub fraktor_cluster_sharding_domain::allocation::HostStatus::WeaklyUp	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardCoordinatorInitialized	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardHomeAllocated { shard: S, region: R }	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardHomeDeallocated(S)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardRegionProxyRegistered(R)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardRegionProxyTerminated(R)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardRegionRegistered(R)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorDomainEvent::ShardRegionTerminated(R)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::RegionAlreadyRegistered(R)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::RegionNotRegistered(R)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::RegionProxyAlreadyRegistered(R)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::RegionProxyNotRegistered(R)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::ShardAlreadyAllocated(S)	data-value
+pub fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError::ShardNotAllocated(S)	data-value
+pub fraktor_cluster_sharding_domain::entity::EntityState::Active(A)	data-value
+pub fraktor_cluster_sharding_domain::entity::EntityState::NoState	data-value
+pub fraktor_cluster_sharding_domain::entity::EntityState::Passivating(A)	data-value
+pub fraktor_cluster_sharding_domain::entity::EntityState::RememberedButNotCreated	data-value
+pub fraktor_cluster_sharding_domain::entity::EntityState::RememberingStart(AckTargets<A>)	data-value
+pub fraktor_cluster_sharding_domain::entity::EntityState::RememberingStop	data-value
+pub fraktor_cluster_sharding_domain::entity::EntityState::WaitingForRestart	data-value
+pub fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError::from: EntityState<A>	data-value
+pub fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError::remember_entities: bool	data-value
+pub fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError::requested: EntityState<A>	data-value
 pub fraktor_config_domain::concat::ConcatDecision::AppendLists	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::MergeObjects	config-concat-domain
@@ -9900,42 +9900,42 @@ pub fraktor_coordination::lease::provider::LeaseProviderError::Extension(Extensi
 pub fraktor_coordination::lease::provider::LeaseProviderError::InvalidTimeouts(TimeoutSettingsError)	coordination-lease
 pub fraktor_coordination::lease::provider::LeaseProviderError::RecursiveLookup	coordination-lease
 pub fraktor_coordination::lease::provider::LeaseProviderError::UnknownLeaseClass { lease_class: String }	coordination-lease
-pub fraktor_distributed_data_kernel_domain::pruning_state::PruningState::Initialized(PruningInitialized<N>)	data-value
-pub fraktor_distributed_data_kernel_domain::pruning_state::PruningState::Performed(PruningPerformed)	data-value
-pub fraktor_distributed_data_kernel_domain::version_vector::VersionOrdering::After	data-value
-pub fraktor_distributed_data_kernel_domain::version_vector::VersionOrdering::Before	data-value
-pub fraktor_distributed_data_kernel_domain::version_vector::VersionOrdering::Concurrent	data-value
-pub fraktor_distributed_data_kernel_domain::version_vector::VersionOrdering::Same	data-value
+pub fraktor_distributed_data_domain::pruning_state::PruningState::Initialized(PruningInitialized<N>)	data-value
+pub fraktor_distributed_data_domain::pruning_state::PruningState::Performed(PruningPerformed)	data-value
+pub fraktor_distributed_data_domain::version_vector::VersionOrdering::After	data-value
+pub fraktor_distributed_data_domain::version_vector::VersionOrdering::Before	data-value
+pub fraktor_distributed_data_domain::version_vector::VersionOrdering::Concurrent	data-value
+pub fraktor_distributed_data_domain::version_vector::VersionOrdering::Same	data-value
 pub fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent::Connected { device_id: EdgeDeviceId, proxy: ActorRef }	edge-tokio-hub
 pub fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent::Disconnected { device_id: EdgeDeviceId, proxy: ActorRef }	edge-tokio-hub
 pub fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy::KeepProxy	edge-tokio-hub
 pub fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy::StopProxy	edge-tokio-hub
+pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropNewest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropOldest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Backpressure	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::DropNewest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::EvictOldest	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Queue	edge-offline-policy
+pub fraktor_edge_domain::offline::EdgeOutboundDecision::Send	edge-offline-policy
+pub fraktor_edge_domain::session::EdgeSessionError::InvalidTransition { state: EdgeSessionState, event: EdgeSessionEvent }	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionEvent::BackoffElapsed	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionEvent::ConnectRequested	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionEvent::HandshakeAccepted	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionEvent::HandshakeRejected	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionEvent::LinkClosed	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionEvent::LinkOpened	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionState::Active	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionState::Connecting	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionState::Disconnected	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionState::Handshaking	edge-session-domain
+pub fraktor_edge_domain::session::EdgeSessionState::Reconnecting	edge-session-domain
+pub fraktor_edge_domain::wire::EdgePayloadProgress::Complete	edge-frame-limit
+pub fraktor_edge_domain::wire::EdgePayloadProgress::Incomplete	edge-frame-limit
+pub fraktor_edge_domain::wire::EdgePayloadProgress::TooLarge	edge-frame-limit
 pub fraktor_edge_kernel::message::EdgeTellOutcome::Dropped	edge-message
 pub fraktor_edge_kernel::message::EdgeTellOutcome::Queued	edge-message
 pub fraktor_edge_kernel::message::EdgeTellOutcome::QueuedAfterEviction(EdgeMessage)	edge-message
 pub fraktor_edge_kernel::message::EdgeTellOutcome::Sent	edge-message
-pub fraktor_edge_kernel_domain::offline::EdgeOfflinePolicy::DropNewest	edge-offline-policy
-pub fraktor_edge_kernel_domain::offline::EdgeOfflinePolicy::DropOldest	edge-offline-policy
-pub fraktor_edge_kernel_domain::offline::EdgeOutboundDecision::Backpressure	edge-offline-policy
-pub fraktor_edge_kernel_domain::offline::EdgeOutboundDecision::DropNewest	edge-offline-policy
-pub fraktor_edge_kernel_domain::offline::EdgeOutboundDecision::EvictOldest	edge-offline-policy
-pub fraktor_edge_kernel_domain::offline::EdgeOutboundDecision::Queue	edge-offline-policy
-pub fraktor_edge_kernel_domain::offline::EdgeOutboundDecision::Send	edge-offline-policy
-pub fraktor_edge_kernel_domain::session::EdgeSessionError::InvalidTransition { state: EdgeSessionState, event: EdgeSessionEvent }	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionEvent::BackoffElapsed	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionEvent::ConnectRequested	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionEvent::HandshakeAccepted	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionEvent::HandshakeRejected	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionEvent::LinkClosed	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionEvent::LinkOpened	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionState::Active	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionState::Connecting	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionState::Disconnected	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionState::Handshaking	edge-session-domain
-pub fraktor_edge_kernel_domain::session::EdgeSessionState::Reconnecting	edge-session-domain
-pub fraktor_edge_kernel_domain::wire::EdgePayloadProgress::Complete	edge-frame-limit
-pub fraktor_edge_kernel_domain::wire::EdgePayloadProgress::Incomplete	edge-frame-limit
-pub fraktor_edge_kernel_domain::wire::EdgePayloadProgress::TooLarge	edge-frame-limit
 pub fraktor_edge_port::EdgeLinkError::Backpressure	edge-port-dto
 pub fraktor_edge_port::EdgeLinkError::Closed	edge-port-dto
 pub fraktor_edge_port::EdgeLinkError::DuplicateFrame	edge-port-dto
@@ -9957,6 +9957,50 @@ pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::persistence_i
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::remaining_attempts: usize	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::sequence_nr: u64	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::timestamp_millis: u64	persistence-adaptor-std-storage
+pub fraktor_persistence_domain::PersistenceIdScan::Drained	persistence-query-cursor
+pub fraktor_persistence_domain::PersistenceIdScan::Emit	persistence-query-cursor
+pub fraktor_persistence_domain::PersistenceIdScan::Next	persistence-query-cursor
+pub fraktor_persistence_domain::PersistenceIdScan::Restart	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Cancelled	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Completed	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::EmitBuffered	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Failed	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Fetching(u64)	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Idle	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::WaitingPoll	persistence-query-cursor
+pub fraktor_persistence_domain::effector::CommandDecision::Discard	data-value
+pub fraktor_persistence_domain::effector::CommandDecision::Handle	data-value
+pub fraktor_persistence_domain::effector::CommandDecision::Overflow	data-value
+pub fraktor_persistence_domain::effector::CommandDecision::Stash	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::PersistCompleted	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::PersistStarted	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::RecoveryCompleted	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::StopRequested	data-value
+pub fraktor_persistence_domain::effector::EffectorEvent::Terminated	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Persisting { stop_requested: bool }	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Ready	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Recovering { stop_requested: bool }	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Stopped	data-value
+pub fraktor_persistence_domain::effector::EffectorPhase::Stopping	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::PersistingEvents	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::ProcessingCommands	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::Recovering	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::RecoveryStarted	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::Stopped	data-value
+pub fraktor_persistence_domain::effector::EventsourcedMode::WaitingRecoveryPermit	data-value
+pub fraktor_persistence_domain::effector::StashOverflowStrategy::Discard	persistence-stash-capacity
+pub fraktor_persistence_domain::effector::StashOverflowStrategy::Fail	persistence-stash-capacity
+pub fraktor_persistence_domain::effector::StashOverflowStrategy::Reply	persistence-stash-capacity
+pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
+pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
+pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
+pub fraktor_persistence_domain::journal::ReplayFilterConfigError::ZeroMaxOldWriters	data-value
+pub fraktor_persistence_domain::journal::ReplayFilterConfigError::ZeroWindowSize	data-value
+pub fraktor_persistence_domain::plugin_drain::PluginDrainAction::Continue	persistence-plugin-termination
+pub fraktor_persistence_domain::plugin_drain::PluginDrainAction::ReplyDone	persistence-plugin-termination
+pub fraktor_persistence_domain::plugin_drain::PluginDrainPhase::Drained	persistence-plugin-termination
+pub fraktor_persistence_domain::plugin_drain::PluginDrainPhase::Draining	persistence-plugin-termination
+pub fraktor_persistence_domain::plugin_drain::PluginDrainPhase::Running	persistence-plugin-termination
 pub fraktor_persistence_kernel::OperationTimeout::After(Duration)	persistence-operation-timeouts
 pub fraktor_persistence_kernel::OperationTimeout::Unlimited	persistence-operation-timeouts
 pub fraktor_persistence_kernel::OperationTimeouts::journal: OperationTimeout	persistence-operation-timeouts
@@ -10107,50 +10151,6 @@ pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshots
 pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure::cause: ActorError	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure::criteria: SnapshotSelection	persistence-snapshot-store
 pub fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsSuccess::criteria: SnapshotSelection	persistence-snapshot-store
-pub fraktor_persistence_kernel_domain::PersistenceIdScan::Drained	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::PersistenceIdScan::Emit	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::PersistenceIdScan::Next	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::PersistenceIdScan::Restart	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::QueryCursor::Cancelled	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::QueryCursor::Completed	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::QueryCursor::EmitBuffered	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::QueryCursor::Failed	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::QueryCursor::Fetching(u64)	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::QueryCursor::Idle	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::QueryCursor::WaitingPoll	persistence-query-cursor
-pub fraktor_persistence_kernel_domain::effector::CommandDecision::Discard	data-value
-pub fraktor_persistence_kernel_domain::effector::CommandDecision::Handle	data-value
-pub fraktor_persistence_kernel_domain::effector::CommandDecision::Overflow	data-value
-pub fraktor_persistence_kernel_domain::effector::CommandDecision::Stash	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorEvent::PersistCompleted	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorEvent::PersistStarted	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorEvent::RecoveryCompleted	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorEvent::StopRequested	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorEvent::Terminated	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Persisting { stop_requested: bool }	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Ready	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Recovering { stop_requested: bool }	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Stopped	data-value
-pub fraktor_persistence_kernel_domain::effector::EffectorPhase::Stopping	data-value
-pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::PersistingEvents	data-value
-pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::ProcessingCommands	data-value
-pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::Recovering	data-value
-pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::RecoveryStarted	data-value
-pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::Stopped	data-value
-pub fraktor_persistence_kernel_domain::effector::EventsourcedMode::WaitingRecoveryPermit	data-value
-pub fraktor_persistence_kernel_domain::effector::StashOverflowStrategy::Discard	persistence-stash-capacity
-pub fraktor_persistence_kernel_domain::effector::StashOverflowStrategy::Fail	persistence-stash-capacity
-pub fraktor_persistence_kernel_domain::effector::StashOverflowStrategy::Reply	persistence-stash-capacity
-pub fraktor_persistence_kernel_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
-pub fraktor_persistence_kernel_domain::event_sourcing::Recovery::Default	data-value
-pub fraktor_persistence_kernel_domain::event_sourcing::Recovery::None	data-value
-pub fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError::ZeroMaxOldWriters	data-value
-pub fraktor_persistence_kernel_domain::journal::ReplayFilterConfigError::ZeroWindowSize	data-value
-pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainAction::Continue	persistence-plugin-termination
-pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainAction::ReplyDone	persistence-plugin-termination
-pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainPhase::Drained	persistence-plugin-termination
-pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainPhase::Draining	persistence-plugin-termination
-pub fraktor_persistence_kernel_domain::plugin_drain::PluginDrainPhase::Running	persistence-plugin-termination
 pub fraktor_persistence_port::durable_state::DurableStateError::IoFailure(Box<str>)	data-value
 pub fraktor_persistence_port::durable_state::DurableStateError::Rejected(Box<str>)	data-value
 pub fraktor_persistence_port::durable_state::DurableStateError::RevisionConflict { expected: u64, actual: u64 }	data-value
@@ -11869,11 +11869,11 @@ pub mod fraktor_actor_typed_domain::behavior	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
-pub mod fraktor_cluster_kernel_domain::app_version	namespace
-pub mod fraktor_cluster_kernel_domain::member	namespace
-pub mod fraktor_cluster_sharding_kernel_domain::allocation	namespace
-pub mod fraktor_cluster_sharding_kernel_domain::coordinator	namespace
-pub mod fraktor_cluster_sharding_kernel_domain::entity	namespace
+pub mod fraktor_cluster_domain::app_version	namespace
+pub mod fraktor_cluster_domain::member	namespace
+pub mod fraktor_cluster_sharding_domain::allocation	namespace
+pub mod fraktor_cluster_sharding_domain::coordinator	namespace
+pub mod fraktor_cluster_sharding_domain::entity	namespace
 pub mod fraktor_config_domain::concat	namespace
 pub mod fraktor_config_domain::include	namespace
 pub mod fraktor_config_domain::literal	namespace
@@ -11886,20 +11886,26 @@ pub mod fraktor_config_kernel::value	namespace
 pub mod fraktor_coordination::lease	namespace
 pub mod fraktor_coordination::lease::config	namespace
 pub mod fraktor_coordination::lease::provider	namespace
-pub mod fraktor_distributed_data_kernel_domain::lww_register	namespace
-pub mod fraktor_distributed_data_kernel_domain::pruning_state	namespace
-pub mod fraktor_distributed_data_kernel_domain::version_vector	namespace
+pub mod fraktor_distributed_data_domain::lww_register	namespace
+pub mod fraktor_distributed_data_domain::pruning_state	namespace
+pub mod fraktor_distributed_data_domain::version_vector	namespace
 pub mod fraktor_edge_adaptor_tokio::hub	edge-tokio-hub
+pub mod fraktor_edge_domain::offline	edge-offline-policy
+pub mod fraktor_edge_domain::sequence	edge-sequence
+pub mod fraktor_edge_domain::session	edge-session-domain
+pub mod fraktor_edge_domain::wire	namespace
 pub mod fraktor_edge_kernel::message	edge-message
 pub mod fraktor_edge_kernel::wire	namespace
-pub mod fraktor_edge_kernel_domain::offline	edge-offline-policy
-pub mod fraktor_edge_kernel_domain::sequence	edge-sequence
-pub mod fraktor_edge_kernel_domain::session	edge-session-domain
-pub mod fraktor_edge_kernel_domain::wire	namespace
 pub mod fraktor_edge_port::frame	edge-port-dto
 pub mod fraktor_persistence::config	persistence-hocon-config
 pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
 pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
+pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
+pub mod fraktor_persistence_domain::effector	namespace
+pub mod fraktor_persistence_domain::event_sourcing	namespace
+pub mod fraktor_persistence_domain::journal	persistence-journal-domain
+pub mod fraktor_persistence_domain::plugin_drain	persistence-plugin-termination
+pub mod fraktor_persistence_domain::slice	namespace
 pub mod fraktor_persistence_kernel::adapter	namespace
 pub mod fraktor_persistence_kernel::classic	namespace
 pub mod fraktor_persistence_kernel::delivery	namespace
@@ -11913,12 +11919,6 @@ pub mod fraktor_persistence_kernel::replay	namespace
 pub mod fraktor_persistence_kernel::snapshot	persistence-snapshot-store
 pub mod fraktor_persistence_kernel::snapshot::protocol	persistence-snapshot-store
 pub mod fraktor_persistence_kernel::snapshot::protocol::delete_many	persistence-snapshot-store
-pub mod fraktor_persistence_kernel_domain::at_least_once_delivery	namespace
-pub mod fraktor_persistence_kernel_domain::effector	namespace
-pub mod fraktor_persistence_kernel_domain::event_sourcing	namespace
-pub mod fraktor_persistence_kernel_domain::journal	persistence-journal-domain
-pub mod fraktor_persistence_kernel_domain::plugin_drain	persistence-plugin-termination
-pub mod fraktor_persistence_kernel_domain::slice	namespace
 pub mod fraktor_persistence_port::durable_state	namespace
 pub mod fraktor_persistence_port::journal	namespace
 pub mod fraktor_persistence_port::read_journal	namespace
@@ -12637,23 +12637,23 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
-pub struct fraktor_cluster_kernel_domain::app_version::AppVersion	data-value
-pub struct fraktor_cluster_kernel_domain::member::DataCenter	data-value
-pub struct fraktor_cluster_kernel_domain::member::DifferentDataCenters	data-value
-pub struct fraktor_cluster_kernel_domain::member::InvalidStatusTransitionError	data-value
-pub struct fraktor_cluster_kernel_domain::member::Member<N>	data-value
-pub struct fraktor_cluster_kernel_domain::member::NodeUid	data-value
-pub struct fraktor_cluster_kernel_domain::member::ReservedRoleError	data-value
-pub struct fraktor_cluster_kernel_domain::member::Roles	data-value
-pub struct fraktor_cluster_kernel_domain::member::UpNumber	data-value
-pub struct fraktor_cluster_sharding_kernel_domain::allocation::DeprecatedLeastShardAllocationStrategy	data-value
-pub struct fraktor_cluster_sharding_kernel_domain::allocation::LeastShardAllocationStrategy	data-value
-pub struct fraktor_cluster_sharding_kernel_domain::allocation::RebalanceMember	data-value
-pub struct fraktor_cluster_sharding_kernel_domain::allocation::RegionEntry<R, V, L>	data-value
-pub struct fraktor_cluster_sharding_kernel_domain::coordinator::CoordinatorState<R, S>	data-value
-pub struct fraktor_cluster_sharding_kernel_domain::coordinator::RegionShards<R, S>	data-value
-pub struct fraktor_cluster_sharding_kernel_domain::entity::AckTargets<A>	data-value
-pub struct fraktor_cluster_sharding_kernel_domain::entity::InvalidEntityTransitionError<A>	data-value
+pub struct fraktor_cluster_domain::app_version::AppVersion	data-value
+pub struct fraktor_cluster_domain::member::DataCenter	data-value
+pub struct fraktor_cluster_domain::member::DifferentDataCenters	data-value
+pub struct fraktor_cluster_domain::member::InvalidStatusTransitionError	data-value
+pub struct fraktor_cluster_domain::member::Member<N>	data-value
+pub struct fraktor_cluster_domain::member::NodeUid	data-value
+pub struct fraktor_cluster_domain::member::ReservedRoleError	data-value
+pub struct fraktor_cluster_domain::member::Roles	data-value
+pub struct fraktor_cluster_domain::member::UpNumber	data-value
+pub struct fraktor_cluster_sharding_domain::allocation::DeprecatedLeastShardAllocationStrategy	data-value
+pub struct fraktor_cluster_sharding_domain::allocation::LeastShardAllocationStrategy	data-value
+pub struct fraktor_cluster_sharding_domain::allocation::RebalanceMember	data-value
+pub struct fraktor_cluster_sharding_domain::allocation::RegionEntry<R, V, L>	data-value
+pub struct fraktor_cluster_sharding_domain::coordinator::CoordinatorState<R, S>	data-value
+pub struct fraktor_cluster_sharding_domain::coordinator::RegionShards<R, S>	data-value
+pub struct fraktor_cluster_sharding_domain::entity::AckTargets<A>	data-value
+pub struct fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError<A>	data-value
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::include::UrlRule	config-include-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
@@ -12682,20 +12682,28 @@ pub struct fraktor_coordination::lease::config::CoordinationSetup	data-value
 pub struct fraktor_coordination::lease::config::LeaseConfig	data-value
 pub struct fraktor_coordination::lease::provider::LeaseProvider	coordination-lease
 pub struct fraktor_coordination::lease::provider::LeaseProviderExtension	coordination-lease
-pub struct fraktor_distributed_data_kernel_domain::lww_register::DefaultClock	data-value
-pub struct fraktor_distributed_data_kernel_domain::lww_register::LwwRegister<N, A>	data-value
-pub struct fraktor_distributed_data_kernel_domain::lww_register::ReverseClock	data-value
-pub struct fraktor_distributed_data_kernel_domain::pruning_state::PruningInitialized<N: AddressedNode>	data-value
-pub struct fraktor_distributed_data_kernel_domain::pruning_state::PruningPerformed	data-value
-pub struct fraktor_distributed_data_kernel_domain::version_vector::Version	data-value
-pub struct fraktor_distributed_data_kernel_domain::version_vector::VersionCounter	data-value
-pub struct fraktor_distributed_data_kernel_domain::version_vector::VersionVector<N>	data-value
+pub struct fraktor_distributed_data_domain::lww_register::DefaultClock	data-value
+pub struct fraktor_distributed_data_domain::lww_register::LwwRegister<N, A>	data-value
+pub struct fraktor_distributed_data_domain::lww_register::ReverseClock	data-value
+pub struct fraktor_distributed_data_domain::pruning_state::PruningInitialized<N: AddressedNode>	data-value
+pub struct fraktor_distributed_data_domain::pruning_state::PruningPerformed	data-value
+pub struct fraktor_distributed_data_domain::version_vector::Version	data-value
+pub struct fraktor_distributed_data_domain::version_vector::VersionCounter	data-value
+pub struct fraktor_distributed_data_domain::version_vector::VersionVector<N>	data-value
 pub struct fraktor_edge::EdgeConfig	edge-bundle
 pub struct fraktor_edge_adaptor_tokio::TokioEdgeGateway	edge-tokio-gateway
 pub struct fraktor_edge_adaptor_tokio::hub::EdgeDeviceId	edge-tokio-hub
 pub struct fraktor_edge_adaptor_tokio::hub::EdgePeerInfo	edge-tokio-hub
 pub struct fraktor_edge_adaptor_tokio::hub::LookupDevice	edge-tokio-hub
 pub struct fraktor_edge_adaptor_tokio::hub::TokioEdgeHub	edge-tokio-hub
+pub struct fraktor_edge_domain::EdgeCreditBudget	edge-credit-budget
+pub struct fraktor_edge_domain::EdgeProfile	edge-profile-dto
+pub struct fraktor_edge_domain::EdgeReconnectBackoff	edge-reconnect-backoff
+pub struct fraktor_edge_domain::sequence::EdgeAskSequence	edge-ask-sequence
+pub struct fraktor_edge_domain::sequence::EdgeInboundSequence	edge-sequence
+pub struct fraktor_edge_domain::sequence::EdgeSequence	edge-sequence
+pub struct fraktor_edge_domain::session::EdgeSessionTransition	edge-session-domain
+pub struct fraktor_edge_domain::wire::EdgeFrameLimit	edge-frame-limit
 pub struct fraktor_edge_kernel::EdgeClientBridge	edge-client-bridge
 pub struct fraktor_edge_kernel::EdgeGatewayProxy	edge-gateway-proxy
 pub struct fraktor_edge_kernel::EdgeGatewaySession<L>	edge-gateway-session
@@ -12703,14 +12711,6 @@ pub struct fraktor_edge_kernel::message::EdgeActorId	edge-message
 pub struct fraktor_edge_kernel::message::EdgeMessage	edge-message
 pub struct fraktor_edge_kernel::wire::EdgeFrameDecoder	edge-frame-decoder
 pub struct fraktor_edge_kernel::wire::EdgeWireCodec	edge-wire-codec
-pub struct fraktor_edge_kernel_domain::EdgeCreditBudget	edge-credit-budget
-pub struct fraktor_edge_kernel_domain::EdgeProfile	edge-profile-dto
-pub struct fraktor_edge_kernel_domain::EdgeReconnectBackoff	edge-reconnect-backoff
-pub struct fraktor_edge_kernel_domain::sequence::EdgeAskSequence	edge-ask-sequence
-pub struct fraktor_edge_kernel_domain::sequence::EdgeInboundSequence	edge-sequence
-pub struct fraktor_edge_kernel_domain::sequence::EdgeSequence	edge-sequence
-pub struct fraktor_edge_kernel_domain::session::EdgeSessionTransition	edge-session-domain
-pub struct fraktor_edge_kernel_domain::wire::EdgeFrameLimit	edge-frame-limit
 pub struct fraktor_edge_port::frame::EdgeFrame	edge-port-dto
 pub struct fraktor_persistence::PersistenceBundle	persistence-bundle
 pub struct fraktor_persistence::config::PersistenceSetupOverrides	persistence-hocon-config
@@ -12724,6 +12724,18 @@ pub struct fraktor_persistence_adaptor_tokio::TokioJournal<J>	persistence-adapto
 pub struct fraktor_persistence_adaptor_tokio::TokioPluginExecutor	persistence-adaptor-tokio-executor
 pub struct fraktor_persistence_adaptor_tokio::TokioPortFuture<F: Future>	persistence-adaptor-tokio-executor
 pub struct fraktor_persistence_adaptor_tokio::TokioSnapshotStore<S>	persistence-adaptor-tokio-plugin
+pub struct fraktor_persistence_domain::DurableStateRevision	data-value
+pub struct fraktor_persistence_domain::TimeUuid	persistence-query-cursor
+pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
+pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
+pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
+pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
+pub struct fraktor_persistence_domain::journal::ReplayFilterBounds	persistence-replay-filter
+pub struct fraktor_persistence_domain::journal::ReplaySession	persistence-journal-domain
+pub struct fraktor_persistence_domain::journal::ResponseOrder	persistence-journal-domain
+pub struct fraktor_persistence_domain::plugin_drain::PluginDrainState	persistence-plugin-termination
+pub struct fraktor_persistence_domain::slice::PersistenceIdHash	persistence-slice-domain
+pub struct fraktor_persistence_domain::slice::SliceRanges	persistence-slice-domain
 pub struct fraktor_persistence_kernel::OperationTimeouts	persistence-operation-timeouts
 pub struct fraktor_persistence_kernel::adapter::EventAdapter	persistence-event-adapters
 pub struct fraktor_persistence_kernel::adapter::EventAdapterSettings	persistence-event-adapters
@@ -12784,18 +12796,6 @@ pub struct fraktor_persistence_kernel::snapshot::protocol::SnapshotMetadata	pers
 pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshots	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsFailure	persistence-snapshot-store
 pub struct fraktor_persistence_kernel::snapshot::protocol::delete_many::DeleteSnapshotsSuccess	persistence-snapshot-store
-pub struct fraktor_persistence_kernel_domain::DurableStateRevision	data-value
-pub struct fraktor_persistence_kernel_domain::TimeUuid	persistence-query-cursor
-pub struct fraktor_persistence_kernel_domain::at_least_once_delivery::DeliveryWindow	data-value
-pub struct fraktor_persistence_kernel_domain::at_least_once_delivery::RedeliveryPolicy	data-value
-pub struct fraktor_persistence_kernel_domain::event_sourcing::SequenceNr	data-value
-pub struct fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria	data-value
-pub struct fraktor_persistence_kernel_domain::journal::ReplayFilterBounds	persistence-replay-filter
-pub struct fraktor_persistence_kernel_domain::journal::ReplaySession	persistence-journal-domain
-pub struct fraktor_persistence_kernel_domain::journal::ResponseOrder	persistence-journal-domain
-pub struct fraktor_persistence_kernel_domain::plugin_drain::PluginDrainState	persistence-plugin-termination
-pub struct fraktor_persistence_kernel_domain::slice::PersistenceIdHash	persistence-slice-domain
-pub struct fraktor_persistence_kernel_domain::slice::SliceRanges	persistence-slice-domain
 pub struct fraktor_persistence_port::PersistencePluginId	data-value
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value
@@ -13697,11 +13697,11 @@ pub trait fraktor_actor_typed::internal::timer::TimerSchedulerImpl<T: 'static>: 
 pub trait fraktor_actor_typed::logging::ActorLogger	gap-actor-event
 pub trait fraktor_actor_typed::logging::LoggerOps: ActorLogger	typed-log-is-enabled-for-classic-level-code
 pub trait fraktor_actor_typed::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
-pub trait fraktor_cluster_kernel_domain::member::NodeKey: Ord + Clone	data-value
-pub trait fraktor_cluster_sharding_kernel_domain::allocation::VersionOrder	data-value
+pub trait fraktor_cluster_domain::member::NodeKey: Ord + Clone	data-value
+pub trait fraktor_cluster_sharding_domain::allocation::VersionOrder	data-value
 pub trait fraktor_coordination::lease::Lease: Send + Sync	coordination-lease
-pub trait fraktor_distributed_data_kernel_domain::lww_register::LwwRegisterClock<A>	data-value
-pub trait fraktor_distributed_data_kernel_domain::pruning_state::AddressedNode	data-value
+pub trait fraktor_distributed_data_domain::lww_register::LwwRegisterClock<A>	data-value
+pub trait fraktor_distributed_data_domain::pruning_state::AddressedNode	data-value
 pub trait fraktor_edge_port::EdgeClockPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeCodecPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeLinkPort	edge-port-dto
@@ -13819,7 +13819,7 @@ pub type fraktor_actor_typed::extension::ExtensionId::Ext	typed-extensions
 pub type fraktor_actor_typed::internal::context::erased::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	data-value
 pub type fraktor_coordination::lease::LeaseFuture = Pin<Box<dyn Future<Output = Result<bool, LeaseError>> + Send>>	data-value
 pub type fraktor_coordination::lease::LeaseLostCallback = Arc<dyn Fn(Option<LeaseError>) + Send + Sync>	data-value
-pub type fraktor_distributed_data_kernel_domain::pruning_state::AddressedNode::Address	data-value
+pub type fraktor_distributed_data_domain::pruning_state::AddressedNode::Address	data-value
 pub type fraktor_persistence_kernel::replay::ReplayResult = Result<Vec<JournalRecord>, ReplayFailure>	persistence-port-future
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::DeleteFuture<'a>	persistence-durable-state-port
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::GetFuture<'a>	persistence-durable-state-port

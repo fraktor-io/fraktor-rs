@@ -8,8 +8,8 @@
 
 use std::{io, mem, path::Path};
 
+use fraktor_edge_domain::offline::EdgeOfflinePolicy;
 use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage};
-use fraktor_edge_kernel_domain::offline::EdgeOfflinePolicy;
 use fraktor_edge_port::frame::{EdgeFrame, EdgeFrameKind};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

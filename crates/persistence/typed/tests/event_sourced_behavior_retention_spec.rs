@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_persistence_kernel_domain::event_sourcing::SnapshotSelectionCriteria;
+use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 use fraktor_persistence_testkit::kit::PersistenceTestKitPlugin;
 use fraktor_persistence_typed::{
   behavior::{Effect, EventSourcedBehavior},

@@ -19,11 +19,11 @@ use fraktor_actor_kernel::kernel::{
   timing::timeout::Timeout,
 };
 use fraktor_edge_adaptor_tokio::hub::{EdgeDeviceId, EdgeDisconnectPolicy, TokioEdgeHub};
+use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::{
   message::{EdgeActorId, EdgeMessage},
   wire::EdgeFrameDecoder,
 };
-use fraktor_edge_kernel_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_port::frame::EdgeFrameKind;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

@@ -1,11 +1,11 @@
-/- The rules of `crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt`,
+/- The rules of `crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt`,
 `coordinator_state_contract.qnt` and `entity_state_table_contract.qnt`, with the lines of Apache Pekko
 v2.0.0 that each of them translates. -/
 import ClusterShardingDomain.Types
 
 namespace ClusterShardingDomain.Spec
 
-open Aeneas.Std fraktor_cluster_sharding_kernel_domain
+open Aeneas.Std fraktor_cluster_sharding_domain
 open allocation.host_status allocation.rebalance_member allocation.rebalance_round
 open coordinator.coordinator_state coordinator.region_shards coordinator.coordinator_domain_event
 open entity.entity_state

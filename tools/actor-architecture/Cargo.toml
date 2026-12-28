@@ -5,8 +5,8 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
-# `quint_replays` replays the contracts of fraktor-cluster-kernel-domain,
-# fraktor-cluster-sharding-kernel-domain, fraktor-distributed-data-kernel-domain (#884) and
+# `quint_replays` replays the contracts of fraktor-cluster-domain,
+# fraktor-cluster-sharding-domain, fraktor-distributed-data-domain (#884) and
 # fraktor-actor-typed-domain (#431), which may not have dependencies of their own. In the root
 # workspace only the crates of the cluster may depend on the first three. The registered replays are
 # ignored tests, as in every `quint_replays` target: `xtask replay-pool` runs them.
@@ -14,9 +14,9 @@ publish = false
 anyhow = "1.0"
 archunit = "=0.0.4"
 fraktor-actor-typed-domain = { path = "../../crates/actor/typed-domain" }
-fraktor-cluster-kernel-domain = { path = "../../crates/cluster/kernel-domain" }
-fraktor-cluster-sharding-kernel-domain = { path = "../../crates/cluster-sharding/kernel-domain" }
-fraktor-distributed-data-kernel-domain = { path = "../../crates/distributed-data/kernel-domain" }
+fraktor-cluster-domain = { path = "../../crates/cluster/domain" }
+fraktor-cluster-sharding-domain = { path = "../../crates/cluster-sharding/domain" }
+fraktor-distributed-data-domain = { path = "../../crates/distributed-data/domain" }
 fraktor-testkit-itf = { path = "../fraktor-testkit-itf" }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }

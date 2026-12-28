@@ -18,7 +18,7 @@
 
 use alloc::{collections::VecDeque, string::String, vec::Vec};
 
-use fraktor_persistence_kernel_domain::{PersistenceIdScan, QueryCursor};
+use fraktor_persistence_domain::{PersistenceIdScan, QueryCursor};
 use fraktor_persistence_port::{
   read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
   PortFuture,

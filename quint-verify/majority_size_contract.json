@@ -1,5 +1,5 @@
 {
-  "spec": "crates/distributed-data/kernel-domain/specs/interface/majority_size_contract.qnt",
+  "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
   "main": "majority_size_contract",
   "invariant": "invariant",
   "max_steps": 3,

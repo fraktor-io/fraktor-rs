@@ -19,12 +19,12 @@
 use alloc::string::String;
 use core::num::{NonZeroU64, NonZeroUsize};
 
-use fraktor_persistence_kernel::replay::ReplayFilterMode;
-use fraktor_persistence_kernel_domain::{
+use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::Recovery,
   journal::{ReplayFilterBounds, ReplayFilterConfigError},
 };
+use fraktor_persistence_kernel::replay::ReplayFilterMode;
 use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_domain::{
   effector::StashOverflowStrategy, event_sourcing::RetentionCriteria, journal_failure::JournalFailurePolicy,

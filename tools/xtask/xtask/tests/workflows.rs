@@ -1355,7 +1355,7 @@ fn workflow_and_local_drift_are_rejected() {
       "--workspace",
       "crates/actor/* crates/stream/* examples",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
-       crates/cluster-sharding/kernel-domain, crates/cluster/kernel-domain",
+       crates/cluster-sharding/domain, crates/cluster/domain",
     ),
     (syn, "--workspace\n", "--workspace\n# reviewed\n", "scripts/syn_check.sh: differs from the reviewed script"),
     (ci, RECEIPT, &*format!("{RECEIPT}      - run: \"true\"\n"), "layout=false"),

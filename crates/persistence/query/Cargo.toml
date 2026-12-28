@@ -19,7 +19,7 @@ workspace = true
 
 [dependencies]
 fraktor-actor-kernel.workspace = true
-fraktor-persistence-kernel-domain.workspace = true
+fraktor-persistence-domain.workspace = true
 fraktor-persistence-port.workspace = true
 fraktor-stream-kernel.workspace = true
 

@@ -16,11 +16,11 @@
 
 //! Replay of `persistence_replay_budget_contract.qnt` over `ReplayPager` and `ReplayFilter` (#2424, #2570).
 
+use fraktor_persistence_domain::journal::ReplayFilterBounds;
 use fraktor_persistence_kernel::{
   lifecycle::PersistenceCommand,
   replay::{ReplayFailure, ReplayFilter, ReplayFilterMode, ReplayPager},
 };
-use fraktor_persistence_kernel_domain::journal::ReplayFilterBounds;
 use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

@@ -23,7 +23,7 @@ use alloc::{
 use core::mem;
 
 use fraktor_actor_kernel::kernel::{actor::extension::Extension, message::Message};
-use fraktor_persistence_kernel_domain::DurableStateRevision;
+use fraktor_persistence_domain::DurableStateRevision;
 use fraktor_persistence_port::durable_state::DurableStateError;
 use spin::Mutex;
 

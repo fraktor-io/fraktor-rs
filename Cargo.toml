@@ -10,23 +10,23 @@ members = [
     "crates/actor/port",
     "crates/actor/typed",
     "crates/actor/typed-domain",
-    "crates/cluster/kernel-domain",
-    "crates/cluster-sharding/kernel-domain",
+    "crates/cluster/domain",
+    "crates/cluster-sharding/domain",
     "crates/config/domain",
     "crates/config/kernel",
     "crates/coordination/bundle",
-    "crates/coordination/kernel-domain",
-    "crates/distributed-data/kernel-domain",
+    "crates/coordination/domain",
+    "crates/distributed-data/domain",
     "crates/edge/adaptor-tokio",
     "crates/edge/bundle",
+    "crates/edge/domain",
     "crates/edge/kernel",
-    "crates/edge/kernel-domain",
     "crates/edge/port",
     "crates/persistence/bundle",
     "crates/persistence/adaptor-std",
     "crates/persistence/adaptor-tokio",
+    "crates/persistence/domain",
     "crates/persistence/kernel",
-    "crates/persistence/kernel-domain",
     "crates/persistence/port",
     "crates/persistence/query",
     "crates/persistence/testkit",
@@ -75,23 +75,23 @@ fraktor-actor-kernel-domain = { version = "0.0.0", path = "crates/actor/kernel-d
 fraktor-actor-port = { version = "0.2.0", path = "crates/actor/port" }
 fraktor-actor-typed = { version = "0.0.0", path = "crates/actor/typed" }
 fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/actor/typed-domain" }
-fraktor-cluster-kernel-domain = { version = "0.0.0", path = "crates/cluster/kernel-domain" }
-fraktor-cluster-sharding-kernel-domain = { version = "0.0.0", path = "crates/cluster-sharding/kernel-domain" }
+fraktor-cluster-domain = { version = "0.0.0", path = "crates/cluster/domain" }
+fraktor-cluster-sharding-domain = { version = "0.0.0", path = "crates/cluster-sharding/domain" }
 fraktor-config-domain = { version = "0.0.0", path = "crates/config/domain" }
 fraktor-config-kernel = { version = "0.0.0", path = "crates/config/kernel" }
 fraktor-coordination = { version = "0.0.0", path = "crates/coordination/bundle" }
-fraktor-coordination-kernel-domain = { version = "0.0.0", path = "crates/coordination/kernel-domain" }
-fraktor-distributed-data-kernel-domain = { version = "0.0.0", path = "crates/distributed-data/kernel-domain" }
+fraktor-coordination-domain = { version = "0.0.0", path = "crates/coordination/domain" }
+fraktor-distributed-data-domain = { version = "0.0.0", path = "crates/distributed-data/domain" }
 fraktor-edge = { version = "0.0.0", path = "crates/edge/bundle" }
 fraktor-edge-adaptor-tokio = { version = "0.0.0", path = "crates/edge/adaptor-tokio" }
+fraktor-edge-domain = { version = "0.0.0", path = "crates/edge/domain" }
 fraktor-edge-kernel = { version = "0.0.0", path = "crates/edge/kernel" }
-fraktor-edge-kernel-domain = { version = "0.0.0", path = "crates/edge/kernel-domain" }
 fraktor-edge-port = { version = "0.0.0", path = "crates/edge/port" }
 fraktor-persistence = { version = "0.0.0", path = "crates/persistence/bundle" }
 fraktor-persistence-adaptor-std = { version = "0.0.0", path = "crates/persistence/adaptor-std" }
 fraktor-persistence-adaptor-tokio = { version = "0.0.0", path = "crates/persistence/adaptor-tokio" }
+fraktor-persistence-domain = { version = "0.0.0", path = "crates/persistence/domain" }
 fraktor-persistence-kernel = { version = "0.0.0", path = "crates/persistence/kernel" }
-fraktor-persistence-kernel-domain = { version = "0.0.0", path = "crates/persistence/kernel-domain" }
 fraktor-persistence-port = { version = "0.0.0", path = "crates/persistence/port" }
 fraktor-persistence-query = { version = "0.0.0", path = "crates/persistence/query" }
 fraktor-persistence-testkit = { version = "0.0.0", path = "crates/persistence/testkit" }

@@ -382,7 +382,7 @@
       "cluster-coordinator-state"
     ],
     "quint": [
-      "crates/cluster-sharding/kernel-domain/specs/interface/coordinator_state_contract.qnt#invariant"
+      "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt#invariant"
     ],
     "scope": "What the coordinator knows after every event, which events it refuses, and where a shard has its home. The proof covers every consistent state with room for one more element: an event is refused exactly when a require of upstream fails, a refused event changes nothing, every home is a registered region, and a terminated region or a deallocated shard leaves no home behind. shards, all_shards and is_empty are read by the replay and not proved."
   },
@@ -395,7 +395,7 @@
       "cluster-shard-allocation"
     ],
     "quint": [
-      "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt#invariant"
+      "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt#invariant"
     ],
     "scope": "Which shards the deprecated strategy moves. The proof covers every input: never more than the threshold, never more under way than allowed, only shards of the regions that are not under way, and none while it is no good time. Which of the shards are taken is checked by the replay."
   },
@@ -410,7 +410,7 @@
       "cluster-entity-state-table"
     ],
     "quint": [
-      "crates/cluster-sharding/kernel-domain/specs/interface/entity_state_table_contract.qnt#invariant"
+      "crates/cluster-sharding/domain/specs/interface/entity_state_table_contract.qnt#invariant"
     ],
     "scope": "Which state an entity may take next, for all 49 pairs of states with and without remembered entities, what a refusal names, and that two starts keep everybody who waits for an ack."
   },
@@ -426,7 +426,7 @@
       "cluster-shard-allocation"
     ],
     "quint": [
-      "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt#invariant"
+      "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt#invariant"
     ],
     "scope": "When a rebalance may start: there is a region, all regions run one version, and no member of the data center is unreachable or joining. The proof covers every list of regions and members."
   },
@@ -440,9 +440,9 @@
       "cluster-shard-allocation"
     ],
     "quint": [
-      "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt#invariant"
+      "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt#invariant"
     ],
-    "scope": "Which shards a round moves. The proof covers every input of the round: at most max(1, min(relative share, absolute limit)) shards, all of them from the regions, and none while a rebalance runs or while it is no good time. The product of the relative limit and the number of shards is a floating point number and outside the proof; it and the choice of the shards are checked by the replay and crates/cluster-sharding/kernel-domain/tests/sharding_specs."
+    "scope": "Which shards a round moves. The proof covers every input of the round: at most max(1, min(relative share, absolute limit)) shards, all of them from the regions, and none while a rebalance runs or while it is no good time. The product of the relative limit and the number of shards is a floating point number and outside the proof; it and the choice of the shards are checked by the replay and crates/cluster-sharding/domain/tests/sharding_specs."
   },
   "cluster-sharding-suitability": {
     "lean": [
@@ -458,7 +458,7 @@
       "cluster-shard-allocation"
     ],
     "quint": [
-      "crates/cluster-sharding/kernel-domain/specs/interface/shard_allocation_contract.qnt#invariant"
+      "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt#invariant"
     ],
     "scope": "Which of two regions is the better home, and which region is chosen, for all statuses, versions and numbers of shards. The comparison is not transitive over three regions; the choice is the first of the least ones in the order of the list."
   },
@@ -825,7 +825,7 @@
       "cluster-app-version"
     ],
     "quint": [
-      "crates/cluster/kernel-domain/specs/interface/app_version_contract.qnt#invariant"
+      "crates/cluster/domain/specs/interface/app_version_contract.qnt#invariant"
     ],
     "scope": "How two versions compare: the first number that differs, with the 32-bit wraparound of upstream, and then the text by UTF-16 code units. The proof covers every parsed version."
   },
@@ -834,9 +834,9 @@
       "cluster-app-version"
     ],
     "quint": [
-      "crates/cluster/kernel-domain/specs/interface/app_version_contract.qnt#invariant"
+      "crates/cluster/domain/specs/interface/app_version_contract.qnt#invariant"
     ],
-    "scope": "Which texts are versions, and which numbers and text they mean. The replay parses every text of the upstream spec. The parser is not proved in Lean. crates/cluster/kernel-domain/tests/version_spec.rs checks the limits of the numbers, signs, Unicode digits and dots at the end."
+    "scope": "Which texts are versions, and which numbers and text they mean. The replay parses every text of the upstream spec. The parser is not proved in Lean. crates/cluster/domain/tests/version_spec.rs checks the limits of the numbers, signs, Unicode digits and dots at the end."
   },
   "cluster-member-age": {
     "lean": [
@@ -850,7 +850,7 @@
       "cluster-member-status"
     ],
     "quint": [
-      "crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt#invariant"
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
     ],
     "scope": "Which of two members is older: the up number, then the address without the uid, and no answer across data centers. The proof covers every pair of numbers and of members that are not up."
   },
@@ -865,7 +865,7 @@
       "cluster-member-status"
     ],
     "quint": [
-      "crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt#invariant"
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
     ],
     "scope": "Which of two views of a member a merge keeps, for all 81 pairs of statuses, with the age as the tie-break."
   },
@@ -874,9 +874,9 @@
       "cluster-member-status"
     ],
     "quint": [
-      "crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt#invariant"
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
     ],
-    "scope": "The roles of a member and the data center that one of them names. Every member of the replay is built with a role and a data center, and the merge answer reads the role. crates/cluster/kernel-domain/tests/member_specs/member_spec.rs checks the refusal of a reserved role and the order of the roles."
+    "scope": "The roles of a member and the data center that one of them names. Every member of the replay is built with a role and a data center, and the merge answer reads the role. crates/cluster/domain/tests/member_specs/member_spec.rs checks the refusal of a reserved role and the order of the roles."
   },
   "cluster-member-transition": {
     "lean": [
@@ -889,7 +889,7 @@
       "cluster-member-status"
     ],
     "quint": [
-      "crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt#invariant"
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
     ],
     "scope": "Which status a member may take next, for all 81 pairs, and what a refused change names. The replay changes real members and also checks that a refused change leaves the member as it was."
   },
@@ -905,7 +905,7 @@
       "cluster-member-status"
     ],
     "quint": [
-      "crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt#invariant"
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
     ],
     "scope": "The order of nodes: the address, and then the uid as a signed 64-bit integer that keeps every bit remoting carries."
   },
@@ -918,7 +918,7 @@
       "cluster-member-status"
     ],
     "quint": [
-      "crates/cluster/kernel-domain/specs/interface/member_status_contract.qnt#invariant"
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
     ],
     "scope": "Exactly the numbers below the one that stands for a member that is not up are numbers of a member."
   },
@@ -1123,7 +1123,7 @@
       "distributed-data-lww-register"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/lww_register_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt#invariant"
     ],
     "scope": "Which timestamp a write gets: the clock is asked once, with 0 for a new register and with the present timestamp otherwise. The default clock rises and the reverse clock falls, except where the 64-bit number wraps, as upstream. The proof covers every timestamp and wall clock."
   },
@@ -1138,7 +1138,7 @@
       "distributed-data-lww-register"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/lww_register_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt#invariant"
     ],
     "scope": "Which of two registers a merge keeps, and whether the register changed. The proof states exactly when the order of two registers does not matter: always, unless one node wrote two values at one timestamp."
   },
@@ -1154,7 +1154,7 @@
       "distributed-data-majority-size"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/majority_size_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt#invariant"
     ],
     "scope": "How many replicas a majority needs, with the 32-bit wraparound of upstream. The proof covers every triple of numbers."
   },
@@ -1169,7 +1169,7 @@
       "distributed-data-pruning-state"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/pruning_state_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt#invariant"
     ],
     "scope": "Which of two pruning states a merge keeps, who has seen it, and whether the state changed. The proof states exactly when the order and the grouping of states do not matter."
   },
@@ -1181,7 +1181,7 @@
       "distributed-data-pruning-state"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/pruning_state_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt#invariant"
     ],
     "scope": "From which time on a finished pruning can be dropped."
   },
@@ -1195,7 +1195,7 @@
       "distributed-data-pruning-state"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/pruning_state_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt#invariant"
     ],
     "scope": "Who has seen a pruning that is not finished. The owner never counts. The replay reads the seen addresses through both accessors after every step."
   },
@@ -1209,9 +1209,9 @@
       "distributed-data-version-vector"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/version_vector_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
     ],
-    "scope": "The versions that a process hands out: 1 first, then each one higher until the 64-bit number wraps, as upstream. The replay takes the version of every write from a real counter. crates/distributed-data/kernel-domain/src/version_vector/version_counter_test.rs checks the wrap."
+    "scope": "The versions that a process hands out: 1 first, then each one higher until the 64-bit number wraps, as upstream. The replay takes the version of every write from a real counter. crates/distributed-data/domain/src/version_vector/version_counter_test.rs checks the wrap."
   },
   "ddata-version-vector-compare": {
     "lean": [
@@ -1228,7 +1228,7 @@
       "distributed-data-version-vector"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/version_vector_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
     ],
     "scope": "How two histories relate, and the four questions about it. The replay asks all of them for every comparison."
   },
@@ -1245,7 +1245,7 @@
       "distributed-data-version-vector"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/version_vector_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
     ],
     "scope": "Which version of every node a merge keeps, and whether the vector changed. The proof covers every version. With versions from a counter a merge is commutative and associative; for versions of 0 and less it states exactly when the order does not matter, as upstream."
   },
@@ -1259,9 +1259,9 @@
       "distributed-data-version-vector"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/version_vector_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
     ],
-    "scope": "What a vector says about its nodes. The replay reads both vectors through the iterator, the length, contains and version_at after every step. crates/distributed-data/kernel-domain/tests/ddata_specs/version_vector_spec.rs checks the order of the nodes and the empty vector. The length and the iterators are not proved in Lean."
+    "scope": "What a vector says about its nodes. The replay reads both vectors through the iterator, the length, contains and version_at after every step. crates/distributed-data/domain/tests/ddata_specs/version_vector_spec.rs checks the order of the nodes and the empty vector. The length and the iterators are not proved in Lean."
   },
   "ddata-version-vector-write": {
     "lean": [
@@ -1274,7 +1274,7 @@
       "distributed-data-version-vector"
     ],
     "quint": [
-      "crates/distributed-data/kernel-domain/specs/interface/version_vector_contract.qnt#invariant"
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
     ],
     "scope": "What a write, a pruning and a cleanup leave in a vector. The proof covers every node and version."
   },
@@ -2894,7 +2894,7 @@
       "persistence-effector"
     ],
     "quint": [
-      "crates/persistence/kernel-domain/specs/interface/persistence_effector_contract.qnt#invariant"
+      "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt#invariant"
     ],
     "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
   },
@@ -3000,8 +3000,8 @@
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#replay_acknowledged_once"
     ],
     "pbt": [
-      "crates/persistence/kernel-domain/src/journal_test.rs#batches_of_any_size_read_what_one_replay_reads",
-      "crates/persistence/kernel-domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
+      "crates/persistence/domain/src/journal_test.rs#batches_of_any_size_read_what_one_replay_reads",
+      "crates/persistence/domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
     ],
     "scope": "ResponseOrder delivers each response once and after all earlier ones. ReplaySession splits a replay into batches within its bounds and limit, and goes on only after the awaited acknowledgement."
   },
@@ -3249,8 +3249,8 @@
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#slice_ranges_bounds_spec"
     ],
     "pbt": [
-      "crates/persistence/kernel-domain/src/slice_test.rs#the_slices_of_pekko",
-      "crates/persistence/kernel-domain/src/slice_test.rs#only_divisors_split_the_slices"
+      "crates/persistence/domain/src/slice_test.rs#the_slices_of_pekko",
+      "crates/persistence/domain/src/slice_test.rs#only_divisors_split_the_slices"
     ],
     "scope": "The slice of a persistence id for every hash, and the slices of every accepted number of ranges."
   },
