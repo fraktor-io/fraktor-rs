@@ -609,4 +609,55 @@ inductive timer.firing_verdict.FiringVerdict where
 | Last : timer.firing_verdict.FiringVerdict
 | Repeats : timer.firing_verdict.FiringVerdict
 
+/-- [fraktor_remote_kernel_domain::wire_codec::compression_table_version::CompressionTableVersion]
+    Source: 'crates/remote/kernel-domain/src/wire_codec/compression_table_version.rs', lines 22:0-24:1
+    Visibility: public -/
+structure wire_codec.compression_table_version.CompressionTableVersion where
+  value : Std.I8
+
+/-- [fraktor_remote_kernel_domain::wire_codec::selection_pattern_tag::SelectionPatternTag]
+    Source: 'crates/remote/kernel-domain/src/wire_codec/selection_pattern_tag.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive wire_codec.selection_pattern_tag.SelectionPatternTag where
+| Parent : wire_codec.selection_pattern_tag.SelectionPatternTag
+| ChildName : wire_codec.selection_pattern_tag.SelectionPatternTag
+| ChildPattern : wire_codec.selection_pattern_tag.SelectionPatternTag
+
+/-- [fraktor_remote_kernel_domain::wire_codec::system_message_tag::SystemMessageTag]
+    Source: 'crates/remote/kernel-domain/src/wire_codec/system_message_tag.rs', lines 22:0-43:1
+    Visibility: public -/
+@[discriminant isize]
+inductive wire_codec.system_message_tag.SystemMessageTag where
+| Create : wire_codec.system_message_tag.SystemMessageTag
+| Recreate : wire_codec.system_message_tag.SystemMessageTag
+| Suspend : wire_codec.system_message_tag.SystemMessageTag
+| Resume : wire_codec.system_message_tag.SystemMessageTag
+| Terminate : wire_codec.system_message_tag.SystemMessageTag
+| Supervise : wire_codec.system_message_tag.SystemMessageTag
+| Watch : wire_codec.system_message_tag.SystemMessageTag
+| Unwatch : wire_codec.system_message_tag.SystemMessageTag
+| Failed : wire_codec.system_message_tag.SystemMessageTag
+| DeathWatchNotification : wire_codec.system_message_tag.SystemMessageTag
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::WireDurationUnit]
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration_unit.rs', lines 21:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive wire_codec.wire_duration_unit.WireDurationUnit where
+| Nanoseconds : wire_codec.wire_duration_unit.WireDurationUnit
+| Microseconds : wire_codec.wire_duration_unit.WireDurationUnit
+| Milliseconds : wire_codec.wire_duration_unit.WireDurationUnit
+| Seconds : wire_codec.wire_duration_unit.WireDurationUnit
+| Minutes : wire_codec.wire_duration_unit.WireDurationUnit
+| Hours : wire_codec.wire_duration_unit.WireDurationUnit
+| Days : wire_codec.wire_duration_unit.WireDurationUnit
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration::WireDuration]
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration.rs', lines 23:0-26:1
+    Visibility: public -/
+structure wire_codec.wire_duration.WireDuration where
+  value : Std.I64
+  unit : wire_codec.wire_duration_unit.WireDurationUnit
+
 end fraktor_remote_kernel_domain

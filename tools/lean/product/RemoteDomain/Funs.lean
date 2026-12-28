@@ -3667,4 +3667,306 @@ def timer.firing_verdict.FiringVerdict.of
       else ok timer.firing_verdict.FiringVerdict.Last
     else ok timer.firing_verdict.FiringVerdict.Stale
 
+/-- [fraktor_remote_kernel_domain::wire_codec::compression_table_version::{fraktor_remote_kernel_domain::wire_codec::compression_table_version::CompressionTableVersion}::new]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/compression_table_version.rs', lines 29:2-31:3
+    Visibility: public -/
+def wire_codec.compression_table_version.CompressionTableVersion.new
+  (value : Std.I8) :
+  Result wire_codec.compression_table_version.CompressionTableVersion
+  := do
+  ok { value }
+
+/-- [fraktor_remote_kernel_domain::wire_codec::compression_table_version::{fraktor_remote_kernel_domain::wire_codec::compression_table_version::CompressionTableVersion}::from_wire]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/compression_table_version.rs', lines 36:2-45:3
+    Visibility: public -/
+def wire_codec.compression_table_version.CompressionTableVersion.from_wire
+  (raw : Std.U64) :
+  Result (Option wire_codec.compression_table_version.CompressionTableVersion)
+  := do
+  let i ← lift (UScalar.cast .U32 raw)
+  let version ← lift (UScalar.hcast .I32 i)
+  let i1 ← lift (IScalar.cast .I32 core.num.I8.MIN)
+  if version < i1
+  then ok none
+  else
+    let i2 ← lift (IScalar.cast .I32 core.num.I8.MAX)
+    if version > i2
+    then ok none
+    else let i3 ← lift (IScalar.cast .I8 version)
+         ok (some { value := i3 })
+
+/-- [fraktor_remote_kernel_domain::wire_codec::compression_table_version::{fraktor_remote_kernel_domain::wire_codec::compression_table_version::CompressionTableVersion}::to_wire]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/compression_table_version.rs', lines 49:2-51:3
+    Visibility: public -/
+def wire_codec.compression_table_version.CompressionTableVersion.to_wire
+  (self : wire_codec.compression_table_version.CompressionTableVersion) :
+  Result Std.U64
+  := do
+  let i ← lift (IScalar.cast .I32 self.value)
+  let i1 ← lift (IScalar.hcast .U32 i)
+  ok (UScalar.cast .U64 i1)
+
+/-- [fraktor_remote_kernel_domain::wire_codec::compression_table_version::{fraktor_remote_kernel_domain::wire_codec::compression_table_version::CompressionTableVersion}::value]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/compression_table_version.rs', lines 55:2-57:3
+    Visibility: public -/
+def wire_codec.compression_table_version.CompressionTableVersion.impl.value
+  (self : wire_codec.compression_table_version.CompressionTableVersion) :
+  Result Std.I8
+  := do
+  ok self.value
+
+/-- [fraktor_remote_kernel_domain::wire_codec::selection_pattern_tag::{fraktor_remote_kernel_domain::wire_codec::selection_pattern_tag::SelectionPatternTag}::from_wire]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/selection_pattern_tag.rs', lines 34:2-41:3
+    Visibility: public -/
+def wire_codec.selection_pattern_tag.SelectionPatternTag.from_wire
+  (raw : Std.U64) :
+  Result (Option wire_codec.selection_pattern_tag.SelectionPatternTag)
+  := do
+  match raw with
+  | 0#uscalar =>
+    ok (some wire_codec.selection_pattern_tag.SelectionPatternTag.Parent)
+  | 1#uscalar =>
+    ok (some wire_codec.selection_pattern_tag.SelectionPatternTag.ChildName)
+  | 2#uscalar =>
+    ok (some wire_codec.selection_pattern_tag.SelectionPatternTag.ChildPattern)
+  | _ => ok none
+
+/-- [fraktor_remote_kernel_domain::wire_codec::selection_pattern_tag::{fraktor_remote_kernel_domain::wire_codec::selection_pattern_tag::SelectionPatternTag}::to_wire]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/selection_pattern_tag.rs', lines 45:2-51:3
+    Visibility: public -/
+def wire_codec.selection_pattern_tag.SelectionPatternTag.to_wire
+  (self : wire_codec.selection_pattern_tag.SelectionPatternTag) :
+  Result Std.U64
+  := do
+  match self with
+  | wire_codec.selection_pattern_tag.SelectionPatternTag.Parent => ok 0#u64
+  | wire_codec.selection_pattern_tag.SelectionPatternTag.ChildName => ok 1#u64
+  | wire_codec.selection_pattern_tag.SelectionPatternTag.ChildPattern =>
+    ok 2#u64
+
+/-- [fraktor_remote_kernel_domain::wire_codec::system_message_tag::{fraktor_remote_kernel_domain::wire_codec::system_message_tag::SystemMessageTag}::from_wire]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/system_message_tag.rs', lines 48:2-62:3
+    Visibility: public -/
+def wire_codec.system_message_tag.SystemMessageTag.from_wire
+  (raw : Std.U64) :
+  Result (Option wire_codec.system_message_tag.SystemMessageTag)
+  := do
+  match raw with
+  | 0#uscalar =>
+    ok (some wire_codec.system_message_tag.SystemMessageTag.Create)
+  | 1#uscalar =>
+    ok (some wire_codec.system_message_tag.SystemMessageTag.Recreate)
+  | 2#uscalar =>
+    ok (some wire_codec.system_message_tag.SystemMessageTag.Suspend)
+  | 3#uscalar =>
+    ok (some wire_codec.system_message_tag.SystemMessageTag.Resume)
+  | 4#uscalar =>
+    ok (some wire_codec.system_message_tag.SystemMessageTag.Terminate)
+  | 5#uscalar =>
+    ok (some wire_codec.system_message_tag.SystemMessageTag.Supervise)
+  | 6#uscalar => ok (some wire_codec.system_message_tag.SystemMessageTag.Watch)
+  | 7#uscalar =>
+    ok (some wire_codec.system_message_tag.SystemMessageTag.Unwatch)
+  | 8#uscalar =>
+    ok (some wire_codec.system_message_tag.SystemMessageTag.Failed)
+  | 9#uscalar =>
+    ok (some
+      wire_codec.system_message_tag.SystemMessageTag.DeathWatchNotification)
+  | _ => ok none
+
+/-- [fraktor_remote_kernel_domain::wire_codec::system_message_tag::{fraktor_remote_kernel_domain::wire_codec::system_message_tag::SystemMessageTag}::to_wire]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/system_message_tag.rs', lines 66:2-79:3
+    Visibility: public -/
+def wire_codec.system_message_tag.SystemMessageTag.to_wire
+  (self : wire_codec.system_message_tag.SystemMessageTag) :
+  Result Std.U64
+  := do
+  match self with
+  | wire_codec.system_message_tag.SystemMessageTag.Create => ok 0#u64
+  | wire_codec.system_message_tag.SystemMessageTag.Recreate => ok 1#u64
+  | wire_codec.system_message_tag.SystemMessageTag.Suspend => ok 2#u64
+  | wire_codec.system_message_tag.SystemMessageTag.Resume => ok 3#u64
+  | wire_codec.system_message_tag.SystemMessageTag.Terminate => ok 4#u64
+  | wire_codec.system_message_tag.SystemMessageTag.Supervise => ok 5#u64
+  | wire_codec.system_message_tag.SystemMessageTag.Watch => ok 6#u64
+  | wire_codec.system_message_tag.SystemMessageTag.Unwatch => ok 7#u64
+  | wire_codec.system_message_tag.SystemMessageTag.Failed => ok 8#u64
+  | wire_codec.system_message_tag.SystemMessageTag.DeathWatchNotification =>
+    ok 9#u64
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration::{fraktor_remote_kernel_domain::wire_codec::wire_duration::WireDuration}::INT64_MAX]
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration.rs', lines 31:2-31:52 -/
+@[global_simps, irreducible]
+def wire_codec.wire_duration.WireDuration.INT64_MAX : Std.U128 :=
+  9223372036854775807#u128
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration::{fraktor_remote_kernel_domain::wire_codec::wire_duration::WireDuration}::new]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration.rs', lines 35:2-37:3
+    Visibility: public -/
+def wire_codec.wire_duration.WireDuration.new
+  (value : Std.I64) (unit : wire_codec.wire_duration_unit.WireDurationUnit) :
+  Result wire_codec.wire_duration.WireDuration
+  := do
+  ok { value, unit }
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::{fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::WireDurationUnit}::nanos]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration_unit.rs', lines 70:2-80:3
+    Visibility: public -/
+def wire_codec.wire_duration_unit.WireDurationUnit.nanos
+  (self : wire_codec.wire_duration_unit.WireDurationUnit) :
+  Result Std.U128
+  := do
+  match self with
+  | wire_codec.wire_duration_unit.WireDurationUnit.Nanoseconds => ok 1#u128
+  | wire_codec.wire_duration_unit.WireDurationUnit.Microseconds => ok 1000#u128
+  | wire_codec.wire_duration_unit.WireDurationUnit.Milliseconds =>
+    ok 1000000#u128
+  | wire_codec.wire_duration_unit.WireDurationUnit.Seconds =>
+    ok 1000000000#u128
+  | wire_codec.wire_duration_unit.WireDurationUnit.Minutes =>
+    ok 60000000000#u128
+  | wire_codec.wire_duration_unit.WireDurationUnit.Hours =>
+    ok 3600000000000#u128
+  | wire_codec.wire_duration_unit.WireDurationUnit.Days =>
+    ok 86400000000000#u128
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::{fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::WireDurationUnit}::largest_exact]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration_unit.rs', lines 84:2-100:3
+    Visibility: public -/
+def wire_codec.wire_duration_unit.WireDurationUnit.largest_exact
+  (nanos : Std.U128) :
+  Result wire_codec.wire_duration_unit.WireDurationUnit
+  := do
+  let i ←
+    wire_codec.wire_duration_unit.WireDurationUnit.nanos
+      wire_codec.wire_duration_unit.WireDurationUnit.Days
+  let b ← core.num.U128.is_multiple_of nanos i
+  if b
+  then ok wire_codec.wire_duration_unit.WireDurationUnit.Days
+  else
+    let i1 ←
+      wire_codec.wire_duration_unit.WireDurationUnit.nanos
+        wire_codec.wire_duration_unit.WireDurationUnit.Hours
+    let b1 ← core.num.U128.is_multiple_of nanos i1
+    if b1
+    then ok wire_codec.wire_duration_unit.WireDurationUnit.Hours
+    else
+      let i2 ←
+        wire_codec.wire_duration_unit.WireDurationUnit.nanos
+          wire_codec.wire_duration_unit.WireDurationUnit.Minutes
+      let b2 ← core.num.U128.is_multiple_of nanos i2
+      if b2
+      then ok wire_codec.wire_duration_unit.WireDurationUnit.Minutes
+      else
+        let i3 ←
+          wire_codec.wire_duration_unit.WireDurationUnit.nanos
+            wire_codec.wire_duration_unit.WireDurationUnit.Seconds
+        let b3 ← core.num.U128.is_multiple_of nanos i3
+        if b3
+        then ok wire_codec.wire_duration_unit.WireDurationUnit.Seconds
+        else
+          let i4 ←
+            wire_codec.wire_duration_unit.WireDurationUnit.nanos
+              wire_codec.wire_duration_unit.WireDurationUnit.Milliseconds
+          let b4 ← core.num.U128.is_multiple_of nanos i4
+          if b4
+          then ok wire_codec.wire_duration_unit.WireDurationUnit.Milliseconds
+          else
+            let i5 ←
+              wire_codec.wire_duration_unit.WireDurationUnit.nanos
+                wire_codec.wire_duration_unit.WireDurationUnit.Microseconds
+            let b5 ← core.num.U128.is_multiple_of nanos i5
+            if b5
+            then ok wire_codec.wire_duration_unit.WireDurationUnit.Microseconds
+            else ok wire_codec.wire_duration_unit.WireDurationUnit.Nanoseconds
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration::{fraktor_remote_kernel_domain::wire_codec::wire_duration::WireDuration}::encode_nanos]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration.rs', lines 46:2-53:3
+    Visibility: public -/
+def wire_codec.wire_duration.WireDuration.encode_nanos
+  (nanos : Std.U128) :
+  Result (Option wire_codec.wire_duration.WireDuration)
+  := do
+  let unit ←
+    wire_codec.wire_duration_unit.WireDurationUnit.largest_exact nanos
+  let i ← wire_codec.wire_duration_unit.WireDurationUnit.nanos unit
+  let value ← nanos / i
+  if value > wire_codec.wire_duration.WireDuration.INT64_MAX
+  then ok none
+  else
+    let i1 ← lift (UScalar.hcast .I64 value)
+    ok (some { value := i1, unit })
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration::{fraktor_remote_kernel_domain::wire_codec::wire_duration::WireDuration}::decode_to_nanos]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration.rs', lines 58:2-67:3
+    Visibility: public -/
+def wire_codec.wire_duration.WireDuration.decode_to_nanos
+  (self : wire_codec.wire_duration.WireDuration) :
+  Result (Option Std.U64)
+  := do
+  if self.value < 0#i64
+  then ok none
+  else
+    let i ← lift (IScalar.hcast .U128 self.value)
+    let i1 ← wire_codec.wire_duration_unit.WireDurationUnit.nanos self.unit
+    let nanos ← i * i1
+    if nanos > wire_codec.wire_duration.WireDuration.INT64_MAX
+    then ok none
+    else let i2 ← lift (UScalar.cast .U64 nanos)
+         ok (some i2)
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration::{fraktor_remote_kernel_domain::wire_codec::wire_duration::WireDuration}::value]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration.rs', lines 71:2-73:3
+    Visibility: public -/
+def wire_codec.wire_duration.WireDuration.impl.value
+  (self : wire_codec.wire_duration.WireDuration) : Result Std.I64 := do
+  ok self.value
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration::{fraktor_remote_kernel_domain::wire_codec::wire_duration::WireDuration}::unit]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration.rs', lines 77:2-79:3
+    Visibility: public -/
+def wire_codec.wire_duration.WireDuration.impl.unit
+  (self : wire_codec.wire_duration.WireDuration) :
+  Result wire_codec.wire_duration_unit.WireDurationUnit
+  := do
+  ok self.unit
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::{fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::WireDurationUnit}::from_wire]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration_unit.rs', lines 41:2-52:3
+    Visibility: public -/
+def wire_codec.wire_duration_unit.WireDurationUnit.from_wire
+  (raw : Std.U64) :
+  Result (Option wire_codec.wire_duration_unit.WireDurationUnit)
+  := do
+  match raw with
+  | 1#uscalar =>
+    ok (some wire_codec.wire_duration_unit.WireDurationUnit.Nanoseconds)
+  | 2#uscalar =>
+    ok (some wire_codec.wire_duration_unit.WireDurationUnit.Microseconds)
+  | 3#uscalar =>
+    ok (some wire_codec.wire_duration_unit.WireDurationUnit.Milliseconds)
+  | 4#uscalar =>
+    ok (some wire_codec.wire_duration_unit.WireDurationUnit.Seconds)
+  | 5#uscalar =>
+    ok (some wire_codec.wire_duration_unit.WireDurationUnit.Minutes)
+  | 6#uscalar => ok (some wire_codec.wire_duration_unit.WireDurationUnit.Hours)
+  | 7#uscalar => ok (some wire_codec.wire_duration_unit.WireDurationUnit.Days)
+  | _ => ok none
+
+/-- [fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::{fraktor_remote_kernel_domain::wire_codec::wire_duration_unit::WireDurationUnit}::to_wire]:
+    Source: 'crates/remote/kernel-domain/src/wire_codec/wire_duration_unit.rs', lines 56:2-66:3
+    Visibility: public -/
+def wire_codec.wire_duration_unit.WireDurationUnit.to_wire
+  (self : wire_codec.wire_duration_unit.WireDurationUnit) :
+  Result Std.U64
+  := do
+  match self with
+  | wire_codec.wire_duration_unit.WireDurationUnit.Nanoseconds => ok 1#u64
+  | wire_codec.wire_duration_unit.WireDurationUnit.Microseconds => ok 2#u64
+  | wire_codec.wire_duration_unit.WireDurationUnit.Milliseconds => ok 3#u64
+  | wire_codec.wire_duration_unit.WireDurationUnit.Seconds => ok 4#u64
+  | wire_codec.wire_duration_unit.WireDurationUnit.Minutes => ok 5#u64
+  | wire_codec.wire_duration_unit.WireDurationUnit.Hours => ok 6#u64
+  | wire_codec.wire_duration_unit.WireDurationUnit.Days => ok 7#u64
+
 end fraktor_remote_kernel_domain

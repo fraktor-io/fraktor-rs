@@ -1601,6 +1601,23 @@ pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::next(self) -> 
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u64	stored-value
 pub const fn fraktor_remote_kernel_domain::throwable::ThrowableVerdict::of(class: ReceivedClass, cause: ReceivedCause) -> Self	remote-throwable-verdict
 pub const fn fraktor_remote_kernel_domain::timer::FiringVerdict::of(active: Option<u64>, fired: u64, repeating: bool) -> Self	remote-firing-verdict
+pub const fn fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion::from_wire(raw: u64) -> Option<Self>	remote-wire-table-version
+pub const fn fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion::new(value: i8) -> Self	remote-wire-table-version
+pub const fn fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion::to_wire(self) -> u64	remote-wire-table-version
+pub const fn fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion::value(self) -> i8	remote-wire-table-version
+pub const fn fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::from_wire(raw: u64) -> Option<Self>	remote-wire-selection-pattern-tag
+pub const fn fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::to_wire(self) -> u64	remote-wire-selection-pattern-tag
+pub const fn fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::from_wire(raw: u64) -> Option<Self>	remote-wire-system-message-tag
+pub const fn fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::to_wire(self) -> u64	remote-wire-system-message-tag
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::decode_to_nanos(self) -> Option<u64>	remote-wire-duration
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::encode_nanos(nanos: u128) -> Option<Self>	remote-wire-duration
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::new(value: i64, unit: WireDurationUnit) -> Self	remote-wire-duration
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::unit(self) -> WireDurationUnit	remote-wire-duration
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDuration::value(self) -> i64	remote-wire-duration
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::from_wire(raw: u64) -> Option<Self>	remote-wire-duration
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::largest_exact(nanos: u128) -> Self	remote-wire-duration
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::nanos(self) -> u128	remote-wire-duration
+pub const fn fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::to_wire(self) -> u64	remote-wire-duration
 pub const fn fraktor_remote_port::tls::TlsSession::new(protocol: String, cipher_suite: String, peer_certificates: Vec<Vec<u8>>) -> Self	remote-tls-session
 pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
@@ -2960,6 +2977,9 @@ pub enum fraktor_remote_kernel_domain::throwable::ReceivedCause	remote-throwable
 pub enum fraktor_remote_kernel_domain::throwable::ReceivedClass	remote-throwable-verdict
 pub enum fraktor_remote_kernel_domain::throwable::ThrowableVerdict	remote-throwable-verdict
 pub enum fraktor_remote_kernel_domain::timer::FiringVerdict	remote-firing-verdict
+pub enum fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag	remote-wire-selection-pattern-tag
+pub enum fraktor_remote_kernel_domain::wire_codec::SystemMessageTag	remote-wire-system-message-tag
+pub enum fraktor_remote_kernel_domain::wire_codec::WireDurationUnit	remote-wire-duration
 pub enum fraktor_remote_port::FrameDecodeError	remote-framing-sink
 pub enum fraktor_remote_port::TimerKey	data-value
 pub enum fraktor_remote_port::tcp::ConnectionCloseCommand	remote-stream-connection
@@ -10957,6 +10977,26 @@ pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::ReplacedUnderNoNa
 pub fraktor_remote_kernel_domain::timer::FiringVerdict::Last	data-value
 pub fraktor_remote_kernel_domain::timer::FiringVerdict::Repeats	data-value
 pub fraktor_remote_kernel_domain::timer::FiringVerdict::Stale	data-value
+pub fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::ChildName	remote-wire-selection-pattern-tag
+pub fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::ChildPattern	remote-wire-selection-pattern-tag
+pub fraktor_remote_kernel_domain::wire_codec::SelectionPatternTag::Parent	remote-wire-selection-pattern-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Create	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::DeathWatchNotification	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Failed	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Recreate	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Resume	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Supervise	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Suspend	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Terminate	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Unwatch	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::SystemMessageTag::Watch	remote-wire-system-message-tag
+pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Days	remote-wire-duration
+pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Hours	remote-wire-duration
+pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Microseconds	remote-wire-duration
+pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Milliseconds	remote-wire-duration
+pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Minutes	remote-wire-duration
+pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Nanoseconds	remote-wire-duration
+pub fraktor_remote_kernel_domain::wire_codec::WireDurationUnit::Seconds	remote-wire-duration
 pub fraktor_remote_port::FrameDecodeError::FrameTooLarge	remote-framing-sink
 pub fraktor_remote_port::FrameDecodeError::InvalidFrameLength	remote-framing-sink
 pub fraktor_remote_port::FrameDecodeError::InvalidMagic	remote-framing-sink
@@ -11970,6 +12010,7 @@ pub mod fraktor_remote_kernel_domain::shutdown	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_remote_kernel_domain::throwable	namespace
 pub mod fraktor_remote_kernel_domain::timer	namespace
+pub mod fraktor_remote_kernel_domain::wire_codec	namespace
 pub mod fraktor_remote_port::tcp	remote-stream-connection
 pub mod fraktor_remote_port::tls	namespace
 pub mod fraktor_remote_testkit::testconductor	remote-testkit-barrier
@@ -13049,6 +13090,8 @@ pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::SeqNo	data-value
+pub struct fraktor_remote_kernel_domain::wire_codec::CompressionTableVersion	remote-wire-table-version
+pub struct fraktor_remote_kernel_domain::wire_codec::WireDuration	remote-wire-duration
 pub struct fraktor_remote_port::tcp::ConnectTarget	remote-stream-connection
 pub struct fraktor_remote_port::tls::TlsSession	remote-tls-session
 pub struct fraktor_remote_testkit::FakeClock	remote-testkit

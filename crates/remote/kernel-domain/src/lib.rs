@@ -47,6 +47,7 @@ pub mod shutdown;
 pub mod system_message;
 pub mod throwable;
 pub mod timer;
+pub mod wire_codec;
 
 pub use path_hash::PathHash;
 pub use resolved_reference::ResolvedReference;

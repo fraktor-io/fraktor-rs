@@ -4529,7 +4529,8 @@
   "remote-protobuf-key-read": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#proto_key_decode_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#delimited_length_width"
+      "tools/lean/product/RemoteDomain/Proofs.lean#delimited_length_width",
+      "tools/lean/product/RemoteDomain/VarintProofs.lean#proto_key_new_decode_round_trip"
     ],
     "mbt": [
       "remote-envelope"
@@ -4557,7 +4558,10 @@
   "remote-protobuf-varint": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#varint_decode_progress",
-      "tools/lean/product/RemoteDomain/Proofs.lean#varint_loop_progress"
+      "tools/lean/product/RemoteDomain/Proofs.lean#varint_loop_progress",
+      "tools/lean/product/RemoteDomain/VarintProofs.lean#varint_encode_spec",
+      "tools/lean/product/RemoteDomain/VarintProofs.lean#varint_decode_spec",
+      "tools/lean/product/RemoteDomain/VarintProofs.lean#varint_encode_decode_round_trip"
     ],
     "pbt": [
       "crates/remote/kernel-domain/src/envelope_header_test.rs#varints_round_trip_and_reject_malformed_input",
@@ -4899,6 +4903,61 @@
       "remote-throwable"
     ],
     "scope": "For every received class and every received cause, which one of the four verdicts the failure gets."
+  },
+  "remote-wire-duration": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_unit_from_wire_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_unit_round_trip",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_unit_nanos_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_unit_largest_exact_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_encode_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_decode_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_encode_decode_round_trip",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#wire_duration_long_length_is_refused"
+    ],
+    "pbt": [
+      "crates/remote/kernel-domain/src/wire_codec_test.rs#units_have_the_numbers_and_lengths_of_the_wire",
+      "crates/remote/kernel-domain/src/wire_codec_test.rs#a_length_is_written_in_the_largest_exact_unit",
+      "crates/remote/kernel-domain/src/wire_codec_test.rs#a_length_that_no_finite_duration_holds_is_refused"
+    ],
+    "scope": "For every number of nanoseconds, the unit and the number of units on the wire, and for every int64 and every unit, the nanoseconds read back or the refusal."
+  },
+  "remote-wire-selection-pattern-tag": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#selection_pattern_tag_to_wire_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#selection_pattern_tag_from_wire_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#selection_pattern_tag_round_trip",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#selection_pattern_tag_rejects_iff"
+    ],
+    "pbt": [
+      "crates/remote/kernel-domain/src/wire_codec_test.rs#selection_patterns_have_the_numbers_of_the_wire"
+    ],
+    "scope": "For every varint, the kind of path element that has this number in ContainerFormats.proto, or none above 2."
+  },
+  "remote-wire-system-message-tag": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#system_message_tag_to_wire_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#system_message_tag_from_wire_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#system_message_tag_round_trip",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#system_message_tag_rejects_iff"
+    ],
+    "pbt": [
+      "crates/remote/kernel-domain/src/wire_codec_test.rs#system_messages_have_the_numbers_of_the_wire"
+    ],
+    "scope": "For every varint, the kind of system message that has this number in SystemMessageFormats.proto, or none above 9."
+  },
+  "remote-wire-table-version": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#compression_table_version_to_wire_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#compression_table_version_from_wire_spec",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#compression_table_version_round_trip",
+      "tools/lean/product/RemoteDomain/WireCodecProofs.lean#compression_table_version_rejects_iff"
+    ],
+    "pbt": [
+      "crates/remote/kernel-domain/src/wire_codec_test.rs#every_table_version_survives_the_wire",
+      "crates/remote/kernel-domain/src/wire_codec_test.rs#a_table_version_outside_a_byte_is_refused"
+    ],
+    "scope": "For every Byte the uint32 on the wire, and for every varint the version or the refusal of an int outside a Byte."
   },
   "remote-timer": {
     "mbt": [
