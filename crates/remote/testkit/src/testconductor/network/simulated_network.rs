@@ -93,7 +93,8 @@ impl SimulatedNetwork {
     told.send();
   }
 
-  /// Returns when the next payload that a node holds back is due, in nanoseconds of the clock.
+  /// Returns when the next payload that a node holds back is due, in nanoseconds of the clock. A write that
+  /// waits for its throttle does not count.
   #[must_use]
   pub fn next_due_nanos(&self) -> Option<u64> {
     self.board().next_due()

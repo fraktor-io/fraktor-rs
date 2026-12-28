@@ -16,7 +16,7 @@
 
 use std::{collections::VecDeque, sync::Arc};
 
-use fraktor_remote_port::tcp::{ConnectionEvent, RemoteTcpObserver};
+use fraktor_remote_port::tcp::{ConnectionCloseCommand, ConnectionEvent, RemoteTcpObserver};
 
 use super::{NodeKey, Notifications};
 use crate::testconductor::throttle_domain::{Direction, ThrottleMode};
@@ -40,7 +40,12 @@ pub(super) struct Endpoint {
   arrived: VecDeque<Vec<u8>>,
   wants_read: bool,
   /// Whether the peer has ended its output. A read finds that after all bytes.
-  pub(super) peer_closed: bool,
+  peer_closed: bool,
+  /// Whether a read has found the end of the peer (`peerClosed` in `TcpConnection.scala:315`).
+  pub(super) peer_end_read: bool,
+  /// The command that waits for the refused write (`closingWithPendingWrite` in
+  /// `TcpConnection.scala:125-148`).
+  pub(super) closing: Option<ConnectionCloseCommand>,
   pub(super) output_closed: bool,
   /// Whether the last event is there.
   pub(super) finished: bool,
@@ -66,6 +71,8 @@ impl Endpoint {
       arrived: VecDeque::new(),
       wants_read: false,
       peer_closed: false,
+      peer_end_read: false,
+      closing: None,
       output_closed: false,
       finished: false,
       events: VecDeque::new(),
@@ -93,6 +100,8 @@ impl Endpoint {
     }
     self.finished = true;
     self.refused = None;
+    self.closing = None;
+    self.wants_read = false;
     self.throttled.clear();
     self.arrived.clear();
     self.report(event, told);
@@ -168,18 +177,22 @@ impl Endpoint {
     self.read(told);
   }
 
-  /// Gives a read that waits the oldest bytes, or the end of the peer.
+  /// Gives a read that waits the oldest bytes, or the end of the peer. That end confirms the one of this
+  /// side (`TcpConnection.scala:297-303`).
   fn read(&mut self, told: &mut Notifications) {
     if !self.wants_read {
       return;
     }
-    let event = match self.arrived.pop_front() {
-      | Some(bytes) => ConnectionEvent::Received(bytes),
-      | None if self.peer_closed => ConnectionEvent::PeerClosed,
-      | None => return,
-    };
-    self.wants_read = false;
-    self.report(event, told);
+    if let Some(bytes) = self.arrived.pop_front() {
+      self.wants_read = false;
+      self.report(ConnectionEvent::Received(bytes), told);
+    } else if self.peer_closed && self.output_closed {
+      self.finish(ConnectionEvent::ConfirmedClosed, told);
+    } else if self.peer_closed && !self.peer_end_read {
+      self.wants_read = false;
+      self.peer_end_read = true;
+      self.report(ConnectionEvent::PeerClosed, told);
+    }
   }
 
   /// The time of the next payload that is held back.

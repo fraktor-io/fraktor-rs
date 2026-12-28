@@ -116,6 +116,9 @@ impl ReplayDriver for Walk {
       | "blackhole" | "mutantBothDirections" => host.blackhole(direction(step)),
       | "passThrough" | "mutantKeepsWaiting" => host.pass_through(direction(step)),
       | "later" => host.later(),
+      | "confirmedClose" | "mutantEndsBeforeWrite" => host.confirmed_close(),
+      | "read" => host.read(),
+      | "mutantLosesUnread" => host.end("b", false),
       | "disconnect" => host.end(&pick::<String>(step, "node"), false),
       | "abort" | "mutantAbortIsGraceful" => host.end(&pick::<String>(step, "node"), true),
       | "connect" | "mutantForgetsRule" => host.connect(),
@@ -190,8 +193,20 @@ fn remote_testconductor_fault_injection_matches_quint_spec() {
   let log = log.borrow();
   assert_eq!(log.divergence, None, "the code parts from the walk");
   outcome.expect("the replay runs to its end");
-  let actions =
-    ["init", "say", "hear", "throttle", "blackhole", "passThrough", "later", "disconnect", "abort", "connect"];
+  let actions = [
+    "init",
+    "say",
+    "hear",
+    "throttle",
+    "blackhole",
+    "passThrough",
+    "later",
+    "confirmedClose",
+    "read",
+    "disconnect",
+    "abort",
+    "connect",
+  ];
   assert_eq!(log.actions, actions.map(str::to_owned).into());
 
   let (outcome, log) = replay("throttledStep");
@@ -200,6 +215,25 @@ fn remote_testconductor_fault_injection_matches_quint_spec() {
   outcome.expect("the replay runs to its end");
   assert!(log.views.iter().any(|view| view.refused > 0), "a bucket refuses a write");
   assert!(log.views.iter().any(|view| view.heard_by_a > 0) && log.views.iter().any(|view| view.heard_by_b > 0));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_testconductor_half_close_matches_quint_spec() {
+  let (outcome, log) = replay("halfCloseStep");
+  let log = log.borrow();
+  assert_eq!(log.divergence, None, "the code parts from the walk of the closing ends");
+  outcome.expect("the replay runs to its end");
+  let saw = |what: &dyn Fn(&View) -> bool| log.views.iter().any(what);
+  assert!(saw(&|view| view.end_of_b == End::Closed && view.end_of_a == End::Open), "`a` still has to read");
+  assert!(saw(&|view| view.end_of_a == End::ConfirmedClosed), "the end of `b` confirms the close");
+
+  let (outcome, log) = replay("pendingWriteStep");
+  let log = log.borrow();
+  assert_eq!(log.divergence, None, "the code parts from the walk of the write that waits");
+  outcome.expect("the replay runs to its end");
+  let saw = |view: &View| view.heard_by_b > 0 && view.end_of_b == End::PeerClosed;
+  assert!(log.views.iter().any(saw), "the write goes before the end of the output");
 }
 
 /// Replays the walks of `mutant`, and returns where they part from the code.
@@ -253,4 +287,17 @@ fn remote_testconductor_fault_injection_rejects_each_mutant() {
   assert!(["say", "hear"].contains(&action.as_str()), "{action}");
   assert!(expected.heard_by_a + expected.heard_by_b > 0);
   assert_eq!((actual.heard_by_a, actual.heard_by_b), (0, 0));
+
+  // What has arrived is read before the close is confirmed.
+  let Divergence { action, expected, actual } = divergence_of("mutantLosesUnread");
+  assert_eq!(action, "mutantLosesUnread");
+  assert_eq!((expected.end_of_a, expected.end_of_b), (End::ConfirmedClosed, End::Closed));
+  assert_eq!((actual.end_of_a, actual.end_of_b), (End::Open, End::Closed));
+
+  // The write that waits goes before the end of the output.
+  let Divergence { action, expected, actual } = divergence_of("mutantEndsBeforeWrite");
+  assert_eq!(action, "mutantEndsBeforeWrite");
+  assert_eq!(expected.end_of_b, End::PeerClosed);
+  assert_eq!(actual.end_of_b, End::Open);
+  assert!(actual.refused > 0);
 }

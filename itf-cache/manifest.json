@@ -31645,8 +31645,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "e27e2f2ee3b71eb21c6a91c0e4f367387b12c732fec74a22dc219bb1deadf6c1"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "6c991aae5e418e15e9bdc555e17666432dd752dbc6b0a052aebdec5d7f219d92"
     },
     "remote_testconductor_fault_injection_contract/mutantBothDirectionsStep": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
@@ -31658,8 +31658,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "17ce0c39b79d0000a2584bd14afa2ee604a57e9c708a0dde44b5027f9464d2fc"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "1d99b64e67b17845a2cb5dcfd1f1a03da7c578dd54063cd65266c81f73675354"
     },
     "remote_testconductor_fault_injection_contract/mutantDropRefusesStep": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
@@ -31671,8 +31671,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "b87bf32da85f7a2b817d4e7f6496b09f143bb8b41f6ef131fd0361106fd5bfa9"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "01db59ebd62fb99f8762b88699f79b379d43794ae6f0a85c6f8f20e189e3e30d"
     },
     "remote_testconductor_fault_injection_contract/mutantForgetsRuleStep": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
@@ -31684,8 +31684,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "20b43432a687b3c10b3ea29f77ac688fd6c44dee8c718991d4fd1c34329e0bd7"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "c7ff9888ac6718f7c16c514aa1459c208fcfcfea6f6c55c1afe61b02dd75914e"
     },
     "remote_testconductor_fault_injection_contract/mutantKeepsWaitingStep": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
@@ -31697,8 +31697,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "9b845885ca0fb979285cf837d00081a29a5ef0f2d6c758c340b2e79477bb1d64"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "12b201cdaba1363466e0118946dd068d5b91cf5a1a7ff653e1890034713c7b29"
     },
     "remote_testconductor_fault_injection_contract/mutantNoLoanStep": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
@@ -31710,8 +31710,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "86867b7b31a2c01f449299b1beacfe0d01a38b0c37f96c418f071f6b0247d5e5"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "a97132a310ee9c399108460a17e4547f303703829339f5fde7ee5dfeeb88d59c"
     },
     "remote_testconductor_fault_injection_contract/mutantOvertakesStep": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
@@ -31723,8 +31723,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "a1f134f79bfff2975371a1463bafa60b8d7d33fb7b8fc4ec973fc9206cc7e12b"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "a3714a4084b467622e24a824d08773c3556a5d4d1765879ab5c2167abd80b7a0"
     },
     "remote_testconductor_fault_injection_contract/step": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
@@ -31736,8 +31736,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "084b2305cd2430a097e321cf795dbe19eefd199d4a8bb926bbef58c619ba35e8"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "916d9b1ee630dc0a7db7a97f01283cc078347a619c119f2310ef1482e856ff31"
     },
     "remote_testconductor_fault_injection_contract/throttledStep": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
@@ -31749,8 +31749,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "17012c324f32317a235444e2329a2246da12531984036b9e4ba6e7892f44c8b8",
-      "itf_json_hash": "d77204199be8e5a4adb7199e690cf65b018b08fc7e4a962c77f7e6855a75d065"
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "ecfa8c07618e521f8a9b4c547ffeafb2ea39972c2155662296da739254955736"
     },
     "remote_testconductor_startup_contract/mutantDuplicateIsSilentStep": {
       "spec": "crates/remote/testkit/specs/interface/remote_testconductor_startup_contract.qnt",
@@ -50776,6 +50776,58 @@
       "mbt": true,
       "qnt_closure_hash": "ceff3b6607d63f9acf84f5589802b0eb8f7a12c06abc25ea6a6704f79fef970b",
       "itf_json_hash": "bef12b698b5f561a4e0ab4cf4259378e7635ccb13e548a8456790a76f3f18071"
+    },
+    "remote_testconductor_fault_injection_contract/halfCloseStep": {
+      "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
+      "trace": "itf-cache/traces/remote_testconductor_fault_injection_contract/halfCloseStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "halfCloseStep",
+      "seed": "0x459",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "e8c5588af528edbab200326f8ab6e62b7535b27a9717a6d9c7f9c8d1775072d3"
+    },
+    "remote_testconductor_fault_injection_contract/mutantEndsBeforeWriteStep": {
+      "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
+      "trace": "itf-cache/traces/remote_testconductor_fault_injection_contract/mutantEndsBeforeWriteStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantEndsBeforeWriteStep",
+      "seed": "0x459",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "8e8d12e21c5caffb17bf0fadfc2ca7d961d482ec64b31a983c2fbd2dd10e3eaa"
+    },
+    "remote_testconductor_fault_injection_contract/mutantLosesUnreadStep": {
+      "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
+      "trace": "itf-cache/traces/remote_testconductor_fault_injection_contract/mutantLosesUnreadStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantLosesUnreadStep",
+      "seed": "0x459",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "e4ae64ed87d6762f41106fd30b7b1a4bd7f627dccb9c508d9f85899992ab0e19"
+    },
+    "remote_testconductor_fault_injection_contract/pendingWriteStep": {
+      "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
+      "trace": "itf-cache/traces/remote_testconductor_fault_injection_contract/pendingWriteStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "pendingWriteStep",
+      "seed": "0x459",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "b1c734247bb478b620dfd29f31e0e8fcec226cec217829bd01b4a2db41a02556",
+      "itf_json_hash": "f76f97bfa52fc94ae88b6482ea447e01a9d7ca31c7b8e60db6ec542c320ac27e"
     }
   }
 }

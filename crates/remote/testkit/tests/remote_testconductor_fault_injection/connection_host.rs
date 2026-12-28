@@ -21,8 +21,8 @@ use std::{
 };
 
 use fraktor_remote_port::tcp::{
-  ConnectTarget, ConnectionAcceptor, ConnectionEvent, RemoteTcpConnectionPort, RemoteTcpConnectorPort,
-  RemoteTcpIncomingPort, RemoteTcpObserver,
+  ConnectTarget, ConnectionAcceptor, ConnectionCloseCommand, ConnectionEvent, RemoteTcpConnectionPort,
+  RemoteTcpConnectorPort, RemoteTcpIncomingPort, RemoteTcpObserver,
 };
 use fraktor_remote_testkit::{
   testconductor::{network::NodeKey, throttle_domain::Direction, RoleName},
@@ -44,6 +44,7 @@ pub(crate) enum End {
   #[default]
   Open,
   Closed,
+  ConfirmedClosed,
   Aborted,
   PeerClosed,
   ErrorClosed,
@@ -53,7 +54,6 @@ pub(crate) enum End {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct View {
-  pub(crate) connected: bool,
   /// The write of `a` without an acknowledgement, in tokens.
   pub(crate) refused: usize,
   pub(crate) heard_by_a: usize,
@@ -95,13 +95,19 @@ struct Side {
   heard: usize,
   unacknowledged: usize,
   end: End,
+  /// Whether the test asks for each read. Otherwise a read always waits.
+  reads_on_demand: bool,
 }
 
 impl Side {
   fn write(&mut self, tokens: usize) {
     self.unacknowledged = tokens;
-    let mut connection = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
-    connection.as_mut().expect("the nodes are connected").write(vec![0; tokens * BYTES_PER_TOKEN]);
+    self.with_connection(|connection| connection.write(vec![0; tokens * BYTES_PER_TOKEN]));
+  }
+
+  fn with_connection(&self, act: impl FnOnce(&mut Box<dyn RemoteTcpConnectionPort>)) {
+    let mut slot = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
+    act(slot.as_mut().expect("the nodes are connected"));
   }
 
   fn poll(&mut self) {
@@ -110,8 +116,11 @@ impl Side {
     while let Some(event) = connection.poll_event() {
       let end = match event {
         | ConnectionEvent::Received(bytes) => {
+          assert_eq!(self.end, End::Open, "bytes after the end");
           self.heard += bytes.len() / BYTES_PER_TOKEN;
-          connection.resume_reading();
+          if !self.reads_on_demand {
+            connection.resume_reading();
+          }
           continue;
         },
         | ConnectionEvent::WriteAck => {
@@ -119,10 +128,10 @@ impl Side {
           continue;
         },
         | ConnectionEvent::Closed => End::Closed,
+        | ConnectionEvent::ConfirmedClosed => End::ConfirmedClosed,
         | ConnectionEvent::Aborted => End::Aborted,
         | ConnectionEvent::PeerClosed => End::PeerClosed,
         | ConnectionEvent::ErrorClosed(_) => End::ErrorClosed,
-        | other => panic!("unexpected {other:?}"),
       };
       self.unacknowledged = 0;
       self.end = end;
@@ -136,14 +145,13 @@ pub(crate) struct ConnectionHost {
   clock: Arc<FakeClock>,
   a: Side,
   b: Side,
-  is_connected: bool,
 }
 
 impl ConnectionHost {
   pub(crate) fn new() -> Self {
     let clock = Arc::new(FakeClock::new(2_000_000_000));
     let nodes = TestNodes::start(Duration::from_secs(10), Arc::clone(&clock));
-    let mut host = Self { nodes, clock, a: Side::default(), b: Side::default(), is_connected: false };
+    let mut host = Self { nodes, clock, a: Side::default(), b: Side::default() };
     host.nodes.network.listen(NodeKey::new("b", 1), Box::new(Acceptor(host.b.connection.clone())));
     host.connect();
     host
@@ -154,7 +162,7 @@ impl ConnectionHost {
       ConnectTarget { host: "b".to_owned(), port: 1, local_host: None, connect_timeout: Duration::from_secs(1) };
     let connector = self.nodes.network.connector(NodeKey::new("a", 1));
     connector.connect(&target, Box::new(Observer(self.a.connection.clone())));
-    self.is_connected = true;
+    self.a.reads_on_demand = false;
   }
 
   pub(crate) fn say(&mut self, tokens: usize) {
@@ -188,6 +196,16 @@ impl ConnectionHost {
     self.nodes.network.run_due();
   }
 
+  /// `a` ends its output, and reads only when the test asks for it from now on.
+  pub(crate) fn confirmed_close(&mut self) {
+    self.a.reads_on_demand = true;
+    self.a.with_connection(|connection| connection.close(ConnectionCloseCommand::ConfirmedClose));
+  }
+
+  pub(crate) fn read(&mut self) {
+    self.a.with_connection(|connection| connection.resume_reading());
+  }
+
   /// Ends the connection from the side of `node`. The players ignore this command, as in Pekko.
   pub(crate) fn end(&mut self, node: &str, is_reset: bool) {
     let peer = if node == "a" { "b" } else { "a" };
@@ -197,7 +215,6 @@ impl ConnectionHost {
     } else {
       self.nodes.network.disconnect(&node, &peer);
     }
-    self.is_connected = false;
   }
 
   /// Returns what the nodes have seen since the last call.
@@ -205,7 +222,6 @@ impl ConnectionHost {
     self.a.poll();
     self.b.poll();
     View {
-      connected: self.is_connected,
       refused: self.a.unacknowledged,
       heard_by_a: mem::take(&mut self.a.heard),
       heard_by_b: mem::take(&mut self.b.heard),

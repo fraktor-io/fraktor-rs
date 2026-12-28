@@ -4851,12 +4851,13 @@
       "tools/lean/product/RemoteTestConductorThrottle/Proofs.lean#wait_for_tokens"
     ],
     "mbt": [
-      "remote-testconductor-fault-injection"
+      "remote-testconductor-fault-injection",
+      "remote-testconductor-half-close"
     ],
     "quint": [
       "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt#invariant"
     ],
-    "scope": "The test conductor, its players, and the simulated network between the nodes. A walk throttles, drops, and passes on what a node sends and receives, ends and opens the connection, and compares what each node hears, whether a write is acknowledged, and how the connection ends, with a negative control for each of seven rules. The commands take the way over the controller and the player of two real actor systems, except for the ends of a connection, which the players ignore as in Pekko and which the network does itself. The proofs cover the token bucket. The other operations of the conductor are covered by test_conductor_spec.rs."
+    "scope": "The test conductor, its players, and the simulated network between the nodes. A walk throttles, drops, and passes on what a node sends and receives, ends and opens the connection, closes one side while a write or unread input waits, and compares what each node hears, whether a write is acknowledged, and how the connection ends, with a negative control for each of nine rules. The commands take the way over the controller and the player of two real actor systems, except for the ends of a connection, which the players ignore as in Pekko and which the network does itself. The proofs cover the token bucket. The other operations of the conductor are covered by test_conductor_spec.rs."
   },
   "remote-throwable": {
     "mbt": [
