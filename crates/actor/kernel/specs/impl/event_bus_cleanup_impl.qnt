@@ -379,7 +379,7 @@ module event_bus_cleanup_impl {
 
   // fraktor-added: the invariant that `quint verify` checks.
   val invariant: bool = and {
-    contractKept,
+    contract::contractHolds(state.seen),
     droppedBusReleasesRegistration,
     droppedBusReleasesWatcher,
     droppedStreamReleasesTable,
