@@ -22,7 +22,7 @@ use fraktor_persistence_typed_domain::event_sourcing::effect_bridge::SideEffectK
 /// A reply decision without permission to stop.
 ///
 /// ```compile_fail,E0599
-/// use fraktor_persistence_typed::behavior::{Effect,ReplyEffect};
+/// use fraktor_persistence_typed_kernel::behavior::{Effect,ReplyEffect};
 /// let decision:ReplyEffect<i32,i32> = Effect::no_reply().into();
 /// decision.then_stop();
 /// ```

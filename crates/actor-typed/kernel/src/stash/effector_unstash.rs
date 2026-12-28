@@ -34,7 +34,7 @@ use crate::{
 
 /// The messages of a stash that an aggregate asked its effector to handle.
 ///
-/// Only for `EventSourcedEffector` of `fraktor-persistence-typed`. It counts the messages, as Pekko's
+/// Only for `EventSourcedEffector` of `fraktor-persistence-typed-kernel`. It counts the messages, as Pekko's
 /// `unstashAllInProgress` does (`StashManagement.scala:142-163`). The messages stay in the stash until
 /// their turn, so they keep their order and count against its capacity.
 #[doc(hidden)]

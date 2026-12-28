@@ -273,7 +273,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-testkit", "dev"),
             ),
             package(
-                "fraktor-persistence-typed",
+                "fraktor-persistence-typed-kernel",
                 ("fraktor-actor-kernel", None),
                 ("fraktor-actor-typed-kernel", None),
                 ("fraktor-persistence-kernel", None),
@@ -371,7 +371,6 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-actor-adaptor-wasm is missing from Cargo metadata",
                 "fraktor-actor-domain is missing from Cargo metadata",
                 "fraktor-actor-kernel is missing from Cargo metadata",
-                "fraktor-actor-typed is missing from Cargo metadata",
                 "fraktor-actor-typed-domain is missing from Cargo metadata",
                 "fraktor-actor-typed-kernel is missing from Cargo metadata",
                 "fraktor-edge is missing from Cargo metadata",
@@ -384,8 +383,8 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-persistence-kernel is missing from Cargo metadata",
                 "fraktor-persistence-query is missing from Cargo metadata",
                 "fraktor-persistence-testkit is missing from Cargo metadata",
-                "fraktor-persistence-typed is missing from Cargo metadata",
                 "fraktor-persistence-typed-domain is missing from Cargo metadata",
+                "fraktor-persistence-typed-kernel is missing from Cargo metadata",
                 "fraktor-stream is missing from Cargo metadata",
                 "fraktor-stream-adaptor-deflate is missing from Cargo metadata",
                 "fraktor-stream-adaptor-std is missing from Cargo metadata",
@@ -502,11 +501,14 @@ class CrateDependenciesTest(unittest.TestCase):
                 with self.subTest(source=source, kind=kind):
                     metadata = workspace(package("fraktor-actor-adaptor-std"))
                     metadata["packages"].append(
-                        package(f"fraktor-persistence-{source}", ("fraktor-persistence-typed", kind))
+                        package(f"fraktor-persistence-{source}", ("fraktor-persistence-typed-kernel", kind))
                     )
                     self.assertEqual(
                         violations(metadata),
-                        [f"fraktor-persistence-{source} depends on fraktor-persistence-typed ({kind or 'normal'})"],
+                        [
+                            f"fraktor-persistence-{source} depends on fraktor-persistence-typed-kernel "
+                            f"({kind or 'normal'})"
+                        ],
                     )
 
     def test_the_persistence_bundle_does_not_reach_the_domain(self) -> None:

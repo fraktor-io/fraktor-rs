@@ -72,15 +72,15 @@ impl<S> Effect<S> {
   /// actor. A stashed command cannot stop the aggregate:
   ///
   /// ```
-  /// use fraktor_persistence_typed::durable_state::{Effect, ReplyEffect};
+  /// use fraktor_persistence_typed_kernel::durable_state::{Effect, ReplyEffect};
   /// let _effect: ReplyEffect<i32> = Effect::stash().then_unstash_all();
   /// ```
   /// ```compile_fail,E0599
-  /// use fraktor_persistence_typed::durable_state::Effect;
+  /// use fraktor_persistence_typed_kernel::durable_state::Effect;
   /// Effect::<i32>::stash().then_stop();
   /// ```
   /// ```compile_fail,E0599
-  /// use fraktor_persistence_typed::durable_state::Effect;
+  /// use fraktor_persistence_typed_kernel::durable_state::Effect;
   /// Effect::<i32>::stash().then_unstash_all().then_stop();
   /// ```
   pub fn stash() -> ReplyEffect<S> {

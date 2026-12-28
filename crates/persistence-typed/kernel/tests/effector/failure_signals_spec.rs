@@ -28,7 +28,7 @@ use fraktor_actor_typed_kernel::{
   context::ActorContext,
 };
 use fraktor_persistence_kernel::{journal::JournalSettings, snapshot::SnapshotStoreSettings};
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   signal::{EffectorSignal, EventSourcedSignal},
   EventRejectedError, EventSourcedEffector, JournalFailureError,
 };

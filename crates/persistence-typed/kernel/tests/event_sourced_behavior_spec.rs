@@ -35,9 +35,9 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_port::PersistencePluginId;
-use fraktor_persistence_typed::behavior::{Effect, EventSourcedBehavior, ReplyEffect, ReplyEffectWithStop};
-use fraktor_persistence_typed::signal::{EffectorSignal, EventSourcedSignal};
 use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
+use fraktor_persistence_typed_kernel::behavior::{Effect, EventSourcedBehavior, ReplyEffect, ReplyEffectWithStop};
+use fraktor_persistence_typed_kernel::signal::{EffectorSignal, EventSourcedSignal};
 use fraktor_testkit_typed::ManualTime;
 use std::{
   num::NonZeroU64,

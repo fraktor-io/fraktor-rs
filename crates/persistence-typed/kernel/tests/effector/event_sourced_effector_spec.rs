@@ -31,7 +31,7 @@ use fraktor_actor_typed_kernel::{
   context::ActorContext,
 };
 use fraktor_persistence_port::PersistencePluginId;
-use fraktor_persistence_typed::{EffectorError, EventSourcedEffector, EventSourcedEffectorConfig};
+use fraktor_persistence_typed_kernel::{EffectorError, EventSourcedEffector, EventSourcedEffectorConfig};
 
 use crate::aggregate_fixture::{
   aggregate, config, lost_commands, note, recovering, run_until_idle, test_kit_with_journal, Answer, Event, Fixture,

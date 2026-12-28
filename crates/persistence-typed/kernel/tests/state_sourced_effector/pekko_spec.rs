@@ -30,7 +30,7 @@ use fraktor_actor_typed_kernel::{
   stash::StashBuffer,
 };
 use fraktor_persistence_testkit::memory::InMemoryDurableStateStore;
-use fraktor_persistence_typed::state::{
+use fraktor_persistence_typed_kernel::state::{
   DurableStateSignal, StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig,
 };
 

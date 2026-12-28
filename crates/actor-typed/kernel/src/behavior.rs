@@ -188,7 +188,7 @@ impl<T: 'static> Behavior<T> {
 
   /// Returns the cause when a supervisor inside this behavior stopped it because of a failure.
   ///
-  /// Not for applications. It is visible only because `fraktor-persistence-typed` keeps an
+  /// Not for applications. It is visible only because `fraktor-persistence-typed-kernel` keeps an
   /// aggregate's behavior inside its own. `stopped` lets a write in flight finish, a failure ends the
   /// aggregate at once, and [`is_alive`](Self::is_alive) answers `false` for both.
   #[doc(hidden)]
@@ -622,7 +622,7 @@ impl<T: 'static> Behavior<T> {
   /// The innermost behavior is the first one below which no interceptor keeps the message type, so
   /// an interceptor that changes the type counts as innermost.
   ///
-  /// Not for applications. It is visible only because `fraktor-persistence-typed` runs the callback
+  /// Not for applications. It is visible only because `fraktor-persistence-typed-kernel` runs the callback
   /// of a write inside the interceptors of an aggregate, so that they stay and a supervisor among them
   /// handles its failure. It also watches what the aggregate's own signal handler returns.
   #[doc(hidden)]

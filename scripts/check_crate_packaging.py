@@ -48,12 +48,11 @@ ROLES: tuple[str, ...] = ("domain", "kernel", "port", "testkit", "bundle", "adap
 PINNED_PACKAGE_NAMES: dict[str, str] = {
     "crates/actor/testkit": "fraktor-testkit",
     "crates/actor-typed/testkit": "fraktor-testkit-typed",
-    "crates/persistence-typed/kernel": "fraktor-persistence-typed",
 }
 # The rows of `PINNED_PACKAGE_NAMES` that are not permanent, each with the issue whose next change renames the
 # crate and deletes both rows. A crate moves under its old name first, because `xtask` finds a moved crate by
 # its name. Every run warns about each row.
-TEMPORARY_PACKAGE_NAMES: dict[str, str] = {"crates/persistence-typed/kernel": "#3427"}
+TEMPORARY_PACKAGE_NAMES: dict[str, str] = {}
 # Crates whose role is not in the closed list yet, with the path that each one moves to. Never add a row, and
 # delete the row of a crate in the change that moves it.
 LEGACY_ROLE_CRATES: dict[str, str] = {"crates/persistence/query": "a path that is not decided yet"}

@@ -23,7 +23,7 @@ use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
 };
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   durable_state::{DurableStateBehavior, Effect},
   state::StateSourcedEffector,
 };

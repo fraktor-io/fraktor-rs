@@ -202,6 +202,9 @@ pub fn name_shape(name: &str) -> NameShape {
     rest.strip_prefix("cluster-").filter(|family| family.split('-').next() == Some("sharding")).unwrap_or(rest);
   // `actor-typed` is one family too, beside the family `actor` (#3425).
   let rest = rest.strip_prefix("actor-").filter(|family| family.split('-').next() == Some("typed")).unwrap_or(rest);
+  // `persistence-typed` is one family too, beside the family `persistence` (#3427).
+  let rest =
+    rest.strip_prefix("persistence-").filter(|family| family.split('-').next() == Some("typed")).unwrap_or(rest);
   // `stream-typed` is one family too, beside the family `stream` (#3426).
   let rest = rest.strip_prefix("stream-").filter(|family| family.split('-').next() == Some("typed")).unwrap_or(rest);
   if rest.split('-').any(|word| word == "testkit") {

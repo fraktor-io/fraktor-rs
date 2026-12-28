@@ -25,8 +25,8 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_kernel::extension::PersistenceSetup;
 use fraktor_persistence_port::durable_state::DurableStateRecord;
-use fraktor_persistence_typed::state::{DurableStateSignal, StateEffectorSignal};
 use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
+use fraktor_persistence_typed_kernel::state::{DurableStateSignal, StateEffectorSignal};
 
 use super::{
   account::{note, read, run, store, Do, Fixture, BACKOFF},

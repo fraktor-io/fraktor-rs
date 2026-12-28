@@ -32,7 +32,7 @@ use fraktor_persistence_testkit::{
   fault::{DurableStateFault, WakeGate},
   memory::InMemoryDurableStateStore,
 };
-use fraktor_persistence_typed::SnapshotAdapter;
+use fraktor_persistence_typed_kernel::SnapshotAdapter;
 
 /// A state that is neither `Clone` nor `Sync`.
 pub(crate) struct Total(pub(crate) u64, PhantomData<Cell<()>>);

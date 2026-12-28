@@ -24,11 +24,11 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_kernel::behavior::{Behaviors, SupervisorStrategy};
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_domain::PersistenceMode;
+use fraktor_persistence_typed_kernel::{
   state::{DurableStateStoreError, StateSourcedEffectorConfig},
   EffectorError,
 };
-use fraktor_persistence_typed_domain::PersistenceMode;
 
 use super::{
   account::{delete, note, read, run, store, Fixture, BACKOFF},

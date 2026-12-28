@@ -23914,7 +23914,7 @@ nodes:
     passing: 6
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/effector/recovery_permitter_spec.rs
     tests_not_counted:
     - test: should_share_one_limit_between_classic_and_typed_persistent_actors
@@ -24205,7 +24205,7 @@ nodes:
     passing: 12
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/reply_spec.rs
   goal: null
   verified_against: v2.0.0
@@ -24232,7 +24232,7 @@ nodes:
     passing: 1
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/state_sourced_effector/pekko_spec.rs
     tests_not_counted:
     - test: revision_is_accessible_in_the_handlers
@@ -24298,7 +24298,7 @@ nodes:
     passing: 5
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/revision_spec.rs
   goal: null
   verified_against: v2.0.0
@@ -24405,7 +24405,7 @@ nodes:
     passing: 3
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_interceptor_spec.rs
   goal: null
   verified_against: v2.0.0
@@ -24514,7 +24514,7 @@ nodes:
     passing: 10
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_spec.rs
     tests_not_counted:
     - test: unhandled_and_empty_batches_run_callbacks_in_order
@@ -24560,7 +24560,7 @@ nodes:
     passing: 11
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_retention_spec.rs
   goal: null
   verified_against: v2.0.0
@@ -24587,7 +24587,7 @@ nodes:
     passing: 3
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_signal_spec.rs
   goal: null
   verified_against: v2.0.0
@@ -24666,7 +24666,7 @@ nodes:
     passing: 3
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_timers_spec.rs
   goal: null
   verified_against: v2.0.0
@@ -24693,7 +24693,7 @@ nodes:
     passing: 4
     excluded: []
   rust:
-    crate: fraktor-persistence-typed
+    crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_watch_spec.rs
   goal: null
   verified_against: v2.0.0

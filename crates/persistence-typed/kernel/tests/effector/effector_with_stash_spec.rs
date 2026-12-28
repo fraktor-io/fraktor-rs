@@ -25,7 +25,7 @@ use fraktor_actor_typed_kernel::{
   context::ActorContext,
   stash::StashBuffer,
 };
-use fraktor_persistence_typed::EventSourcedEffector;
+use fraktor_persistence_typed_kernel::EventSourcedEffector;
 
 use crate::aggregate_fixture::{
   config, lost_messages, note, run_until_idle, test_kit_with_journal, Answer, Event, HeldJournal, Log, Restartable,

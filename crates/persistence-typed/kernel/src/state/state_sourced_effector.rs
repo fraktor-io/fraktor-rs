@@ -46,7 +46,7 @@ use crate::{behavior::UserStash, internal::SharedStash, EffectorError};
 ///   behavior::{Behavior, Behaviors},
 ///   context::ActorContext,
 /// };
-/// use fraktor_persistence_typed::state::StateSourcedEffector;
+/// use fraktor_persistence_typed_kernel::state::StateSourcedEffector;
 ///
 /// struct Balance(u32);
 /// struct Deposit(u32);

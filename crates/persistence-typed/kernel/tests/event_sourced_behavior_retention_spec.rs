@@ -40,11 +40,11 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 use fraktor_persistence_testkit::kit::PersistenceTestKitPlugin;
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
+use fraktor_persistence_typed_kernel::{
   behavior::{Effect, EventSourcedBehavior},
   signal::{DeletionTarget, EffectorSignal, EventSourcedSignal},
 };
-use fraktor_persistence_typed_domain::event_sourcing::RetentionCriteria;
 use fraktor_testkit_typed::{
   actor_test_kit::{ActorTestKit, TestKitCommand},
   test_probe::TestProbe,

@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
   },
 };
-use fraktor_persistence_typed::{state::StateSourcedEffectorConfig, SnapshotAdapter};
+use fraktor_persistence_typed_kernel::{state::StateSourcedEffectorConfig, SnapshotAdapter};
 
 use super::{
   account::{store, Fixture},

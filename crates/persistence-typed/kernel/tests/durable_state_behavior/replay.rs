@@ -31,7 +31,7 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_kernel::extension::PersistenceSetup;
 use fraktor_persistence_testkit::dilated;
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   durable_state::{DurableStateBehavior, Effect},
   state::{DurableStateSignal, StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig},
 };

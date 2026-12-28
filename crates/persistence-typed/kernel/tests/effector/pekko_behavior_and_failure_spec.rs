@@ -51,7 +51,7 @@ use fraktor_persistence_kernel::{
   snapshot::{SnapshotStore, SnapshotStoreSettings},
 };
 use fraktor_persistence_port::PersistencePluginId;
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   signal::{EffectorSignal, EventSourcedSignal},
   EventAdapter, EventRejectedError, EventSourcedEffector, EventSourcedEffectorConfig, JournalFailureError,
 };

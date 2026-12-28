@@ -59,11 +59,11 @@ impl<E, S> Effect<E, S> {
   /// Retain this command for a later turn. Stashed commands cannot request termination.
   ///
   /// ```compile_fail,E0599
-  /// use fraktor_persistence_typed::behavior::Effect;
+  /// use fraktor_persistence_typed_kernel::behavior::Effect;
   /// Effect::<i32,i32>::stash().then_stop();
   /// ```
   /// ```compile_fail,E0599
-  /// use fraktor_persistence_typed::behavior::Effect;
+  /// use fraktor_persistence_typed_kernel::behavior::Effect;
   /// Effect::<i32,i32>::stash().then_unstash_all().then_stop();
   /// ```
   pub fn stash() -> ReplyEffect<E, S> {

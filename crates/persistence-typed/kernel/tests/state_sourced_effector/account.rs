@@ -29,7 +29,7 @@ use fraktor_actor_typed_kernel::{
   context::ActorContext,
 };
 use fraktor_persistence_kernel::extension::PersistenceSetup;
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   state::{DurableStateSignal, StateEffectorSignal, StateSourcedEffector, StateSourcedEffectorConfig},
   EffectorError,
 };

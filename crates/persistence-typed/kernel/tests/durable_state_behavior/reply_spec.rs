@@ -30,7 +30,7 @@ use fraktor_actor_typed_kernel::{
   adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors},
 };
-use fraktor_persistence_typed::durable_state::{DurableStateBehavior, Effect, ReplyEffect, ReplyEffectWithStop};
+use fraktor_persistence_typed_kernel::durable_state::{DurableStateBehavior, Effect, ReplyEffect, ReplyEffectWithStop};
 
 use crate::{effector::run_until_idle, state_sourced_effector::Fixture};
 

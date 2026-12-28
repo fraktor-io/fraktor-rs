@@ -42,7 +42,7 @@ use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
 };
 use fraktor_persistence_testkit::memory::InMemoryJournal;
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   behavior::{Effect, EventSourcedBehavior},
   signal::{EffectorSignal, EventSourcedSignal},
   EventAdapter,

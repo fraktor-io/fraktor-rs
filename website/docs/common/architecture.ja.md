@@ -68,7 +68,7 @@
 - `fraktor-stream-typed-kernel` は `fraktor-actor-kernel`、`fraktor-actor-typed-kernel`、`fraktor-stream-kernel` に依存し、型付きアクターとストリームのステージをつなぎます。
 - `fraktor-remote-kernel` は `fraktor-remote-port`、`fraktor-remote-domain`、`fraktor-actor-kernel`、`fraktor-actor-domain`、`fraktor-actor-port` に依存し、リモートプロトコルを sans-IO に保ちます。
 - `fraktor-persistence-kernel` は `fraktor-persistence-port`、`fraktor-persistence-domain`、`fraktor-actor-kernel`、`fraktor-actor-port` に依存します。
-- `fraktor-persistence-typed` は `fraktor-persistence-kernel`、`fraktor-persistence-port`、`fraktor-persistence-domain`、`fraktor-persistence-typed-domain`、`fraktor-actor-typed-kernel`、`fraktor-actor-kernel`、`fraktor-actor-port` の上に載ります。classic 側の永続化クレートは `fraktor-persistence-typed-domain` に依存しません。
+- `fraktor-persistence-typed-kernel` は `fraktor-persistence-kernel`、`fraktor-persistence-port`、`fraktor-persistence-domain`、`fraktor-persistence-typed-domain`、`fraktor-actor-typed-kernel`、`fraktor-actor-kernel`、`fraktor-actor-port` の上に載ります。classic 側の永続化クレートは `fraktor-persistence-typed-domain` に依存しません。
 - `fraktor-config-*` と `fraktor-edge*` のクレートは、同じグループのクレートだけに依存します。
 - テストキット（`fraktor-testkit`、`fraktor-testkit-typed`、`fraktor-stream-testkit`、`fraktor-remote-testkit`、`fraktor-persistence-testkit`）は本番クレートの外に置き、テスト専用コードが本番ビルドに混ざらないようにしています。
 

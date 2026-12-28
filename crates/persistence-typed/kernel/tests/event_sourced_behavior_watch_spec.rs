@@ -24,7 +24,7 @@ use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, ChildFailed, DeathPactError, Signal, Terminated},
 };
 use fraktor_persistence_testkit::kit::PersistenceTestKitPlugin;
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   behavior::{Effect, EventSourcedBehavior},
   signal::{EffectorSignal, EventSourcedSignal},
 };

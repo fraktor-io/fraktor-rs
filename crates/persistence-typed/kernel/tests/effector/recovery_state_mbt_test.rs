@@ -40,7 +40,7 @@ use fraktor_persistence_kernel::{
   replay::ReplayFilterMode,
   snapshot::SnapshotStoreSettings,
 };
-use fraktor_persistence_typed::{
+use fraktor_persistence_typed_kernel::{
   signal::{EffectorSignal, EventSourcedSignal},
   EventSourcedEffector, EventSourcedEffectorConfig, JournalFailureError, SnapshotAdapter,
 };
