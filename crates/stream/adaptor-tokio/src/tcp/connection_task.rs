@@ -35,8 +35,9 @@ use crate::io_error_conversion::to_port_error;
 const READ_SIZE: usize = 128 * 1024;
 
 enum Wake {
-  /// A command, or `None` when the stream has dropped its end.
-  Command(Option<Command>),
+  Command(Command),
+  /// The stream has dropped its end.
+  StreamLeft,
   Writable,
   Readable,
 }
@@ -45,7 +46,8 @@ pub(super) struct ConnectionTask {
   /// Closed before the reporter tells of an end, also when the runtime drops the task.
   socket: OpenSocket,
   reporter: EventReporter,
-  commands: UnboundedReceiver<Command>,
+  /// `None` once the stream is gone.
+  commands: Option<UnboundedReceiver<Command>>,
   /// The write in flight, and how much of it is written.
   outbound: Option<(Vec<u8>, usize)>,
   /// The close that waits for the write in flight.
@@ -53,10 +55,9 @@ pub(super) struct ConnectionTask {
   is_reading: bool,
   has_output_ended: bool,
   has_peer_ended: bool,
-  /// The stream left with a close that has since shut down the output.
-  has_close_finished: bool,
-  /// The stream is gone, and only the write in flight keeps the connection open.
-  is_released: bool,
+  /// A close has found a write in flight, so the connection no longer ends with its stream
+  /// (`unsignDeathPact`, `TcpConnection.scala:326-330`).
+  outlives_stream: bool,
 }
 
 impl ConnectionTask {
@@ -64,26 +65,31 @@ impl ConnectionTask {
     Self {
       socket,
       reporter,
-      commands,
+      commands: Some(commands),
       outbound: None,
       closing: None,
       is_reading: false,
       has_output_ended: false,
       has_peer_ended: false,
-      has_close_finished: false,
-      is_released: false,
+      outlives_stream: false,
     }
   }
 
   /// Serves the connection until it ends.
+  ///
+  /// A connection that outlives its stream ends as in Pekko, where nobody but the peer can end it:
+  /// it needs a read that the stream has asked for, or a write in flight, to notice the peer.
   pub(super) async fn serve(mut self) {
     let mut buffer = vec![0_u8; READ_SIZE];
+    // Tokio writes only after it has seen the socket ready once. A failed socket is ready, too, and
+    // tells its error at the next read or write.
+    drop(self.socket.stream.writable().await);
     let last = loop {
       let last = match self.next().await {
-        | Wake::Command(Some(command)) => self.accept(command),
-        // A close that waits for a write goes on without the stream (`TcpConnection.scala:326-330`).
-        | Wake::Command(None) => {
-          self.is_released = true;
+        | Wake::Command(command) => self.accept(command),
+        | Wake::StreamLeft if !self.outlives_stream => break None,
+        | Wake::StreamLeft => {
+          self.commands = None;
           None
         },
         | Wake::Writable => self.write(),
@@ -93,16 +99,12 @@ impl ConnectionTask {
         | None => self.close_when_written().await,
         | last => last,
       };
-      if last.is_some() || (self.is_released && self.closing.is_none()) {
+      if last.is_some() {
         break last;
       }
     };
-    // An abort resets the peer, and so does a stream that leaves without a close.
-    let is_reset = match &last {
-      | Some(last) => *last == TcpConnectionEvent::Aborted,
-      | None => !self.has_close_finished,
-    };
-    if !is_reset {
+    // An abort resets the peer, and so does a stream that leaves (`TcpConnection.scala:404-419`).
+    if last.as_ref().is_some_and(|last| *last != TcpConnectionEvent::Aborted) {
       self.socket.finish();
     }
     let Self { socket, reporter, .. } = self;
@@ -114,10 +116,8 @@ impl ConnectionTask {
 
   async fn next(&mut self) -> Wake {
     poll_fn(|cx| {
-      if !self.is_released {
-        if let Poll::Ready(command) = self.commands.poll_recv(cx) {
-          return Poll::Ready(Wake::Command(command));
-        }
+      if let Some(Poll::Ready(command)) = self.commands.as_mut().map(|commands| commands.poll_recv(cx)) {
+        return Poll::Ready(command.map_or(Wake::StreamLeft, Wake::Command));
       }
       if self.outbound.is_some() && self.socket.stream.poll_write_ready(cx).is_ready() {
         return Poll::Ready(Wake::Writable);
@@ -136,7 +136,11 @@ impl ConnectionTask {
       | Command::Write(_) if self.closing.is_some() || self.has_output_ended => {},
       // `TcpConnection.scala:447-449`
       | Command::Write(bytes) if bytes.is_empty() => self.reporter.report(TcpConnectionEvent::WriteAck),
-      | Command::Write(bytes) => self.outbound = Some((bytes, 0)),
+      // What the system takes at once is not in flight for a close (`TcpConnection.scala:179-182`).
+      | Command::Write(bytes) => {
+        self.outbound = Some((bytes, 0));
+        return self.write();
+      },
       | Command::ResumeReading => self.is_reading = !self.has_peer_ended,
       | Command::Close(TcpCloseCommand::Abort) => return Some(TcpConnectionEvent::Aborted),
       // Only `Close` and `Abort` count once the output has ended (`TcpConnection.scala:151-157`).
@@ -144,6 +148,7 @@ impl ConnectionTask {
       // The first close that waits for a write stays (`TcpConnection.scala:126-148`).
       | Command::Close(command) => {
         self.closing.get_or_insert(command);
+        self.outlives_stream |= self.outbound.is_some();
       },
     }
     None
@@ -194,9 +199,9 @@ impl ConnectionTask {
       return Some(TcpConnectionEvent::Closed);
     }
     self.has_output_ended = true;
-    // A shutdown that fails means that the peer has closed as well.
+    // Pekko takes every failure for a peer that has closed as well (`TcpConnection.scala:333-339`).
+    // Tokio reports none for a peer that has reset the connection, so the next read tells of the reset.
     let is_shut_down = self.socket.stream.shutdown().await.is_ok();
-    self.has_close_finished = self.is_released;
     (self.has_peer_ended || !is_shut_down).then_some(TcpConnectionEvent::ConfirmedClosed)
   }
 }

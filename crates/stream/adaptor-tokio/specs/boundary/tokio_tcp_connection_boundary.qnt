@@ -18,14 +18,20 @@
 
 // What a stream sees of a connection whose socket belongs to a Tokio task, and what its peer sees.
 // The peer is a real socket. Three choices keep a run the same on every operating system: the peer
-// resets the connection only while nothing is unread, and the stream then only reads or aborts;
+// resets the connection only while nothing is unread, and the stream then sends no write and no Close;
 // the stream closes only while nothing is unread, because the system resets the peer otherwise;
 // and nobody looks at the peer after an abort with a write in flight, because macOS sometimes loses
 // the reset behind a full buffer.
 //
+// The stream may leave at any time, and the runtime may stop at any time. A connection that is bound
+// to its stream ends with it. One that has met a close during a write goes on without the stream: it
+// finishes the write, and a half-close then waits for the peer. The reports that it makes after that
+// stay in `seen`, though nobody can read them. Pekko has no such runtime; its actor system stops the
+// connection in the same way, with postStop.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:109-207, actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:253-344, actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:372-434, stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:336-441
-// spec: actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:313-361, actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:387-633
+// impl: actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:109-207, actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:253-361, actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:372-434, stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:336-441
+// spec: actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:313-361, actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:387-633, actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:745-757
 // Differences: none.
 module tokio_tcp_connection_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:390-397
@@ -83,10 +89,15 @@ module tokio_tcp_connection_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:463-476
   type Peer = SeesOpen | SeesEnd | SeesReset
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:404-419
+  type Task = Serving | Ended
+
   // fraktor-added: what the stream has seen, what the socket has seen, and what the peer has done.
+  // `held` is the stream that still has its port, and `outlives` a connection that no longer ends with it.
   type State = {
     seen: contract::Contract, closing: Closing, outputEnded: bool, peerEnded: bool,
     unread: bool, peerFin: bool, peerGone: bool, peer: Peer,
+    held: bool, outlives: bool, task: Task,
   }
 
   // fraktor-added: the one state variable.
@@ -96,20 +107,29 @@ module tokio_tcp_connection_boundary {
   pure val initial: State = {
     seen: contract::initial, closing: NoClose, outputEnded: false, peerEnded: false,
     unread: false, peerFin: false, peerGone: false, peer: SeesOpen,
+    held: true, outlives: false, task: Serving,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:69
   pure def isWriting(s: State): bool = s.seen.accepted > s.seen.acks
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:346-348
-  pure def finished(s: State, report: contract::Report): State =
-    { ...s, seen: contract::tell(s.seen, report), closing: NoClose, peer: if (s.peer == SeesOpen) SeesEnd else s.peer }
+  pure def finished(s: State, report: contract::Report): State = {
+    ...s, seen: contract::tell(s.seen, report), closing: NoClose, task: Ended,
+    peer: if (s.peer == SeesOpen) SeesEnd else s.peer,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:372-386
+  pure def cut(s: State): State = {
+    ...s, closing: NoClose, task: Ended,
+    peer: if (s.peer == SeesOpen and not(s.peerGone) and not(isWriting(s))) SeesReset else s.peer,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:331-343
   pure def closed(s: State, how: Closing): State =
     if (how == FullClose) finished(s, contract::Closed)
     else if (s.peerEnded) finished({ ...s, outputEnded: true }, contract::ConfirmedClosed)
-    else { ...s, outputEnded: true, closing: NoClose, peer: SeesEnd }
+    else { ...s, outputEnded: true, closing: NoClose, peer: if (s.peerGone) s.peer else SeesEnd }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:297-302
   pure def endOfInput(s: State): State =
@@ -117,21 +137,25 @@ module tokio_tcp_connection_boundary {
     else { ...s, seen: { ...contract::tell(s.seen, contract::PeerClosed), asked: false }, peerEnded: true, closing: NoClose }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:350-353
-  pure def failed(s: State): State = { ...s, seen: contract::tell(s.seen, contract::ErrorClosed), closing: NoClose }
+  pure def failed(s: State): State =
+    { ...s, seen: contract::tell(s.seen, contract::ErrorClosed), closing: NoClose, task: Ended }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:326-330
   pure def closeWhenWritten(s: State, how: Closing): State =
-    if (isWriting(s)) { ...s, closing: how } else closed(s, how)
+    if (isWriting(s)) { ...s, closing: how, outlives: true } else closed(s, how)
 
-  // fraktor-added: the connection still answers.
-  pure def isLive(s: State): bool = not(contract::isOver(s.seen))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:404-419
+  pure def isLive(s: State): bool = s.task == Serving
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:109-157
+  pure def isServed(s: State): bool = isLive(s) and s.held
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:169-182
   pure def canWrite(s: State): bool =
-    isLive(s) and not(isWriting(s)) and not(s.outputEnded) and not(s.peerGone)
+    isServed(s) and not(isWriting(s)) and not(s.outputEnded) and not(s.peerGone)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:326-343
-  pure def canClose(s: State): bool = isLive(s) and s.closing == NoClose and not(s.peerGone)
+  pure def canClose(s: State): bool = isServed(s) and s.closing == NoClose
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:71-90
   action init: bool = state' = initial
@@ -150,7 +174,7 @@ module tokio_tcp_connection_boundary {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:341-349
   action secondWrite: bool = all {
-    isLive(state), isWriting(state), state.closing == NoClose,
+    isServed(state), isWriting(state), state.closing == NoClose,
     state' = { ...state, seen: contract::refuse(state.seen) },
   }
 
@@ -163,7 +187,7 @@ module tokio_tcp_connection_boundary {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:253-307
   action resume: bool = all {
-    isLive(state), not(state.seen.asked), not(state.peerEnded),
+    isServed(state), not(state.seen.asked), not(state.peerEnded),
     val asked = { ...state, seen: contract::ask(state.seen) }
     state' =
       if (state.unread) { ...asked, seen: contract::receive(asked.seen), unread: false }
@@ -200,17 +224,27 @@ module tokio_tcp_connection_boundary {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:427-452
   action fullClose: bool = all {
-    canClose(state), not(state.unread),
+    canClose(state), not(state.unread), not(state.peerGone),
     state' = closeWhenWritten(state, FullClose),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:317-319
   action abort: bool = all {
+    isServed(state),
+    state' = { ...cut(state), seen: contract::tell(state.seen, contract::Aborted) },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:745-757
+  action streamLeaves: bool = all {
+    state.held,
+    val left = { ...state, held: false }
+    state' = if (isLive(state) and not(state.outlives)) cut(left) else left,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:404-434
+  action runtimeStops: bool = all {
     isLive(state),
-    state' = {
-      ...state, seen: contract::tell(state.seen, contract::Aborted), closing: NoClose,
-      peer: if (state.peer == SeesOpen and not(state.peerGone) and not(isWriting(state))) SeesReset else state.peer,
-    },
+    state' = { ...cut(state), seen: contract::tell(state.seen, contract::ErrorClosed) },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:454-461
@@ -219,30 +253,72 @@ module tokio_tcp_connection_boundary {
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     smallWrite, bigWrite, secondWrite, peerDrains, resume, peerSends, peerEnds, peerResets,
-    halfClose, fullClose, abort, afterEnd,
+    halfClose, fullClose, abort, afterEnd, streamLeaves, runtimeStops,
+  }
+
+  // fraktor-added: next-state relation of the walks to a connection that goes on without its stream. They
+  // begin with a write, a close follows during that write, and only then the stream and the peer go on.
+  action leaveStep: bool = any {
+    all { state.seen.accepted == 0, bigWrite },
+    resume,
+    all { isWriting(state), halfClose },
+    all { isWriting(state), fullClose },
+    all { state.outlives, any { streamLeaves, peerDrains, peerSends, peerEnds, peerResets } },
+    all { not(state.held), not(isWriting(state)), runtimeStops },
+    afterEnd,
   }
 
   // fraktor-added: negative control, a second write that is accepted while one is in flight.
   action mutantSecondWrite: bool = all {
-    isLive(state), isWriting(state), state.closing == NoClose,
+    isServed(state), isWriting(state), state.closing == NoClose,
     state' = { ...state, seen: contract::accept(state.seen) },
   }
 
   // fraktor-added: negative control, a close that drops the write in flight.
   action mutantCloseLosesWrite: bool = all {
-    canClose(state), isWriting(state), not(state.unread),
+    canClose(state), isWriting(state), not(state.unread), not(state.peerGone),
     state' = finished(state, contract::Closed),
   }
 
   // fraktor-added: negative control, an abort that the peer takes for an ordinary end.
   action mutantAbortEnds: bool = all {
-    isLive(state), state.peer == SeesOpen, not(state.peerGone), not(isWriting(state)),
+    isServed(state), state.peer == SeesOpen, not(state.peerGone), not(isWriting(state)),
     state' = finished(state, contract::Aborted),
   }
 
   // fraktor-added: negative control, a half-close that does not wait for the peer.
   action mutantHalfCloseEnds: bool = all {
-    canClose(state), not(state.outputEnded), not(state.peerEnded), not(isWriting(state)),
+    canClose(state), not(state.outputEnded), not(state.peerEnded), not(state.peerGone), not(isWriting(state)),
+    state' = finished({ ...state, outputEnded: true }, contract::ConfirmedClosed),
+  }
+
+  // fraktor-added: negative control, a half-close whose connection ends without the peer once the stream is gone.
+  action mutantHalfCloseLeaves: bool = all {
+    isLive(state), not(state.held), isWriting(state), state.closing == HalfClose,
+    state' = { ...closed({ ...state, seen: contract::ack(state.seen) }, HalfClose), task: Ended },
+  }
+
+  // fraktor-added: negative control, a reset instead of the rest when the peer has replaced the close.
+  action mutantPeerEndCuts: bool = all {
+    isLive(state), not(state.held), isWriting(state), state.closing == NoClose,
+    state' = cut({ ...state, seen: contract::ack(state.seen) }),
+  }
+
+  // fraktor-added: negative control, a bound connection that stays when its stream leaves.
+  action mutantStreamLeavesTask: bool = all {
+    isServed(state), not(state.outlives),
+    state' = { ...state, held: false },
+  }
+
+  // fraktor-added: negative control, a runtime that stops without a last event.
+  action mutantRuntimeStopIsSilent: bool = all {
+    isServed(state),
+    state' = cut(state),
+  }
+
+  // fraktor-added: negative control, a half-close that takes the reset of the peer for a success.
+  action mutantResetConfirms: bool = all {
+    canClose(state), not(state.outputEnded), state.peerGone,
     state' = finished({ ...state, outputEnded: true }, contract::ConfirmedClosed),
   }
 
@@ -258,6 +334,21 @@ module tokio_tcp_connection_boundary {
   // fraktor-added: next-state relation with the fourth negative control.
   action mutantHalfCloseEndsStep: bool = any { step, mutantHalfCloseEnds }
 
+  // fraktor-added: next-state relation with the fifth negative control.
+  action mutantHalfCloseLeavesStep: bool = any { leaveStep, mutantHalfCloseLeaves }
+
+  // fraktor-added: next-state relation with the sixth negative control.
+  action mutantPeerEndCutsStep: bool = any { leaveStep, mutantPeerEndCuts }
+
+  // fraktor-added: next-state relation with the seventh negative control.
+  action mutantStreamLeavesTaskStep: bool = any { step, mutantStreamLeavesTask }
+
+  // fraktor-added: next-state relation with the eighth negative control.
+  action mutantRuntimeStopIsSilentStep: bool = any { step, mutantRuntimeStopIsSilent }
+
+  // fraktor-added: next-state relation with the ninth negative control.
+  action mutantResetConfirmsStep: bool = any { step, mutantResetConfirms }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:463-476
   val abortResets: bool =
     (state.seen.report == contract::Aborted and state.peer == SeesEnd) implies state.outputEnded
@@ -266,11 +357,16 @@ module tokio_tcp_connection_boundary {
   val confirmedByBothSides: bool =
     state.seen.report == contract::ConfirmedClosed implies (state.outputEnded and state.peerEnded)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:404-434
+  val endsAreTold: bool =
+    state.task == Ended iff (contract::isOver(state.seen) or (not(state.held) and not(state.outlives)))
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:326-343
   val invariant: bool = and {
     contractHolds(state.seen),
     abortResets,
     confirmedByBothSides,
+    endsAreTold,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:523-556
@@ -303,6 +399,38 @@ module tokio_tcp_connection_boundary {
   run peerResetTest = init
     .then(resume).then(peerResets).expect(state.seen.report == contract::ErrorClosed and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:326-340
+  run halfCloseWithoutStreamTest = init
+    .then(resume).then(bigWrite).then(halfClose).then(streamLeaves).expect(isLive(state) and invariant)
+    .then(peerDrains).expect(isLive(state) and state.peer == SeesEnd and invariant)
+    .then(peerEnds).expect(state.seen.report == contract::ConfirmedClosed and not(isLive(state)) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:326-344
+  run closeWithoutStreamTest = init
+    .then(bigWrite).then(fullClose).then(streamLeaves).expect(isLive(state) and invariant)
+    .then(peerDrains).expect(state.peer == SeesEnd and not(isLive(state)) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:320-325
+  run peerEndWithoutStreamTest = init
+    .then(resume).then(bigWrite).then(fullClose).then(streamLeaves).then(peerEnds)
+    .expect(state.closing == NoClose and isLive(state) and invariant)
+    .then(peerDrains).expect(state.peer == SeesOpen and isLive(state) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:745-757
+  run streamLeavesTest = init
+    .then(halfClose).then(streamLeaves).expect(not(isLive(state)) and invariant)
+    .then(afterEnd).expect(invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:404-434
+  run runtimeStopsTest = init
+    .then(runtimeStops).expect(state.seen.report == contract::ErrorClosed and state.peer == SeesReset and invariant)
+    .then(streamLeaves).expect(invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:333-340
+  run resetBeforeHalfCloseTest = init
+    .then(peerResets).then(halfClose).expect(state.seen.report == contract::NoReport and invariant)
+    .then(resume).expect(state.seen.report == contract::ErrorClosed and invariant)
+
   // fraktor-added: the first negative control breaks the contract.
   run mutantSecondWriteTest = init.then(bigWrite).then(mutantSecondWrite).expect(not(invariant))
 
@@ -314,4 +442,22 @@ module tokio_tcp_connection_boundary {
 
   // fraktor-added: the fourth negative control breaks the invariant.
   run mutantHalfCloseEndsTest = init.then(mutantHalfCloseEnds).expect(not(invariant))
+
+  // fraktor-added: the fifth negative control breaks the invariant.
+  run mutantHalfCloseLeavesTest = init
+    .then(bigWrite).then(halfClose).then(streamLeaves).then(mutantHalfCloseLeaves).expect(not(invariant))
+
+  // fraktor-added: the sixth negative control breaks the invariant.
+  run mutantPeerEndCutsTest = init
+    .then(resume).then(bigWrite).then(fullClose).then(peerEnds).then(streamLeaves).then(mutantPeerEndCuts)
+    .expect(not(invariant))
+
+  // fraktor-added: the seventh negative control breaks the invariant.
+  run mutantStreamLeavesTaskTest = init.then(mutantStreamLeavesTask).expect(not(invariant))
+
+  // fraktor-added: the eighth negative control breaks the invariant.
+  run mutantRuntimeStopIsSilentTest = init.then(mutantRuntimeStopIsSilent).expect(not(invariant))
+
+  // fraktor-added: the ninth negative control breaks the invariant.
+  run mutantResetConfirmsTest = init.then(peerResets).then(mutantResetConfirms).expect(not(invariant))
 }
