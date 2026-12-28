@@ -16,9 +16,20 @@
 
 use core::cmp::Ordering;
 
-use fraktor_cluster_sharding_kernel_domain::allocation::{HostStatus, RebalanceMember, RegionEntry};
+use fraktor_cluster_sharding_kernel_domain::allocation::{HostStatus, RebalanceMember, RegionEntry, VersionOrder};
 
 use crate::support::{allocations, entries, ids, Entry, Version, NEW, OLD, UP};
+
+/// The first number of a version, compared as `Version.compareTo` does it (`Version.scala:153-159`): the difference of 32
+/// bits may wrap.
+#[derive(Clone, Copy, Debug)]
+struct WrappingVersion(i32);
+
+impl VersionOrder for WrappingVersion {
+  fn compare_version(&self, other: &Self) -> Ordering {
+    self.0.wrapping_sub(other.0).cmp(&0)
+  }
+}
 
 const STATUSES: [HostStatus; 9] = [
   HostStatus::Joining,
@@ -95,6 +106,25 @@ fn members_with_different_statuses_compare_only_by_whether_they_leave() {
         }
       }
     }
+  }
+}
+
+/// `ClusterShardAllocationMixin.scala:52-54` compares the version of the second region with the one of the first. Two
+/// numbers that are 2^31 apart are both less than the other one, so this is not the reverse of the other direction.
+#[test]
+fn of_two_versions_that_are_half_the_range_apart_the_first_region_is_better() {
+  let shards = ids(["001"]);
+  let region = |version: i32, shards| RegionEntry::new(version, HostStatus::Up, WrappingVersion(version), shards);
+  for (version, other) in [(0, i32::MIN), (i32::MIN, 0), (1, i32::MIN + 1), (-1, i32::MAX), (i32::MAX, -1)] {
+    let (first, second) = (region(version, &shards[..]), region(other, &shards[..0]));
+    assert_eq!(first.compare_suitability(&second), Ordering::Less, "{version} and {other}");
+    assert_eq!(second.compare_suitability(&first), Ordering::Less, "{other} and {version}");
+    assert_eq!(RegionEntry::most_suitable(&[first, second]).map(|entry| *entry.region()), Some(version));
+  }
+  for (newer, older) in [(1, 0), (i32::MIN, 1), (i32::MIN + 1, 2), (0, i32::MIN + 1)] {
+    let (first, second) = (region(newer, &shards[..]), region(older, &shards[..0]));
+    assert_eq!(first.compare_suitability(&second), Ordering::Less, "{newer} and {older}");
+    assert_eq!(second.compare_suitability(&first), Ordering::Greater, "{older} and {newer}");
   }
 }
 

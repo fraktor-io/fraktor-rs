@@ -23,6 +23,8 @@ import ClusterShardingDomain
 #print axioms ClusterShardingDomain.Proofs.suitability_swap
 #print axioms ClusterShardingDomain.Proofs.suitability_not_transitive
 #print axioms ClusterShardingDomain.Proofs.compare_suitability_refines
+#print axioms ClusterShardingDomain.Proofs.number_order_half_range
+#print axioms ClusterShardingDomain.Proofs.region_order_half_range
 #print axioms ClusterShardingDomain.Proofs.most_suitable_loop_refines
 #print axioms ClusterShardingDomain.Proofs.most_suitable_refines
 #print axioms ClusterShardingDomain.Proofs.is_blocked_loop_refines

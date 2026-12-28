@@ -18,11 +18,16 @@ def leaving : List HostStatus := [.Leaving, .Exiting, .Down]
 /-- `JoiningCluster` (`ClusterShardAllocationMixin.scala:41`). -/
 def joining : List HostStatus := [.Joining, .WeaklyUp]
 
-/-- `ShardSuitabilityOrdering.compare` (`ClusterShardAllocationMixin.scala:47-62`). `versions` is the
-comparison of the two versions, in the order of the arguments. -/
+/-- `ShardSuitabilityOrdering.compare` (`ClusterShardAllocationMixin.scala:47-62`). `versions` is
+`memberY.appVersion.compareTo(memberX.appVersion)`, the version of the second region compared with the one of
+the first. -/
 def suitability (x y : HostStatus) (versions : Ordering) (shardsX shardsY : Nat) : Ordering :=
   if x ≠ y then compare (decide (x ∈ leaving)) (decide (y ∈ leaving))
-  else versions.swap.then (compare shardsX shardsY)
+  else versions.then (compare shardsX shardsY)
+
+/-- The comparison of one number of two versions (`Version.scala:153-159`): the sign of their difference, which
+wraps at 32 bits. -/
+def numberOrder (x y : BitVec 32) : Ordering := compare (x - y).toInt 0
 
 /-- The step of `regionEntries.min(ordering)`: the earlier entry stays unless it is greater
 (`AbstractLeastShardAllocationStrategy.scala:80-84`). -/

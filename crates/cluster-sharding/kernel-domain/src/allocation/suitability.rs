@@ -22,8 +22,9 @@ use super::HostStatus;
 pub(super) struct Suitability {
   pub(super) status: HostStatus,
   pub(super) other_status: HostStatus,
-  /// How the version of the first region compares with the one of the second.
-  pub(super) version: Ordering,
+  /// How the version of the second region compares with the one of the first (`ClusterShardAllocationMixin.scala:54`).
+  /// The comparison may wrap, so this is not always the reverse of the other direction.
+  pub(super) other_version: Ordering,
   pub(super) shards: usize,
   pub(super) other_shards: usize,
 }
@@ -41,9 +42,9 @@ impl Suitability {
         | _ => Ordering::Equal,
       };
     }
-    match self.version {
-      | Ordering::Greater => Ordering::Less,
-      | Ordering::Less => Ordering::Greater,
+    match self.other_version {
+      | Ordering::Less => Ordering::Less,
+      | Ordering::Greater => Ordering::Greater,
       | Ordering::Equal if self.shards < self.other_shards => Ordering::Less,
       | Ordering::Equal if self.shards > self.other_shards => Ordering::Greater,
       | Ordering::Equal => Ordering::Equal,
