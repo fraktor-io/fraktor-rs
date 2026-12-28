@@ -35,6 +35,13 @@
 // refusal they track why the executor refused. A task that is refused twice reports
 // the exception of the first attempt (`Dispatcher.scala:112`), and the run of a
 // mailbox that of the second one (`Dispatcher.scala:163`).
+// An executor may keep a task and still fail, because it gets no thread for it.
+// `executeTask` catches a `RejectedExecutionException` only (`Dispatcher.scala:103-113`), so
+// this failure reaches the caller at once and nobody logs it. The task leaves the inhabitants
+// (`AbstractDispatcher.scala:208-218`) and runs on the next thread that the executor gets.
+// `kept` counts the tasks that a live executor kept so, and `keptRan` those of them that ran.
+// `lastRetired` says that the executor of the last task was shut down after it, which the
+// dispatcher does once the system has ended and no inhabitant is left.
 module dispatcher_execution_context {
   var executorMode: str
   var shutDown: bool
@@ -54,6 +61,11 @@ module dispatcher_execution_context {
   var lastRanOn: int
   // The executors up to this one were shut down.
   var retired: int
+  // What `execute` returned: "" for a task it took, "rejected" or "no-thread".
+  var lastFailure: str
+  var kept: int
+  var keptRan: int
+  var lastRetired: bool
   var bug: str
 
   action initWith(modeBug: str): bool = all {
@@ -74,6 +86,10 @@ module dispatcher_execution_context {
     executors' = 0,
     lastRanOn' = 0,
     retired' = 0,
+    lastFailure' = "",
+    kept' = 0,
+    keptRan' = 0,
+    lastRetired' = false,
     bug' = modeBug,
   }
 
@@ -84,6 +100,11 @@ module dispatcher_execution_context {
 
   action initBugTaskReportsSecondRefusal = initWith("task-reports-second-refusal")
   action initBugRunReportsFirstRefusal = initWith("run-reports-first-refusal")
+
+  action initBugNoThreadIsLogged = initWith("no-thread-is-logged")
+  action initBugNoThreadIsARejection = initWith("no-thread-is-a-rejection")
+  action initBugNoThreadKeepsInhabitant = initWith("no-thread-keeps-inhabitant")
+  action initBugKeptTaskIsLost = initWith("kept-task-is-lost")
 
   action setMode(mode: str): bool = all {
     lastOutcome == "",
@@ -105,6 +126,10 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = retired,
+    lastFailure' = "",
+    kept' = kept,
+    keptRan' = keptRan,
+    lastRetired' = false,
     bug' = bug,
   }
 
@@ -131,11 +156,18 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = retired,
+    lastFailure' = lastFailure,
+    kept' = kept,
+    keptRan' = keptRan,
+    lastRetired' = lastRetired,
     bug' = bug,
   }
 
   action armOneRejection: bool = armRejections(1)
   action armTwoRejections: bool = armRejections(2)
+
+  // A thread of the live executor runs the kept tasks first.
+  val keptRanWithThread: int = if (bug == "kept-task-is-lost") keptRan else kept
 
   // The executor a task runs on: the live one, or a new one.
   pure def runsOn(live: bool, count: int): int = if (live) count else count + 1
@@ -166,6 +198,10 @@ module dispatcher_execution_context {
     executors' = if (executorMode == "pool") runsOn(executorLive, executors) else executors,
     lastRanOn' = if (executorMode == "pool") runsOn(executorLive, executors) else lastRanOn,
     retired' = retired,
+    lastFailure' = "",
+    kept' = kept,
+    keptRan' = if (executorMode == "pool") keptRanWithThread else keptRan,
+    lastRetired' = false,
     bug' = bug,
   }
 
@@ -195,6 +231,10 @@ module dispatcher_execution_context {
       executors' = executors,
       lastRanOn' = lastRanOn,
       retired' = retired,
+      lastFailure' = "rejected",
+      kept' = kept,
+      keptRan' = keptRan,
+      lastRetired' = false,
       bug' = bug,
     } else all {
       executorMode' = executorMode,
@@ -214,8 +254,42 @@ module dispatcher_execution_context {
       executors' = if (executorMode == "pool") runsOn(executorLive, executors) else executors,
       lastRanOn' = if (executorMode == "pool") runsOn(executorLive, executors) else lastRanOn,
       retired' = retired,
+      lastFailure' = "",
+      kept' = kept,
+      keptRan' = if (executorMode == "pool") keptRanWithThread else keptRan,
+      lastRetired' = (executorMode == "pool" and shutDown),
       bug' = bug,
     }
+  }
+
+  // A task that the executor keeps without a thread, also when the executor refused it once
+  // before. The model says nothing of such a task once the system has ended: the executor
+  // is shut down with it.
+  action executeTaskWithoutThread: bool = all {
+    executorMode == "pool",
+    pendingRejections <= 1,
+    executorMode' = executorMode,
+    shutDown' = shutDown,
+    pendingRejections' = 0,
+    callerBlocked' = false,
+    callerPanicked' = true,
+    lastLogSource' = if (bug == "no-thread-is-logged") "org.apache.pekko.dispatch.Dispatcher" else "",
+    lastLogMessage' = "",
+    lastLogMessageMissing' = false,
+    lastLogHasCause' = false,
+    lastLogCauseMessage' = "",
+    lastLogCauseMessageMissing' = false,
+    lastRanOffCaller' = false,
+    lastOutcome' = "no-thread",
+    executorLive' = executorLive,
+    executors' = executors,
+    lastRanOn' = lastRanOn,
+    retired' = retired,
+    lastFailure' = if (bug == "no-thread-is-a-rejection") "rejected" else "no-thread",
+    kept' = if (shutDown) kept else kept + 1,
+    keptRan' = keptRan,
+    lastRetired' = (shutDown and bug != "no-thread-keeps-inhabitant"),
+    bug' = bug,
   }
 
   // A message to an idle actor of the default dispatcher whose run is refused twice.
@@ -240,6 +314,10 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = retired,
+    lastFailure' = "",
+    kept' = kept,
+    keptRan' = keptRan,
+    lastRetired' = false,
     bug' = bug,
   }
 
@@ -271,9 +349,15 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = retired,
+    lastFailure' = "",
+    kept' = kept,
+    keptRan' = keptRan,
+    lastRetired' = false,
     bug' = bug,
   }
 
+  // The end of the system hands the last runs of its actors to the executor, so the
+  // kept tasks get their thread.
   action shutdown: bool = all {
     executorMode' = executorMode,
     shutDown' = true,
@@ -292,6 +376,10 @@ module dispatcher_execution_context {
     executors' = executors,
     lastRanOn' = lastRanOn,
     retired' = if (executorLive) executors else retired,
+    lastFailure' = "",
+    kept' = kept,
+    keptRan' = keptRanWithThread,
+    lastRetired' = false,
     bug' = bug,
   }
 
@@ -303,6 +391,7 @@ module dispatcher_execution_context {
     executeTaskPanicking,
     executeTaskPanickingWithoutMessage,
     executeRepeatingTaskPanicking,
+    executeTaskWithoutThread,
     sendRefusedTwice,
     reportFailure,
     reportFailureWithEmptyMessage,
@@ -359,7 +448,26 @@ module dispatcher_execution_context {
     ),
   }
 
+  // A task that is kept without a thread fails for the caller alone, and leaves the inhabitants.
+  val threadlessTaskFailsUnlogged: bool = lastOutcome == "no-thread" implies all {
+    callerPanicked,
+    lastFailure == "no-thread",
+    lastLogSource == "",
+    not(lastLogHasCause),
+    lastRetired == shutDown,
+  }
+
+  // No kept task still waits once a thread has run a later one, or the system has ended.
+  val keptTasksRunWithNextThread: bool = all {
+    keptRan <= kept,
+    (executorMode == "pool" and (lastOutcome == "ok" or lastOutcome == "task-panic" or lastOutcome == "shutdown"))
+      implies keptRan == kept,
+  }
+
   val invariant = all {
+    threadlessTaskFailsUnlogged,
+    keptTasksRunWithNextThread,
+    callerPanicked == (lastFailure != ""),
     noTaskOnRetiredExecutor,
     not(callerBlocked),
     lastOutcome == "ok" implies all {
@@ -425,6 +533,40 @@ module dispatcher_execution_context {
     .then(armRejections(2))
     .then(sendRefusedTwice)
     .expect(not(causeMessageMatchesCause))
+
+  run threadlessTaskReachesTheCallerAndRunsLaterTest = init
+    .then(executeTaskWithoutThread)
+    .expect(invariant and callerPanicked and lastFailure == "no-thread" and lastLogSource == "" and keptRan == 0)
+    .then(armRejections(1))
+    .then(executeTaskWithoutThread)
+    .expect(invariant and lastFailure == "no-thread" and lastLogSource == "" and kept == 2 and keptRan == 0)
+    .then(executeTask(false))
+    .expect(invariant and not(callerPanicked) and keptRan == 2)
+
+  run endOfTheSystemRunsKeptTasksTest = init
+    .then(executeTaskWithoutThread)
+    .then(shutdown)
+    .expect(invariant and keptRan == 1)
+    .then(executeTaskWithoutThread)
+    .expect(invariant and lastRetired and kept == 1)
+
+  run noThreadIsLoggedViolatesTest = initBugNoThreadIsLogged
+    .then(executeTaskWithoutThread)
+    .expect(not(threadlessTaskFailsUnlogged))
+
+  run noThreadIsARejectionViolatesTest = initBugNoThreadIsARejection
+    .then(executeTaskWithoutThread)
+    .expect(not(threadlessTaskFailsUnlogged))
+
+  run noThreadKeepsInhabitantViolatesTest = initBugNoThreadKeepsInhabitant
+    .then(shutdown)
+    .then(executeTaskWithoutThread)
+    .expect(not(threadlessTaskFailsUnlogged))
+
+  run keptTaskIsLostViolatesTest = initBugKeptTaskIsLost
+    .then(executeTaskWithoutThread)
+    .then(executeTask(false))
+    .expect(not(keptTasksRunWithNextThread))
 
   run repeatingTaskPanicUsesTaskInvocationTest = init
     .then(executeRepeatingTaskPanicking)
