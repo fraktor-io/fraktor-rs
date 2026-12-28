@@ -1,0 +1,20 @@
+category: Temporary (to be brought back to upstream)
+topic: The order of the regions in a rebalance when three or more members have different statuses
+pekko_source: '`cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/ClusterShardAllocationMixin.scala:46-62` (`ShardSuitabilityOrdering`), `cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/internal/LeastShardAllocationStrategy.scala:109`, `cluster-sharding/src/main/scala/org/apache/pekko/cluster/sharding/ShardCoordinator.scala:343`'
+current_behavior: >-
+  Pekko sorts the regions with `toVector.sorted(ShardSuitabilityOrdering)`. Two members of different statuses that
+  both leave, or both stay, compare as equal whatever their versions and shards are. So the comparison of three such
+  regions can contradict itself, and the result is then what the sort of the JVM library happens to give. Neither the
+  source of Pekko nor the documentation of `sorted` says which one that is. `RegionEntry::sorted` in
+  `fraktor-cluster-sharding-domain` is a stable insertion sort. It gives the order of Pekko whenever the comparison
+  is consistent, for example when all members have the same status. Otherwise a round may move the first shards of
+  another region than Pekko does. With the current strategy the number of shards that move is the same. With
+  the deprecated one it can differ too, because the region with the fewest shards is searched in that order. The
+  limits of a round hold in both cases.
+  The owner approved this as a temporary difference (2026-12-28, #3399).
+issue: '#3399'
+resolution_plan: >-
+  #3399 observes the order that Pekko v2.0.0 gives for such regions, and changes `RegionEntry::sorted`, `orderOf` in
+  the contract of the shard allocation and `sorted_refines` in Lean together. The other proofs only use that the order names every
+  region once. The PR of #3399 deletes this entry.
+status: open
