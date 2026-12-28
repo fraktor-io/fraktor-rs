@@ -2871,11 +2871,11 @@
   },
   "persistence-durable-state-store-query": {
     "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_exclusive_resume",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_reports_bound_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_captures_bound_once",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_finite_ends_after_last_row",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_live_polls_on_empty_page"
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_exclusive_resume",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_reports_bound_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_captures_bound_once",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_finite_ends_after_last_row",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#query_live_polls_on_empty_page"
     ],
     "mbt": [
       "persistence-durable-state-store-query"
@@ -2981,13 +2981,41 @@
     "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum."
   },
   "persistence-file-read-journal": {
+    "mbt": [
+      "persistence-file-event-order",
+      "persistence-file-state-change-order"
+    ],
     "pbt": [
       "crates/persistence/adaptor-std/tests/file_read_journal_projection_spec.rs#an_event_projection_resumes_from_its_checkpoint_after_a_restart",
       "crates/persistence/adaptor-std/tests/file_read_journal_projection_spec.rs#a_finite_projection_leaves_later_writes_to_the_next_run",
       "crates/persistence/adaptor-std/tests/file_read_journal_projection_spec.rs#a_state_projection_mirrors_updates_and_deletions_across_a_restart",
       "crates/persistence/adaptor-std/tests/file_read_journal_projection_spec.rs#a_slow_projection_holds_up_the_reads_of_its_files"
     ],
-    "scope": "Projections read events and durable state changes from real files through both dispatch routes, across restarts, with tag filters, later writes and limited demand. Unit tests cover writes in flight, deletions, page windows and unsynced state files."
+    "quint": [
+      "crates/persistence/adaptor-std/specs/impl/file_event_order_impl.qnt#invariant",
+      "crates/persistence/adaptor-std/specs/impl/file_state_change_order_impl.qnt#invariant"
+    ],
+    "scope": "Projections read events and durable state changes from real files through both dispatch routes, across restarts, with tag filters, later writes and limited demand. Quint replays on real directories cover writes that overlap, fail or panic, syncs that fail, and stores that are opened again. Unit tests cover deletions and page windows."
+  },
+  "persistence-global-offsets": {
+    "lean": [
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#offset_reserve_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#offset_recover_spec",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#offset_never_given_out_again",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#offset_visible_iff",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#offset_visible_grows_when_writes_end",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#offset_visible_keeps_when_a_write_begins",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#offset_visible_without_open_writes"
+    ],
+    "mbt": [
+      "persistence-file-event-order",
+      "persistence-file-state-change-order"
+    ],
+    "quint": [
+      "crates/persistence/adaptor-std/specs/impl/file_event_order_impl.qnt#invariant",
+      "crates/persistence/adaptor-std/specs/impl/file_state_change_order_impl.qnt#invariant"
+    ],
+    "scope": "The offsets that a write reserves, recovery after a restart, and the offsets that a query may read while writes are open, over the full domain in Lean 4 and through the file plugins on real files."
   },
   "persistence-hocon-config": {
     "pbt": [

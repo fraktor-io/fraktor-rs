@@ -52,6 +52,7 @@ use crate::storage::{
 };
 
 mod event_queries_test;
+mod file_event_order_mbt_test;
 mod file_journal_log_turn_mbt_test;
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
