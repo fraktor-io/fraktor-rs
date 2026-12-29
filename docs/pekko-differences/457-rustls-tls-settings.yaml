@@ -1,0 +1,22 @@
+category: Environment (rustls has neither the provider registry of the JVM nor all of its cipher suites; approved by the owner on 2026-12-29)
+topic: What the settings of the Artery TLS engines may name, and which name in a certificate counts
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/tcp/SecureRandomFactory.scala:41-55, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ConfigSSLEngineProvider.scala:153-171, remote/src/main/resources/reference.conf:1223-1259'
+current_behavior: >-
+  RustlsEngineProvider::from_settings makes the engines that SslSettings describe, with the defaults of
+  Pekko. Three things differ, and the owner approved all of them (2026-12-29, #457).
+  Pekko hands every other random-number-generator than the empty name and `SecureRandom` to
+  SecureRandom.getInstance, which looks it up among the security providers of the JVM (`SHA1PRNG`,
+  `NativePRNG`). rustls draws its random numbers from its CryptoProvider and has no such registry, so any
+  other name returns TlsError::Failed. The empty name and `SecureRandom` stand for the secure generator of
+  the CryptoProvider.
+  Pekko enables every cipher suite that the JVM has. rustls has no suites with the finite-field
+  Diffie-Hellman key exchange (`TLS_DHE_RSA_*`), among others. A name in enabled-algorithms that the
+  CryptoProvider does not have returns TlsError::Failed, and no other suite takes its place.
+  With hostname-verification = on, Pekko leaves the check to the `HTTPS` endpoint identification of the JVM,
+  which may fall back to the common name of a certificate without a subject alternative name for a host.
+  rustls looks only at the subject alternative names, so it refuses such a certificate.
+issue: '#457'
+resolution_plan: >-
+  None. Approved by the owner as a permanent difference (2026-12-29, #457). A part of it goes only if rustls
+  gets named random number generators, the missing cipher suites, or a check of the common name.
+status: —

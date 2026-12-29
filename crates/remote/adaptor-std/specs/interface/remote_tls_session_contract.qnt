@@ -26,7 +26,22 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ConfigSSLEngineProvider.scala:153-171, remote/src/main/resources/reference.conf:1246-1259, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-150, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:252-273, stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:340-371, stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:525-538
 // spec: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:118-270, stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala:534-613, stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:810-831
-// Differences: none.
+// Differences: which random number generators and cipher suites a setting may name, and the common name does not count.
+//
+// CAUTION (2026-12-29, #457): Pekko looks a named `random-number-generator` such as `SHA1PRNG` up among the security
+// providers of the JVM (`SecureRandomFactory.scala:49-51`). `rustls` has no such registry, so every name but the
+// empty one and `SecureRandom` is a typed error, and there is no engine and no session.
+//
+// CAUTION (2026-12-29, #457): Pekko enables every cipher suite that the JVM has (`ConfigSSLEngineProvider.scala:164`).
+// `rustls` does not have all of them, for example none of `TLS_DHE_RSA_*`. A name that it does not have is a typed
+// error as well.
+//
+// CAUTION (2026-12-29, #457): With `hostname-verification = on`, Pekko leaves the check to the JVM
+// (`ConfigSSLEngineProvider.scala:157-161`), which may fall back to the common name of a certificate. `rustls` looks
+// only at the subject alternative names, so a certificate with the right name in its common name alone is a
+// `WrongName`.
+//
+// All are recorded in `docs/pekko-differences/457-rustls-tls-settings.yaml`.
 module remote_tls_session_contract {
   // fraktor-added: bound of the connections in one run of the model.
   pure val MAX_CONNECTIONS = 4
