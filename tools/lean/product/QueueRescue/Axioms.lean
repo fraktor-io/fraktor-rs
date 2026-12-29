@@ -1,0 +1,9 @@
+import QueueRescue
+#print axioms QueueRescue.Proofs.the_end_of_the_runtime_retires_exactly
+#print axioms QueueRescue.Proofs.the_end_of_the_runtime_changes_nothing_else
+#print axioms QueueRescue.Proofs.is_reserved_exactly_when_the_thread_was_asked_for
+#print axioms QueueRescue.Proofs.leaves_to_others_exactly_when_there_are_some
+#print axioms QueueRescue.Proofs.asks_for_the_thread_exactly
+#print axioms QueueRescue.Proofs.closes_exactly
+#print axioms QueueRescue.Proofs.leaving_always_decides
+#print axioms QueueRescue.Proofs.tasks_are_given_up_only_after_the_thread_was_asked_for

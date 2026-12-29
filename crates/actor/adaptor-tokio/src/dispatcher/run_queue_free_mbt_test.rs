@@ -67,8 +67,6 @@ struct Load {
   refused: usize,
   closed: bool,
   watch: Option<Rc<RefCell<Watch>>>,
-  /// Whether the runtime has ended, which drops other tasks than in the model.
-  over: bool,
   /// Whether no thread has taken a worker yet.
   held: bool,
 }
@@ -86,7 +84,6 @@ impl From<Model> for Load {
       refused: model.seen.refused,
       closed: model.closed,
       watch: None,
-      over: false,
       held: false,
     }
   }
@@ -106,9 +103,6 @@ impl PartialEq for Load {
     let Some((field, model, real_value)) = fields.into_iter().find(|(_, model, real)| model != real) else {
       return true;
     };
-    if real.over {
-      return true;
-    }
     if let Some(watch) = &real.watch {
       watch.borrow_mut().note(&format!("{field}: expected {model}, got {real_value}"));
     }
@@ -171,7 +165,6 @@ struct FreeScene {
   taken: usize,
   ended: usize,
   refused: usize,
-  over: bool,
   watch: Rc<RefCell<Watch>>,
 }
 
@@ -196,14 +189,13 @@ impl FreeScene {
       host,
       runtime: Some(runtime),
       threads,
-      executor: Arc::new(TokioDispatcherExecutor { queue, refusal: None }),
+      executor: Arc::new(TokioDispatcherExecutor { queue, watch: None, refusal: None }),
       events,
       reports,
       running: VecDeque::new(),
       taken: 0,
       ended: 0,
       refused: 0,
-      over: false,
       watch,
     }
   }
@@ -292,11 +284,8 @@ impl FreeScene {
       | "finish" => self.end(Command::End),
       | "panicIn" => self.end(Command::Panic),
       | "close" => self.executor.shutdown(),
-      | "endRuntime" => self.over = true,
       | "fallAsleep" => self.fall_asleep(),
-      | "look" | "settle" | "wake" | "goOn" | "strand" | "rescue" | "doze" => {
-        assert!(!self.over, "the model has no worker left for {action}")
-      },
+      | "look" | "settle" | "wake" | "goOn" | "strand" | "rescue" | "doze" => {},
       | other => panic!("unexpected action {other}"),
     }
     if self.threads.is_none() {
@@ -326,9 +315,7 @@ impl ReplayDriver for FreeScene {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let action = step.action_taken();
     action.clone_into(&mut self.watch.borrow_mut().action);
-    if action == "start" || !self.over {
-      self.play(action);
-    }
+    self.play(action);
     Ok(())
   }
 
@@ -341,7 +328,6 @@ impl ReplayDriver for FreeScene {
       refused: self.refused,
       closed: queue.closed,
       watch: Some(Rc::clone(&self.watch)),
-      over: self.over,
       held: self.threads.is_some(),
     })
   }
@@ -376,34 +362,58 @@ fn replay(mode: ReplayMode, step: &str, host: Host) -> Result<(), String> {
   outcome(step, verdict, &watch)
 }
 
-#[test]
-#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
-fn free_tokio_workers_follow_their_model() {
+fn assert_follows(mode: ReplayMode) {
   for (step, host) in [("step", Host::Awake), ("openStep", Host::Awake), ("sleeperStep", Host::Sleepy)] {
-    if let Err(divergence) = replay(walks(), step, host) {
+    if let Err(divergence) = replay(mode, step, host) {
       panic!("{step}: the executor leaves its model: {divergence}");
     }
   }
 }
 
+const RUNG_INTO_A_SLOT: (&str, Host, &str) =
+  ("openStep", Host::AwakeWithSlot, "submitInside: running: expected 2, got 1");
+
+/// #3321: the second worker is stranded, and nobody wakes a thread for the task that waits.
+const WITHOUT_A_LOOKOUT: (&str, Host, &str) =
+  ("sleeperStep", Host::SleepyWithoutLookout, "fallAsleep: running: expected 2, got 1");
+
+const MODEL_WITHOUT_A_LOOKOUT: (&str, Host, &str) =
+  ("submitUnwatchedStep", Host::Sleepy, "mutantSubmitUnwatched: running: expected 1, got 2");
+
+fn assert_leaves((step, host, divergence): (&str, Host, &str)) {
+  assert_eq!(replay(ReplayMode::Cache, step, host), Err(divergence.to_owned()), "{step}");
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
+fn free_tokio_workers_follow_their_model() {
+  assert_follows(walks());
+}
+
 #[test]
 #[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
 fn free_tokio_workers_rung_into_a_slot_leave_the_model() {
-  let verdict = replay(ReplayMode::Cache, "openStep", Host::AwakeWithSlot);
-  assert_eq!(verdict, Err("submitInside: running: expected 2, got 1".to_owned()));
+  assert_leaves(RUNG_INTO_A_SLOT);
 }
 
-/// #3321: the second worker is stranded, and nobody wakes a thread for the task that waits.
 #[test]
 #[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
 fn free_tokio_workers_without_a_lookout_leave_the_model() {
-  let verdict = replay(ReplayMode::Cache, "sleeperStep", Host::SleepyWithoutLookout);
-  assert_eq!(verdict, Err("fallAsleep: running: expected 2, got 1".to_owned()));
+  assert_leaves(WITHOUT_A_LOOKOUT);
 }
 
 #[test]
 #[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
 fn free_tokio_workers_leave_a_model_without_a_lookout() {
-  let verdict = replay(ReplayMode::Cache, "submitUnwatchedStep", Host::Sleepy);
-  assert_eq!(verdict, Err("mutantSubmitUnwatched: running: expected 1, got 2".to_owned()));
+  assert_leaves(MODEL_WITHOUT_A_LOOKOUT);
+}
+
+#[test]
+fn free_tokio_workers_follow_their_cached_walks() {
+  assert_follows(ReplayMode::Cache);
+}
+
+#[test]
+fn broken_free_tokio_workers_leave_the_cached_walks() {
+  [RUNG_INTO_A_SLOT, WITHOUT_A_LOOKOUT, MODEL_WITHOUT_A_LOOKOUT].into_iter().for_each(assert_leaves);
 }

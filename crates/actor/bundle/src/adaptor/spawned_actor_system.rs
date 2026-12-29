@@ -72,18 +72,21 @@ impl Drop for SpawnedActorSystem {
 /// `handle`. Initialization can return actor references for use after the
 /// driver takes ownership. `handle` must have a timer enabled.
 ///
-/// On a runtime with several workers, the default dispatcher runs its actors on
-/// a [`TokioDispatcherExecutorFactory`] of `handle`. Different actors then run
-/// at the same time, as on Pekko's default dispatcher (`reference.conf:388-400,
-/// 478-486`), and one that blocks takes only its own worker away. The settings
-/// that `setup` gives the dispatcher, such as its throughput, apply, and an
-/// executor that `setup` registers for it goes ahead. The dispatchers that fall
-/// back to the default one run in the same way, each with workers of its own.
+/// The default dispatcher runs its actors on a [`TokioDispatcherExecutorFactory`]
+/// of `handle`. Different actors then run at the same time, as on Pekko's default
+/// dispatcher (`reference.conf:388-400, 476-486`). The settings that `setup` gives
+/// the dispatcher, such as its throughput, apply, and an executor that `setup`
+/// registers for it goes ahead. The dispatchers that fall back to the default one
+/// run in the same way, each with workers of its own.
 ///
-/// On a runtime with one worker, where such an actor would stop everything else,
-/// the driver runs these actors on Tokio's blocking threads, one at a time. To
-/// run them on that worker, register a [`TokioDispatcherExecutorFactory`] for
-/// the default dispatcher in `setup`.
+/// On a runtime with several workers, the actors run on these workers, and one
+/// that blocks takes only its own worker away. On a runtime with one worker, such
+/// an actor would stop everything else. There the dispatcher has threads of its
+/// own, as many as Pekko's, that have entered the runtime. So an actor can use
+/// Tokio, for example `tokio::spawn`, on both.
+///
+/// When the runtime ends before the system, one thread of the dispatcher goes on
+/// with the messages that the actors have, so they still stop.
 ///
 /// Threads of the system, and none of `handle`, run the internal dispatcher
 /// from the start, also when `setup` holds no [`DispatcherPrerequisites`]. So
@@ -91,10 +94,10 @@ impl Drop for SpawnedActorSystem {
 /// as `SystemMaterializer` does (`SystemMaterializer.scala:106-113`), even when
 /// the caller occupies the only worker of the runtime.
 ///
-/// The guardians run on those threads while `initialize` runs, and so may the
-/// actors of the default dispatcher on a runtime with several workers. An actor that
-/// it creates may not have started yet when it returns, even after
-/// [`ActorSystem::run_until_idle`], because its guardian attaches it.
+/// The guardians run on those threads while `initialize` runs, and the actors of
+/// the default dispatcher may run then, too. An actor that it creates may not
+/// have started yet when it returns, even after [`ActorSystem::run_until_idle`],
+/// because its guardian attaches it.
 ///
 /// # Panics
 ///

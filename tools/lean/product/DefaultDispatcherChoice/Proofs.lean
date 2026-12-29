@@ -1,6 +1,6 @@
 /-
 Proofs about `DefaultDispatcherDecision::decide`
-(`crates/actor/domain/src/executor/default_dispatcher_decision.rs`, #2298) against
+(`crates/actor/domain/src/executor/default_dispatcher_decision.rs`, #2298, #3601) against
 `BlockedWorkerLeavesAnother`, which speaks of the workers one by one and of no number to compare
 with. `Spec.lean` says where it comes from.
 
@@ -48,8 +48,8 @@ theorem runs_on_workers_exactly_when_a_blocked_worker_leaves_another (workers : 
     scalar_tac
 
 /- Informal: the other branch of the same comparison. So `decide` always ends with one of the two. -/
-theorem drives_on_blocking_threads_exactly_when_a_blocked_worker_leaves_none (workers : Usize) :
-    Decides workers .DriveOnBlockingThreads ↔ ¬ BlockedWorkerLeavesAnother workers.val := by
+theorem runs_on_entered_threads_exactly_when_a_blocked_worker_leaves_none (workers : Usize) :
+    Decides workers .RunOnEnteredThreads ↔ ¬ BlockedWorkerLeavesAnother workers.val := by
   rw [leaves_another_iff]
   unfold Decides executor.default_dispatcher_decision.DefaultDispatcherDecision.decide
   split

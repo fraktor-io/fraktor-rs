@@ -16,14 +16,21 @@
 
 //! Makes the Tokio executor of each dispatcher that asks.
 
-use core::num::{NonZeroU32, NonZeroUsize};
-use std::thread;
+use core::{
+  fmt,
+  num::{NonZeroU32, NonZeroUsize},
+};
+use std::{sync::Arc, thread};
 
 use fraktor_actor_domain::executor::{DefaultDispatcherDecision, WorkerCountDecision, WorkerCountInput};
-use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
+use fraktor_actor_port::{
+  executor::{ExecutorKind, ExecutorSettings},
+  thread::ThreadNumbers,
+  DispatcherExecutor, DispatcherExecutorFactory,
+};
 use tokio::runtime::Handle;
 
-use super::tokio_dispatcher_executor::TokioDispatcherExecutor;
+use super::{thread_starter::ThreadStarter, tokio_dispatcher_executor::TokioDispatcherExecutor};
 
 #[cfg(test)]
 #[path = "tokio_dispatcher_executor_factory_test.rs"]
@@ -34,8 +41,9 @@ const DEFAULT_RUNS_PER_YIELD: NonZeroU32 = NonZeroU32::new(32).expect("32 is not
 /// Makes executors that run mailboxes on a Tokio runtime without a Tokio task
 /// for each run.
 ///
-/// Every executor has a fixed number of long-lived tasks, its workers, which
-/// share one queue. The factory plays the part of Pekko's
+/// Every executor has a fixed number of long-lived workers, which share one queue:
+/// tasks of the runtime, or, from [`for_default_dispatcher`](Self::for_default_dispatcher)
+/// on a runtime with one worker thread, threads that have entered it. The factory plays the part of Pekko's
 /// `ExecutorServiceConfigurator` (`AbstractDispatcher.scala:389-394`).
 ///
 /// - An executor has as many workers as the runtime has worker threads, unless
@@ -54,39 +62,51 @@ const DEFAULT_RUNS_PER_YIELD: NonZeroU32 = NonZeroU32::new(32).expect("32 is not
 /// more thread of its own. It sleeps while no task waits, and wakes the runtime
 /// for a task that has waited for some milliseconds.
 ///
-/// When the runtime ends, the executors on its threads drop the tasks that wait
-/// and refuse new ones. The executor of a pinned dispatcher goes on, on its own
-/// thread, until it is shut down or dropped.
-#[derive(Clone, Debug)]
+/// When the runtime ends before an executor is shut down or dropped, one new thread
+/// takes the place of its workers. It runs the tasks that wait and later ones, and
+/// ends with the executor. Only when the system has no thread for that, the executor
+/// drops the tasks that wait and refuses new ones. The executor of a pinned
+/// dispatcher goes on, on its own thread.
+#[derive(Clone)]
 pub struct TokioDispatcherExecutorFactory {
   handle: Handle,
+  place: DefaultDispatcherDecision,
   workers: NonZeroUsize,
   runs_per_yield: NonZeroU32,
+  /// The counter of the system for the numbers of its threads.
+  numbers: Option<Arc<dyn ThreadNumbers>>,
 }
 
 impl TokioDispatcherExecutorFactory {
-  /// A factory of executors on the runtime named by `handle`.
+  /// A factory of executors whose workers are tasks of the runtime named by `handle`.
   #[must_use]
   pub fn new(handle: &Handle) -> Self {
-    Self {
-      handle: handle.clone(),
-      workers: NonZeroUsize::new(handle.metrics().num_workers()).unwrap_or(NonZeroUsize::MIN),
-      runs_per_yield: DEFAULT_RUNS_PER_YIELD,
-    }
+    let workers = NonZeroUsize::new(handle.metrics().num_workers()).unwrap_or(NonZeroUsize::MIN);
+    Self::at(DefaultDispatcherDecision::RunOnWorkers, handle, workers)
   }
 
   /// A factory for the default dispatcher of a system that the runtime named by
   /// `handle` hosts.
   ///
-  /// It is `None` when the runtime has no more than one worker thread. An actor
-  /// that blocks would then take that thread away from the application, so the
-  /// host drives the actors on other threads.
+  /// On a runtime with several worker threads it is the one of [`new`](Self::new).
+  /// An actor that blocks would take the only worker thread of any other runtime
+  /// away from the application. There each executor has threads of its own, as many
+  /// as Pekko's default dispatcher: one for each processor, but at least 8 and at
+  /// most 64 (`reference.conf:476-486`). The settings of a dispatcher can ask for
+  /// fewer and for more. The actors on them can use the runtime.
   #[must_use]
-  pub fn for_default_dispatcher(handle: &Handle) -> Option<Self> {
+  pub fn for_default_dispatcher(handle: &Handle) -> Self {
     match DefaultDispatcherDecision::decide(handle.metrics().num_workers()) {
-      | DefaultDispatcherDecision::RunOnWorkers => Some(Self::new(handle)),
-      | DefaultDispatcherDecision::DriveOnBlockingThreads => None,
+      | DefaultDispatcherDecision::RunOnWorkers => Self::new(handle),
+      | place @ DefaultDispatcherDecision::RunOnEnteredThreads => {
+        let defaults = ExecutorSettings::empty().with_executor(ExecutorKind::ForkJoin);
+        Self::at(place, handle, defaults.resolve_parallelism(scaled).unwrap_or(NonZeroUsize::MIN))
+      },
     }
+  }
+
+  fn at(place: DefaultDispatcherDecision, handle: &Handle, workers: NonZeroUsize) -> Self {
+    Self { handle: handle.clone(), place, workers, runs_per_yield: DEFAULT_RUNS_PER_YIELD, numbers: None }
   }
 
   /// Gives each executor `workers` workers.
@@ -106,9 +126,16 @@ impl TokioDispatcherExecutorFactory {
   }
 
   /// The workers of an executor with `settings`.
+  ///
+  /// Workers that are tasks share the threads of the runtime, so the settings get
+  /// no more than there are.
   fn workers_for(&self, settings: &ExecutorSettings) -> NonZeroUsize {
     let decision = WorkerCountDecision::decide(WorkerCountInput {
-      limit: self.workers.get(),
+      limit: match self.place {
+        | DefaultDispatcherDecision::RunOnWorkers => self.workers.get(),
+        | DefaultDispatcherDecision::RunOnEnteredThreads => usize::MAX,
+      },
+      own_size: self.workers.get(),
       parallelism: settings.resolve_parallelism(scaled).map(NonZeroUsize::get),
       core_pool_size: settings.resolve_core_pool_size(scaled),
       max_pool_size: settings.resolve_max_pool_size(scaled),
@@ -119,32 +146,57 @@ impl TokioDispatcherExecutorFactory {
     }
     .expect("a pool of Tokio workers cannot have a maximum size of 0")
   }
+
+  fn threads(&self, name: &str) -> ThreadStarter {
+    ThreadStarter::new(&self.handle, name, self.numbers.as_ref(), self.runs_per_yield)
+  }
+
+  fn executor(&self, name: &str, workers: NonZeroUsize) -> Box<dyn DispatcherExecutor> {
+    let threads = self.threads(name);
+    Box::new(match self.place {
+      | DefaultDispatcherDecision::RunOnWorkers => TokioDispatcherExecutor::on_tasks(threads, workers),
+      | DefaultDispatcherDecision::RunOnEnteredThreads => TokioDispatcherExecutor::on_threads(threads, workers),
+    })
+  }
+}
+
+impl fmt::Debug for TokioDispatcherExecutorFactory {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let on_threads = matches!(self.place, DefaultDispatcherDecision::RunOnEnteredThreads);
+    formatter
+      .debug_struct("TokioDispatcherExecutorFactory")
+      .field("on_threads", &on_threads)
+      .field("workers", &self.workers)
+      .field("runs_per_yield", &self.runs_per_yield)
+      .finish_non_exhaustive()
+  }
 }
 
 impl DispatcherExecutorFactory for TokioDispatcherExecutorFactory {
-  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(TokioDispatcherExecutor::on_tasks(&self.handle, self.workers, self.runs_per_yield))
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.executor(name, self.workers)
   }
 
   /// # Panics
   ///
   /// Panics when `settings` ask for a pool of at most 0 threads, which Pekko's
   /// executor refuses too when it is made.
-  fn create_with_settings(&self, _name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
-    Box::new(TokioDispatcherExecutor::on_tasks(&self.handle, self.workers_for(settings), self.runs_per_yield))
+  fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    self.executor(name, self.workers_for(settings))
   }
 
-  /// # Panics
-  ///
-  /// Panics when `name` contains a NUL byte, which a thread's name cannot hold.
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(TokioDispatcherExecutor::on_thread(&self.handle, name, self.runs_per_yield))
+    Box::new(TokioDispatcherExecutor::on_thread(&self.threads(name)))
   }
 
   /// Never, so that a pinned dispatcher whose settings this factory does not apply
   /// publishes Pekko's warning (`Dispatchers.scala:383-393`).
   fn makes_thread_pool(&self, _settings: &ExecutorSettings) -> bool {
     false
+  }
+
+  fn numbered_by(&self, numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {
+    Some(Box::new(Self { numbers: Some(Arc::from(numbers)), ..self.clone() }))
   }
 }
 

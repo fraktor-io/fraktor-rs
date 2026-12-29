@@ -19,7 +19,7 @@
 use crate::executor::{WorkerCountDecision, WorkerCountInput};
 
 const NOTHING: WorkerCountInput =
-  WorkerCountInput { limit: 3, parallelism: None, core_pool_size: None, max_pool_size: None };
+  WorkerCountInput { limit: 3, own_size: 3, parallelism: None, core_pool_size: None, max_pool_size: None };
 
 fn pool(core: usize, max: usize) -> WorkerCountInput {
   WorkerCountInput { core_pool_size: Some(core), max_pool_size: Some(max), ..NOTHING }
@@ -33,8 +33,10 @@ fn started(input: WorkerCountInput) -> Option<usize> {
 }
 
 #[test]
-fn settings_without_a_size_get_the_limit() {
-  assert_eq!(started(NOTHING), Some(3));
+fn settings_without_a_size_get_the_size_of_the_executor() {
+  for (own_size, expected) in [(0, 1), (2, 2), (3, 3), (4, 3)] {
+    assert_eq!(started(WorkerCountInput { own_size, ..NOTHING }), Some(expected), "{own_size}");
+  }
   assert_eq!(started(WorkerCountInput { max_pool_size: Some(0), ..NOTHING }), Some(3));
 }
 
@@ -44,6 +46,13 @@ fn settings_get_fewer_workers_and_never_more() {
     assert_eq!(started(WorkerCountInput { parallelism: Some(asked), ..NOTHING }), Some(expected), "{asked}");
     assert_eq!(started(pool(asked, usize::MAX)), Some(expected), "{asked}");
   }
+}
+
+#[test]
+fn an_executor_without_a_limit_starts_what_the_settings_ask_for() {
+  let free = WorkerCountInput { limit: usize::MAX, own_size: 8, ..NOTHING };
+  assert_eq!(started(free), Some(8));
+  assert_eq!(started(WorkerCountInput { parallelism: Some(200), ..free }), Some(200));
 }
 
 #[test]

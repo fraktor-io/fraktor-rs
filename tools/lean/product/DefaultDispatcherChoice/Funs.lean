@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_domain
 
 /-- [fraktor_actor_domain::executor::default_dispatcher_decision::{fraktor_actor_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}::decide]:
-    Source: 'crates/actor/domain/src/executor/default_dispatcher_decision.rs', lines 37:2-43:3
+    Source: 'crates/actor/domain/src/executor/default_dispatcher_decision.rs', lines 41:2-47:3
     Visibility: public -/
 def executor.default_dispatcher_decision.DefaultDispatcherDecision.decide
   (workers : Std.Usize) :
@@ -34,6 +34,6 @@ def executor.default_dispatcher_decision.DefaultDispatcherDecision.decide
       executor.default_dispatcher_decision.DefaultDispatcherDecision.RunOnWorkers
   else
     ok
-      executor.default_dispatcher_decision.DefaultDispatcherDecision.DriveOnBlockingThreads
+      executor.default_dispatcher_decision.DefaultDispatcherDecision.RunOnEnteredThreads
 
 end fraktor_actor_domain

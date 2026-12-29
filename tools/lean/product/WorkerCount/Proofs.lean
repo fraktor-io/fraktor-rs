@@ -9,11 +9,11 @@ translated from
 | `refusesZeroMaxPool` | `refuses_exactly_a_pool_that_never_has_a_thread` |
 | `capacityOf` | `a_pool_gets_its_capacity`, `a_pool_without_a_maximum_gets_its_capacity` |
 
-The other theorems are about what the executor on Tokio adds: the limit, and the parallelism that
-goes before the sizes of a pool.
+The other theorems are about what the executor on Tokio adds: the limit, its own size for settings
+that ask for none, and the parallelism that goes before the sizes of a pool.
 
 Every theorem holds for all `usize` values and for every combination of sizes that are set or not.
-No hypothesis leaves out a limit, a parallelism, or a core of 0.
+No hypothesis leaves out a limit, an own size, a parallelism, or a core of 0.
 -/
 import WorkerCount.Funs
 import WorkerCount.Spec
@@ -61,8 +61,9 @@ private theorem ends_capped (asked limit : Usize) :
 
 /- Informal: the first branch does not look at the sizes of a pool. A parallelism of 0 counts as 1,
 as the core of a pool does. -/
-theorem a_parallelism_goes_before_a_pool (limit threads : Usize) (core maxPool : Option Usize) :
-    Starts ⟨limit, some threads, core, maxPool⟩ (capped (max threads.val 1) limit.val) := by
+theorem a_parallelism_goes_before_a_pool (limit own threads : Usize)
+    (core maxPool : Option Usize) :
+    Starts ⟨limit, own, some threads, core, maxPool⟩ (capped (max threads.val 1) limit.val) := by
   have h := ends_capped threads limit
   have hcap : capacityOf threads.val = max threads.val 1 := by
     unfold capacityOf; split <;> scalar_tac
@@ -70,21 +71,19 @@ theorem a_parallelism_goes_before_a_pool (limit threads : Usize) (core maxPool :
   unfold Starts executor.worker_count_decision.WorkerCountDecision.decide
   exact h
 
-/- Informal: without a parallelism and a core, the size is the limit itself. A maximum alone changes
-nothing. -/
-theorem settings_without_a_size_get_the_limit (limit : Usize) (maxPool : Option Usize) :
-    Starts ⟨limit, none, none, maxPool⟩ limit.val := by
-  obtain ⟨workers, heq, hval⟩ := ends_capped limit limit
-  have hcap : capped (capacityOf limit.val) limit.val = limit.val := by
-    unfold capped capacityOf; split <;> scalar_tac
+/- Informal: without a parallelism and a core, the size is the one of the executor. A maximum alone
+changes nothing. -/
+theorem settings_without_a_size_get_the_size_of_the_executor (limit own : Usize)
+    (maxPool : Option Usize) :
+    Starts ⟨limit, own, none, none, maxPool⟩ (capped (capacityOf own.val) limit.val) := by
   unfold Starts executor.worker_count_decision.WorkerCountDecision.decide
-  exact ⟨workers, heq, hval.trans hcap⟩
+  exact ends_capped own limit
 
 /- Informal: only a core and a maximum of 0 make the effective maximum 0, and all other values of
 the two reach the last lines. -/
-theorem a_pool_gets_its_capacity (limit core maxPool : Usize)
+theorem a_pool_gets_its_capacity (limit own core maxPool : Usize)
     (hthreads : ¬ RefusesZeroMaxPool core.val maxPool.val) :
-    Starts ⟨limit, none, some core, some maxPool⟩ (capped (capacityOf core.val) limit.val) := by
+    Starts ⟨limit, own, none, some core, some maxPool⟩ (capped (capacityOf core.val) limit.val) := by
   have h := ends_capped core limit
   unfold Starts executor.worker_count_decision.WorkerCountDecision.decide
   dsimp only
@@ -98,16 +97,16 @@ theorem a_pool_gets_its_capacity (limit core maxPool : Usize)
   · exact h
 
 /- Informal: a pool of which only the core is known is never refused. -/
-theorem a_pool_without_a_maximum_gets_its_capacity (limit core : Usize) :
-    Starts ⟨limit, none, some core, none⟩ (capped (capacityOf core.val) limit.val) := by
+theorem a_pool_without_a_maximum_gets_its_capacity (limit own core : Usize) :
+    Starts ⟨limit, own, none, some core, none⟩ (capped (capacityOf core.val) limit.val) := by
   unfold Starts executor.worker_count_decision.WorkerCountDecision.decide
   exact ends_capped core limit
 
 /- Informal: the counterpart of `a_pool_gets_its_capacity`. The effective maximum is 0 only when the
 core and the maximum are. -/
-private theorem a_pool_without_threads_is_refused (limit core maxPool : Usize)
+private theorem a_pool_without_threads_is_refused (limit own core maxPool : Usize)
     (hnone : RefusesZeroMaxPool core.val maxPool.val) :
-    Refuses ⟨limit, none, some core, some maxPool⟩ := by
+    Refuses ⟨limit, own, none, some core, some maxPool⟩ := by
   unfold RefusesZeroMaxPool effectiveMaxPoolSize at hnone
   have hcore : core.val = 0 := by split at hnone <;> scalar_tac
   have hmax : maxPool.val = 0 := by split at hnone <;> scalar_tac
@@ -127,31 +126,31 @@ theorem refuses_exactly_a_pool_that_never_has_a_thread (input : Input) :
       input.parallelism = none ∧
         ∃ core maxPool, input.core_pool_size = some core ∧ input.max_pool_size = some maxPool ∧
           RefusesZeroMaxPool core.val maxPool.val := by
-  obtain ⟨limit, parallelism, core, maxPool⟩ := input
+  obtain ⟨limit, own, parallelism, core, maxPool⟩ := input
   constructor
   · intro hrefuses
     cases parallelism with
     | some threads =>
       exact absurd hrefuses
-        (starts_not_refuses (a_parallelism_goes_before_a_pool limit threads core maxPool))
+        (starts_not_refuses (a_parallelism_goes_before_a_pool limit own threads core maxPool))
     | none =>
       cases core with
       | none =>
         exact absurd hrefuses
-          (starts_not_refuses (settings_without_a_size_get_the_limit limit maxPool))
+          (starts_not_refuses (settings_without_a_size_get_the_size_of_the_executor limit own maxPool))
       | some core =>
         cases maxPool with
         | none =>
           exact absurd hrefuses
-            (starts_not_refuses (a_pool_without_a_maximum_gets_its_capacity limit core))
+            (starts_not_refuses (a_pool_without_a_maximum_gets_its_capacity limit own core))
         | some maxPool =>
           refine ⟨rfl, core, maxPool, rfl, rfl, ?_⟩
           by_contra hthreads
-          exact starts_not_refuses (a_pool_gets_its_capacity limit core maxPool hthreads) hrefuses
+          exact starts_not_refuses (a_pool_gets_its_capacity limit own core maxPool hthreads) hrefuses
   · rintro ⟨hparallelism, c, m, hcore, hmax, hnone⟩
     simp only at hparallelism hcore hmax
     subst hparallelism hcore hmax
-    exact a_pool_without_threads_is_refused limit c m hnone
+    exact a_pool_without_threads_is_refused limit own c m hnone
 
 private theorem capped_within (asked limit : Nat) (hasked : 0 < asked) :
     capped asked limit ≤ limit ∧ (capped asked limit = 0 ↔ limit = 0) := by
@@ -168,23 +167,25 @@ theorem never_above_the_limit_and_never_without_a_worker (input : Input) :
     Refuses input ∨
       ∃ count, Starts input count ∧ count ≤ input.limit.val ∧
         (count = 0 ↔ input.limit.val = 0) := by
-  obtain ⟨limit, parallelism, core, maxPool⟩ := input
+  obtain ⟨limit, own, parallelism, core, maxPool⟩ := input
   cases parallelism with
   | some threads =>
-    exact .inr ⟨_, a_parallelism_goes_before_a_pool limit threads core maxPool,
+    exact .inr ⟨_, a_parallelism_goes_before_a_pool limit own threads core maxPool,
       capped_within _ _ (by scalar_tac)⟩
   | none =>
     cases core with
-    | none => exact .inr ⟨_, settings_without_a_size_get_the_limit limit maxPool, by simp⟩
+    | none =>
+      exact .inr ⟨_, settings_without_a_size_get_the_size_of_the_executor limit own maxPool,
+        capped_within _ _ (capacity_pos _)⟩
     | some core =>
       cases maxPool with
       | none =>
-        exact .inr ⟨_, a_pool_without_a_maximum_gets_its_capacity limit core,
+        exact .inr ⟨_, a_pool_without_a_maximum_gets_its_capacity limit own core,
           capped_within _ _ (capacity_pos _)⟩
       | some maxPool =>
         by_cases hnone : RefusesZeroMaxPool core.val maxPool.val
-        · exact .inl (a_pool_without_threads_is_refused limit core maxPool hnone)
-        · exact .inr ⟨_, a_pool_gets_its_capacity limit core maxPool hnone,
+        · exact .inl (a_pool_without_threads_is_refused limit own core maxPool hnone)
+        · exact .inr ⟨_, a_pool_gets_its_capacity limit own core maxPool hnone,
             capped_within _ _ (capacity_pos _)⟩
 
 end WorkerCount.Proofs

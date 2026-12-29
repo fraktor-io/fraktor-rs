@@ -33,9 +33,9 @@ def executor.worker_count_decision.WorkerCountDecision.decide
     match input.core_pool_size with
     | none =>
       let workers ←
-        if input.limit = 0#usize
+        if input.own_size = 0#usize
         then ok 1#usize
-        else ok input.limit
+        else ok input.own_size
       if workers < input.limit
       then
         ok (executor.worker_count_decision.WorkerCountDecision.Start workers)

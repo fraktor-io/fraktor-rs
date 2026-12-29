@@ -21,7 +21,7 @@ use crate::executor::DefaultDispatcherDecision;
 fn runs_on_workers(workers: usize) -> bool {
   match DefaultDispatcherDecision::decide(workers) {
     | DefaultDispatcherDecision::RunOnWorkers => true,
-    | DefaultDispatcherDecision::DriveOnBlockingThreads => false,
+    | DefaultDispatcherDecision::RunOnEnteredThreads => false,
   }
 }
 

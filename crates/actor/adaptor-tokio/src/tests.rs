@@ -20,6 +20,7 @@ use core::{
 };
 use std::{
   env,
+  process::Command,
   sync::{
     mpsc::{channel, Receiver, Sender},
     Arc, Mutex,
@@ -51,6 +52,25 @@ pub(crate) fn wait_until(what: &str, reached: impl Fn() -> bool) {
     thread::sleep(dilated(Duration::from_secs(5)) / steps);
   }
   panic!("{what}");
+}
+
+/// Runs `test` once more in a process whose threads all get an impossibly large
+/// stack, so that the system starts none of them. Returns whether this is that
+/// process.
+pub(crate) fn in_a_process_without_threads(test: &str) -> bool {
+  const CHILD: &str = "FRAKTOR_TEST_WITHOUT_THREADS";
+  if env::var_os(CHILD).is_some() {
+    return true;
+  }
+  let child = Command::new(env::current_exe().expect("the test has a path"))
+    .env(CHILD, "1")
+    .env("RUST_MIN_STACK", (usize::MAX / 2).to_string())
+    .args(["--exact", test, "--test-threads=1", "--nocapture"])
+    .output()
+    .expect("the second process runs");
+  let (stdout, stderr) = (String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+  assert!(child.status.success() && stdout.contains("1 passed"), "stdout:\n{stdout}\nstderr:\n{stderr}");
+  false
 }
 
 /// Holds the two threads of a runtime on their way to sleep, until the test lets each one go.

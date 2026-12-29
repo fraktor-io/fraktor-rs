@@ -79,32 +79,116 @@ impl Actor for Meets {
   }
 }
 
+/// A runtime with `workers` threads of its own. One with 0 runs on the thread that is inside `block_on`.
+fn runtime_of(workers: usize) -> Runtime {
+  if workers == 0 {
+    return Builder::new_current_thread().enable_time().build().expect("a runtime");
+  }
+  runtime_with(workers)
+}
+
+/// Waits off the runtime for `count` answers, while the runtime runs its tasks.
+fn answers_of<T: Send + 'static>(runtime: &Runtime, answers: Receiver<T>, count: usize) -> Vec<T> {
+  runtime.block_on(async move {
+    let wait = move || (0..count).map_while(|_| answers.recv_timeout(limit() * 3).ok()).collect();
+    task::spawn_blocking(wait).await.expect("the wait does not panic")
+  })
+}
+
 #[test]
 fn two_actors_are_inside_receive_at_the_same_time() {
-  let runtime = runtime_with(2);
-  let (first_entered, first) = channel();
-  let (second_entered, second) = channel();
-  let (met, meetings) = channel();
-  let peers = [(first_entered, second), (second_entered, first)];
-  let (running, (actors, sender)) =
-    spawn_system(runtime.handle(), "TokioConcurrent", ActorSystemSetup::empty(), |system| {
-      let actors = peers.map(|(entered, peer)| {
-        let (peer, met) = (Arc::new(Mutex::new(peer)), met.clone());
-        system.actor_of(Props::new(move || Meets {
-          entered: entered.clone(),
-          peer: Arc::clone(&peer),
-          met: met.clone(),
-        }))
+  for workers in [0, 1, 2] {
+    let runtime = runtime_of(workers);
+    let (first_entered, first) = channel();
+    let (second_entered, second) = channel();
+    let (met, meetings) = channel();
+    let peers = [(first_entered, second), (second_entered, first)];
+    let (running, (actors, sender)) =
+      spawn_system(runtime.handle(), "TokioConcurrent", ActorSystemSetup::empty(), |system| {
+        let actors = peers.map(|(entered, peer)| {
+          let (peer, met) = (Arc::new(Mutex::new(peer)), met.clone());
+          system.actor_of(Props::new(move || Meets {
+            entered: entered.clone(),
+            peer: Arc::clone(&peer),
+            met: met.clone(),
+          }))
+        });
+        (actors, system.dead_letters())
       });
-      (actors, system.dead_letters())
+
+    actors.iter().for_each(|actor| actor.tell((), sender.clone()));
+
+    // The actors wait for each other one after the other when only one of them runs at a time.
+    let met = answers_of(&runtime, meetings, 2);
+    end(&runtime, running);
+    assert_eq!(met, [true, true], "{workers} workers: each actor sees the other one inside receive");
+  }
+}
+
+/// Spawns a task on the runtime of its thread, and lets that task answer.
+struct SpawnsTask(Sender<()>);
+
+impl Actor for SpawnsTask {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    let answer = self.0.clone();
+    drop(task::spawn(async move { answer.send(()) }));
+    Ok(())
+  }
+}
+
+#[test]
+fn an_actor_spawns_tasks_on_the_runtime() {
+  for workers in [0, 1, 2] {
+    let runtime = runtime_of(workers);
+    let (answer, answers) = channel();
+    let (running, (actor, sender)) =
+      spawn_system(runtime.handle(), "TokioSpawns", ActorSystemSetup::empty(), |system| {
+        (system.actor_of(Props::new(move || SpawnsTask(answer.clone()))), system.dead_letters())
+      });
+    (0..MESSAGES).for_each(|_| actor.tell((), sender.clone()));
+    let answered = answers_of(&runtime, answers, MESSAGES).len();
+    end(&runtime, running);
+    assert_eq!(answered, MESSAGES, "{workers} workers: the runtime runs what the actor spawns");
+  }
+}
+
+/// Says which thread stops it.
+struct StopsOn(Sender<String>);
+
+impl Actor for StopsOn {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.0.send(thread::current().name().unwrap_or_default().to_string()).expect("the test listens");
+    Ok(())
+  }
+}
+
+/// The end of the runtime drops the system. The threads of its dispatchers, and not the one that
+/// ends the runtime, then stop the actors.
+#[test]
+fn the_actors_stop_when_the_runtime_ends_before_the_system() {
+  for workers in [0, 1, 2] {
+    let runtime = runtime_of(workers);
+    let (stopped, stops) = channel();
+    let (running, ()) = spawn_system(runtime.handle(), "TokioEndsFirst", ActorSystemSetup::empty(), |system| {
+      for _ in 0..MESSAGES {
+        let stopped = stopped.clone();
+        drop(system.actor_of(Props::new(move || StopsOn(stopped.clone()))));
+      }
+      system.run_until_idle();
     });
-
-  actors.iter().for_each(|actor| actor.tell((), sender.clone()));
-
-  // The actors wait for each other one after the other when only one of them runs at a time.
-  let answers = [(); 2].map(|()| meetings.recv_timeout(limit() * 3).expect("the actor leaves receive"));
-  end(&runtime, running);
-  assert_eq!(answers, [true, true], "each actor sees the other one inside receive");
+    drop(runtime);
+    let threads: Vec<_> = (0..MESSAGES).map(|_| stops.recv_timeout(limit()).expect("each actor stops")).collect();
+    assert!(stops.try_recv().is_err(), "{workers} workers: an actor stops once");
+    if workers < 2 {
+      let own = "TokioEndsFirst-pekko.actor.default-dispatcher-";
+      assert!(threads.iter().all(|name| name.starts_with(own)), "{workers} workers: {threads:?}");
+    }
+    drop(running);
+  }
 }
 
 /// Stays inside `receive` until the test lets it go.

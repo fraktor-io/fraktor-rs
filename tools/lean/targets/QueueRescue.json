@@ -1,0 +1,34 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/executor/queue_leave_decision.rs",
+    "crates/actor/domain/src/executor/queue_rescue.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/QueueRescue.lean",
+    "tools/lean/product/QueueRescue/*"
+  ],
+  "axioms_file": "product/QueueRescue/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::executor::queue_rescue::QueueRescue::retire,crate::executor::queue_rescue::QueueRescue::retires_workers,crate::executor::queue_rescue::QueueRescue::is_reserved,crate::executor::queue_rescue::QueueRescue::leave",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "QueueRescue.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/QueueRescue/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/QueueRescue/Funs.lean"
+      }
+    ]
+  }
+}

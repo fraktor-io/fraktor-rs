@@ -58,7 +58,7 @@ impl Lookout {
     drop(Builder::new().name("tokio-dispatcher-lookout".to_owned()).spawn(move || lookout.keep()));
   }
 
-  /// Makes rounds until all workers have left.
+  /// Makes rounds until all workers have left the runtime.
   fn keep(self) {
     loop {
       match self.queue.watch(self.round()) {

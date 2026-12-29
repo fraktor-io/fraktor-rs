@@ -23,9 +23,11 @@
 /// A size that the settings do not ask for is `None`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WorkerCountInput {
-  /// The workers of an executor whose settings ask for no size, and the most that
-  /// any settings get.
+  /// The most workers that any settings get.
   pub limit: usize,
+  /// The workers of an executor whose settings ask for no size. A size of 0 counts
+  /// as 1.
+  pub own_size: usize,
   /// The threads of a `fork-join-executor` or `affinity-pool-executor`.
   pub parallelism: Option<usize>,
   /// The core threads of a `thread-pool-executor`.

@@ -19,19 +19,31 @@ use core::{
   sync::atomic::{AtomicBool, AtomicUsize, Ordering},
   time::Duration,
 };
-use std::sync::{
-  mpsc::{channel, Receiver, Sender},
-  Arc, Mutex,
+use std::{
+  collections::BTreeSet,
+  io, panic,
+  sync::{
+    mpsc::{channel, Receiver, Sender},
+    Arc, Mutex,
+  },
+  thread,
 };
-use std::{panic, thread};
 
 use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, Runnable};
-use tokio::runtime::{Builder, Handle, Runtime};
+use tokio::{
+  runtime::{Builder, Handle, Runtime},
+  task::yield_now,
+};
 
 use super::TokioDispatcherExecutor;
-use crate::tests::{dilated, wait_until, Bedtime};
+use crate::{
+  dispatcher::thread_starter::ThreadStarter,
+  tests::{dilated, in_a_process_without_threads, wait_until, Bedtime},
+};
 
 const WAIT: Duration = Duration::from_secs(5);
+/// How long a task that must not start gets to do so.
+const QUIET: Duration = Duration::from_millis(100);
 
 fn runtime(threads: usize) -> Runtime {
   Builder::new_multi_thread().worker_threads(threads).build().expect("a runtime")
@@ -45,8 +57,25 @@ fn runs(value: u32) -> NonZeroU32 {
   NonZeroU32::new(value).expect("a number above zero")
 }
 
+/// The only thread of the first one is the test, and the other has one worker thread.
+fn one_worker_runtimes() -> [Runtime; 2] {
+  [Builder::new_current_thread().build().expect("a runtime"), runtime(1)]
+}
+
+fn threads(handle: &Handle, name: &str, runs_per_yield: u32) -> ThreadStarter {
+  ThreadStarter::new(handle, name, None, runs(runs_per_yield))
+}
+
+fn tasks(handle: &Handle, workers: usize, runs_per_yield: u32) -> TokioDispatcherExecutor {
+  TokioDispatcherExecutor::on_tasks(threads(handle, "pool", runs_per_yield), number(workers))
+}
+
 fn pool(runtime: &Runtime, workers: usize) -> Arc<TokioDispatcherExecutor> {
-  Arc::new(TokioDispatcherExecutor::on_tasks(runtime.handle(), number(workers), runs(32)))
+  Arc::new(tasks(runtime.handle(), workers, 32))
+}
+
+fn entered(runtime: &Runtime, workers: usize) -> TokioDispatcherExecutor {
+  TokioDispatcherExecutor::on_threads(threads(runtime.handle(), "entered", 32), number(workers))
 }
 
 fn submit(executor: &TokioDispatcherExecutor, task: impl FnOnce() + Send + 'static) {
@@ -57,13 +86,29 @@ fn receive<T>(received: &Receiver<T>, what: &str) -> T {
   received.recv_timeout(dilated(WAIT)).unwrap_or_else(|error| panic!("{what}: {error}"))
 }
 
-/// Reports when it is dropped.
-struct Dropped(Sender<()>);
-
-impl Drop for Dropped {
-  fn drop(&mut self) {
-    self.0.send(()).ok();
+/// Holds the workers of an executor until the returned sender is dropped.
+fn hold(executor: &TokioDispatcherExecutor, workers: usize) -> Sender<()> {
+  let (started, starts) = channel();
+  let (release, released) = channel::<()>();
+  let released = Arc::new(Mutex::new(released));
+  for _ in 0..workers {
+    let (started, released) = (started.clone(), Arc::clone(&released));
+    submit(executor, move || {
+      started.send(()).expect("the test listens");
+      // The others find the lock poisoned or free once the first one is let go.
+      drop(released.lock().map(|released| released.recv()));
+    });
+    receive(&starts, "a worker is busy");
   }
+  release
+}
+
+/// Submits a task that sends the name of its thread.
+fn submit_name(executor: &TokioDispatcherExecutor, sender: &Sender<Option<String>>) {
+  let sender = sender.clone();
+  submit(executor, move || {
+    sender.send(thread::current().name().map(str::to_owned)).expect("the test listens");
+  });
 }
 
 #[test]
@@ -126,59 +171,40 @@ fn a_dropped_executor_runs_the_tasks_it_took_and_leaves_no_worker() {
   }
 }
 
+/// Submits a task that sends `number`.
+fn submit_number(executor: &TokioDispatcherExecutor, sender: &Sender<usize>, number: usize) {
+  let sender = sender.clone();
+  submit(executor, move || sender.send(number).expect("the test listens"));
+}
+
 #[test]
-fn the_end_of_the_runtime_drops_what_waits_and_refuses_the_rest() {
-  const WAITING: usize = 400;
-  let runtime = runtime(1);
-  // Tokio looks for the end of a runtime once in 61 polls, which is 61 runs here.
-  let executor = Arc::new(TokioDispatcherExecutor::on_tasks(runtime.handle(), number(1), runs(1)));
-  let (started, starts) = channel();
-  let (release, released) = channel::<()>();
-  let (dropped, drops) = channel();
-  submit(&executor, move || {
-    started.send(()).expect("the test listens");
-    released.recv().ok();
-  });
-  receive(&starts, "the first task starts");
-  for _ in 0..WAITING {
-    let probe = Dropped(dropped.clone());
-    submit(&executor, move || drop(probe));
-  }
-  // A task that is dropped may submit again, and must not find a lock taken.
-  let ran = Arc::new(AtomicBool::new(false));
-  let again = Reenters { executor: Arc::clone(&executor), refused: dropped, ran: Arc::clone(&ran) };
-  submit(&executor, move || again.ran.store(true, Ordering::SeqCst));
+fn the_end_of_the_runtime_leaves_waiting_and_later_tasks_to_one_other_thread() {
+  const TASKS: usize = 400;
+  for threads in [1, 2] {
+    let runtime = runtime(threads);
+    let executor = pool(&runtime, threads);
+    let release = hold(&executor, threads);
+    let (sender, received) = channel();
+    (0..TASKS).for_each(|number| submit_number(&executor, &sender, number));
 
-  runtime.shutdown_background();
-  drop(release);
-  for _ in 0..=WAITING {
-    receive(&drops, "every task is run or dropped");
-  }
-  assert!(!ran.load(Ordering::SeqCst), "the last task is dropped with the worker");
-  executor.execute(Runnable::new(|| {})).expect_err("nobody is left to run a task");
-}
-
-struct Reenters {
-  executor: Arc<TokioDispatcherExecutor>,
-  refused: Sender<()>,
-  ran: Arc<AtomicBool>,
-}
-
-impl Drop for Reenters {
-  fn drop(&mut self) {
-    if self.executor.execute(Runnable::new(|| {})).is_err() {
-      self.refused.send(()).ok();
-    }
+    runtime.shutdown_background();
+    drop(release);
+    (TASKS..2 * TASKS).for_each(|number| submit_number(&executor, &sender, number));
+    let mut ran: Vec<_> = (0..2 * TASKS).map(|_| receive(&received, "every task runs")).collect();
+    ran.sort_unstable();
+    assert_eq!(ran, (0..2 * TASKS).collect::<Vec<_>>(), "{threads} workers: each task runs once");
   }
 }
 
 #[test]
-fn an_executor_on_a_runtime_that_has_ended_refuses() {
+fn an_executor_on_a_runtime_that_has_ended_runs_its_tasks() {
   let runtime = runtime(1);
   let handle = runtime.handle().clone();
   drop(runtime);
-  let executor = TokioDispatcherExecutor::on_tasks(&handle, number(2), runs(32));
-  executor.execute(Runnable::new(|| {})).expect_err("no worker has started");
+  let executor = tasks(&handle, 2, 32);
+  let (sender, received) = channel();
+  submit_number(&executor, &sender, 1);
+  assert_eq!(receive(&received, "the task runs"), 1);
 }
 
 #[test]
@@ -213,7 +239,7 @@ impl Drop for Waits {
 #[test]
 fn a_panic_whose_payload_waits_for_the_next_task_does_not_hold_it_up() {
   let runtime = runtime(1);
-  let pinned = TokioDispatcherExecutor::on_thread(runtime.handle(), "pinned", runs(32));
+  let pinned = TokioDispatcherExecutor::on_thread(&threads(runtime.handle(), "pinned", 32));
   for executor in [pool(&runtime, 1), Arc::new(pinned)] {
     let (release, released) = channel();
     let (sender, received) = channel();
@@ -294,7 +320,7 @@ fn a_worker_behind_a_blocked_thread_goes_on_when_the_last_thread_falls_asleep() 
 #[test]
 fn a_worker_that_yields_goes_on_where_a_thread_is_free() {
   let runtime = runtime(2);
-  let executor = TokioDispatcherExecutor::on_tasks(runtime.handle(), number(1), runs(1));
+  let executor = tasks(runtime.handle(), 1, 1);
   let (release, released) = channel::<()>();
   submit(&executor, move || {
     drop(Handle::current().spawn(async move { released.recv() }));
@@ -309,7 +335,7 @@ fn a_worker_that_yields_goes_on_where_a_thread_is_free() {
 fn other_tasks_of_the_runtime_get_their_turn_after_the_configured_runs() {
   for limit in [1, 7] {
     let runtime = runtime(1);
-    let executor = Arc::new(TokioDispatcherExecutor::on_tasks(runtime.handle(), number(1), runs(limit)));
+    let executor = Arc::new(tasks(runtime.handle(), 1, limit));
     let count = Arc::new(AtomicUsize::new(0));
     let (sender, received) = channel();
     let (counter, seen) = (Arc::clone(&count), Arc::clone(&count));
@@ -332,14 +358,14 @@ fn other_tasks_of_the_runtime_get_their_turn_after_the_configured_runs() {
 #[test]
 fn a_pinned_executor_runs_on_one_named_thread_inside_the_runtime() {
   let runtime = runtime(1);
-  let executor = TokioDispatcherExecutor::on_thread(runtime.handle(), "system-pinned", runs(2));
+  let executor = TokioDispatcherExecutor::on_thread(&threads(runtime.handle(), "system-pinned", 2));
   let (sender, received) = channel();
-  let threads = Arc::new(Mutex::new(Vec::new()));
+  let seen = Arc::new(Mutex::new(Vec::new()));
   for _ in 0..10 {
-    let (sender, threads) = (sender.clone(), Arc::clone(&threads));
+    let (sender, seen) = (sender.clone(), Arc::clone(&seen));
     submit(&executor, move || {
       let current = thread::current();
-      threads.lock().expect("no test panics").push((current.id(), current.name().map(str::to_owned)));
+      seen.lock().expect("no test panics").push((current.id(), current.name().map(str::to_owned)));
       let spawned = Handle::current().spawn(async move { sender.send(()) });
       drop(spawned);
     });
@@ -347,11 +373,162 @@ fn a_pinned_executor_runs_on_one_named_thread_inside_the_runtime() {
   for _ in 0..10 {
     receive(&received, "the task spawns on the runtime");
   }
-  let threads = threads.lock().expect("no test panics");
-  assert_eq!(threads[0].1.as_deref(), Some("system-pinned-1"));
-  assert!(threads.iter().all(|thread| *thread == threads[0]), "{threads:?}");
-  drop(threads);
+  let seen = seen.lock().expect("no test panics");
+  assert_eq!(seen[0].1.as_deref(), Some("system-pinned-1"));
+  assert!(seen.iter().all(|thread| *thread == seen[0]), "{seen:?}");
+  drop(seen);
   let queue = Arc::downgrade(&executor.queue);
   drop(executor);
   wait_until("the thread ends", || queue.upgrade().is_none());
+}
+
+/// All tasks wait for one another, so they can only end when each one has a thread.
+#[test]
+fn entered_threads_run_their_tasks_at_the_same_time_and_leave_the_runtime_its_worker() {
+  const WORKERS: usize = 4;
+  for runtime in one_worker_runtimes() {
+    let executor = entered(&runtime, WORKERS);
+    let release = hold(&executor, WORKERS);
+    assert!(executor.is_at_full_throttle());
+    let ran = runtime.block_on(async { Handle::current().spawn(async { "runs" }).await });
+    assert_eq!(ran.expect("the task ends"), "runs", "the runtime goes on beside {WORKERS} blocked tasks");
+    drop(release);
+    let (sender, received) = channel();
+    submit(&executor, move || drop(Handle::current().spawn(async move { sender.send(()) })));
+    // The task of the runtime answers while the test drives it.
+    runtime.block_on(async {
+      while received.try_recv().is_err() {
+        yield_now().await
+      }
+    });
+  }
+}
+
+#[test]
+fn the_end_of_the_runtime_retires_the_entered_threads_and_starts_one_other() {
+  const WORKERS: usize = 3;
+  const TASKS: usize = 100;
+  for runtime in one_worker_runtimes() {
+    let executor = entered(&runtime, WORKERS);
+    let release = hold(&executor, 1);
+    // The runtime has not polled the watch yet when the test is its only thread.
+    drop(runtime);
+    wait_until("the idle threads leave", || executor.is_at_full_throttle());
+    let (sender, received) = channel();
+    (0..TASKS).for_each(|_| submit_name(&executor, &sender));
+    assert!(received.recv_timeout(dilated(QUIET)).is_err(), "a retired thread takes no further task");
+    drop(release);
+    (0..TASKS).for_each(|_| submit_name(&executor, &sender));
+    let names: BTreeSet<_> = (0..2 * TASKS).map(|_| receive(&received, "every task runs")).collect();
+    assert_eq!(names, BTreeSet::from([Some("entered-4".to_owned())]), "one thread after the first {WORKERS}");
+
+    let queue = Arc::downgrade(&executor.queue);
+    drop(executor);
+    wait_until("the other thread ends with the executor", || queue.upgrade().is_none());
+    assert!(received.recv_timeout(dilated(QUIET)).is_err(), "no task runs twice");
+  }
+}
+
+#[test]
+fn an_executor_that_is_shut_down_first_starts_no_other_thread() {
+  const WORKERS: usize = 3;
+  const TASKS: usize = 100;
+  for runtime in one_worker_runtimes() {
+    let executor = entered(&runtime, WORKERS);
+    let release = hold(&executor, WORKERS);
+    let (sender, received) = channel();
+    (0..TASKS).for_each(|_| submit_name(&executor, &sender));
+    executor.shutdown();
+    drop(runtime);
+    drop(release);
+    let names: BTreeSet<_> = (0..TASKS).filter_map(|_| receive(&received, "every task runs")).collect();
+    let own = (1..=WORKERS).map(|number| format!("entered-{number}")).collect();
+    assert!(names.is_subset(&own), "{names:?}");
+    wait_until("the threads leave", || executor.queue.is_over());
+    executor.execute(Runnable::new(|| {})).expect_err("a closed executor refuses");
+  }
+}
+
+/// The queue closes after its workers have been told to leave, or has been closed before the
+/// runtime drops them. Either way it has taken a task that none of them runs.
+#[test]
+fn a_closed_executor_runs_what_it_took_after_the_end_of_the_runtime() {
+  for closes_first in [false, true] {
+    let runtime = Builder::new_current_thread().build().expect("a runtime");
+    let (executor, release) = if closes_first {
+      (tasks(runtime.handle(), 2, 32), None)
+    } else {
+      let executor = entered(&runtime, 1);
+      let release = hold(&executor, 1);
+      (executor, Some(release))
+    };
+    let (sender, received) = channel();
+    submit_name(&executor, &sender);
+    if closes_first {
+      executor.shutdown();
+      drop(runtime);
+    } else {
+      drop(runtime);
+      executor.shutdown();
+    }
+    drop(release);
+    let name = if closes_first { "pool-1" } else { "entered-2" };
+    assert_eq!(receive(&received, "the task runs").as_deref(), Some(name));
+    wait_until("the thread leaves", || executor.queue.is_over());
+  }
+}
+
+/// Reports when it is dropped, and what its executor says to another task then.
+struct Dropped(Arc<TokioDispatcherExecutor>, Sender<bool>);
+
+impl Drop for Dropped {
+  fn drop(&mut self) {
+    self.1.send(self.0.execute(Runnable::new(|| {})).is_err()).ok();
+  }
+}
+
+/// The test is the only thread, and the system starts no other one.
+#[test]
+#[cfg_attr(not(unix), ignore = "the test harness has no thread for the test in the second process")]
+fn without_another_thread_the_end_of_the_runtime_drops_what_waits_and_refuses_the_rest() {
+  if !in_a_process_without_threads(
+    "dispatcher::tokio_dispatcher_executor::tests::without_another_thread_the_end_of_the_runtime_drops_what_waits_and_refuses_the_rest",
+  ) {
+    return;
+  }
+  let runtime = Builder::new_current_thread().build().expect("a runtime");
+  let executor = pool(&runtime, 2);
+  let (dropped, drops) = channel();
+  let ran = Arc::new(AtomicBool::new(false));
+  for _ in 0..3 {
+    let (probe, ran) = (Dropped(Arc::clone(&executor), dropped.clone()), Arc::clone(&ran));
+    submit(&executor, move || {
+      ran.store(true, Ordering::SeqCst);
+      drop(probe);
+    });
+  }
+  drop(runtime);
+  assert_eq!(drops.try_iter().collect::<Vec<_>>(), [true; 3], "each task is dropped once, outside the lock");
+  assert!(!ran.load(Ordering::SeqCst));
+  assert!(executor.queue.is_over());
+  executor.execute(Runnable::new(|| {})).expect_err("nobody is left to run a task");
+}
+
+#[test]
+#[cfg_attr(not(unix), ignore = "the test harness has no thread for the test in the second process")]
+fn an_executor_whose_threads_do_not_start_refuses_with_the_reason() {
+  if !in_a_process_without_threads(
+    "dispatcher::tokio_dispatcher_executor::tests::an_executor_whose_threads_do_not_start_refuses_with_the_reason",
+  ) {
+    return;
+  }
+  let runtime = Builder::new_current_thread().build().expect("a runtime");
+  let pinned = TokioDispatcherExecutor::on_thread(&threads(runtime.handle(), "pinned", 32));
+  for executor in [entered(&runtime, 3), pinned] {
+    let Err(ExecutionFailure::Rejected(rejected)) = executor.execute(Runnable::new(|| {})) else {
+      panic!("no thread runs the task");
+    };
+    let cause = rejected.cause().and_then(|cause| cause.downcast_ref::<Arc<io::Error>>());
+    assert!(cause.is_some(), "the system gave a reason");
+  }
 }
