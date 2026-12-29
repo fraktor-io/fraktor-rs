@@ -50,3 +50,10 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-112
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:117-120
+- id: EARS-SSM-007
+  parent: SRS-SSM-002
+  pattern: unwanted
+  text: もし新しい Source の実体化が失敗した場合、switchMap はその失敗で止まらなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:97-115

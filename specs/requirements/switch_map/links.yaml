@@ -19,6 +19,7 @@ scenarios:
   SCN-SSM-001:
     quint_runs:
     - lastSubstreamCompletesStageTest
+    - waitingSourceCompletesTheStreamTest
     quint_invariants:
     - completesOnlyAfterLastSubstream
     - neverBackpressuresUpstream
@@ -30,24 +31,26 @@ scenarios:
     - subFinish
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs::switch_map_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65-84
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120
   SCN-SSM-002:
     quint_runs:
     - switchCancelsPreviousTest
+    - switchDropsTheWaitingElementTest
+    - overtakenElementIsDroppedTest
     quint_invariants:
     - singleLiveSubstream
     - noStaleEmission
     quint_actions:
     - mainPush
     - subPush
-    - staleEventDropped
+    - overtakenElement
     - downstreamPull
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs::switch_map_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:59-63
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-115
@@ -63,26 +66,30 @@ scenarios:
     - mainFinish
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs::switch_map_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65
   SCN-SSM-004:
     quint_runs:
     - mainFailureCancelsSubstreamTest
+    - mapFailureCancelsSubstreamTest
     - substreamFailureBubblesUpTest
+    - lateSubstreamFailureBubblesUpTest
     - downstreamCancelCancelsSubstreamTest
+    - downstreamCancelReachesAHoldingSourceTest
     quint_invariants:
     - stoppedCancelsSubstream
     quint_actions:
     - mainPush
     - subPush
     - mainFail
+    - mapFails
     - subFail
     - downstreamCancel
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs::switch_map_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:131
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:122-129
@@ -94,14 +101,29 @@ scenarios:
     - completesOnlyAfterLastSubstream
     quint_actions:
     - mainPush
-    - staleEventDropped
+    - overtakenFinish
     - mainFinish
     - subFinish
     mbt_replays: [mbt-replays/stream-switch-map.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/operators/switch_map/switch_stage_test.rs::replays_switch_map
+    - crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs::switch_map_replays_the_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120
+  SCN-SSM-006:
+    quint_runs:
+    - brokenSourceFailsTheStreamTest
+    quint_invariants:
+    - failuresFailTheStream
+    - stoppedCancelsSubstream
+    quint_actions:
+    - mainPush
+    - mainPushBroken
+    mbt_replays: [mbt-replays/stream-switch-map.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/switch_map_mbt_test.rs::switch_map_replays_the_runs
+    - crates/stream-testkit/bundle/tests/switch_stage_test.rs::a_source_that_cannot_be_materialized_fails_the_stream
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:97-115
 negative_control_runs:
   bugSwitchKeepsPreviousTest:
     ears_ids:
@@ -138,6 +160,24 @@ negative_control_runs:
     - EARS-SSM-006
     breaks:
     - singleLiveSubstream
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
+  bugLeaveWithoutCancelTest:
+    ears_ids:
+    - EARS-SSM-004
+    breaks:
+    - stoppedCancelsSubstream
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
+  bugMapFailureKeepsPreviousTest:
+    ears_ids:
+    - EARS-SSM-004
+    breaks:
+    - stoppedCancelsSubstream
+    mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
+  bugBrokenSourceIsIgnoredTest:
+    ears_ids:
+    - EARS-SSM-007
+    breaks:
+    - failuresFailTheStream
     mbt_replays: [mbt-replays/stream-switch-map-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
@@ -192,10 +232,9 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
   case: bubble up substream materialization exception
   scenarios:
-  - SCN-SSM-004
+  - SCN-SSM-006
   gaps:
   - GAP-SSM-001
-  - GAP-SSM-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
   case: cancel substream when failing from main stream
   scenarios:
@@ -249,5 +288,5 @@ gaps:
 - id: GAP-SSM-002
   kind: cross-stage-dependency
   issue: '#76'
-  note: 部分ストリームの materialize（SubSinkInlet・subFusingMaterializer）と属性の継承は段 7（#1895）の
-    SubFlow 基盤に依存
+  note: 属性の継承は SwitchStage が行い、crates/stream-testkit/bundle/tests/switch_stage_test.rs で確かめる。Quint
+    の契約は属性を持たない

@@ -14,113 +14,63 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Switching to the most recent inner source (`impl/fusing/Switch.scala`).
-
-#[cfg(test)]
-#[path = "switch_stage_test.rs"]
-mod tests;
+//! Switching to the most recent inner source through a [`SubSinkInlet`] (`impl/fusing/Switch.scala`).
 
 use alloc::{boxed::Box, vec};
 use core::marker::PhantomData;
 
-use super::{switch_sub_sink::SubDemand, SwitchSubSink};
 use crate::kernel::{
+  attributes::Attributes,
+  dsl::{Sink, Source},
   error::StreamError,
-  operators::{FlowStage, SharedCore},
+  operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  substream::SubstreamEvent,
-  sync::{Arc, LockCell},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  substream::sink::{SubSink, SubSinkInlet, SubSinkInletHandler},
   traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-// `None` is an empty source, which replaces the current source without being materialized.
-type InnerSource<T> = Option<Box<dyn FnOnce(SwitchSubSink<T>) + Send>>;
-type SubEvents<T> = AsyncCallback<(u64, SubstreamEvent<T>)>;
-
-/// Emits the elements of the most recent inner source and cancels the previous one
-/// (`Flow.switchMap`).
+/// Emits the elements of the most recent inner [`Source`] and cancels the previous one
+/// (`Flow.switchMap`, behind a `map` that creates the sources).
 ///
-/// Each inlet element is an `Option<Box<dyn FnOnce(SwitchSubSink<T>) + Send>>`. `Some`
-/// materializes an inner source by handing it its [`SwitchSubSink`], and `None` stands for an
-/// empty source. Upstream is never backpressured. The stage completes once upstream has finished
-/// and the last inner source has completed.
-pub struct SwitchStage<T> {
-  element: PhantomData<fn() -> T>,
+/// The stage runs each source fused into its own island, beneath its own attributes. A source that
+/// cannot be materialized fails the stage. Upstream is never backpressured. The stage completes once
+/// upstream has finished and the last inner source has completed.
+pub struct SwitchStage<T, M = NotUsed> {
+  source: PhantomData<fn() -> Source<T, M>>,
 }
 
-impl<T> SwitchStage<T> {
+impl<T, M> SwitchStage<T, M> {
   /// Creates the stage.
   #[must_use]
   pub const fn new() -> Self {
-    Self { element: PhantomData }
+    Self { source: PhantomData }
   }
 }
 
-impl<T> Default for SwitchStage<T> {
+impl<T, M> Default for SwitchStage<T, M> {
   fn default() -> Self {
     Self::new()
   }
 }
 
-struct Current<T> {
-  generation: u64,
-  demand: Arc<LockCell<SubDemand>>,
-  element: Option<T>,
-  closed: bool,
-}
-
-impl<T> Current<T> {
-  fn pull(&self) {
-    if let Some(waker) = self.demand.with(SubDemand::pull) {
-      waker.wake();
-    }
-  }
-}
-
-// Releasing the current source, on a switch, a removal or a stop, cancels it (`cancelCurrentSource`).
-impl<T> Drop for Current<T> {
-  fn drop(&mut self) {
-    if let Some(waker) = self.demand.with(SubDemand::cancel) {
-      waker.wake();
-    }
-  }
-}
-
 struct Switch<T> {
-  current: Option<Current<T>>,
-  generation: u64,
+  /// The inlet behind the current inner source (`source`, `Switch.scala:52`).
+  current: Option<SubSinkInlet<T>>,
 }
 
 impl<T: Send + 'static> Switch<T> {
-  const fn new() -> Self {
-    Self { current: None, generation: 0 }
+  /// `cancelCurrentSource` with the removal that follows it (`Switch.scala:87-88,122-129`).
+  fn cancel_current(&mut self) {
+    if let Some(current) = self.current.take() {
+      current.cancel(None);
+    }
   }
 
-  fn switch_to(
-    &mut self,
-    cx: &mut StageContext<'_>,
-    source: InnerSource<T>,
-    events: &SubEvents<T>,
-  ) -> Result<(), StreamError> {
-    self.current = None;
-    if let Some(materialize) = source {
-      self.generation =
-        self.generation.checked_add(1).ok_or_else(|| StreamError::from_message("switch generation exhausted"))?;
-      let demand = Arc::new(LockCell::new(SubDemand::pulled()));
-      let sink = SwitchSubSink::new(self.generation, Arc::downgrade(&demand), events.clone());
-      self.current = Some(Current { generation: self.generation, demand, element: None, closed: false });
-      materialize(sink);
-    }
-    if !cx.has_been_pulled(IN) && !cx.is_closed_in(IN) {
-      cx.pull(IN).map_err(StreamError::from_protocol)?;
-    }
-    Ok(())
-  }
-
+  /// `removeCurrentSource(completeIfClosed = true)` (`Switch.scala:117-120`).
   fn remove_current(&mut self, cx: &mut StageContext<'_>) {
     self.current = None;
     if cx.is_closed_in(IN) {
@@ -128,69 +78,90 @@ impl<T: Send + 'static> Switch<T> {
     }
   }
 
+  /// `tryPushOut` (`Switch.scala:73-84`).
   fn push_out(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let Some(current) = self.current.as_mut() else {
+    let Some(current) = self.current.as_ref().filter(|current| current.is_available()) else {
       return Ok(());
     };
-    let Some(element) = current.element.take() else {
-      return Ok(());
-    };
-    cx.push(OUT, element).map_err(StreamError::from_protocol)?;
-    if current.closed {
+    cx.push(OUT, current.grab()?).map_err(StreamError::from_protocol)?;
+    if current.is_closed() {
       self.remove_current(cx);
-    } else {
-      current.pull();
-    }
-    Ok(())
-  }
-
-  fn on_sub_event(
-    &mut self,
-    cx: &mut StageContext<'_>,
-    generation: u64,
-    event: SubstreamEvent<T>,
-  ) -> Result<(), StreamError> {
-    // The stage drops what a superseded source sends, and what the current one sends after closing
-    // (`SubSinkInlet` ignores everything once closed).
-    let Some(current) = self.current.as_mut().filter(|current| current.generation == generation && !current.closed)
-    else {
-      drop(event);
       return Ok(());
-    };
-    match event {
-      | SubstreamEvent::Element(element) => {
-        if cx.is_available_out(OUT) {
-          cx.push(OUT, element).map_err(StreamError::from_protocol)?;
-          current.pull();
-        } else {
-          current.element = Some(element);
-        }
-      },
-      | SubstreamEvent::Complete => {
-        current.closed = true;
-        if current.element.is_none() {
-          self.remove_current(cx);
-        }
-      },
-      | SubstreamEvent::Fail(error) => cx.fail_stage(error),
     }
-    Ok(())
+    current.pull()
   }
 }
 
-struct Input<T> {
-  core: SharedCore<Switch<T>>,
-  events: SubEvents<T>,
+/// Handler of the inlet behind an inner source (`Switch.scala:99-110`). A failure of the source fails
+/// the stage.
+struct FromCurrent<T>(SharedCore<Switch<T>>);
+
+impl<T: Send + 'static> SubSinkInletHandler<T> for FromCurrent<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>, inlet: &SubSinkInlet<T>) -> Result<(), StreamError> {
+    if !cx.is_available_out(OUT) {
+      return Ok(());
+    }
+    cx.push(OUT, inlet.grab()?).map_err(StreamError::from_protocol)?;
+    inlet.pull()
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>, inlet: &SubSinkInlet<T>) -> Result<(), StreamError> {
+    if inlet.is_available() {
+      return Ok(());
+    }
+    self.0.run(|switch| {
+      switch.remove_current(cx);
+      Ok(())
+    })
+  }
 }
 
-impl<T: Send + 'static> InHandler for Input<T> {
+struct Input<T, M> {
+  switch: SharedCore<Switch<T>>,
+  attributes: Attributes,
+  source: PhantomData<fn() -> Source<T, M>>,
+}
+
+impl<T: Send + 'static, M: Send + 'static> Input<T, M> {
+  /// `switchTo` (`Switch.scala:97-115`). The inlet is current before user code of the source runs, so
+  /// that the stage cancels it when the materialization fails.
+  fn switch_to(&self, cx: &mut StageContext<'_>, source: Source<T, M>) -> Result<(), StreamError> {
+    let inlet = SubSinkInlet::new(cx, "SwitchSink", FromCurrent(self.switch.clone()));
+    inlet.pull()?;
+    let sink = inlet.sink();
+    self.switch.run(|switch| {
+      switch.current = Some(inlet);
+      Ok(())
+    })?;
+    self.materialize(cx, source, sink)
+  }
+
+  /// Runs `source` in the island of this stage, beneath its attributes (`Switch.scala:113-114`).
+  fn materialize(&self, cx: &StageContext<'_>, source: Source<T, M>, sink: SubSink<T>) -> Result<(), StreamError> {
+    let host = cx
+      .sub_fusing_materializer()
+      .ok_or_else(|| StreamError::from_message("switchMap needs a materializer that runs its island"))?;
+    let graph = source.to(Sink::from_stage(sink)).under(&self.attributes).closed()?;
+    host.materialize_graph(&graph).map(drop)
+  }
+}
+
+impl<T: Send + 'static, M: Send + 'static> InHandler for Input<T, M> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let source = cx.grab::<InnerSource<T>>(IN)?;
-    self.core.run(|switch| switch.switch_to(cx, source, &self.events))
+    let source = cx.grab::<Source<T, M>>(IN)?;
+    self.switch.run(|switch| {
+      switch.cancel_current();
+      Ok(())
+    })?;
+    self.switch_to(cx, source)?;
+    if !cx.has_been_pulled(IN) && !cx.is_closed_in(IN) {
+      cx.pull(IN).map_err(StreamError::from_protocol)?;
+    }
+    Ok(())
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|switch| {
+    self.switch.run(|switch| {
       if switch.current.is_none() {
         cx.complete_stage();
       }
@@ -207,33 +178,12 @@ impl<T: Send + 'static> OutHandler for Output<T> {
   }
 }
 
-fn switch_logic<T: Send + 'static>(
-  core: &SharedCore<Switch<T>>,
-  in_conn: usize,
-  out_conn: usize,
-  cx: &CreateContext<'_>,
-) -> StageLogic {
-  let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
-  logic.set_label("switch");
-  logic.set_attributes(cx.inherited());
-  let wake = core.clone();
-  let events = logic.async_callback(move |cx, (generation, event): (u64, SubstreamEvent<T>)| {
-    wake.run(|switch| switch.on_sub_event(cx, generation, event))
-  });
-  logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
-  logic.set_in_handler(0, Box::new(Input { core: core.clone(), events }));
-  logic.set_out_handler(0, Box::new(Output(core.clone())));
-  let stop = core.clone();
-  logic.set_post_stop_fallible(move || {
-    stop.run(|switch| {
-      switch.current = None;
-      Ok(())
-    })
-  });
-  logic
+impl<T: Send + 'static, M: Send + 'static> TypedFlowStage for SwitchStage<T, M> {
+  type In = Source<T, M>;
+  type Out = T;
 }
 
-impl<T: Send + 'static> FlowStage for SwitchStage<T> {
+impl<T: Send + 'static, M: Send + 'static> FlowStage for SwitchStage<T, M> {
   type Mat = NotUsed;
 
   fn create_logic_and_materialized_value(
@@ -242,7 +192,21 @@ impl<T: Send + 'static> FlowStage for SwitchStage<T> {
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let core = SharedCore::new(Switch::<T>::new(), "switch");
-    Ok((switch_logic(&core, in_conn, out_conn, cx), NotUsed))
+    let switch = SharedCore::new(Switch::<T> { current: None }, "switch");
+    let input =
+      Input { switch: switch.clone(), attributes: cx.inherited().clone(), source: PhantomData::<fn() -> Source<T, M>> };
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_label("switch");
+    logic.set_attributes(cx.inherited());
+    logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
+    logic.set_in_handler(0, Box::new(input));
+    logic.set_out_handler(0, Box::new(Output(switch.clone())));
+    logic.set_post_stop_fallible(move || {
+      switch.run(|switch| {
+        switch.cancel_current();
+        Ok(())
+      })
+    });
+    Ok((logic, NotUsed))
   }
 }
