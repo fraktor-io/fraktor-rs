@@ -35881,7 +35881,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 2B (#1886) で map 鎖・境界のみ・filter/drop/take・fuzzing seed 決定性を移植。残余演算子組合せは段 4 (#1889) で拡充する。"
+    reason: "18 of 24 cases are ported on the production operators. Six are open. InterpreterSpec.scala:94, 119 and 161 need the Filter that pulls in preStart and buffers one element (Ops.scala:105-140); the filter of FlowWithContext pulls on demand only. Lines 144, 161 and 528 expect Cancel(StageWasCompleted) (GraphStage.scala:926); complete_stage cancels with None, which also stands for NoMoreElementsNeeded. Line 501 expects the logged IllegalArgumentException `Cannot pull closed port` (GraphStage.scala:745); StreamError::from_protocol makes a message error `port protocol violation: CannotPullClosedPort`."
   needs:
     testkit: ['extends-stream-spec', 'event-filter']
     premise_flags: []
@@ -35890,12 +35890,19 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 4
-    passing: 4
+    ported: 18
+    passing: 18
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/interpreter_spec.rs
+    tests_not_counted:
+    - test: implement_filter_take_and_drop_correctly
+      kind: auxiliary
+      reason: "Checks filter, drop and take of FlowWithContext in one chain (#1886). InterpreterSpec has no case for it."
+    - test: fuzzing_mode_with_deterministic_seed_delivers_all_elements
+      kind: auxiliary
+      reason: "Checks the deterministic seed of the fuzzing mode of GraphInterpreter (#1886). InterpreterSpec has no case for it."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterStressSpec.scala
   name: stream-tests:InterpreterStressSpec
@@ -35933,7 +35940,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 2B (#1886) で外部失敗・Stop/Resume・Grouped 連携・Expand 失敗の 8 群を移植。"
+    reason: "8 of 9 cases are ported on the production operators. InterpreterSupervisionSpec.scala:175 is open: when an element arrives without demand, Pekko only asks hasNext and fails at the next pull (Ops.scala:1253-1262,1276-1293), but ExpandStage takes the next element at once (ExpandCore::has_next) and fails when the element arrives."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -36347,7 +36354,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 2B (#1886) で preStart/postStop 順序・ゼロポート・preStart/postStop 失敗・pushAndFinish の 8 群を移植。"
+    reason: "All 13 upstream cases are ported and pass. cases.total stays null until the requirements-trace static snapshot scanner parses TestSetup cases (#1846)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'expect-no-message']
     premise_flags: []
@@ -36356,8 +36363,8 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 8
-    passing: 8
+    ported: 13
+    passing: 13
     excluded: []
   rust:
     crate: fraktor-stream-testkit
