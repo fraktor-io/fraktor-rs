@@ -86,17 +86,14 @@ module serialization_bindings_contract {
   // fraktor-added: the one state variable.
   var state: State
 
-  // The interfaces of the class, with itself.
+  // Whether a binding for `base` covers the class, including the class itself.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:83-113
-  pure def supertypes(c: Class): Set[Class] = match c {
-    | AnotherInterface => Set(AnotherInterface, Marker)
-    | AnotherMessage => Set(AnotherMessage, AnotherInterface, Marker)
-    | BothJava => Set(BothJava, Marker, Serializable)
-    | BothMarkers => Set(BothMarkers, Marker, Marker2)
-    | Character => Set(Character, Serializable)
-    | BigDecimal => Set(BigDecimal, Serializable)
-    | NoVerification => Set(NoVerification, Serializable)
-    | _ => Set(c)
+  pure def covers(base: Class, c: Class): bool = or {
+    base == c,
+    base == Marker and (c == AnotherInterface or c == AnotherMessage or c == BothJava or c == BothMarkers),
+    base == AnotherInterface and c == AnotherMessage,
+    base == Marker2 and c == BothMarkers,
+    base == Serializable and (c == BothJava or c == Character or c == BigDecimal or c == NoVerification),
   }
 
   // Whether the name of the class begins with `org.apache.pekko.`.
@@ -116,15 +113,19 @@ module serialization_bindings_contract {
     events: List(),
   }
 
-  // Puts a binding in front of the first one of a supertype.
+  // Shift rows starting at the first supertype. Carrying the displaced row adds just
+  // one slot to Apalache's sequence bound per insertion.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:514-522
   pure def inserted(sorted: List[Binding], b: Binding): List[Binding] = {
-    val above = sorted.indices().filter(i => sorted[i].class.in(supertypes(b.class)))
-    if (above == Set()) sorted.append(b)
-    else {
-      val place = above.fold(sorted.length(), (least, i) => if (i < least) i else least)
-      sorted.slice(0, place).append(b).concat(sorted.slice(place, sorted.length()))
-    }
+    val result = sorted.foldl({ rows: List(), pending: b, shifting: false }, (acc, row) => {
+      val shift = acc.shifting or covers(row.class, b.class)
+      {
+        rows: acc.rows.append(if (shift) acc.pending else row),
+        pending: if (shift) row else b,
+        shifting: shift,
+      }
+    })
+    result.rows.append(result.pending)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:510-523
@@ -150,30 +151,29 @@ module serialization_bindings_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:319-320
   pure def candidates(rows: List[Binding], c: Class): List[Binding] =
-    rows.select(b => b.class.in(supertypes(c)))
+    rows.select(b => covers(b.class, c))
 
+  // At most two distinct bound classes can cover a lookup (see `candidateBoundTest`).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:309-314
-  pure def unique(found: List[Binding]): bool = or {
-    found.length() == 1,
-    found.indices().forall(i => found[i].class.in(supertypes(found[0].class))),
-    found.indices().forall(i => found[i].serializer == found[0].serializer),
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:328-332
-  pure def withoutJava(found: List[Binding]): List[Binding] = found.select(b => b.serializer != Java)
+  pure def unique(found: List[Binding]): bool =
+    if (found.length() < 2) true
+    else covers(found[1].class, found[0].class) or found[0].serializer == found[1].serializer
 
   // The binding whose serializer the lookup takes.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:324-345
   pure def chosen(found: List[Binding]): Binding =
-    if (unique(found)) found[0] else withoutJava(found)[0]
+    if (unique(found) or found[0].serializer != Java) found[0] else found[1]
+
+  // Two unrelated choices remain only if neither serializer is Java.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:326-339
+  pure def hasSeveral(found: List[Binding]): bool =
+    if (unique(found)) false else found[0].serializer != Java and found[1].serializer != Java
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:339-344
   pure def severalEvents(c: Class, found: List[Binding]): List[Event] =
-    if (unique(found) or unique(withoutJava(found))) List()
-    else {
-      val names = withoutJava(found).foldl(List(), (named, b) => named.append(b.serializer))
-      List({ message: Several, class: c, serializers: names })
-    }
+    if (hasSeveral(found))
+      List({ message: Several, class: c, serializers: List(found[0].serializer, found[1].serializer) })
+    else List()
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:587-600
   pure def warnsOfJava(settings: Settings, b: Binding): bool = and {
@@ -225,9 +225,7 @@ module serialization_bindings_contract {
   // The serializers of the bindings that cover the class.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:299-301
   pure def covering(s: State, c: Class): Set[Serializer] =
-    OFFERED.union(Set({ class: Serializable, serializer: Java }))
-      .filter(b => b.class.in(supertypes(c)) and s.bindings.indices().exists(i => s.bindings[i] == b))
-      .map(b => b.serializer)
+    s.bindings.indices().filter(i => covers(s.bindings[i].class, c)).map(i => s.bindings[i].serializer)
 
   // fraktor-added: how many events of the last step have this message.
   pure def told(events: List[Event], message: Message): int =
@@ -292,7 +290,7 @@ module serialization_bindings_contract {
   action overlap: bool = all {
     state.phase == Running,
     not(state.known.keys().contains(BothMarkers)),
-    severalEvents(BothMarkers, candidates(state.bindings, BothMarkers)).length() > 0,
+    hasSeveral(candidates(state.bindings, BothMarkers)),
     state' = lookedUp(state, BothMarkers, true),
   }
 
@@ -343,7 +341,7 @@ module serialization_bindings_contract {
   action mutantBothLog: bool = all {
     state.phase == Running,
     not(state.known.keys().contains(BothMarkers)),
-    severalEvents(BothMarkers, candidates(state.bindings, BothMarkers)).length() > 0,
+    hasSeveral(candidates(state.bindings, BothMarkers)),
     state' = {
       val once = lookedUp(state, BothMarkers, true)
       { ...once, events: once.events.append(once.events[2]) }
@@ -354,7 +352,7 @@ module serialization_bindings_contract {
   action mutantQuietChoice: bool = all {
     state.phase == Running,
     not(state.known.keys().contains(BothMarkers)),
-    severalEvents(BothMarkers, candidates(state.bindings, BothMarkers)).length() > 0,
+    hasSeveral(candidates(state.bindings, BothMarkers)),
     state' = {
       val told = lookedUp(state, BothMarkers, false)
       { ...told, events: told.events.tail() }
@@ -408,7 +406,7 @@ module serialization_bindings_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:510-513
   val subtypesFirst: bool = state.phase == Running implies
     state.bindings.indices().forall(i => state.bindings.indices().forall(j =>
-      i < j implies not(state.bindings[i].class.in(supertypes(state.bindings[j].class)))))
+      i < j implies not(covers(state.bindings[i].class, state.bindings[j].class))))
 
   // Only a class that no binding covers has no serializer.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:321-322
@@ -484,6 +482,11 @@ module serialization_bindings_contract {
     javaUseIsTold,
     noVerificationIsExemptWhenOff,
   }
+
+  // fraktor-added: check the bound used by `unique` against every possible binding class.
+  run candidateBoundTest = configured({ usage: false, noVerification: false })
+    .expect(CLASSES.forall(c =>
+      OFFERED.map(b => b.class).union(Set(Serializable)).filter(base => covers(base, c)).size() <= 2))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:241-246
   run mostSpecificBindingFirstTest = init
