@@ -1069,6 +1069,19 @@
     ],
     "scope": "The URL texts that `include url()` takes: protocol, `jar:` archive, fragment, user information, host characters, IPv6 address and zone, port, and `mailto:` (#3101, #3160). The path named by a file URL origin (#1024)."
   },
+  "config-include-formats": {
+    "lean": [
+      "tools/lean/product/ConfigInclude/Formats.lean#include_suffix_spec",
+      "tools/lean/product/ConfigInclude/Formats.lean#include_formats_spec"
+    ],
+    "mbt": [
+      "config-include-sandbox"
+    ],
+    "quint": [
+      "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt#hoconComesLast"
+    ],
+    "scope": "The format of an exact include target and the order in which a resolver reads the formats of a basename (#1022)."
+  },
   "config-include-limits": {
     "lean": [
       "tools/lean/product/ConfigInclude/PathPolicy.lean#path_judge_meets_spec",

@@ -6,6 +6,7 @@
     "crates/config/domain/src/include/include_budget.rs",
     "crates/config/domain/src/include/include_error.rs",
     "crates/config/domain/src/include/include_finding.rs",
+    "crates/config/domain/src/include/include_format.rs",
     "crates/config/domain/src/include/include_path_policy.rs",
     "crates/config/domain/src/include/ipv6_rule.rs",
     "crates/config/domain/src/include/path_verdict.rs",
@@ -21,7 +22,7 @@
   "axioms_file": "product/ConfigInclude/Axioms.lean",
   "extract": {
     "crate_dir": "crates/config/domain",
-    "start_from": "crate::include::include_budget::IncludeBudget::new,crate::include::include_budget::IncludeBudget::enter,crate::include::include_budget::IncludeBudget::leave,crate::include::include_budget::IncludeBudget::consume,crate::include::include_finding::IncludeFinding::decide,crate::include::include_path_policy::IncludePathPolicy::judge,crate::include::target_base::TargetBase::decide,crate::include::url_rule::UrlRule::judge,crate::include::url_rule::UrlRule::file_path_start",
+    "start_from": "crate::include::include_budget::IncludeBudget::new,crate::include::include_budget::IncludeBudget::enter,crate::include::include_budget::IncludeBudget::leave,crate::include::include_budget::IncludeBudget::consume,crate::include::include_finding::IncludeFinding::decide,crate::include::include_format::IncludeFormat::probes,crate::include::include_path_policy::IncludePathPolicy::judge,crate::include::target_base::TargetBase::decide,crate::include::url_rule::UrlRule::judge,crate::include::url_rule::UrlRule::file_path_start",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ConfigInclude.llbc",

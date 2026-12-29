@@ -2980,6 +2980,7 @@ pub enum fraktor_config_domain::env::EnvLookup	config-kernel-env
 pub enum fraktor_config_domain::env::MangleError	config-env-domain
 pub enum fraktor_config_domain::include::IncludeError	config-include-limits
 pub enum fraktor_config_domain::include::IncludeFinding	config-include-limits
+pub enum fraktor_config_domain::include::IncludeFormat	config-include-formats
 pub enum fraktor_config_domain::include::IncludePathPolicy	config-include-limits
 pub enum fraktor_config_domain::include::PathVerdict	config-include-limits
 pub enum fraktor_config_domain::include::TargetBase	config-include-limits
@@ -5927,6 +5928,7 @@ pub fn fraktor_config_domain::include::IncludeBudget::leave(&mut self) -> Result
 pub fn fraktor_config_domain::include::IncludeBudget::max_bytes(self) -> u64	stored-value
 pub fn fraktor_config_domain::include::IncludeBudget::max_depth(self) -> u32	stored-value
 pub fn fraktor_config_domain::include::IncludeBudget::new(max_depth: u32, max_bytes: u64) -> Self	config-include-limits
+pub fn fraktor_config_domain::include::IncludeFormat::probes(target: &[u8]) -> (Self, Option<Self>)	config-include-formats
 pub fn fraktor_config_domain::include::IncludePathPolicy::judge(self, path: &[u8]) -> PathVerdict	config-include-limits
 pub fn fraktor_config_domain::include::UrlRule::file_path_start(input: &[u8]) -> Option<usize>	config-include-domain
 pub fn fraktor_config_domain::include::UrlRule::judge(input: &[u8]) -> UrlVerdict	config-include-domain
@@ -6052,6 +6054,7 @@ pub fn fraktor_config_kernel::include::IncludeOptions::path_policy(self) -> Incl
 pub fn fraktor_config_kernel::include::IncludeOptions::with_max_bytes(mut self, max_bytes: u64) -> Self	config-kernel-include
 pub fn fraktor_config_kernel::include::IncludeOptions::with_max_depth(mut self, max_depth: u32) -> Self	config-kernel-include
 pub fn fraktor_config_kernel::include::IncludeOptions::with_path_policy(mut self, path_policy: IncludePathPolicy) -> Self	config-kernel-include
+pub fn fraktor_config_kernel::include::request_for(includer: &str, target: &str, kind: IncludeKind, required: bool) -> IncludeRequest	config-include-formats
 pub fn fraktor_config_kernel::render::RenderOptions::concise() -> Self	config-kernel-json
 pub fn fraktor_config_kernel::render::RenderOptions::with_formatted(mut self, formatted: bool) -> Self	config-kernel-json
 pub fn fraktor_config_kernel::render::RenderOptions::with_json(mut self, json: bool) -> Self	config-kernel-json
@@ -6125,10 +6128,11 @@ pub fn fraktor_config_port::EnvProvider::get(&self, name: &str) -> Result<Option
 pub fn fraktor_config_port::EnvProvider::names_with_prefix(&self, prefix: &str) -> Result<Vec<String>, EnvError>	config-kernel-env
 pub fn fraktor_config_port::IncludeError::new(reason: impl Into<String>) -> Self	config-kernel-include
 pub fn fraktor_config_port::IncludeError::reason(&self) -> &str	config-kernel-include
+pub fn fraktor_config_port::IncludeRequest::formats(&self) -> (SourceSyntax, Option<SourceSyntax>)	config-include-formats
 pub fn fraktor_config_port::IncludeRequest::includer(&self) -> &str	config-kernel-include
 pub fn fraktor_config_port::IncludeRequest::is_required(&self) -> bool	config-kernel-include
 pub fn fraktor_config_port::IncludeRequest::kind(&self) -> IncludeKind	config-kernel-include
-pub fn fraktor_config_port::IncludeRequest::new(includer: impl Into<String>, target: impl Into<String>, kind: IncludeKind, required: bool) -> Self	config-kernel-include
+pub fn fraktor_config_port::IncludeRequest::new(includer: impl Into<String>, target: impl Into<String>, kind: IncludeKind, required: bool, formats: (SourceSyntax, Option<SourceSyntax>)) -> Self	config-kernel-include
 pub fn fraktor_config_port::IncludeRequest::target(&self) -> &str	config-kernel-include
 pub fn fraktor_config_port::IncludeResolver::resolve(&self, request: &IncludeRequest) -> Result<IncludeOutcome, IncludeError>	config-kernel-include
 pub fn fraktor_coordination::lease::Lease::acquire(&self) -> LeaseFuture	coordination-lease
@@ -10407,6 +10411,8 @@ pub fraktor_config_domain::include::IncludeError::DepthUnderflow	config-include-
 pub fraktor_config_domain::include::IncludeFinding::Documents	config-include-limits
 pub fraktor_config_domain::include::IncludeFinding::EmptyObject	config-include-limits
 pub fraktor_config_domain::include::IncludeFinding::Failure	config-include-limits
+pub fraktor_config_domain::include::IncludeFormat::Conf	config-include-formats
+pub fraktor_config_domain::include::IncludeFormat::Json	config-include-formats
 pub fraktor_config_domain::include::IncludePathPolicy::AllowOutsideRoot	config-include-limits
 pub fraktor_config_domain::include::IncludePathPolicy::InsideRoot	config-include-limits
 pub fraktor_config_domain::include::PathVerdict::AboveRoot	config-include-limits

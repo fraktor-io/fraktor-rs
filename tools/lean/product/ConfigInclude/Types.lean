@@ -55,6 +55,14 @@ inductive include.include_finding.IncludeFinding where
 | EmptyObject : include.include_finding.IncludeFinding
 | Failure : include.include_finding.IncludeFinding
 
+/-- [fraktor_config_domain::include::include_format::IncludeFormat]
+    Source: 'crates/config/domain/src/include/include_format.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive include.include_format.IncludeFormat where
+| Json : include.include_format.IncludeFormat
+| Conf : include.include_format.IncludeFormat
+
 /-- [fraktor_config_domain::include::include_path_policy::IncludePathPolicy]
     Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 16:0-22:1
     Visibility: public -/

@@ -95,11 +95,11 @@ crates/config/domain/src/
     omission/  value_shape.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
-               include_finding.rs, target_base.rs, url_rule.rs, url_verdict.rs, authority_rule.rs,
-               byte_scan.rs, char_scan.rs, ipv6_rule.rs
+               include_finding.rs, include_format.rs, target_base.rs, url_rule.rs, url_verdict.rs,
+               authority_rule.rs, byte_scan.rs, char_scan.rs, ipv6_rule.rs
 ```
 
-いちばん大きいディレクトリは `resolve/` の 20 葉で、同じ接頭辞の繰り返しは最大 4（`include_`）である。
+いちばん大きいディレクトリは `resolve/` の 20 葉で、同じ接頭辞の繰り返しは最大 5（`include_`）である。
 
 ### 3.3 値オブジェクトと証明の対象
 
@@ -136,6 +136,7 @@ crates/config/domain/src/
 | `ListIndexProbe` | `${NAME[]}` について `NAME_0`、`NAME_1`、… を順に調べ、最初に欠けた添字で止まる（`HOCON.md` の "List values from environment variables"） | `ConfigEnv` | 最初の欠けで止まる。集めた数は欠けた添字に等しい。 |
 | `IncludePathPolicy`, `PathVerdict` | `include file(...)` の対象についての字面の方針：呼び出し側が許さない限り、絶対パスと、`..` で基準の根より上に出るパスを拒む。判定はどのプラットフォームでも同じである。先頭のスラッシュ、バックスラッシュ、ドライブ（`C:`）は絶対パスとし、`..` は、バックスラッシュが名前を区切る場合も区切らない場合も、根より上に出てはならない。空のパスと NUL バイトを含むパスは、どの方針でも無効とする | `ConfigInclude` | 受け入れたパスは正規化しても根より上に出ない。既定では絶対パスを拒む。許可したときは、構文として正しいパスをすべて受け入れる。 |
 | `TargetBase` | `include` 文の名前がどこから始まるか。相対の名前は include した文書から、`file(...)` の名前は基準の根から始まり、無効な名前はどこにも至らない。絶対の名前はそのまま使う（`HOCON.md:1148-1182`） | `ConfigInclude` | include した文書によって対象が変わるのは、`file(...)` の外にある正しい相対の名前だけである。 |
+| `IncludeFormat` | include で読み込むファイルの形式を決める（`HOCON.md:1080-1101`） | `ConfigInclude` | 名前が小文字の `.json` か `.conf` で終わるときは、その形式だけを選ぶ。それ以外のときは JSON、HOCON の順に両方を選ぶ。 |
 | `IncludeFinding` | 対象を探した後で、文が何を表すか。文書、空のオブジェクト、誤りのどれかである（`HOCON.md:1051-1072`） | `ConfigInclude` | 読み込みが失敗するのは、必須の対象に文書が無いときだけである。見つけたものは何も落とさない。 |
 | `IncludeBudget` | include の深さと読み込んだバイト数の合計に上限を設ける | `ConfigInclude` | 深さとバイト数は上限を超えない。入って出ると深さは元に戻る。 |
 | `UrlRule`, `UrlVerdict` | `include url(...)` の文字列が `java.net.URL` にとって URL かどうかを判定する。知っているプロトコル、`jar:` のアーカイブ1つ、フラグメントを除くこと、ユーザー情報、ホストの文字、角括弧の中の IPv6 アドレスとゾーン、ポートの形、`mailto:` の後に空白以外の文字があることを見る | `ConfigInclude` | どのバイト列でも判定が終わる。判定はリスト上の仕様と等しい。 |
@@ -157,7 +158,7 @@ pub trait IncludeResolver {
   fn resolve(&self, request: &IncludeRequest) -> Result<IncludeOutcome, IncludeError>;
 }
 
-pub struct IncludeRequest { /* includer origin, target path below the base root, kind (heuristic | file), required flag */ }
+pub struct IncludeRequest { /* includer origin, target path below the base root, kind, required flag, ordered formats */ }
 pub enum IncludeOutcome { Found(Vec<ConfigSource>), Missing }
 pub struct ConfigSource { /* origin description, syntax (Conf | Json), text: String */ }
 ```
@@ -165,6 +166,7 @@ pub struct ConfigSource { /* origin description, syntax (Conf | Json), text: Str
 `EnvError` と `IncludeError` は、I/O の失敗を「無い」ことと分けて持つ。`HOCON.md` の "Include semantics: missing files and required files" は、どの I/O の誤りを無視してよいかを実装に任せている。ここでの決まりは、無視してよいのは `Missing` だけ、ということである。必須でない include でも、それ以外の失敗はすべて誤りにする。
 
 - `Found` は文書をいくつか持てる。拡張子のない `include "x"` が、`x.json` とその次の `x.conf` を表すためである（§7）。空の並びは `Missing` と同じに扱う。
+- カーネルは `IncludeFormat::probes` の結果を `IncludeRequest::formats` でアダプターに渡す。形式が 1 つなら指定された名前のまま読み込み、2 つなら指定された順にそれぞれの拡張子を付けて読み込む。
 - `IncludeRequest::target` は、方針が判定したパスそのものである。推測の形では、include した側のディレクトリをカーネルが名前の前に付ける。`file(...)` の対象は、いつも基準の根からの相対である。`HOCON.md` が、この形は include した側からの相対にならないと書いているためである。
 - `Json` の文書の規則は、公開されている 1.4.9 の jar の `ConfigSyntax.JSON` が実行時に従う規則と同じである。コメント、引用符のない文字列、置換、`include` 文、`=`、足りないコンマや余分なコンマ、重複したキーを拒む。ただし、RFC 8259 に厳密な構文解析ではない。三重引用符の文字列、`007`・`-01`・`1.`・`-.5` という数、HOCON の空白は、jar と同じく受け付ける（#3637、#3640）。
 
@@ -368,14 +370,14 @@ crates/config/kernel/src/
              concatenation.rs, unresolved.rs
   resolve/   resolver.rs, resolve_options.rs, substitution.rs, delayed_merge.rs, self_reference.rs,
              env_fallback.rs, force_overrides.rs
-  include/   include_context.rs, include_options.rs
+  include/   include_context.rs, include_options.rs, request_for.rs
   query/     conversion.rs, duration_query.rs, size_query.rs, list_query.rs
   render/    render_options.rs, renderer.rs
 crates/config/port/src/
   lib.rs, env_provider.rs, env_error.rs, include_resolver.rs, include_request.rs,
   include_kind.rs, include_outcome.rs, include_error.rs, config_source.rs, source_syntax.rs
 crates/config/adaptor-std/src/
-  lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs, source_syntax_probe.rs
+  lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs
 crates/config/bundle/src/
   lib.rs, config_factory.rs, load_options.rs, reference_registry.rs, std_loader.rs
 ```
