@@ -222,6 +222,8 @@ The bundle `fraktor-actor` enables the `std` feature by default and also offers 
 
 ## Contributing
 
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the repository, check a change, and open a pull request. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as [SECURITY.md](SECURITY.md) describes. [ACCESSIBILITY.md](ACCESSIBILITY.md) covers accessibility support, known limitations, and how to report a barrier.
+
 [AGENTS.md](AGENTS.md) carries the rules every change follows, and its table pairs each rule with the local command that checks it. Pekko v2.0.0 semantics come first, and a test comes before the implementation of each case.
 
 ## Acknowledgements

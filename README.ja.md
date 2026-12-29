@@ -222,6 +222,8 @@ fn main() {
 
 ## 参加する
 
+環境の準備、変更の確かめ方、pull request の出し方は[CONTRIBUTING.md](CONTRIBUTING.md)で説明しています。参加する人は全員、[行動規範](CODE_OF_CONDUCT.md)に従います。脆弱性は公開の issue に書かず、[SECURITY.md](SECURITY.md)に従って非公開で報告してください。アクセシビリティの対応範囲と既知の制限、問題の報告方法は[ACCESSIBILITY.md](ACCESSIBILITY.md)にあります。この 4 つの文書は英語です。
+
 [AGENTS.ja.md](AGENTS.ja.md)に変更が従う規約をまとめています。規約ごとに、それを確かめるローカルのコマンドを表で対応づけています。Pekko v2.0.0 の意味論を基準とし、各ケースは実装の前にテストを書きます。
 
 ## 謝辞
