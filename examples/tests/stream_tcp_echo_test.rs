@@ -17,16 +17,25 @@
 //! Runs the server and the client of `stream_tcp_echo` over a free loopback port
 //! (`StreamTcpDocSpec.scala:49-68`).
 
-use std::{sync::Arc, time::Duration};
+use std::{
+  io::Read,
+  net::{Ipv4Addr, TcpListener, TcpStream},
+  sync::Arc,
+  thread,
+  time::Duration,
+};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, bytes::byte_string::ByteString};
 use fraktor_examples::{
   stream_io_support::StreamHost,
-  stream_tcp_echo::{EchoConnection, EchoFlows},
+  stream_tcp_echo::{EchoConnection, EchoFlows, LoopbackSocket},
 };
 use fraktor_stream_kernel::kernel::{error::StreamError, framing::FramingError};
-use fraktor_stream_port::{IoErrorKind, PortIoError};
+use fraktor_stream_port::{
+  tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort},
+  IoErrorKind, PortIoError,
+};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 fn host(name: &str) -> StreamHost {
@@ -100,4 +109,33 @@ fn a_refused_connection_fails_the_client() {
   let cause = error.downcast_ref::<PortIoError>().map(PortIoError::message);
   assert_eq!(cause, Some("connection refused"), "got: {error}");
   assert_eq!(answers.elements(), Vec::<String>::new());
+}
+
+/// The model of the socket leaves out a write that fills the buffers of the platform.
+#[test]
+fn a_close_waits_for_a_write_that_the_peer_holds_up() {
+  const SIZE: usize = 32 * 1024 * 1024;
+  let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
+  let stream = TcpStream::connect(listener.local_addr().expect("an address")).expect("a connection");
+  let (mut peer, _) = listener.accept().expect("a peer");
+  let mut socket = LoopbackSocket::new(stream).expect("a socket");
+  socket.write(vec![7; SIZE]).expect("an open connection");
+  socket.close(TcpCloseCommand::Close);
+  assert_eq!(socket.poll_event(), None, "the peer has read nothing yet");
+
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
+  peer.set_read_timeout(Some(limit)).expect("a timeout");
+  let reader = thread::spawn(move || {
+    let mut received = Vec::new();
+    peer.read_to_end(&mut received).map(|_| received.len())
+  });
+  let mut events = Vec::new();
+  while !reader.is_finished() {
+    events.extend(socket.poll_event());
+    thread::yield_now();
+  }
+  events.extend(socket.poll_event());
+
+  assert_eq!(reader.join().expect("no panic").expect("the end of the output"), SIZE);
+  assert_eq!(events, [TcpConnectionEvent::WriteAck, TcpConnectionEvent::Closed]);
 }
