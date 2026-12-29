@@ -1,0 +1,20 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/promise_ref_contract.qnt",
+  "source": "crates/actor/bundle/tests/promise_ref_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/pattern/promise_ref.rs",
+    "crates/actor/kernel/src/kernel/pattern/promise_ref/promise.rs",
+    "crates/actor/kernel/src/kernel/pattern/promise_ref/promise_sink.rs",
+    "crates/actor/kernel/src/kernel/pattern/temporary_reply.rs",
+    "crates/actor/kernel/src/kernel/pattern/shared_outcome.rs"
+  ],
+  "package": "fraktor-actor",
+  "target": "promise_ref_mbt_test",
+  "test": "a_promise_ref_leaves_every_broken_model",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

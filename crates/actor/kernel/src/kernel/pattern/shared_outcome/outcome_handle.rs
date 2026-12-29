@@ -38,6 +38,11 @@ impl<R> OutcomeHandle<R> {
     self.shared.as_ref().expect("only `on_complete` takes the place out, and it takes the handle")
   }
 
+  /// Whether there is a result.
+  pub(crate) fn is_completed(&self) -> bool {
+    self.shared().state.with(|state| matches!(state.phase, Phase::Completed(_)))
+  }
+
   /// Returns the result, or keeps `waker` until there is one. A result that never comes
   /// leaves the one that waits alone.
   pub(crate) fn poll(&self, waker: &Waker) -> Poll<Arc<R>> {

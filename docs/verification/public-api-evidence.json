@@ -3780,6 +3780,23 @@
     ],
     "scope": "PriorityQueue orders messages by MessagePriority rank and preserves FIFO arrival order within equal priorities when created in stable mode."
   },
+  "promise-ref": {
+    "mbt": [
+      "promise-ref"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#addressStopsWithThePromise",
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#noWatcherWaitsForAnEndedAddress",
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#onlyLateMessagesAreDeadLetters",
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#aMessageCompletesThePromiseTest",
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#aTimeoutThatIsNotPositiveMakesNoAddressTest",
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#onlyTheFirstMessageCountsTest",
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#aPromiseCompletedByHandStopsTheAddressTest",
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#aLateWatcherIsToldAtOnceTest",
+      "crates/actor/kernel/specs/interface/promise_ref_contract.qnt#aStopFailsThePromiseTest"
+    ],
+    "scope": "PromiseRef::new returns an address and a promise that the first message to the address completes. A Status completes it with its value or its cause, the timeout and a stop of the address fail it, and its owner may complete it. The address, its timer and its watchers end with the promise, and a later message is a dead letter. The promise-ref MBT runs the timer by hand and compares the name, the timer, the notice of a watcher and the dead letters. The negative control promise-ref-mutants rejects six broken versions, each at its own action. The unit tests of the kernel cover FutureRef and the text of PromiseRefError."
+  },
   "provider-dead-letters": {
     "quint": [
       "crates/actor/kernel/specs/interface/ask_start_contract.qnt#askZero",

@@ -286,6 +286,7 @@ mod pretty_duration_spec;
 mod primitive_serializers_public_contract_test;
 mod primitives_serialization_spec;
 mod priority_dispatcher_spec;
+mod promise_ref_spec;
 mod props_creation_spec;
 mod props_with_context_spec;
 mod provider_selection_property_test;
