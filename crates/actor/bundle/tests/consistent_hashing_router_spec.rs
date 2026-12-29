@@ -359,3 +359,21 @@ fn select_destination_with_defined_hash_mapping() {
     assert_eq!(destination(&mut system, &router2, envelope, &probe, &replies), expected, "{data}");
   }
 }
+
+// Pekko hashes a key that is neither bytes nor a string over the bytes its
+// serializer writes (`ConsistentHashing.scala:236`). `LongSerializer` and
+// `IntSerializer` write the low byte first (`PrimitiveSerializers.scala:42-52, 80-90`).
+#[test]
+fn an_integer_key_is_hashed_over_the_bytes_of_pekkos_primitive_serializers() {
+  let bytes = |key: ConsistentHashKey| match key {
+    | ConsistentHashKey::Bytes(bytes) => bytes,
+    | ConsistentHashKey::String(text) => panic!("an integer key became the string {text:?}"),
+  };
+  assert_eq!(bytes(17_i32.into()), [17, 0, 0, 0]);
+  assert_eq!(bytes(0x0102_0304_i32.into()), [4, 3, 2, 1]);
+  assert_eq!(bytes((-2_i32).into()), [0xfe, 0xff, 0xff, 0xff]);
+  assert_eq!(bytes(0x0102_0304_u32.into()), [4, 3, 2, 1]);
+  assert_eq!(bytes(0x0102_0304_0506_0708_i64.into()), [8, 7, 6, 5, 4, 3, 2, 1]);
+  assert_eq!(bytes((-2_i64).into()), [0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+  assert_eq!(bytes(0x0102_0304_0506_0708_u64.into()), [8, 7, 6, 5, 4, 3, 2, 1]);
+}
