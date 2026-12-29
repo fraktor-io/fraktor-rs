@@ -68,7 +68,7 @@ use serializer_registry::SerializerRegistry;
 /// Resolves serializers and routes messages through them on behalf of an actor system.
 ///
 /// The extension owns its bindings and the serializers they refer to. It is
-/// available through [`SerializationExtension`](SerializationExtension).
+/// available through [`SerializationExtension`].
 pub struct Serialization {
   types: SerializableTypes,
   bindings: Bindings,

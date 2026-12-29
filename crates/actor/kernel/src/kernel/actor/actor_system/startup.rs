@@ -148,7 +148,7 @@ impl ActorSystem {
   ///
   /// Mirrors `ActorSystem(name, setup)`. Most setups only keep their
   /// values for later reads, but a setup can affect how the system
-  /// runs: a [`DispatchSettings`](crate::kernel::actor::dispatch_settings::DispatchSettings) in the setup is installed on the
+  /// runs: a [`DispatchSettings`] in the setup is installed on the
   /// executor, whose spawn-time resolution then bounds the stash and
   /// mailbox capacities of the actors it names.
   ///
