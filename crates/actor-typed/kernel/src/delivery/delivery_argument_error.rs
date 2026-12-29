@@ -38,6 +38,11 @@ pub enum DeliveryArgumentError {
     /// Highest requested sequence number.
     through: u64,
   },
+  /// No more message can wait for a worker (`WorkPullingProducerControllerImpl.scala:236-239`).
+  BufferFull {
+    /// Number of messages that wait.
+    size: usize,
+  },
 }
 
 impl fmt::Display for DeliveryArgumentError {
@@ -47,6 +52,7 @@ impl fmt::Display for DeliveryArgumentError {
       | Self::ConfirmedBeyondRequest { confirmed, through } => {
         write!(f, "requirement failed: confirmedSeqNr [{confirmed}] should be <= requestUpToSeqNr [{through}]")
       },
+      | Self::BufferFull { size } => write!(f, "Buffer is full, size [{size}]."),
     }
   }
 }
