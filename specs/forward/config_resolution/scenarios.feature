@@ -38,3 +38,9 @@ Feature: HOCON substitution cycle detection, lookup verdicts, and expansion budg
     Given a parsed HOCON Config with fields that refer to themselves directly, along a path, or through other fields
     When Config::resolve is invoked
     Then each self-reference reads the layers strictly below its own, references from child fields read the final value, hidden substitutions are never evaluated, and a required self-reference without an earlier definition fails with its cycle
+
+  @SCN-CRES-007 @EARS-CRES-011 @status:forward-draft
+  Scenario: Append elements to a list with the separator +=
+    Given a parsed HOCON Config with fields that are defined once or several times with +=
+    When Config::resolve is invoked
+    Then each append adds its element behind the list defined below it, a missing list counts as empty, a list that a substitution brings from below is read, and a value that is no list fails with WrongType

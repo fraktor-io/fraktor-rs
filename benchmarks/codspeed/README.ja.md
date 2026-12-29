@@ -54,6 +54,7 @@ codspeed run --mode simulation -- cargo codspeed run
 | `stream_pipeline/length_field_framing_256` | 融合した `SimpleFramingProtocolEncoderStage` と `LengthFieldFramingStage` のパイプラインをマテリアライズし、64 バイトの `ByteString` 256 件を完了まで流す。フレーム数と合計バイト長を検証する。 |
 | `remote_codec/tcp_framing_decode_32` | 1 接続分のバイト列から `TcpFramingDecoder` で 64 バイトのフレームを 32 個切り出す。フレーム数とペイロードの大きさを検証する。 |
 | `remote_codec/envelope_encode_decode` | `EnvelopeHeader` と 64 バイトのペイロードを再利用するバッファへエンコードし、`EnvelopeDecoder` でデコードする。ヘッダーとペイロードを検証する。 |
+| `config/parse_resolve` | 決まった `reference.conf` と `application.conf` のテキストを解析し、後者を前者に重ねて、置換、連結、マージのスタック、自己参照、`+=` による追加を解決する。解決した文字列、数値、リストを検証する。 |
 
 アクターのベンチマークは既定のアクターシステムを使う。このシステムは、呼び出し元スレッドが `run_until_idle` で駆動したときだけメッセージを配送する。そのため全ケースが 1 スレッドで動き、計測区間にスレッドプールが入らず、結果が再現しやすい。`classic_actor/ping_pong_on_executor` は 2 体のアクターを executor を持つディスパッチャーに置き、executor のタスクも呼び出し元スレッドで実行する。メッセージはスレッドプールの上と同じ経路を通り、2 本目のスレッドは動かない。例外が 1 つある。`typed_actor/ask_10` は往復ごとにシステムのスケジューラへ ask のタイムアウトを登録し、応答が届くと取り消す。スケジューラのホイールは実時間で進むため、このケースだけは遅い実行でわずかに仕事が増えることがある。システムの起動とグラフの構築は計測区間の外にある。グラフのマテリアライズは計測区間に含む。
 

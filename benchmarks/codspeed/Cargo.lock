@@ -295,6 +295,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "fraktor-actor-typed-kernel",
+ "fraktor-config-kernel",
  "fraktor-remote-domain",
  "fraktor-remote-kernel",
  "fraktor-remote-port",

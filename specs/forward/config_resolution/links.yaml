@@ -43,6 +43,7 @@ scenarios:
     mbt_replays: [mbt-replays/config-resolution.json, mbt-replays/config-resolution-append.json]
     rust_tests: [crates/config/kernel/tests/config_merge_stack_test.rs::string_concatenation_with_substitutions_and_type_errors, crates/config/kernel/tests/config_merge_stack_test.rs::list_and_object_concatenations_including_nested_delayed_merges, crates/config/kernel/tests/config_merge_stack_test.rs::optional_substitutions_inside_concatenations, crates/config/kernel/tests/config_merge_stack_test.rs::object_and_list_substitution_concatenation_whitespace_rules, crates/config/kernel/tests/config_merge_stack_test.rs::avoid_delayed_merge_object_resolve_problems_1_through_6, crates/config/kernel/tests/config_merge_stack_test.rs::delayed_merge_partial_reads_and_embrace_resolution, crates/config/kernel/tests/config_merge_stack_test.rs::merge_stacks_with_substitutions_and_cycle_visibility, crates/config/kernel/tests/config_merge_stack_test.rs::multi_layer_substitution_stacks_unresolved_arrays_and_delayed_merge, crates/config/kernel/tests/config_merge_stack_test.rs::delayed_merge_partial_read_honors_null_over_fallback_layers, crates/config/kernel/tests/config_merge_stack_test.rs::delayed_merge_partial_read_hides_non_object_below_object]
     lean_theorems: [fraktor_config_domain.unresolved_winner_delays]
+    benchmarks: [benchmarks/codspeed/benches/config.rs::config/parse_resolve]
     fuzz_targets: [config_resolve]
     upstream_sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
   SCN-CRES-006:
@@ -51,8 +52,16 @@ scenarios:
     mbt_replays: [mbt-replays/config-resolution.json]
     rust_tests: [crates/config/domain/tests/config_resolve_test.rs::stack_window_holds_the_layers_below_the_current_one, crates/config/domain/tests/config_resolve_test.rs::stack_window_is_empty_below_the_last_layer_and_past_it, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_reads_the_earlier_definition, crates/config/kernel/tests/config_self_ref_test.rs::an_optional_self_reference_without_an_earlier_definition_is_missing, crates/config/kernel/tests/config_self_ref_test.rs::a_required_self_reference_without_an_earlier_definition_is_a_cycle, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_through_other_fields_reads_the_earlier_definition, crates/config/kernel/tests/config_self_ref_test.rs::a_cycle_of_two_merge_stacks_breaks_at_the_key_that_is_resolved_first, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_inside_a_stack_merges_with_the_layers_around_it, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_along_a_path_reads_below_and_one_inside_an_object_reads_the_final_value, crates/config/kernel/tests/config_self_ref_test.rs::a_reference_from_a_child_field_is_no_self_reference, crates/config/kernel/tests/config_self_ref_test.rs::a_reference_from_inside_a_list_or_an_object_never_looks_back, crates/config/kernel/tests/config_self_ref_test.rs::a_hidden_substitution_is_never_evaluated, crates/config/kernel/tests/config_self_ref_test.rs::a_self_reference_reads_what_the_objects_around_its_field_hold_below, crates/config/kernel/tests/config_self_ref_test.rs::a_partial_resolve_looks_back_and_reports_cycles]
     lean_theorems: [fraktor_config_domain.window_excludes_current, fraktor_config_domain.window_strictly_below]
+    benchmarks: [benchmarks/codspeed/benches/config.rs::config/parse_resolve]
     fuzz_targets: [config_resolve]
     upstream_sources: [HOCON.md#self-referential-substitutions@v1.4.9, HOCON.md#examples-of-self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReference@v1.4.9]
+  SCN-CRES-007:
+    quint_runs: [repeatedAppendTest, appendReadsThroughAnotherStackTest, baseHidesTheLayersBelowTest]
+    quint_invariants: [selfRefReadsBelow, appendKeepsBelow, readThroughLooksBack]
+    mbt_replays: [mbt-replays/config-resolution-append.json]
+    rust_tests: [crates/config/kernel/tests/config_plus_equals_test.rs::a_self_referential_concatenation_joins_the_earlier_definition, crates/config/kernel/tests/config_plus_equals_test.rs::an_append_adds_one_element_to_the_list_below_it, crates/config/kernel/tests/config_plus_equals_test.rs::repeated_appends_keep_the_order_of_their_definitions, crates/config/kernel/tests/config_plus_equals_test.rs::an_append_to_a_value_that_is_no_list_is_a_type_error, crates/config/kernel/tests/config_plus_equals_test.rs::an_append_inside_a_list_is_a_parse_error, crates/config/kernel/tests/config_plus_equals_test.rs::an_append_reads_the_list_that_a_substitution_brings_from_below, crates/config/kernel/tests/config_plus_equals_test.rs::a_partial_resolve_evaluates_an_append, crates/config/kernel/tests/config_plus_equals_test.rs::every_kind_of_token_reads_the_same_with_and_without_spaces, crates/config/kernel/tests/config_append_test.rs::append_is_an_optional_reference_to_the_field_and_a_list, crates/config/kernel/tests/config_append_test.rs::append_adds_to_the_list_before_it, crates/config/kernel/tests/config_append_test.rs::append_across_configurations_reads_the_fallback, crates/config/kernel/tests/config_append_test.rs::many_appends_stop_at_the_depth_limit, crates/config/kernel/tests/config_append_test.rs::malformed_appends_are_refused]
+    fuzz_targets: [config_resolve]
+    upstream_sources: [HOCON.md#the--field-separator@v1.4.9, ConcatenationTest.scala::plusEqualsMultipleTimes@v1.4.9, TokenizerTest.scala::tokenizeAllTypesNoSpaces@v1.4.9]
 negative_control_runs:
   - run: initSkipCycleCheck
     breaks: [cycleIffGraphCycle]
@@ -73,8 +82,8 @@ negative_control_runs:
     breaks: [cycleIffGraphCycle]
     ears: [EARS-CRES-003]
   - run: initAppendDropsBelow
-    breaks: [appendKeepsBelow]
-    ears: [EARS-CRES-007]
+    breaks: [appendKeepsBelow, selfRefReadsBelow]
+    ears: [EARS-CRES-007, EARS-CRES-011]
   - run: initInnermostLookBack
     breaks: [appendKeepsBelow]
     ears: [EARS-CRES-007]

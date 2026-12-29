@@ -3,7 +3,7 @@
 //
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
 // cycle detection, merge stacks, self-references, and expansion budgets (#1013 CFG-10,
-// #1014 CFG-11, #1015 CFG-12).
+// #1014 CFG-11, #1015 CFG-12, #1016 CFG-13).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -647,7 +647,8 @@ module config_resolution {
   }
 
   // A self-reference reads the layers strictly below its own, so it never reads itself nor what overrides it. A field
-  // that refers to itself has the value below it or none, and only a field with nothing below it fails.
+  // that refers to itself has the value below it or none, and only a field with nothing below it fails. In `x`, what
+  // stands before the element of a layer comes from the layers strictly below that layer, down to the last "base".
   val selfRefReadsBelow: bool = and {
     KEYS.forall(k => (kind.get(k).in(Set("req", "opt")) and target.get(k) == k) implies and {
       (phase == "resolved" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb",
@@ -655,6 +656,11 @@ module config_resolution {
         implies (kind.get(k) == "opt" and resolvedKeys.get(k) == "absent"),
     }),
     errKind == "cycle" implies KEYS.exists(k => inReqCycle(k, kind, target) and fbKind.get(k) != "lit"),
+    xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
+      def isHidden(i) = layers.indices().exists(j => j > i and layers[j] == "base")
+      val readable = layers.indices().filter(i => i + 1 < xs[p] and not(isHidden(i))).map(i => i + 1)
+      xs.indices().filter(q => q < p and xs[q] != Y_ELEMENT).map(q => xs[q]) == readable
+    }),
   }
 
   val optionalMissingRemoves: bool = and {
@@ -918,7 +924,7 @@ module config_resolution {
       .then(addLayer("append"))
       .then(addLayer("append"))
       .then(runResolve)
-      .expect(not(appendKeepsBelow))
+      .expect(not(appendKeepsBelow) and not(selfRefReadsBelow))
 
   run bugInnermostLookBackTest =
     initInnermostLookBack
