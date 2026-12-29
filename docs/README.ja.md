@@ -17,4 +17,4 @@
 
 ## サイトの公開範囲
 
-`website/docs/` のうち、[common/](../website/docs/common/overview.ja.md) では共通の概念、[user/](../website/docs/user/getting-started.ja.md) ではアプリケーションの作り方、[dev/](../website/docs/dev/contributing.ja.md) では初めて変更を提案する手順を説明します。[wip/](../website/docs/wip/README.ja.md) とリポジトリ直下の `docs/` は公開しません。翻訳と公開の手順は[ドキュメント方針](../website/docs/dev/documentation-policy.ja.md)を参照してください。
+`website/docs/` のうち、[common/](../website/docs/common/overview.ja.md) では共通の概念、[user/](../website/docs/user/getting-started.ja.md) ではアプリケーションの作り方、[dev/](../website/docs/dev/contributing.ja.md) では初めて変更を提案する手順を説明します。[wip/](../website/docs/wip/README.ja.md) とリポジトリ直下の `docs/` は公開しません。[クレートの状況一覧](../website/docs/common/crate-status-matrix.ja.md)は、クレートグループごとの成熟度、検証の進み具合、実行できるサンプルの数をリポジトリから生成したページです。翻訳と公開の手順は[ドキュメント方針](../website/docs/dev/documentation-policy.ja.md)を参照してください。

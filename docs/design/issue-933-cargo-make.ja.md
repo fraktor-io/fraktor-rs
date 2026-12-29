@@ -38,7 +38,7 @@ CARGO_MAKE_DISABLE_UPDATE_CHECK=true RUNNER_TEMP="$nextest_dir" GITHUB_PATH="$ne
 
 これらの判定のほかに、CLI は審査済みの契約とデータを照合する。
 
-- `cargo_make::TASKS` は、審査済みの task ごとに xtask のサブコマンドと引数を持つ（パスのテンプレートを含む）。task の `command` は `cargo` で、`args` はちょうど `cargo_make::XTASK` にこれらを続けたものでなければならない。命令と引数は別々に、順序つきで比べる。審査済みの名前のまま別の検査を走らせることはできない。
+- `cargo_make::TASKS` は、審査済みの task ごとに xtask のサブコマンドと引数を持つ（パスのテンプレートを含む）。task の `command` は `cargo` で、`args` はちょうど `cargo_make::XTASK` にこれらを続けたものでなければならない。命令と引数は別々に、順序つきで比べる。審査済みの名前のまま別の検査を走らせることはできない。`crate-status-matrix` のように workflow の step から呼ばない task もここに載せ、`ci-` を付けない。
 - `cargo_make::STEPS` は、移した step（workflow、ジョブ、step 名）ごとに、その task と、step の写像全体のダイジェストを結び付ける。ダイジェストは条件・失敗時の方針・id・環境を固定する。step はジョブの中に 1 回だけ現れ、その前に飾りのない `uses: ./.github/actions/cargo-make` の step が 1 回だけなければならない。`STEPS` にない step が `cargo make`・`cargo +<toolchain> make`・`cargo-make`・`makers` を呼ぶと退ける。
 - `.github/actions/cargo-make/action.yml` のダイジェストで、アクションのコミット、ツールの版、アーカイブのダイジェストを固定する。
 - これらの検査は、`ci.yml` と `scripts/check_pr.sh` の照合より前に走る。照合は、移した step を審査済みの引数の配列として扱う。

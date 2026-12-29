@@ -8,6 +8,8 @@ English | [日本語](overview.ja.md)
 
 The workspace contains 41 library crates under `crates/<group>/<role>` (for example, `fraktor-actor-kernel` is in `crates/actor/kernel`). It also contains `fraktor-examples` in `examples/` and the property-based testing support crate `fraktor-testkit-pbt` in `tools/`.
 
+For the maturity of each crate group, see [Crate status matrix](crate-status-matrix.md).
+
 ## Core goals
 
 ### `no_std`-first runtime

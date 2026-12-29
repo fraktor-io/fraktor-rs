@@ -8,6 +8,8 @@
 
 ワークスペースには、`crates/<group>/<role>` に置いた 41 個のライブラリクレートがあります（たとえば `fraktor-actor-kernel` は `crates/actor/kernel` にあります）。ほかに、`examples/` の `fraktor-examples` と、`tools/` にあるプロパティベーステスト用のクレート `fraktor-testkit-pbt` を含みます。
 
+グループごとの成熟度は[クレートの状況一覧](crate-status-matrix.ja.md)で確認できます。
+
 ## 主な目標
 
 ### `no_std` を前提としたランタイム

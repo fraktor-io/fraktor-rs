@@ -24,6 +24,8 @@ Keep discussion notes in `website/docs/wip/` and delete them once you incorporat
 - `website/scripts/markdown_links.py` rewrites relative `.md` and `.ja.md` links during staging so the English site publishes at `/` and the Japanese site publishes at `/ja/`. Check link destinations in both languages after staging.
 - When adding a new page, add its English entry to `nav` in `website/zensical.toml` and register its Japanese label in `JA_NAV_LABELS` inside `website/scripts/build_site.py`.
 
+`makers crate-status-matrix` generates both languages of [Crate status matrix](../common/crate-status-matrix.md). Do not edit these pages. Run the command again to update the numbers.
+
 ## Check the output
 
 Keep local paths and private identifiers out of published content. Run `scripts/check_public_hygiene.py` to check tracked files.

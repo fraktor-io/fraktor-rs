@@ -38,7 +38,7 @@ The following table describes the policy for the wider rollout. `check-workflows
 
 Beyond these decisions, the CLI compares data with the reviewed contract.
 
-- `cargo_make::TASKS` holds each reviewed task with its xtask subcommand and arguments, path templates included. A task's `command` must be `cargo` and its `args` exactly `cargo_make::XTASK` followed by these, compared apart from the command and in order, so a task cannot run another check under its reviewed name.
+- `cargo_make::TASKS` holds each reviewed task with its xtask subcommand and arguments, path templates included. A task's `command` must be `cargo` and its `args` exactly `cargo_make::XTASK` followed by these, compared apart from the command and in order, so a task cannot run another check under its reviewed name. Tasks that no workflow step calls, such as `crate-status-matrix`, are listed there as well and have no `ci-` prefix.
 - `cargo_make::STEPS` binds each converted step (workflow, job, step name) to its task and to the digest of its whole mapping, which pins its condition, failure policy, id and environment. The step must appear once in its job, after one bare `uses: ./.github/actions/cargo-make` step. A step outside `STEPS` that calls `cargo make`, `cargo +<toolchain> make`, `cargo-make` or `makers` is rejected.
 - The digest of the parsed `.github/actions/cargo-make/action.yml` pins the action revision, tool version, and archive digests.
 - These checks run before the parity check between `ci.yml` and `scripts/check_pr.sh`, which then treats a converted step as its reviewed argument array.

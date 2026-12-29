@@ -281,7 +281,7 @@ def cadence.check_week_cadence
   | some _ => ok o
 
 /-- [workflows_domain::cargo_make::makefile_fault]:
-    Source: 'workflows-domain/src/cargo_make.rs', lines 205:0-220:1
+    Source: 'workflows-domain/src/cargo_make.rs', lines 233:0-248:1
     Visibility: public -/
 def cargo_make.makefile_fault
   (fields : Bool) (skip_core : Bool) (root_only : Bool) (cargo : Bool)
@@ -311,7 +311,7 @@ def cargo_make.makefile_fault
   else ok (some cargo_make.MakefileFault.Fields)
 
 /-- [workflows_domain::cargo_make::exact_tasks]:
-    Source: 'workflows-domain/src/cargo_make.rs', lines 223:0-225:1
+    Source: 'workflows-domain/src/cargo_make.rs', lines 251:0-253:1
     Visibility: public -/
 def cargo_make.exact_tasks
   (download : Bool) (needs : Bool) (gates : Bool) (extra : Bool) :
@@ -326,7 +326,7 @@ def cargo_make.exact_tasks
   else ok false
 
 /-- [workflows_domain::cargo_make::fixed_call]:
-    Source: 'workflows-domain/src/cargo_make.rs', lines 228:0-230:1
+    Source: 'workflows-domain/src/cargo_make.rs', lines 256:0-258:1
     Visibility: public -/
 def cargo_make.fixed_call (extra : Bool) (bound : Bool) : Result Bool := do
   if extra

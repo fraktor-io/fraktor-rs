@@ -32,6 +32,7 @@ JA_NAV_LABELS: dict[str, str] = {
     "Home": "ホーム",
     "Common": "共通",
     "Overview": "概要",
+    "Crate status matrix": "クレートの状況一覧",
     "Architecture": "アーキテクチャ",
     "Pekko Differences": "Pekko との違い",
     "Glossary": "用語集",

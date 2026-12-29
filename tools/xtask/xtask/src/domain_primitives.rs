@@ -68,7 +68,13 @@ struct LeanDecls {
 }
 
 pub(super) fn tree() -> Result<BTreeSet<String>, String> {
+  tree_at(Path::new("."))
+}
+
+/// The files below `root` that git tracks or would track, without the deleted ones.
+pub(super) fn tree_at(root: &Path) -> Result<BTreeSet<String>, String> {
   let output = Command::new("git")
+    .current_dir(root)
     .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     .output()
     .map_err(|e| format!("git ls-files: {e}"))?;
@@ -78,7 +84,7 @@ pub(super) fn tree() -> Result<BTreeSet<String>, String> {
   let listed = String::from_utf8(output.stdout).map_err(|e| format!("git ls-files: {e}"))?;
   let mut files = BTreeSet::new();
   for path in listed.split('\0').filter(|p| !p.is_empty()) {
-    match fs::symlink_metadata(path) {
+    match fs::symlink_metadata(root.join(path)) {
       | Ok(_) => {
         files.insert(path.to_string());
       },
