@@ -16,30 +16,45 @@
 
 //! Port of `stream-tests/.../scaladsl/CancellationStrategySpec.scala` (#1889).
 //!
-//! The three "cancellation races with BidiStacks" cases need `SharedKillSwitch` and stay GAP-SCL-001
-//! (#1896). `AfterDelay` runs on virtual time: the test fires the elapsed timers explicitly where the
-//! original waits 500 ms.
+//! `AfterDelay` runs on virtual time in the cases of a single strategy: the test fires the elapsed timers
+//! explicitly where the original waits 500 ms. The races with `BidiStacks` depend on which of two delays
+//! ends first, so they run on the actors of a materializer and in real time, as in the original.
 
 extern crate fraktor_actor;
 
 use std::{
   error::Error,
   fmt,
+  marker::PhantomData,
   sync::{
     atomic::{AtomicUsize, Ordering},
+    mpsc::{channel, Receiver},
     Arc, Mutex,
   },
   time::Duration,
 };
 
-use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  error::StreamError,
-  interpreter::Connection,
-  shape::{InletId, OutletId},
-  stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
+use fraktor_stream_kernel::{
+  async_time::{StageTimers, TimerHandler, TimerKey},
+  kernel::{
+    attributes::Attributes,
+    dsl::{Flow, Source},
+    error::StreamError,
+    flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
+    graph_ops::{BidiFlow, GraphFlow, GraphStage},
+    interpreter::Connection,
+    operators::{DoOnCancelStage, FlowStage, MapStage, TypedFlowStage},
+    shape::{BidiShape, FlowShape, Inlet, InletId, Outlet, OutletId},
+    stage::{CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+    traversal::{Keep, NotUsed},
+  },
 };
-use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::{
+  graph::{GraphInterpreterSpecKit, InterpreterTestEvent},
+  TestPublisher, TestSink, TestSubscriber,
+};
+
+use crate::{stream_system::StreamSystem, stream_test_kit_spec::dilated};
 
 #[derive(Debug)]
 struct TestError(&'static str);
@@ -303,4 +318,240 @@ fn after_delay_releases_the_element_when_the_upstream_ends_during_the_delay() {
   assert!(kit.interpreter().pending_cancellation_timers().is_empty());
   kit.interpreter_mut().finish();
   assert_eq!(Arc::strong_count(&element), 1);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct A(String);
+
+#[derive(Clone, Debug, PartialEq)]
+struct B(i32);
+
+/// One direction of `NaiveBidiStage`. The handlers that it leaves alone end the whole stage.
+struct Direction<T>(usize, PhantomData<fn() -> T>);
+
+impl<T> Direction<T> {
+  fn boxed(index: usize) -> Box<Self> {
+    Box::new(Self(index, PhantomData))
+  }
+}
+
+impl<T: Send + 'static> InHandler for Direction<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab::<T>(InletId::new(self.0))?;
+    cx.push(OutletId::new(self.0), element).map_err(StreamError::from_protocol)
+  }
+}
+
+impl<T: Send + 'static> OutHandler for Direction<T> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(InletId::new(self.0)).map_err(StreamError::from_protocol)
+  }
+}
+
+/// `CancellationStrategySpec.scala:237-258`.
+struct NaiveBidiStage;
+
+impl GraphStage for NaiveBidiStage {
+  type Shape = BidiShape<A, A, B, B>;
+  type Mat = NotUsed;
+
+  fn inlet_count(&self) -> usize {
+    2
+  }
+
+  fn outlet_count(&self) -> usize {
+    2
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    BidiShape::new(
+      FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
+      FlowShape::new(Inlet::new(stage, 1), Outlet::new(stage, 1)),
+    )
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    ins: Vec<usize>,
+    outs: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_attributes(cx.inherited());
+    logic.set_in_handler(0, Direction::<A>::boxed(0));
+    logic.set_out_handler(0, Direction::<A>::boxed(0));
+    logic.set_in_handler(1, Direction::<B>::boxed(1));
+    logic.set_out_handler(1, Direction::<B>::boxed(1));
+    Ok((logic, NotUsed))
+  }
+}
+
+/// `CancellationStrategySpec.scala:260-286`: delays the end that comes from upstream.
+struct DelayCompletionSignal<T>(Duration, PhantomData<fn() -> T>);
+
+struct DelayedEnd<T> {
+  timers: StageTimers,
+  delay: Duration,
+  end: Arc<Mutex<Option<StreamError>>>,
+  element: PhantomData<fn() -> T>,
+}
+
+impl<T: Send + 'static> InHandler for DelayedEnd<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab::<T>(InletId::new(0))?;
+    cx.push(OutletId::new(0), element).map_err(StreamError::from_protocol)
+  }
+
+  fn on_upstream_finish(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.timers.schedule_once(TimerKey::STAGE, self.delay);
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    *self.end.lock().unwrap() = Some(error);
+    self.timers.schedule_once(TimerKey::STAGE, self.delay);
+    Ok(())
+  }
+}
+
+struct EndNow(Arc<Mutex<Option<StreamError>>>);
+
+impl TimerHandler for EndNow {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _: TimerKey) -> Result<(), StreamError> {
+    let end = self.0.lock().unwrap().take();
+    match end {
+      | Some(error) => cx.fail_stage(error),
+      | None => cx.complete_stage(),
+    }
+    Ok(())
+  }
+}
+
+impl<T: Send + 'static> FlowStage for DelayCompletionSignal<T> {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let (registry, id) = cx.env().timers().zip(cx.stage_id()).expect("the timers of a running stream");
+    let end = Arc::new(Mutex::new(None));
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_attributes(cx.inherited());
+    let delayed =
+      DelayedEnd::<T> { timers: registry.stage_timers(id), delay: self.0, end: end.clone(), element: PhantomData };
+    logic.set_in_handler(0, Box::new(delayed));
+    logic.set_out_handler(0, Direction::<T>::boxed(0));
+    registry.install(&mut logic, id, Box::new(EndNow(end)));
+    Ok((logic, NotUsed))
+  }
+}
+
+impl<T: Send + 'static> TypedFlowStage for DelayCompletionSignal<T> {
+  type In = T;
+  type Out = T;
+}
+
+fn delay_completion<T: Send + 'static>(delay: Duration) -> GraphFlow<T, T, NotUsed> {
+  GraphFlow::from_flow_stage(DelayCompletionSignal::<T>(delay, PhantomData))
+}
+
+/// `doOnCancel` as a flow of [`A`].
+struct RecordCancellation(DoOnCancelStage<A>);
+
+impl FlowStage for RecordCancellation {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    self.0.create_logic_and_materialized_value(in_conn, out_conn, cx)
+  }
+}
+
+impl TypedFlowStage for RecordCancellation {
+  type In = A;
+  type Out = A;
+}
+
+/// `RaceTestSetup` (`CancellationStrategySpec.scala:139-163`).
+///
+/// A `Subscription` of fraktor cancels without a cause, so `doOnCancel` right behind `toStream` records the
+/// cause that `toStream` would get.
+struct RaceTestSetup {
+  kill_switch: SharedKillSwitch,
+  from_stream: Arc<TestSubscriber<B>>,
+  cancellation: Receiver<Option<StreamError>>,
+  _to_stream: Arc<TestPublisher<A>>,
+  _system: StreamSystem,
+}
+
+impl RaceTestSetup {
+  fn new(strategy: CancellationStrategy) -> Self {
+    let system = StreamSystem::start();
+    let to_stream = TestPublisher::probe();
+    let kill_switch = KillSwitches::shared("test");
+    let delay = dilated(Duration::from_millis(200));
+    let (causes, cancellation) = channel();
+    let record = DoOnCancelStage::new(move |cause, _| causes.send(cause.cloned()).expect("the test is running"));
+    let killable = Flow::from_graph(GraphFlow::from_flow_stage(kill_switch.flow::<A>()))
+      .via_stage(MapStage::new(|a: A| B(a.0.parse().expect("a number"))));
+    let stack = BidiFlow::from_stage(NaiveBidiStage)
+      .atop(BidiFlow::from_flows(delay_completion::<A>(delay), delay_completion::<B>(delay)))
+      .join(killable.graph().clone());
+    let from_stream = Source::from_publisher(to_stream.clone())
+      .via_stage(RecordCancellation(record))
+      .via(Flow::from_graph(stack))
+      .to_mat(TestSink::probe(), Keep::right)
+      .add_attributes(Attributes::cancellation_strategy(strategy))
+      .run(&system)
+      .expect("materialized");
+    from_stream.request(1);
+    to_stream.send_next(A(String::from("125")));
+    from_stream.expect_next(B(125));
+    Self { kill_switch, from_stream, cancellation, _to_stream: to_stream, _system: system }
+  }
+
+  /// `killSwitch.abort(theError)` and `toStream.expectCancellationWithCause(theError)`.
+  fn abort(&self) {
+    self.kill_switch.abort(StreamError::from_error(TestError(DUCK)));
+    let cause = self.cancellation.recv_timeout(dilated(Duration::from_secs(3))).expect("a cancellation");
+    expect_duck(&cause.expect("a cause"));
+  }
+}
+
+const DUCK: &str = "Duck meowed";
+
+fn expect_duck(error: &StreamError) {
+  assert_eq!(error.downcast_ref::<TestError>().map(|error| error.0), Some(DUCK), "{error}");
+}
+
+/// `CancellationStrategySpec.scala:114-123`.
+#[test]
+fn races_accidentally_convert_errors_to_completions_when_complete_stage_strategy_is_chosen() {
+  let setup = RaceTestSetup::new(CancellationStrategy::CompleteStage);
+  setup.abort();
+  setup.from_stream.expect_complete();
+}
+
+/// `CancellationStrategySpec.scala:124-130`.
+#[test]
+fn races_are_prevented_by_propagate_failure_strategy() {
+  let setup = RaceTestSetup::new(CancellationStrategy::PropagateFailure);
+  setup.abort();
+  expect_duck(&setup.from_stream.expect_error());
+}
+
+/// `CancellationStrategySpec.scala:131-137`.
+#[test]
+fn races_are_prevented_by_after_delay_strategy() {
+  let delay = dilated(Duration::from_millis(500));
+  let setup = RaceTestSetup::new(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
+  setup.abort();
+  expect_duck(&setup.from_stream.expect_error());
 }
