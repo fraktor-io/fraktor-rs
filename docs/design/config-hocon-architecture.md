@@ -296,9 +296,16 @@ Layering, from highest to lowest precedence:
 
 1. `CONFIG_FORCE_*` overrides, only when `LoadOptions::override_with_env_vars(true)` is set. Upstream enables this with the JVM system property `config.override_with_env_vars`. Rust has no system properties, so the switch is an API option.
 2. The application layer: an explicit file (`LoadOptions::application_file`), else `application.conf` and `application.json` from the configured directory.
-3. Registered references in registration order. Each reference is resolved on its own first, so a reference never sees application values (`PublicApiTest.referenceConfMustResolveIndependently`).
+3. Registered references in registration order. The one that is registered first wins, as the first one on the class path does.
 
-The merged result is resolved once with environment fallback. With `default-features = false` the facade compiles without `std` and offers `ConfigFactory::layer(application, references)` over already-parsed `Config` values.
+Substitutions are resolved twice, as `README.md` "Note about resolving substitutions in `reference.conf` and `application.conf`" describes and the published 1.4.9 jar does:
+
+1. All references are merged and have to resolve without the layers above them, or the load fails. So the application and the `CONFIG_FORCE_` variables cannot complete a reference (`PublicApiTest.referenceConfMustResolveIndependently`), and one reference can read a value of another. The files of Pekko need that: `cluster-sharding/src/main/resources/reference.conf:370` reads `${pekko.cluster.singleton}`. This result is only a check. It uses the default `ResolveOptions` and the environment fallback.
+2. The layers above are merged over the unresolved references, and the whole is resolved with the options of the caller. So an application also overrides what a substitution in a reference reads (`PublicApiTest.applicationConfCanOverrideReferenceConf`).
+
+The text of a registered reference cannot have `include` statements. `ParseOptions` choose the syntax of a file, whether it may be missing, and the limits for its includes. Included files have to lie below the directory of the file that the caller names.
+
+With `default-features = false` the facade compiles without `std` and offers `ConfigFactory::layer(&application)`, which puts an already-parsed `Config` over the registered references without an environment.
 
 ## 8. Phase 2: Fraktor integration
 
@@ -382,7 +389,7 @@ crates/config/port/src/
 crates/config/adaptor-std/src/
   lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs
 crates/config/bundle/src/
-  lib.rs, config_factory.rs, load_options.rs, reference_registry.rs, std_loader.rs
+  lib.rs, config_factory.rs, load_options.rs, parse_options.rs, std_loader.rs
 ```
 
 The largest directories hold 9 leaves (the port's `src/`) and 7 leaves (`parse/`, `value/`, `resolve/`, and the domain's `literal/`). The largest same-prefix groups hold 5 leaves (`include_*` in the port) and 4 leaves (`config_*` in `value/`). Both limits (20 leaves, 5 per prefix) hold, so no `cohesion.lock` entry is needed. A sixth `include_*` file in the port needs a directory of its own.

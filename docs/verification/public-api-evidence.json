@@ -1101,6 +1101,21 @@
     ],
     "scope": "The paths that `include file()` may name, the limits on include depth and included bytes (#1019), where the name in a statement starts, and what a missing target stands for (#1020)."
   },
+  "config-facade-files": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Reads the files that a caller names once and keeps no state. Which included files are read has its evidence in config-adaptor-std-include, and the parser in the profiles of the kernel. The test target config_factory checks names, syntaxes, missing files, and limits on real files."
+  },
+  "config-facade-load-layering": {
+    "mbt": [
+      "config-load-layering"
+    ],
+    "quint": [
+      "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt#precedenceOrder",
+      "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt#referencesResolveAlone",
+      "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt#forceEnvOnlyWhenEnabled"
+    ],
+    "scope": "Which layer gives a setting, and a substitution of it, in a load through `ConfigFactory::load_with` on real files and variables, and when a load fails because the references do not resolve alone (#1023)."
+  },
   "config-kernel-env": {
     "lean": [
       "tools/lean/product/ConfigResolve/Proofs.lean#optional_missing_not_error",

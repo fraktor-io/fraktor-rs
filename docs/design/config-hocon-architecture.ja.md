@@ -296,9 +296,16 @@ let config = ConfigFactory::new()
 
 1. `CONFIG_FORCE_*` の上書き。`LoadOptions::override_with_env_vars(true)` を設定したときだけ使う。原典は JVM のシステムプロパティ `config.override_with_env_vars` で有効にする。Rust にはシステムプロパティが無いので、API の設定にする。
 2. application の層。明示したファイル（`LoadOptions::application_file`）、無ければ設定したディレクトリの `application.conf` と `application.json`。
-3. 登録した reference を登録した順に。各 reference は先に単独で解決するので、reference が application の値を見ることはない（`PublicApiTest.referenceConfMustResolveIndependently`）。
+3. 登録した reference を登録した順に。クラスパスの先頭にあるものが勝つのと同じく、先に登録したものが勝つ。
 
-重ねた結果は、環境変数に頼る設定で 1 度だけ解決する。`default-features = false` のときファサードは `std` なしで組み立てられ、解析済みの `Config` の上で `ConfigFactory::layer(application, references)` を使える。
+置換は 2 度解決する。`README.md` の "Note about resolving substitutions in `reference.conf` and `application.conf`" の説明と、公開されている 1.4.9 の jar の動作に従う。
+
+1. すべての reference をマージし、上の層なしで解決できることを確かめる。できなければ読み込みは失敗する。したがって application と `CONFIG_FORCE_` の変数は reference の不足を補えず（`PublicApiTest.referenceConfMustResolveIndependently`）、reference は別の reference の値を読める。Pekko のファイルにはこれが要る。`cluster-sharding/src/main/resources/reference.conf:370` は `${pekko.cluster.singleton}` を読む。この結果は検査だけに使う。設定は既定の `ResolveOptions` で、環境変数にも頼る。
+2. 上の層を、解決していない reference に重ね、全体を呼び出し側の設定で解決する。したがって application は、reference の中の置換が読む値も上書きする（`PublicApiTest.applicationConfCanOverrideReferenceConf`）。
+
+登録する reference の文字列には `include` 文を書けない。`ParseOptions` で、ファイルの構文、ファイルが無くてもよいか、include の上限を選ぶ。include されるファイルは、呼び出し側が指定したファイルのディレクトリの下に無ければならない。
+
+`default-features = false` のときファサードは `std` なしで組み立てられ、`ConfigFactory::layer(&application)` を使える。解析済みの `Config` を登録済みの reference に重ね、環境変数は読まない。
 
 ## 8. Phase 2：Fraktor への組み込み
 
@@ -382,7 +389,7 @@ crates/config/port/src/
 crates/config/adaptor-std/src/
   lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs
 crates/config/bundle/src/
-  lib.rs, config_factory.rs, load_options.rs, reference_registry.rs, std_loader.rs
+  lib.rs, config_factory.rs, load_options.rs, parse_options.rs, std_loader.rs
 ```
 
 いちばん大きいディレクトリは 9 葉（ポートの `src/`）と 7 葉（`parse/`、`value/`、`resolve/`、ドメインの `literal/`）である。同じ接頭辞のいちばん大きい組は 5 葉（ポートの `include_*`）と 4 葉（`value/` の `config_*`）である。どちらの上限（葉 20、接頭辞ごとに 5）も守られるので、`cohesion.lock` の項目は要らない。ポートに 6 つ目の `include_*` を足すときは、専用のディレクトリが要る。
