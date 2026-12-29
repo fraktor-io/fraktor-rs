@@ -256,6 +256,8 @@ impl Stream {
 
   /// Plays one step of the spec behind `Start`.
   fn play(&mut self, step: &dyn StepView) {
+    // On threads the stage may handle a call before it returns, so this comes ahead of the call.
+    let was_over = self.settled && self.bench.end().is_some();
     let calls_the_queue = match step.action_taken() {
       | "HolderOffers" => {
         self.holder.offer();
@@ -297,9 +299,9 @@ impl Stream {
       | "Idle" => false,
       | other => panic!("the driver does not know the action `{other}`"),
     };
-    if calls_the_queue && self.settled {
-      // A stream that is over puts nothing in the inbox.
-      self.settled = self.bench.end().is_some();
+    if calls_the_queue {
+      // A stream that was over already puts nothing in the inbox.
+      self.settled = was_over;
     }
   }
 
