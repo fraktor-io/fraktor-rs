@@ -402,6 +402,28 @@ def resolve.object_carriers.ObjectCarriers.carries_entry
     else ok false
   else ok false
 
+/-- [fraktor_config_domain::resolve::omission::value_shape::{fraktor_config_domain::resolve::omission::value_shape::ValueShape}::may_be_omitted]:
+    Source: 'crates/config/domain/src/resolve/omission/value_shape.rs', lines 43:2-52:3
+    Visibility: public -/
+def resolve.omission.value_shape.ValueShape.may_be_omitted
+  (self : resolve.omission.value_shape.ValueShape) : Result Bool := do
+  match self with
+  | resolve.omission.value_shape.ValueShape.Concrete => ok false
+  | resolve.omission.value_shape.ValueShape.Substitution optional =>
+    ok optional
+  | resolve.omission.value_shape.ValueShape.Empty => ok true
+  | resolve.omission.value_shape.ValueShape.Part before gap_bytes value =>
+    if before
+    then if gap_bytes = 0#usize
+         then ok value
+         else ok false
+    else ok false
+  | resolve.omission.value_shape.ValueShape.Layer above value =>
+    if above
+    then ok value
+    else ok false
+  | resolve.omission.value_shape.ValueShape.Copy value => ok value
+
 /-- [fraktor_config_domain::resolve::path_walk::{fraktor_config_domain::resolve::path_walk::PathWalk}::new]:
     Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 22:2-24:3
     Visibility: public -/

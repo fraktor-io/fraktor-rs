@@ -5,8 +5,8 @@ import ConfigResolve.Funs
 `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`, `lookBack`,
 `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`, `entryKeepsBelow`,
 `otherStacksKeepTheirLayers`, `ownStackIsReadOnce`, `copiedAppendAddsItsElementOnce`, `copiedAppendClosesNoCycle`,
-`identityLayerChangesNothing`, `stackReadToItsEndAddsNothing` and `cycleHasAReference`
-(HOCON.md:197-205,398-399,625-642,669-694,714-717,719-736,738-761,790-825,845-853).
+`identityLayerChangesNothing`, `stackReadToItsEndAddsNothing`, `cycleHasAReference`, `optionalMissingRemoves`
+and `mergeStackOrder` (HOCON.md:197-205,331-333,398-399,625-642,669-694,714-717,719-736,738-761,790-825,845-853).
 The innermost layer is first in these lists. A field covers the path if it is a prefix of the path.
 The path contains the field if it is a prefix of the field. Both hold exactly at equality. -/
 
@@ -99,10 +99,45 @@ def readReference {Value : Type} (isOptional : Bool) : Option Value → Read Val
   | some found => .value found
   | none => if isOptional then .leftOut else .fails
 
-/-- What the field that a reader looks up has for that reader. A field without a value is left out. -/
-def readField {Value : Type} : Option Value → Read Value
-  | some found => .value found
-  | none => .leftOut
+/-- Definitions of arbitrary depth. A key identifies a lookup in its original context, so repeated
+    uses of a key share one answer. The empty prefix starts both a concatenation and a stack. -/
+inductive Definition (Key : Type) where
+  | concrete
+  | reference (key : Key) (isOptional : Bool)
+  | empty
+  | append (prior : Definition Key) (gap : Std.Usize) (operand : Definition Key)
+  | fallback (higher lower : Definition Key)
+  | copy (source : Definition Key)
+
+/-- Only the presence of a result matters here. If neither operand contributes a value,
+    the intervening text remains (HOCON.md:331-333,636-642). -/
+def concatenate (left : Read Unit) (gap : Std.Usize) (right : Read Unit) : Read Unit :=
+  match left, right with
+  | .fails, _ | _, .fails => .fails
+  | .leftOut, .leftOut => if gap = 0#usize then .leftOut else .value ()
+  | _, _ => .value ()
+
+/-- A missing override exposes the previous definition (HOCON.md:197-205,632-634). -/
+def overrideField (higher lower : Read Unit) : Read Unit :=
+  match higher with
+  | .leftOut => lower
+  | other => other
+
+/-- Evaluate field presence with arbitrary reference answers. A missing optional target includes
+    a cycle cut at that link (HOCON.md:625-642,714-717). A copy reads its source in place. -/
+def Definition.read {Key : Type} (lookup : Key → Option Unit) : Definition Key → Read Unit
+  | .concrete => .value ()
+  | .reference key opt => readReference opt (lookup key)
+  | .empty => .leftOut
+  | .append prior gap operand => concatenate (prior.read lookup) gap (operand.read lookup)
+  | .fallback higher lower => overrideField (higher.read lookup) (lower.read lookup)
+  | .copy source => source.read lookup
+
+/-- Supply the field's actual value when present, preserving absence and failure. -/
+def Read.withValue {Value : Type} (v : Value) : Read Unit → Read Value
+  | .value _ => .value v
+  | .leftOut => .leftOut
+  | .fails => .fails
 
 /-- Whether a reference was followed after the visit at `place` began. `references` has the number of visits that had
     begun at each reference on the way, the innermost first. HOCON.md:669-694: only a reference leads from a field back

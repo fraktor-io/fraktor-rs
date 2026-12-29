@@ -41,6 +41,7 @@ import ConfigResolve
 #print axioms fraktor_config_domain.walk_takes_one_share_from_before
 #print axioms fraktor_config_domain.walk_reads_its_layers_then_one_share_from_before
 #print axioms fraktor_config_domain.free_reference_iff_no_field_in_common
+#print axioms fraktor_config_domain.omission_iff_can_be_left_out
 #print axioms fraktor_config_domain.copy_has_the_value_of_its_field
 #print axioms fraktor_config_domain.included_lookup_order
 #print axioms fraktor_config_domain.lookup_ends_for_every_number_of_keys

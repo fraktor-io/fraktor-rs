@@ -5,12 +5,13 @@ import ConfigResolve.Spec
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
 `LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512;
 `ObjectCarriers`, #3513; `StackExhaustion`, #3531; `StackScope`, `CopyForm`, #3541;
-`NamedField`, `CycleEnd`, `ReferenceVisits`, #3568).
+`NamedField`, `CycleEnd`, `ReferenceVisits`, `ValueShape`, #3568).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
 `lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`,
 `entryKeepsBelow`, `otherStacksKeepTheirLayers`, `ownStackIsReadOnce`, `copiedAppendAddsItsElementOnce`,
-`copiedAppendClosesNoCycle`, `identityLayerChangesNothing`, `stackReadToItsEndAddsNothing` and `cycleHasAReference` in
+`copiedAppendClosesNoCycle`, `identityLayerChangesNothing`, `stackReadToItsEndAddsNothing`, `cycleHasAReference`,
+`optionalMissingRemoves` and `mergeStackOrder` in
 `crates/config/kernel/specs/interface/config_resolution_contract.qnt`.
 
 Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
@@ -1438,54 +1439,136 @@ theorem free_reference_iff_no_field_in_common {α : Type} [DecidableEq α] (path
   rw [hcommon]
   by_cases ht : target <+: path <;> by_cases hp : path <+: target <;> simp [CopyForm.is_free_reference, ht, hp]
 
-/-- What a reader has of a value that a lookup handed on in the given form. `written` is what the value itself means
-    in a field, and `final` what the field that was looked up has there. The value may have no value (`none`). -/
-def readCopy {Field Value : Type} (written final : Field → Option Value) (owner reader : Field) (isOptional : Bool) :
-    CopyForm → Read Value
-  | .AsFound => readField (written reader)
-  | .Reference => readReference isOptional (final reader)
-  | .InItsField => readField (written owner)
+open resolve.omission.value_shape
 
-/-- Whatever form is chosen, every reader has the value as it is in the field that it is written in
-    (`copiedAppendAddsItsElementOnce`), and a field without a value is left out and does not fail. The assumptions are
-    what the flags mean. Nothing is known of a value that names the looked up field itself. A required reference on the
-    way fails before when the field has no value, so only a definition that may be omitted leaves the field without one
-    (HOCON.md:625-642). -/
-theorem copy_has_the_value_of_its_field {Field Value : Type} (written final : Field → Option Value) (owner : Field)
-    (isFree holdsEverywhere linkIsOptional mayBeOmitted : Bool) (named : NamedField)
-    (free : isFree = true → ∀ reader, written reader = written owner)
-    (names : named = NamedField.Another → ∀ reader, written reader = final reader)
-    (everywhere : holdsEverywhere = true → ∀ reader, final reader = written owner)
-    (exists_unless_omitted : mayBeOmitted = false → written owner ≠ none) :
-    ∃ form isOptional, CopyForm.decide isFree named holdsEverywhere = ok form ∧
-      CopyForm.needs_optional_reference linkIsOptional mayBeOmitted = ok isOptional ∧
-      ∀ reader, readCopy written final owner reader isOptional form = readField (written owner) := by
-  have hneeds : CopyForm.needs_optional_reference linkIsOptional mayBeOmitted = ok (linkIsOptional || mayBeOmitted) := by
+/-- Traverse the definition in the same order as the kernel, passing each node to the extracted decision. -/
+def classifyOmission {Key : Type} : Definition Key → Result Bool
+  | .concrete => ValueShape.Concrete.may_be_omitted
+  | .reference _ opt => (ValueShape.Substitution opt).may_be_omitted
+  | .empty => ValueShape.Empty.may_be_omitted
+  | .append prior gap operand => do
+    let before ← classifyOmission prior
+    let value ← classifyOmission operand
+    (ValueShape.Part before gap value).may_be_omitted
+  | .fallback higher lower => do
+    let above ← classifyOmission higher
+    let value ← classifyOmission lower
+    (ValueShape.Layer above value).may_be_omitted
+  | .copy source => do
+    let value ← classifyOmission source
+    (ValueShape.Copy value).may_be_omitted
+
+private theorem concatenate_left_out (left right : Read Unit) (gap : Std.Usize) :
+    concatenate left gap right = .leftOut ↔ left = .leftOut ∧ gap = 0#usize ∧ right = .leftOut := by
+  cases left <;> cases right <;> simp [concatenate]
+  scalar_tac
+
+private theorem override_left_out (higher lower : Read Unit) :
+    overrideField higher lower = .leftOut ↔ higher = .leftOut ∧ lower = .leftOut := by
+  cases higher <;> simp [overrideField]
+
+/-- If any lookup leaves the definition out, making every target missing does too. In particular
+    no required substitution can have caused the omission. This gives one witness even for shared keys. -/
+private theorem all_missing_witness {Key : Type} (d : Definition Key) (lookup : Key → Option Unit) :
+    d.read lookup = .leftOut → d.read (fun _ => none) = .leftOut := by
+  induction d with
+  | concrete | empty => simp [Definition.read]
+  | reference key opt => cases h : lookup key <;> simp [Definition.read, h, readReference]
+  | append prior gap operand ih₁ ih₂ =>
+    simp only [Definition.read, concatenate_left_out]
+    exact fun ⟨hl, hg, hr⟩ => ⟨ih₁ hl, hg, ih₂ hr⟩
+  | fallback higher lower ih₁ ih₂ =>
+    simp only [Definition.read, override_left_out]
+    exact fun ⟨hh, hl⟩ => ⟨ih₁ hh, ih₂ hl⟩
+  | copy source ih => exact ih
+
+/-- Induct over both prefixes and nested values. In the all-missing read a required link fails,
+    while a concrete value or a gap supplies a value. Neither outcome is an omission. -/
+private theorem classify_all_missing {Key : Type} (d : Definition Key) :
+    ∃ b, classifyOmission d = ok b ∧ (b = true ↔ d.read (fun _ => none) = .leftOut) := by
+  induction d with
+  | concrete | empty => simp [classifyOmission, ValueShape.may_be_omitted, Definition.read]
+  | reference key opt =>
+    cases opt <;> simp [classifyOmission, ValueShape.may_be_omitted, Definition.read, readReference]
+  | append prior gap operand ih₁ ih₂ =>
+    obtain ⟨l, hl, hleft⟩ := ih₁
+    obtain ⟨r, hr, hright⟩ := ih₂
+    refine ⟨l && decide (gap = 0#usize) && r, ?_, ?_⟩
+    · cases l <;> by_cases hg : gap = 0#usize <;> simp [classifyOmission, hl, hr, ValueShape.may_be_omitted, hg]
+    · simp [Definition.read, concatenate_left_out, hleft, hright, and_assoc]
+  | fallback higher lower ih₁ ih₂ =>
+    obtain ⟨h, hh, hhigh⟩ := ih₁
+    obtain ⟨l, hl, hlow⟩ := ih₂
+    refine ⟨h && l, ?_, ?_⟩
+    · cases h <;> simp [classifyOmission, hh, hl, ValueShape.may_be_omitted]
+    · simp [Definition.read, override_left_out, hhigh, hlow]
+  | copy source ih =>
+    obtain ⟨b, hb, hread⟩ := ih
+    exact ⟨b, by simp [classifyOmission, hb, ValueShape.may_be_omitted], hread⟩
+
+/-- The classifier accepts exactly the definitions that some assignment of reference answers leaves
+    out. A failure is not an absence (`optionalMissingRemoves`, `mergeStackOrder`, HOCON.md:625-642,714-717). -/
+theorem omission_iff_can_be_left_out {Key : Type} (d : Definition Key) :
+    ∃ b, classifyOmission d = ok b ∧ (b = true ↔ ∃ lookup, d.read lookup = .leftOut) := by
+  obtain ⟨b, hb, hread⟩ := classify_all_missing d
+  refine ⟨b, hb, hread.trans ⟨fun h => ⟨_, h⟩, ?_⟩⟩
+  rintro ⟨lookup, h⟩
+  exact all_missing_witness d lookup h
+
+/-- Read a copy directly, through a reference, or in its original field. Failure of the field
+    itself propagates even through an optional reference. -/
+def readCopy {Field Value : Type} (written final : Field → Read Value) (owner reader : Field) (isOptional : Bool) :
+    CopyForm → Read Value
+  | .AsFound => written reader
+  | .Reference =>
+    match final reader with
+    | .fails => .fails
+    | .leftOut => readReference isOptional none
+    | .value v => readReference isOptional (some v)
+  | .InItsField => written owner
+
+/-- Every reader gets the value, absence or failure of the definition in its own field
+    (`copiedAppendAddsItsElementOnce`). The flags describe where the value is the same. If the field
+    disappears, its actual lookup witnesses that the synthesized reference is optional. -/
+theorem copy_has_the_value_of_its_field {Field Key Value : Type} (d : Definition Key)
+    (lookup : Field → Key → Option Unit) (value : Field → Value) (final : Field → Read Value) (owner : Field)
+    (isFree holdsEverywhere linkIsOptional : Bool) (named : NamedField) :
+    let written := fun field => (d.read (lookup field)).withValue (value field)
+    (isFree = true → ∀ reader, written reader = written owner) →
+    (named = NamedField.Another → ∀ reader, written reader = final reader) →
+    (holdsEverywhere = true → ∀ reader, final reader = written owner) →
+    ∃ form omitted isOptional, CopyForm.decide isFree named holdsEverywhere = ok form ∧
+      classifyOmission d = ok omitted ∧ CopyForm.needs_optional_reference linkIsOptional omitted = ok isOptional ∧
+      ∀ reader, readCopy written final owner reader isOptional form = written owner := by
+  intro written free names everywhere
+  obtain ⟨omitted, hc, hcan⟩ := omission_iff_can_be_left_out d
+  have hneeds : CopyForm.needs_optional_reference linkIsOptional omitted = ok (linkIsOptional || omitted) := by
     cases linkIsOptional <;> simp [CopyForm.needs_optional_reference]
   cases isFree with
-  | true => exact ⟨.AsFound, _, by simp [CopyForm.decide], hneeds, fun r => by simp [readCopy, free rfl r]⟩
+  | true =>
+    refine ⟨.AsFound, _, _, by simp [CopyForm.decide], hc, hneeds, ?_⟩
+    exact free rfl
   | false =>
     cases holdsEverywhere with
-    | false => exact ⟨.InItsField, _, by cases named <;> simp [CopyForm.decide], hneeds, fun _ => rfl⟩
+    | false => exact ⟨.InItsField, _, _, by cases named <;> simp [CopyForm.decide], hc, hneeds, fun _ => rfl⟩
     | true =>
-      have href : ∀ reader, readCopy written final owner reader (linkIsOptional || mayBeOmitted) .Reference =
-          readField (written owner) := by
+      have href : ∀ reader, readCopy written final owner reader (linkIsOptional || omitted) .Reference =
+          written owner := by
         intro reader
         rw [readCopy, everywhere rfl reader]
-        cases hv : written owner with
-        | some found => rfl
-        | none =>
-          have homitted : mayBeOmitted = true := by
-            cases mayBeOmitted with
-            | true => rfl
-            | false => exact absurd hv (exists_unless_omitted rfl)
-          simp [readReference, readField, homitted]
+        unfold written
+        cases hv : d.read (lookup owner) with
+        | value | fails => rfl
+        | leftOut =>
+          have homitted := hcan.mpr ⟨lookup owner, hv⟩
+          simp [Read.withValue, readReference, homitted]
       cases named with
-      | Nothing => exact ⟨.Reference, _, by simp [CopyForm.decide], hneeds, href⟩
-      | Itself => exact ⟨.Reference, _, by simp [CopyForm.decide], hneeds, href⟩
+      | Nothing => exact ⟨.Reference, _, _, by simp [CopyForm.decide], hc, hneeds, href⟩
+      | Itself => exact ⟨.Reference, _, _, by simp [CopyForm.decide], hc, hneeds, href⟩
       | Another =>
-        exact ⟨.AsFound, _, by simp [CopyForm.decide], hneeds, fun r => by
-          simp [readCopy, names rfl r, everywhere rfl r]⟩
+        refine ⟨.AsFound, _, _, by simp [CopyForm.decide], hc, hneeds, ?_⟩
+        intro r
+        simp [readCopy, names rfl r, everywhere rfl r]
 
 /-- With `b = {x = ${?a.x} [2]}` and `b = ${b}`, a lookup of `b.x` finds a definition of `b.x` itself. No reader gets that
     definition to evaluate it beside the field, which would add its element twice (`identityLayerChangesNothing`,
