@@ -22,7 +22,7 @@ use crate::kernel::{
   actor::{
     actor_system::ActorSystem,
     extension::ExtensionError,
-    logging::{LogLevel, LogPublisher},
+    logging::{Debug, Error, Info, LogLevel, LogPublisher, Warning},
   },
   bytes::byte_string::ByteString,
   sync::Arc,
@@ -152,6 +152,25 @@ impl SerializationBuilder {
     types.register::<i32>("scala.Int");
     types.register::<bool>("java.lang.Boolean");
     types.register::<bool>("scala.Boolean");
+    Self::register_log_events(types);
+  }
+
+  // The log events, so that a binding can name `Logging$LogEvent` as in Pekko, where each is a case
+  // class and `LogEvent` has the marker (`Logging.scala:736`).
+  fn register_log_events(types: &mut SerializableTypes) {
+    const LOG_EVENT: &str = "org.apache.pekko.event.Logging$LogEvent";
+    types.register_abstract(LOG_EVENT);
+    types.declare_subclass(LOG_EVENT, SerializableTypes::NO_VERIFICATION_NEEDED);
+    let events = [
+      types.register::<Error>("org.apache.pekko.event.Logging$Error"),
+      types.register::<Warning>("org.apache.pekko.event.Logging$Warning"),
+      types.register::<Info>("org.apache.pekko.event.Logging$Info"),
+      types.register::<Debug>("org.apache.pekko.event.Logging$Debug"),
+    ];
+    for event in events {
+      types.declare_subclass(event.name(), LOG_EVENT);
+      types.declare_subclass(event.name(), SerializableTypes::SERIALIZABLE);
+    }
   }
 
   // A built-in serializer, with its identifier read from

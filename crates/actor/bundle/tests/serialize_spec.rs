@@ -17,19 +17,22 @@
 // Ported from Pekko v2.0.0:
 //   actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
 
-use std::{any::Any, sync::Arc};
+use std::{any::Any, sync::Arc, time::Duration};
 
 use crate::serialization_support::{serializer, start, startup_failure};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext},
+  actor::{
+    actor_system::ActorSystem, logging::Warning, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext,
+    Props,
+  },
   bytes::{byte_iterator::ByteOrder, ByteBuffer},
   message::Message,
   serialization::{
-    setup::SerializationSetup, SerializableTypes, Serialization, SerializationErrorKind, SerializationExtension,
-    SerializationSettings, SerializerId,
+    setup::SerializationSetup, verification::SerializationCheckFailed, SerializableTypes, Serialization,
+    SerializationErrorKind, SerializationExtension, SerializationSettings, SerializerId,
   },
 };
-use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec};
+use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestTimeFactor};
 
 const BYTE_ARRAY: &str = "org.apache.pekko.serialization.ByteArraySerializer";
 const DISABLED_JAVA: &str = "org.apache.pekko.serialization.DisabledJavaSerializer";
@@ -530,4 +533,85 @@ fn rejects_reentry_from_a_serializer_factory_at_startup() {
     start("SerializerDeadlockSpec", ActorSystemSetup::empty().with_setup(config).with_setup(setup))
   });
   assert!(text.contains("SerializationExtension from its constructor"));
+}
+
+struct FooActor;
+
+impl Actor for FooActor {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let sender = context.sender();
+    sender.forward(message, context);
+    Ok(())
+  }
+}
+
+// Stands for the `ActorSystem` that the original sends: nothing can serialize
+// it, and its name starts with `org.apache.pekko.`.
+struct SystemHandle(Arc<()>);
+
+// `SerializationTests.verifySerializabilityConf`.
+fn verifying_spec() -> FraktorSpec {
+  let types = SerializationSetup::new(|cx| {
+    cx.types().register::<Object>("java.lang.Object");
+    cx.types().register::<SystemHandle>("org.apache.pekko.actor.ActorSystemImpl");
+    Vec::new()
+  });
+  let settings = SerializationSettings::default().with_serialize_messages(true).with_serialize_creators(true);
+  FraktorSpec::with_setup("VerifySerializabilitySpec", ActorSystemSetup::empty().with_setup(settings).with_setup(types))
+}
+
+fn answer_limit() -> Duration {
+  TestTimeFactor::from_env().dilated(Duration::from_secs(5))
+}
+
+// VerifySerializabilitySpec: verify config
+#[test]
+fn a_system_has_the_configured_verification_settings() {
+  let mut spec = verifying_spec();
+  let settings = spec.system().setup().get::<SerializationSettings>().expect("the settings of the system");
+  assert!(settings.serialize_creators());
+  assert!(settings.serialize_messages());
+  spec.terminate();
+}
+
+// Not in the original: `reference.conf:131-140`.
+#[test]
+fn the_reference_configuration_verifies_nothing() {
+  let reference = SerializationSettings::default();
+  assert!(!reference.serialize_messages());
+  assert!(!reference.serialize_creators());
+  assert_eq!(reference.no_verification_prefixes(), ["org.apache.pekko.", "fraktor_"]);
+}
+
+// VerifySerializabilitySpec: verify messages
+#[test]
+fn verifies_messages() {
+  let mut spec = verifying_spec();
+  let a = spec.system_mut().actor_of(Props::new(|| FooActor));
+  let answer = a.ask(String::from("pigdog")).await_result(answer_limit());
+  assert_eq!(answer.downcast_ref::<String>().map(String::as_str), Some("pigdog"));
+
+  let filter = EventFilter::of::<SerializationCheckFailed>()
+    .start("Failed to serialize and deserialize message of type java.lang.Object")
+    .with_occurrences(1);
+  spec.intercept(&filter, |_| a.tell(Object, a.no_sender()));
+  spec.system_mut().stop(&a);
+  spec.terminate();
+}
+
+// VerifySerializabilitySpec: not verify akka messages
+#[test]
+fn does_not_verify_messages_of_the_library() {
+  let mut spec = verifying_spec();
+  let a = spec.system_mut().actor_of(Props::new(|| FooActor));
+  let filter = EventFilter::warning().start("ok").with_occurrences(1);
+  spec.intercept(&filter, |spec| {
+    let handle = Arc::new(());
+    let answer = a.ask(SystemHandle(Arc::clone(&handle))).await_result(answer_limit());
+    let same = answer.downcast_ref::<SystemHandle>().is_some_and(|answer| Arc::ptr_eq(&answer.0, &handle));
+    assert!(same, "the actor gets the message that was sent");
+    spec.system().event_stream().publish(Warning::new(String::from("SerializeSpec"), 0, "ok"));
+  });
+  spec.system_mut().stop(&a);
+  spec.terminate();
 }

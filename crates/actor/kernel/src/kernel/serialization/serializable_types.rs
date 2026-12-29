@@ -23,7 +23,7 @@ use alloc::{
 use core::any::{Any, TypeId};
 
 use crate::kernel::{
-  actor::deploy::Scope,
+  actor::{deploy::Scope, NoSerializationVerificationNeeded},
   bytes::byte_string::ByteString,
   message::Message,
   sync::{arc_dyn, Arc},
@@ -95,6 +95,24 @@ impl SerializableTypes {
       let scope = message.downcast_ref::<T>()?.clone();
       Some(arc_dyn(scope, |scope| scope))
     });
+    ty
+  }
+
+  /// Registers a type that is never verified for serializability.
+  ///
+  /// The type becomes a subtype of
+  /// `org.apache.pekko.actor.NoSerializationVerificationNeeded`, as a class that
+  /// mixes in the marker is one in Pekko.
+  ///
+  /// Returns the type descriptor used by programmatic bindings.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`register`](Self::register) does.
+  pub fn register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str) -> SerializableType {
+    let ty = self.register::<T>(name);
+    self.register_abstract(Self::NO_VERIFICATION_NEEDED);
+    self.declare_subclass(name, Self::NO_VERIFICATION_NEEDED);
     ty
   }
 

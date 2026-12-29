@@ -28,7 +28,7 @@ use alloc::{
 };
 use core::any::TypeId;
 
-use fraktor_actor_domain::serialization::{BindingCandidates, BindingChoice, SerializerWarnings};
+use fraktor_actor_domain::serialization::{BindingCandidates, BindingChoice, SerializerWarnings, VerificationVerdict};
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::{
@@ -153,14 +153,30 @@ impl SerializerLookup {
 
   fn report(&self, types: &SerializableTypes, ty: &SerializableType, serializer: &dyn Serializer) {
     let name = ty.name();
-    let exempt_name = name.starts_with(PEKKO_PREFIX) || name.starts_with(JAVA_LANG_PREFIX);
-    let java = DisabledJavaSerializer::is_java(serializer);
-    if self.warnings.is_java_due(java, exempt_name, types.needs_no_verification(ty)) {
+    if self.is_java_due(types, ty, serializer) {
       self.log.warning_with_marker(LogMarker::security(), JAVA_USAGE, &[name]);
     }
     if !self.warn_of_foreign(name, serializer) {
       self.log.log(LogLevel::Debug, "Using serializer [{}] for message [{}]", &[serializer.class_name(), name]);
     }
+  }
+
+  /// Decides whether a system that verifies its messages writes one of the type with its serializer.
+  pub(super) fn verification(
+    &self,
+    types: &SerializableTypes,
+    ty: &SerializableType,
+    serializer: &dyn Serializer,
+  ) -> VerificationVerdict {
+    let disabled_java = DisabledJavaSerializer::is_java(serializer);
+    VerificationVerdict::of_serializer(disabled_java, self.is_java_due(types, ty, serializer))
+  }
+
+  fn is_java_due(&self, types: &SerializableTypes, ty: &SerializableType, serializer: &dyn Serializer) -> bool {
+    let name = ty.name();
+    let exempt_name = name.starts_with(PEKKO_PREFIX) || name.starts_with(JAVA_LANG_PREFIX);
+    let java = DisabledJavaSerializer::is_java(serializer);
+    self.warnings.is_java_due(java, exempt_name, types.needs_no_verification(ty))
   }
 
   fn warn_of_foreign(&self, name: &str, serializer: &dyn Serializer) -> bool {

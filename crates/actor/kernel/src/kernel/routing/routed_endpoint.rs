@@ -285,6 +285,16 @@ impl RoutedEndpoint {
   }
 
   fn send_started(&self, recipient: &ActorRef, message: Message, sender: ActorRef) -> Result<(), ActorError> {
+    // What is routed is verified where it arrives. The head's own cell verifies
+    // only what it handles itself (`RoutedActorCell.scala:145-150`).
+    let message = if Self::is_management_message(&message) {
+      match recipient.verified(&self.head_mailbox, message) {
+        | Some(message) => message,
+        | None => return Ok(()),
+      }
+    } else {
+      message
+    };
     let mut to_route = None;
     recipient.catch_send(&self.head_mailbox, || {
       let envelope = self.head_mailbox.addressed(Envelope::without_recipient(message, sender), recipient);

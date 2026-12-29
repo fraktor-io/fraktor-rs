@@ -3583,13 +3583,12 @@ nodes:
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dungeon/DispatchSpec.scala
   name: actor-tests:DispatchSpec
-  # 原典 L36 は pekko.actor.serialize-messages の検査。fraktor に直列化の仕組みが無く #1387 待ち（#1268）。除外しない（運用判断、2026-12-06）。
   kind: test
   pekko:
     module: actor-tests
     class: DispatchSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -3600,14 +3599,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/dungeon_dispatch_spec.rs
+    tests_not_counted:
+    - test: the_messages_of_the_library_pass_the_check
+      kind: auxiliary
+      reason: "Checks that the messages which the kernel itself sends (Identify, PoisonPill, Terminated, and a timer) pass the check of serialize-messages. Not a case of the original. See W5 in docs/design/serialization-port-plan.md."
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/DispatcherActorSpec.scala
   name: actor-tests:DispatcherActorSpec
   kind: test
@@ -5508,10 +5512,10 @@ nodes:
     module: actor-tests
     class: LoggerSpec
     test_cases_approx: 11
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 原典11件のうち10件を移植し、10件とも成功している（#304）。残り1件の Ticket 3165（LogEvent の直列化）は、serialization の移植（#1185）を待つ。除外とも作らないとも記録しない
+    reason: null
   needs:
     testkit: ['pekko-spec', 'test-kit', 'expect-msg', 'expect-no-message', 'test-probe', 'fish-for-message']
     premise_flags: ['thread-sleep', 'current-time-millis']
@@ -5520,13 +5524,14 @@ nodes:
     coverage: approx
   cases:
     total: 11
-    ported: 10
-    passing: 10
+    ported: 11
+    passing: 11
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/logger_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/event/LoggingAdapterTest.java
   name: actor-tests:LoggingAdapterTest
   kind: test
@@ -7253,10 +7258,10 @@ nodes:
     module: actor-tests
     class: SerializeSpec
     test_cases_approx: 45
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'W1 (#1759) で 193・254・260・273・298・401・416・448・462・507・598 行の 11 件、W3 (#1759) で 405・452・481 行の 3 件を移植。オーナー裁定 とオーナー承認 を参照。W2 (#65) で 186・206・210・214・218・222・226・230・234・241・248・292・397・420・475・554・560・580・586 行の 19 件を移植。336・364・376 行の 3 件は W5（serialize-messages）を待つ。341・354・444・466・487・494・498・502・520 行の 9 件は、オーナーの承認（2026-12-29）で除外記録した。'
+    reason: 'W1 (#1759) で 193・254・260・273・298・401・416・448・462・507・598 行の 11 件、W3 (#1759) で 405・452・481 行の 3 件を移植。オーナー裁定 とオーナー承認 を参照。W2 (#65) で 186・206・210・214・218・222・226・230・234・241・248・292・397・420・475・554・560・580・586 行の 19 件を移植。W5 (#67) で 336・364・376 行の 3 件を移植。341・354・444・466・487・494・498・502・520 行の 9 件は、オーナーの承認（2026-12-29）で除外記録した。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'event-filter']
     premise_flags: ['java-serialization']
@@ -7265,8 +7270,8 @@ nodes:
     coverage: approx
   cases:
     total: 46
-    ported: 33
-    passing: 33
+    ported: 36
+    passing: 36
     excluded:
     - name: 'verify creators'
       reason: 'v2.0.0 SerializeSpec.scala:341-352. Props(classOf[...], args) keeps the arguments, and Children.scala:284-306 serializes each of them before it creates the actor. Props in fraktor holds a Rust closure and no list of arguments, so there is no value to serialize.'
@@ -7319,7 +7324,12 @@ nodes:
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/serialize_spec.rs
+    tests_not_counted:
+    - test: the_reference_configuration_verifies_nothing
+      kind: auxiliary
+      reason: "Checks the defaults of reference.conf:131-140, which no case of the original reads. See W5 in docs/design/serialization-port-plan.md."
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/SimpleDnsCacheSpec.scala
   name: actor-tests:SimpleDnsCacheSpec
   kind: test

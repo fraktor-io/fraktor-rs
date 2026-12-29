@@ -191,6 +191,7 @@ pub(crate) struct Mailbox<C> {
   /// Catches what a send to this mailbox throws. It never changes, so a sender
   /// reads it without a lock and without a way back to the system.
   failure_catcher: Option<Arc<dyn FailureCatcher>>,
+  pub(crate) verifies_sends: bool,
   unstarted: Option<Arc<UnstartedQueue>>,
   /// The queue that the user's mailbox type makes for this actor alone. `queue` or
   /// `unstarted` leads to it.
@@ -287,6 +288,7 @@ impl<C: MailboxCell> Mailbox<C> {
       late_drain_route: None,
       refused_system_route: None,
       failure_catcher: None,
+      verifies_sends: false,
       unstarted: None,
       custom: None,
       creator: CreatorKey::new(),

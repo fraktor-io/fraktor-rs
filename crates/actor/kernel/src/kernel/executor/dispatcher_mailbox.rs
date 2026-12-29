@@ -932,13 +932,14 @@ impl SharedTables {
     is_logger_queue: bool,
     has_bounded_deque: bool,
   ) -> Arc<Mailbox<ActorCell>> {
-    let mailbox = mailbox
+    let mut mailbox = mailbox
       .with_deferred_start(deferred)
       .with_reservations(Arc::clone(&self.reservations))
       .with_refused_system_route(Arc::clone(&self.refused_system_route))
       .with_failure_catcher(self.catcher.clone())
       .with_logger_queue(is_logger_queue)
       .with_bounded_deque(has_bounded_deque);
+    mailbox.verifies_sends = self.verifies_sends();
     let mailbox = if is_logger_queue {
       let weak_shared = self.inner.with(|s| s.self_shared.clone());
       mailbox.with_late_drain_route(Arc::from(Box::new(move |envelopes: Vec<Envelope>| {

@@ -17,7 +17,7 @@
 // Ported from Pekko v2.0.0 (SHA 9fbd2283b1cf701c90a1223bf621942c191db61f):
 //   actor-tests/src/test/scala/org/apache/pekko/event/LoggerSpec.scala
 //
-// The original holds 11 cases. The port keeps ten:
+// The original holds 11 cases, and the port keeps them all:
 //   * "An actor system configured with multiple loggers must use several loggers"
 //   * "A normally configured actor system must log messages to standard output"
 //   * "A normally configured actor system must drain logger queue on system.terminate"
@@ -30,14 +30,16 @@
 //   * "StdOutLogger must format timestamp to with system default TimeZone"
 //   * "StdOutLogger must include the cause message in the log message even exceptions with no stack
 //     trace"
+//   * "Ticket 3165 must not cause StackOverflowError"
 // "Ticket 3671 must log message with given MDC values" builds `ActorWithMdc`
 // with `Props::diagnostic`, the port's `DiagnosticActorLogging` mixin: the
 // actor names its `mdc(currentMessage)`, and the library installs it on the
 // actor's adapter before each message and clears it afterwards. `requestId` and
 // `currentMsgLength` are the integers 1 to 4 and 22, as in the original, and an
 // `MdcValue` keeps them apart from their text.
-// The eleventh, Ticket 3165, claims the serialization of a `LogEvent`, which
-// waits for the serialization port (#1185).
+// Ticket 3165 also checks that the log event takes `bytes`, because the Java
+// serializer steps back (`Serialization.scala:326-332`), and that it reaches a
+// logger without a failed check.
 //
 // Four differences need a note:
 //   * The original names its loggers and level in configuration text. The port passes the same
@@ -86,8 +88,12 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::serialization::verification::SerializationCheckFailed;
+use fraktor_actor_kernel::kernel::serialization::SerializationErrorKind;
+use fraktor_actor_kernel::kernel::serialization::SerializationExtension;
+use fraktor_actor_kernel::kernel::serialization::SerializationSettings;
 use fraktor_actor_kernel::kernel::text::helpers::current_time_millis_to_utc_string;
-use fraktor_testkit::{fraktorspec::FraktorSpec, test_kit::TestProbe};
+use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit::TestProbe};
 use jiff::{civil::date, tz::TimeZone, Timestamp};
 
 use core::any::Any;
@@ -420,4 +426,25 @@ fn current_time_millis_to_utc_string_must_add_trailing_zeros() {
 fn current_time_millis_to_utc_string_must_not_add_trailing_zeros() {
   let timestamp = TimeZone::UTC.to_timestamp(date(2019, 5, 5).at(23, 59, 59, 999_000_000)).unwrap();
   assert_eq!(current_time_millis_to_utc_string(timestamp.as_millisecond()), "23:59:59.999UTC");
+}
+
+#[test]
+fn ticket_3165_serialize_messages_and_dual_entry_serialization_of_log_event_must_not_cause_a_stack_overflow() {
+  let settings = SerializationSettings::default()
+    .with_serialize_messages(true)
+    .with_no_verification_prefixes(&[])
+    .with_binding("org.apache.pekko.event.Logging$LogEvent", "bytes")
+    .with_binding("java.io.Serializable", "java");
+  let mut spec = FraktorSpec::with_setup("foo", ActorSystemSetup::empty().with_setup(settings));
+  let filters = [
+    EventFilter::warning().start("logged").with_occurrences(1),
+    EventFilter::of::<SerializationCheckFailed>().with_occurrences(0),
+  ];
+  spec.filter_events(&filters, |spec| {
+    let serialization = spec.system().extension(&SerializationExtension).expect("the system started");
+    let refused = serialization.serialize(&Message::new(Warning::new(String::from("foo"), 0, "message"))).unwrap_err();
+    assert_eq!(refused.kind(), SerializationErrorKind::IllegalArgument, "the binding of the log events is `bytes`");
+    spec.system().event_stream().publish(Warning::new(String::from("foo"), 0, "logged"));
+  });
+  spec.terminate();
 }

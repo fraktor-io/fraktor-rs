@@ -39,6 +39,7 @@ mod live_actors;
 mod noop_boundary;
 mod routing;
 mod scatter_gather_timeout_key;
+mod send_verification;
 mod settle_attention;
 mod shard_boundary;
 pub(crate) mod spawn;

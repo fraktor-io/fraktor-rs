@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The check of a message that a system with `serialize-messages` sends.
+
+use alloc::string::ToString;
+
+use crate::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    dead_letter::DeadLetter,
+    extension::{ExtensionEntry, ExtensionKey},
+  },
+  dispatch::mailbox::Mailbox,
+  message::{Envelope, Message},
+  serialization::{
+    verification::{SerializationCheck, SerializationCheckFailed},
+    Serialization, SerializationExtension,
+  },
+  sync::Arc,
+};
+
+use super::{ActorCell, SharedTables};
+
+impl SharedTables {
+  /// Returns whether the mailboxes of this system verify what is sent to them.
+  pub(super) const fn verifies_sends(&self) -> bool {
+    self.serialization_check.is_some()
+  }
+
+  /// Returns what to deliver for `message`: itself when its type is exempt, or
+  /// else the copy that its serializer reads back.
+  ///
+  /// A `DeadLetter` is opened first and closed again around the copy, as in
+  /// Pekko (`actor/dungeon/Dispatch.scala:181-207`). What is sent before the
+  /// serialization extension of the system exists, or while a serializer factory
+  /// creates it, is delivered as it is. No lock is held.
+  pub(crate) fn verify_send(&self, message: Message) -> Result<Message, SerializationCheckFailed> {
+    let Some(check) = &self.serialization_check else {
+      return Ok(message);
+    };
+    let letter = message.downcast_ref::<DeadLetter>();
+    let payload = letter.map_or(&message, DeadLetter::message);
+    if check.exempts(payload) {
+      return Ok(message);
+    }
+    let Some(serialization) = self.serialization(payload)? else {
+      return Ok(message);
+    };
+    let copy = check.verify(&serialization, payload, self.failure_catcher())?;
+    Ok(match letter {
+      | Some(letter) => {
+        Message::new(DeadLetter::from_message(copy, letter.sender().clone(), letter.recipient().clone()))
+      },
+      | None => copy,
+    })
+  }
+
+  fn serialization(&self, payload: &Message) -> Result<Option<Arc<Serialization>>, SerializationCheckFailed> {
+    let (Some(extensions), Some(executor)) = (self.extension_registry(), self.self_handle.upgrade()) else {
+      return Ok(None);
+    };
+    let key = ExtensionKey::of(&SerializationExtension);
+    match extensions.lookup_or_wait(&key, extensions.classic_caller(&executor), false) {
+      | Ok(Some(ExtensionEntry::Created(extension))) => Ok(extension.downcast::<Serialization>().ok()),
+      | Ok(Some(ExtensionEntry::Failed(error))) | Err(error) => {
+        Err(SerializationCheck::without_extension(payload, &error.to_string()))
+      },
+      | Ok(Some(ExtensionEntry::Creating { .. }) | None) => Ok(None),
+    }
+  }
+}
+
+impl ActorRef {
+  /// Verifies `message` and hands it to `mailbox`, the mailbox of the cell of
+  /// this actor, as `sendMessage` does (`actor/dungeon/Dispatch.scala:172-179`).
+  #[inline]
+  pub(crate) fn send_to_cell(&self, mailbox: &Arc<Mailbox<ActorCell>>, message: Message, sender: Self) {
+    let Some(message) = self.verified(mailbox, message) else {
+      return;
+    };
+    match mailbox.push_plainly(Envelope::without_recipient(message, sender)) {
+      | Ok(false) => {},
+      | Ok(true) => self.catch_send(mailbox, || self.report_refusal(Mailbox::dispatch_pushed(mailbox), mailbox)),
+      | Err(envelope) => self.catch_send(mailbox, || {
+        mailbox.observer.dispatch(self);
+        match Mailbox::send(mailbox, mailbox.addressed(envelope, self)) {
+          | Ok(refusal) => self.report_refusal(refusal, mailbox),
+          | Err(refused) => mailbox.route_refused_all(refused, self),
+        }
+      }),
+    }
+  }
+
+  /// Returns what the send of `message` to this actor queues in `mailbox`:
+  /// `message` itself, unless the system verifies its messages
+  /// (`pekko.actor.serialize-messages`). Then it is the copy that was read back,
+  /// or `None` when the message failed the check, which this logs.
+  pub(crate) fn verified(&self, mailbox: &Mailbox<ActorCell>, message: Message) -> Option<Message> {
+    if mailbox.verifies_sends {
+      return self.verify_send(mailbox, message);
+    }
+    Some(message)
+  }
+
+  #[cold]
+  fn verify_send(&self, mailbox: &Mailbox<ActorCell>, message: Message) -> Option<Message> {
+    let Some(shared) = mailbox.executor().and_then(|executor| executor.system_tables()) else {
+      return Some(message);
+    };
+    let mut verified = None;
+    self.catch_send(mailbox, || match shared.verify_send(message) {
+      | Ok(message) => verified = Some(message),
+      | Err(failure) => shared.report_failed_check(self, failure),
+    });
+    verified
+  }
+}

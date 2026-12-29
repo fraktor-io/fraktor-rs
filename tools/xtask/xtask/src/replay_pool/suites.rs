@@ -552,6 +552,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "promise_ref_mbt_test",
       "--test",
+      "serialize_messages_verification_mbt_test",
+      "--test",
       "temporary_reply_mbt_test",
       "--test",
       "watch_with_registration_mbt_test",
