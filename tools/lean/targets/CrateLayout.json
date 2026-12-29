@@ -14,7 +14,7 @@
   "axioms_file": "tooling/CrateLayout/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/crate-boundary-domain",
-    "start_from": "crate::crate_layout::judge_crate,crate::crate_layout::lists,crate::crate_layout::notice_for",
+    "start_from": "crate::crate_layout::judge_crate,crate::crate_layout::lists",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "CrateLayout.llbc",

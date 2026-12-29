@@ -13,8 +13,7 @@ import CrateLayout.Types
 | `endsInRole` | `EndsInRole` |
 | `followsRoles` | `FollowsRoles` |
 | `nameOfPath` | `nameOfPath` |
-| `requiredName` | `requiredName` |
-| `mayKeepRole` | `MayKeepRole` | -/
+| `requiredName` | `requiredName` | -/
 
 namespace CrateLayout.Spec
 open Aeneas.Std crate_boundary_domain.crate_layout
@@ -44,10 +43,6 @@ def EndsInRole (directory : List U8) : Prop :=
 
 /-- The last directory is a role, and neither the group nor the name of an adaptor ends in one. -/
 def FollowsRoles (group role : List U8) : Prop := IsRole role ∧ ¬ EndsInRole role ∧ ¬ EndsInRole group
-
-/-- Only a frozen crate breaks the rule about roles. -/
-def MayKeepRole (frozen : List (List U8)) (path group role : List U8) : Prop :=
-  path ∈ frozen ∨ FollowsRoles group role
 
 /-- The package name of a crate without a row in the table of pinned names. -/
 def nameOfPath (group role : List U8) : List U8 :=

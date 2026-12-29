@@ -2,8 +2,8 @@
 //! Live `quint-connect` and hash-verified `FRAKTOR_MBT_MODE=cache` replay of
 //! `tools/xtask/specs/boundary/crate_layout_boundary.qnt` on the command `xtask crate-layout`.
 //!
-//! At each step the driver sends a tree with one crate and the rows of both tables to the command,
-//! and reads the verdict, the stale rows and the freeze notice from what it prints. In a negative
+//! At each step the driver sends a tree with one crate and the pinned rows to the command, and
+//! reads the verdict and the stale rows from what it prints. In a negative
 //! control the model breaks one rule, and the test names the call and the answer of the command.
 
 use std::{cell::RefCell, collections::BTreeSet, io::Write, path::Path, process::Stdio, rc::Rc};
@@ -24,9 +24,9 @@ const SPEC: &str = "specs/boundary/crate_layout_boundary.qnt";
 const MAIN: &str = "crate_layout_boundary";
 const SEED: &str = "0x3362";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 3] = [("depthTest", 4), ("nameTest", 5), ("roleTest", 12)];
+const RUNS: [(&str, usize); 3] = [("depthTest", 4), ("nameTest", 5), ("roleTest", 9)];
 /// Every path of the model, which the random walks must reach.
-const PATHS: usize = 17;
+const PATHS: usize = 16;
 
 /// Words that are joined by `-`.
 type Words = Vec<String>;
@@ -85,10 +85,6 @@ fn verdict<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<(String, O
   })
 }
 
-fn tag<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<String, D::Error> {
-  verdict(from).map(|(tag, _)| tag)
-}
-
 /// What the command answers. The model state also holds the tree.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 struct Answer {
@@ -96,10 +92,6 @@ struct Answer {
   verdict:      (String, Option<String>),
   #[serde(rename = "stalePinned", deserialize_with = "paths")]
   stale_pinned: BTreeSet<String>,
-  #[serde(rename = "staleFrozen", deserialize_with = "paths")]
-  stale_frozen: BTreeSet<String>,
-  #[serde(deserialize_with = "tag")]
-  notice:       String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -107,13 +99,12 @@ struct View {
   seen: Answer,
 }
 
-/// One crate and both tables, in the text that the command reads.
+/// One crate and the pinned rows, in the text that the command reads.
 #[derive(Clone, Debug)]
 struct Tree {
   path:   String,
   name:   Option<String>,
   pinned: Vec<(String, String)>,
-  frozen: BTreeSet<String>,
 }
 
 #[derive(Deserialize)]
@@ -124,10 +115,8 @@ struct Judged {
 
 #[derive(Deserialize)]
 struct Report {
-  verdicts:      Vec<Judged>,
-  stale_pinned:  BTreeSet<String>,
-  stale_frozen:  BTreeSet<String>,
-  freeze_notice: String,
+  verdicts:     Vec<Judged>,
+  stale_pinned: BTreeSet<String>,
 }
 
 /// Run the real command on a tree with one crate.
@@ -137,7 +126,6 @@ fn judge(tree: &Tree) -> Answer {
     "crates": [{ "path": tree.path, "name": tree.name }],
     "present": [tree.path],
     "pinned": pinned,
-    "frozen": tree.frozen,
   });
   let mut command = workflow_verify::xtask_cli();
   command.arg("crate-layout").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -154,17 +142,7 @@ fn judge(tree: &Tree) -> Answer {
     | Some("package-name-mismatch") => "WrongName",
     | Some(other) => panic!("{tree:?}: unknown code `{other}`"),
   };
-  let notice = match report.freeze_notice.as_str() {
-    | "each-crate" => "EachCrate",
-    | "empty-table" => "EmptyTable",
-    | other => panic!("{tree:?}: unknown notice `{other}`"),
-  };
-  Answer {
-    verdict:      (verdict.to_owned(), expected.clone()),
-    stale_pinned: report.stale_pinned,
-    stale_frozen: report.stale_frozen,
-    notice:       notice.to_owned(),
-  }
+  Answer { verdict: (verdict.to_owned(), expected.clone()), stale_pinned: report.stale_pinned }
 }
 
 /// One call of the command: the action, the tree, and what the command answered.
@@ -180,15 +158,14 @@ struct Replay {
 }
 
 impl Replay {
-  fn call(&mut self, action: &str, path: &[Words], name: &[String], pinned: BTreeSet<Row>, frozen: BTreeSet<String>) {
+  fn call(&mut self, action: &str, path: &[Words], name: &[String], pinned: BTreeSet<Row>) {
     let tree = Tree {
-      path: tree_path(path),
-      name: (!name.is_empty()).then(|| name.join("-")),
+      path:   tree_path(path),
+      name:   (!name.is_empty()).then(|| name.join("-")),
       pinned: pinned
         .into_iter()
         .map(|(Row::Live(path, name) | Row::Cached { row: (path, name) })| (tree_path(&path), name.join("-")))
         .collect(),
-      frozen,
     };
     let answer = judge(&tree);
     self.log.borrow_mut().push(Call { action: action.to_owned(), tree, answer });
@@ -213,7 +190,7 @@ impl Driver for Replay {
     let pick = |name: &str| step.nondet_picks.get(name).unwrap_or_else(|| panic!("no argument `{name}`")).clone();
     let path = Directories::deserialize(pick("path"))?;
     let name = Words::deserialize(pick("name"))?;
-    self.call(&step.action_taken, &path, &name, set(pick("pinned"))?, paths(pick("frozen"))?);
+    self.call(&step.action_taken, &path, &name, set(pick("pinned"))?);
     Ok(())
   }
 }
@@ -224,8 +201,7 @@ fn call_json(replay: &mut Replay, action: &str, fields: &Map<String, Value>) -> 
   let path = Directories::deserialize(field("path")?).map_err(read)?;
   let name = Words::deserialize(field("name")?).map_err(read)?;
   let pinned = set(field("pinned")?).map_err(read)?;
-  let frozen = paths(field("frozen")?).map_err(read)?;
-  replay.call(action, &path, &name, pinned, frozen);
+  replay.call(action, &path, &name, pinned);
   View::from_driver(replay).map_err(|err| format!("{err:#}"))
 }
 
@@ -313,18 +289,6 @@ fn accept_role_outside_the_list_diverges() {
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
-fn accept_frozen_role_of_another_group_diverges() {
-  let answer = departs(
-    "mutantFreezeCoversTheGroupTest",
-    "MutantFreezeCoversTheGroup",
-    "crates/stream/kernel-domain",
-    "fraktor-stream-kernel-domain",
-  );
-  assert_eq!(answer.verdict, ("WrongRole".to_owned(), None), "the freeze covers the listed path only");
-}
-
-#[test]
-#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn accept_unpinned_name_diverges() {
   let answer = departs(
     "mutantPinnedPathKeepsBothNamesTest",
@@ -338,22 +302,9 @@ fn accept_unpinned_name_diverges() {
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
-fn accept_other_name_of_frozen_crate_diverges() {
-  let answer = departs(
-    "mutantFrozenNameIsFreeTest",
-    "MutantFrozenNameIsFree",
-    "crates/cluster/kernel-domain",
-    "fraktor-cluster-domain",
-  );
-  let expected = ("WrongName".to_owned(), Some("fraktor-cluster-kernel-domain".to_owned()));
-  assert_eq!(answer.verdict, expected, "a frozen crate keeps the name of its path");
-}
-
-#[test]
-#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn keep_stale_row_diverges() {
   let answer =
     departs("mutantStaleRowIsKeptTest", "MutantStaleRowIsKept", "crates/coordination/bundle", "fraktor-coordination");
-  let stale = BTreeSet::from(["crates/cluster/kernel-domain".to_owned()]);
-  assert_eq!(answer.stale_frozen, stale, "the command reports the row whose crate is gone");
+  let stale = BTreeSet::from(["crates/actor-testkit/bundle".to_owned()]);
+  assert_eq!(answer.stale_pinned, stale, "the command reports the row whose crate is gone");
 }

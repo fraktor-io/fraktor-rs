@@ -3,18 +3,17 @@ import CrateLayout.Funs
 import CrateLayout.Spec
 
 /-! Proofs about the verdicts of `xtask crate-layout`, over every path, every name and every content of
-the two tables.
+the table of pinned names.
 
 The statements translate `tools/xtask/specs/boundary/crate_layout_boundary.qnt`: the invariant
-`contractHolds` with its parts `verdictHolds` and `tablesHold`.
+`contractHolds` with its parts `verdictHolds` and `tableHolds`.
 
 | Of the `.qnt` | Theorem |
 |---|---|
 | `verdictHolds` | `accepted_iff`, `wrong_depth_iff`, `wrong_role_iff`, `wrong_name_iff` |
-| `tablesHold` | `lists_iff`, `notice_iff` |
+| `tableHolds` | `lists_iff` |
 | `mutantOneLevelPasses` | `one_level_is_wrong_depth` |
-| `mutantOpenRolePasses` | `freeze_covers_listed_paths_only` |
-| `mutantFreezeCoversTheGroup` | `freeze_covers_listed_paths_only`, `compound_role_needs_a_row` |
+| `mutantOpenRolePasses` | `compound_role_is_wrong` |
 | `mutantPinnedPathKeepsBothNames` | `one_name_for_one_path` |
 
 Outline: each helper gets a lemma in terms of lists of bytes. `judge_cases` runs through the branches of
@@ -23,7 +22,7 @@ verdicts exclude each other. -/
 
 namespace CrateLayout.Proofs
 open Aeneas Aeneas.Std Result crate_boundary_domain CrateLayout.Spec
-open crate_layout.layout_verdict crate_layout.freeze_notice
+open crate_layout.layout_verdict
 
 /-! ### Texts -/
 
@@ -361,16 +360,6 @@ theorem lists_iff (rows : Slice (alloc.vec.Vec U8)) (path : Slice U8) :
     ∃ answer, crate_layout.lists rows path = ok answer ∧ (answer = true ↔ path.val ∈ rowsOf rows) :=
   ⟨_, lists_eq rows path, by simp⟩
 
-/-- Every run says something about the frozen crates, and asks for the end of the table exactly when it
-has no row. -/
-theorem notice_iff (frozen : Slice (alloc.vec.Vec U8)) :
-    ∃ notice, crate_layout.notice_for frozen = ok notice ∧
-      (notice = .EmptyTable ↔ rowsOf frozen = []) ∧ (notice = .EachCrate ↔ rowsOf frozen ≠ []) := by
-  unfold crate_layout.notice_for
-  by_cases h : frozen.val = []
-  · exact ⟨.EmptyTable, by simp [core.slice.Slice.is_empty, Slice.length, h], by simp [rowsOf, h]⟩
-  · exact ⟨.EachCrate, by simp [core.slice.Slice.is_empty, Slice.length, h], by simp [rowsOf, h]⟩
-
 private theorem first_row_loop_spec (pinned : Slice crate_layout.pinned_name.PinnedName)
     (path : Slice U8) (index : Usize) (inside : index.val ≤ pinned.val.length) :
     ∃ row, crate_layout.first_row_loop pinned path index = ok row ∧
@@ -581,33 +570,33 @@ private theorem follows_roles_cases (group role : Slice U8) :
 
 /-- What `verdict` says about a crate with this path and name. -/
 private def Justified (path : List U8) (crate_name : Option (List U8)) (pinned : List (List U8 × List U8))
-    (frozen : List (List U8)) (verdict : LayoutVerdict) : Prop :=
+    (verdict : LayoutVerdict) : Prop :=
   match verdict with
   | .WrongDepth => ¬ ∃ group role, Placed path group role
-  | .WrongRole => ∃ group role, Placed path group role ∧ ¬ MayKeepRole frozen path group role
-  | .Accepted => ∃ group role, Placed path group role ∧ MayKeepRole frozen path group role ∧
+  | .WrongRole => ∃ group role, Placed path group role ∧ ¬ FollowsRoles group role
+  | .Accepted => ∃ group role, Placed path group role ∧ FollowsRoles group role ∧
       crate_name = some (requiredName pinned path group role)
-  | .WrongName expected => ∃ group role, Placed path group role ∧ MayKeepRole frozen path group role ∧
+  | .WrongName expected => ∃ group role, Placed path group role ∧ FollowsRoles group role ∧
       crate_name ≠ some (requiredName pinned path group role) ∧
       shown expected = requiredName pinned path group role
 
 /-- The command gives a verdict for every input, and the verdict is justified. -/
 private theorem judge_cases (path : Slice U8) (crate_name : Option (Slice U8))
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8)) :
-    ∃ verdict, crate_layout.judge_crate path crate_name pinned frozen = ok verdict ∧
-      Justified path.val (crate_name.map (·.val)) (pinsOf pinned) (rowsOf frozen) verdict := by
+    (pinned : Slice crate_layout.pinned_name.PinnedName) :
+    ∃ verdict, crate_layout.judge_crate path crate_name pinned = ok verdict ∧
+      Justified path.val (crate_name.map (·.val)) (pinsOf pinned) verdict := by
   unfold crate_layout.judge_crate
   rcases placement_cases path with ⟨group, role, e, placed⟩ | ⟨e, nowhere⟩
   · obtain ⟨follows, es, hs⟩ := follows_roles_cases group role
     obtain ⟨found, expected, ef, ee, hn⟩ := expected_name_cases pinned path group role
-    have named : MayKeepRole (rowsOf frozen) path.val group.val role.val →
+    have named : FollowsRoles group.val role.val →
         ∃ verdict, (match crate_name with
           | none => ok (LayoutVerdict.WrongName expected)
           | some name1 => do
             let b ← crate_layout.is_named name1 expected
             if b then ok LayoutVerdict.Accepted else ok (LayoutVerdict.WrongName expected)) =
               ok verdict ∧
-          Justified path.val (crate_name.map (·.val)) (pinsOf pinned) (rowsOf frozen) verdict := by
+          Justified path.val (crate_name.map (·.val)) (pinsOf pinned) verdict := by
       intro may
       cases crate_name with
       | none => exact ⟨_, rfl, group.val, role.val, placed, may, by simp, hn⟩
@@ -616,25 +605,22 @@ private theorem judge_cases (path : Slice U8) (crate_name : Option (Slice U8))
         · exact ⟨.Accepted, by simp [is_named_eq, h], group.val, role.val, placed, may, by simp [h, hn]⟩
         · exact ⟨.WrongName expected, by simp [is_named_eq, h], group.val, role.val, placed, may,
             by simpa [← hn] using h, hn⟩
-    simp only [e, es, bind_ok, uncurry_apply_pair, lists_eq, ef, ee]
+    simp only [e, es, bind_ok, uncurry_apply_pair, ef, ee]
     cases follows with
-    | true => cases crate_name <;> simpa using named (Or.inr (hs.mp rfl))
+    | true => cases crate_name <;> simpa using named (hs.mp rfl)
     | false =>
-      by_cases listed : path.val ∈ rowsOf frozen
-      · cases crate_name <;> simpa [listed] using named (Or.inl listed)
-      · refine ⟨.WrongRole, by simp [listed], group.val, role.val, placed, ?_⟩
-        exact not_or.mpr ⟨listed, fun rule => Bool.false_ne_true (hs.mpr rule)⟩
+      exact ⟨.WrongRole, by simp, group.val, role.val, placed, fun rule => Bool.false_ne_true (hs.mpr rule)⟩
   · exact ⟨.WrongDepth, by simp [e], nowhere⟩
 
-/-- A crate passes exactly when it is two directories below `crates/`, its role is not one that only the
-frozen crates keep, and it has the one name that its path or its pinned row asks for. -/
+/-- A crate passes exactly when it is two directories below `crates/`, follows the rule about roles, and has
+the one name that its path or its pinned row asks for. -/
 theorem accepted_iff (path : Slice U8) (crate_name : Option (Slice U8))
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8)) :
-    crate_layout.judge_crate path crate_name pinned frozen = ok .Accepted ↔
+    (pinned : Slice crate_layout.pinned_name.PinnedName) :
+    crate_layout.judge_crate path crate_name pinned = ok .Accepted ↔
       ∃ group role, Placed path.val group role ∧
-        MayKeepRole (rowsOf frozen) path.val group role ∧
+        FollowsRoles group role ∧
         crate_name.map (·.val) = some (requiredName (pinsOf pinned) path.val group role) := by
-  obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned frozen
+  obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned
   rw [e, ok.injEq]
   constructor
   · rintro rfl
@@ -652,12 +638,12 @@ theorem accepted_iff (path : Slice U8) (crate_name : Option (Slice U8))
       obtain ⟨rfl, rfl⟩ := placed_unique p p'
       exact absurd named no
 
-/-- The depth is wrong exactly when the path has no group and role, whatever the name and the tables. -/
+/-- The depth is wrong exactly when the path has no group and role, whatever the name and the pinned rows. -/
 theorem wrong_depth_iff (path : Slice U8) (crate_name : Option (Slice U8))
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8)) :
-    crate_layout.judge_crate path crate_name pinned frozen = ok .WrongDepth ↔
+    (pinned : Slice crate_layout.pinned_name.PinnedName) :
+    crate_layout.judge_crate path crate_name pinned = ok .WrongDepth ↔
       ¬ ∃ group role, Placed path.val group role := by
-  obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned frozen
+  obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned
   rw [e, ok.injEq]
   constructor
   · rintro rfl
@@ -669,27 +655,26 @@ theorem wrong_depth_iff (path : Slice U8) (crate_name : Option (Slice U8))
       obtain ⟨g, r, p, _⟩ := h
       exact absurd ⟨g, r, p⟩ no
 
-/-- The role is wrong exactly when the path has no frozen row, and the last directory is no role of the
-closed list, or it or the group ends in one. The name and the pinned rows have no say. -/
+/-- The role is wrong exactly when the last directory is no role of the closed list, or it or the group ends
+in one. The name and the pinned rows have no say. -/
 theorem wrong_role_iff (path : Slice U8) (crate_name : Option (Slice U8))
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8)) :
-    crate_layout.judge_crate path crate_name pinned frozen = ok .WrongRole ↔
-      path.val ∉ rowsOf frozen ∧
-        ∃ group role, Placed path.val group role ∧
-          (¬ IsRole role ∨ EndsInRole role ∨ EndsInRole group) := by
-  have split : ∀ group role, ¬ MayKeepRole (rowsOf frozen) path.val group role ↔
-      path.val ∉ rowsOf frozen ∧ (¬ IsRole role ∨ EndsInRole role ∨ EndsInRole group) := by
+    (pinned : Slice crate_layout.pinned_name.PinnedName) :
+    crate_layout.judge_crate path crate_name pinned = ok .WrongRole ↔
+      ∃ group role, Placed path.val group role ∧
+        (¬ IsRole role ∨ EndsInRole role ∨ EndsInRole group) := by
+  have split : ∀ group role, ¬ FollowsRoles group role ↔
+      (¬ IsRole role ∨ EndsInRole role ∨ EndsInRole group) := by
     intro group role
-    unfold MayKeepRole FollowsRoles
-    rw [not_or, not_and_or, not_and_or, not_not, not_not]
-  obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned frozen
+    unfold FollowsRoles
+    rw [not_and_or, not_and_or, not_not, not_not]
+  obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned
   rw [e, ok.injEq]
   constructor
   · rintro rfl
     obtain ⟨g, r, p, no⟩ := h
-    exact ⟨((split g r).mp no).1, g, r, p, ((split g r).mp no).2⟩
-  · rintro ⟨unlisted, g, r, p, ends⟩
-    have no := (split g r).mpr ⟨unlisted, ends⟩
+    exact ⟨g, r, p, (split g r).mp no⟩
+  · rintro ⟨g, r, p, ends⟩
+    have no := (split g r).mpr ends
     cases verdict with
     | WrongRole => rfl
     | WrongDepth => exact absurd ⟨g, r, p⟩ h
@@ -701,15 +686,15 @@ theorem wrong_role_iff (path : Slice U8) (crate_name : Option (Slice U8))
 /-- The name is wrong exactly when everything else is right and the crate has no name or another one. The
 report then shows the one name that would pass. -/
 theorem wrong_name_iff (path : Slice U8) (crate_name : Option (Slice U8))
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8))
+    (pinned : Slice crate_layout.pinned_name.PinnedName)
     (report : List U8) :
-    (∃ expected, crate_layout.judge_crate path crate_name pinned frozen = ok (.WrongName expected) ∧
+    (∃ expected, crate_layout.judge_crate path crate_name pinned = ok (.WrongName expected) ∧
         shown expected = report) ↔
       ∃ group role, Placed path.val group role ∧
-        MayKeepRole (rowsOf frozen) path.val group role ∧
+        FollowsRoles group role ∧
         report = requiredName (pinsOf pinned) path.val group role ∧
         crate_name.map (·.val) ≠ some report := by
-  obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned frozen
+  obtain ⟨verdict, e, h⟩ := judge_cases path crate_name pinned
   rw [e]
   constructor
   · rintro ⟨expected, same, rfl⟩
@@ -735,11 +720,11 @@ theorem wrong_name_iff (path : Slice U8) (crate_name : Option (Slice U8))
 
 /-! ### Consequences -/
 
-/-- No name and no row of a table saves a crate that is one directory below `crates/`. -/
+/-- No name and no pinned row saves a crate that is one directory below `crates/`. -/
 theorem one_level_is_wrong_depth (path directory : Slice U8) (crate_name : Option (Slice U8))
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8))
+    (pinned : Slice crate_layout.pinned_name.PinnedName)
     (below : path.val = ascii "crates/" ++ directory.val) (one : ∀ byte ∈ directory.val, [byte] ≠ ascii "/") :
-    crate_layout.judge_crate path crate_name pinned frozen = ok .WrongDepth := by
+    crate_layout.judge_crate path crate_name pinned = ok .WrongDepth := by
   rw [wrong_depth_iff]
   rintro ⟨g, r, p⟩
   have e := ((placed_iff _ _ _).mp p).1
@@ -748,34 +733,22 @@ theorem one_level_is_wrong_depth (path directory : Slice U8) (crate_name : Optio
 
 /-- Two names never pass at one path, so a pinned path does not also keep the name of its path. -/
 theorem one_name_for_one_path (path crate_name crate_name' : Slice U8)
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8))
-    (h : crate_layout.judge_crate path (some crate_name) pinned frozen = ok .Accepted)
-    (h' : crate_layout.judge_crate path (some crate_name') pinned frozen = ok .Accepted) :
+    (pinned : Slice crate_layout.pinned_name.PinnedName)
+    (h : crate_layout.judge_crate path (some crate_name) pinned = ok .Accepted)
+    (h' : crate_layout.judge_crate path (some crate_name') pinned = ok .Accepted) :
     crate_name.val = crate_name'.val := by
-  obtain ⟨g, r, p, _, e⟩ := (accepted_iff _ _ _ _).mp h
-  obtain ⟨g', r', p', _, e'⟩ := (accepted_iff _ _ _ _).mp h'
+  obtain ⟨g, r, p, _, e⟩ := (accepted_iff _ _ _).mp h
+  obtain ⟨g', r', p', _, e'⟩ := (accepted_iff _ _ _).mp h'
   obtain ⟨rfl, rfl⟩ := placed_unique p p'
   simpa using e.trans e'.symm
 
-/-- The freeze covers the paths that it lists and no other crate: elsewhere an accepted crate has a role of
-the closed list, and neither its group nor the name of an adaptor ends in one. -/
-theorem freeze_covers_listed_paths_only (path : Slice U8) (crate_name : Option (Slice U8))
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8))
-    (unlisted : path.val ∉ rowsOf frozen)
-    (h : crate_layout.judge_crate path crate_name pinned frozen = ok .Accepted) :
-    ∃ group role, Placed path.val group role ∧ IsRole role ∧ ¬ EndsInRole role ∧ ¬ EndsInRole group := by
-  obtain ⟨g, r, p, may, _⟩ := (accepted_iff _ _ _ _).mp h
-  exact ⟨g, r, p, may.resolve_left unlisted⟩
-
-/-- A crate with a role such as `kernel-domain`, `typed-domain` or `typed-kernel` passes at a path that the
-table lists, and nowhere else. -/
-theorem compound_role_needs_a_row (path group : Slice U8) (stem role : List U8) (crate_name : Option (Slice U8))
-    (pinned : Slice crate_layout.pinned_name.PinnedName) (frozen : Slice (alloc.vec.Vec U8))
-    (placed : Placed path.val group.val (stem ++ (ascii "-" ++ role))) (is_role : IsRole role)
-    (unlisted : path.val ∉ rowsOf frozen) :
-    crate_layout.judge_crate path crate_name pinned frozen = ok .WrongRole :=
-  (wrong_role_iff _ _ _ _).mpr
-    ⟨unlisted, group.val, _, placed, Or.inr (Or.inl ⟨stem, role, rfl, is_role⟩)⟩
+/-- A crate with a role such as `kernel-domain`, `typed-domain` or `typed-kernel` never passes, whatever its
+name and the pinned rows. -/
+theorem compound_role_is_wrong (path group : Slice U8) (stem role : List U8) (crate_name : Option (Slice U8))
+    (pinned : Slice crate_layout.pinned_name.PinnedName)
+    (placed : Placed path.val group.val (stem ++ (ascii "-" ++ role))) (is_role : IsRole role) :
+    crate_layout.judge_crate path crate_name pinned = ok .WrongRole :=
+  (wrong_role_iff _ _ _).mpr ⟨group.val, _, placed, Or.inr (Or.inl ⟨stem, role, rfl, is_role⟩)⟩
 
 private theorem is_role_iff (directory : List U8) :
     IsRole directory ↔ directory ∈ namedRoles ∨

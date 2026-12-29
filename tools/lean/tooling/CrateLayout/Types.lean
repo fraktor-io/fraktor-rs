@@ -32,16 +32,8 @@ inductive crate_layout.expected_name.ExpectedName where
   Slice Std.U8 →
   crate_layout.expected_name.ExpectedName
 
-/-- [crate_boundary_domain::crate_layout::freeze_notice::FreezeNotice]
-    Source: 'crate-boundary-domain/src/crate_layout/freeze_notice.rs', lines 4:0-9:1
-    Visibility: public -/
-@[discriminant isize]
-inductive crate_layout.freeze_notice.FreezeNotice where
-| EachCrate : crate_layout.freeze_notice.FreezeNotice
-| EmptyTable : crate_layout.freeze_notice.FreezeNotice
-
 /-- [crate_boundary_domain::crate_layout::layout_verdict::LayoutVerdict]
-    Source: 'crate-boundary-domain/src/crate_layout/layout_verdict.rs', lines 6:0-14:1
+    Source: 'crate-boundary-domain/src/crate_layout/layout_verdict.rs', lines 6:0-13:1
     Visibility: public -/
 @[discriminant isize]
 inductive crate_layout.layout_verdict.LayoutVerdict where
