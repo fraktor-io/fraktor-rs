@@ -11334,10 +11334,12 @@ nodes:
     module: actor-typed-tests
     class: StashDocTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      The 1 original case is ported and passes. DataAccess of StashDocSample.java borrows the ActorContext for each
+      message instead of keeping it in a field.
   needs:
     testkit: ['test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -11345,14 +11347,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/stash_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashSpec.scala
   name: actor-typed-tests:StashSpec
   kind: test
