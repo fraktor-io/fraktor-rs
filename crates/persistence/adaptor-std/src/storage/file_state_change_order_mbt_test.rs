@@ -33,7 +33,6 @@ use super::{driver, record, TempDir};
 use crate::storage::{
   file_durable_state_store::FileDurableStateStore,
   mbt_support_test::{pick, run_mbt},
-  tag_index::offset_at,
   FileJournal, FileReadJournal,
 };
 
@@ -106,7 +105,7 @@ impl Scene {
 
   fn page(&self, after: u64) -> QueryPage<ReadJournalChange, ReadJournalOffset> {
     let (_, reader) = self.store.as_ref().expect("an open store");
-    done(reader.durable_state_changes("t1", &offset_at(after), None, 10))
+    done(reader.durable_state_changes("t1", &ReadJournalOffset::from_position(after), None, 10))
   }
 
   fn follow(&mut self) {

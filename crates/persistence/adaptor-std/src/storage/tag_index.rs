@@ -33,30 +33,13 @@ pub(crate) struct Window {
 }
 
 impl Window {
-  /// Accepts the offsets that the file plugins give out, as the store of the Pekko testkit does
-  /// (`PersistenceTestKitDurableStateStore.scala:102-107`).
+  /// Accepts the offsets that the file plugins give out.
   pub(crate) fn new(
     after: &ReadJournalOffset,
     to: Option<&ReadJournalOffset>,
     limit: usize,
   ) -> Result<Self, ReadJournalError> {
-    Ok(Self { after: position(after)?, to: to.map_or(Ok(u64::MAX), position)?, limit })
-  }
-}
-
-fn position(offset: &ReadJournalOffset) -> Result<u64, ReadJournalError> {
-  match offset {
-    | ReadJournalOffset::NoOffset => Ok(0),
-    | ReadJournalOffset::Sequence(position) => Ok(*position),
-    | other => Err(ReadJournalError::InvalidOffset(format!("{other:?} is not a sequence offset").into_boxed_str())),
-  }
-}
-
-/// The offset of a position, where zero stands for an empty result.
-pub(crate) const fn offset_at(position: u64) -> ReadJournalOffset {
-  match position {
-    | 0 => ReadJournalOffset::NoOffset,
-    | position => ReadJournalOffset::Sequence(position),
+    Ok(Self { after: after.position()?, to: to.map_or(Ok(u64::MAX), ReadJournalOffset::position)?, limit })
   }
 }
 

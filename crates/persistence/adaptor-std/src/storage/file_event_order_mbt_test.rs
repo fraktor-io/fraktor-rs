@@ -43,7 +43,6 @@ use super::{driver, record, TempDir};
 use crate::storage::{
   file_journal::{write_and_sync, FileJournal},
   mbt_support_test::{pick, run_mbt},
-  tag_index::offset_at,
   FileReadJournal,
 };
 
@@ -158,7 +157,7 @@ impl Scene {
   }
 
   fn page(&self, after: u64) -> QueryPage<ReadJournalEnvelope, ReadJournalOffset> {
-    let query = self.journal().1.events_by_tag("tag", &offset_at(after), None, 10);
+    let query = self.journal().1.events_by_tag("tag", &ReadJournalOffset::from_position(after), None, 10);
     driver().drive(query).expect("driver").expect("page")
   }
 

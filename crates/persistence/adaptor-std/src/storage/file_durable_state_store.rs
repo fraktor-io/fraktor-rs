@@ -39,7 +39,7 @@ use crate::{
       write_bytes, write_str, Cursor, RootLock,
     },
     change_index::ChangeIndex,
-    tag_index::{offset_at, Window},
+    tag_index::Window,
   },
 };
 
@@ -89,7 +89,7 @@ impl StoredSlot {
 
   fn into_change(self) -> Option<ReadJournalChange> {
     let deletion = ReadJournalChange {
-      offset: offset_at(self.offset),
+      offset: ReadJournalOffset::from_position(self.offset),
       persistence_id: self.persistence_id,
       revision: self.revision,
       payload: None,
@@ -256,7 +256,7 @@ impl FileDurableStateCore {
       }
       found = locked(&self.index).select(tag, window);
     }
-    Ok(QueryPage { rows, highest: offset_at(highest) })
+    Ok(QueryPage { rows, highest: ReadJournalOffset::from_position(highest) })
   }
 
   fn exec_get(&self, pid: &str) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {

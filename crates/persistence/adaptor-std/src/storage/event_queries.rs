@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
 use crate::storage::{
   atomic_io::sync_dir,
   file_journal::{decode_all_frames, FileJournalCore, JournalFrame, StoredEvent},
-  tag_index::{offset_at, Window},
+  tag_index::Window,
 };
 
 impl FileJournalCore {
@@ -78,11 +78,11 @@ impl FileJournalCore {
       window.after = *last;
       let rows = self.read_events(&found)?;
       if !rows.is_empty() {
-        return Ok(QueryPage { rows, highest: offset_at(highest) });
+        return Ok(QueryPage { rows, highest: ReadJournalOffset::from_position(highest) });
       }
       (found, _) = select(&mut window, Some(highest));
     }
-    Ok(QueryPage { rows: Vec::new(), highest: offset_at(highest) })
+    Ok(QueryPage { rows: Vec::new(), highest: ReadJournalOffset::from_position(highest) })
   }
 
   pub(crate) fn query_names(
@@ -93,7 +93,7 @@ impl FileJournalCore {
   ) -> QueryPage<String, ReadJournalOffset> {
     let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
     let (rows, highest) = meta.events.names(cursor, to, limit);
-    QueryPage { rows, highest: offset_at(highest) }
+    QueryPage { rows, highest: ReadJournalOffset::from_position(highest) }
   }
 
   /// Reads each log once, without a lock.
@@ -125,7 +125,7 @@ impl FileJournalCore {
 
 fn envelope(StoredEvent { offset, record }: StoredEvent) -> ReadJournalEnvelope {
   ReadJournalEnvelope {
-    offset: offset_at(offset),
+    offset: ReadJournalOffset::from_position(offset),
     persistence_id: record.persistence_id.to_string(),
     sequence_nr: record.sequence_nr,
     payload: record.payload,
