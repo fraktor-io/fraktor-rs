@@ -312,19 +312,19 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-typed-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-cluster-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-cluster-sharding-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-distributed-data-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-testkit-itf"
