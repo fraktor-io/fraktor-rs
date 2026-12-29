@@ -16,7 +16,7 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "fraktor-actor"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-adaptor-std",
@@ -26,7 +26,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-std"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-port",
@@ -38,11 +38,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-domain"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "fraktor-actor-kernel"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-domain",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-port"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "getrandom"
