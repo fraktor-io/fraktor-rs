@@ -72,6 +72,7 @@ use crate::kernel::dispatch::INTERNAL_DISPATCHER_ID;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::executor::SharedTables;
+use crate::kernel::runtime_setup::PreparedBoundary;
 use crate::kernel::sync::Arc;
 use fraktor_actor_domain::actor::Address;
 
@@ -157,7 +158,9 @@ impl ActorSystem {
   ///
   /// Panics when `name` is not made of word characters, as
   /// [`new`](Self::new) does, before anything of the system is created.
-  /// Panics in the same way on an invalid dispatcher shutdown timeout, when the
+  /// Panics in the same way on an invalid dispatcher shutdown timeout, when `setup`
+  /// brings a [runtime](crate::kernel::actor::setup::Setup::runtime_source) next to
+  /// `boundary`, when the
   /// platform refuses the thread of the scheduler (`ActorSystem.scala:996`), and
   /// when neither `boundary` nor `setup` supplies a monotonic clock, or when the
   /// selected provider of the actor references cannot be made.
@@ -166,7 +169,46 @@ impl ActorSystem {
   /// extension fails.
   /// Use [`try_with_setup`](Self::try_with_setup) to receive configuration errors.
   pub fn with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self {
-    Self::start(name, boundary, setup, None).with_library_extensions()
+    Self::start(name, Some(boundary), setup, None).with_library_extensions()
+  }
+
+  /// Creates a running actor system from `setup`, on the runtime that a setup in
+  /// it brings.
+  ///
+  /// Mirrors `ActorSystem.create(name, setups)` (`ActorSystem.scala:207, 277-284`).
+  /// `setup` is a set of setups or a single one. A set that brings no
+  /// [runtime](crate::kernel::actor::setup::Setup::runtime_source) starts the system
+  /// on the runtime linked into the binary as its
+  /// [default](crate::kernel::runtime_setup::DEFAULT_RUNTIMES).
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is not made of word characters, before the runtime is
+  /// asked for anything. Panics when there is no runtime to start on, or more
+  /// than one default, when the runtime refuses, and in every case in which
+  /// [`with_setup`](Self::with_setup) does.
+  /// Use [`try_create_with_setup`](Self::try_create_with_setup) to receive
+  /// configuration errors.
+  pub fn create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Self {
+    Self::start(name, None, setup.into(), None).with_library_extensions()
+  }
+
+  /// Creates a running actor system as
+  /// [`create_with_setup`](Self::create_with_setup) does, or returns the
+  /// [`ConfigurationError`] that refuses it.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] when `setup` brings no runtime and the binary
+  /// has no default or more than one, when the runtime refuses, and in every
+  /// case in which [`try_with_setup`](Self::try_with_setup) does.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is not made of word characters or when a library
+  /// extension fails to load.
+  pub fn try_create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ConfigurationError> {
+    Self::try_start(name, None, setup.into(), None).map(Self::with_library_extensions)
   }
 
   /// Creates a running actor system with `setup`, returning a
@@ -195,6 +237,10 @@ impl ActorSystem {
   /// without its factory, or when that factory fails. The message names a
   /// selection without a factory.
   ///
+  /// Returns it as well when `setup` brings a
+  /// [runtime](crate::kernel::actor::setup::Setup::runtime_source). The system runs
+  /// on `boundary`, so it cannot run there too.
+  ///
   /// Returns it as well when the platform refuses the thread of the scheduler,
   /// which leaves no system to terminate (`ActorSystem.scala:996`). The
   /// [`NoThread`](fraktor_actor_port::thread::NoThread) is then the cause, which
@@ -209,8 +255,7 @@ impl ActorSystem {
     boundary: Arc<dyn ShardBoundary>,
     setup: ActorSystemSetup,
   ) -> Result<Self, ConfigurationError> {
-    let catcher = boundary.failure_catcher();
-    Self::try_start(name, boundary, setup, None, catcher).map(Self::with_library_extensions)
+    Self::try_start(name, Some(boundary), setup, None).map(Self::with_library_extensions)
   }
 
   /// Starts the system without creating any extension. Every public
@@ -219,33 +264,48 @@ impl ActorSystem {
   /// # Panics
   ///
   /// Panics when `name` is not made of word characters, before anything of
-  /// the system is created, when the system has no clock, or when a configured
-  /// logger or the thread of the scheduler fails to start.
+  /// the system is created, and with every error of
+  /// [`try_start`](Self::try_start).
   pub(super) fn start(
     name: &str,
-    boundary: Arc<dyn ShardBoundary>,
+    boundary: Option<Arc<dyn ShardBoundary>>,
     setup: ActorSystemSetup,
     guardian: Option<Props>,
   ) -> Self {
-    let catcher = boundary.failure_catcher();
-    Self::try_start(name, boundary, setup, guardian, catcher).unwrap_or_else(|error| panic!("{error}"))
+    Self::try_start(name, boundary, setup, guardian).unwrap_or_else(|error| panic!("{error}"))
   }
 
-  /// Starts the system without creating any extension, returning a
+  /// Starts the system on `boundary`, or without one on the runtime that `setup`
+  /// or the binary has for it, and creates no extension. The failure catcher is
+  /// the one of the boundary.
+  ///
+  /// The name is checked first, so that a refused name leaves the runtime as it
+  /// was.
+  pub(super) fn try_start(
+    name: &str,
+    boundary: Option<Arc<dyn ShardBoundary>>,
+    setup: ActorSystemSetup,
+    guardian: Option<Props>,
+  ) -> Result<Self, ConfigurationError> {
+    Self::require_valid_name(name);
+    let prepared = PreparedBoundary::select(boundary, setup)?;
+    let catcher = prepared.boundary().failure_catcher();
+    Self::try_start_on(name, prepared, guardian, catcher)
+  }
+
+  /// Starts the system on `prepared` without creating any extension, returning a
   /// [`ConfigurationError`] if the system has no clock, or its provider or the
   /// thread of the scheduler fails to start, or, after terminating the system, if a configured
   /// logger does. The system keeps `failure_catcher`, or none, for as long as it
   /// lives.
-  pub(super) fn try_start(
+  fn try_start_on(
     name: &str,
-    boundary: Arc<dyn ShardBoundary>,
-    setup: ActorSystemSetup,
+    prepared: PreparedBoundary,
     guardian: Option<Props>,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
   ) -> Result<Self, ConfigurationError> {
-    if let Err(error) = InvalidActorSystemNameError::check(name) {
-      panic!("{error}");
-    }
+    Self::require_valid_name(name);
+    let (boundary, setup) = prepared.into_parts();
     let setup = setup.with_module_dispatchers();
     let fatal_error_settings = setup.get::<FatalErrorSettings>().copied().unwrap_or_default();
     let failure_catcher = failure_catcher.map(|catcher| Self::described(catcher, &setup));
@@ -514,7 +574,9 @@ impl ActorSystem {
     setup: ActorSystemSetup,
     catcher: Arc<dyn FailureCatcher>,
   ) -> Self {
-    Self::try_start(name, boundary, setup, None, Some(catcher))
+    Self::require_valid_name(name);
+    PreparedBoundary::select(Some(boundary), setup)
+      .and_then(|prepared| Self::try_start_on(name, prepared, None, Some(catcher)))
       .unwrap_or_else(|error| panic!("{error}"))
       .with_library_extensions()
   }
@@ -552,7 +614,7 @@ impl ActorSystem {
   #[doc(hidden)]
   pub fn without_failure_catcher(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self {
     let setup = ActorSystemSetup::empty().with_setup(FatalErrorSettings::new(false));
-    Self::try_start(name, boundary, setup, None, None)
+    Self::try_start_on(name, PreparedBoundary::new(boundary, setup), None, None)
       .unwrap_or_else(|error| panic!("{error}"))
       .with_library_extensions()
   }
@@ -564,9 +626,15 @@ impl ActorSystem {
     boundary: Arc<dyn ShardBoundary>,
     trampoline: Arc<dyn DeadLetterTrampoline>,
   ) -> Self {
-    let system = Self::start(name, boundary, ActorSystemSetup::empty(), None);
+    let system = Self::start(name, Some(boundary), ActorSystemSetup::empty(), None);
     system.set_dead_letter_trampoline(trampoline);
     system.with_library_extensions()
+  }
+
+  fn require_valid_name(name: &str) {
+    if let Err(error) = InvalidActorSystemNameError::check(name) {
+      panic!("{error}");
+    }
   }
 
   fn root_path(protocol: ActorProtocol, name: &str) -> ActorPath {

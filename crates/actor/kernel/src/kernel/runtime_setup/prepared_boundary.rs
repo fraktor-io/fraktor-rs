@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2023 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What one new actor system runs on, and the choice of it.
+
+use alloc::format;
+use alloc::string::String;
+
+use fraktor_actor_domain::actor_system::RuntimeChoice;
+
+use crate::kernel::actor::error::ConfigurationError;
+use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::runtime_setup::{default_runtimes, RuntimeSource};
+use crate::kernel::sync::Arc;
+
+#[cfg(test)]
+#[path = "prepared_boundary_test.rs"]
+mod tests;
+
+/// What one new actor system runs on, made by a [`RuntimeSource`].
+pub struct PreparedBoundary {
+  boundary: Arc<dyn ShardBoundary>,
+  setup: ActorSystemSetup,
+}
+
+impl PreparedBoundary {
+  /// Runs the system on `boundary`, which no other system uses, and creates it
+  /// with `setup`.
+  pub const fn new(boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self {
+    Self { boundary, setup }
+  }
+
+  /// Finds what a new system runs on: `boundary` when the caller passed one, and
+  /// otherwise the runtime of `setup` or the default of the binary.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] when there is nothing to run on, when there is
+  /// more than one choice, and when the runtime refuses.
+  pub(crate) fn select(
+    boundary: Option<Arc<dyn ShardBoundary>>,
+    setup: ActorSystemSetup,
+  ) -> Result<Self, ConfigurationError> {
+    Self::select_from(boundary, setup, default_runtimes::linked())
+  }
+
+  fn select_from(
+    boundary: Option<Arc<dyn ShardBoundary>>,
+    setup: ActorSystemSetup,
+    defaults: &[fn() -> Arc<dyn RuntimeSource>],
+  ) -> Result<Self, ConfigurationError> {
+    let choice = RuntimeChoice::decide(setup.runtime_source().is_some(), defaults.len(), boundary.is_some());
+    let prepared = match choice {
+      | RuntimeChoice::UseBoundary => boundary.map(|boundary| Ok(Self::new(boundary, setup))),
+      | RuntimeChoice::UseSetup => setup.runtime_source().map(|source| source.prepare(setup.clone())),
+      | RuntimeChoice::UseDefault => defaults.first().map(|make| make().prepare(setup)),
+      | RuntimeChoice::RefuseNoDefault => None,
+      | RuntimeChoice::RefuseBoth => Some(Err(ConfigurationError::new(String::from(
+        "unable to create the actor system: it was given a boundary, and its setup brings a runtime as well; \
+         leave one of them out",
+      )))),
+      | RuntimeChoice::RefuseAmbiguousDefault => Some(Err(ConfigurationError::new(format!(
+        "unable to create the actor system: its setup brings no runtime, and {} default runtimes are linked; \
+         add a setup that brings the one to use",
+        defaults.len()
+      )))),
+    };
+    prepared.unwrap_or_else(|| {
+      Err(ConfigurationError::new(String::from(
+        "unable to create the actor system: its setup brings no runtime, and no default runtime is linked; \
+         add a setup that brings one, such as BoundaryRuntimeSetup",
+      )))
+    })
+  }
+
+  /// Returns the boundary the system runs on.
+  pub(crate) fn boundary(&self) -> &Arc<dyn ShardBoundary> {
+    &self.boundary
+  }
+
+  /// Returns the boundary and the setup of the system.
+  pub(crate) fn into_parts(self) -> (Arc<dyn ShardBoundary>, ActorSystemSetup) {
+    (self.boundary, self.setup)
+  }
+}

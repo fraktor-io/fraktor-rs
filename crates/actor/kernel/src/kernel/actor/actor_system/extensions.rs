@@ -403,8 +403,7 @@ impl ActorSystem {
     boundary: Arc<dyn ShardBoundary>,
     startup: ExtensionStartup,
   ) -> Result<Self, ExtensionError> {
-    let catcher = boundary.failure_catcher();
-    Self::try_start(name, boundary, ActorSystemSetup::empty(), None, catcher)
+    Self::try_start(name, Some(boundary), ActorSystemSetup::empty(), None)
       .map_err(|error| ExtensionError::system_not_started(&error))?
       .try_with_library_extensions(|system| startup.run(system))
   }

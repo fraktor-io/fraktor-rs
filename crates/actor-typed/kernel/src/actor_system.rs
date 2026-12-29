@@ -166,7 +166,7 @@ impl<T: Send + 'static> ActorSystem<T> {
     setup: ActorSystemSetup,
     guardian_props: impl Into<Props>,
   ) -> Self {
-    Self::start_with_setup_and_props(guardian_behavior, name, boundary, setup, guardian_props)
+    Self::start_with_setup_and_props(guardian_behavior, name, Some(boundary), setup, guardian_props)
       .unwrap_or_else(|error| panic!("the actor system failed to start: {error}"))
   }
 
@@ -176,6 +176,9 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// Returns [`ExtensionError`] when an extension cannot be created, or when
   /// the kernel cannot start the system, such as when it has no monotonic clock.
+  /// Returns it as well when `setup` brings a
+  /// [runtime](fraktor_actor_kernel::kernel::actor::setup::Setup::runtime_source) next
+  /// to `boundary`.
   /// The error of a [`ReceptionistSetup`](crate::receptionist::ReceptionistSetup)
   /// comes back as its factory returned it.
   ///
@@ -189,14 +192,81 @@ impl<T: Send + 'static> ActorSystem<T> {
     boundary: Arc<dyn ShardBoundary>,
     setup: ActorSystemSetup,
   ) -> Result<Self, ExtensionError> {
-    Self::start_with_setup_and_props(guardian_behavior, name, boundary, setup, Props::empty())
-      .map_err(|error| error.source().and_then(<dyn Error>::downcast_ref::<ExtensionError>).cloned().unwrap_or(error))
+    Self::start_with_setup_and_props(guardian_behavior, name, Some(boundary), setup, Props::empty())
+      .map_err(Self::extension_failure)
+  }
+
+  /// Creates a system named `name` from `setup`, on the runtime that a setup in it
+  /// brings, whose user guardian runs `guardian_behavior`.
+  ///
+  /// Mirrors `ActorSystem(guardianBehavior, name, setup)`
+  /// (`ActorSystem.scala:247-253`). `setup` is a set of setups or a single one. A set
+  /// that brings no [runtime](fraktor_actor_kernel::kernel::actor::setup::Setup::runtime_source)
+  /// starts the system on the runtime linked into the binary as its default.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`with_setup`](Self::with_setup) does, before the runtime is asked
+  /// for anything when the behavior or the name is refused. Also panics when there is
+  /// no runtime to start on, or more than one default, and when the runtime
+  /// refuses.
+  pub fn create_with_setup(guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>) -> Self {
+    Self::create_with_setup_and_props(guardian_behavior, name, setup, Props::empty())
+  }
+
+  /// Creates a system as [`create_with_setup`](Self::create_with_setup) does,
+  /// whose user guardian runs as `guardian_props` choose.
+  ///
+  /// Mirrors `ActorSystem(guardianBehavior, name, setup, guardianProps)`
+  /// (`ActorSystem.scala:247-253`). What [`with_props`](Self::with_props)
+  /// says about a bounded mailbox holds here too.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`create_with_setup`](Self::create_with_setup) does, or when the
+  /// kernel refuses the guardian's props, as Pekko's constructor throws.
+  pub fn create_with_setup_and_props(
+    guardian_behavior: Behavior<T>,
+    name: &str,
+    setup: impl Into<ActorSystemSetup>,
+    guardian_props: impl Into<Props>,
+  ) -> Self {
+    Self::start_with_setup_and_props(guardian_behavior, name, None, setup.into(), guardian_props)
+      .unwrap_or_else(|error| panic!("the actor system failed to start: {error}"))
+  }
+
+  /// Fallible counterpart of [`create_with_setup`](Self::create_with_setup)
+  /// returning [`ExtensionError`] on failure.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ExtensionError`] when there is no runtime to start on, or more
+  /// than one default, when the runtime refuses, and in every case in which
+  /// [`try_with_setup`](Self::try_with_setup) does.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is not a valid system name, or when `guardian_behavior`
+  /// cannot start.
+  pub fn try_create_with_setup(
+    guardian_behavior: Behavior<T>,
+    name: &str,
+    setup: impl Into<ActorSystemSetup>,
+  ) -> Result<Self, ExtensionError> {
+    Self::start_with_setup_and_props(guardian_behavior, name, None, setup.into(), Props::empty())
+      .map_err(Self::extension_failure)
+  }
+
+  /// Returns the error of an extension as its factory returned it, and any other as
+  /// it is.
+  fn extension_failure(error: ExtensionError) -> ExtensionError {
+    error.source().and_then(<dyn Error>::downcast_ref::<ExtensionError>).cloned().unwrap_or(error)
   }
 
   fn start_with_setup_and_props(
     guardian_behavior: Behavior<T>,
     name: &str,
-    boundary: Arc<dyn ShardBoundary>,
+    boundary: Option<Arc<dyn ShardBoundary>>,
     setup: ActorSystemSetup,
     guardian_props: impl Into<Props>,
   ) -> Result<Self, ExtensionError> {

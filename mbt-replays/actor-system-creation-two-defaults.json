@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/actor_system_creation_contract.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/actor_system_creation/two_defaults.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "actor-system-creation-two-defaults-mutants"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "actor_system_creation_two_defaults",
+  "test": "actor_system_creation_with_two_defaults_matches_quint_spec",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}

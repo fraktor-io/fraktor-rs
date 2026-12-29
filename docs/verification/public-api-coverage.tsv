@@ -531,6 +531,7 @@ pub const fn fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGathe
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::interval(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::new(within: Duration, interval: Duration) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::within(&self) -> Duration	stored-value
+pub const fn fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary::new(boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self	actor-system-creation
 pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::new(id: SerializerId) -> Self	serialization-identifiers
 pub const fn fraktor_actor_kernel::kernel::serialization::Serialization::max_nesting_depth(&self) -> u32	serialization-nesting-bound
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
@@ -3807,6 +3808,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::attach_wa
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::await_envelope(&mut self, max: Duration) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::cached_adapter<A: Any + Send + Sync>(&self, create: impl FnOnce(Self) -> A) -> Result<Arc<A>, ExtensionError>	classic-cached-adapter
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::close(&mut self) -> Result<(), TerminationWaitError>	actor-close
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Self	actor-system-creation
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::dispatcher(&self) -> MessageDispatcher	gap-actor-executor
@@ -3857,9 +3859,10 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::terminate
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::terminate_and_run(&mut self) -> TerminationFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	thread-names
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_actor_of(&mut self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ConfigurationError>	actor-system-creation
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameError>	actor-system-name
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_run_one(&mut self) -> Option<bool>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_guardian_init(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props, after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>) -> Result<Self, ExtensionError>	typed-extensions
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_guardian_init(name: &str, boundary: Option<Arc<dyn ShardBoundary>>, setup: ActorSystemSetup, guardian: Props, after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ConfigurationError>	startup-dispatcher-refusal
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::uid(&self) -> i64	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::uptime(&self) -> u64	gap-actor-executor
@@ -4323,6 +4326,7 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::new(clock: Arc<dy
 pub fn fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup::new<F>(factory: F) -> Self where F: Fn(&Settings, LogPublisher, Arc<dyn ThreadFactory>) -> Arc<dyn Scheduler> + Send + Sync + 'static	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::and<S: Setup>(self, other: S) -> ActorSystemSetup where Self: Sized	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::default_dispatchers(&self) -> Option<Dispatchers>	setup-default-dispatchers
+pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::runtime_source(&self) -> Option<&dyn RuntimeSource>	actor-system-creation
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_source(&self) -> Option<&(dyn Error + 'static)>	data-value
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause(&self) -> Option<&Self>	stash-unstash-failure
@@ -5061,6 +5065,8 @@ pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_
 pub fn fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::into_routee(self) -> Routee	router-selection
 pub fn fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::is_no_routee(&self) -> bool	router-selection
 pub fn fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::send(&self, message: Message, sender: ActorRef)	router-selection
+pub fn fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup::new(boundary: Arc<dyn ShardBoundary>) -> Self	actor-system-creation
+pub fn fraktor_actor_kernel::kernel::runtime_setup::RuntimeSource::prepare(&self, setup: ActorSystemSetup) -> Result<PreparedBoundary, ConfigurationError>	actor-system-creation
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer::new(system: &ActorSystem, serializer: S) -> Self	serialization-async-sync-call
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::deserialize_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::to_binary_async(&self, message: &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>	serialization-async-interface
@@ -5295,6 +5301,8 @@ pub fn fraktor_actor_typed_kernel::actor_ref::ActorRefResolver::to_serialization
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::address(&self) -> &Address	stored-value
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::classic(&self) -> &ClassicActorSystem	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::close(&mut self) -> Result<(), TerminationWaitError>	actor-close
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::create_with_setup(guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>) -> Self	actor-system-creation
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::create_with_setup_and_props(guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>, guardian_props: impl Into<Props>) -> Self	actor-system-creation
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::dead_letters<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::event_stream(&self) -> ActorRef<EventStreamCommand>	typed-event-stream
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-typed-runtime
@@ -5315,6 +5323,7 @@ pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::system_actor_of<U:
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::terminate(&self) -> TerminationFuture	typed-adapter-terminate
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	stored-value
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::try_create_with_setup(guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ExtensionError>	actor-system-creation
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError>	typed-try-tell
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::try_with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystem::uptime(&self) -> u64	gap-typed-runtime
@@ -12529,6 +12538,7 @@ pub mod fraktor_actor_kernel::kernel::routing::router_config	namespace
 pub mod fraktor_actor_kernel::kernel::routing::scatter_gather	namespace
 pub mod fraktor_actor_kernel::kernel::routing::selection	namespace
 pub mod fraktor_actor_kernel::kernel::routing::tail_chopping	namespace
+pub mod fraktor_actor_kernel::kernel::runtime_setup	namespace
 pub mod fraktor_actor_kernel::kernel::serialization	namespace
 pub mod fraktor_actor_kernel::kernel::serialization::setup	namespace
 pub mod fraktor_actor_kernel::kernel::sync	namespace
@@ -13256,6 +13266,8 @@ pub struct fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConf
 pub struct fraktor_actor_kernel::kernel::routing::router_config::RouterConfig	data-value
 pub struct fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic	scatter-gather-routing-logic
 pub struct fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic	tail-chopping-routing
+pub struct fraktor_actor_kernel::kernel::runtime_setup::BoundaryRuntimeSetup	actor-system-creation
+pub struct fraktor_actor_kernel::kernel::runtime_setup::PreparedBoundary	actor-system-creation
 pub struct fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer<S>	serialization-async-sync-call
 pub struct fraktor_actor_kernel::kernel::serialization::ByteArraySerializer	serialization-byte-arrays
 pub struct fraktor_actor_kernel::kernel::serialization::DeserializeContext<'a>	serialization-message-roundtrip
@@ -14456,6 +14468,7 @@ pub trait fraktor_actor_kernel::kernel::routing::RoutingLogic: Send + Sync	gap-a
 pub trait fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashable: Send + Sync	consistent-hashing-routing
 pub trait fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig: Send + Sync	deploy-fallback
 pub trait fraktor_actor_kernel::kernel::routing::router_config::PoolRouteePlacement: Any + Debug + Send + Sync	remote-deployer
+pub trait fraktor_actor_kernel::kernel::runtime_setup::RuntimeSource: Send + Sync	actor-system-creation
 pub trait fraktor_actor_kernel::kernel::serialization::AsyncSerializer: Send + Sync + 'static	serialization-async-interface
 pub trait fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest: AsyncSerializer	serialization-async-interface
 pub trait fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer: Serializer	serialization-byte-arrays
@@ -14685,6 +14698,7 @@ pub unsafe fn fraktor_actor_port::Runnable::from_raw(data: * const (), vtable: &
 pub unsafe fn fraktor_actor_port::sync::RawLock::release(&self)	raw-lock-take-release
 pub unsafe trait fraktor_actor_port::sync::RawLock: Send + Sync	gap-ports
 pub use fraktor_actor_kernel::kernel::actor::extension::LIBRARY_EXTENSIONS = library_extension::LIBRARY_EXTENSIONS	namespace
+pub use fraktor_actor_kernel::kernel::runtime_setup::DEFAULT_RUNTIMES = default_runtimes::DEFAULT_RUNTIMES	actor-system-creation
 pub use fraktor_persistence_query::CurrentEventsByPersistenceIdQuery = read_journal::CurrentEventsByPersistenceIdQuery	persistence-query-cursor
 pub use fraktor_persistence_query::CurrentEventsByTagQuery = read_journal::CurrentEventsByTagQuery	persistence-query-cursor
 pub use fraktor_persistence_query::CurrentPersistenceIdsQuery = read_journal::CurrentPersistenceIdsQuery	persistence-query-cursor
