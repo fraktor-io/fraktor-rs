@@ -61,6 +61,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | `fraktor-stream-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
 | `fraktor-stream-kernel` | 対応（`alloc`） | `kernel`（`attributes`、`boundary`、`dsl`、`error`、`materializer`）、`async_map`、`async_time` |
 | `fraktor-stream-adaptor-std` | `std` | `fraktor-stream-port` を実装する標準ライブラリ IO アダプター |
+| `fraktor-stream-adaptor-tokio` | `std` + Tokio | `tcp`（`fraktor-stream-port` を実装する Tokio TCP ストリームアダプター） |
 | `fraktor-stream-adaptor-deflate` | `no_std` + `alloc` | `fraktor-stream-port` を実装する Deflate コーデックアダプター |
 | `fraktor-stream-adaptor-zstd` | `std` | `fraktor-stream-port` を実装する Zstd コーデックアダプター |
 | `fraktor-stream` | `std` | 標準アダプターを接続した `dsl` を提供するストリームバンドル |
@@ -85,9 +86,12 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | `fraktor-persistence-typed-domain` | `no_std` | `durable_state`、`effector`（`EffectorLifecycle`、`TypedStashOverflowStrategy`）、`event_sourcing`（`RetentionCriteria`）、`journal_failure`、`state_effector`、`PersistenceMode` |
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
 | `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`、`classic`、`delivery`、`durable_state`、`extension`（`Persistence`、`PersistenceSetup`、`PluginSettings`）、`journal`、`lifecycle`、`permitter`、`replay`、`snapshot` |
+| `fraktor-persistence-typed-kernel` | `no_std` + `alloc` | `behavior`、`durable_state`、`signal`、`state`、`EventSourcedEffector`、`EventSourcedEffectorConfig`、`PersistenceConfig` |
 | `fraktor-persistence-adaptor-std` | `std` | `driver`（`BlockingPortFuture`）、`storage`（`FileJournal`、`LocalSnapshotStore`、`FileDurableStateStore`） |
 | `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioPluginExecutor`、`TokioJournal`、`TokioSnapshotStore`、`TokioPortFuture` |
 | `fraktor-persistence` | `std` / Tokio | `PersistenceBundle`（`file_persistence_setup`、`file_journal_plugin`、`local_snapshot_store_plugin`。`tokio` では `tokio_journal_plugin` と `tokio_snapshot_store_plugin` も提供） |
+| `fraktor-persistence-typed` | `std` 任意 | `PersistenceTypedBundle` |
+| `fraktor-persistence-query` | `no_std` + `alloc` | `PersistenceQuery`、`ReadJournal`、`PortReadJournal`、`RegistryReadJournal`、`DurableStateStoreQuery`、`EventEnvelope`、`Offset`、`PersistenceId` |
 
 #### Tokio を使う永続化プラグイン
 
@@ -109,8 +113,19 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 
 | クレート | 実行環境 | 公開 API |
 | :--- | :--- | :--- |
-| `fraktor-config-domain` | `no_std` | `literal`、`text` |
-| `fraktor-config-kernel` | `no_std` + `alloc` | `Config`、`ConfigError`、`value` |
+| `fraktor-config-port` | `no_std` + `alloc` | `ConfigSource`、`EnvError`、`EnvProvider`、`IncludeError`、`IncludeKind`、`IncludeOutcome`、`IncludeRequest`、`IncludeResolver`、`SourceSyntax` |
+| `fraktor-config-domain` | `no_std` | `concat`、`env`、`include`、`literal`、`merge`、`resolve`、`text`、`units` |
+| `fraktor-config-kernel` | `no_std` + `alloc` | `Config`、`ConfigError`、`include`、`render`、`resolve`、`value` |
+
+### コーディネーション・クラスタードメイン
+
+| クレート | 実行環境 | 公開 API |
+| :--- | :--- | :--- |
+| `fraktor-coordination-domain` | `no_std` | `LeaseHolder`、`can_acquire`、`holds_lease`、`heartbeat_interval` |
+| `fraktor-coordination` | `no_std` + `alloc` | `lease` |
+| `fraktor-cluster-domain` | `no_std` | `app_version`、`member` |
+| `fraktor-cluster-sharding-domain` | `no_std` | `allocation`、`coordinator`、`entity` |
+| `fraktor-distributed-data-domain` | `no_std` | `lww_register`、`pruning_state`、`version_vector`、`majority_size` |
 
 ### エッジ
 
@@ -119,6 +134,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | `fraktor-edge-port` | `no_std` + `alloc` | `EdgeLinkPort`、`EdgeCodecPort`、`EdgeClockPort`、`EdgeTimerPort`、`frame` |
 | `fraktor-edge-domain` | `no_std` | `EdgeProfile`、`EdgeCreditBudget`、`EdgeReconnectBackoff`、`offline`、`sequence`、`session`、`wire` |
 | `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`、`EdgeGatewayProxy`、`message`、`wire` |
+| `fraktor-edge-adaptor-tokio` | `std` + Tokio | `hub`、`TokioEdgeGateway` |
 | `fraktor-edge` | `no_std` | `EdgeConfig`（`client` と `gateway` の feature で入口を追加） |
 
 ### テストキット
@@ -130,6 +146,7 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | `fraktor-stream-testkit` | `std` | `testkit`（`TestSubscriber`、`TestPublisher`、`TestSink`、`GraphSourceProbe`） |
 | `fraktor-remote-testkit` | `std` | `FakeClock`、`FakeTimer`、`FakeTransport` |
 | `fraktor-persistence-testkit` | `std` | `memory`、`fault`、`tck` |
+| `fraktor-testkit-itf`（`tools/`） | `std` | `cache`、`replay` |
 | `fraktor-testkit-pbt`（`tools/`） | `std` | `boundary`、`corpus`、`rng`、`runner`、`shrink` |
 
 ## 関連ページ

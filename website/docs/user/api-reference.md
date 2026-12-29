@@ -61,6 +61,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | `fraktor-stream-domain` | Yes (zero deps) | Pure value objects and decision logic extracted for Lean 4 verification |
 | `fraktor-stream-kernel` | Yes (`alloc`) | `kernel` (`attributes`, `boundary`, `dsl`, `error`, `materializer`), `async_map`, `async_time` |
 | `fraktor-stream-adaptor-std` | `std` | Standard-library IO adaptor implementing `fraktor-stream-port` |
+| `fraktor-stream-adaptor-tokio` | `std` + Tokio | `tcp` (Tokio TCP stream adaptor implementing `fraktor-stream-port`) |
 | `fraktor-stream-adaptor-deflate` | `no_std` + `alloc` | Deflate codec adaptor implementing `fraktor-stream-port` |
 | `fraktor-stream-adaptor-zstd` | `std` | Zstd codec adaptor implementing `fraktor-stream-port` |
 | `fraktor-stream` | `std` | Stream bundle exposing `dsl` with standard adaptors wired |
@@ -85,9 +86,12 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | `fraktor-persistence-typed-domain` | `no_std` | `durable_state`, `effector` (`EffectorLifecycle`, `TypedStashOverflowStrategy`), `event_sourcing` (`RetentionCriteria`), `journal_failure`, `state_effector`, `PersistenceMode` |
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
 | `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`, `classic`, `delivery`, `durable_state`, `extension` (`Persistence`, `PersistenceSetup`, `PluginSettings`), `journal`, `lifecycle`, `permitter`, `replay`, `snapshot` |
+| `fraktor-persistence-typed-kernel` | `no_std` + `alloc` | `behavior`, `durable_state`, `signal`, `state`, `EventSourcedEffector`, `EventSourcedEffectorConfig`, `PersistenceConfig` |
 | `fraktor-persistence-adaptor-std` | `std` | `driver` (`BlockingPortFuture`), `storage` (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`) |
 | `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioPluginExecutor`, `TokioJournal`, `TokioSnapshotStore`, `TokioPortFuture` |
 | `fraktor-persistence` | `std` / Tokio | `PersistenceBundle` (`file_persistence_setup`, `file_journal_plugin`, `local_snapshot_store_plugin`; with `tokio`, also `tokio_journal_plugin` and `tokio_snapshot_store_plugin`) |
+| `fraktor-persistence-typed` | Optional `std` | `PersistenceTypedBundle` |
+| `fraktor-persistence-query` | `no_std` + `alloc` | `PersistenceQuery`, `ReadJournal`, `PortReadJournal`, `RegistryReadJournal`, `DurableStateStoreQuery`, `EventEnvelope`, `Offset`, `PersistenceId` |
 
 #### Tokio persistence plugins
 
@@ -108,8 +112,19 @@ keep shutdown waiting. The `new` and `plugin_settings` constructors that take a
 
 | Crate | Environment | Public API |
 | :--- | :--- | :--- |
-| `fraktor-config-domain` | `no_std` | `literal`, `text` |
-| `fraktor-config-kernel` | `no_std` + `alloc` | `Config`, `ConfigError`, `value` |
+| `fraktor-config-port` | `no_std` + `alloc` | `ConfigSource`, `EnvError`, `EnvProvider`, `IncludeError`, `IncludeKind`, `IncludeOutcome`, `IncludeRequest`, `IncludeResolver`, `SourceSyntax` |
+| `fraktor-config-domain` | `no_std` | `concat`, `env`, `include`, `literal`, `merge`, `resolve`, `text`, `units` |
+| `fraktor-config-kernel` | `no_std` + `alloc` | `Config`, `ConfigError`, `include`, `render`, `resolve`, `value` |
+
+### Coordination and cluster domains
+
+| Crate | Environment | Public API |
+| :--- | :--- | :--- |
+| `fraktor-coordination-domain` | `no_std` | `LeaseHolder`, `can_acquire`, `holds_lease`, `heartbeat_interval` |
+| `fraktor-coordination` | `no_std` + `alloc` | `lease` |
+| `fraktor-cluster-domain` | `no_std` | `app_version`, `member` |
+| `fraktor-cluster-sharding-domain` | `no_std` | `allocation`, `coordinator`, `entity` |
+| `fraktor-distributed-data-domain` | `no_std` | `lww_register`, `pruning_state`, `version_vector`, `majority_size` |
 
 ### Edge
 
@@ -118,6 +133,7 @@ keep shutdown waiting. The `new` and `plugin_settings` constructors that take a
 | `fraktor-edge-port` | `no_std` + `alloc` | `EdgeLinkPort`, `EdgeCodecPort`, `EdgeClockPort`, `EdgeTimerPort`, `frame` |
 | `fraktor-edge-domain` | `no_std` | `EdgeProfile`, `EdgeCreditBudget`, `EdgeReconnectBackoff`, `offline`, `sequence`, `session`, `wire` |
 | `fraktor-edge-kernel` | `no_std` + `alloc` | `EdgeClientBridge`, `EdgeGatewayProxy`, `message`, `wire` |
+| `fraktor-edge-adaptor-tokio` | `std` + Tokio | `hub`, `TokioEdgeGateway` |
 | `fraktor-edge` | `no_std` | `EdgeConfig` (with the `client` and `gateway` features) |
 
 ### Testkits
@@ -129,6 +145,7 @@ keep shutdown waiting. The `new` and `plugin_settings` constructors that take a
 | `fraktor-stream-testkit` | `std` | `testkit` (`TestSubscriber`, `TestPublisher`, `TestSink`, `GraphSourceProbe`) |
 | `fraktor-remote-testkit` | `std` | `FakeClock`, `FakeTimer`, and `FakeTransport` |
 | `fraktor-persistence-testkit` | `std` | `memory`, `fault`, `tck` |
+| `fraktor-testkit-itf` (in `tools/`) | `std` | `cache`, `replay` |
 | `fraktor-testkit-pbt` (in `tools/`) | `std` | `boundary`, `corpus`, `rng`, `runner`, `shrink` |
 
 ## Related pages

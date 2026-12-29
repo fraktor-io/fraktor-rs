@@ -2,17 +2,17 @@
 
 [English](architecture.md) | 日本語
 
-ワークスペースではランタイムの処理とホストの I/O を分離しています。アクター、ストリーム、リモート通信、永続化、エッジのセッションは、次の役割に分かれています。設定はホストの I/O を必要としないため、ドメインとカーネルのクレートだけを持ちます。各クレートは `crates/<group>/<role>` にあります。
+ワークスペースではランタイムの処理とホストの I/O を分離しています。アクター、ストリーム、リモート通信、永続化、設定、エッジのセッションは、次の役割に分かれています。各クレートは `crates/<group>/<role>` にあります。
 
 ## 層の構成
 
 | 層 | 代表クレート | 依存先 | 実行環境 |
 |:---|:---|:---|:---|
-| **ポート（`*-port`）** | `fraktor-actor-port`, `fraktor-stream-port`, `fraktor-remote-port`, `fraktor-persistence-port`, `fraktor-edge-port` | ワークスペース内・外部ともに依存なし | `no_std` |
-| **ドメイン（`*-domain`）** | `fraktor-actor-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-domain`, `fraktor-remote-domain`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-config-domain`, `fraktor-edge-domain` | ワークスペース内・外部ともに依存なし | `no_std` |
-| **カーネル（`*-kernel`, `*-typed`）** | `fraktor-actor-kernel`, `fraktor-actor-typed-kernel`, `fraktor-stream-kernel`, `fraktor-stream-typed-kernel`, `fraktor-remote-kernel`, `fraktor-persistence-kernel`, `fraktor-config-kernel`, `fraktor-edge-kernel` | 対応する `*-port`・`*-domain` と下位のカーネル（`fraktor-actor-typed-kernel`、`fraktor-stream-kernel`、`fraktor-remote-kernel`、`fraktor-persistence-kernel` は `fraktor-actor-kernel` の上に、`fraktor-stream-typed-kernel` はアクターカーネル・型付き・ストリームカーネルの上に載る）、必要に応じて最小限の `no_std` 同期クレート | `no_std` + `alloc` |
-| **アダプター（`*-adaptor-*`）** | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`, `fraktor-actor-adaptor-wasm`, `fraktor-actor-adaptor-embassy`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-deflate`, `fraktor-stream-adaptor-zstd`, `fraktor-remote-adaptor-std`, `fraktor-remote-adaptor-tokio`, `fraktor-persistence-adaptor-std`, `fraktor-persistence-adaptor-tokio` | 対応する `*-port` と対象ランタイムまたはコーデッククレート。`wasm`・`embassy`・永続化のアダプターは対応するカーネルにも依存 | `std`（`deflate` と `embassy` は `no_std` + `alloc`） |
-| **公開ファサード / バンドル** | `fraktor-actor`, `fraktor-stream`, `fraktor-remote`, `fraktor-persistence`, `fraktor-persistence-typed`, `fraktor-edge` | カーネルとポートに、feature で選ぶアクター・リモート・永続化のアダプター、または全ストリームアダプターを接続。`fraktor-edge` にアダプターはない | アクター・リモート・永続化では `std` は任意、ストリームでは必須、エッジは `no_std` |
+| **ポート（`*-port`）** | `fraktor-actor-port`, `fraktor-stream-port`, `fraktor-remote-port`, `fraktor-persistence-port`, `fraktor-config-port`, `fraktor-edge-port` | ワークスペース内・外部ともに依存なし | `no_std` |
+| **ドメイン（`*-domain`）** | `fraktor-actor-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-domain`, `fraktor-remote-domain`, `fraktor-persistence-domain`, `fraktor-persistence-typed-domain`, `fraktor-config-domain`, `fraktor-coordination-domain`, `fraktor-cluster-domain`, `fraktor-cluster-sharding-domain`, `fraktor-distributed-data-domain`, `fraktor-edge-domain` | ワークスペース内・外部ともに依存なし | `no_std` |
+| **カーネル（`*-kernel`, `*-typed`）** | `fraktor-actor-kernel`, `fraktor-actor-typed-kernel`, `fraktor-stream-kernel`, `fraktor-stream-typed-kernel`, `fraktor-remote-kernel`, `fraktor-persistence-kernel`, `fraktor-persistence-typed-kernel`, `fraktor-config-kernel`, `fraktor-edge-kernel` | 対応する `*-port`・`*-domain` と下位のカーネル（`fraktor-actor-typed-kernel`、`fraktor-stream-kernel`、`fraktor-remote-kernel`、`fraktor-persistence-kernel` は `fraktor-actor-kernel` の上に、`fraktor-stream-typed-kernel` はアクターカーネル・型付き・ストリームカーネルの上に載る）、必要に応じて最小限の `no_std` 同期クレート | `no_std` + `alloc` |
+| **アダプター（`*-adaptor-*`）** | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`, `fraktor-actor-adaptor-wasm`, `fraktor-actor-adaptor-embassy`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-tokio`, `fraktor-stream-adaptor-deflate`, `fraktor-stream-adaptor-zstd`, `fraktor-remote-adaptor-std`, `fraktor-remote-adaptor-tokio`, `fraktor-persistence-adaptor-std`, `fraktor-persistence-adaptor-tokio`, `fraktor-edge-adaptor-tokio` | 対応する `*-port` と対象ランタイムまたはコーデッククレート。`wasm`・`embassy`・永続化のアダプターは対応するカーネルにも依存 | `std`（`deflate` と `embassy` は `no_std` + `alloc`） |
+| **公開ファサード / バンドル** | `fraktor-actor`, `fraktor-actor-typed`, `fraktor-stream`, `fraktor-stream-typed`, `fraktor-remote`, `fraktor-persistence`, `fraktor-persistence-typed`, `fraktor-persistence-query`, `fraktor-coordination`, `fraktor-edge` | カーネルとポートに、feature で選ぶアクター・リモート・永続化のアダプター、または全ストリームアダプターを接続。`fraktor-edge` はアダプターなしで `no_std` カーネルを組み立てる | アクター・リモート・永続化では `std` は任意、ストリームでは必須、コーディネーション・永続化クエリ・エッジは `no_std` |
 
 ## 各層を分ける理由
 
