@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt",
+  "main": "dead_letters_during_shutdown_contract",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 240
+}
