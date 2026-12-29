@@ -257,6 +257,6 @@ theorem check_refines [DecidableEq K] (exactKey : KeyEquality eqK) (order : Vers
     · simp [hn, none, ← hf, uniform.mp none]
     · have mixed := mt uniform.mpr none
       simp only [hn, none, ite_false, ← hf, WP.spec_ok]
-      exact ⟨mixed, rfl, best, hu⟩
+      exact ⟨mixed, True.intro, best, hu⟩
 
 end ManifestInfo.Proofs
