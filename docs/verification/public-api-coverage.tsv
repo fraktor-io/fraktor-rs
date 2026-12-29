@@ -2037,7 +2037,6 @@ pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::new() -> Sel
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::on_terminal(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::on_timer(self) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::schedule(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::follow_ups_kept(self, added: usize) -> usize	stream-emit-queue-follow-ups
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_complete_stage(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_fail_stage(self) -> Self	gap-stream-domain
@@ -2046,6 +2045,9 @@ pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::start_emi
 pub const fn fraktor_stream_domain::lifecycle::FirstElementGate::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::FirstElementGate::observe(self) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::FirstElementGate::rearm(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::FollowUpsTail::add(self, waiting: usize, added: usize) -> AddedFollowUps	stream-emit-queue-follow-ups
+pub const fn fraktor_stream_domain::lifecycle::FollowUpsTail::dequeue(self, waiting: usize) -> Self	stream-emit-queue-follow-ups
+pub const fn fraktor_stream_domain::lifecycle::FollowUpsTail::new() -> Self	stream-emit-queue-follow-ups
 pub const fn fraktor_stream_domain::lifecycle::IteratorCompletion::after_push(upper_bound: Option<usize>) -> Self	stream-iterator-completion
 pub const fn fraktor_stream_domain::lifecycle::ShutdownCounter::complete_connection(self) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::ShutdownCounter::is_completed(self) -> bool	gap-stream-domain
@@ -3254,6 +3256,7 @@ pub enum fraktor_stream_domain::interpreter::StagePanicMoment	stream-stage-panic
 pub enum fraktor_stream_domain::interpreter::StagePanicVerdict	stream-stage-panic-decision
 pub enum fraktor_stream_domain::lifecycle::CancelCauseKind	gap-stream-domain
 pub enum fraktor_stream_domain::lifecycle::CancellationStrategyKind	gap-stream-domain
+pub enum fraktor_stream_domain::lifecycle::FollowUpsTail	stream-emit-queue-follow-ups
 pub enum fraktor_stream_domain::lifecycle::IteratorCompletion	stream-iterator-completion
 pub enum fraktor_stream_domain::lifecycle::StageOutcome	gap-stream-domain
 pub enum fraktor_stream_domain::port::PortEvent	gap-stream-domain
@@ -8336,8 +8339,9 @@ pub fn fraktor_stream_kernel::kernel::stage::StageContext::cancel_cause_kind(cau
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::cancel_stage(&mut self, cause: Option<StreamError>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::complete(&mut self, outlet: OutletId)	stream-port-protocol
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::complete_stage(&mut self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit_multiple<T, I>(&mut self, outlet: OutletId, elements: I) -> Result<(), PortProtocolError> where T: Send + 'static, I: IntoIterator<Item = T>, I::IntoIter: Send + 'static	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError>	stream-stage-emit-callback
+pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit_and_then<T: Send + 'static>(&mut self, outlet: OutletId, element: T, and_then: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static) -> Result<(), StreamError>	stream-stage-emit-callback
+pub fn fraktor_stream_kernel::kernel::stage::StageContext::emit_multiple<T, I>(&mut self, outlet: OutletId, elements: I) -> Result<(), PortProtocolError> where T: Send + 'static, I: IntoIterator<Item = T>, I::IntoIter: Send + 'static	stream-stage-emit-callback
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::fail(&mut self, outlet: OutletId, error: StreamError)	stream-port-protocol
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::fail_stage(&mut self, error: StreamError)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::fire_deferred_cancellation(&mut self, inlet: InletId) -> bool	gap-stream-runtime
@@ -11907,6 +11911,9 @@ pub fraktor_stream_domain::interpreter::StagePanicMoment::PreStart	stream-stage-
 pub fraktor_stream_domain::interpreter::StagePanicVerdict::FailSilently	stream-stage-panic-decision
 pub fraktor_stream_domain::interpreter::StagePanicVerdict::LogAndFail	stream-stage-panic-decision
 pub fraktor_stream_domain::interpreter::StagePanicVerdict::ReThrow	stream-stage-panic-decision
+pub fraktor_stream_domain::lifecycle::AddedFollowUps::joins: bool	stream-emit-queue-follow-ups
+pub fraktor_stream_domain::lifecycle::AddedFollowUps::kept: usize	stream-emit-queue-follow-ups
+pub fraktor_stream_domain::lifecycle::AddedFollowUps::tail: FollowUpsTail	stream-emit-queue-follow-ups
 pub fraktor_stream_domain::lifecycle::CancelCauseKind::Failure	gap-stream-domain
 pub fraktor_stream_domain::lifecycle::CancelCauseKind::NoMoreElementsNeeded	gap-stream-domain
 pub fraktor_stream_domain::lifecycle::CancelCauseKind::StageWasCompleted	gap-stream-domain
@@ -11920,6 +11927,8 @@ pub fraktor_stream_domain::lifecycle::EmittingLifecycleState::out_closed: bool	g
 pub fraktor_stream_domain::lifecycle::EmittingLifecycleState::out_failed: bool	gap-stream-domain
 pub fraktor_stream_domain::lifecycle::EmittingLifecycleState::pending_emit: bool	gap-stream-domain
 pub fraktor_stream_domain::lifecycle::FirstElementGate::armed: bool	gap-stream-domain
+pub fraktor_stream_domain::lifecycle::FollowUpsTail::Gone	stream-emit-queue-follow-ups
+pub fraktor_stream_domain::lifecycle::FollowUpsTail::Queued { behind: usize }	stream-emit-queue-follow-ups
 pub fraktor_stream_domain::lifecycle::IteratorCompletion::AwaitDemand	stream-iterator-completion
 pub fraktor_stream_domain::lifecycle::IteratorCompletion::Complete	stream-iterator-completion
 pub fraktor_stream_domain::lifecycle::ShutdownCounter::active_ports: u32	gap-stream-domain
@@ -13894,6 +13903,7 @@ pub struct fraktor_stream_domain::interpreter::DriverResumeDecision	stream-actor
 pub struct fraktor_stream_domain::interpreter::EventBudget	gap-stream-domain
 pub struct fraktor_stream_domain::interpreter::ShellEventBudget	stream-shell-event-budget
 pub struct fraktor_stream_domain::interpreter::StagePanicDecision	stream-stage-panic-decision
+pub struct fraktor_stream_domain::lifecycle::AddedFollowUps	stream-emit-queue-follow-ups
 pub struct fraktor_stream_domain::lifecycle::DelayedCancellation	gap-stream-domain
 pub struct fraktor_stream_domain::lifecycle::EmittingLifecycleState	gap-stream-domain
 pub struct fraktor_stream_domain::lifecycle::FirstElementGate	gap-stream-domain
