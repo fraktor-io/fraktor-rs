@@ -19,7 +19,7 @@ Development in `fraktor-rs` follows [AGENTS.md](../../AGENTS.md). See the guides
 
 ## Updating Developer Guides
 
-When a new rule is decided, update the relevant guide with concrete commands and decision boundaries. In review guidelines, specify concrete code patterns to avoid (such as convenience re-exports preserving old paths) and concrete structures to preserve (such as ownership/borrowing and `port` / `kernel` / `kernel-domain` / `adaptor` boundaries).
+When a new rule is decided, update the relevant guide with concrete commands and decision boundaries. In review guidelines, specify concrete code patterns to avoid (such as convenience re-exports preserving old paths) and concrete structures to preserve (such as ownership/borrowing and `port` / `kernel` / `domain` / `adaptor` boundaries).
 
 Replace outdated descriptions with current rules. Check Git history for path moves and change logs, and keep design decisions and their rationale in the documentation.
 

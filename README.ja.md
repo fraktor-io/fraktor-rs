@@ -27,9 +27,9 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 
 - **Typed ファーストのアクターモデル。** `fraktor-actor-typed-kernel` は `Behavior<T>`・`Behaviors`・`ActorRef<T>` を提供し、メッセージのプロトコルをコンパイル時に検査します。監督・タイマー・stash も同じ `no_std` の型付き層に収めています。
 - **リアクティブストリームランタイム。** `fraktor-stream-kernel` は `no_std` で動くリアクティブストリームの実行カーネルを提供します。型付きマテリアライズ用の `fraktor-stream-typed-kernel`、圧縮コーデック用の `fraktor-stream-adaptor-deflate` と `fraktor-stream-adaptor-zstd`、`std` 向けバンドルの `fraktor-stream`、テスト用プローブの `fraktor-stream-testkit` を備えています。
-- **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` は `no_std` の sans-IO プラグイン SPI を定義し、`fraktor-persistence-domain` と `fraktor-persistence-typed-domain` は純粋な永続化ドメインロジックを持ちます。
+- **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` は `no_std` の sans-IO プラグイン SPI を定義し、`fraktor-persistence-kernel` と `fraktor-persistence-typed-kernel` がその上で classic と型付きのイベントソーシングを実行します。`fraktor-persistence-domain` と `fraktor-persistence-typed-domain` は純粋な永続化ドメインロジックを持ちます。
 - **`no_std` カーネルと Port & Adaptor 構成。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` と `fraktor-actor-adaptor-tokio` が実行環境ごとの実装を提供します。最終的なバイナリは実行ホストを 1 つリンクします。
-- **形式検証と静的アーキテクチャ検査。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-domain`・`fraktor-remote-domain`・`fraktor-persistence-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-domain`・`fraktor-distributed-data-domain`・`fraktor-cluster-sharding-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。さらに `tools/syn-check` が `package-cohesion` を含む構造ルールを抑制コメントなしで検査し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
+- **形式検証と静的アーキテクチャ検査。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-domain`・`fraktor-remote-domain`・`fraktor-persistence-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-domain`・`fraktor-distributed-data-domain`・`fraktor-cluster-sharding-domain`・`fraktor-config-domain`・`fraktor-coordination-domain`・`fraktor-edge-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。さらに `tools/syn-check` が `package-cohesion` を含む構造ルールを抑制コメントなしで検査し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
 - **Apache Pekko v2.0.0 互換。** ランタイムの意味論は Apache Pekko v2.0.0（Akka 由来）に合わせています。既知の差分は [docs/pekko-differences/](docs/pekko-differences/README.ja.md) に記録し、テストクラス単位の互換状況は [ledger/nodes.yaml](ledger/nodes.yaml) の台帳で追跡しています。
 
 ## クイックスタート
@@ -63,6 +63,8 @@ cargo run
 Hello, fraktor!
 Greeting confirmed for fraktor.
 ```
+
+`system.terminate` が終了処理を始めると、ランタイムは時刻付きの `CoordinatedShutdown` の INFO ログも 1 行出力します。
 
 ## 使い方
 
@@ -124,7 +126,7 @@ fn main() {
 
 ## crate の構成
 
-ワークスペースには `crates/` 配下の 26 個のライブラリ crate（および実行可能な `examples` メンバー）が含まれます。
+ライブラリ crate は `crates/<group>/<role>` に置いています（たとえば `fraktor-actor-typed-kernel` は `crates/actor-typed/kernel`）。ワークスペースには実行可能な `examples` メンバーも含まれます。
 
 | crate | 役割 | `std` |
 |:---|:---|:---|
@@ -135,7 +137,9 @@ fn main() {
 | `fraktor-actor-typed-kernel` | `fraktor-actor-kernel` と `fraktor-actor-port` の上に載る型付きアクター層（`Behavior`・`Behaviors`・`ActorContext`・`ActorSystem`・監督・タイマー・stash）。 | `no_std` |
 | `fraktor-actor-adaptor-std` | 標準ライブラリ上でアクター用の実行ホストと port を実装するアダプター。 | `std` |
 | `fraktor-actor-adaptor-tokio` | Tokio ランタイム上でアクター用の実行ホストと port を実装するアダプター。 | Tokio |
-| `fraktor-actor` | `std` 環境でアクターシステムを組み立てるバンドル。`adaptor` モジュールを持ち、`std`・`tokio`・`tracing` の feature を提供する。 | 任意 |
+| `fraktor-actor-adaptor-wasm` | ブラウザーや Node のイベントループで動く、シングルスレッドの WebAssembly 用実行ホスト。 | Wasm |
+| `fraktor-actor-adaptor-embassy` | Cortex-M マイコン向けの Embassy 用実行ホスト（シングルエグゼキューター）。 | `no_std` |
+| `fraktor-actor` | `std` 環境でアクターシステムを組み立てるバンドル。`adaptor` モジュールを持ち、`std`・`tokio`・`tracing`・`wasm`・`embassy` の feature を提供する。 | 任意 |
 | `fraktor-actor-typed` | 型付きアクターのバンドル。`TypedActorBundle` が `std` 上で型付きアクターシステムを起動し、`tokio` の feature では Tokio 上で型付きアクターを起動する。 | 任意 |
 | `fraktor-stream-port` | リアクティブストリームカーネル向けの sans-IO port trait 群。 | `no_std` |
 | `fraktor-stream-domain` | ストリームカーネルから切り出した純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
@@ -150,20 +154,39 @@ fn main() {
 | `fraktor-remote-domain` | Artery リモートカーネルから切り出した純粋なドメインモデルと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
 | `fraktor-remote-kernel` | Sans-IO の Artery リモート通信カーネル。 | `no_std`（任意で `std`） |
 | `fraktor-remote-adaptor-std` | リモート通信向けの標準ライブラリ TCP・タイマー・時計・フライトレコーダーアダプター。 | `std` |
+| `fraktor-remote-adaptor-tokio` | リモート通信向けの Tokio の TCP・タイマー・時計アダプター。 | Tokio |
+| `fraktor-remote` | リモート通信のバンドル。既定で `StdRemoteBundle` を提供し、`tokio` の feature では `TokioRemoteBundle` も提供する。 | 任意 |
 | `fraktor-persistence-port` | 永続化向けの sans-IO プラグイン SPI trait とプラグインレジストリ契約。 | `no_std` |
 | `fraktor-persistence-domain` | classic の永続化と永続化クエリ向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
+| `fraktor-persistence-kernel` | 特定のエグゼキューターに依存しない、イベントソーシングの復旧・配信・永続状態の処理。 | `no_std` |
+| `fraktor-persistence-query` | 需要に応じて読み出す永続化クエリのソース。 | `no_std` |
+| `fraktor-persistence-adaptor-std` | ブロッキング I/O の橋渡しと、ファイルに保存するジャーナル・スナップショット・永続状態ストア。 | `std` |
+| `fraktor-persistence-adaptor-tokio` | Tokio を使うジャーナルとスナップショットストアのプラグインを、Tokio ランタイムのコンテキスト内で動かすアダプター。 | Tokio |
+| `fraktor-persistence` | 永続化のバンドル。`PersistenceBundle` がファイル保存のプラグイン設定を作り、`tokio` の feature では Tokio を使うプラグイン設定も作る。 | 任意 |
 | `fraktor-persistence-typed-domain` | 型付きのイベントソーシングと永続状態の振る舞い向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
+| `fraktor-persistence-typed-kernel` | 型付きアクター向けのイベントソーシング（`EventSourcedBehavior`）。 | `no_std` |
+| `fraktor-persistence-typed` | 型付き永続化のバンドル。`PersistenceTypedBundle` がジャーナルとスナップショットストアを登録し、`EventSourcedBehavior` に結び付ける。 | 任意 |
+| `fraktor-config-domain` | HOCON のリテラルとパス向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
+| `fraktor-config-kernel` | HOCON と JSON のパーサーと、パスを指定する型付きの読み取り。 | `no_std` |
+| `fraktor-coordination-domain` | リース向けの純粋な判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
+| `fraktor-coordination` | 名前付きの資源を同時に 1 つの所有者だけが持てるようにするリース。 | `no_std` |
 | `fraktor-cluster-domain` | クラスタのメンバーシップ向けの純粋な値オブジェクトと判定ロジック（Lean 4 / Aeneas の証明対象）。クラスタのほかの crate は[移植計画](docs/design/cluster-port-plan.ja.md)に沿って続きます。 | `no_std` |
 | `fraktor-distributed-data-domain` | 分散データ向けの純粋な複製データ型と判定ロジック（Lean 4 / Aeneas の証明対象）。レプリケーターは後続の変更で追加します。 | `no_std` |
 | `fraktor-cluster-sharding-domain` | クラスタシャーディング向けの純粋な値オブジェクトと判定ロジック（割り当て、コーディネーターの状態、エンティティの状態。Lean 4 / Aeneas の証明対象）。クラスタのほかの crate は[移植計画](docs/design/cluster-port-plan.ja.md)に沿って続きます。 | `no_std` |
+| `fraktor-edge-port` | エッジ接続のリンク・コーデック・時計・タイマーの port trait と、通信フレームの型。 | `no_std` |
+| `fraktor-edge-domain` | エッジ接続のセッション・シーケンス・クレジット・オフラインキューの純粋な判定ロジック（Lean 4 / Aeneas の証明対象）。 | `no_std` |
+| `fraktor-edge-kernel` | Sans-IO の `EdgeClientBridge` と `EdgeGatewayProxy`。 | `no_std` |
+| `fraktor-edge-adaptor-tokio` | TCP・TLS・WebSocket でつながるエッジデバイスをアクターとして表す Tokio ゲートウェイ。 | Tokio |
+| `fraktor-edge` | エッジのバンドル。`client`・`gateway`・`tokio` の feature で選んだ入口を `EdgeConfig` が作る。 | `no_std`（`tokio` では Tokio） |
 | `fraktor-testkit` | classic カーネル上に書いたコードを試験するテスト用アクターとプローブ。 | `std` |
 | `fraktor-testkit-typed` | 型付きアクターを試験する `BehaviorTestKit`・`ActorTestKit`・`TestProbe`・`LoggingTestKit`。 | `std` |
 | `fraktor-stream-testkit` | ストリームのテスト用プローブ（`TestSubscriber`・`TestPublisher`・`TestSink`）。 | `std` |
 | `fraktor-remote-testkit` | リモート通信の試験に使う決定論的なフェイク時計・タイマー・トランスポート port。 | `std` |
+| `fraktor-persistence-testkit` | インメモリのプラグイン・障害の注入・外部の永続化プラグイン向けの適合テスト。 | `std` |
 
-**Port & Adaptor の仕組み。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` か `fraktor-actor-adaptor-tokio` が環境ごとの実装を渡します。最終的なバイナリがリンクする実行ホストは 1 つです。アクターカーネルは `fraktor-actor-port` にしか依存しないため、同じコードを標準ライブラリのある環境でも `thumbv7em-none-eabihf` のような組み込みターゲットでもビルドできます。実行ホストはアクターシステムの UID 生成に使う乱数源（`ExecutionHost::random_u64`）も担うため、`std` なしの環境ではプラットフォームの乱数源を読むアダプターが必要です。このアダプターは未整備のため、現状 `std` なしで組んだバンドルはシステム生成時に panic する仮のホストをリンクします。
+**Port & Adaptor の仕組み。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` か `fraktor-actor-adaptor-tokio` が環境ごとの実装を渡します。最終的なバイナリがリンクする実行ホストは 1 つです。アクターカーネルは `fraktor-actor-port` にしか依存しないため、同じコードを標準ライブラリのある環境でも `thumbv7em-none-eabihf` のような組み込みターゲットでもビルドできます。実行ホストはアクターシステムの UID 生成に使う乱数源（`ExecutionHost::random_u64`）も担うため、`std` なしの環境ではプラットフォームの乱数源を読むアダプターが必要です。`fraktor-actor` の `wasm` と `embassy` の feature は、このアダプターをリンクします。Embassy では、アプリケーションが先に `EmbassyExecutionHost::set_random_provider` で乱数源を登録します。`std` もこの 2 つの feature も使わずに組んだバンドルは、システム生成時に panic する仮のホストをリンクします。
 
-バンドルの `fraktor-actor` は既定で `std` の feature を有効にしており、`tokio` と `tracing` も選べます。利用者向けの再エクスポートは最初のリリース前に整備する予定のため、現時点では上の例のように定義元の crate パスから import します。
+バンドルの `fraktor-actor` は既定で `std` の feature を有効にしており、`tokio`・`tracing`・`wasm`・`embassy` も選べます。利用者向けの再エクスポートは最初のリリース前に整備する予定のため、現時点では上の例のように定義元の crate パスから import します。
 
 ### アクターカーネル分割後の移行手順
 
@@ -173,7 +196,7 @@ fn main() {
 ## 検証と CI
 
 - **Quint と 1 対 1 MBT。** 振る舞いのプロトコルを Quint（`.qnt`）で仕様化し、負の対照を含むモデルベース再生テストで Rust の実経路を検証しています。詳細は[テストと検証](docs/guides/testing-and-verification.ja.md)を参照してください。
-- **Lean 4 と Aeneas。** 9 つのドメイン crate（`fraktor-actor-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-domain`・`fraktor-remote-domain`・`fraktor-persistence-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-domain`・`fraktor-distributed-data-domain`・`fraktor-cluster-sharding-domain`）の純粋な判定ロジックを、Charon と Aeneas を通じて Lean 4 で検証しています（`tools/lean/targets/`）。詳細は[Lean 4 と Aeneas](docs/guides/lean-aeneas.ja.md)を参照してください。
+- **Lean 4 と Aeneas。** ドメイン crate（`fraktor-actor-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-domain`・`fraktor-remote-domain`・`fraktor-persistence-domain`・`fraktor-persistence-typed-domain`・`fraktor-cluster-domain`・`fraktor-distributed-data-domain`・`fraktor-cluster-sharding-domain`・`fraktor-config-domain`・`fraktor-coordination-domain`・`fraktor-edge-domain`）の純粋な判定ロジックを、Charon と Aeneas を通じて Lean 4 で検証しています（`tools/lean/targets/`）。詳細は[Lean 4 と Aeneas](docs/guides/lean-aeneas.ja.md)を参照してください。
 - **静的構造チェッカー。** [tools/syn-check](tools/syn-check/README.md) は stable ツールチェーンで動作し、`type-per-file`・`module-wiring`・`port-adaptor-boundary`・`cfg-std-forbid`・`lock-callback`・`tell-self-sender`・`inline-qualified-path`・`package-cohesion`（`tools/syn-check/cohesion.lock`）を抑制コメントなしで強制します。
 - **日次ファジング。** 独立した `cargo-fuzz` ワークスペース（[fuzz/](fuzz/README.ja.md)）が毎日実行され、リモート通信のフレーミング・protobuf デコーダー、アクターパスと `ByteString` パーサー、ストリームの JSON フレーミングおよび deflate・gzip デコーダーを検証します。
 
