@@ -32256,10 +32256,11 @@ nodes:
     module: stream-tests
     class: FlowAlsoToAllSpec
     test_cases_approx: 2
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported both upstream cases (FlowAlsoToAllSpec.scala:25, 38). Flow has no alsoToAll method yet, so the spec wires the production Broadcast(n + 1, eagerCancel = true) as Flow.scala:3980-3990 does."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32267,13 +32268,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_combine/flow_also_to_all_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAppendSpec.scala
   name: stream-tests:FlowAppendSpec
@@ -32282,10 +32283,10 @@ nodes:
     module: stream-tests
     class: FlowAppendSpec
     test_cases_approx: 4
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "Ported all 4 upstream cases (FlowAppendSpec.scala:28, 33, 40, 44). All pass. Not green, because requirements_trace.py reads no case of the snapshot of concat_interleave_orelse: its pattern does not know `in riverOf[String] { subscriber =>`, so a total of 4 fails its check."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32294,12 +32295,12 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: null
-    passing: null
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_combine/flow_append_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
   name: stream-tests:FlowAskSpec
@@ -32806,10 +32807,11 @@ nodes:
     module: stream-tests
     class: FlowDropRepeatedSpec
     test_cases_approx: 4
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 4 upstream cases (FlowDropRepeatedSpec.scala:33, 42, 51, 64). dropRepeated is an operator of FlowWithContext only, so the elements carry an empty context. No case covers a predicate that is no equality: there fraktor compares with the last emitted element (flow_with_context.rs, drop_repeated_with), and Pekko with the previous one (DropRepeated.scala:47-52)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32817,13 +32819,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_combine/flow_drop_repeated_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropSpec.scala
   name: stream-tests:FlowDropSpec
@@ -34182,10 +34184,11 @@ nodes:
     module: stream-tests
     class: FlowPrependSpec
     test_cases_approx: 2
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported both upstream cases (FlowPrependSpec.scala:30, 40) and check the order that their comments promise. Flow has no prependLazy method yet, so the spec wires the production Concat without detached inputs as Flow.scala:3806-3813,3835-3836 does."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -34193,13 +34196,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_combine/flow_prepend_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPublisherSinkSpec.scala
   name: stream-tests:FlowPublisherSinkSpec
@@ -35077,10 +35080,10 @@ nodes:
     module: stream-tests
     class: FlowZipAllSpec
     test_cases_approx: 3
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "Ported all 3 upstream cases (FlowZipAllSpec.scala:32, 56, 84). Flow has no zipAll method yet, so the spec wires the production ZipAll stage. The original never calls commonTests(). All pass. Not green, because requirements_trace.py reads no case of the snapshot of zip_unzip_alignment until its links.yaml lists assertAllStagesStopped in pekko.case_wrappers, so a total of 3 fails its check."
   needs:
     testkit: ['stream-testkit']
     premise_flags: []
@@ -35089,12 +35092,12 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: null
-    passing: null
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_combine/flow_zip_all_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
   name: stream-tests:FlowZipSpec
@@ -35129,10 +35132,10 @@ nodes:
     module: stream-tests
     class: FlowZipWithIndexSpec
     test_cases_approx: 3
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "No case is ported. FlowZipWithIndexSpec.scala:42, 59, 66 all need zipWithIndex (Flow.scala:3389, impl/fusing/ZipWithIndex.scala:30-46), which has no production stage yet, and line 66 also needs the ZipWith junction (FlowZipWithIndexSpec.scala:71-72)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -35140,9 +35143,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
