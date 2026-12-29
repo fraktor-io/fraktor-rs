@@ -259,7 +259,7 @@ impl BehaviorInterceptor<Producer> for Kept {
 /// Its first request after the message `first` is up to `first - 1 + window`
 /// (`ConsumerControllerImpl.scala:379, 567`). A retry repeats that, or goes up to `first + window / 2`
 /// without resending (`:726`). It has confirmed nothing while `first` lacks a chunk.
-fn consumer_command(wanted: &Heard, replacement: bool, workers: bool) -> Producer {
+pub(super) fn consumer_command(wanted: &Heard, replacement: bool, workers: bool) -> Producer {
   let (first, window, only_flow_control, is_complete) = match *wanted {
     | Heard::Ack(seq_nr) => (seq_nr, 1, false, true),
     | Heard::Request { confirmed: 0, through, support_resend, .. } => (through, 1, !support_resend, false),

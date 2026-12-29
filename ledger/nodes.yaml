@@ -9702,24 +9702,25 @@ nodes:
     module: actor-typed-tests
     class: DurableWorkPullingSpec
     test_cases_approx: 4
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 4 upstream v2.0.0 cases to crates/actor-testkit-typed/bundle/tests/durable_work_pulling_spec.rs (#434)."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'await-assert', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
   depends_on_impl:
-    modules: []
+    modules: [actor-typed]
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/durable_work_pulling_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamDocSpec.scala
   name: actor-typed-tests:EventStreamDocSpec
@@ -12246,10 +12247,11 @@ nodes:
     module: actor-typed-tests
     class: WorkPullingSpec
     test_cases_approx: 5
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: "None of the 5 cases (L60, L93, L147, L189, L244) can be ported yet: each one spawns WorkPullingProducerController, which is not implemented (#434)."
+    kind: ported
+    reason: "Ported all 5 upstream v2.0.0 cases to crates/actor-testkit-typed/bundle/tests/work_pulling_spec.rs (#434)."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'await-assert', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -12257,13 +12259,13 @@ nodes:
     modules: [actor-typed]
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/work_pulling_spec.rs
   goal: null
 - id: cluster/src/test/scala/org/apache/pekko/cluster/testkit/AutoDownSpec.scala
   name: cluster:AutoDownSpec
