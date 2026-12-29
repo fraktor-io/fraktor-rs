@@ -473,6 +473,15 @@ inductive dispatch.fifo_policy.FifoPolicy where
 | SingleConsumerUnbounded : dispatch.fifo_policy.FifoPolicy
 | Bounded : dispatch.fifo_policy.FifoPolicy
 
+/-- [fraktor_actor_domain::dispatch::interceptor_target::InterceptorTarget]
+    Source: 'crates/actor/domain/src/dispatch/interceptor_target.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.interceptor_target.InterceptorTarget (T : Type _) where
+| Shared : T → dispatch.interceptor_target.InterceptorTarget T
+| CallingThread : dispatch.interceptor_target.InterceptorTarget T
+| Refused : dispatch.interceptor_target.InterceptorTarget T
+
 /-- [fraktor_actor_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute]
     Source: 'crates/actor/domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 35:0-49:1
     Visibility: public -/

@@ -24,7 +24,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_domain::dispatch::{
-  ApplicationClaim, DefaultDispatcherPolicy, DispatcherRef, ModuleDispatcherPolicy,
+  ApplicationClaim, DefaultDispatcherPolicy, DispatcherRef, InterceptorTarget, ModuleDispatcherPolicy,
 };
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
@@ -195,14 +195,15 @@ impl Dispatchers {
   /// pinned one included, fails to start with a [`ConfigurationError`].
   #[must_use]
   pub fn with_interceptor(mut self, id: &str, interceptor: Arc<dyn MessageDispatcherInterceptor>) -> Self {
-    let is_calling_thread = self.kind_of(id) == Some(DispatcherKind::CallingThread);
-    match self.executors.iter_mut().find(|registration| registration.id == id) {
-      | Some(registration) if !registration.pinned => registration.interceptor = Some(interceptor),
-      | None if is_calling_thread => {
+    let kind = self.kind_of(id).map(DispatcherKind::to_tag);
+    let registration = self.executors.iter_mut().find(|executor| executor.id == id);
+    match InterceptorTarget::select(kind, registration.map(|executor| (executor.pinned, &mut executor.interceptor))) {
+      | InterceptorTarget::Shared(slot) => *slot = Some(interceptor),
+      | InterceptorTarget::CallingThread => {
         self.caller_interceptors.retain(|existing| existing.id != id);
         self.caller_interceptors.push(CallerInterceptor { id: id.to_string(), interceptor });
       },
-      | _ => self.unintercepted.push(id.to_string()),
+      | InterceptorTarget::Refused => self.unintercepted.push(id.to_string()),
     }
     self
   }
@@ -213,8 +214,12 @@ impl Dispatchers {
     &self,
   ) -> impl Iterator<Item = (&str, Option<Arc<dyn MessageDispatcherInterceptor>>)> {
     let ids = self.configs.iter().map(|config| config.id.as_str()).filter(|id| {
-      self.kind_of(id) == Some(DispatcherKind::CallingThread)
-        && !self.executors.iter().any(|registration| registration.id == *id)
+      let kind = self.kind_of(id).map(DispatcherKind::to_tag);
+      let registration = self.executors.iter().find(|executor| executor.id == *id);
+      matches!(
+        InterceptorTarget::select(kind, registration.map(|executor| (executor.pinned, &executor.interceptor))),
+        InterceptorTarget::CallingThread
+      )
     });
     ids.map(|id| (id, self.interceptor_of(id)))
   }
@@ -544,7 +549,8 @@ impl Dispatchers {
   }
 
   fn takes_interceptor_of(&self, module: &CallerInterceptor) -> bool {
-    self.keeps_module_executor(&module.id) && !self.caller_interceptors.iter().any(|own| own.id == module.id)
+    let has_interceptor = self.caller_interceptors.iter().any(|own| own.id == module.id);
+    ModuleDispatcherPolicy::takes_module_interceptor(self.claim_of(&module.id), has_interceptor)
   }
 
   /// Returns what this table says about the kind of the dispatcher `id`.

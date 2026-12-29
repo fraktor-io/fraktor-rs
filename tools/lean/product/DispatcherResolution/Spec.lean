@@ -335,6 +335,25 @@ that has a value gives it. -/
 def withFallback {α : Type _} (own reference : Option α) : Option α :=
   [own, reference].findSome? id
 
+/-- The shared registration that can become `Watched` in
+`module_dispatchers_contract.qnt::registered` (`ActorModelSpec.scala:528-543`).
+A pinned configurator returns a different instance per lookup (`Dispatchers.scala:395-404`). -/
+def sharedReporter {T : Type} (registration : Option (Bool × T)) : Option T :=
+  (registration.filter fun r => !r.1).map Prod.snd
+
+/-- `calling_thread_dispatcher_model_contract.qnt::attachActor` counts registrations
+on the calling-thread instance (`CallingThreadDispatcherModelSpec.scala:44-53`).
+`module_dispatchers_contract.qnt::started` looks up registrations before configuration. -/
+def callerReports (kind : Option KindTag) (hasRegistration : Bool) : Bool :=
+  !hasRegistration && kind == some .callingThread
+
+/-- Apply `module_dispatchers_contract.qnt::firstRegistrationWins` to the configurator
+and `eachSettingHasItsSource` to its interceptor (`Dispatchers.scala:159-164, 212-213`,
+`ActorSystem.scala:855-860`). A module offers a calling-thread interceptor. -/
+def interceptorSource (own : Claim) (hasInterceptor : Bool) : Option Side :=
+  let supplied := if hasInterceptor then some Side.application else none
+  withFallback supplied (registeredBy own.registers true)
+
 /-- The kind of the dispatcher when both sides are merged
 (`Dispatchers.scala:159-196, 268-271`): the kind of the configuration, over which a
 registration of the module goes when it is the one that is looked up. -/

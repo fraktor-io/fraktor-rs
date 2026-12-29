@@ -147,6 +147,7 @@ pub const fn fraktor_actor_domain::dispatch::FifoPolicy::supports_multiple_consu
 pub const fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::is_kind_open(own: ApplicationClaim, is_module_open: bool) -> bool	setup-default-dispatchers
 pub const fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::keeps_module_executor(own: ApplicationClaim) -> bool	setup-default-dispatchers
 pub const fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::merged_kind(is_default_id: bool, own: ApplicationClaim, module: DispatcherKindTag, module_pinned: Option<bool>) -> DispatcherKindTag	setup-default-dispatchers
+pub const fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::takes_module_interceptor(own: ApplicationClaim, has_interceptor: bool) -> bool	setup-default-dispatchers
 pub const fn fraktor_actor_domain::dispatch::ObserverLifecycle::begin_register(self) -> Option<Self>	dispatcher-interceptor
 pub const fn fraktor_actor_domain::dispatch::ObserverLifecycle::finish_register(self) -> (Self, bool)	dispatcher-interceptor
 pub const fn fraktor_actor_domain::dispatch::ObserverLifecycle::from_u8(raw: u8) -> Self	dispatcher-interceptor
@@ -2729,6 +2730,7 @@ pub enum fraktor_actor_domain::dispatch::DispatcherRef	gap-actor-domain
 pub enum fraktor_actor_domain::dispatch::DispatcherSelection	gap-actor-domain
 pub enum fraktor_actor_domain::dispatch::ExecutionContextTarget	named-execution-context
 pub enum fraktor_actor_domain::dispatch::FifoPolicy	single-consumer-mailbox
+pub enum fraktor_actor_domain::dispatch::InterceptorTarget<T>	dispatcher-interceptor
 pub enum fraktor_actor_domain::dispatch::LifecycleStep	dispatcher-lifecycle
 pub enum fraktor_actor_domain::dispatch::ObserverLifecycle	dispatcher-interceptor
 pub enum fraktor_actor_domain::dispatch::PushTimeout	push-timeout
@@ -3449,6 +3451,7 @@ pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::ensure_executor(&mut
 pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::schedule_refused(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::shutdown_timer_fired(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::terminate(&mut self) -> LifecycleStep	dispatcher-lifecycle
+pub fn fraktor_actor_domain::dispatch::InterceptorTarget::select(kind: Option<DispatcherKindTag>, registration: Option<(bool, T)>) -> Self	dispatcher-interceptor
 pub fn fraktor_actor_domain::dispatch::ModuleDispatcherPolicy::first_given<T: Copy>(own: Option<T>, module: Option<T>) -> Option<T>	setup-default-dispatchers
 pub fn fraktor_actor_domain::event::StackTraceDecision::is_no_stack_trace(name: &[u8]) -> bool	stack-trace-decision
 pub fn fraktor_actor_domain::extension::PreparationOrder::new(extension_id: K, step: S) -> Self	extension-preparation-order
@@ -9292,6 +9295,9 @@ pub fraktor_actor_domain::dispatch::ExecutionContextTarget::NoExecutor	named-exe
 pub fraktor_actor_domain::dispatch::ExecutionContextTarget::PinnedDedicated	named-execution-context
 pub fraktor_actor_domain::dispatch::FifoPolicy::Bounded	single-consumer-mailbox
 pub fraktor_actor_domain::dispatch::FifoPolicy::SingleConsumerUnbounded	single-consumer-mailbox
+pub fraktor_actor_domain::dispatch::InterceptorTarget::CallingThread	dispatcher-interceptor
+pub fraktor_actor_domain::dispatch::InterceptorTarget::Refused	dispatcher-interceptor
+pub fraktor_actor_domain::dispatch::InterceptorTarget::Shared(T)	dispatcher-interceptor
 pub fraktor_actor_domain::dispatch::LifecycleStep::CreateExecutor	dispatcher-lifecycle
 pub fraktor_actor_domain::dispatch::LifecycleStep::Nothing	dispatcher-lifecycle
 pub fraktor_actor_domain::dispatch::LifecycleStep::ScheduleShutdown	dispatcher-lifecycle

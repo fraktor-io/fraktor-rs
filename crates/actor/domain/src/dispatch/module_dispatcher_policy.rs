@@ -43,6 +43,13 @@ impl ModuleDispatcherPolicy {
     !matches!(own, ApplicationClaim::Registered(_))
   }
 
+  /// Returns whether to try the module's calling-thread interceptor on the merged dispatcher.
+  /// An application registration takes precedence, as does an interceptor already supplied here.
+  #[must_use]
+  pub const fn takes_module_interceptor(own: ApplicationClaim, has_interceptor: bool) -> bool {
+    Self::keeps_module_executor(own) && !has_interceptor
+  }
+
   /// Returns the kind of the dispatcher, where the module gives `module` and
   /// registers an executor when `module_pinned` is present, a pinned one when
   /// it is `Some(true)`.

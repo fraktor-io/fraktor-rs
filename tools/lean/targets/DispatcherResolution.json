@@ -6,6 +6,7 @@
     "crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_kind.rs",
     "crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_semantics.rs",
     "crates/actor/domain/src/dispatch/fifo_policy.rs",
+    "crates/actor/domain/src/dispatch/interceptor_target.rs",
     "crates/actor/domain/src/dispatch/actor_executor_placement.rs",
     "crates/actor/domain/src/dispatch/application_claim.rs",
     "crates/actor/domain/src/dispatch/module_dispatcher_policy.rs",
