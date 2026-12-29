@@ -472,11 +472,15 @@ impl SharedTables {
       let entrance = arc_dyn(SlotEntrance::new(self.self_handle.clone()), |entrance| entrance);
       self.manual.install_pool(pool, entrance);
     }
-    self.inner.with(|s| {
+    let default_caller = self.inner.with(|s| {
       for (id, dispatcher) in calling_thread {
         s.dispatcher_instances.entry(id).or_default().calling_thread = Some(dispatcher);
       }
+      s.calling_thread_dispatcher(&default_id)
     });
+    if let Some(dispatcher) = default_caller {
+      self.dispatcher_execution_context.install_default_calling_thread(dispatcher);
+    }
   }
 
   /// Makes each calling-thread dispatcher that no executor is registered for, as

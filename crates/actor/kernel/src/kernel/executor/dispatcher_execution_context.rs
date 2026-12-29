@@ -63,9 +63,10 @@ enum ResolvedExecutor {
 /// `TaskInvocation.run` (`AbstractDispatcher.scala:58-64`), and
 /// `MessageDispatcher.reportFailure` (`AbstractDispatcher.scala:220-224`).
 ///
+/// A calling-thread dispatcher counts the task and runs it on its caller.
 /// When the system has an installed
 /// [`DispatcherPool`](crate::kernel::dispatch::pool::DispatcherPool) with a default
-/// slot, tasks are submitted to the default dispatcher of that pool. Otherwise,
+/// slot, tasks are submitted to the default dispatcher of that pool. Without either,
 /// when the shard boundary provides a [`DispatcherExecutorFactory`], the
 /// tasks run on a [`LazyDispatcherExecutor`] of that factory. A task on a
 /// thread pool dispatcher keeps it alive while it runs. The dispatcher
@@ -85,21 +86,18 @@ pub(crate) struct DispatcherExecutionContext {
   /// Makes the locks of the dispatcher that `boundary_factory` gives threads.
   locks: Arc<dyn LockFactory>,
   shutdown_timeout: LockCell<Duration>,
-  /// The default dispatcher, once the system has made one with threads. The
-  /// context holds it, so that tasks still run after the system is dropped
-  /// (#2699).
-  default_dispatcher: SetOnce<Arc<LazyDispatcherExecutor>>,
   /// Live dedicated pinned execution-context dispatchers created via
   /// `on_pinned`, tracked weakly so system termination shuts them down without
   /// retaining dropped contexts or adding `DispatcherPool` slots (#154).
   pinned_executors: LockCell<Vec<Weak<LazyDispatcherExecutor>>>,
-  /// The dispatcher the tasks go to, when it is not the default one (#1750).
-  bound: Option<Bound>,
+  /// Installed at system startup for the default context and at lookup for
+  /// named contexts. Tasks can outlive the system (#2699).
+  bound: SetOnce<Bound>,
   /// The detour of the system, which its dispatchers share.
   detour: Arc<SetOnce<Detour>>,
 }
 
-/// A dispatcher other than the default one, used as an execution context.
+/// The dispatcher used as an execution context.
 enum Bound {
   /// The dispatcher itself, as a Pekko `ExecutionContext` is the
   /// `MessageDispatcher`: it outlives its system for whoever holds it (#2699).
@@ -141,13 +139,12 @@ impl DispatcherExecutionContext {
         "DispatcherExecutionContext::shutdown_timeout",
         DEFAULT_SHUTDOWN_TIMEOUT,
       ),
-      default_dispatcher: SetOnce::new(),
       pinned_executors: LockCell::new(
         SpinLockFactory.new_lock(),
         "DispatcherExecutionContext::pinned_executors",
         Vec::new(),
       ),
-      bound: None,
+      bound: SetOnce::new(),
       detour: Arc::new(SetOnce::new()),
     }
   }
@@ -182,7 +179,9 @@ impl DispatcherExecutionContext {
     self.bound_to(Bound::CallingThread(dispatcher))
   }
 
-  fn bound_to(&self, bound: Bound) -> Self {
+  fn bound_to(&self, dispatcher: Bound) -> Self {
+    let bound = SetOnce::new();
+    drop(bound.set(Box::new(dispatcher)));
     Self {
       pool_name: self.pool_name.clone(),
       event_stream: Arc::clone(&self.event_stream),
@@ -201,13 +200,12 @@ impl DispatcherExecutionContext {
         "DispatcherExecutionContext::shutdown_timeout",
         DEFAULT_SHUTDOWN_TIMEOUT,
       ),
-      default_dispatcher: SetOnce::new(),
       pinned_executors: LockCell::new(
         SpinLockFactory.new_lock(),
         "DispatcherExecutionContext::pinned_executors",
         Vec::new(),
       ),
-      bound: Some(bound),
+      bound,
       detour: Arc::clone(&self.detour),
     }
   }
@@ -215,7 +213,7 @@ impl DispatcherExecutionContext {
   /// The threads of this dispatcher as an execution context, when it has any. It holds
   /// them, and not the detour of the system, which holds this context.
   pub(super) fn threads(&self) -> Option<Self> {
-    if matches!(self.bound, Some(Bound::CallingThread(_))) {
+    if matches!(self.bound.get(), Some(Bound::CallingThread(_))) {
       return None;
     }
     match self.resolve_executor() {
@@ -245,25 +243,21 @@ impl DispatcherExecutionContext {
     &self.scheduler
   }
 
-  /// Returns whether the system has installed threads for its default
-  /// dispatcher.
-  pub(super) fn has_default_pool(&self) -> bool {
-    self.bound.is_some() || self.default_dispatcher.get().is_some()
-  }
-
-  /// Returns whether work that the caller has for this dispatcher leaves the
-  /// caller's thread: the dispatcher has threads, or the caller is the
-  /// scheduler's own thread and the boundary makes others. A drive by hand
-  /// runs the work it takes out itself, so it also delivers what that sends
-  /// (#938).
+  /// An installed dispatcher counts scheduled tasks too. Without one, only
+  /// the scheduler thread hands work to the boundary. A manual drive runs
+  /// the work itself so that it also delivers what that work sends (#938).
   pub(super) fn takes_scheduled_work(&self) -> bool {
-    self.has_default_pool() || (self.boundary_factory.is_some() && self.scheduler.is_ticking_here())
+    self.bound.get().is_some() || (self.boundary_factory.is_some() && self.scheduler.is_ticking_here())
   }
 
-  /// Gives the default `dispatcher` that the system made. Tasks run on it
-  /// from now on, also after the system is dropped, and never inline.
+  /// Installs the default dispatcher of the pool.
   pub(crate) fn install_default(&self, dispatcher: Arc<LazyDispatcherExecutor>) {
-    drop(self.default_dispatcher.set(Box::new(dispatcher)));
+    drop(self.bound.set(Box::new(Bound::Dispatcher(dispatcher))));
+  }
+
+  /// Shares the calling-thread dispatcher used by mailboxes and named lookups.
+  pub(super) fn install_default_calling_thread(&self, dispatcher: Arc<LazyDispatcherExecutor>) {
+    drop(self.bound.set(Box::new(Bound::CallingThread(Some(dispatcher)))));
   }
 
   /// Gives the threads of the boundary executor the counter of the system.
@@ -302,15 +296,12 @@ impl DispatcherExecutionContext {
   }
 
   fn resolve_executor(&self) -> ResolvedExecutor {
-    match &self.bound {
+    match self.bound.get() {
       | Some(Bound::Dispatcher(dispatcher) | Bound::CallingThread(Some(dispatcher))) => {
         return ResolvedExecutor::Dispatcher(Arc::clone(dispatcher));
       },
       | Some(Bound::CallingThread(None)) => return ResolvedExecutor::Inline,
       | None => {},
-    }
-    if let Some(dispatcher) = self.default_dispatcher.get() {
-      return ResolvedExecutor::Dispatcher(Arc::clone(dispatcher));
     }
     let Some(factory) = self.boundary_factory.as_ref() else {
       return ResolvedExecutor::Inline;
