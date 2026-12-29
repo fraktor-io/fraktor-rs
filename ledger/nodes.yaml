@@ -9700,10 +9700,12 @@ nodes:
     module: actor-typed-tests
     class: MailboxDocTest
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      The 2 original cases are ported and pass. my-app.my-special-mailbox of mailbox-config-sample.conf is defined
+      in DispatchSettings, as in mailbox_doc_spec.rs.
   needs:
     testkit: ['test-probe', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9712,14 +9714,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/mailbox_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/MailboxSelectorSpec.scala
   name: actor-typed-tests:MailboxSelectorSpec
   kind: test
