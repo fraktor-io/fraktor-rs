@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
   env, io,
+  process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc, Arc, Barrier, Mutex,
@@ -114,6 +115,7 @@ fn parse_tasks_assigns_cargo_resource_to_cargo_tasks_only() {
   let cargo_labels = [
     "xtask public-api-coverage",
     "ledger-scala-cases reads pekko/ as the Python scanner did",
+    "xtask tests that read ledger/nodes.yaml",
     "scripts/check_test_time_factor.py",
     "scripts/check_test_time_factor_test.py",
     "ledger/tools/verify_green_test.py",
@@ -493,4 +495,30 @@ fn a_light_run_keeps_checks_and_named_python_tests() {
   let labels = |tasks: Vec<GateTask>| tasks.into_iter().map(|task| task.label).collect::<Vec<_>>();
   assert_eq!(labels(kept), ["scripts/check_ignored_tests.py", "scripts/a_test.py", "xtask md-links"]);
   assert_eq!(labels(left), ["scripts/b_test.py", ".github/tests/test_c.py", "xtask public-api-coverage"]);
+}
+
+/// The arguments that `check_fast_gates.sh --docs-only` gives the unit tests of xtask.
+fn docs_only_test_args() -> Vec<String> {
+  let script = include_str!("../../../../scripts/check_fast_gates.sh").replace("\\\n", " ");
+  let start = "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask -- ";
+  let calls: Vec<_> = script.lines().filter_map(|line| line.split_once(start)).collect();
+  let [(_, args)] = calls.as_slice() else { panic!("expected one `{start}` in check_fast_gates.sh: {calls:?}") };
+  args.split_whitespace().map(str::to_owned).collect()
+}
+
+/// `cargo test` passes when its filters match nothing, so a renamed test would silently leave the
+/// documentation-only run. This asks this test binary what the same arguments select.
+#[test]
+fn each_test_a_docs_only_run_names_exists() {
+  let args = docs_only_test_args();
+  assert_eq!(args[0], "--exact");
+  let output = Command::new(env::current_exe().unwrap()).arg("--list").args(&args).output().unwrap();
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let listed = String::from_utf8(output.stdout).unwrap();
+  let mut selected: Vec<_> = listed.lines().filter_map(|line| line.strip_suffix(": test")).collect();
+  let mut named: Vec<_> = args[1..].iter().map(String::as_str).collect();
+  selected.sort_unstable();
+  named.sort_unstable();
+  assert!(!named.is_empty());
+  assert_eq!(selected, named);
 }

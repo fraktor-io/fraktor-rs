@@ -160,6 +160,10 @@ fn docs_exceptions() {
     ("docs/assets/logo.png", "docs"),
     ("website/index.html", "docs"),
     ("tools/doc-semantic-verify/tests/example.md", "docs"),
+    ("ledger/nodes.yaml", "docs"),
+    ("ledger/other.yaml", "both"),
+    ("ledger/nodes.yml", "both"),
+    ("ledger/tools/pekko_baseline.py", "both"),
     (".github/actions/x/a.md", "both"),
     (".github/tests/x.md", "both"),
     (".github/ISSUE_TEMPLATE/bad.sh", "both"),
@@ -180,6 +184,36 @@ fn docs_exceptions() {
       let mixed = cli("merge_group", &delta, &[]).1;
       assert!(mixed.starts_with("product ") && !mixed.contains("docs-check") && mixed.contains("docs-ci"));
     }
+  }
+}
+
+/// A ledger change takes the documentation route only while the entry is a regular file and no
+/// other path of the change needs the full checks.
+#[test]
+fn ledger_file_routes_to_docs_only_alone_or_with_documentation() {
+  let ledger = |path: &str| raw(&format!("A:{}:{path}", "a".repeat(40)));
+  for event in ["pull_request", "merge_group"] {
+    let (ok, alone) = cli(event, &ledger("ledger/nodes.yaml"), &[]);
+    assert!(ok, "{alone}");
+    assert_eq!(
+      alone.split_whitespace().collect::<Vec<_>>(),
+      ["docs", "trusted-base", "candidate", "docs-check", "docs-ci/hygiene",]
+    );
+    let mut with_docs = ledger("ledger/nodes.yaml");
+    with_docs.extend(ledger("docs/foo.md"));
+    assert_eq!(cli(event, &with_docs, &[]).1, alone);
+    for path in ["ledger/tools/pekko_baseline.py", "ledger/other.yaml", "crates/actor/kernel/src/lib.rs"] {
+      let mut mixed = ledger("ledger/nodes.yaml");
+      mixed.extend(ledger(path));
+      let plan = cli(event, &mixed, &[]).1;
+      assert!(
+        plan.starts_with("both ") && plan.contains("fast-gates") && !plan.contains("docs-check"),
+        "{path}: {plan}"
+      );
+    }
+    let mut link = ledger("ledger/nodes.yaml");
+    link[8..14].copy_from_slice(b"120000");
+    assert!(cli(event, &link, &[]).1.starts_with("both "));
   }
 }
 

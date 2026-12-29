@@ -111,6 +111,27 @@ class DetectDocsCiChangesTests(unittest.TestCase):
                         },
                     )
 
+    def test_only_the_exact_ledger_file_runs_docs_hygiene(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_targets(root)
+            for event in ("pull_request", "merge_group"):
+                for path, hygiene in (
+                    ("ledger/nodes.yaml", True),
+                    ("ledger/other.yaml", False),
+                    ("ledger/tools/pekko_baseline.py", False),
+                ):
+                    with self.subTest(event=event, path=path):
+                        self.assertEqual(
+                            mod.detect_docs_ci_changes(event, [path], repo_root=root),
+                            {
+                                "run-website": False,
+                                "run-semantic-verify": False,
+                                "run_docs_hygiene": hygiene,
+                                "docs-changed": hygiene,
+                            },
+                        )
+
     def test_png_change_runs_docs_hygiene_and_other_images_do_not(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

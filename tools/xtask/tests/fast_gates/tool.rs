@@ -66,7 +66,7 @@ fn main() {
   let call = match tool {
     | "bash" => {
       assert_eq!(args, ["tools/pekko-source/prepare_pekko_source.sh"]);
-      "prepare_pekko_source.sh".to_owned()
+      format!("PEKKO_SOURCE_SKIP_NPM={} prepare_pekko_source.sh", env::var("PEKKO_SOURCE_SKIP_NPM").unwrap())
     },
     | _ => {
       let mut call = tool.to_owned();

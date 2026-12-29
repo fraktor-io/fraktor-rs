@@ -8,7 +8,7 @@
 
 ## クレート境界
 
-- `xtask-domain`: 外部依存ゼロの `#![no_std]` ライブラリ。Shared セレクタコア（`selection` / `graph` / `derive` / `evidence` の識別子束縛）を保持します。
+- `xtask-domain`: 外部依存ゼロの `#![no_std]` ライブラリ。Shared セレクタコア（`selection` / `graph` / `derive` / `evidence` の識別子束縛）と、文書の規則（`docs_change`。`tools/lean/tooling/DocsChange` で証明）を保持します。
 - `xtask`: 読み取り専用 CLI（`inventory` / `shadow` / `trees` / `compare`）とソース・マニフェスト走査（`syntax` / `augment`）。`xtask-domain` にのみ依存し、逆方向の依存は持ちません。
 
 ### 必須アーキテクチャ不変条件

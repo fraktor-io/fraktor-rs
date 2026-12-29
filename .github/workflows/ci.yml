@@ -1524,9 +1524,10 @@ jobs:
         run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
 
   # Runs in place of check for a pull_request or merge_group to main
-  # that changes only allowed docs/website/doc-semantic-verify files
-  # (docs/design/ci-md-only-skip-design.md, #249). The fast gates hold every
-  # check that reads Markdown; Fraktor CI Gate requires this job's last step then.
+  # that changes only allowed docs/website/doc-semantic-verify files and
+  # ledger/nodes.yaml (docs/design/ci-md-only-skip-design.md, #249). The fast
+  # gates hold every check that reads Markdown or that ledger file; Fraktor CI
+  # Gate requires this job's last step then.
   docs-check:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.pr-ci-jobs.outputs.docs-only == 'true' || github.event_name == 'workflow_dispatch' && inputs.jobs == 'docs-check') }}

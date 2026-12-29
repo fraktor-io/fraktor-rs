@@ -326,6 +326,16 @@ EXTRA_TESTS = (
     "scripts/check_workflows.py",
 )
 
+# The python tests that read the real ledger/nodes.yaml. A docs-only change may change that file,
+# so `check_fast_gates.sh --docs-only` runs them although it skips the python gate.
+# select_fast_gates_audit_test.py fails when a test reads the ledger and is not listed.
+LEDGER_NODES_TESTS = (
+    "ledger/tools/conditional_exclusion_test.py",
+    "ledger/tools/pekko_baseline_test.py",
+    "ledger/tools/report_ledger_1to1_test.py",
+    "scripts/select_fast_gates_audit_test.py",
+)
+
 # Most python tests take a second or less and always run. The slow ones (#1502:
 # 10 s to 2 min each, 366 s of 397 s in all) run only when a path they read
 # changes. Their inputs are the repo files each one was seen to open or import

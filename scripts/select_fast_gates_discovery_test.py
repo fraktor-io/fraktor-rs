@@ -26,7 +26,7 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 
 import check_test_files_run  # noqa: E402
-from select_fast_gates_inputs import EXTRA_TESTS, RUN_ELSEWHERE, SLOW_TEST_INPUTS  # noqa: E402
+from select_fast_gates_inputs import EXTRA_TESTS, LEDGER_NODES_TESTS, RUN_ELSEWHERE, SLOW_TEST_INPUTS  # noqa: E402
 
 COPIED = (
     "select_fast_gates.py",
@@ -59,7 +59,7 @@ class DiscoveryTest(unittest.TestCase):
         for name in COPIED:
             self.write(f"scripts/{name}", (SCRIPTS / name).read_text(encoding="utf-8"))
         self.write("scripts/check_fast_gates.sh", (SCRIPTS / "check_fast_gates.sh").read_text(encoding="utf-8"))
-        for path in {*SLOW_TEST_INPUTS, *RUN_ELSEWHERE, *EXTRA_TESTS}:
+        for path in {*SLOW_TEST_INPUTS, *RUN_ELSEWHERE, *EXTRA_TESTS, *LEDGER_NODES_TESTS}:
             self.write(path, RUNNABLE_TEST)
         runs = "".join(f"      - run: python3 {path}\n" for path in sorted(RUN_ELSEWHERE))
         self.write(".github/workflows/runners.yml", f"jobs:\n  check:\n    steps:\n{runs}")
@@ -82,9 +82,9 @@ class DiscoveryTest(unittest.TestCase):
         self.git("rm", "-q", "--cached", "--", path)
         (self.repo / path).unlink()
 
-    def select(self, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    def select(self, env: dict[str, str] | None = None, mode: str = "--all") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, "scripts/select_fast_gates.py", "--python-tests", "--all"],
+            [sys.executable, "scripts/select_fast_gates.py", "--python-tests", mode],
             cwd=self.repo,
             env={**os.environ, "GITHUB_ACTIONS": "", **(env or {})},
             capture_output=True,
@@ -149,6 +149,19 @@ class DiscoveryTest(unittest.TestCase):
         self.write(".github/workflows/runners.yml", "jobs: {}\n")
         self.git("add", "-A")
         self.assertIn(path, self.unrun())
+
+    def test_a_docs_only_run_selects_the_tests_that_read_the_ledger_and_fails_without_one(self) -> None:
+        # GitHub Actions selects every python test, except in a docs-only run.
+        actions = {"GITHUB_ACTIONS": "true"}
+        result = self.select(actions, "--docs-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), sorted(LEDGER_NODES_TESTS))
+        lost = "ledger/tools/conditional_exclusion_test.py"
+        self.remove(lost)
+        result = self.select(actions, "--docs-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(f"error: LEDGER_NODES_TESTS names {lost}", result.stderr)
 
     def test_missing_git_fails(self) -> None:
         empty = self.repo.parent / "empty-bin"

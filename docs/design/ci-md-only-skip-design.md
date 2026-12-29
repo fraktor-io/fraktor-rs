@@ -96,6 +96,18 @@ license の検査は、md の中の SPDX の行だけで落ちる。README や�
 
 ほかは legacy-2281 と同じくフェイルクローズにする。`pull_request`・`merge_group`・`push` 以外のイベント、`main` 以外を対象にした変更、base が無い、`git diff` が失敗した、変更が空、のどれでも `docs-only=false` を出す。判定の step が落ちたときは出力が空になり、後段は空を `false` と同じに扱う。
 
+**Ledger data.** `ledger/nodes.yaml` is documentation as well, but by its full name alone (`DOCS_ONLY_EXACT`). No build reads the ledger data, and a pull request that changed nothing else still ran every job on the self-hosted runners. Every other file below `ledger/`, such as those of `ledger/tools/`, still runs the full set of jobs unless it is a text or an image. No ledger check is dropped. `check_fast_gates.sh --docs-only` also runs the checks that belong to `fast-gates` and `check-tools`, the two jobs that such a change skips:
+
+- `pekko_baseline.py check-ledger`. This step also prepares the Pekko sources and the xtask binary that reads their test cases. `docs-check` has no pinned Node, so `PEKKO_SOURCE_SKIP_NPM=1` leaves out `npm ci` while the sources are prepared.
+- The Python tests that read the real ledger (`LEDGER_NODES_TESTS` in `scripts/select_fast_gates_inputs.py`). `select_fast_gates_audit_test.py` fails when a test that names the ledger is missing from that table.
+- The two xtask tests that read the real ledger. `fast_gates_run_test.rs` fails when a rename leaves the command without a test. Add any new Rust test that reads the real ledger to the same command.
+
+A successful `docs-check` therefore means that every ledger check passed, and the verdict of `Fraktor CI Gate` stays as it is. The checks do not depend on whether the change contains the ledger. If they did, the diff would be read in a second place besides `pr-ci-jobs`, and a check would be lost whenever the two disagreed.
+
+**Regular files only.** A change is documentation only if each changed path is a regular file, or absent, both before and after the change. A symbolic link or a submodule gives `docs-only=false`, whatever its name.
+
+**Proof.** The selector of `xtask` decides with `is_docs_change` in `tools/xtask/xtask-domain/src/docs_change.rs`, and `docs_path` with the rule for paths inside it. `tools/lean/tooling/DocsChange/Proofs.lean` proves the answer of `is_docs_change` for every path and for both kinds of file. `scope_select_parity.rs` compares the rule for paths with the Python rule on every tracked path.
+
 ## 4. 実測
 
 ### 4.1 本数

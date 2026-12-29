@@ -8,7 +8,7 @@ This workspace does not modify `.github/workflows/` and does not switch live CI 
 
 ## Crate Boundary
 
-- `xtask-domain`: `#![no_std]` library with zero external dependencies. Owns the Shared selector core (`selection`, `graph`, `derive`, `evidence` identity binding).
+- `xtask-domain`: `#![no_std]` library with zero external dependencies. Owns the Shared selector core (`selection`, `graph`, `derive`, `evidence` identity binding) and the documentation rule (`docs_change`, proved in `tools/lean/tooling/DocsChange`).
 - `xtask`: read-only CLI (`inventory`, `shadow`, `trees`, `compare`) and source/manifest scanners (`syntax`, `augment`). Depends on `xtask-domain`, never the reverse.
 
 ### Mandatory Architectural Invariant

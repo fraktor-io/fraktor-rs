@@ -14,6 +14,7 @@ extern crate alloc;
 
 pub mod audit;
 pub mod derive;
+mod docs_change;
 pub mod evidence;
 pub mod evidence_policy;
 pub mod graph;

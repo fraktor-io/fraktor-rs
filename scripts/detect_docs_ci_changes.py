@@ -40,7 +40,8 @@ def _is_valid_rel_path(path: str) -> bool:
     return bool(path) and not path.startswith("/") and ".." not in path.split("/")
 
 
-GITHUB_DOCS_HYGIENE_EXACT: frozenset[str] = frozenset({".github/CODEOWNERS"})
+# Paths outside Markdown that `select_pr_ci_jobs.py` treats as documentation by their full name.
+DOCS_HYGIENE_EXACT: frozenset[str] = frozenset({".github/CODEOWNERS", "ledger/nodes.yaml"})
 GITHUB_ISSUE_TEMPLATE_PREFIX = ".github/ISSUE_TEMPLATE/"
 GITHUB_ISSUE_TEMPLATE_EXTENSIONS: tuple[str, ...] = (".md", ".yml", ".yaml")
 
@@ -49,7 +50,7 @@ def _is_docs_hygiene_path(path: str) -> bool:
     return (
         path.startswith(("docs/", "website/", "tools/doc-semantic-verify/"))
         or path.endswith((".md", ".png"))
-        or path in GITHUB_DOCS_HYGIENE_EXACT
+        or path in DOCS_HYGIENE_EXACT
         or (path.startswith(GITHUB_ISSUE_TEMPLATE_PREFIX) and path.endswith(GITHUB_ISSUE_TEMPLATE_EXTENSIONS))
         or path in META_PATHS
     )

@@ -137,7 +137,7 @@ def make_worktree(root: str | Path) -> str:
 
 
 def base_env(**overrides: str) -> dict[str, str]:
-    env = clean_env({k: v for k, v in os.environ.items() if k != "HOME"})
+    env = clean_env({k: v for k, v in os.environ.items() if k not in ("HOME", "PEKKO_SOURCE_SKIP_NPM")})
     env.update(
         {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -367,6 +367,27 @@ def test_prepare_without_a_lockfile_does_not_run_npm() -> None:
         assert log.read_text(encoding="utf-8").strip() == "", (
             f"no lockfile: npm must not run when there is nothing to install, got {log.read_text(encoding='utf-8')!r}"
         )
+
+
+def test_skip_npm_leaves_npm_out_and_still_prepares_pekko() -> None:
+    # 省くのは値が 1 のときだけ。どの値でも pekko/ は期待コミットで用意する。
+    for value, installs in ((None, True), ("", True), ("0", True), ("1", False)):
+        label = f"PEKKO_SOURCE_SKIP_NPM={value!r}"
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "source"
+            expected = make_source(source)
+            worktree = make_worktree(root)
+            env, log = prepare_env_with_npm(root, source, expected, worktree)
+            if value is not None:
+                env["PEKKO_SOURCE_SKIP_NPM"] = value
+
+            result = run_script(worktree, env)
+            assert result.returncode == 0, f"{label}: expected 0, got {result.returncode}; stderr={result.stderr!r}"
+            assert_silent_stdout(result, label)
+            assert_pekko_at(worktree, expected, label)
+            calls = log.read_text(encoding="utf-8").splitlines()
+            assert calls == (["npm ci --no-audit --no-fund"] if installs else []), f"{label}: got calls={calls!r}"
+            assert (Path(worktree) / "node_modules").exists() == installs, f"{label}: node_modules"
 
 
 def test_ci_runs_check_aislop_after_installing_dependencies() -> None:
@@ -902,6 +923,7 @@ def main() -> int:
         test_prepare_reinstalls_when_the_lockfile_is_newer_than_node_modules,
         test_prepare_reinstalls_when_aislop_binary_is_a_broken_symlink,
         test_prepare_without_a_lockfile_does_not_run_npm,
+        test_skip_npm_leaves_npm_out_and_still_prepares_pekko,
         test_ci_runs_check_aislop_after_installing_dependencies,
     ]
     failures = 0

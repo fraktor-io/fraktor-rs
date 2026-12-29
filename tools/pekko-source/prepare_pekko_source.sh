@@ -61,8 +61,12 @@ tag="$PEKKO_BASELINE_TAG"
 # verify_green の aislop ゲートは node_modules の aislop を使う。run の各ステップの前に
 # node_modules を用意するため、aislop の実行物が無いか、package-lock.json / package.json
 # より古いときだけ npm ci を実行する（冪等）。stdout は TAKT が KEY=VALUE として
-# 読むので、npm の出力は stderr に回す。
+# 読むので、npm の出力は stderr に回す。node_modules を使わない呼び出し側は
+# PEKKO_SOURCE_SKIP_NPM=1 で省く（原典の用意は変わらない）。
 prepare_node_modules() {
+  if [ "${PEKKO_SOURCE_SKIP_NPM:-}" = 1 ]; then
+    return 0
+  fi
   if [ ! -f "$PWD/package-lock.json" ]; then
     return 0
   fi
