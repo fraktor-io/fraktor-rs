@@ -21,7 +21,10 @@ use std::{
 // Link the default std execution host: the examples library also uses the actor and stream kernels.
 use fraktor_actor as _;
 use fraktor_examples::stream_tcp_echo::LoopbackSocket;
-use fraktor_stream_port::tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
+use fraktor_stream_port::{
+  tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort},
+  IoErrorKind,
+};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -126,11 +129,21 @@ impl Scene {
   fn act(&mut self, action: &str) -> Result {
     "Quiet".clone_into(&mut self.seen.event);
     match action {
-      | "writePayload" | "mutantWritesAfterClose" => self.write(vec![self.written + 1]),
-      | "writeNothing" => self.write(Vec::new()),
-      | "closeBoth" => self.socket.close(TcpCloseCommand::Close),
-      | "confirmedClose" => self.socket.close(TcpCloseCommand::ConfirmedClose),
-      | "abort" => self.abort(),
+      | "writePayload" | "mutantWritesAfterClose" | "mutantRefusesResetAsClosed" => {
+        self.write(vec![self.written + 1])?;
+      },
+      | "writeNothing" => self.write(Vec::new())?,
+      | "closeBoth" | "lateClose" => self.socket.close(TcpCloseCommand::Close),
+      | "confirmedClose" | "lateConfirmedClose" => self.socket.close(TcpCloseCommand::ConfirmedClose),
+      | "abort" | "lateAbort" => self.abort(),
+      | "mutantCloseReplacesAbort" => {
+        self.socket.close(TcpCloseCommand::Close);
+        self.poll()?;
+      },
+      | "mutantLateAbortResets" => {
+        self.abort();
+        self.seen.noticed = self.look()?;
+      },
       | "mutantAbortFlushes" => {
         self.abort();
         self.poll()?;
@@ -181,14 +194,20 @@ impl Scene {
     await_delivery(|| !matches!(wire.peek(&mut [0]), Err(error) if error.kind() == ErrorKind::WouldBlock))
   }
 
-  fn write(&mut self, bytes: Vec<u8>) {
+  fn write(&mut self, bytes: Vec<u8>) -> io::Result<()> {
     let size = bytes.len();
-    if self.socket.write(bytes).is_err() {
+    if let Err(error) = self.socket.write(bytes) {
       self.seen.refused += 1;
-      return;
+      self.seen.event = match error.kind() {
+        | IoErrorKind::Closed => "RefusedAsClosed".to_owned(),
+        | IoErrorKind::Other => "RefusedAsReset".to_owned(),
+        | other => return Err(io::Error::other(format!("a write was refused as {other:?}"))),
+      };
+      return Ok(());
     }
     self.written += u8::from(size > 0);
     self.unacknowledged = Some(size);
+    Ok(())
   }
 
   fn abort(&mut self) {
@@ -340,6 +359,9 @@ fn the_socket_follows_the_model() {
     "closeBoth",
     "confirmedClose",
     "abort",
+    "lateClose",
+    "lateConfirmedClose",
+    "lateAbort",
     "resume",
     "poll",
     "peerSends",
@@ -360,14 +382,17 @@ fn the_socket_rejects_each_mutant() {
   type Fault = (&'static str, &'static [(&'static str, &'static str, &'static str)]);
 
   // The fields that differ, with the value in the broken model and the value in the socket.
-  let faults: [Fault; 9] = [
+  let faults: [Fault; 12] = [
     ("mutantClosesBeforeWrite", &[("event", "Closed", "WriteAck"), ("delivered", "0", "1")]),
     ("mutantAbortFlushes", &[("event", "WriteAck", "Aborted"), ("delivered", "1", "0")]),
     ("mutantAbortFinishes", &[("noticed", "Finished", "Reset")]),
     ("mutantConfirmsAlone", &[("event", "ConfirmedClosed", "Quiet")]),
     ("mutantForgetsConfirmedClose", &[("event", "PeerClosed", "ConfirmedClosed")]),
     ("mutantWaitsForLostPeer", &[("event", "Quiet", "ConfirmedClosed")]),
-    ("mutantWritesAfterClose", &[("refused", "0", "1")]),
+    ("mutantWritesAfterClose", &[("event", "Quiet", "RefusedAsClosed"), ("refused", "0", "1")]),
+    ("mutantCloseReplacesAbort", &[("event", "Closed", "Aborted")]),
+    ("mutantRefusesResetAsClosed", &[("event", "RefusedAsClosed", "RefusedAsReset")]),
+    ("mutantLateAbortResets", &[("noticed", "Reset", "Finished")]),
     ("mutantReadsUnasked", &[("event", "Received", "Quiet"), ("arrived", "1", "0")]),
     ("mutantEndsTwice", &[("event", "Closed", "Quiet")]),
   ];
