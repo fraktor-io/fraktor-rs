@@ -9440,5 +9440,20 @@
       "crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt#noVerificationIsExemptWhenOff"
     ],
     "scope": "The warnings about the Java serializer and about a serializer from outside Pekko, for every setting and class."
+  },
+  "simple-dns-cache": {
+    "lean": [
+      "tools/lean/product/DnsCache/Proofs.lean#is_live_at_refines",
+      "tools/lean/product/DnsCache/Proofs.lean#deadline_refines",
+      "tools/lean/product/DnsCache/Proofs.lean#answered_refines",
+      "tools/lean/product/DnsCache/Proofs.lean#never_is_not_answered",
+      "tools/lean/product/DnsCache/Proofs.lean#forever_is_answered"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt#hitIsLastPutAndNotExpired",
+      "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt#neverExpiredEntryIsAnswered",
+      "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt#invariant"
+    ],
+    "scope": "The deadline of an entry of the DNS cache. The proofs hold for every i64: an entry is answered exactly before its deadline, Never is not answered at the put nor later, Forever is answered before the largest time, and a deadline outside the range becomes the nearest time."
   }
 }

@@ -30,6 +30,7 @@ pub mod actor;
 pub mod bytes;
 pub mod collections;
 pub mod dispatch;
+pub mod dns;
 pub mod event;
 pub mod executor;
 pub mod extension;

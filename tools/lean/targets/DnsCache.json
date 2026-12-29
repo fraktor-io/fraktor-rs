@@ -1,0 +1,28 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/dns/cache_deadline.rs",
+    "crates/actor/domain/src/dns/cache_lifetime.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/DnsCache.lean",
+    "tools/lean/product/DnsCache/*"
+  ],
+  "axioms_file": "product/DnsCache/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::dns::cache_lifetime::CacheLifetime::deadline,crate::dns::cache_deadline::CacheDeadline::is_live_at",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "DnsCache.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "DnsCache.lean",
+        "committed": "tools/lean/product/DnsCache/Generated.lean"
+      }
+    ]
+  }
+}

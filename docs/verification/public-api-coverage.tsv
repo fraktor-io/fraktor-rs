@@ -191,6 +191,8 @@ pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::left(self)
 pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::new() -> Self	waiting-run
 pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::raw(self) -> u32	waiting-run
 pub const fn fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::taken(self) -> Self	waiting-run
+pub const fn fraktor_actor_domain::dns::CacheDeadline::is_live_at(self, now_millis: i64) -> bool	simple-dns-cache
+pub const fn fraktor_actor_domain::dns::CacheLifetime::deadline(self, now_millis: i64) -> CacheDeadline	simple-dns-cache
 pub const fn fraktor_actor_domain::event::CauseClass::is_no_stack_trace(self) -> bool	stack-trace-decision
 pub const fn fraktor_actor_domain::event::CauseClass::name(self) -> &'static str	stack-trace-decision
 pub const fn fraktor_actor_domain::event::CauseClass::of_failure(kind: SupervisionFailureKind, payload: CausePayload) -> Option<Self>	stack-trace-decision
@@ -2713,6 +2715,7 @@ pub enum fraktor_actor_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-r
 pub enum fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
 pub enum fraktor_actor_domain::dispatch::mailbox::SelectionCarriage	empty-reference-routing
 pub enum fraktor_actor_domain::dispatch::mailbox::SystemStashLevel	system-stash-level
+pub enum fraktor_actor_domain::dns::CacheLifetime	simple-dns-cache
 pub enum fraktor_actor_domain::event::CauseClass	stack-trace-decision
 pub enum fraktor_actor_domain::event::CausePayload	stack-trace-decision
 pub enum fraktor_actor_domain::event::EventFilterSource	dead-letter-warning-subscription
@@ -9257,6 +9260,9 @@ pub fraktor_actor_domain::dispatch::mailbox::SelectionCarriage::Selected	empty-r
 pub fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::Default	system-stash-level
 pub fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::Suspended	system-stash-level
 pub fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::WaitingForChildren	system-stash-level
+pub fraktor_actor_domain::dns::CacheLifetime::Forever	simple-dns-cache
+pub fraktor_actor_domain::dns::CacheLifetime::Millis(i64)	simple-dns-cache
+pub fraktor_actor_domain::dns::CacheLifetime::Never	simple-dns-cache
 pub fraktor_actor_domain::event::CauseClass::ActorInitialization	stack-trace-decision
 pub fraktor_actor_domain::event::CauseClass::ActorKilled	stack-trace-decision
 pub fraktor_actor_domain::event::CauseClass::AskTimeout	stack-trace-decision
@@ -12163,6 +12169,7 @@ pub mod fraktor_actor_domain::bytes	numeric-read-bounds
 pub mod fraktor_actor_domain::collections	typed-multi-map
 pub mod fraktor_actor_domain::dispatch	namespace
 pub mod fraktor_actor_domain::dispatch::mailbox	mailbox-routing
+pub mod fraktor_actor_domain::dns	namespace
 pub mod fraktor_actor_domain::event	namespace
 pub mod fraktor_actor_domain::executor	namespace
 pub mod fraktor_actor_domain::extension	extension-reentry
@@ -12651,6 +12658,7 @@ pub struct fraktor_actor_domain::dispatch::ModuleDispatcherPolicy	setup-default-
 pub struct fraktor_actor_domain::dispatch::UnavailableExecutor	default-executor-fallback
 pub struct fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
 pub struct fraktor_actor_domain::dispatch::mailbox::WaitingRunWord	waiting-run
+pub struct fraktor_actor_domain::dns::CacheDeadline	simple-dns-cache
 pub struct fraktor_actor_domain::event::EventFilterDecision	dead-letter-warning-subscription
 pub struct fraktor_actor_domain::event::StackTraceDecision	stack-trace-decision
 pub struct fraktor_actor_domain::event::UtcTimeOfDay	gap-actor-domain
