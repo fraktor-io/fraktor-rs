@@ -25,7 +25,7 @@ mod support {
 }
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -56,7 +56,7 @@ const START: Duration = Duration::from_micros(7_300);
 /// Less than a millisecond, which the cache does not count.
 const UNCOUNTED: Duration = Duration::from_micros(999);
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(tag = "tag")]
 enum Key {
   FirstIp,
@@ -65,9 +65,6 @@ enum Key {
 }
 
 impl Key {
-  const ALL: [(Self, &str); 3] =
-    [(Self::FirstIp, "firstIp"), (Self::FirstSrv, "firstSrv"), (Self::SecondIp, "secondIp")];
-
   fn request(self) -> Resolve {
     match self {
       | Self::FirstIp => Resolve::new("first.test"),
@@ -106,8 +103,16 @@ enum Answer {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Answers {
+  first_ip: Answer,
+  first_srv: Answer,
+  second_ip: Answer,
+}
+
+#[derive(Debug, Deserialize)]
 struct Shown {
-  shown: BTreeMap<Key, Answer>,
+  shown: Answers,
 }
 
 #[derive(Debug, Deserialize)]
@@ -117,7 +122,12 @@ struct Observed {
 
 impl Fields for Observed {
   fn fields(&self) -> Vec<(&'static str, String)> {
-    Key::ALL.map(|(key, name)| (name, format!("{:?}", self.state.shown[&key]))).into()
+    let shown = &self.state.shown;
+    vec![
+      ("firstIp", format!("{:?}", shown.first_ip)),
+      ("firstSrv", format!("{:?}", shown.first_srv)),
+      ("secondIp", format!("{:?}", shown.second_ip)),
+    ]
   }
 }
 
@@ -223,7 +233,11 @@ impl ReplayDriver for DnsCache {
   }
 
   fn observe_state(&self) -> ReplayResult<Self::State> {
-    let shown = Key::ALL.map(|(key, _)| (key, self.answer(key))).into();
+    let shown = Answers {
+      first_ip: self.answer(Key::FirstIp),
+      first_srv: self.answer(Key::FirstSrv),
+      second_ip: self.answer(Key::SecondIp),
+    };
     Ok(Compared::observed(Observed { state: Shown { shown } }, &self.trail))
   }
 }
