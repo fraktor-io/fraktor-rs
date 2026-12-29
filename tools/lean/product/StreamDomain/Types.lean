@@ -611,6 +611,33 @@ inductive port.port_event.PortEvent where
 | PushThenClose : port.port_event.PortEvent
 | NoEvent : port.port_event.PortEvent
 
+/-- [fraktor_stream_domain::substream::split_failure::SplitFailure]
+    Source: 'crates/stream/domain/src/substream/split_failure.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive substream.split_failure.SplitFailure where
+| FailStage : substream.split_failure.SplitFailure
+| DropElement : substream.split_failure.SplitFailure
+
+/-- [fraktor_stream_domain::supervision::supervision_directive::SupervisionDirective]
+    Source: 'crates/stream/domain/src/supervision/supervision_directive.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive supervision.supervision_directive.SupervisionDirective where
+| Stop : supervision.supervision_directive.SupervisionDirective
+| Resume : supervision.supervision_directive.SupervisionDirective
+| Restart : supervision.supervision_directive.SupervisionDirective
+
+/-- [fraktor_stream_domain::substream::split_handover::SplitHandover]
+    Source: 'crates/stream/domain/src/substream/split_handover.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive substream.split_handover.SplitHandover where
+| CompleteStage : substream.split_handover.SplitHandover
+| PushSubstream : substream.split_handover.SplitHandover
+| PullElement : substream.split_handover.SplitHandover
+| WaitForDemand : substream.split_handover.SplitHandover
+
 /-- [fraktor_stream_domain::substream::timeout_unit::TimeoutUnit]
     Source: 'crates/stream/domain/src/substream/timeout_unit.rs', lines 21:0-28:1
     Visibility: public -/
@@ -654,15 +681,6 @@ inductive supervision.recover_budget_error.RecoverBudgetError where
 structure supervision.recover_with_budget.RecoverWithBudget where
   max_retries : Std.I32
   attempts : Std.I32
-
-/-- [fraktor_stream_domain::supervision::supervision_directive::SupervisionDirective]
-    Source: 'crates/stream/domain/src/supervision/supervision_directive.rs', lines 21:0-28:1
-    Visibility: public -/
-@[discriminant isize]
-inductive supervision.supervision_directive.SupervisionDirective where
-| Stop : supervision.supervision_directive.SupervisionDirective
-| Resume : supervision.supervision_directive.SupervisionDirective
-| Restart : supervision.supervision_directive.SupervisionDirective
 
 /-- [fraktor_stream_domain::tls::record_header::RecordHeader]
     Source: 'crates/stream/domain/src/tls/record_header.rs', lines 29:0-36:1

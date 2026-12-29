@@ -1,0 +1,18 @@
+{
+  "issue": 3623,
+  "behavior": "`splitAfter` fails when its predicate throws for an element that finds no substream, also under a strategy that resumes. If such an element splits, `out` gets it as a source of one element, and the next pull of `out` gets the empty substream behind it without another element",
+  "spec": "crates/stream/kernel/specs/interface/split_handover_contract.qnt",
+  "module": "split_handover_contract",
+  "run": "emptySubstreamCompletesTest",
+  "replay": "stream-split-handover",
+  "evidence": {
+    "operation": "Run `SplitStage` between a sender and a receiver of substreams, with one stream for each substream. Let the sender give elements that split, that do not, or that make the predicate throw, and let the receiver and the consumers ask, cancel and finish",
+    "observation": "What the sender is asked for, how `out` ends, and which elements and which end each substream gets are the same as in the spec after every step",
+    "pending": {
+      "quint": "Locally, quint test passes the 20 runs, and the invariant holds in 2,000 random walks of 10 steps; no CI run is recorded yet",
+      "reach": "Locally, split_handover_replays_the_runs and split_handover_replays_the_runs_on_threads pass; no CI run is recorded yet",
+      "rust": "Locally, split_handover_rejects_the_mutants stops at each of the five mutants on the step and the field that it names; no CI run is recorded yet",
+      "before_fix": "Locally, the replay of the runs stops at step 2 of firstElementThrowsUnderResumeTest on `asked` with the stage before the fix; no CI run is recorded"
+    }
+  }
+}

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Parent-side outlet feeding a [`SubSource`] (`SubSourceOutlet`, `GraphStage.scala:1771-1868`).
-use super::{SubSource, SubSourceOutletHandler};
+use super::{sub_source::Feed, SubSource, SubSourceOutletHandler};
 use crate::kernel::{
   error::StreamError,
   stage::{callback::SubstreamPort, StageContext},
@@ -37,11 +37,11 @@ struct Flags {
 /// stops, an outlet it left open fails its source with the stage's failure, or completes it.
 pub struct SubSourceOutlet<T> {
   flags: Arc<LockCell<Flags>>,
-  source: SubSource<T>,
+  pub(in crate::kernel::substream) feed: Feed<T>,
 }
 impl<T> Clone for SubSourceOutlet<T> {
   fn clone(&self) -> Self {
-    Self { flags: self.flags.clone(), source: self.source.clone() }
+    Self { flags: self.flags.clone(), feed: self.feed.clone() }
   }
 }
 impl<T: Send + 'static> SubSourceOutlet<T> {
@@ -83,7 +83,7 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
       outcome
     };
     cx.substream(Box::new(dispatch), |callback| {
-      let outlet = Self { flags: Arc::new(LockCell::new(Flags::default())), source: SubSource::new(name, callback) };
+      let outlet = Self { flags: Arc::new(LockCell::new(Flags::default())), feed: Feed::new(name, callback) };
       slot.with(|slot| *slot = Some(outlet.clone()));
       outlet
     })
@@ -92,7 +92,7 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
   /// Returns the source this outlet feeds; materialize it once.
   #[must_use]
   pub fn source(&self) -> SubSource<T> {
-    self.source.clone()
+    SubSource::fed_by(self.feed.clone())
   }
 
   /// Returns `true` when the source requested an element not yet pushed.
@@ -117,19 +117,19 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
     if !demanded {
       return Err(StreamError::from_message("cannot push a substream outlet before it is pulled"));
     }
-    self.source.push_substream(element)
+    self.feed.push_substream(element)
   }
 
   /// Completes the source.
   pub fn complete(&self) {
     self.close();
-    self.source.terminate(None);
+    self.feed.terminate(None);
   }
 
   /// Fails the source with `error`.
   pub fn fail(&self, error: StreamError) {
     self.close();
-    self.source.terminate(Some(error));
+    self.feed.terminate(Some(error));
   }
 
   /// Closes the outlet when its source was not materialized within `after`; a later
@@ -137,7 +137,7 @@ impl<T: Send + 'static> SubSourceOutlet<T> {
   /// whose message has the name of the outlet and the timeout as
   /// [`TimeoutLength`](fraktor_stream_domain::substream::TimeoutLength) writes it.
   pub fn timeout(&self, after: Duration) {
-    if self.source.timeout(after) {
+    if self.feed.timeout(after) {
       self.close();
     }
   }

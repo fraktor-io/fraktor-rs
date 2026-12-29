@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Edges of `GroupByStage` and `SplitStage` that `specs/substream_groupby_split.qnt` leaves out.
+//! Edges of `GroupByStage` and `SplitStage` that `specs/interface/substream_groupby_split_contract.qnt` leaves out.
 
 use std::time::Duration;
 
@@ -52,23 +52,33 @@ fn split_when_puts_the_splitting_element_into_the_next_substream() {
   assert!(second.is_closed());
 }
 
+/// `Source.single` ends by itself, and the empty substream behind it takes the next element (`:646-654`).
 #[test]
-fn split_after_ends_a_substream_whose_first_element_splits() {
+fn split_after_opens_a_substream_behind_a_first_element_that_splits() {
   let mut probe = SubstreamProbe::new(Stage::SplitAfter);
   let first = probe.push_open(Item::Split);
+  assert!(!probe.observe().parent_in_pulled && probe.booked() == 0, "the stage waits and has no timer yet");
   probe.pull_out();
+  let next = probe.take_handle().expect("the empty substream");
+  assert!(!probe.observe().parent_in_pulled && probe.booked() == 1);
   probe.pull(&first);
-  assert!(first.is_closed() && probe.observe().parent_in_pulled);
-  assert!(!probe.push_open(Item::Key(7)).is_closed());
+  assert!(first.is_closed() && !next.is_closed() && !probe.observe().parent_in_pulled);
+  probe.pull(&next);
+  assert!(probe.observe().parent_in_pulled);
+  probe.offer(Item::Key(7));
+  assert!(matches!(next.poll_event(), Some(SubstreamEvent::Element(Item::Key(7)))));
 }
 
+/// Nobody can take the waiting substream any more, so the stage ends (`:637-640`).
 #[test]
-fn split_after_completes_with_its_last_substream_once_downstream_cancelled() {
+fn split_after_ends_behind_a_first_element_that_splits_once_downstream_cancelled() {
   let mut probe = SubstreamProbe::new(Stage::SplitAfter);
   let first = probe.push_open(Item::Split);
   probe.cancel_out();
+  assert!(probe.observe().stage_completed && !first.is_closed());
   probe.pull(&first);
-  assert!(first.is_closed() && probe.observe().stage_completed);
+  assert!(matches!(first.poll_event(), Some(SubstreamEvent::Element(Item::Split))));
+  assert!(first.is_closed());
 }
 
 /// `runSubstream` keeps a substream that `out` cannot take any more, so `in` waits (`:496-509`).

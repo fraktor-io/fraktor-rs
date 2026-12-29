@@ -125,14 +125,18 @@ impl Consumer {
     event
   }
 
-  /// Whether the substream ended. A source that nobody materialized shows it in its `Debug` text only.
+  /// Whether the substream ended. A source that nobody materialized shows it in its `Debug` text only,
+  /// and one with an element of its own does not end before that.
   pub(crate) fn is_closed(&self) -> bool {
     match self.0.running.lock().expect("island").as_mut() {
       | Some(island) => {
         island.settle();
         island.graph.is_completed()
       },
-      | None => !format!("{:?}", self.0.source).contains("Uninitialized"),
+      | None => {
+        let text = format!("{:?}", self.0.source);
+        !text.contains("Uninitialized") && !text.contains("single")
+      },
     }
   }
 }

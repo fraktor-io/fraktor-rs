@@ -22,6 +22,7 @@
 
 mod flow_split_after_spec;
 mod flow_split_when_spec;
+mod split_after_first_element_test;
 
 use std::{sync::Arc, thread::sleep, time::Duration};
 

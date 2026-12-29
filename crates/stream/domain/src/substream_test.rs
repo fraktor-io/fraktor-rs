@@ -19,7 +19,8 @@ extern crate std;
 use core::time::Duration;
 use std::string::ToString;
 
-use super::{TimeoutLength, TimerNumbers};
+use super::{SplitFailure, SplitHandover, TimeoutLength, TimerNumbers};
+use crate::supervision::SupervisionDirective;
 
 #[test]
 fn a_new_number_follows_the_booked_ones() {
@@ -79,4 +80,27 @@ fn a_timeout_with_a_part_below_a_millisecond_keeps_it() {
     assert_eq!(TimeoutLength::from(Duration::from_nanos(nanos)).to_string(), text);
   }
   assert_eq!(TimeoutLength::from(Duration::MAX).to_string(), "18446744073709551615999999999 nanoseconds");
+}
+
+#[test]
+fn only_an_open_substream_lets_the_strategy_drop_an_element() {
+  assert_eq!(SplitFailure::decide(None), SplitFailure::FailStage);
+  assert_eq!(SplitFailure::decide(Some(SupervisionDirective::Resume)), SplitFailure::DropElement);
+  for directive in [SupervisionDirective::Stop, SupervisionDirective::Restart] {
+    assert_eq!(SplitFailure::decide(Some(directive)), SplitFailure::FailStage);
+  }
+}
+
+#[test]
+fn a_substream_is_pushed_only_to_an_open_outlet_with_demand() {
+  for available in [false, true] {
+    for first in [false, true] {
+      assert_eq!(SplitHandover::decide(true, available, first), SplitHandover::CompleteStage);
+    }
+  }
+  for first in [false, true] {
+    assert_eq!(SplitHandover::decide(false, false, first), SplitHandover::WaitForDemand);
+  }
+  assert_eq!(SplitHandover::decide(false, true, true), SplitHandover::PushSubstream);
+  assert_eq!(SplitHandover::decide(false, true, false), SplitHandover::PullElement);
 }
