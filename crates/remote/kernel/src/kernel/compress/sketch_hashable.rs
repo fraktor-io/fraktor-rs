@@ -19,7 +19,7 @@
 use alloc::string::String;
 
 /// Produces a 32-bit hash suitable for [`super::CountMinSketch`] and [`super::HeavyHitters`].
-pub trait SketchHashable {
+pub(crate) trait SketchHashable {
   /// Returns the 32-bit hash code for this item.
   fn sketch_hash(&self) -> i32;
 }

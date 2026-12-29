@@ -31,7 +31,7 @@ use super::sketch_hashable::SketchHashable;
 /// Port of Apache Pekko's `TopHeavyHitters[T]`. Supports both weight increases and weight
 /// decreases (for frequency-sketch aging/reset).
 #[derive(Debug, Clone)]
-pub struct HeavyHitters<T> {
+pub(crate) struct HeavyHitters<T> {
   capacity: HeavyHitterCapacity,
   hashes: Vec<i32>,
   items: Vec<Option<T>>,
@@ -41,19 +41,6 @@ pub struct HeavyHitters<T> {
 }
 
 impl<T: Eq + SketchHashable> HeavyHitters<T> {
-  /// Creates a new heavy-hitter table tracking up to `max` items (`0` disables iteration).
-  ///
-  /// # Errors
-  ///
-  /// Returns [`HeavyHittersError::InvalidMax`] when `max` is neither `0` nor a power of two, or
-  /// exceeds [`HeavyHitterCapacity::MAX_SUPPORTED`].
-  pub fn new(max: u32) -> Result<Self, HeavyHittersError> {
-    let Some(capacity) = HeavyHitterCapacity::new(max) else {
-      return Err(HeavyHittersError::InvalidMax { max });
-    };
-    Ok(Self::with_capacity(capacity))
-  }
-
   /// A tracker of a checked size.
   pub(crate) fn with_capacity(capacity: HeavyHitterCapacity) -> Self {
     let table_cap = capacity.table_capacity() as usize;
@@ -70,36 +57,18 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
     }
   }
 
-  /// Returns the configured maximum number of exposed heavy hitters (`0` when disabled).
-  #[must_use]
-  pub const fn max(&self) -> u32 {
-    self.capacity.max()
-  }
-
   /// Returns the weight of the lowest tracked heavy hitter, or `0` when the table is not full.
   #[must_use]
-  pub fn lowest_hitter_weight(&self) -> i64 {
+  pub(crate) fn lowest_hitter_weight(&self) -> i64 {
     self.heap[0].map_or(0, |slot| self.weights[slot])
   }
 
   /// Iterates over the currently tracked heavy hitters in arbitrary order.
   ///
   /// Yields nothing when `max == 0`.
-  pub fn iter(&self) -> impl Iterator<Item = &T> {
+  pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
     let limit = self.capacity.max() as usize;
     self.heap[..limit].iter().filter_map(|slot| slot.and_then(|idx| self.items[idx].as_ref()))
-  }
-
-  /// Attempts to record `item` with weight `count`.
-  ///
-  /// Returns `true` if `item` was newly admitted as a heavy hitter, or `false` if it was
-  /// rejected or already present (in which case its weight is updated in place).
-  pub fn update(&mut self, item: T, count: i64) -> bool {
-    let admitted = self.reweigh(&item, count);
-    if let Some(hash_code) = admitted {
-      self.insert_known_new_heavy(hash_code, item, count);
-    }
-    admitted.is_some()
   }
 
   /// [`Self::update`] for a borrowed item, which is copied only when it is newly admitted.
@@ -219,5 +188,45 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
       self.heap_index[slot_b] = Some(a);
     }
     self.heap.swap(a, b);
+  }
+}
+
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    reason = "the inbound compression checks the maximum itself and updates with borrowed items (#3491)"
+  )
+)]
+impl<T: Eq + SketchHashable> HeavyHitters<T> {
+  /// Creates a new heavy-hitter table tracking up to `max` items (`0` disables iteration).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`HeavyHittersError::InvalidMax`] when `max` is neither `0` nor a power of two, or
+  /// exceeds [`HeavyHitterCapacity::MAX_SUPPORTED`].
+  pub(crate) fn new(max: u32) -> Result<Self, HeavyHittersError> {
+    let Some(capacity) = HeavyHitterCapacity::new(max) else {
+      return Err(HeavyHittersError::InvalidMax { max });
+    };
+    Ok(Self::with_capacity(capacity))
+  }
+
+  /// Returns the configured maximum number of exposed heavy hitters (`0` when disabled).
+  #[must_use]
+  pub(crate) const fn max(&self) -> u32 {
+    self.capacity.max()
+  }
+
+  /// Attempts to record `item` with weight `count`.
+  ///
+  /// Returns `true` if `item` was newly admitted as a heavy hitter, or `false` if it was
+  /// rejected or already present (in which case its weight is updated in place).
+  pub(crate) fn update(&mut self, item: T, count: i64) -> bool {
+    let admitted = self.reweigh(&item, count);
+    if let Some(hash_code) = admitted {
+      self.insert_known_new_heavy(hash_code, item, count);
+    }
+    admitted.is_some()
   }
 }

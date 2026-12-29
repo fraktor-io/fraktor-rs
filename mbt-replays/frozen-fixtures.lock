@@ -461,8 +461,6 @@ mbt-replays/remote-failure-detector-mutants.json
 mbt-replays/remote-failure-detector.json
 mbt-replays/remote-framing-mutants.json
 mbt-replays/remote-framing.json
-mbt-replays/remote-heavy-hitters-mutants.json
-mbt-replays/remote-heavy-hitters.json
 mbt-replays/remote-idle-shutdown-mutants.json
 mbt-replays/remote-idle-shutdown.json
 mbt-replays/remote-inbound-connection-mutants.json

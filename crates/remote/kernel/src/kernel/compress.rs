@@ -20,12 +20,13 @@ mod count_min_sketch;
 mod count_min_sketch_error;
 mod heavy_hitters;
 mod heavy_hitters_error;
+#[cfg(test)]
+mod heavy_hitters_mbt_test;
+#[cfg(test)]
+mod heavy_hitters_spec_test;
 mod hit_counter;
 mod sketch_hashable;
 
-pub use count_min_sketch::CountMinSketch;
-pub use count_min_sketch_error::CountMinSketchError;
-pub use heavy_hitters::HeavyHitters;
-pub use heavy_hitters_error::HeavyHittersError;
+pub(crate) use count_min_sketch::CountMinSketch;
+pub(crate) use heavy_hitters::HeavyHitters;
 pub(crate) use hit_counter::HitCounter;
-pub use sketch_hashable::SketchHashable;

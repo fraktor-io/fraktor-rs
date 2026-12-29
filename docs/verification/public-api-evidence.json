@@ -5085,14 +5085,14 @@
     ],
     "pbt": [
       "crates/remote/domain/src/compression_table_test.rs#sketch_dimensions_and_heavy_hitter_capacity_validate_bounds",
-      "crates/remote/kernel/tests/heavy_hitters_spec.rs#count_min_sketch_validates_and_estimates_monotonically"
+      "crates/remote/kernel/src/kernel/compress/heavy_hitters_spec_test.rs#count_min_sketch_validates_and_estimates_monotonically"
     ],
     "quint": [
-      "crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt#boundedCapacity",
-      "crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt#lowestWeightAccurate",
-      "crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt#admittedPositive",
-      "crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt#bucketInBounds",
-      "crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt#sketchEstimateBounded"
+      "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt#boundedCapacity",
+      "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt#lowestWeightAccurate",
+      "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt#admittedPositive",
+      "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt#bucketInBounds",
+      "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt#sketchEstimateBounded"
     ],
     "scope": "CountMinSketch bucket bounds/monotonicity and HeavyHitters top-N admission, eviction, weight aging, and disabled mode verified by Lean 4, Quint, 1:1 MBT, and HeavyHittersSpec (13 cases)."
   },

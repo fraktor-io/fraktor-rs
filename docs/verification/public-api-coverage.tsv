@@ -1728,12 +1728,6 @@ pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::rout
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::system_delivery(&self) -> &SystemMessageDelivery<M>	remote-unified-association
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::system_delivery_mut(&mut self) -> &mut SystemMessageDelivery<M>	remote-unified-association
 pub const fn fraktor_remote_kernel::kernel::association::TickOutcome::new(retry_requests: Vec<HandshakeReq>, dead_letters: Vec<(Address, M)>, timed_out: Vec<Address>) -> Self	remote-association-state
-pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::confidence(&self) -> f64	remote-heavy-hitters
-pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::depth(&self) -> u32	remote-heavy-hitters
-pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::relative_error(&self) -> f64	remote-heavy-hitters
-pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::size(&self) -> i64	remote-heavy-hitters
-pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::width(&self) -> u32	remote-heavy-hitters
-pub const fn fraktor_remote_kernel::kernel::compress::HeavyHitters::max(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs(&self) -> &PeerCompression<Arc<str>>	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs_mut(&mut self) -> &mut PeerCompression<Arc<str>>	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests(&self) -> &PeerCompression<Arc<str>>	stored-value
@@ -3516,8 +3510,6 @@ pub enum fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError	data-
 pub enum fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome<M>	remote-association-state
 pub enum fraktor_remote_kernel::kernel::association::RoutedHandshakeItem<M>	remote-association-state
 pub enum fraktor_remote_kernel::kernel::association::RoutedSendOutcome<M>	remote-unified-association
-pub enum fraktor_remote_kernel::kernel::compress::CountMinSketchError	remote-heavy-hitters
-pub enum fraktor_remote_kernel::kernel::compress::HeavyHittersError	remote-heavy-hitters
 pub enum fraktor_remote_kernel::kernel::compression::CompressionMessage	data-value
 pub enum fraktor_remote_kernel::kernel::compression::TableKind	data-value
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
@@ -7458,14 +7450,6 @@ pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::unique_rem
 pub fn fraktor_remote_kernel::kernel::association::TickOutcome::dead_letters(&self) -> &[(Address, M)]	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::TickOutcome::retry_requests(&self) -> &[HandshakeReq]	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::TickOutcome::timed_out(&self) -> &[Address]	remote-association-state
-pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::add_and_estimate<T: SketchHashable + ?Sized>(&mut self, item: &T, count: i64) -> Result<i64, CountMinSketchError>	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::estimate_count<T: SketchHashable + ?Sized>(&mut self, item: &T) -> i64	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::new(depth: u32, width: u32, _seed: i32) -> Result<Self, CountMinSketchError>	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::iter(&self) -> impl Iterator<Item = & T>	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::lowest_hitter_weight(&self) -> i64	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::new(max: u32) -> Result<Self, HeavyHittersError>	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::update(&mut self, item: T, count: i64) -> bool	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compress::SketchHashable::sketch_hash(&self) -> i32	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compression::AdvertisementContext::is_ordinary_stream_active(&self, origin_uid: u64) -> bool	remote-inbound-compressions
 pub fn fraktor_remote_kernel::kernel::compression::AdvertisementContext::is_quarantined(&self, origin_uid: u64) -> bool	remote-inbound-compressions
 pub fn fraktor_remote_kernel::kernel::compression::AdvertisementContext::local(&self) -> &UniqueAddress	remote-inbound-compressions
@@ -12298,9 +12282,6 @@ pub fraktor_remote_kernel::kernel::association::RoutedSend::selection: &'a [Sele
 pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Control { decision: StreamLaneDecision, action: OutboundControlAction<M> }	remote-unified-association
 pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Queued(StreamLaneDecision)	remote-unified-association
 pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Refused { reason: SendRefusal, message: M }	remote-unified-association
-pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::InvalidDimensions { depth: u32, width: u32 }	remote-heavy-hitters
-pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::NegativeIncrement { count: i64 }	remote-heavy-hitters
-pub fraktor_remote_kernel::kernel::compress::HeavyHittersError::InvalidMax { max: u32 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compression::CompressionMessage::Ack { kind: TableKind, from: UniqueAddress, version: TableVersion }	data-value
 pub fraktor_remote_kernel::kernel::compression::CompressionMessage::Advertisement { kind: TableKind, from: UniqueAddress, table: CompressionTable<Arc<str>> }	data-value
 pub fraktor_remote_kernel::kernel::compression::TableKind::ActorRef	data-value
@@ -13564,7 +13545,6 @@ pub mod fraktor_remote_kernel::kernel::artery::send_queue	namespace
 pub mod fraktor_remote_kernel::kernel::artery::tcp	remote-stream-connection
 pub mod fraktor_remote_kernel::kernel::artery::transport	remote-inbound-transport
 pub mod fraktor_remote_kernel::kernel::association	remote-association-state
-pub mod fraktor_remote_kernel::kernel::compress	remote-heavy-hitters
 pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
@@ -14697,8 +14677,6 @@ pub struct fraktor_remote_kernel::kernel::association::OutboundDispatch<M>	remot
 pub struct fraktor_remote_kernel::kernel::association::RemoteAssociation<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::RoutedSend<'a, M>	remote-unified-association
 pub struct fraktor_remote_kernel::kernel::association::TickOutcome<M>	remote-association-state
-pub struct fraktor_remote_kernel::kernel::compress::CountMinSketch	remote-heavy-hitters
-pub struct fraktor_remote_kernel::kernel::compress::HeavyHitters<T>	remote-heavy-hitters
 pub struct fraktor_remote_kernel::kernel::compression::AssociationCompression	remote-compression-drop
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
@@ -15508,7 +15486,6 @@ pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePoli
 pub trait fraktor_remote_kernel::kernel::artery::outbound::OutboundListener<T>: Send + Sync	remote-outbound-streams
 pub trait fraktor_remote_kernel::kernel::artery::outbound::TimedAssociation: Send + Sync	remote-outbound-timers
 pub trait fraktor_remote_kernel::kernel::artery::transport::TransportAssociation: FlushedAssociation + TimedAssociation	remote-inbound-transport
-pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
 pub trait fraktor_remote_kernel::kernel::compression::AdvertisementContext: Send + Sync	remote-inbound-compressions
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime

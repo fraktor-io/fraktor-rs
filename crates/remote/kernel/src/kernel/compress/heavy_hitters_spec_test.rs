@@ -15,25 +15,17 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/compress/HeavyHittersSpec.scala`
-//! (13 cases, Pekko v2.0.0), `CountMinSketch` tests, and 1:1 MBT replay of
-//! `remote_heavy_hitters.qnt` (#451).
+//! (13 cases, Pekko v2.0.0), and the checks of [`CountMinSketch`], which has no upstream test.
 
-extern crate fraktor_remote_testkit;
+extern crate std;
 
-mod support {
-  mod remote_mbt;
-  pub(super) use remote_mbt::{call, load, mismatch};
-}
-
+use core::{fmt::Debug, slice::from_ref};
 use std::collections::BTreeSet;
-use std::fmt::Debug;
-use std::slice::from_ref;
 
-use fraktor_remote_kernel::kernel::compress::{
-  CountMinSketch, CountMinSketchError, HeavyHitters, HeavyHittersError, SketchHashable,
+use super::{
+  count_min_sketch_error::CountMinSketchError, heavy_hitters_error::HeavyHittersError, sketch_hashable::SketchHashable,
+  CountMinSketch, HeavyHitters,
 };
-use serde_json::{json, Value};
-use support::{call, load, mismatch};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct MockHashCode(&'static str, i32);
@@ -193,75 +185,4 @@ fn count_min_sketch_validates_and_estimates_monotonically() {
     total += i64::from(k);
     assert!(est >= i64::from(k) && est <= total);
   }
-}
-
-fn state_json(lowest: i64, admitted: bool, sketch_size: i64, last_est: i64) -> Value {
-  json!({
-    "lowestWeight": { "#bigint": lowest.to_string() }, "lastAdmitted": admitted,
-    "sketchSize": { "#bigint": sketch_size.to_string() }, "lastEstimate": { "#bigint": last_est.to_string() },
-  })
-}
-
-struct Harness {
-  hitters: HeavyHitters<i32>,
-  sketch: CountMinSketch,
-  admitted: bool,
-  estimate: i64,
-}
-
-impl Harness {
-  fn new() -> Self {
-    Self {
-      hitters: HeavyHitters::new(2).expect("default"),
-      sketch: CountMinSketch::new(4, 1024, 0).expect("sketch"),
-      admitted: false,
-      estimate: 0,
-    }
-  }
-
-  fn apply(&mut self, action: &str) -> Value {
-    let (name, args) = call(action);
-    match name {
-      | "initWith" => {
-        self.hitters = HeavyHitters::new(args[0].parse().expect("max")).expect("max");
-        self.sketch = CountMinSketch::new(4, 1024, 0).expect("sketch");
-        self.admitted = false;
-        self.estimate = 0;
-      },
-      | "update" => self.admitted = self.hitters.update(args[0].parse().expect("e"), args[1].parse().expect("c")),
-      | "sketchAdd" => {
-        let elem: i32 = args[0].parse().expect("e");
-        self.estimate = self.sketch.add_and_estimate(&elem, args[1].parse().expect("c")).expect("add");
-      },
-      | other => panic!("unexpected Quint action: {other}"),
-    }
-    state_json(self.hitters.lowest_hitter_weight(), self.admitted, self.sketch.size(), self.estimate)
-  }
-}
-
-#[test]
-fn remote_heavy_hitters_replay() {
-  for (run, rows) in load::<Value>(include_str!("remote_heavy_hitters_traces.json")) {
-    let mut harness = Harness::new();
-    let diff = mismatch(&rows, |action| harness.apply(action));
-    assert!(diff.is_none(), "{run}: {diff:#?}");
-  }
-}
-
-fn check_mutant(raw: &str, run: &str, step: usize, act: &str, actual: (i64, bool), mutant: (i64, bool)) {
-  let mut h = Harness::new();
-  let d = mismatch(&load::<Value>(raw)[run], |a| h.apply(a)).expect("mutant diverges");
-  assert_eq!(
-    (d.step, d.action.as_str(), d.actual, d.expected),
-    (step, act, state_json(actual.0, actual.1, 0, 0), state_json(mutant.0, mutant.1, 0, 0)),
-    "{run}"
-  );
-}
-
-#[test]
-fn remote_heavy_hitters_rejects_mutants() {
-  let z = include_str!("remote_heavy_hitters_admit_zero_weight_traces.json");
-  let s = include_str!("remote_heavy_hitters_stale_lowest_weight_traces.json");
-  check_mutant(z, "discardZeroWeightTest", 1, "update(1, 0)", (0, false), (0, true));
-  check_mutant(s, "weightDecreaseBubblesUpTest", 3, "update(2, 5)", (5, false), (10, false));
 }

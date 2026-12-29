@@ -36,7 +36,7 @@
 | `fraktor_remote_kernel::kernel::connection` | 公開 | bundle を使わずに利用者がトランスポートへつなぐ接続。5 つの例がそうしている。 |
 | `fraktor_remote_kernel::kernel::control` | 公開 | `UniqueAddress` と制御コーデック。bundle、fuzz、5 つの例が使う。契約は `interface` のまま。 |
 | `fraktor_remote_kernel::kernel::framing` | 公開 | bundle と fuzz、CodSpeed がフレームデコーダーを使う。契約は `interface` のまま。 |
-| `fraktor_remote_kernel::kernel::compress` | 内部 | `compression` の内側で使う count-min sketch と heavy hitters。公開シグネチャに現れず、Pekko も内部 API と記す（`TopHeavyHitters.scala:22`、`CountMinSketch.java:21`）。 |
+| `fraktor_remote_kernel::kernel::compress` | 内部（変更済み） | `compression` の内側で使う count-min sketch と heavy hitters。公開シグネチャに現れず、Pekko も内部 API と記す（`TopHeavyHitters.scala:22`、`CountMinSketch.java:21`）。 |
 | `fraktor_remote_kernel::kernel::control_junction` | 公開 | `RemoteAssociation` が公開メソッドで型を返す。 |
 | `fraktor_remote_kernel::kernel::shutdown` | 公開 | 例が `ArteryTransportShutdown` でトランスポートを停止する。 |
 | `fraktor_remote_kernel::kernel::flush` | 公開 | `FlushedAssociation` は公開トレイト `TransportAssociation` のスーパートレイト。 |

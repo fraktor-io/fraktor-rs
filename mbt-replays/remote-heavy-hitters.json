@@ -1,18 +1,20 @@
 {
-  "spec": "crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt",
-  "source": "crates/remote/kernel/tests/heavy_hitters_spec.rs",
+  "spec": "crates/remote/kernel/specs/boundary/remote_heavy_hitters_boundary.qnt",
+  "source": "crates/remote/kernel/src/kernel/compress/heavy_hitters_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
+  "target_files": [
+    "crates/remote/kernel/src/kernel/compress/count_min_sketch.rs",
+    "crates/remote/kernel/src/kernel/compress/heavy_hitters.rs"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-remote-kernel",
+  "target": "fraktor_remote_kernel",
+  "job": "quint",
+  "step": "Remote kernel MBT",
   "role": "positive",
-  "mode": "fixture",
-  "fixture": "crates/remote/kernel/tests/remote_heavy_hitters_traces.json",
-  "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
     "remote-heavy-hitters-mutants"
   ],
-  "package": "fraktor-remote-kernel",
-  "target": "heavy_hitters_spec",
-  "job": "check",
-  "step": "cargo test",
-  "test": "remote_heavy_hitters_replay"
+  "test": "kernel::compress::heavy_hitters_mbt_test::remote_heavy_hitters_replay"
 }
