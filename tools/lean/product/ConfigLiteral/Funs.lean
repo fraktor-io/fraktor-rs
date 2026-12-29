@@ -124,6 +124,32 @@ def literal.bool_word.BoolWord.as_bool
   | literal.bool_word.BoolWord.False => ok (some false)
   | literal.bool_word.BoolWord.None => ok none
 
+/-- [fraktor_config_domain::literal::copy_text::{fraktor_config_domain::literal::copy_text::CopyText}::decide]:
+    Source: 'crates/config/domain/src/literal/copy_text.rs', lines 26:2-37:3
+    Visibility: public -/
+def literal.copy_text.CopyText.decide
+  (place : literal.text_place.TextPlace) (is_merge : Bool)
+  (is_own_field : Bool) (refers_back : Bool) :
+  Result literal.copy_text.CopyText
+  := do
+  let has_place ←
+    match place with
+    | literal.text_place.TextPlace.Lowest => ok true
+    | literal.text_place.TextPlace.Above =>
+      if is_own_field
+      then ok true
+      else ok (¬ is_merge)
+    | literal.text_place.TextPlace.Operand => ok (¬ is_merge)
+  if has_place
+  then
+    if is_own_field
+    then ok literal.copy_text.CopyText.Value
+    else
+      if refers_back
+      then ok literal.copy_text.CopyText.Reference
+      else ok literal.copy_text.CopyText.Value
+  else ok literal.copy_text.CopyText.Reference
+
 /-- [fraktor_config_domain::literal::escape_decoding::{fraktor_config_domain::literal::escape_decoding::EscapeDecoding}::decode_simple]:
     Source: 'crates/config/domain/src/literal/escape_decoding.rs', lines 36:2-48:3
     Visibility: public -/
@@ -927,5 +953,32 @@ def literal.render_key.RenderKey.compare
       | Ordering.eq =>
         literal.render_key.RenderKey.compare_bytes left i right j
       | Ordering.gt => ok Ordering.gt
+
+/-- [fraktor_config_domain::literal::text_place::{fraktor_config_domain::literal::text_place::TextPlace}::entry]:
+    Source: 'crates/config/domain/src/literal/text_place.rs', lines 19:2-25:3
+    Visibility: public -/
+def literal.text_place.TextPlace.entry
+  (self : literal.text_place.TextPlace) :
+  Result literal.text_place.TextPlace
+  := do
+  let b ←
+    match self with
+    | literal.text_place.TextPlace.Lowest => ok false
+    | literal.text_place.TextPlace.Above => ok false
+    | literal.text_place.TextPlace.Operand => ok true
+  if b
+  then ok literal.text_place.TextPlace.Above
+  else ok self
+
+/-- [fraktor_config_domain::literal::text_place::{fraktor_config_domain::literal::text_place::TextPlace}::layer]:
+    Source: 'crates/config/domain/src/literal/text_place.rs', lines 29:2-35:3
+    Visibility: public -/
+def literal.text_place.TextPlace.layer
+  (self : literal.text_place.TextPlace) (is_last : Bool) :
+  Result literal.text_place.TextPlace
+  := do
+  if is_last
+  then ok self
+  else ok literal.text_place.TextPlace.Above
 
 end fraktor_config_domain

@@ -158,8 +158,9 @@ impl ConfigValue {
   /// Renders this value as text that parses back to an equal value.
   ///
   /// The text of an unresolved value keeps the substitutions, and what it parses to resolves to an equal value.
-  /// No text expresses a merge that a partial resolution left inside a concatenation, nor that an object replaced
-  /// another value and so ignores its fallbacks.
+  /// A value that a partial resolution copied from another field is written as a reference to that field where its own
+  /// text would mean something else, such as a merge inside a concatenation. No text expresses that an object replaced
+  /// another value and so ignores its fallbacks, nor every copy between fields that refer to each other.
   pub fn render(&self, options: RenderOptions) -> String {
     Renderer::render_value(self, options)
   }

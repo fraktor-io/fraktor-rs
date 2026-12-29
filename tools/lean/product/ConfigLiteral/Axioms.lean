@@ -28,3 +28,8 @@ import ConfigLiteral
 #print axioms fraktor_config_domain.is_stop_at_total
 #print axioms fraktor_config_domain.RenderOrder.number_start_spec
 #print axioms fraktor_config_domain.RenderOrder.compare_spec
+#print axioms fraktor_config_domain.RenderCopy.merge_is_spelled_out_iff_it_keeps_its_value
+#print axioms fraktor_config_domain.RenderCopy.merge_in_its_own_field_is_no_reference_above
+#print axioms fraktor_config_domain.RenderCopy.copy_text_means_what_its_field_does
+#print axioms fraktor_config_domain.RenderCopy.plain_copy_is_a_reference_iff_it_refers_back
+#print axioms fraktor_config_domain.RenderCopy.place_is_lowest_iff_nothing_below

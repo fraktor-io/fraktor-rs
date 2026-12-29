@@ -7,10 +7,15 @@
 
 use alloc::{
   string::{String, ToString},
+  vec,
   vec::Vec,
 };
+use core::mem::replace;
 
-use fraktor_config_domain::literal::{NumberRendering, QuoteDecision};
+use fraktor_config_domain::{
+  literal::{CopyText, NumberRendering, QuoteDecision, TextPlace},
+  resolve::CopyForm,
+};
 
 use crate::{
   render::RenderOptions,
@@ -28,14 +33,21 @@ pub(crate) struct Renderer {
   keeps_spelling: bool,
   out: String,
   depth: usize,
+  /// The field that is being written, and the place of its value.
+  field: Vec<String>,
+  place: TextPlace,
 }
 
 /// Texts that nothing separates, each with its scalar, or without one for whitespace that stands first.
 type ScalarRun<'a> = Vec<(String, Option<&'a ConfigValue>)>;
 
+/// Value whose text stands for another one, with the paths that its text refers to.
+type Written<'a> = (&'a ConfigValue, Vec<&'a ConfigPath>);
+
 impl Renderer {
   pub(crate) fn render_value(value: &ConfigValue, options: RenderOptions) -> String {
     let mut renderer = Self::new(options, value.is_resolved());
+    let value = renderer.in_place(value, TextPlace::Operand);
     renderer.write_value(value);
     renderer.out
   }
@@ -47,7 +59,14 @@ impl Renderer {
   }
 
   fn new(options: RenderOptions, is_resolved: bool) -> Self {
-    Self { options, keeps_spelling: !is_resolved, out: String::new(), depth: 0 }
+    Self {
+      options,
+      keeps_spelling: !is_resolved,
+      out: String::new(),
+      depth: 0,
+      field: Vec::new(),
+      place: TextPlace::Lowest,
+    }
   }
 
   fn write_value(&mut self, value: &ConfigValue) {
@@ -55,6 +74,11 @@ impl Renderer {
       | ConfigValue::Object(object) => self.write_object(object),
       | ConfigValue::List(items, _) => self.write_list(items),
       | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => self.write_concatenation(parts),
+      | ConfigValue::Unresolved(Unresolved::Copied { field, value }) => {
+        self.out.push_str(if value.may_be_omitted() { "${?" } else { "${" });
+        self.out.push_str(&field.render());
+        self.out.push('}');
+      },
       // Only a partial resolution leaves a merge here, inside a concatenation, where no syntax expresses it.
       | ConfigValue::Unresolved(unresolved) => unresolved.write_concise(&mut self.out),
       | scalar if self.hides(scalar) => self.write_text(HIDDEN_ENV_VALUE, true),
@@ -87,19 +111,32 @@ impl Renderer {
   fn write_object(&mut self, object: &ConfigObject) {
     self.out.push('{');
     self.depth += 1;
+    let place = self.place;
+    self.place = place.entry();
     let mut first = true;
     for (key, value) in object.sorted_entries() {
       self.write_field(key, value, &mut first);
     }
+    self.place = place;
     self.close(object.is_empty(), '}');
   }
 
-  /// Writes the key once for each layer that waits for resolution, the one that wins last.
   fn write_field(&mut self, key: &str, value: &ConfigValue, first: &mut bool) {
+    self.field.push(key.to_string());
+    self.write_layers(key, value, first);
+    self.field.pop();
+  }
+
+  /// Writes the key once for each layer that waits for resolution, the one that wins last.
+  fn write_layers(&mut self, key: &str, value: &ConfigValue, first: &mut bool) {
+    let place = self.place;
+    let value = self.in_place(value, place);
     if let ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) = value {
-      for layer in layers.iter().rev() {
-        self.write_field(key, layer, first);
+      for (layer, place) in layers_at(layers, place).rev() {
+        self.place = place;
+        self.write_layers(key, layer, first);
       }
+      self.place = place;
       return;
     }
     self.start_item(*first, self.options.json || !self.options.formatted, value.origin());
@@ -117,11 +154,13 @@ impl Renderer {
   /// Writes the elements. One whose layers wait for resolution has no place between brackets, so it goes into an
   /// object with its index as the key, which HOCON appends to the list beside it.
   fn write_list(&mut self, items: &[ConfigValue]) {
-    if items.first().is_none_or(is_delayed_merge) {
+    let place = replace(&mut self.place, TextPlace::Lowest);
+    let items: Vec<_> = items.iter().map(|item| self.in_place(item, TextPlace::Lowest)).collect();
+    if items.first().is_none_or(|item| is_delayed_merge(item)) {
       self.out.push_str("[]");
     }
     for chunk in items.chunk_by(|left, right| is_delayed_merge(left) == is_delayed_merge(right)) {
-      let brackets = if is_delayed_merge(&chunk[0]) { ['{', '}'] } else { ['[', ']'] };
+      let brackets = if is_delayed_merge(chunk[0]) { ['{', '}'] } else { ['[', ']'] };
       self.out.push(brackets[0]);
       self.depth += 1;
       for (index, item) in chunk.iter().enumerate() {
@@ -134,6 +173,7 @@ impl Renderer {
       }
       self.close(false, brackets[1]);
     }
+    self.place = place;
   }
 
   fn start_item(&mut self, first: bool, needs_comma: bool, origin: &Origin) {
@@ -179,8 +219,9 @@ impl Renderer {
   /// Writes the parts side by side. Whitespace has no meaning next to a list or an object. Before the first part
   /// it is text that a parser would skip, so it is quoted.
   fn write_concatenation(&mut self, parts: &[ConcatPart]) {
+    let place = replace(&mut self.place, TextPlace::Operand);
     let (mut flat, mut run) = (Vec::new(), ScalarRun::new());
-    flatten_parts(parts, &mut flat);
+    self.flatten_parts(parts, &mut flat);
     let mut after_container = None;
     for (gap, value) in flat {
       let is_container = matches!(value, Some(ConfigValue::List(..) | ConfigValue::Object(_)));
@@ -205,6 +246,7 @@ impl Renderer {
       }
     }
     self.write_run(&mut run);
+    self.place = place;
   }
 
   /// Writes one string for all of the run, since `"a""b"`, or `12` for `1` and `2`, would read back as something
@@ -225,20 +267,68 @@ impl Renderer {
   fn hides(&self, value: &ConfigValue) -> bool {
     !self.options.show_env_variable_values && value.origin().is_env_variables()
   }
+  /// Puts the parts of a concatenation inside another one in its place, after the whitespace before it.
+  fn flatten_parts<'a>(&self, parts: &'a [ConcatPart], flat: &mut Vec<(&'a str, Option<&'a ConfigValue>)>) {
+    for part in parts {
+      let value = self.in_place(part.value(), TextPlace::Operand);
+      if let ConfigValue::Unresolved(Unresolved::Concatenation(inner, _)) = value {
+        flat.push((part.gap(), None));
+        self.flatten_parts(inner, flat);
+      } else {
+        flat.push((part.gap(), Some(value)));
+      }
+    }
+  }
+
+  /// What to write for `value` in `place`.
+  fn in_place<'a>(&self, value: &'a ConfigValue, place: TextPlace) -> &'a ConfigValue {
+    match value {
+      | ConfigValue::Unresolved(Unresolved::Copied { .. } | Unresolved::DelayedMerge(..)) => {
+        self.written(value, place).0
+      },
+      | _ => value,
+    }
+  }
+
+  /// Puts the value in the place of its copy where [`CopyText`] allows it. A copy that is left is written as a reference.
+  fn written<'a>(&self, value: &'a ConfigValue, place: TextPlace) -> Written<'a> {
+    let paths_in = |values: &mut dyn Iterator<Item = (&'a ConfigValue, TextPlace)>| {
+      values.flat_map(|(value, place)| self.written(value, place).1).collect()
+    };
+    match value {
+      | ConfigValue::Object(object) => {
+        (value, paths_in(&mut object.entries().values().map(|entry| (entry, place.entry()))))
+      },
+      | ConfigValue::List(items, _) => (value, paths_in(&mut items.iter().map(|item| (item, TextPlace::Lowest)))),
+      | ConfigValue::Unresolved(Unresolved::Substitution { path, .. }) => (value, vec![path]),
+      | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
+        (value, paths_in(&mut parts.iter().map(|part| (part.value(), TextPlace::Operand))))
+      },
+      | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => match layers.as_slice() {
+        | [layer] => self.written(layer, place),
+        | _ => (value, paths_in(&mut layers_at(layers, place))),
+      },
+      | ConfigValue::Unresolved(Unresolved::Copied { field, value: copied }) => {
+        let (text, paths) = self.written(copied, place);
+        let refers_back = paths.iter().any(|path| !is_free(path.segments(), field.segments()));
+        match CopyText::decide(place, is_delayed_merge(text), field.segments() == self.field, refers_back) {
+          | CopyText::Value => (text, paths),
+          | CopyText::Reference => (value, vec![field]),
+        }
+      },
+      | _ => (value, Vec::new()),
+    }
+  }
+}
+
+fn layers_at(layers: &[ConfigValue], place: TextPlace) -> impl DoubleEndedIterator<Item = (&ConfigValue, TextPlace)> {
+  layers.iter().enumerate().map(move |(above, layer)| (layer, place.layer(above + 1 == layers.len())))
+}
+
+fn is_free(path: &[String], field: &[String]) -> bool {
+  CopyForm::is_free_reference(field.starts_with(path), path.starts_with(field))
 }
 
 fn is_delayed_merge(value: &ConfigValue) -> bool {
   matches!(value, ConfigValue::Unresolved(Unresolved::DelayedMerge(..)))
-}
-
-/// Puts the parts of a concatenation inside another one in its place, after the whitespace before it.
-fn flatten_parts<'a>(parts: &'a [ConcatPart], flat: &mut Vec<(&'a str, Option<&'a ConfigValue>)>) {
-  for part in parts {
-    if let ConfigValue::Unresolved(Unresolved::Concatenation(inner, _)) = part.value() {
-      flat.push((part.gap(), None));
-      flatten_parts(inner, flat);
-    } else {
-      flat.push((part.gap(), Some(part.value())));
-    }
-  }
 }

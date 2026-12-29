@@ -29,6 +29,23 @@ inductive literal.bool_word.BoolWord where
 | False : literal.bool_word.BoolWord
 | None : literal.bool_word.BoolWord
 
+/-- [fraktor_config_domain::literal::copy_text::CopyText]
+    Source: 'crates/config/domain/src/literal/copy_text.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive literal.copy_text.CopyText where
+| Value : literal.copy_text.CopyText
+| Reference : literal.copy_text.CopyText
+
+/-- [fraktor_config_domain::literal::text_place::TextPlace]
+    Source: 'crates/config/domain/src/literal/text_place.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive literal.text_place.TextPlace where
+| Lowest : literal.text_place.TextPlace
+| Above : literal.text_place.TextPlace
+| Operand : literal.text_place.TextPlace
+
 /-- [fraktor_config_domain::literal::escape_decoding::EscapeDecoding]
     Source: 'crates/config/domain/src/literal/escape_decoding.rs', lines 7:0-23:1
     Visibility: public -/
