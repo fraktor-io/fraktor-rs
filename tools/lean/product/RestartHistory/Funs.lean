@@ -6953,6 +6953,194 @@ def
     dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreDefaultDefault.default
 }
 
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::clone::Clone for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::clone]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 36:9-36:14
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord) :
+  Result dispatch.mailbox.queue_use_word.QueueUseWord
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::clone::Clone for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 36:9-36:14 -/
+@[reducible]
+def dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCloneClone :
+  core.clone.Clone dispatch.mailbox.queue_use_word.QueueUseWord := {
+  clone :=
+    dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::marker::Copy for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 36:16-36:20 -/
+@[reducible]
+def dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreMarkerCopy :
+  core.marker.Copy dispatch.mailbox.queue_use_word.QueueUseWord := {
+  cloneInst :=
+    dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::cmp::PartialEq<fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord> for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::eq]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 36:22-36:31
+    Visibility: public -/
+def
+  dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCmpPartialEqQueueUseWord.eq
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord)
+  (other : dispatch.mailbox.queue_use_word.QueueUseWord) :
+  Result Bool
+  := do
+  ok (self = other)
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::cmp::PartialEq<fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord> for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 36:22-36:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCmpPartialEqQueueUseWord
+  : core.cmp.PartialEq dispatch.mailbox.queue_use_word.QueueUseWord
+  dispatch.mailbox.queue_use_word.QueueUseWord := {
+  eq :=
+    dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCmpPartialEqQueueUseWord.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCmpPartialEqQueueUseWord
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 36:22-36:31 -/
+@[reducible]
+def
+  dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.queue_use_word.QueueUseWord := {
+}
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::cmp::Eq for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 36:33-36:35
+    Visibility: public -/
+def
+  dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::cmp::Eq for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 36:33-36:35 -/
+@[reducible]
+def dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCmpEq : core.cmp.Eq
+  dispatch.mailbox.queue_use_word.QueueUseWord := {
+  partialEqInst :=
+    dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCmpPartialEqQueueUseWord
+  assert_fields_are_eq :=
+    dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::RELEASED]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 42:2-42:30
+    Visibility: public -/
+@[global_simps, irreducible]
+def dispatch.mailbox.queue_use_word.QueueUseWord.RELEASED : Std.U32 := 1#u32
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::USE]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 44:2-44:25
+    Visibility: public -/
+@[global_simps, irreducible]
+def dispatch.mailbox.queue_use_word.QueueUseWord.USE : Std.U32 := 2#u32
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::new]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 48:2-50:3
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.new
+  : Result dispatch.mailbox.queue_use_word.QueueUseWord := do
+  ok 0#u32
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::from_raw]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 54:2-56:3
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.from_raw
+  (word : Std.U32) : Result dispatch.mailbox.queue_use_word.QueueUseWord := do
+  ok word
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::raw]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 60:2-62:3
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.raw
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord) : Result Std.U32 := do
+  ok self
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::uses]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 66:2-68:3
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.uses
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord) : Result Std.U32 := do
+  self / dispatch.mailbox.queue_use_word.QueueUseWord.USE
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::is_over]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 72:2-74:3
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.is_over
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord) : Result Bool := do
+  ok (self = dispatch.mailbox.queue_use_word.QueueUseWord.RELEASED)
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::entered]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 79:2-85:3
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.entered
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord) :
+  Result (Option dispatch.mailbox.queue_use_word.QueueUseWord)
+  := do
+  let b ← dispatch.mailbox.queue_use_word.QueueUseWord.is_over self
+  if b
+  then ok none
+  else
+    let i ←
+      core.num.U32.MAX - dispatch.mailbox.queue_use_word.QueueUseWord.USE
+    if self > i
+    then ok none
+    else
+      let i1 ← self + dispatch.mailbox.queue_use_word.QueueUseWord.USE
+      ok (some i1)
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::left]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 89:2-95:3
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.left
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord) :
+  Result dispatch.mailbox.queue_use_word.QueueUseWord
+  := do
+  if self < dispatch.mailbox.queue_use_word.QueueUseWord.USE
+  then ok self
+  else let i ← self - dispatch.mailbox.queue_use_word.QueueUseWord.USE
+       ok i
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::released]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 99:2-105:3
+    Visibility: public -/
+def dispatch.mailbox.queue_use_word.QueueUseWord.released
+  (self : dispatch.mailbox.queue_use_word.QueueUseWord) :
+  Result dispatch.mailbox.queue_use_word.QueueUseWord
+  := do
+  let i ← self % dispatch.mailbox.queue_use_word.QueueUseWord.USE
+  if i = dispatch.mailbox.queue_use_word.QueueUseWord.RELEASED
+  then ok self
+  else
+    let i1 ← self + dispatch.mailbox.queue_use_word.QueueUseWord.RELEASED
+    ok i1
+
+/-- [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::default::Default for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}::default]:
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 109:2-111:3
+    Visibility: public -/
+def
+  dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreDefaultDefault.default
+  : Result dispatch.mailbox.queue_use_word.QueueUseWord := do
+  dispatch.mailbox.queue_use_word.QueueUseWord.new
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::mailbox::queue_use_word::{impl core::default::Default for fraktor_actor_domain::dispatch::mailbox::queue_use_word::QueueUseWord}]
+    Source: 'crates/actor/domain/src/dispatch/mailbox/queue_use_word.rs', lines 108:0-112:1 -/
+@[reducible]
+def dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreDefaultDefault :
+  core.default.Default dispatch.mailbox.queue_use_word.QueueUseWord := {
+  default :=
+    dispatch.mailbox.queue_use_word.QueueUseWord.Insts.CoreDefaultDefault.default
+}
+
 /-- [fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::{impl core::clone::Clone for fraktor_actor_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::clone]:
     Source: 'crates/actor/domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:9-32:14
     Visibility: public -/
