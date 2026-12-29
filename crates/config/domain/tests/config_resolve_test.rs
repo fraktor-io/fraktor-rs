@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186).
+//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186, #3512).
 
 use fraktor_config_domain::resolve::{
-  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ReferenceChain,
+  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, PathWalk, ReferenceChain,
   ResolveVerdict, StackWindow, VisitError, VisitStack,
 };
 
@@ -258,4 +258,22 @@ fn a_field_that_is_entered_again_looks_back_as_the_reference_that_led_to_it() {
   assert_eq!(from_object.enter_object(1).reentry_start(), 1);
   let from_list = ReferenceChain::new().follow(1).enter_list().follow(1);
   assert_eq!(from_list.enter_object(2).enter_list().reentry_start(), 1);
+}
+
+#[test]
+fn a_walk_leaves_only_its_own_layers_behind() {
+  let start = PathWalk::new(2);
+  assert!((0..5).all(|place| !start.has_left(place)), "the layers of the field that the walk has reached");
+  let child = start.enter_child(4);
+  let left: Vec<bool> = (0..6).map(|place| child.has_left(place)).collect();
+  assert_eq!(left, [false, false, true, true, false, false]);
+  let grandchild = child.enter_child(5);
+  let left: Vec<bool> = (0..6).map(|place| grandchild.has_left(place)).collect();
+  assert_eq!(left, [false, false, true, true, true, false], "a walk goes on from where it started");
+}
+
+#[test]
+fn a_child_without_a_merge_stack_on_the_way_leaves_nothing_behind() {
+  let child = PathWalk::new(3).enter_child(3);
+  assert!((0..6).all(|place| !child.has_left(place)));
 }

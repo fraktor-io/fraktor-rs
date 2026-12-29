@@ -289,6 +289,64 @@ fn a_reference_from_inside_a_list_or_an_object_to_the_object_around_its_field_cl
   ]);
 }
 
+/// A path that goes on into a child reads a field of its own, which is not the one whose layers led there
+/// (`HOCON.md:684-691,800-825`, #3512). So `0` has the value that the same path has in the resolved document.
+#[test]
+fn a_path_through_a_child_of_a_referenced_object_reads_the_final_value() {
+  let below = "a = {j = {z = 1}}";
+  let object = "{k = ${a.j}, j = {z = 2}}";
+  for (case, hocon) in [
+    ("a referenced object", format!("0 = ${{a.k.z}}, {below}, a = ${{b}}, b = {object}")),
+    ("an optional path", format!("0 = ${{?a.k.z}}, {below}, a = ${{b}}, b = {object}")),
+    ("an object behind two references", format!("0 = ${{a.k.z}}, {below}, a = ${{b}}, b = ${{c}}, c = {object}")),
+    ("an object behind a path", format!("0 = ${{a.k.z}}, {below}, a = ${{b.o}}, b = {{o = {object}}}")),
+    ("the top layer of another stack", format!("0 = ${{a.k.z}}, {below}, a = ${{b}}, b = {{q = 0}}, b = {object}")),
+    ("an object in a concatenation", format!("0 = ${{a.k.z}}, {below}, a = ${{b}} {{q = 0}}, b = {object}")),
+    ("a path behind another reference", format!("0 = ${{c.z}}, c = ${{a.k}}, {below}, a = ${{b}}, b = {object}")),
+    (
+      "a child of a child",
+      "0 = ${a.o.k.z}, a = {o = {j = {z = 1}}}, a = ${b}, b = {o = {k = ${a.o.j}, j = {z = 2}}}".to_owned(),
+    ),
+  ] {
+    let resolved = resolve(&hocon).unwrap_or_else(|error| panic!("{case}: {hocon}: {error}"));
+    assert_eq!(resolved.get_int("0").unwrap(), 2, "{case}: {hocon}: {resolved}");
+  }
+  assert_resolves(&[
+    (
+      "the document of the issue",
+      "0 = ${a.k.z}, a = {j = {z = 1}}, a = ${b}, b = {k = ${a.j}, j = {z = 2}}",
+      r#"{"0":2,"a":{"j":{"z":2},"k":{"z":2}},"b":{"j":{"z":2},"k":{"z":2}}}"#,
+    ),
+    (
+      "a child that only the lower layer has",
+      "0 = ${a.k.z}, a = {j = {z = 1}}, a = ${b}, b = {k = ${a.j}}",
+      r#"{"0":1,"a":{"j":{"z":1},"k":{"z":1}},"b":{"k":{"z":1}}}"#,
+    ),
+  ]);
+}
+
+/// The path of a reference leaves its own layers behind, and not those of the field that is being evaluated. That field
+/// still refers to itself through other substitutions (`HOCON.md:669-678`).
+#[test]
+fn a_path_through_a_child_keeps_the_look_back_of_the_field_that_refers_to_itself() {
+  assert_resolves(&[
+    ("an optional reference", "a = {j = {z = 1}}, a = ${b.k.z}, b.k = ${?a.j}", r#"{"a":1,"b":{}}"#),
+    (
+      "a path through a merge stack",
+      "a = {j = {z = 1}}, a = ${b.k.z}, b = {q = 0}, b = ${c}, c = {k = ${?a.j}}",
+      r#"{"a":1,"b":{"q":0},"c":{}}"#,
+    ),
+    ("a path through a child of the field itself", "a = {x = ${a.y}, y = {z = 1}}, a = ${a.x.z}", r#"{"a":1}"#),
+  ]);
+  assert!(
+    matches!(
+      resolve("a = ${b.k.z}, b.k = ${?a.j}"),
+      Err(ConfigError::UnresolvedSubstitution { path, .. }) if path == "b.k.z"
+    ),
+    "nothing stands below the reference"
+  );
+}
+
 /// "If a substitution is hidden by a value that could not be merged with it [...] then it is never evaluated"
 /// (`HOCON.md:778-788`).
 #[test]

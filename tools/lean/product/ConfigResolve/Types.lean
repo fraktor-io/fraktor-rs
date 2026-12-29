@@ -71,6 +71,13 @@ structure resolve.lookup_visibility.LookupVisibility where
   inside : Option Std.Usize
   final_value : Bool
 
+/-- [fraktor_config_domain::resolve::path_walk::PathWalk]
+    Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 14:0-17:1
+    Visibility: public -/
+structure resolve.path_walk.PathWalk where
+  start : Std.Usize
+  left : Std.Usize
+
 /-- [fraktor_config_domain::resolve::reference_chain::ReferenceChain]
     Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 14:0-18:1
     Visibility: public -/

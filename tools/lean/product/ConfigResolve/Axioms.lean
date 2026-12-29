@@ -22,3 +22,7 @@ import ConfigResolve
 #print axioms fraktor_config_domain.reference_chain_spec
 #print axioms fraktor_config_domain.referenced_list_reads_final
 #print axioms fraktor_config_domain.own_list_looks_back
+#print axioms fraktor_config_domain.path_walk_spec
+#print axioms fraktor_config_domain.path_walk_leaves_layers_of_parents
+#print axioms fraktor_config_domain.path_reads_final
+#print axioms fraktor_config_domain.path_keeps_look_back

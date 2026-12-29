@@ -688,6 +688,9 @@ pub const fn fraktor_config_domain::resolve::LookupVisibility::looks_back_from(s
 pub const fn fraktor_config_domain::resolve::LookupVisibility::new(chain_start: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupVisibility::observe(&mut self, place: usize, field_prefix: bool, path_prefix: bool, looks_back: bool)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupVisibility::reads_final_value(self) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::PathWalk::enter_child(self, depth: usize) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::PathWalk::has_left(self, place: usize) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::PathWalk::new(depth: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ReferenceChain::enter_list(self) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ReferenceChain::enter_object(self, depth: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ReferenceChain::follow(self, depth: usize) -> Self	config-resolve-domain
@@ -12825,6 +12828,7 @@ pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::resolve::CycleCut	config-resolve-domain
 pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
 pub struct fraktor_config_domain::resolve::LookupVisibility	config-resolve-domain
+pub struct fraktor_config_domain::resolve::PathWalk	config-resolve-domain
 pub struct fraktor_config_domain::resolve::ReferenceChain	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain

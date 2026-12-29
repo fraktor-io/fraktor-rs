@@ -2,8 +2,8 @@
 import ConfigResolve.Funs
 
 /-! The lookup rules of `crates/config/kernel/specs/interface/config_resolution_contract.qnt`,
-`runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`, `lookBack`, and
-`selfRefReadsBelow` (HOCON.md:669-694,719-736,790-825,845-853).
+`runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`, `lookBack`,
+`selfRefReadsBelow`, `pathReadsFinal` and `pathKeepsLookBack` (HOCON.md:669-694,719-736,790-825,845-853).
 The innermost layer is first in these lists. A field covers the path if it is a prefix of the path.
 The path contains the field if it is a prefix of the field. Both hold exactly at equality. -/
 
@@ -62,5 +62,12 @@ def reentryStart : List Step → Std.Usize
   | .reference _ :: way => chainStart way
   | .object _ :: way => reentryStart way
   | .list :: way => reentryStart way
+
+/-- Whether the walk along a path expression leaves the layer at `place` behind. `children` has the number of
+    active layers at each child that the walk went on into, the innermost first. A layer that the walk added on the
+    way to one of them belongs to another field than the one it reads there. The layers from before `start` are
+    those of the field that is being evaluated. -/
+def LeftBehind (start : Std.Usize) (children : List Std.Usize) (place : Std.Usize) : Prop :=
+  start ≤ place ∧ ∃ depth ∈ children, place < depth
 
 end fraktor_config_domain.Visibility
