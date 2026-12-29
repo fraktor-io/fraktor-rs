@@ -20,7 +20,7 @@ use fraktor_actor_domain::actor::Address;
 
 use super::{cell::RemoteReferences, ActorCell, SharedTables};
 use crate::kernel::{
-  actor::{actor_ref::ActorRef, AddressTerminated},
+  actor::{actor_ref::ActorRef, death_watch::AddressTerminated},
   dispatch::SystemMessage,
   message::Message,
 };

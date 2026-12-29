@@ -18,14 +18,14 @@
 
 use fraktor_actor_domain::actor::Address;
 
-use super::dead_letter::DeadLetterSuppression;
+use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 
 /// Tells a watcher that the node at an address is dead.
 ///
 /// Mirrors Pekko's internal `AddressTerminated` (`actor/Actor.scala:134-146`). The
 /// [`AddressTerminatedTopic`](crate::kernel::event::AddressTerminatedTopic) sends it. The
 /// watcher handles it itself and turns it into one
-/// [`Terminated`](super::Terminated) for each actor it watches there.
+/// [`Terminated`](crate::kernel::actor::Terminated) for each actor it watches there.
 pub(crate) struct AddressTerminated {
   address: Address,
 }

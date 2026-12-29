@@ -20,8 +20,9 @@ use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorControl;
 use crate::kernel::actor::{
+  death_watch::AddressTerminated,
   timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg},
-  AddressTerminated, Identify, Kill, PoisonPill, Terminated,
+  Identify, Kill, PoisonPill, Terminated,
 };
 use crate::kernel::message::{AutoReceivedKind, Message};
 

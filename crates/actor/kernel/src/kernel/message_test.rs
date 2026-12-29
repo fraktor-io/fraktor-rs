@@ -20,8 +20,8 @@ use super::{Message, Payload};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{
-  actor_ref::ActorRef, actor_selection::ActorSelectionMessage, receive_timeout::ReceiveTimeout, Actor, ActorContext,
-  AddressTerminated, Identify, Kill, PoisonPill, Props, Terminated,
+  actor_ref::ActorRef, actor_selection::ActorSelectionMessage, death_watch::AddressTerminated,
+  receive_timeout::ReceiveTimeout, Actor, ActorContext, Identify, Kill, PoisonPill, Props, Terminated,
 };
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::sync::{arc_dyn, Arc};

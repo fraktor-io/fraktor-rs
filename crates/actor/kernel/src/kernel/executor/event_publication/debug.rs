@@ -34,7 +34,7 @@ use super::super::{
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef, actor_selection::ActorSelectionMessage, actor_system::configuration::DebugSettings,
-    address::AddressDisplay, logging::Debug, AddressTerminated, Identify, Kill, PoisonPill, Terminated,
+    address::AddressDisplay, death_watch::AddressTerminated, logging::Debug, Identify, Kill, PoisonPill, Terminated,
   },
   message::Message,
 };
