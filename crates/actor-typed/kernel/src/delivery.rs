@@ -17,8 +17,9 @@
 //! Point-to-point reliable delivery with producer demand, gap detection,
 //! timer-driven retries, bounded consumer stashing, and explicit confirmation.
 //!
-//! A producer that sends through [`RequestNext::ask_next_to`] is told each
-//! message's sequence number once the consumer confirms it.
+//! A producer that sends through [`RequestNext::ask_next_to`] receives the message's
+//! sequence number after the consumer confirms it. With a durable queue, the reply
+//! follows successful storage and can precede delivery to the consumer.
 //!
 //! A registered consumer that stops can be replaced; the producer sends only
 //! the first unconfirmed message until that confirmation arrives, then resends

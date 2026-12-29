@@ -14,17 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A payload whose sender is told when the consumer confirms it.
+//! A payload whose sender requests an acknowledgement.
 
 use crate::actor_ref::ActorRef;
 
 /// Sent to [`super::RequestNext::ask_next_to`] instead of a bare payload.
-/// `reply_to` receives the message's sequence number once the consumer
-/// confirms it.
+/// With a durable queue, `reply_to` receives the sequence number once the queue
+/// stores the message, even if the consumer has yet to process it. Without a
+/// durable queue, the reply follows the consumer's confirmation.
 #[derive(Clone, Debug)]
 pub struct MessageWithConfirmation<T> {
   /// Payload supplied by the producer.
   pub message: T,
-  /// Receives the sequence number after the consumer's confirmation.
+  /// Receives the sequence number after storage or consumer confirmation.
   pub reply_to: ActorRef<u64>,
 }
