@@ -94,6 +94,7 @@ mod event_stream_doc_test;
 mod event_stream_super_class_doc_test;
 mod event_stream_test;
 mod execution_context_test;
+mod extensions_test;
 mod fault_tolerance_doc_spec;
 mod fsm_doc_spec;
 mod graceful_stop_doc_spec;
