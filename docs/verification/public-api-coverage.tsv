@@ -2813,6 +2813,9 @@ pub enum fraktor_cluster_sharding_domain::entity::EntityState<A>	data-value
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::env::MangleError	config-env-domain
+pub enum fraktor_config_domain::include::IncludeError	config-include-limits
+pub enum fraktor_config_domain::include::IncludePathPolicy	config-include-limits
+pub enum fraktor_config_domain::include::PathVerdict	config-include-limits
 pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
 pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
@@ -5629,6 +5632,15 @@ pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> 
 pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::value(self) -> u64	config-concat-domain
 pub fn fraktor_config_domain::env::ForceKeyMangling::mangle(name: &[u8], key: &mut [u8]) -> Result<Option<usize>, MangleError>	config-env-domain
+pub fn fraktor_config_domain::include::IncludeBudget::bytes(self) -> u64	stored-value
+pub fn fraktor_config_domain::include::IncludeBudget::consume(&mut self, added_bytes: u64) -> Result<(), IncludeError>	config-include-limits
+pub fn fraktor_config_domain::include::IncludeBudget::depth(self) -> u32	stored-value
+pub fn fraktor_config_domain::include::IncludeBudget::enter(&mut self) -> Result<(), IncludeError>	config-include-limits
+pub fn fraktor_config_domain::include::IncludeBudget::leave(&mut self) -> Result<(), IncludeError>	config-include-limits
+pub fn fraktor_config_domain::include::IncludeBudget::max_bytes(self) -> u64	stored-value
+pub fn fraktor_config_domain::include::IncludeBudget::max_depth(self) -> u32	stored-value
+pub fn fraktor_config_domain::include::IncludeBudget::new(max_depth: u32, max_bytes: u64) -> Self	config-include-limits
+pub fn fraktor_config_domain::include::IncludePathPolicy::judge(self, path: &[u8]) -> PathVerdict	config-include-limits
 pub fn fraktor_config_domain::include::UrlRule::judge(input: &[u8]) -> UrlVerdict	config-include-domain
 pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
 pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
@@ -9881,6 +9893,15 @@ pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
 pub fraktor_config_domain::env::MangleError::BufferTooSmall	config-env-domain
 pub fraktor_config_domain::env::MangleError::LongUnderscoreRun	config-env-domain
+pub fraktor_config_domain::include::IncludeError::BytesExceeded	config-include-limits
+pub fraktor_config_domain::include::IncludeError::DepthExceeded	config-include-limits
+pub fraktor_config_domain::include::IncludeError::DepthUnderflow	config-include-limits
+pub fraktor_config_domain::include::IncludePathPolicy::AllowOutsideRoot	config-include-limits
+pub fraktor_config_domain::include::IncludePathPolicy::InsideRoot	config-include-limits
+pub fraktor_config_domain::include::PathVerdict::AboveRoot	config-include-limits
+pub fraktor_config_domain::include::PathVerdict::Absolute	config-include-limits
+pub fraktor_config_domain::include::PathVerdict::Accepted	config-include-limits
+pub fraktor_config_domain::include::PathVerdict::Invalid	config-include-limits
 pub fraktor_config_domain::include::UrlVerdict::Accepted	config-include-domain
 pub fraktor_config_domain::include::UrlVerdict::Refused	config-include-domain
 pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
@@ -12753,6 +12774,7 @@ pub struct fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::env::ForceKeyMangling	config-env-domain
 pub struct fraktor_config_domain::env::ListIndexProbe	config-env-domain
+pub struct fraktor_config_domain::include::IncludeBudget	config-include-limits
 pub struct fraktor_config_domain::include::UrlRule	config-include-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::resolve::CycleCut	config-resolve-domain

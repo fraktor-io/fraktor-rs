@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_include
+domain_code: CINC
+requirements:
+  - id: SRS-CINC-000
+    parent: null
+    title: HOCON 1.0 include compatibility
+    description: Observable behavior of the domain matches Lightbend config v1.4.9 as documented in HOCON.md and exercised by its test suite, except for the differences recorded in docs/pekko-differences/ and the Phase 1 non-goals of the design.
+    status: forward-draft
+    sources: [HOCON.md#include-syntax@v1.4.9]
+  - id: SRS-CINC-005
+    parent: SRS-CINC-000
+    title: Cycles and budgets
+    description: The depth of nested includes and the total number of included bytes never exceed their configured maxima. A request that would exceed one of them fails and leaves the budget unchanged.
+    status: forward-draft
+    sources: []
+  - id: SRS-CINC-006
+    parent: SRS-CINC-000
+    title: Path policy
+    description: By default the target of a file include is a relative path that never climbs above the base root, whether a backslash separates names or not. A caller can opt in to every other valid path.
+    status: forward-draft
+    sources: []

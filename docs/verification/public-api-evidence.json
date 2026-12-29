@@ -985,6 +985,22 @@
     ],
     "scope": "The URL texts that `include url()` takes: protocol, `jar:` archive, fragment, user information, host characters, IPv6 address and zone, port, and `mailto:` (#3101, #3160)."
   },
+  "config-include-limits": {
+    "lean": [
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#path_judge_meets_spec",
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#accepted_never_above_root",
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#parent_escape_rejected_default",
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#absolute_rejected_default",
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#opt_in_accepts_valid",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_enter_iff",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_leave_iff",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_consume_iff",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_depth_le_max",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_bytes_le_max",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_enter_leave_id"
+    ],
+    "scope": "The paths that `include file()` may name, and the limits on include depth and included bytes (#1019)."
+  },
   "config-kernel-json": {
     "lean": [
       "tools/lean/product/ConfigPath/Proofs.lean#char_class_total",

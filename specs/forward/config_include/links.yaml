@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_include
+domain_code: CINC
+upstream:
+  name: lightbend-config
+  tag: v1.4.9
+  license: Apache-2.0
+scenarios:
+  SCN-CINC-001:
+    quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
+    rust_tests: [crates/config/domain/tests/config_include_test.rs::an_absolute_path_is_rejected]
+    lean_theorems: [fraktor_config_domain.absolute_rejected_default]
+    upstream_sources: []
+  SCN-CINC-002:
+    quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
+    rust_tests: [crates/config/domain/tests/config_include_test.rs::a_relative_path_that_stays_below_the_root_is_accepted, crates/config/domain/tests/config_include_test.rs::a_path_that_climbs_above_the_root_is_rejected_wherever_it_does_so, crates/config/domain/tests/config_include_test.rs::a_backslash_hides_no_climb_on_any_platform, crates/config/domain/tests/config_include_test.rs::every_short_path_is_judged_as_a_walk_with_a_stack_of_names_does]
+    lean_theorems: [fraktor_config_domain.path_judge_meets_spec, fraktor_config_domain.accepted_never_above_root, fraktor_config_domain.parent_escape_rejected_default]
+    upstream_sources: []
+  SCN-CINC-003:
+    quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
+    rust_tests: [crates/config/domain/tests/config_include_test.rs::only_the_opt_in_accepts_paths_outside_the_root, crates/config/domain/tests/config_include_test.rs::an_empty_path_and_a_nul_byte_are_invalid_under_every_policy]
+    lean_theorems: [fraktor_config_domain.opt_in_accepts_valid]
+    upstream_sources: []
+  SCN-CINC-004:
+    quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
+    rust_tests: [crates/config/domain/tests/config_include_test.rs::include_depth_stops_at_its_maximum_and_comes_back_when_a_document_closes]
+    lean_theorems: [fraktor_config_domain.include_enter_iff, fraktor_config_domain.include_leave_iff, fraktor_config_domain.include_depth_le_max, fraktor_config_domain.include_enter_leave_id]
+    upstream_sources: []
+  SCN-CINC-005:
+    quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
+    rust_tests: [crates/config/domain/tests/config_include_test.rs::included_bytes_add_up_over_all_documents_and_stop_at_their_maximum, crates/config/domain/tests/config_include_test.rs::the_largest_numbers_do_not_wrap_around]
+    lean_theorems: [fraktor_config_domain.include_consume_iff, fraktor_config_domain.include_bytes_le_max]
+    upstream_sources: []

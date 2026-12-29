@@ -77,3 +77,14 @@ import ConfigInclude
 #print axioms fraktor_config_domain.url_judge_meets_spec
 #print axioms fraktor_config_domain.port_taken_iff
 #print axioms fraktor_config_domain.literal_taken_iff
+#print axioms fraktor_config_domain.path_judge_meets_spec
+#print axioms fraktor_config_domain.accepted_never_above_root
+#print axioms fraktor_config_domain.parent_escape_rejected_default
+#print axioms fraktor_config_domain.absolute_rejected_default
+#print axioms fraktor_config_domain.opt_in_accepts_valid
+#print axioms fraktor_config_domain.include_enter_iff
+#print axioms fraktor_config_domain.include_leave_iff
+#print axioms fraktor_config_domain.include_consume_iff
+#print axioms fraktor_config_domain.include_depth_le_max
+#print axioms fraktor_config_domain.include_bytes_le_max
+#print axioms fraktor_config_domain.include_enter_leave_id

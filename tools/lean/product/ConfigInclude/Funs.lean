@@ -936,6 +936,262 @@ def include.char_scan.CharScan.has_char_outside
     include.char_scan.CharScan.has_char_outside_loop input «end» ranges start
   ok (idx < «end»)
 
+/-- [fraktor_config_domain::include::include_budget::{fraktor_config_domain::include::include_budget::IncludeBudget}::new]:
+    Source: 'crates/config/domain/src/include/include_budget.rs', lines 21:2-23:3
+    Visibility: public -/
+def include.include_budget.IncludeBudget.new
+  (max_depth : Std.U32) (max_bytes : Std.U64) :
+  Result include.include_budget.IncludeBudget
+  := do
+  ok { depth := 0#u32, max_depth, bytes := 0#u64, max_bytes }
+
+/-- [fraktor_config_domain::include::include_budget::{fraktor_config_domain::include::include_budget::IncludeBudget}::enter]:
+    Source: 'crates/config/domain/src/include/include_budget.rs', lines 50:2-56:3
+    Visibility: public -/
+def include.include_budget.IncludeBudget.enter
+  (self : include.include_budget.IncludeBudget) :
+  Result ((core.result.Result Unit include.include_error.IncludeError) ×
+    include.include_budget.IncludeBudget)
+  := do
+  if self.depth >= self.max_depth
+  then
+    ok (core.result.Result.Err
+      include.include_error.IncludeError.DepthExceeded, self)
+  else
+    let i ← self.depth + 1#u32
+    ok (core.result.Result.Ok (), { self with depth := i })
+
+/-- [fraktor_config_domain::include::include_budget::{fraktor_config_domain::include::include_budget::IncludeBudget}::leave]:
+    Source: 'crates/config/domain/src/include/include_budget.rs', lines 63:2-69:3
+    Visibility: public -/
+def include.include_budget.IncludeBudget.leave
+  (self : include.include_budget.IncludeBudget) :
+  Result ((core.result.Result Unit include.include_error.IncludeError) ×
+    include.include_budget.IncludeBudget)
+  := do
+  if self.depth = 0#u32
+  then
+    ok (core.result.Result.Err
+      include.include_error.IncludeError.DepthUnderflow, self)
+  else
+    let i ← self.depth - 1#u32
+    ok (core.result.Result.Ok (), { self with depth := i })
+
+/-- [fraktor_config_domain::include::include_budget::{fraktor_config_domain::include::include_budget::IncludeBudget}::consume]:
+    Source: 'crates/config/domain/src/include/include_budget.rs', lines 76:2-82:3
+    Visibility: public -/
+def include.include_budget.IncludeBudget.consume
+  (self : include.include_budget.IncludeBudget) (added_bytes : Std.U64) :
+  Result ((core.result.Result Unit include.include_error.IncludeError) ×
+    include.include_budget.IncludeBudget)
+  := do
+  if self.bytes > self.max_bytes
+  then
+    ok (core.result.Result.Err
+      include.include_error.IncludeError.BytesExceeded, self)
+  else
+    let i ← self.max_bytes - self.bytes
+    if added_bytes > i
+    then
+      ok (core.result.Result.Err
+        include.include_error.IncludeError.BytesExceeded, self)
+    else
+      let i1 ← self.bytes + added_bytes
+      ok (core.result.Result.Ok (), { self with bytes := i1 })
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::is_parent]:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 102:2-104:3 -/
+def include.include_path_policy.IncludePathPolicy.is_parent
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let i ← «end» - start
+  if i = 2#usize
+  then
+    let i1 ← Slice.index_usize path start
+    if i1 = 46#u8
+    then
+      let i2 ← start + 1#usize
+      let i3 ← Slice.index_usize path i2
+      ok (i3 = 46#u8)
+    else ok false
+  else ok false
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::is_current]:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 97:2-99:3 -/
+def include.include_path_policy.IncludePathPolicy.is_current
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let i ← «end» - start
+  if i = 1#usize
+  then let i1 ← Slice.index_usize path start
+       ok (i1 = 46#u8)
+  else ok false
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::segment_end]: loop 0:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 87:4-92:5 -/
+@[rust_loop]
+def include.include_path_policy.IncludePathPolicy.segment_end_loop
+  (path : Slice Std.U8) (separator : Std.U8) (idx : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i := Slice.len path
+  if idx < i
+  then
+    let i1 ← Slice.index_usize path idx
+    if i1 = 47#u8
+    then ok idx
+    else
+      if i1 = separator
+      then ok idx
+      else
+        let idx1 ← idx + 1#usize
+        include.include_path_policy.IncludePathPolicy.segment_end_loop path
+          separator idx1
+  else ok idx
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::segment_end]:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 85:2-94:3 -/
+@[reducible]
+def include.include_path_policy.IncludePathPolicy.segment_end
+  (path : Slice Std.U8) (start : Std.Usize) (separator : Std.U8) :
+  Result Std.Usize
+  := do
+  include.include_path_policy.IncludePathPolicy.segment_end_loop path separator
+    start
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::climbs]: loop 0:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 68:4-80:5 -/
+@[rust_loop]
+def include.include_path_policy.IncludePathPolicy.climbs_loop
+  (path : Slice Std.U8) (separator : Std.U8) (depth : Std.Usize)
+  (start : Std.Usize) (above : Bool) :
+  Result Bool
+  := do
+  if above
+  then ok above
+  else
+    let i := Slice.len path
+    if start < i
+    then
+      let «end» ←
+        include.include_path_policy.IncludePathPolicy.segment_end path start
+          separator
+      let b ←
+        include.include_path_policy.IncludePathPolicy.is_parent path start
+          «end»
+      let (depth1, above1) ←
+        if b
+        then
+          if depth = 0#usize
+          then ok (depth, true)
+          else do
+               let depth2 ← depth - 1#usize
+               ok (depth2, above)
+        else
+          do
+          let i1 ←
+            if start < «end»
+            then
+              do
+              let b1 ←
+                include.include_path_policy.IncludePathPolicy.is_current path
+                  start «end»
+              if b1
+              then ok depth
+              else depth + 1#usize
+            else ok depth
+          ok (i1, above)
+      let i1 := Slice.len path
+      if «end» < i1
+      then
+        let start1 ← «end» + 1#usize
+        include.include_path_policy.IncludePathPolicy.climbs_loop path
+          separator depth1 start1 above1
+      else
+        include.include_path_policy.IncludePathPolicy.climbs_loop path
+          separator depth1 «end» above1
+    else ok above
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::climbs]:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 64:2-82:3 -/
+@[reducible]
+def include.include_path_policy.IncludePathPolicy.climbs
+  (path : Slice Std.U8) (separator : Std.U8) : Result Bool := do
+  include.include_path_policy.IncludePathPolicy.climbs_loop path separator
+    0#usize 0#usize false
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::is_absolute]:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 55:2-60:3 -/
+def include.include_path_policy.IncludePathPolicy.is_absolute
+  (path : Slice Std.U8) : Result Bool := do
+  let i ← Slice.index_usize path 0#usize
+  if i = 47#u8
+  then ok true
+  else
+    if i = 92#u8
+    then ok true
+    else
+      let i1 := Slice.len path
+      if i1 > 1#usize
+      then
+        let i2 ← Slice.index_usize path 1#usize
+        if i2 = 58#u8
+        then
+          let i3 ← include.byte_scan.ByteScan.to_lower i
+          if 97#u8 <= i3
+          then if i3 <= 122#u8
+               then ok true
+               else ok false
+          else ok false
+        else ok false
+      else ok false
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::judge_inside]:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 40:2-48:3 -/
+def include.include_path_policy.IncludePathPolicy.judge_inside
+  (path : Slice Std.U8) : Result include.path_verdict.PathVerdict := do
+  let b ← include.include_path_policy.IncludePathPolicy.is_absolute path
+  if b
+  then ok include.path_verdict.PathVerdict.Absolute
+  else
+    let b1 ← include.include_path_policy.IncludePathPolicy.climbs path 47#u8
+    if b1
+    then ok include.path_verdict.PathVerdict.AboveRoot
+    else
+      let b2 ←
+        include.include_path_policy.IncludePathPolicy.climbs path 92#u8
+      if b2
+      then ok include.path_verdict.PathVerdict.AboveRoot
+      else ok include.path_verdict.PathVerdict.Accepted
+
+/-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::judge]:
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 30:2-38:3
+    Visibility: public -/
+def include.include_path_policy.IncludePathPolicy.judge
+  (self : include.include_path_policy.IncludePathPolicy) (path : Slice Std.U8)
+  :
+  Result include.path_verdict.PathVerdict
+  := do
+  let b ← core.slice.Slice.is_empty path
+  if b
+  then ok include.path_verdict.PathVerdict.Invalid
+  else
+    let i := Slice.len path
+    let i1 ← include.byte_scan.ByteScan.find path 0#usize i 0#u8
+    let i2 := Slice.len path
+    if i1 < i2
+    then ok include.path_verdict.PathVerdict.Invalid
+    else
+      match self with
+      | include.include_path_policy.IncludePathPolicy.InsideRoot =>
+        include.include_path_policy.IncludePathPolicy.judge_inside path
+      | include.include_path_policy.IncludePathPolicy.AllowOutsideRoot =>
+        ok include.path_verdict.PathVerdict.Accepted
+
 /-- [fraktor_config_domain::include::url_rule::{fraktor_config_domain::include::url_rule::UrlRule}::has_authority]:
     Source: 'crates/config/domain/src/include/url_rule.rs', lines 92:2-99:3 -/
 def include.url_rule.UrlRule.has_authority

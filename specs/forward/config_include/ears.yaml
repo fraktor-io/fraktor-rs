@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_include
+domain_code: CINC
+requirements:
+  - id: EARS-CINC-001
+    parent: SRS-CINC-006
+    pattern: unwanted
+    text: If an include target is absolute and the caller has not opted in, then the include path policy shall reject it as absolute.
+    status: forward-draft
+    sources: []
+  - id: EARS-CINC-002
+    parent: SRS-CINC-006
+    pattern: unwanted
+    text: If the parent segments of an include target climb above the base root and the caller has not opted in, then the include path policy shall reject it, whether a backslash separates names or not.
+    status: forward-draft
+    sources: []
+  - id: EARS-CINC-003
+    parent: SRS-CINC-006
+    pattern: unwanted
+    text: If an include target is empty or contains a NUL byte, then the include path policy shall reject it as invalid even when the caller has opted in.
+    status: forward-draft
+    sources: []
+  - id: EARS-CINC-004
+    parent: SRS-CINC-006
+    pattern: optional
+    text: Where the caller has opted in to paths outside the base root, the include path policy shall accept every valid target.
+    status: forward-draft
+    sources: []
+  - id: EARS-CINC-005
+    parent: SRS-CINC-005
+    pattern: unwanted
+    text: If an include would exceed the maximum depth, then the include budget shall return an error and stay unchanged.
+    status: forward-draft
+    sources: []
+  - id: EARS-CINC-006
+    parent: SRS-CINC-005
+    pattern: unwanted
+    text: If included bytes would exceed the maximum total, then the include budget shall return an error and stay unchanged.
+    status: forward-draft
+    sources: []
+  - id: EARS-CINC-007
+    parent: SRS-CINC-005
+    pattern: event_driven
+    text: When an included document closes, the include budget shall restore the depth from before it opened and keep the bytes that were read.
+    status: forward-draft
+    sources: []

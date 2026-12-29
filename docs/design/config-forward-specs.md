@@ -226,7 +226,7 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 | `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges` |
 | `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky`, `cycle_omits_iff_optional_inside`, `cycle_separates_inner_from_leading_links`, `cycle_required_link_reports` |
 | `ConfigEnv` | `mangle_meets_spec`, `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_long_run_rejected`, `mangle_len_le_input`, `mangle_deterministic`, `first_gap_exists`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
-| `ConfigInclude` | `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `url_judge_meets_spec`, `port_taken_iff` |
+| `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `url_judge_meets_spec`, `port_taken_iff` |
 
 `tools/xtask` targets in the tooling sub-issues follow the same rule.
 
@@ -257,7 +257,7 @@ Each regression file links to its scenario in `links.yaml` under `fuzz_regressio
 | Scenarios (minimum, excluding SRS-CLOD-005) | 128 |
 | Quint specs | 4, with 19 invariants and 14 fault-mode negative-control runs |
 | MBT registrations | 4 positive, 11 negative (resolution 5, include 2, sandbox 2, load layering 2). The other 3 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`, `rootOnlyLookup`) stay Quint-only in `negative_control_runs`. |
-| Lean targets (product) | 8, with 81 theorems |
+| Lean targets (product) | 8, with 95 theorems |
 | Benchmarks | 1 CodSpeed case, `config/parse_resolve` |
 | Lean targets (tooling) | 2, with 13 theorems |
 | Quint specs (tooling) | 2 (`crate_boundary`, `forward_trace`), each with MBT against the real command |

@@ -28,4 +28,40 @@ inductive include.url_verdict.UrlVerdict where
 | Refused : include.url_verdict.UrlVerdict
 | Accepted : include.url_verdict.UrlVerdict
 
+/-- [fraktor_config_domain::include::include_budget::IncludeBudget]
+    Source: 'crates/config/domain/src/include/include_budget.rs', lines 12:0-17:1
+    Visibility: public -/
+structure include.include_budget.IncludeBudget where
+  depth : Std.U32
+  max_depth : Std.U32
+  bytes : Std.U64
+  max_bytes : Std.U64
+
+/-- [fraktor_config_domain::include::include_error::IncludeError]
+    Source: 'crates/config/domain/src/include/include_error.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive include.include_error.IncludeError where
+| DepthExceeded : include.include_error.IncludeError
+| DepthUnderflow : include.include_error.IncludeError
+| BytesExceeded : include.include_error.IncludeError
+
+/-- [fraktor_config_domain::include::include_path_policy::IncludePathPolicy]
+    Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 16:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive include.include_path_policy.IncludePathPolicy where
+| InsideRoot : include.include_path_policy.IncludePathPolicy
+| AllowOutsideRoot : include.include_path_policy.IncludePathPolicy
+
+/-- [fraktor_config_domain::include::path_verdict::PathVerdict]
+    Source: 'crates/config/domain/src/include/path_verdict.rs', lines 7:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive include.path_verdict.PathVerdict where
+| Accepted : include.path_verdict.PathVerdict
+| Invalid : include.path_verdict.PathVerdict
+| Absolute : include.path_verdict.PathVerdict
+| AboveRoot : include.path_verdict.PathVerdict
+
 end fraktor_config_domain
