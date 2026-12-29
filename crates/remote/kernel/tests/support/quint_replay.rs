@@ -153,7 +153,7 @@ pub(crate) fn is_cache_mode() -> bool {
 }
 
 /// Replays `driver` against a cached ITF entry via `ItfRunner`.
-pub(crate) fn replay_cached<T: Replayed>(driver: ReplayDriver<T>, entry_id: &str) -> ReplayResult<()> {
+pub(crate) fn replay_cached<D: ItfReplayDriver>(driver: D, entry_id: &str) -> ReplayResult<()> {
   ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), entry_id, driver)
 }
 

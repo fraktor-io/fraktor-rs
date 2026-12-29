@@ -20,9 +20,11 @@
 extern crate fraktor_remote_testkit;
 
 mod support {
+  mod every_walk;
   mod quint_replay;
   mod serializing_system;
 
+  pub(super) use every_walk::drive_every_walk;
   pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
   pub(super) use serializing_system::start_system;
 }
@@ -50,7 +52,7 @@ use fraktor_remote_kernel::kernel::{
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use support::{drive, is_cache_mode, replay_cached, start_system, Picks, Replayed};
+use support::{drive, drive_every_walk, is_cache_mode, replay_cached, start_system, Picks, Replayed};
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(tag = "tag")]
@@ -374,8 +376,9 @@ fn remote_deployer_matches_quint_spec() {
   assert_eq!(log.assert_followed(outcome), actions.map(str::to_owned).into());
 }
 
-/// Every walk below breaks one rule. The replay must stop at the action the rule is about, and the test names the
-/// value on both sides.
+/// Each mutant breaks one rule. The replay takes all of its walks. A walk must part from the code at the action the
+/// rule is about, and the test names the value on both sides. A walk that never takes the mutant must follow the code.
+/// The seed is fixed, so the number of walks that take the mutant is too.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_deployer_rejects_each_mutant() {
@@ -384,44 +387,64 @@ fn remote_deployer_rejects_each_mutant() {
   let group = deployed(tagged("Plain", &unit("Group")));
   let not_written = deployed(tagged("Plain", &unit("Pool")));
   let layered = tagged("LayeredOver", &unit("RemoteOverRemote"));
-  for (action, governed, expected) in [
-    ("mutantWrapGroupInRemoteRouter", &["state.outcome"][..], Some(("outcome", wrapped, group))),
+  for (action, governed, diverging, expected) in [
+    ("mutantWrapGroupInRemoteRouter", &["state.outcome"][..], SAMPLES, Some(("outcome", wrapped, group))),
     (
       "mutantAllowNestedRemoteRouter",
       &["state.layering", "state.routees", "state.routee"],
+      SAMPLES,
       Some(("layering", layered, unit("NestedRefused"))),
     ),
-    ("mutantWrongNodeCycleOrder", &["state.routee"], None),
+    // It needs a pool with two nodes and one routee, and eight of the walks never take it there.
+    ("mutantWrongNodeCycleOrder", &["state.routee"], SAMPLES - 8, None),
     (
       "mutantRemoteObjectIsNotWritten",
       &["state.outcome"],
+      SAMPLES,
       Some(("outcome", not_written.clone(), unit("RemoteWrongType"))),
     ),
     (
       "mutantNodesObjectIsNotWritten",
       &["state.outcome"],
+      SAMPLES,
       Some(("outcome", not_written.clone(), unit("TargetNodesWrongType"))),
     ),
-    ("mutantTargetTextIsNotWritten", &["state.outcome"], Some(("outcome", not_written, unit("TargetNodesWrongType")))),
+    (
+      "mutantTargetTextIsNotWritten",
+      &["state.outcome"],
+      SAMPLES,
+      Some(("outcome", not_written, unit("TargetNodesWrongType"))),
+    ),
   ] {
     let step = format!("{action}Step");
-    let (driver, log) = drive(&step, Walk::default());
+    let (driver, walks) = drive_every_walk::<Walk>(&step);
     let outcome = if is_cache_mode() {
       replay_cached(driver, &format!("remote_deployer_contract/{step}"))
     } else {
       run_test(driver, config(&step))
     };
-    log.assert_rejected(outcome, &[action], governed);
-    let (at, model, code) = log.first_mismatch.take().expect("a mismatch");
-    assert_eq!(at, action);
-    let (model, code) = (&model["state"], &code["state"]);
-    if let Some((field, model_value, code_value)) = expected {
-      assert_eq!((&model[field], &code[field]), (&model_value, &code_value), "`{action}`");
-    } else {
-      // The model keeps the second routee on the first node, and the code takes the second one.
-      let nodes = &code["outcome"]["value"]["router"]["value"];
-      let child = |place: usize| tagged("Child", &json!({ "number": 2, "node": nodes[place] }));
-      assert_eq!((&model["routee"], &code["routee"]), (&child(0), &child(1)), "`{action}`");
+    let walks = walks.finish(outcome);
+    assert_eq!(walks.len(), SAMPLES, "the walks of `{action}`");
+    let mut diverged = 0;
+    for (log, outcome) in walks {
+      if !log.actions.borrow().contains(action) {
+        log.assert_followed(outcome);
+        continue;
+      }
+      log.assert_rejected(outcome, &[action], governed);
+      diverged += 1;
+      let (at, model, code) = log.first_mismatch.take().expect("a mismatch");
+      assert_eq!(at, action);
+      let (model, code) = (&model["state"], &code["state"]);
+      if let Some((field, model_value, code_value)) = &expected {
+        assert_eq!((&model[field], &code[field]), (model_value, code_value), "`{action}`");
+      } else {
+        // The model keeps the second routee on the first node, and the code takes the second one.
+        let nodes = &code["outcome"]["value"]["router"]["value"];
+        let child = |place: usize| tagged("Child", &json!({ "number": 2, "node": nodes[place] }));
+        assert_eq!((&model["routee"], &code["routee"]), (&child(0), &child(1)), "`{action}`");
+      }
     }
+    assert_eq!(diverged, diverging, "the walks of `{action}` that diverge");
   }
 }
