@@ -23,4 +23,5 @@ mod lease_contract_mbt_test;
 mod lease_health_check_spec;
 mod lease_ownership_spec;
 mod lease_provider_spec;
+mod lease_provider_test;
 mod timeout_settings_spec;
