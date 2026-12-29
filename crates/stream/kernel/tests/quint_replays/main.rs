@@ -63,6 +63,7 @@ mod map_null_element_mbt_test;
 mod materializer_shutdown_race_mbt_test;
 mod mbt_support_test;
 mod merge_hub_mbt_test;
+mod merge_preferred_mbt_test;
 mod output_stream_source_mbt_test;
 mod partition_hub_mbt_test;
 mod port_protocol_mbt_test;

@@ -7856,6 +7856,35 @@
     ],
     "scope": "The messages between a MergeHub and its producers, one at a time: registration and elements in one queue, demand in portions of half a buffer, admission by the total buffer, wakeup, draining with and without producers, producers that complete or fail, a consumer that leaves, and stop."
   },
+  "stream-merge-preferred": {
+    "mbt": [
+      "stream-merge-preferred",
+      "stream-merge-preferred-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#atMostTwoPreferredWait",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#noSecondaryPassesAPreferred",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#onlyThePreferredBlocks",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#aDemandIsServedAtOnce",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#aWaitingInputIsNotAsked",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#completesWithItsInputs",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#completesBehindItsElements",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#aCancelledInputHasNoElement",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#atMostOneSecondaryIsLate",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#aFailureEndsTheStream",
+      "crates/stream/kernel/specs/interface/merge_preferred_contract.qnt#anEndedStageHasNoSender"
+    ],
+    "scope": "MergePreferred emits a waiting preferred element before every waiting secondary one, and up to two preferred elements wait for the demand. It completes with its last input, or with its first when eager, behind the waiting elements. A failure ends the stream, and leaving cancels every input. MergePreferredShape names the preferred inlet, the secondary inlets and the outlet."
+  },
+  "stream-merge-preferred-decision": {
+    "lean": [
+      "tools/lean/product/MergePreferred/Proofs.lean#start_follows_the_limit",
+      "tools/lean/product/MergePreferred/Proofs.lean#emitted_chooses_the_next_input",
+      "tools/lean/product/MergePreferred/Proofs.lean#secondary_is_blocked_iff_a_preferred_is_emitting",
+      "tools/lean/product/MergePreferred/Proofs.lean#secondary_goes_only_after_every_preferred"
+    ],
+    "scope": "PreferredEmissions admits a preferred element while fewer than two are emitting, chooses the next input after each emission, and blocks the secondary inputs meanwhile."
+  },
   "stream-monitor-watch-termination": {
     "mbt": [
       "stream-monitor-watch-termination"
