@@ -30,9 +30,7 @@ tracing = ["std", "fraktor-actor/tracing"]
 test-support = ["fraktor-actor/test-support"]
 
 [dependencies]
-# A path of its own: the workspace entry has the default features on, and a
-# member that inherits it cannot turn them off.
-fraktor-actor = { path = "../../actor/bundle", version = "0.0.0", default-features = false }
+fraktor-actor = { workspace = true, default-features = false }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-typed-kernel = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }

@@ -24,15 +24,13 @@ config = ["dep:fraktor-persistence", "fraktor-persistence/config"]
 tokio = ["std", "fraktor-persistence/tokio"]
 
 [dependencies]
-# A path, because Cargo ignores `default-features = false` next to `workspace = true` when the row of the workspace
-# keeps the default features.
-fraktor-persistence = { version = "0.0.0", path = "../../persistence/bundle", default-features = false, optional = true }
+fraktor-persistence = { workspace = true, default-features = false, optional = true }
 fraktor-persistence-kernel = { workspace = true }
 fraktor-persistence-port = { workspace = true }
 fraktor-persistence-typed-kernel = { workspace = true }
 
 [dev-dependencies]
-fraktor-actor = { workspace = true }
+fraktor-actor = { workspace = true, features = ["std"] }
 fraktor-actor-adaptor-std = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-typed-kernel = { workspace = true }

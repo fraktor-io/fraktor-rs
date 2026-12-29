@@ -31,7 +31,7 @@ fraktor-stream-kernel = { workspace = true }
 fraktor-stream-typed-kernel = { workspace = true }
 
 [dev-dependencies]
-fraktor-actor = { workspace = true }
+fraktor-actor = { workspace = true, features = ["std"] }
 fraktor-stream-testkit = { workspace = true }
 fraktor-testkit-typed = { workspace = true }
 
