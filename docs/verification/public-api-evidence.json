@@ -6929,7 +6929,8 @@
       "tools/lean/product/StreamDomain/PreviousElement.lean#previous_element_follows_the_last_compared"
     ],
     "mbt": [
-      "stream-drop-repeated"
+      "stream-drop-repeated",
+      "stream-drop-repeated-threads"
     ],
     "quint": [
       "crates/stream/kernel/specs/interface/drop_repeated_contract.qnt#invariant"
