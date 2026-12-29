@@ -12,6 +12,17 @@ from origin_decisions import DECISIONS_DEFAULT
 LEDGER = Path("docs/design/original-apache.tsv")
 FIELDS = "path sha256 introduced upstream history comparison third_party".split()
 LINE = "// SPDX-License-Identifier: Apache-2.0"
+# Same holders and years as the head of the root NOTICE file (#3532).
+PROJECT_HEADER = (
+    LINE,
+    "//",
+    "// Copyright 2024-2026 IDEO PLUS LLC",
+    "// Copyright 2026 The Fraktor Project Authors",
+    "//",
+    "// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE",
+    "// at the repository root.",
+)
+HEADERS = ((LINE,), PROJECT_HEADER)
 ATTRIBUTION = re.compile(r"copyright|©|licensed (?:to|under)|lightbend|apache software foundation|SPDX-File", re.I)
 
 
@@ -58,11 +69,28 @@ def read_evidence(root, decisions):
     return evidence
 
 
-def original_apache(text, digest, *, remove=False):
-    """Validate the reviewed headed bytes before adding or removing the SPDX line."""
+def split_original_header(text):
+    """Split `text` into its prefix, the original header it has (or None), and its body."""
     bom, shebang, rest = split_prefix(text)
-    prefix = LINE + newline_of(text) * 2
-    body = rest.removeprefix(prefix)
+    newline = newline_of(text)
+    for header in HEADERS:
+        block = newline.join(header) + newline * 2
+        if rest.startswith(block):
+            return bom + shebang, header, rest.removeprefix(block)
+    return bom + shebang, None, rest
+
+
+def has_project_header(text):
+    return split_original_header(text)[1] == PROJECT_HEADER
+
+
+def original_apache(text, digest, *, remove=False):
+    """Validate the reviewed headed bytes before adding or removing the header.
+
+    The digest covers the header, so it also says which of `HEADERS` a file without one gets.
+    A header that is already there is never replaced by another one.
+    """
+    prefix, header, body = split_original_header(text)
     if (
         not digest
         or not body.strip()
@@ -71,7 +99,9 @@ def original_apache(text, digest, *, remove=False):
         or ATTRIBUTION.search(body)
     ):
         raise HeaderError("origin-conflict", "missing original evidence or existing attribution")
-    result = bom + shebang + prefix + body
-    if hashlib.sha256(result.encode()).hexdigest() != digest:
-        raise HeaderError("evidence-mismatch", "file differs from the reviewed original")
-    return bom + shebang + body if remove else result
+    newline = newline_of(text)
+    for candidate in HEADERS if header is None else (header,):
+        result = prefix + newline.join(candidate) + newline * 2 + body
+        if hashlib.sha256(result.encode()).hexdigest() == digest:
+            return prefix + body if remove else result
+    raise HeaderError("evidence-mismatch", "file differs from the reviewed original")

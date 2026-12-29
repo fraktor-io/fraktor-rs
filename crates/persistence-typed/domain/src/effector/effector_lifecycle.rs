@@ -1,23 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+// Copyright 2024-2026 IDEO PLUS LLC
+// Copyright 2026 The Fraktor Project Authors
 //
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
 
-//! Pure lifecycle rules of a typed `EventSourcedBehavior` incarnation: which phases recover, run or
+//! Pure lifecycle rules of an `EventSourcedEffector` incarnation: which phases recover, run or
 //! stash, and whether the error of a failing teardown signal handler is caught or propagated.
 
-/// Lifecycle phase of one typed `EventSourcedBehavior` incarnation, without the data of the phase.
+/// Lifecycle phase of one `EventSourcedEffector` incarnation, without the data of the phase.
+///
+/// Each phase names the Apache Pekko v2.0.0 behavior that it is compatible with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EffectorLifecycle {
   /// Waiting for a recovery permit (`RequestingRecoveryPermit.scala`).

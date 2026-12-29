@@ -15,6 +15,7 @@ import header_core as core  # noqa: E402
 import license_headers as lh  # noqa: E402
 import notice_render as nr  # noqa: E402
 import origin_decisions as od  # noqa: E402
+from original_apache import PROJECT_HEADER  # noqa: E402
 
 ASF_AKKA = (
     "/*\n * Licensed to the Apache Software Foundation (ASF) under one or more\n"
@@ -191,6 +192,110 @@ class CliWorkflowTest(unittest.TestCase):
             self.assertEqual(run_cli(*root, "--check")[0], 1)
             self.assertEqual(run_cli(*apply)[0], 1)
             self.assertEqual(target.read_text(), modified)
+
+    def register_original(self, rel, headed):
+        self.add_file("docs/design/issue-206-origin-decisions.tsv", "\t".join(od.DECISION_HEADER) + "\n")
+        self.add_file("docs/design/issue-206-file-origin.tsv", "\t".join(TSV_COLS) + "\n")
+        digest = hashlib.sha256(headed.encode()).hexdigest()
+        self.add_file(
+            "docs/design/original-apache.tsv",
+            "path\tsha256\tintroduced\tupstream\thistory\tcomparison\tthird_party\n"
+            f"{rel}\t{digest}\t{'a' * 40}\t{nr.PEKKO_COMMIT}\tLocal effector.\tNo upstream effector.\tnone\n",
+        )
+
+    def test_project_header_names_the_holders_of_the_root_notice(self):
+        notice = (Path(__file__).resolve().parents[2] / "NOTICE").read_text(encoding="utf-8").splitlines()
+        holders = [line.removeprefix("// ") for line in PROJECT_HEADER if line.startswith("// Copyright")]
+        self.assertEqual(holders, notice[1:3])
+
+    def test_project_header_is_applied_checked_and_removed(self):
+        rel = "crates/demo/src/effector.rs"
+        body = "//! Effector\nfn effector() {}\n"
+        headed = "\n".join(PROJECT_HEADER) + "\n\n" + body
+        target = self.add_file(rel, body)
+        self.register_original(rel, headed)
+        root = ("--root", str(self.repo))
+        verify = (*root, "--check", "--manifest", "docs/design/issue-206-file-origin.tsv")
+        self.assertEqual(run_cli(*verify)[0], 1)
+        for _ in range(2):
+            self.assertEqual(run_cli(*root, "--apply", "--kind", "original-apache", rel)[0], 0)
+            self.assertEqual(target.read_text(), headed)
+        rc, out, _ = run_cli(*verify)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("original-apache: 1", out)
+        self.assertEqual(run_cli(*root, "--remove")[0], 0)
+        self.assertEqual(target.read_text(), body)
+
+    def test_project_header_without_evidence_fails(self):
+        rel = "crates/demo/src/effector.rs"
+        self.add_file(rel, "\n".join(PROJECT_HEADER) + "\n\nfn effector() {}\n")
+        rc, out, _ = run_cli("--root", str(self.repo), "--check")
+        self.assertEqual(rc, 1)
+        self.assertIn("unrecognized-header " + rel, out)
+
+    def test_a_changed_or_missing_project_header_fails(self):
+        rel = "crates/demo/src/effector.rs"
+        body = "fn effector() {}\n"
+        headed = "\n".join(PROJECT_HEADER) + "\n\n" + body
+        target = self.add_file(rel, headed)
+        self.register_original(rel, headed)
+        for bad, code in [
+            (body, "missing-spdx"),
+            ("// SPDX-License-Identifier: Apache-2.0\n\n" + body, "evidence-mismatch"),
+            (headed.replace("IDEO PLUS LLC", "Someone Else"), "origin-conflict"),
+            (headed.replace("// Copyright 2024-2026 IDEO PLUS LLC\n", ""), "origin-conflict"),
+        ]:
+            with self.subTest(bad=bad):
+                target.write_text(bad)
+                rc, out, _ = run_cli("--root", str(self.repo), "--check")
+                self.assertEqual(rc, 1)
+                self.assertIn(f"{code} {rel}", out)
+
+    def test_a_pekko_header_on_an_original_file_fails(self):
+        rel = "crates/demo/src/effector.rs"
+        body = "fn effector() {}\n"
+        root = ("--root", str(self.repo))
+        for header in [PROJECT_HEADER, PROJECT_HEADER[:1]]:
+            headed = "\n".join(header) + "\n\n" + body
+            target = self.add_file(rel, headed)
+            self.register_original(rel, headed)
+            restamped = core.apply_header(body, "pekko")
+            stacked = "\n".join(core.build_pekko_header_lines()) + "\n\n" + headed
+            appended = headed + "// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>\n"
+            for bad in [restamped, stacked, appended]:
+                with self.subTest(header=len(header), bad=bad):
+                    target.write_text(bad)
+                    rc, out, _ = run_cli(*root, "--check")
+                    self.assertEqual(rc, 1)
+                    self.assertIn("origin-conflict " + rel, out)
+                    # Even a digest of the bad bytes does not make them original.
+                    self.register_original(rel, bad)
+                    self.assertIn("origin-conflict " + rel, run_cli(*root, "--check")[1])
+                    self.register_original(rel, headed)
+
+    def test_the_tool_never_stamps_pekko_on_an_original_file(self):
+        rel = "crates/demo/src/effector.rs"
+        body = "fn effector() {}\n"
+        headed = "\n".join(PROJECT_HEADER) + "\n\n" + body
+        target = self.add_file(rel, headed)
+        self.register_original(rel, headed)
+        for text in [headed, body]:
+            target.write_text(text)
+            rc, _, err = run_cli("--root", str(self.repo), "--apply", "--kind", "pekko", rel)
+            self.assertEqual(rc, 1)
+            self.assertIn("origin-conflict", err)
+            self.assertEqual(target.read_text(), text)
+
+    def test_a_bulk_apply_never_stamps_pekko_on_an_original_file(self):
+        rel = "crates/demo/src/effector.rs"
+        body = "fn effector() {}\n"
+        headed = "\n".join(PROJECT_HEADER) + "\n\n" + body
+        target = self.add_file(rel, headed)
+        self.register_original(rel, headed)
+        for text in [headed, body]:
+            target.write_text(text)
+            run_cli("--root", str(self.repo), "--apply", "--manifest", "docs/design/issue-206-file-origin.tsv")
+            self.assertIn(target.read_text(), (text, headed))
 
     def test_original_apache_preserves_existing_attribution(self):
         self.setup_standard_repo()

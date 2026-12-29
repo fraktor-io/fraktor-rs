@@ -358,8 +358,22 @@ For files whose `原典ファイル` does not list `DnsSettings.scala` but whose
 #### Kind 1a. Verified original files under Apache-2.0 (#14)
 
 Use `--apply --kind original-apache <path>` only for a reviewed original Rust file.
-The header consists of `// SPDX-License-Identifier: Apache-2.0` and a blank line.
-The command can prepend the line or leave an exact match unchanged. It cannot replace attribution.
+The header is the line `// SPDX-License-Identifier: Apache-2.0` alone, or the project header, which
+names the holders of the root `NOTICE` file. A blank line follows either form.
+
+```rust
+// SPDX-License-Identifier: Apache-2.0
+//
+// Copyright 2024-2026 IDEO PLUS LLC
+// Copyright 2026 The Fraktor Project Authors
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+```
+
+The recorded SHA-256 covers the header, so it also selects the form. The command prepends that form
+to a file without a header, or leaves an exact match unchanged. It cannot replace attribution.
+A Pekko or Lightbend header on a listed file is an `origin-conflict`.
 
 Record each path once in [original-apache.tsv](original-apache.tsv). Reviewers trace its first
 commit through renames, compare the implementation with the pinned upstream tree, and verify
@@ -369,7 +383,13 @@ Repeat this review after edits. Keep existing notices whenever the origin is unc
 
 Both check modes require matching evidence for this form. Missing evidence, duplicate entries,
 conflicting decisions, existing manifest rows or a digest mismatch block this classification.
-The historical manifest stays unchanged. For new Rust files, the changed-origin gate rejects an SPDX-only header when the file or its parent module requires a third-party notice.
+The historical manifest stays unchanged. For new Rust files, the changed-origin gate rejects either form when the file or its parent module requires a third-party notice.
+
+A file that got the default Pekko notice by mistake may change to this kind (owner decision, #3532).
+The changed-origin gate allows that only when the notice in the base commit is exactly the default
+notice of §3.1 and the ledger has matching evidence for the new bytes. Every other notice stays,
+because `--source` copied it from a named upstream file. Once a file has the project header, the gate
+reports `original-header-lost` when a change removes it or puts a Pekko header in its place.
 
 When regenerating the origin manifest, the classifier validates the evidence ledger as policy data.
 Its upstream comparisons do not create a source attribution row.

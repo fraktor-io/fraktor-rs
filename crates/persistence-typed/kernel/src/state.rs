@@ -1,24 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+// Copyright 2024-2026 IDEO PLUS LLC
+// Copyright 2026 The Fraktor Project Authors
 //
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
 
-//! Aggregates that keep one durable state instead of events (`DurableStateBehavior.scala`).
+//! Aggregates that keep one durable state instead of events.
 //!
-//! A [`StateSourcedEffector`] runs the three behaviors of Apache Pekko v2.0.0
-//! (`RequestingRecoveryPermit` -> `Recovering` -> `Running`) inside the aggregate's own actor. The
-//! store is called from that actor, and its answers come back as messages.
+//! [`StateSourcedEffector`] is an original design of this project. It goes through the same phases as
+//! `DurableStateBehavior.scala` of Apache Pekko v2.0.0 (`RequestingRecoveryPermit` -> `Recovering` ->
+//! `Running`), but inside the aggregate's own actor. The store is called from that actor, and its
+//! answers come back as messages.
 
 mod durable_state_signal;
 mod durable_state_store_error;
