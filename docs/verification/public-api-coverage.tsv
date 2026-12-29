@@ -3392,7 +3392,7 @@ pub fn fraktor_actor_domain::actor::DeploySetting::name(self) -> Self	deploy-set
 pub fn fraktor_actor_domain::actor::DeploySetting::with_fallback(self, fallback: Self) -> Self	deploy-setting
 pub fn fraktor_actor_domain::actor::DeploySetting::with_fallback_nested(self, fallback: Self, layer: impl FnOnce(T, T) -> T) -> Self	deploy-setting
 pub fn fraktor_actor_domain::dispatch::CreationJoin::of(owner: Option<usize>, caller: Option<usize>, can_block: bool) -> Self	dispatcher-creation-join
-pub fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::fallback_factory<T>(names_executor: bool, own: Option<T>, bootstrap: Option<T>) -> Option<T>	default-executor-fallback
+pub fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::fallback_factory<T>(names_executor: bool, own: Option<T>, bootstrap: Option<T>) -> Result<T, UnavailableExecutor>	default-executor-fallback
 pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::attach(&mut self)	dispatcher-lifecycle
 pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::detach(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_domain::dispatch::DispatcherLifecycle::ensure_executor(&mut self) -> LifecycleStep	dispatcher-lifecycle
@@ -12639,6 +12639,7 @@ pub struct fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy	de
 pub struct fraktor_actor_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
 pub struct fraktor_actor_domain::dispatch::ModuleDispatcherPolicy	setup-default-dispatchers
+pub struct fraktor_actor_domain::dispatch::UnavailableExecutor	default-executor-fallback
 pub struct fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
 pub struct fraktor_actor_domain::dispatch::mailbox::WaitingRunWord	waiting-run
 pub struct fraktor_actor_domain::event::EventFilterDecision	dead-letter-warning-subscription

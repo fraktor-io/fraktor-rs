@@ -35,6 +35,7 @@ mod module_dispatcher_policy;
 mod observer_lifecycle;
 mod push_timeout;
 mod shutdown_schedule;
+mod unavailable_executor;
 
 #[cfg(test)]
 mod creation_join_test;
@@ -59,3 +60,4 @@ pub use module_dispatcher_policy::ModuleDispatcherPolicy;
 pub use observer_lifecycle::ObserverLifecycle;
 pub use push_timeout::PushTimeout;
 pub use shutdown_schedule::ShutdownSchedule;
+pub use unavailable_executor::UnavailableExecutor;

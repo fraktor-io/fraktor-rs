@@ -16,7 +16,9 @@
 
 use core::time::Duration;
 
-use super::{ActorExecutorPlacement, DefaultDispatcherPolicy, DispatcherKindTag, ExecutionContextTarget};
+use super::{
+  ActorExecutorPlacement, DefaultDispatcherPolicy, DispatcherKindTag, ExecutionContextTarget, UnavailableExecutor,
+};
 
 #[test]
 fn pinned_registration_sets_pinned_even_for_default_id() {
@@ -79,8 +81,9 @@ fn a_dispatcher_that_names_an_executor_never_takes_the_bootstrap_context() {
 fn only_the_default_executor_can_use_the_given_context() {
   for own in [None, Some("dispatcher")] {
     for given in [None, Some("bootstrap")] {
-      assert_eq!(DefaultDispatcherPolicy::fallback_factory(true, own, given), own);
-      assert_eq!(DefaultDispatcherPolicy::fallback_factory(false, own, given), given.or(own));
+      let missing = UnavailableExecutor;
+      assert_eq!(DefaultDispatcherPolicy::fallback_factory(true, own, given), own.ok_or(missing));
+      assert_eq!(DefaultDispatcherPolicy::fallback_factory(false, own, given), given.or(own).ok_or(missing));
     }
   }
 }

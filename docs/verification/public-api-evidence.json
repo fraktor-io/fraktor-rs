@@ -1718,17 +1718,20 @@
     "lean": [
       "tools/lean/product/DispatcherResolution/Proofs.lean#fallback_factory_refines",
       "tools/lean/product/DispatcherResolution/Proofs.lean#fallback_factory_unavailable_iff",
-      "tools/lean/product/DispatcherResolution/Proofs.lean#missing_named_factory_never_uses_context"
+      "tools/lean/product/DispatcherResolution/Proofs.lean#missing_named_factory_is_an_error",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#default_executor_takes_the_context_beside_any_default"
     ],
     "mbt": [
       "default-executor-context"
     ],
     "quint": [
       "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#sectionOf",
-      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#placeOf",
-      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#namedExecutorKeepsOffTheContext"
+      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#configured",
+      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#namedExecutorKeepsOffTheContext",
+      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#missingExecutorIsRefused",
+      "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt#defaultExecutorIsTheContext"
     ],
-    "scope": "DefaultDispatcherPolicy::fallback_factory selects the supplied context for the default executor when available. Otherwise it selects the dispatcher's own factory. A named executor without a factory leaves the caller to drive the mailbox even when the system has a context."
+    "scope": "DefaultDispatcherPolicy::fallback_factory selects the supplied context for the default executor when available. Otherwise it selects the dispatcher's own factory. A named executor without a factory is an error (UnavailableExecutor), and never the context: it stops the start of the system for the default and the internal dispatcher, and the lookup of every other one, as AbstractDispatcher.scala:426-438 and Dispatchers.scala:129-149 decide in Pekko v2.0.0. The section of the dispatcher decides alone, also beside a pinned or aliased default dispatcher."
   },
   "default-loggers-start": {
     "mbt": [

@@ -400,6 +400,12 @@ inductive dispatch.execution_context_target.ExecutionContextTarget where
 | PinnedDedicated : dispatch.execution_context_target.ExecutionContextTarget
 | NoExecutor : dispatch.execution_context_target.ExecutionContextTarget
 
+/-- [fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor]
+    Source: 'crates/actor/domain/src/dispatch/unavailable_executor.rs', lines 27:0-27:31
+    Visibility: public -/
+@[reducible]
+def dispatch.unavailable_executor.UnavailableExecutor := Unit
+
 /-- [fraktor_actor_domain::dispatch::shutdown_schedule::ShutdownSchedule]
     Source: 'crates/actor/domain/src/dispatch/shutdown_schedule.rs', lines 25:0-35:1
     Visibility: public -/

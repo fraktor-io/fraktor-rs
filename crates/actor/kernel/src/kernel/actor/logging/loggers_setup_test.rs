@@ -532,7 +532,10 @@ fn mixed_default_pool_and_by_hand_logger_starts_cleanly() {
 
   use crate::kernel::actor::scheduler::TaskExecutor;
   use crate::kernel::actor::setup::BootstrapSetup;
-  use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers};
+  use crate::kernel::dispatch::{
+    DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, DEFAULT_DISPATCHER_ID,
+    INTERNAL_DISPATCHER_ID,
+  };
   use crate::kernel::tests::{dilated, CondvarSignal};
 
   struct CondvarSignals;
@@ -579,10 +582,14 @@ fn mixed_default_pool_and_by_hand_logger_starts_cleanly() {
     id: String::from("pinned-logger-dispatcher"),
     kind: DispatcherKind::Pinned,
   });
+  // The boundary has no threads for the internal dispatcher.
+  let mut internal_is_default = DispatchSettings::new();
+  internal_is_default.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
   let setup = ActorSystemSetup::empty()
     .and(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
     .and(BootstrapSetup::new().with_default_execution_context(Arc::new(ThreadPerTaskContext(Arc::clone(&idle)))))
     .and(dispatchers)
+    .and(internal_is_default)
     .and(LoggingSettings::defaults().with_logger_startup_timeout(dilated(Duration::from_millis(500))))
     .and(LoggersSetup::defaults().with_loggers_dispatcher("pinned-logger-dispatcher").with_loggers(vec![logger]));
 

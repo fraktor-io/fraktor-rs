@@ -21,7 +21,6 @@ use alloc::{
   string::{String, ToString},
 };
 
-use fraktor_actor_domain::dispatch::DispatcherRef;
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutorFactory, PanicPayload};
 
 use super::{
@@ -31,7 +30,6 @@ use super::{
 };
 use crate::kernel::{
   actor::{
-    deploy::classify_dispatcher_ref,
     dispatch_settings::{
       CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxLimits, MailboxRequirement,
       PushTimeout,
@@ -114,8 +112,7 @@ enum MailboxSite {
 #[derive(Clone)]
 struct InheritedExecutor {
   dispatcher: String,
-  is_builtin: bool,
-  default_factory: Option<Arc<dyn DispatcherExecutorFactory>>,
+  factory: Arc<dyn DispatcherExecutorFactory>,
   throughput: Throughput,
   settings: Option<ExecutorSettings>,
 }
@@ -147,7 +144,7 @@ impl SharedTables {
       .as_ref()
       .zip(actor_requirement)
       .and_then(|(team, requirement)| state.dispatch_settings.queue_mismatch(team.queue_kind(), requirement));
-    let (site, deadline) = self.place_in(state, dispatcher, kind);
+    let (site, deadline) = self.place_in(state, dispatcher, kind)?;
     Ok(MailboxPlan {
       kind: queue,
       limits,
@@ -194,48 +191,59 @@ impl SharedTables {
   }
 
   /// Returns where the mailboxes of `dispatcher` run, and the deadline of their
-  /// runs.
+  /// runs, or why nothing can run them.
   fn place_in(
     &self,
     state: &ExecutorState,
     dispatcher: Option<&ConfiguredDispatcher<'_>>,
     kind: Option<DispatcherKind>,
-  ) -> (MailboxSite, Option<ThroughputDeadline>) {
+  ) -> Result<(MailboxSite, Option<ThroughputDeadline>), String> {
     let Some(dispatcher) = dispatcher else {
-      return (MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)), None);
+      return Ok((MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)), None));
     };
-    let site = self.site_in(state, dispatcher.id, kind);
+    let site = self.site_in(state, dispatcher.id, kind)?;
     // The default dispatcher keeps its kind when it is registered as a pinned one.
     let deadline = match site {
       | MailboxSite::Pinned(_) => None,
       | _ => resolve_throughput_deadline(self, state, dispatcher.id),
     };
-    (site, deadline)
+    Ok((site, deadline))
   }
 
-  /// Returns where the mailboxes of the dispatcher `id` run.
-  fn site_in(&self, state: &ExecutorState, id: &str, kind: Option<DispatcherKind>) -> MailboxSite {
+  /// Returns where the mailboxes of the dispatcher `id` run, or why it cannot be
+  /// configured (`Dispatchers.scala:159-198`).
+  fn site_in(&self, state: &ExecutorState, id: &str, kind: Option<DispatcherKind>) -> Result<MailboxSite, String> {
     let slot = state.place_of(id);
-    if let Some(pinned) = self.pinned_configurator_in(state, id, slot.is_some(), kind) {
-      return MailboxSite::Pinned(Box::new(pinned));
+    if let Some(pinned) = self.pinned_configurator_in(state, id, slot.is_some(), kind)? {
+      return Ok(MailboxSite::Pinned(Box::new(pinned)));
     }
     if let Some((slot, throughput)) = slot {
-      return MailboxSite::Shared(slot, throughput);
+      return Ok(MailboxSite::Shared(slot, throughput));
     }
     let (throughput, settings) = fallback_settings(self, state, id, kind);
-    let is_builtin = matches!(classify_dispatcher_ref(Some(id)), DispatcherRef::Internal | DispatcherRef::BlockingIo);
-    let default_factory =
-      state.default_executor_factory.as_ref().and_then(|fallback| fallback.factory_for(settings.as_ref()));
-    if !Self::inherits_default_executor(kind) || !(is_builtin || default_factory.is_some()) {
-      return MailboxSite::ByHand(throughput);
-    }
-    MailboxSite::Inherited(Box::new(InheritedExecutor {
-      dispatcher: id.to_string(),
-      is_builtin,
-      default_factory,
-      throughput,
-      settings,
-    }))
+    Ok(match self.shared_factory_in(state, id, kind)? {
+      | Some(factory) => MailboxSite::Inherited(Box::new(InheritedExecutor {
+        dispatcher: id.to_string(),
+        factory,
+        throughput,
+        settings,
+      })),
+      | None => MailboxSite::ByHand(throughput),
+    })
+  }
+
+  /// Returns the throughput of the dispatcher `id`, or why it cannot be configured.
+  pub(super) fn throughput_in(
+    &self,
+    state: &ExecutorState,
+    id: &str,
+    kind: Option<DispatcherKind>,
+  ) -> Result<Throughput, String> {
+    Ok(match self.site_in(state, id, kind)? {
+      | MailboxSite::Shared(_, throughput) | MailboxSite::ByHand(throughput) => throughput,
+      | MailboxSite::Inherited(executor) => executor.throughput,
+      | MailboxSite::Pinned(_) => Throughput::new(u32::MAX),
+    })
   }
 
   /// Returns whether an executor runs the mailboxes of the dispatcher `id`, and not
@@ -252,12 +260,8 @@ impl SharedTables {
       (kind != Some(DispatcherKind::CallingThread)).then(|| self.site_in(state, dispatcher.id, kind))
     });
     match site {
-      | Some(MailboxSite::Shared(_, _) | MailboxSite::Pinned(_)) => true,
-      | Some(MailboxSite::Inherited(executor)) => {
-        executor.default_factory.is_some()
-          || (executor.is_builtin && self.builtin_factory_for(&executor.dispatcher).is_some())
-      },
-      | Some(MailboxSite::ByHand(_)) | None => false,
+      | Some(Ok(MailboxSite::Shared(_, _) | MailboxSite::Pinned(_) | MailboxSite::Inherited(_))) => true,
+      | Some(Ok(MailboxSite::ByHand(_)) | Err(_)) | None => false,
     }
   }
 
@@ -276,7 +280,7 @@ impl SharedTables {
         | DispatcherLookup::Broken(error) => return Err(error.to_string()),
       };
       let kind = dispatcher.and_then(|dispatcher| s.dispatchers.kind_of(dispatcher.id));
-      let (site, deadline) = self.place_in(s, dispatcher, kind);
+      let (site, deadline) = self.place_in(s, dispatcher, kind)?;
       Ok(MailboxPlan {
         kind: MailboxKind::Unbounded,
         limits: MailboxLimits {
@@ -338,12 +342,8 @@ impl SharedTables {
         (Some((slot, Throughput::new(u32::MAX), true)), manual)
       },
       | (MailboxSite::Inherited(executor), pool) => {
-        let InheritedExecutor { dispatcher, is_builtin, default_factory, throughput, settings } = *executor;
-        let factory =
-          if is_builtin { self.builtin_factory_for(&dispatcher).or(default_factory) } else { default_factory };
-        let place = factory
-          .zip(pool)
-          .map(|(factory, pool)| self.ensure_fallback_pool(pool, dispatcher, factory, throughput, settings));
+        let InheritedExecutor { dispatcher, factory, throughput, settings } = *executor;
+        let place = pool.map(|pool| self.ensure_fallback_pool(pool, dispatcher, factory, throughput, settings));
         (place, throughput)
       },
       | (MailboxSite::ByHand(throughput), _) => (None, throughput),

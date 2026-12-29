@@ -1,0 +1,18 @@
+{
+  "issue": 3567,
+  "behavior": "A dispatcher that names an executor which nothing makes cannot be configured and never takes the given context: the system does not start for the default and the internal dispatcher, and the lookup fails for every other one (AbstractDispatcher.scala:426-438, Dispatchers.scala:129-149)",
+  "spec": "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt",
+  "module": "default_executor_context_contract",
+  "run": "missingExecutorFailsTheLookupTest",
+  "replay": "default-executor-context",
+  "evidence": {
+    "operation": "Start a system with a given context on a boundary without executor factories, with every combination of the sections of the default dispatcher and of a worker, with the internal dispatcher as an alias or not, and send a message to an actor of each dispatcher.",
+    "observation": "The system does not start when the default or the internal dispatcher names the fork-join-executor. Otherwise the worker that names it takes no actor, and the other dispatchers run on the context. Both errors say `Cannot instantiate ExecutorServiceConfigurator`.",
+    "pending": {
+      "quint": "All 14 local Quint tests pass, and mutantFallsBackToTheContextTest and mutantStartsOnTheContextTest break the invariant. No CI run is recorded yet.",
+      "reach": "default_executor_context_matches_the_recorded_walks passes locally with 57 of 200 walks on a system without threads. No CI run is recorded yet.",
+      "rust": "default_executor_context_rejects_the_recorded_mutants names mutantTellFallsBackToTheContext for the worker and mutantTellStartsOnTheContext for the default dispatcher, where the model has GivenContext and the kernel Refused. No CI run is recorded yet.",
+      "before_fix": "Locally, on the kernel before the fix the replay stops with `no executor ran the actor of worker`. a_system_does_not_start_when_nothing_makes_the_executor_that_its_dispatcher_names, a_system_does_not_start_when_nothing_makes_the_executor_of_its_internal_dispatcher and a_lookup_fails_when_nothing_makes_the_executor_that_the_dispatcher_names fail there, because the system starts and the lookup succeeds. No CI run is recorded."
+    }
+  }
+}

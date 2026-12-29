@@ -116,7 +116,7 @@ def resolveKind (isDefaultId isBuiltinNonDefault : Bool) (configured : Option Ki
 /-- `default_pinned_dispatcher.qnt::allowsBootstrapOverride`
 (verified under `kindMatchesRegistration` and `configureDefaultPinned` / `configureAliasedPinned`)
 for a dispatcher on the `default-executor`. A dispatcher that names another executor never takes the
-context: `default_executor_context_contract.qnt::placeOf` (`AbstractDispatcher.scala:441-446, 602-624`). -/
+context: `default_executor_context_contract.qnt::configured` (`AbstractDispatcher.scala:441-446, 602-624`). -/
 def allowsBootstrapOverride (isDefaultId hasShared hasPinned namesExecutor : Bool) : Bool :=
   !namesExecutor && !hasPinned && (isDefaultId || !hasShared)
 
@@ -124,8 +124,20 @@ def allowsBootstrapOverride (isDefaultId hasShared hasPinned namesExecutor : Boo
 inductive Section | namesNone | namesDefaultExecutor | namesForkJoin
   deriving DecidableEq, Repr
 
-/-- Where the actors of a dispatcher run, `default_executor_context_contract.qnt::Place`. -/
-inductive ExecutorPlace | givenContext | ownThreads
+/-- What a system was given, and what makes its other executors,
+`default_executor_context_contract.qnt::Host`. -/
+inductive Host | withoutContext | withContext | withRegisteredDefault | withoutThreads
+  deriving DecidableEq, Repr
+
+/-- Whether the system was given an execution context. -/
+def Host.hasContext (host : Host) : Bool := host != .withoutContext
+
+/-- Whether something makes the executors other than the given context. -/
+def Host.hasThreads (host : Host) : Bool := host != .withoutThreads
+
+/-- Where the actors of a dispatcher run, or that it cannot be configured,
+`default_executor_context_contract.qnt::Place`. -/
+inductive ExecutorPlace | givenContext | ownThreads | refused
   deriving DecidableEq, Repr
 
 /-- `default_executor_context_contract.qnt::merged` (`Dispatchers.scala:218-232`). -/
@@ -137,18 +149,33 @@ whose `executor` is `default-executor` in the reference configuration (`referenc
 def sectionOf (own ofDefault : Section) : Section :=
   mergedSection own (mergedSection ofDefault .namesDefaultExecutor)
 
-/-- `default_executor_context_contract.qnt::placeOf` on the section that `sectionOf` gives
-(`AbstractDispatcher.scala:607-620`). -/
-def placeOf (hasContext : Bool) (merged : Section) : ExecutorPlace :=
-  if hasContext && merged = .namesDefaultExecutor then .givenContext else .ownThreads
+/-- `default_executor_context_contract.qnt::configured` for a dispatcher without a registered
+configurator, on the section that `sectionOf` gives: the `default-executor` is the given context
+(`AbstractDispatcher.scala:441-446, 607-620`), and an executor that nothing makes is an error
+(`AbstractDispatcher.scala:426-438`). -/
+def configured (hasContext hasThreads : Bool) (merged : Section) : ExecutorPlace :=
+  if hasContext && merged = .namesDefaultExecutor then .givenContext
+  else if hasThreads then .ownThreads
+  else .refused
 
-/-- Interpret the place from `default_executor_context_contract.qnt::placeOf` on a host.
-An absent provider leaves that place without a factory. It cannot change the place
-selected by the dispatcher section (`AbstractDispatcher.scala:441-447, 602-625`). -/
+/-- The factory at a place. A refused dispatcher has none. -/
 def ExecutorPlace.factory {T : Type} (place : ExecutorPlace) (own bootstrap : Option T) : Option T :=
   match place with
   | .givenContext => bootstrap
   | .ownThreads => own
+  | .refused => none
+
+/-- Negative-control mutant (`mutantTellFallsBackToTheContext` and `mutantTellStartsOnTheContext`):
+an executor that nothing makes is replaced by the context. -/
+def mutantFallsBackToTheContext (hasContext hasThreads : Bool) (merged : Section) : ExecutorPlace :=
+  match configured hasContext hasThreads merged with
+  | .refused => if hasContext then .givenContext else .refused
+  | place => place
+
+/-- Negative-control mutant (`mutantTellFollowsTheRegistration`): the context is gone for every
+dispatcher when the default one may not take it. -/
+def mutantFollowsTheDefault (defaultTakesIt hasContext hasThreads : Bool) (merged : Section) : ExecutorPlace :=
+  configured (defaultTakesIt && hasContext) hasThreads merged
 
 /-- Negative-control mutant (`mutantTellIgnoresTheExecutor`): the default dispatcher takes the context
 whichever executor it names. -/

@@ -26,7 +26,7 @@ use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutorFactory};
 
 use super::{
   super::executor_value::{ExecutorState, SharedTables, ACTOR_LOG_CLASS},
-  fallback_settings::pinned_settings,
+  fallback_settings::dispatcher_section,
 };
 use crate::kernel::{
   actor::logging::Warning,
@@ -56,23 +56,31 @@ impl SharedTables {
   ///
   /// The caller holds the lock of `state`, so this only copies: the factory comes
   /// from the user and may look dispatchers up when it is asked something.
+  ///
+  /// # Errors
+  ///
+  /// Returns why the dispatcher cannot be configured when nothing makes the
+  /// executor that it names.
   pub(in super::super) fn pinned_configurator_in(
     &self,
     state: &ExecutorState,
     id: &str,
     has_slot: bool,
     kind: Option<DispatcherKind>,
-  ) -> Option<PinnedDispatcherConfigurator> {
-    let factory = state.pinned_factories.get(id).cloned().or_else(|| {
-      let inherits = !has_slot && kind == Some(DispatcherKind::Pinned);
-      inherits.then(|| state.default_executor_factory.as_ref()?.pinned.clone()).flatten()
-    })?;
-    Some(PinnedDispatcherConfigurator {
-      id: id.to_string(),
-      settings: pinned_settings(self, state, id),
-      factory,
-      shutdown_timeout: state.dispatchers.shutdown_timeout_of(id),
-    })
+  ) -> Result<Option<PinnedDispatcherConfigurator>, String> {
+    let registered = state.pinned_factories.get(id);
+    let inherits = !has_slot && kind == Some(DispatcherKind::Pinned);
+    if registered.is_none() && !inherits {
+      return Ok(None);
+    }
+    let settings = dispatcher_section(self, state, id);
+    let factory = match (registered, &state.default_executor_factory) {
+      | (Some(factory), _) => Some(Arc::clone(factory)),
+      | (None, Some(fallback)) => fallback.pinned_factory_for(id, &settings)?,
+      | (None, None) => None,
+    };
+    let shutdown_timeout = state.dispatchers.shutdown_timeout_of(id);
+    Ok(factory.map(|factory| PinnedDispatcherConfigurator { id: id.to_string(), factory, settings, shutdown_timeout }))
   }
 
   /// Makes a new pinned dispatcher. It has no executor before its first task

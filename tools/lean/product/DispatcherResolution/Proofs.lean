@@ -26,9 +26,12 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 | `pinnedDefaultActorsHaveDedicated...`| `pinned_default_places_actors_dedicated`       |
 | `bootstrapPresent` (pinned guard)    | `pinned_default_never_overridden_by_bootstrap` |
 | `default_executor_context_contract.qnt` |                                             |
-| `placeOf`                            | `named_executor_never_takes_the_context`, `default_executor_takes_the_context` |
-| `sectionOf` / `placeOf`                | `fallback_factory_refines`, `fallback_factory_unavailable_iff` |
-| `namedExecutorKeepsOffTheContext`     | `missing_named_factory_never_uses_context` |
+| `configured`                         | `named_executor_never_takes_the_context`, `default_executor_takes_the_context` |
+| `sectionOf` / `configured`           | `fallback_factory_refines`, `fallback_factory_unavailable_iff` |
+| `missingExecutorIsRefused`           | `missing_named_factory_is_an_error`, `refused_iff_nothing_makes_the_executor` |
+| `defaultExecutorIsTheContext`        | `default_executor_takes_the_context_beside_any_default` |
+| `mutantTellFallsBackToTheContext`, `mutantTellStartsOnTheContext` | `refutes_mutant_falls_back_to_the_context` |
+| `mutantTellFollowsTheRegistration`   | `refutes_mutant_follows_the_default`           |
 | `sectionOf`                          | `own_section_decides_the_place`                |
 | `mutantTellIgnoresTheExecutor`       | `refutes_mutant_ignores_named_executor`        |
 | `purePolicyConsistency` (Balancing)  | `balancing_preserved_on_shared_reregistration` |
@@ -285,49 +288,99 @@ on the given context, whatever the setup registers (`AbstractDispatcher.scala:44
 theorem named_executor_never_takes_the_context (isDefault hasShared hasPinned : Bool) :
     dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
         isDefault hasShared hasPinned true = ok false ∧
-      placeOf true .namesForkJoin = .ownThreads := by
-  cases isDefault <;> cases hasShared <;> cases hasPinned <;> exact ⟨rfl, rfl⟩
+      (∀ hasThreads, configured true hasThreads .namesForkJoin ≠ .givenContext) := by
+  cases isDefault <;> cases hasShared <;> cases hasPinned <;>
+    exact ⟨rfl, fun hasThreads => by cases hasThreads <;> decide⟩
 
 /- Informal: for every section, a dispatcher without a registration of its own takes the given context
-exactly when `placeOf` puts it there (`AbstractDispatcher.scala:607-620`). -/
-theorem default_executor_takes_the_context (isDefault : Bool) (own ofDefault : Section) :
+exactly when `configured` puts it there (`AbstractDispatcher.scala:607-620`). -/
+theorem default_executor_takes_the_context (isDefault hasThreads : Bool) (own ofDefault : Section) :
     ∃ out,
       dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
           isDefault false false (decide (sectionOf own ofDefault = .namesForkJoin)) = ok out ∧
-      (out = true ↔ placeOf true (sectionOf own ofDefault) = .givenContext) := by
-  cases isDefault <;> cases own <;> cases ofDefault <;> simp [
+      (out = true ↔ configured true hasThreads (sectionOf own ofDefault) = .givenContext) := by
+  cases isDefault <;> cases hasThreads <;> cases own <;> cases ofDefault <;> simp [
     dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override,
-    sectionOf, mergedSection, placeOf]
+    sectionOf, mergedSection, configured]
 
-/- Informal: for each pair of dispatcher sections and each available provider, compare the
-actual factory with the one at the place chosen by the Quint contract. -/
-theorem fallback_factory_refines {T : Type} (configured ofDefault : Section) (own bootstrap : Option T) :
-    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory
-        (decide (sectionOf configured ofDefault = .namesForkJoin)) own bootstrap =
-      ok ((placeOf bootstrap.isSome (sectionOf configured ofDefault)).factory own bootstrap) := by
-  cases configured <;> cases ofDefault <;> cases own <;> cases bootstrap <;> rfl
+/-- The factory in the answer of `DefaultDispatcherPolicy::fallback_factory`. -/
+def answered {T E : Type} : core.result.Result T E → Option T
+  | .Ok factory => some factory
+  | .Err _ => none
 
-/- Informal: no factory remains precisely when the dispatcher lacks its own threads and
-the context is either ineligible or absent (`AbstractDispatcher.scala:441-447, 621`). -/
-theorem fallback_factory_unavailable_iff {T : Type} (named : Bool) (own bootstrap : Option T) :
-    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory named own bootstrap = ok none ↔
-      own = none ∧ (named = true ∨ bootstrap = none) := by
-  cases named <;> cases own <;> cases bootstrap <;>
+/- Informal: for each pair of dispatcher sections and each available provider, the answer is the
+factory at the place that the Quint contract chooses, and an error exactly where it refuses. -/
+theorem fallback_factory_refines {T : Type} (own ofDefault : Section) (threads context : Option T) :
+    ∃ out,
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory
+        (decide (sectionOf own ofDefault = .namesForkJoin)) threads context = ok out ∧
+      answered out =
+        (configured context.isSome threads.isSome (sectionOf own ofDefault)).factory threads context ∧
+      (answered out = none ↔
+        configured context.isSome threads.isSome (sectionOf own ofDefault) = .refused) := by
+  cases own <;> cases ofDefault <;> cases threads <;> cases context <;>
+    exact ⟨_, rfl, rfl, by simp [answered, configured, sectionOf, mergedSection]⟩
+
+/- Informal: the answer is an error precisely when nothing makes the executors of the dispatcher and
+the context is either not for it or absent (`AbstractDispatcher.scala:426-446`). -/
+theorem fallback_factory_unavailable_iff {T : Type} (named : Bool) (threads context : Option T) :
+    (∃ error, dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory named threads context =
+        ok (.Err error)) ↔
+      threads = none ∧ (named = true ∨ context = none) := by
+  cases named <;> cases threads <;> cases context <;>
     simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory]
 
-/- Informal: the former availability guard changed a named section into an unnamed one
-when the platform had no factory. The supplied context must still remain unused. -/
-theorem missing_named_factory_never_uses_context {T : Type} (context : T) :
-    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory true none (some context) ≠
-      ok (some context) := by
-  simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory]
+/- Informal: `Cannot instantiate ExecutorServiceConfigurator` (`AbstractDispatcher.scala:430-438`).
+No context and no other input turns the missing executor of a named section into an answer. -/
+theorem missing_named_factory_is_an_error {T : Type} (context : Option T) :
+    ∃ error, dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory true none context =
+      ok (.Err error) :=
+  (fallback_factory_unavailable_iff true none context).mpr ⟨rfl, .inl rfl⟩
+
+/- Informal: `configureExecutor` reads the section of the dispatcher alone
+(`AbstractDispatcher.scala:441-446`), so one on the `default-executor` runs on the context for every
+section of the default dispatcher and every factory, also where that one itself may not take the
+context because it is pinned or registered (`Dispatchers.scala:212-213`). -/
+theorem default_executor_takes_the_context_beside_any_default {T : Type}
+    (isDefault hasShared hasPinned namesExecutor : Bool) (ofDefault : Section) (threads : Option T) (context : T) :
+    ∃ defaultTakesIt,
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
+          isDefault hasShared hasPinned namesExecutor = ok defaultTakesIt ∧
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory
+          (decide (sectionOf .namesDefaultExecutor ofDefault = .namesForkJoin)) threads (some context) =
+        ok (.Ok context) := by
+  cases isDefault <;> cases hasShared <;> cases hasPinned <;> cases namesExecutor <;> cases ofDefault <;>
+    exact ⟨_, rfl, rfl⟩
+
+/- Informal: `missingExecutorIsRefused` and `onlyMissingExecutorsAreRefused` of the contract: a
+dispatcher is refused exactly on a host without threads, when its section does not lead to the
+context (`AbstractDispatcher.scala:426-446`). -/
+theorem refused_iff_nothing_makes_the_executor (host : Host) (own ofDefault : Section) :
+    configured host.hasContext host.hasThreads (sectionOf own ofDefault) = .refused ↔
+      host = .withoutThreads ∧ sectionOf own ofDefault ≠ .namesDefaultExecutor := by
+  cases host <;> cases own <;> cases ofDefault <;> decide
 
 /- Informal: a section that names an executor decides the place alone, and one that names none leaves
 it to the default dispatcher (`Dispatchers.scala:218-232`). -/
-theorem own_section_decides_the_place (hasContext : Bool) (own ofDefault : Section) :
-    placeOf hasContext (sectionOf own ofDefault) =
-      if own = .namesNone then placeOf hasContext (sectionOf .namesNone ofDefault) else placeOf hasContext own := by
-  cases own <;> cases ofDefault <;> cases hasContext <;> rfl
+theorem own_section_decides_the_place (hasContext hasThreads : Bool) (own ofDefault : Section) :
+    configured hasContext hasThreads (sectionOf own ofDefault) =
+      if own = .namesNone then configured hasContext hasThreads (sectionOf .namesNone ofDefault)
+      else configured hasContext hasThreads own := by
+  cases own <;> cases ofDefault <;> cases hasContext <;> cases hasThreads <;> rfl
+
+/- Informal: the silent fallback of #3567 moved a dispatcher that names a missing executor onto the
+context, and nothing else tells it apart from the contract. -/
+theorem refutes_mutant_falls_back_to_the_context (hasContext hasThreads : Bool) (merged : Section) :
+    mutantFallsBackToTheContext hasContext hasThreads merged ≠ configured hasContext hasThreads merged ↔
+      hasContext = true ∧ hasThreads = false ∧ merged ≠ .namesDefaultExecutor := by
+  cases hasContext <;> cases hasThreads <;> cases merged <;> decide
+
+/- Informal: the lost context of #3567 hit exactly the dispatchers on the `default-executor` beside a
+default dispatcher that may not take the context. -/
+theorem refutes_mutant_follows_the_default (defaultTakesIt hasContext hasThreads : Bool) (merged : Section) :
+    mutantFollowsTheDefault defaultTakesIt hasContext hasThreads merged ≠ configured hasContext hasThreads merged ↔
+      defaultTakesIt = false ∧ hasContext = true ∧ merged = .namesDefaultExecutor := by
+  cases defaultTakesIt <;> cases hasContext <;> cases hasThreads <;> cases merged <;> decide
 
 /- Informal: the kernel before the fix gave the context to a default dispatcher with a named executor. -/
 theorem refutes_mutant_ignores_named_executor :
