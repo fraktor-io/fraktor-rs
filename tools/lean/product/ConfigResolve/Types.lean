@@ -47,20 +47,26 @@ inductive resolve.named_field.NamedField where
 | Another : resolve.named_field.NamedField
 | Itself : resolve.named_field.NamedField
 
+/-- [fraktor_config_domain::resolve::cycle::cycle_end::CycleEnd]
+    Source: 'crates/config/domain/src/resolve/cycle/cycle_end.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.cycle.cycle_end.CycleEnd where
+| Omitted : resolve.cycle.cycle_end.CycleEnd
+| StaysWritten : resolve.cycle.cycle_end.CycleEnd
+| Fails : resolve.cycle.cycle_end.CycleEnd
+
+/-- [fraktor_config_domain::resolve::cycle::reference_visits::ReferenceVisits]
+    Source: 'crates/config/domain/src/resolve/cycle/reference_visits.rs', lines 13:0-15:1
+    Visibility: public -/
+structure resolve.cycle.reference_visits.ReferenceVisits where
+  start : Std.Usize
+
 /-- [fraktor_config_domain::resolve::cycle_cut::CycleCut]
     Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 10:0-12:1
     Visibility: public -/
 structure resolve.cycle_cut.CycleCut where
   lowest : Option Std.Usize
-
-/-- [fraktor_config_domain::resolve::cycle_end::CycleEnd]
-    Source: 'crates/config/domain/src/resolve/cycle_end.rs', lines 7:0-14:1
-    Visibility: public -/
-@[discriminant isize]
-inductive resolve.cycle_end.CycleEnd where
-| Omitted : resolve.cycle_end.CycleEnd
-| StaysWritten : resolve.cycle_end.CycleEnd
-| Fails : resolve.cycle_end.CycleEnd
 
 /-- [fraktor_config_domain::resolve::cycle_verdict::CycleVerdict]
     Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 7:0-12:1
@@ -162,12 +168,6 @@ structure resolve.reference_chain.ReferenceChain where
   start : Std.Usize
   value_start : Std.Usize
   reentry_start : Std.Usize
-
-/-- [fraktor_config_domain::resolve::reference_visits::ReferenceVisits]
-    Source: 'crates/config/domain/src/resolve/reference_visits.rs', lines 13:0-15:1
-    Visibility: public -/
-structure resolve.reference_visits.ReferenceVisits where
-  start : Std.Usize
 
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 7:0-16:1

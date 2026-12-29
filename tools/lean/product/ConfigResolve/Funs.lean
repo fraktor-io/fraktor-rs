@@ -68,6 +68,48 @@ def resolve.copy_form.CopyForm.decide
       then ok resolve.copy_form.CopyForm.Reference
       else ok resolve.copy_form.CopyForm.InItsField
 
+/-- [fraktor_config_domain::resolve::cycle::cycle_end::{fraktor_config_domain::resolve::cycle::cycle_end::CycleEnd}::decide]:
+    Source: 'crates/config/domain/src/resolve/cycle/cycle_end.rs', lines 24:2-32:3
+    Visibility: public -/
+def resolve.cycle.cycle_end.CycleEnd.decide
+  (is_optional : Bool) (keeps_unresolved : Bool) (is_apart : Bool) :
+  Result resolve.cycle.cycle_end.CycleEnd
+  := do
+  if is_optional
+  then ok resolve.cycle.cycle_end.CycleEnd.Omitted
+  else
+    if is_apart
+    then ok resolve.cycle.cycle_end.CycleEnd.Omitted
+    else
+      if keeps_unresolved
+      then ok resolve.cycle.cycle_end.CycleEnd.StaysWritten
+      else ok resolve.cycle.cycle_end.CycleEnd.Fails
+
+/-- [fraktor_config_domain::resolve::cycle::reference_visits::{fraktor_config_domain::resolve::cycle::reference_visits::ReferenceVisits}::new]:
+    Source: 'crates/config/domain/src/resolve/cycle/reference_visits.rs', lines 20:2-22:3
+    Visibility: public -/
+def resolve.cycle.reference_visits.ReferenceVisits.new
+  : Result resolve.cycle.reference_visits.ReferenceVisits := do
+  ok { start := 0#usize }
+
+/-- [fraktor_config_domain::resolve::cycle::reference_visits::{fraktor_config_domain::resolve::cycle::reference_visits::ReferenceVisits}::follow]:
+    Source: 'crates/config/domain/src/resolve/cycle/reference_visits.rs', lines 26:2-28:3
+    Visibility: public -/
+def resolve.cycle.reference_visits.ReferenceVisits.follow
+  (visits : Std.Usize) :
+  Result resolve.cycle.reference_visits.ReferenceVisits
+  := do
+  ok { start := visits }
+
+/-- [fraktor_config_domain::resolve::cycle::reference_visits::{fraktor_config_domain::resolve::cycle::reference_visits::ReferenceVisits}::closes_cycle]:
+    Source: 'crates/config/domain/src/resolve/cycle/reference_visits.rs', lines 32:2-34:3
+    Visibility: public -/
+def resolve.cycle.reference_visits.ReferenceVisits.closes_cycle
+  (self : resolve.cycle.reference_visits.ReferenceVisits) (place : Std.Usize) :
+  Result Bool
+  := do
+  ok (place < self.start)
+
 /-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::new]:
     Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 17:2-19:3
     Visibility: public -/
@@ -112,23 +154,6 @@ def resolve.cycle_cut.CycleCut.end_visit
     if lowest < place
     then ok (false, { lowest := self.lowest })
     else ok (true, { lowest := none })
-
-/-- [fraktor_config_domain::resolve::cycle_end::{fraktor_config_domain::resolve::cycle_end::CycleEnd}::decide]:
-    Source: 'crates/config/domain/src/resolve/cycle_end.rs', lines 24:2-32:3
-    Visibility: public -/
-def resolve.cycle_end.CycleEnd.decide
-  (is_optional : Bool) (keeps_unresolved : Bool) (is_apart : Bool) :
-  Result resolve.cycle_end.CycleEnd
-  := do
-  if is_optional
-  then ok resolve.cycle_end.CycleEnd.Omitted
-  else
-    if is_apart
-    then ok resolve.cycle_end.CycleEnd.Omitted
-    else
-      if keeps_unresolved
-      then ok resolve.cycle_end.CycleEnd.StaysWritten
-      else ok resolve.cycle_end.CycleEnd.Fails
 
 /-- [fraktor_config_domain::resolve::cycle_verdict::{fraktor_config_domain::resolve::cycle_verdict::CycleVerdict}::is_inside]: loop 0:
     Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 37:4-44:3 -/
@@ -503,29 +528,6 @@ def resolve.reference_chain.ReferenceChain.impl.start
 def resolve.reference_chain.ReferenceChain.impl.reentry_start
   (self : resolve.reference_chain.ReferenceChain) : Result Std.Usize := do
   ok self.reentry_start
-
-/-- [fraktor_config_domain::resolve::reference_visits::{fraktor_config_domain::resolve::reference_visits::ReferenceVisits}::new]:
-    Source: 'crates/config/domain/src/resolve/reference_visits.rs', lines 20:2-22:3
-    Visibility: public -/
-def resolve.reference_visits.ReferenceVisits.new
-  : Result resolve.reference_visits.ReferenceVisits := do
-  ok { start := 0#usize }
-
-/-- [fraktor_config_domain::resolve::reference_visits::{fraktor_config_domain::resolve::reference_visits::ReferenceVisits}::follow]:
-    Source: 'crates/config/domain/src/resolve/reference_visits.rs', lines 26:2-28:3
-    Visibility: public -/
-def resolve.reference_visits.ReferenceVisits.follow
-  (visits : Std.Usize) : Result resolve.reference_visits.ReferenceVisits := do
-  ok { start := visits }
-
-/-- [fraktor_config_domain::resolve::reference_visits::{fraktor_config_domain::resolve::reference_visits::ReferenceVisits}::closes_cycle]:
-    Source: 'crates/config/domain/src/resolve/reference_visits.rs', lines 32:2-34:3
-    Visibility: public -/
-def resolve.reference_visits.ReferenceVisits.closes_cycle
-  (self : resolve.reference_visits.ReferenceVisits) (place : Std.Usize) :
-  Result Bool
-  := do
-  ok (place < self.start)
 
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3

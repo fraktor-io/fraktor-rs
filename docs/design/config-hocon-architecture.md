@@ -81,7 +81,8 @@ crates/config/domain/src/
   lib.rs
   text/        char_class.rs, path_expr.rs, path_error.rs, segment_span.rs, nesting_budget.rs
   literal/     number_shape.rs, escape_decoding.rs, keyword_prefix.rs, unquoted_rule.rs,
-               field_separator.rs, bool_word.rs, quote_decision.rs
+               field_separator.rs, bool_word.rs, quote_decision.rs, number_rendering.rs, render_key.rs,
+               copy_text.rs, text_place.rs
   concat/      concat_decision.rs, concat_kind.rs, index_key.rs
   units/       duration_unit.rs, memory_unit.rs, memory_size.rs, decimal_quantity.rs, unit_error.rs,
                unit_suffix.rs
@@ -89,14 +90,16 @@ crates/config/domain/src/
   resolve/     visit_stack.rs, visit_error.rs, resolve_verdict.rs, field_outcome.rs, cycle_verdict.rs,
                cycle_cut.rs, expansion_budget.rs, expansion_error.rs, stack_window.rs, stack_scope.rs,
                stack_exhaustion.rs, around_layer.rs, lookup_visibility.rs, lookup_place.rs, lookup_step.rs,
-               path_walk.rs, reference_chain.rs, object_carriers.rs, copy_form.rs
+               path_walk.rs, reference_chain.rs, object_carriers.rs, copy_form.rs, named_field.rs
+    cycle/     cycle_end.rs, reference_visits.rs
+    omission/  value_shape.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
                include_finding.rs, target_base.rs, url_rule.rs, url_verdict.rs, authority_rule.rs,
                byte_scan.rs, char_scan.rs, ipv6_rule.rs
 ```
 
-The largest directory holds 19 leaves (`resolve/`), and no prefix repeats more than 4 times (`include_`).
+The largest directory holds 20 leaves (`resolve/`), and no prefix repeats more than 4 times (`include_`).
 
 ### 3.3 Value objects and proof targets
 

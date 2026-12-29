@@ -4,9 +4,11 @@
 //! #3531, #3541, #3568).
 
 use fraktor_config_domain::resolve::{
-  omission::ValueShape, AroundLayer, CopyForm, CycleCut, CycleEnd, CycleVerdict, ExpansionBudget, ExpansionError,
-  FieldOutcome, LookupPlace, LookupStep, LookupVisibility, NamedField, ObjectCarriers, PathWalk, ReferenceChain,
-  ReferenceVisits, ResolveVerdict, StackExhaustion, StackScope, StackWindow, VisitError, VisitStack,
+  cycle::{CycleEnd, ReferenceVisits},
+  omission::ValueShape,
+  AroundLayer, CopyForm, CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupPlace,
+  LookupStep, LookupVisibility, NamedField, ObjectCarriers, PathWalk, ReferenceChain, ResolveVerdict, StackExhaustion,
+  StackScope, StackWindow, VisitError, VisitStack,
 };
 
 #[test]
