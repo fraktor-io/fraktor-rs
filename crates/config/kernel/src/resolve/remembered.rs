@@ -17,7 +17,7 @@ impl Remembered {
   /// `definition` is all that the field at `path` is made of.
   pub(super) fn new(slot: ResolvedSlot, path: &ConfigPath, definition: ConfigValue) -> Self {
     let written = match definition {
-      | ConfigValue::Unresolved(Unresolved::Copied { field, value }) if field == *path => *value,
+      | ConfigValue::Unresolved(Unresolved::Copied { field, value, .. }) if field == *path => *value,
       | other => other,
     };
     let append = matches!(written, ConfigValue::Unresolved(Unresolved::Concatenation(..))).then_some(written);

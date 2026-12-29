@@ -54,3 +54,4 @@ import ConfigResolve
 #print axioms fraktor_config_domain.cycle_end_spec
 #print axioms fraktor_config_domain.copied_entry_keeps_its_field_iff
 #print axioms fraktor_config_domain.copied_entry_closes_cycle_iff
+#print axioms fraktor_config_domain.copied_reading_answers_as_last_reference

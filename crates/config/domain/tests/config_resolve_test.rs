@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Unit and property tests for the judgments of `resolve` (#1012, #1015, #1021, #3128, #3186, #3512, #3513,
-//! #3531, #3541, #3568, #3632).
+//! #3531, #3541, #3568, #3631, #3632, #3649).
 
 use fraktor_config_domain::resolve::{
-  cycle::{CopiedEntry, CycleEnd, ReferenceVisits},
+  cycle::{CopiedEntry, CopiedReading, CycleEnd, ReferenceVisits},
   omission::ValueShape,
   AroundLayer, CopyForm, CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupPlace,
   LookupStep, LookupVisibility, NamedField, ObjectCarriers, PathWalk, ReferenceChain, ResolveVerdict, StackExhaustion,
@@ -520,6 +520,27 @@ fn an_entry_refers_to_itself_only_with_nothing_to_look_back_to() {
       }
     }
   }
+}
+
+#[test]
+fn a_copy_answers_as_the_last_reference_that_read_it() {
+  let (optional, required) = (CopiedReading::of_reference(true), CopiedReading::of_reference(false));
+  assert_eq!([optional, required], [CopiedReading::Optional, CopiedReading::Required]);
+  for reading in [CopiedReading::Entry, required, optional] {
+    assert_eq!(reading.read_again(CopiedReading::Entry), reading);
+    assert_eq!(reading.read_again(optional), optional);
+    assert_eq!(reading.read_again(required), required);
+    for is_entered in [false, true] {
+      assert_eq!(reading.needs_value(is_entered), reading == required && is_entered, "{reading:?}");
+      for is_in_cycle in [false, true] {
+        let ends = reading.ends_cycle(is_entered, is_in_cycle);
+        assert_eq!(ends, reading == optional && is_entered && is_in_cycle, "{reading:?} {is_entered} {is_in_cycle}");
+      }
+    }
+  }
+  let texts =
+    [CopiedReading::Entry, required, optional].map(|reading| [false, true].map(|v| reading.is_optional_in_text(v)));
+  assert_eq!(texts, [[false, true], [false, false], [true, true]]);
 }
 
 #[test]

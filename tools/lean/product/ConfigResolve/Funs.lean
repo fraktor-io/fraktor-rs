@@ -102,6 +102,79 @@ def resolve.cycle.copied_entry.CopiedEntry.decide
       else ok resolve.cycle.copied_entry.CopiedEntry.ClosesCycle
   else ok resolve.cycle.copied_entry.CopiedEntry.Missing
 
+/-- [fraktor_config_domain::resolve::cycle::copied_reading::{fraktor_config_domain::resolve::cycle::copied_reading::CopiedReading}::of_reference]:
+    Source: 'crates/config/domain/src/resolve/cycle/copied_reading.rs', lines 23:2-29:3
+    Visibility: public -/
+def resolve.cycle.copied_reading.CopiedReading.of_reference
+  (is_optional : Bool) :
+  Result resolve.cycle.copied_reading.CopiedReading
+  := do
+  if is_optional
+  then ok resolve.cycle.copied_reading.CopiedReading.Optional
+  else ok resolve.cycle.copied_reading.CopiedReading.Required
+
+/-- [fraktor_config_domain::resolve::cycle::copied_reading::{fraktor_config_domain::resolve::cycle::copied_reading::CopiedReading}::read_again]:
+    Source: 'crates/config/domain/src/resolve/cycle/copied_reading.rs', lines 34:2-39:3
+    Visibility: public -/
+def resolve.cycle.copied_reading.CopiedReading.read_again
+  (self : resolve.cycle.copied_reading.CopiedReading)
+  («by» : resolve.cycle.copied_reading.CopiedReading) :
+  Result resolve.cycle.copied_reading.CopiedReading
+  := do
+  match «by» with
+  | resolve.cycle.copied_reading.CopiedReading.Entry => ok self
+  | resolve.cycle.copied_reading.CopiedReading.Required =>
+    ok resolve.cycle.copied_reading.CopiedReading.Required
+  | resolve.cycle.copied_reading.CopiedReading.Optional =>
+    ok resolve.cycle.copied_reading.CopiedReading.Optional
+
+/-- [fraktor_config_domain::resolve::cycle::copied_reading::{fraktor_config_domain::resolve::cycle::copied_reading::CopiedReading}::ends_cycle]:
+    Source: 'crates/config/domain/src/resolve/cycle/copied_reading.rs', lines 45:2-47:3
+    Visibility: public -/
+def resolve.cycle.copied_reading.CopiedReading.ends_cycle
+  (self : resolve.cycle.copied_reading.CopiedReading) (is_entered : Bool)
+  (is_in_cycle : Bool) :
+  Result Bool
+  := do
+  let b ←
+    match self with
+    | resolve.cycle.copied_reading.CopiedReading.Entry => ok false
+    | resolve.cycle.copied_reading.CopiedReading.Required => ok false
+    | resolve.cycle.copied_reading.CopiedReading.Optional => ok true
+  if b
+  then if is_entered
+       then ok is_in_cycle
+       else ok false
+  else ok false
+
+/-- [fraktor_config_domain::resolve::cycle::copied_reading::{fraktor_config_domain::resolve::cycle::copied_reading::CopiedReading}::needs_value]:
+    Source: 'crates/config/domain/src/resolve/cycle/copied_reading.rs', lines 51:2-53:3
+    Visibility: public -/
+def resolve.cycle.copied_reading.CopiedReading.needs_value
+  (self : resolve.cycle.copied_reading.CopiedReading) (is_entered : Bool) :
+  Result Bool
+  := do
+  let b ←
+    match self with
+    | resolve.cycle.copied_reading.CopiedReading.Entry => ok false
+    | resolve.cycle.copied_reading.CopiedReading.Required => ok true
+    | resolve.cycle.copied_reading.CopiedReading.Optional => ok false
+  if b
+  then ok is_entered
+  else ok false
+
+/-- [fraktor_config_domain::resolve::cycle::copied_reading::{fraktor_config_domain::resolve::cycle::copied_reading::CopiedReading}::is_optional_in_text]:
+    Source: 'crates/config/domain/src/resolve/cycle/copied_reading.rs', lines 58:2-64:3
+    Visibility: public -/
+def resolve.cycle.copied_reading.CopiedReading.is_optional_in_text
+  (self : resolve.cycle.copied_reading.CopiedReading) (may_be_omitted : Bool) :
+  Result Bool
+  := do
+  match self with
+  | resolve.cycle.copied_reading.CopiedReading.Entry => ok may_be_omitted
+  | resolve.cycle.copied_reading.CopiedReading.Required => ok false
+  | resolve.cycle.copied_reading.CopiedReading.Optional => ok true
+
 /-- [fraktor_config_domain::resolve::cycle::cycle_end::{fraktor_config_domain::resolve::cycle::cycle_end::CycleEnd}::decide]:
     Source: 'crates/config/domain/src/resolve/cycle/cycle_end.rs', lines 24:2-32:3
     Visibility: public -/

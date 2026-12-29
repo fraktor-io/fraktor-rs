@@ -57657,6 +57657,44 @@
       "qnt_closure_hash": "71f7bba6fadfec0bd5dc61db2129ccd57dc0329494e4ae5cdb5df12a4f50d3e5",
       "itf_json_hash": "e1e4e62f066af7d22b69d052b862794eae5db0c34b47d8f1dbc18ef7940fde02"
     },
+    "config_copied_reading_contract/init": {
+      "spec": "crates/config/kernel/specs/interface/config_copied_reading_contract.qnt",
+      "trace": "itf-cache/traces/config_copied_reading_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "a570cbad0eea4a2c37164821126bba8706f9ebdbd5077266ee074b2e521f6336",
+      "itf_json_hash": "5632ec2a5cfaaace511650e29ec2f910991baa0048180b816a22681401ea3472"
+    },
+    "config_copied_reading_contract/mutantStepForgetsTheReading": {
+      "spec": "crates/config/kernel/specs/interface/config_copied_reading_contract.qnt",
+      "trace": "itf-cache/traces/config_copied_reading_contract/mutantStepForgetsTheReading.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepForgetsTheReading",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "a570cbad0eea4a2c37164821126bba8706f9ebdbd5077266ee074b2e521f6336",
+      "itf_json_hash": "4883f24159a5eee4f8867d6941f06f8d29cd06e87bc34c41b6e2fb16d9047fe3"
+    },
+    "config_copied_reading_contract/mutantStepOpensTheReference": {
+      "spec": "crates/config/kernel/specs/interface/config_copied_reading_contract.qnt",
+      "trace": "itf-cache/traces/config_copied_reading_contract/mutantStepOpensTheReference.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepOpensTheReference",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "a570cbad0eea4a2c37164821126bba8706f9ebdbd5077266ee074b2e521f6336",
+      "itf_json_hash": "ebaaff6add395a87d0f27560c7054812d643cd8e0f273153d0df4ec335dcc798"
+    },
     "config_force_overrides_contract/init": {
       "spec": "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt",
       "trace": "itf-cache/traces/config_force_overrides_contract/init.itf.json",

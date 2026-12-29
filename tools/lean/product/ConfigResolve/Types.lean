@@ -55,6 +55,15 @@ inductive resolve.cycle.copied_entry.CopiedEntry where
 | Missing : resolve.cycle.copied_entry.CopiedEntry
 | ClosesCycle : resolve.cycle.copied_entry.CopiedEntry
 
+/-- [fraktor_config_domain::resolve::cycle::copied_reading::CopiedReading]
+    Source: 'crates/config/domain/src/resolve/cycle/copied_reading.rs', lines 11:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.cycle.copied_reading.CopiedReading where
+| Entry : resolve.cycle.copied_reading.CopiedReading
+| Required : resolve.cycle.copied_reading.CopiedReading
+| Optional : resolve.cycle.copied_reading.CopiedReading
+
 /-- [fraktor_config_domain::resolve::cycle::cycle_end::CycleEnd]
     Source: 'crates/config/domain/src/resolve/cycle/cycle_end.rs', lines 7:0-14:1
     Visibility: public -/

@@ -4,6 +4,8 @@
 
 use alloc::{boxed::Box, string::String, vec::Vec};
 
+use fraktor_config_domain::resolve::cycle::CopiedReading;
+
 use crate::value::{ConcatPart, ConfigPath, ConfigValue, Origin};
 
 /// Unresolved expression node preserved in a [`ConfigValue`] tree until [`crate::Config::resolve`]
@@ -36,6 +38,8 @@ pub enum Unresolved {
     field: ConfigPath,
     /// The value, or the whole merge stack of the field.
     value: Box<ConfigValue>,
+    /// The reference that has read the field. The copy answers in its place.
+    reading: CopiedReading,
   },
 }
 
@@ -78,9 +82,10 @@ impl PartialEq for Unresolved {
       ) => a_path == b_path && a_keys == b_keys && a_opt == b_opt && a_list == b_list,
       | (Self::Concatenation(a, _), Self::Concatenation(b, _)) => a == b,
       | (Self::DelayedMerge(a, _), Self::DelayedMerge(b, _)) => a == b,
-      | (Self::Copied { field: a_field, value: a }, Self::Copied { field: b_field, value: b }) => {
-        a_field == b_field && a == b
-      },
+      | (
+        Self::Copied { field: a_field, value: a, reading: a_reading },
+        Self::Copied { field: b_field, value: b, reading: b_reading },
+      ) => a_field == b_field && a == b && a_reading == b_reading,
       | _ => false,
     }
   }

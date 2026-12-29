@@ -19,7 +19,7 @@ use fraktor_config_domain::{
   concat::{ConcatKind, IndexKey},
   literal::{EscapeDecoding, NumberShape},
   merge::{MergeDecision, ValueKind},
-  resolve::{omission::ValueShape, CopyForm, NamedField},
+  resolve::{cycle::CopiedReading, omission::ValueShape, CopyForm, NamedField},
   text::NestingBudget,
 };
 
@@ -298,6 +298,32 @@ impl ConfigValue {
     }
   }
 
+  /// Whether a reference in this value reads the field at `field`, a part of it, or an object around it.
+  pub(crate) fn leads_to(&self, field: &[String]) -> bool {
+    match self {
+      | Self::Object(object) => object.entries().values().any(|entry| entry.leads_to(field)),
+      | Self::List(items, _) => items.iter().any(|item| item.leads_to(field)),
+      | Self::Unresolved(Unresolved::Concatenation(parts, _)) => parts.iter().any(|part| part.value().leads_to(field)),
+      | Self::Unresolved(Unresolved::DelayedMerge(layers, _)) => layers.iter().any(|layer| layer.leads_to(field)),
+      | Self::Unresolved(Unresolved::Copied { field: from, value, .. }) => {
+        !CopyForm::is_free_reference(field.starts_with(from.segments()), from.segments().starts_with(field))
+          || value.leads_to(field)
+      },
+      | Self::Unresolved(Unresolved::Substitution { .. }) => !self.is_free_of(field),
+      | _ => false,
+    }
+  }
+
+  /// Lets a copy remember that a reference has read it once more.
+  pub(crate) fn read_by(self, by: CopiedReading) -> Self {
+    match self {
+      | Self::Unresolved(Unresolved::Copied { field, value, reading }) => {
+        Self::Unresolved(Unresolved::Copied { field, value, reading: reading.read_again(by) })
+      },
+      | other => other,
+    }
+  }
+
   /// Copies this value of the field at `path`. What depends on its place there keeps the name of its field.
   pub(crate) fn copied_from(self, path: &mut Vec<String>) -> Result<Self, ConfigError> {
     if self.is_free_of(path) || self.named_field(path) == NamedField::Itself {
@@ -305,7 +331,7 @@ impl ConfigValue {
     }
     let Self::Object(obj) = self else {
       let field = ConfigPath::from_segments(path.clone())?;
-      return Ok(Self::Unresolved(Unresolved::Copied { field, value: Box::new(self) }));
+      return Ok(Self::Unresolved(Unresolved::Copied { field, value: Box::new(self), reading: CopiedReading::Entry }));
     };
     let mut entries = BTreeMap::new();
     for (key, value) in obj.entries() {

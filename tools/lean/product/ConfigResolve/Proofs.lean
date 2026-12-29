@@ -5,7 +5,8 @@ import ConfigResolve.Spec
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
 `LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512;
 `ObjectCarriers`, #3513; `StackExhaustion`, #3531; `StackScope`, `CopyForm`, #3541;
-`NamedField`, `CycleEnd`, `ReferenceVisits`, `ValueShape`, #3568; `CopiedEntry`, #3632).
+`NamedField`, `CycleEnd`, `ReferenceVisits`, `ValueShape`, #3568; `CopiedEntry`, #3632;
+`CopiedReading`, #3631, #3649).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
 `lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`,
@@ -743,7 +744,8 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.around_layer resolve.copy_form resolve.cycle.copied_entry resolve.cycle.cycle_end
+open resolve.around_layer resolve.copy_form resolve.cycle.copied_entry resolve.cycle.copied_reading
+  resolve.cycle.cycle_end
   resolve.lookup_visibility resolve.named_field resolve.object_carriers resolve.path_walk
   resolve.cycle.reference_visits resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
 
@@ -1108,6 +1110,51 @@ theorem copied_entry_closes_cycle_iff {α : Type} (references : List Std.Usize)
     by_cases hf : layerField = entry <;> cases closes <;> cases below <;> simp [CopiedEntry.decide, hf]
   obtain ⟨last, hdecide, hlast⟩ := hend
   exact ⟨state, closes, last, hstate, hcloses, hdecide, by rw [← hiff]; exact hlast⟩
+
+/-- The reading of a copy after `reads`, the last of them first. `none` copies the object that has the value, and
+    `some optional` is a reference to the value itself. -/
+def readingAfter : List (Option Bool) → Result CopiedReading
+  | [] => ok .Entry
+  | none :: earlier => do let reading ← readingAfter earlier; reading.read_again .Entry
+  | some optional :: earlier => do
+    let reading ← readingAfter earlier
+    let by_reference ← CopiedReading.of_reference optional
+    reading.read_again by_reference
+
+/-- The reference that was followed last on the way to the value, `true` for `${?path}`. -/
+def lastReference (reads : List (Option Bool)) : Option Bool := (reads.filterMap id).head?
+
+/-- A copy answers as the last reference that has read its value, however often it was copied. It is left out of a cycle
+    exactly for `${?path}`, and a missing value is an error exactly for `${path}` (`optionalLoopEnds` in
+    `config_copied_reading_contract.qnt`, HOCON.md:714-717,849-853). Its text is that reference, so a second pass and
+    the text have the values of one pass (`modesAgree`). A value that no reference has read is optional in the text
+    exactly when it may be missing. -/
+theorem copied_reading_answers_as_last_reference (reads : List (Option Bool)) (entered inCycle mayBeOmitted : Bool) :
+    ∃ reading ends needs optional, readingAfter reads = ok reading ∧ reading.ends_cycle entered inCycle = ok ends ∧
+      reading.needs_value entered = ok needs ∧ reading.is_optional_in_text mayBeOmitted = ok optional ∧
+      (ends = true ↔ lastReference reads = some true ∧ entered = true ∧ inCycle = true) ∧
+      (needs = true ↔ lastReference reads = some false ∧ entered = true) ∧
+      (optional = true ↔ lastReference reads = some true ∨ (lastReference reads = none ∧ mayBeOmitted = true)) := by
+  have hread : ∃ reading, readingAfter reads = ok reading ∧
+      (reading = .Entry ↔ lastReference reads = none) ∧ (reading = .Required ↔ lastReference reads = some false) ∧
+      (reading = .Optional ↔ lastReference reads = some true) := by
+    induction reads with
+    | nil => exact ⟨.Entry, rfl, by simp [lastReference], by simp [lastReference], by simp [lastReference]⟩
+    | cons read earlier ih =>
+      obtain ⟨before, hbefore, hentry, hrequired, hoptional⟩ := ih
+      rcases read with _ | optional
+      · exact ⟨before, by simp [readingAfter, hbefore, CopiedReading.read_again],
+          by simpa [lastReference] using hentry, by simpa [lastReference] using hrequired,
+          by simpa [lastReference] using hoptional⟩
+      · cases optional
+        · exact ⟨.Required, by simp [readingAfter, hbefore, CopiedReading.read_again, CopiedReading.of_reference],
+            by simp [lastReference], by simp [lastReference], by simp [lastReference]⟩
+        · exact ⟨.Optional, by simp [readingAfter, hbefore, CopiedReading.read_again, CopiedReading.of_reference],
+            by simp [lastReference], by simp [lastReference], by simp [lastReference]⟩
+  obtain ⟨reading, hreading, hentry, hrequired, hoptional⟩ := hread
+  rw [← hrequired, ← hoptional, ← hentry]
+  cases reading <;> cases entered <;> cases inCycle <;> cases mayBeOmitted <;>
+    simp [hreading, CopiedReading.ends_cycle, CopiedReading.needs_value, CopiedReading.is_optional_in_text]
 
 /-- Apply the extracted transitions from the root of a document inward. -/
 def carriersAt : List Std.Usize → Result ObjectCarriers

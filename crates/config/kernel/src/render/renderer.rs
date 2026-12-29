@@ -74,8 +74,8 @@ impl Renderer {
       | ConfigValue::Object(object) => self.write_object(object),
       | ConfigValue::List(items, _) => self.write_list(items),
       | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => self.write_concatenation(parts),
-      | ConfigValue::Unresolved(Unresolved::Copied { field, value }) => {
-        self.out.push_str(if value.may_be_omitted() { "${?" } else { "${" });
+      | ConfigValue::Unresolved(Unresolved::Copied { field, value, reading }) => {
+        self.out.push_str(if reading.is_optional_in_text(value.may_be_omitted()) { "${?" } else { "${" });
         self.out.push_str(&field.render());
         self.out.push('}');
       },
@@ -270,7 +270,7 @@ impl Renderer {
   /// Puts the parts of a concatenation inside another one in its place, after the whitespace before it.
   fn flatten_parts<'a>(&self, parts: &'a [ConcatPart], flat: &mut Vec<(&'a str, Option<&'a ConfigValue>)>) {
     for part in parts {
-      let value = self.in_place(part.value(), TextPlace::Operand);
+      let value = self.in_part(part).0;
       if let ConfigValue::Unresolved(Unresolved::Concatenation(inner, _)) = value {
         flat.push((part.gap(), None));
         self.flatten_parts(inner, flat);
@@ -290,6 +290,20 @@ impl Renderer {
     }
   }
 
+  /// The text of an operand. An object that leads back to the field cannot stand there. It would be read as a part of
+  /// the field, so the reference that it was found with is written again.
+  fn in_part<'a>(&self, part: &'a ConcatPart) -> Written<'a> {
+    let written = self.written(part.value(), TextPlace::Operand);
+    let Some(reference @ ConfigValue::Unresolved(Unresolved::Substitution { path, .. })) = part.reference() else {
+      return written;
+    };
+    let refers_back = matches!(part.value(), ConfigValue::Object(_)) && part.value().leads_to(&self.field);
+    match CopyText::decide(TextPlace::Operand, false, !is_free(path.segments(), &self.field), refers_back) {
+      | CopyText::Value => written,
+      | CopyText::Reference => (reference, vec![path]),
+    }
+  }
+
   /// Puts the value in the place of its copy where [`CopyText`] allows it. A copy that is left is written as a reference.
   fn written<'a>(&self, value: &'a ConfigValue, place: TextPlace) -> Written<'a> {
     let paths_in = |values: &mut dyn Iterator<Item = (&'a ConfigValue, TextPlace)>| {
@@ -302,13 +316,13 @@ impl Renderer {
       | ConfigValue::List(items, _) => (value, paths_in(&mut items.iter().map(|item| (item, TextPlace::Lowest)))),
       | ConfigValue::Unresolved(Unresolved::Substitution { path, .. }) => (value, vec![path]),
       | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
-        (value, paths_in(&mut parts.iter().map(|part| (part.value(), TextPlace::Operand))))
+        (value, parts.iter().flat_map(|part| self.in_part(part).1).collect())
       },
       | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => match layers.as_slice() {
         | [layer] => self.written(layer, place),
         | _ => (value, paths_in(&mut layers_at(layers, place))),
       },
-      | ConfigValue::Unresolved(Unresolved::Copied { field, value: copied }) => {
+      | ConfigValue::Unresolved(Unresolved::Copied { field, value: copied, .. }) => {
         let (text, paths) = self.written(copied, place);
         let refers_back = paths.iter().any(|path| !is_free(path.segments(), field.segments()));
         match CopyText::decide(place, is_delayed_merge(text), field.segments() == self.field, refers_back) {
