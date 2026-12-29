@@ -22,8 +22,8 @@ use std::{
   time::{Duration, Instant},
 };
 
-use super::{drive_mode_with_timeout, WakeLatch};
-use crate::{dilated, tck::TckMode};
+use super::{dilated, drive_mode_with_timeout, WakeLatch};
+use crate::TckMode;
 
 struct SelfWakingForever;
 

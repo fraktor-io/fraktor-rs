@@ -144,7 +144,8 @@ keep shutdown waiting. The `new` and `plugin_settings` constructors that take a
 | `fraktor-testkit` | `std` | `fraktorspec`, `test_kit`, `test_actor_ref`, `test_fsm_ref`, `event_filter`, `manual_scheduler`, `DefaultTimeout`, `ImplicitSender` |
 | `fraktor-stream-testkit` | `std` | `testkit` (`TestSubscriber`, `TestPublisher`, `TestSink`, `GraphSourceProbe`) |
 | `fraktor-remote-testkit` | `std` | `FakeClock`, `FakeTimer`, and `FakeTransport` |
-| `fraktor-persistence-testkit` | `std` | `memory`, `fault`, `tck` |
+| `fraktor-persistence-testkit` | `std` | `memory`, `fault` |
+| `fraktor-persistence-tck` | `std` | `JournalTck`, `SnapshotStoreTck`, `DurableStateStoreTck`, `TckMode`, `drive_port_future`, `file_dispatcher` |
 | `fraktor-testkit-itf` (in `tools/`) | `std` | `cache`, `replay` |
 | `fraktor-testkit-pbt` (in `tools/`) | `std` | `boundary`, `corpus`, `rng`, `runner`, `shrink` |
 

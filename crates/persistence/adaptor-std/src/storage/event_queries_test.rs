@@ -20,7 +20,7 @@ use fraktor_persistence_port::{
   journal::{JournalRecord, JournalWriteBatch},
   read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
 };
-use fraktor_persistence_testkit::tck::file_dispatcher;
+use fraktor_persistence_tck::file_dispatcher;
 
 use crate::storage::{file_journal::FileJournal, tag_index::Window};
 

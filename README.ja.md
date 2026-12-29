@@ -182,7 +182,8 @@ fn main() {
 | `fraktor-testkit-typed` | 型付きアクターを試験する `BehaviorTestKit`・`ActorTestKit`・`TestProbe`・`LoggingTestKit`。 | `std` |
 | `fraktor-stream-testkit` | ストリームのテスト用プローブ（`TestSubscriber`・`TestPublisher`・`TestSink`）。 | `std` |
 | `fraktor-remote-testkit` | リモート通信の試験に使う決定論的なフェイク時計・タイマー・トランスポート port。 | `std` |
-| `fraktor-persistence-testkit` | インメモリのプラグイン・障害の注入・外部の永続化プラグイン向けの適合テスト。 | `std` |
+| `fraktor-persistence-testkit` | 永続アクターの試験に使うインメモリのプラグインと障害の注入。 | `std` |
+| `fraktor-persistence-tck` | 外部の永続化プラグイン向けの適合テスト（TCK）。 | `std` |
 
 **Port & Adaptor の仕組み。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` か `fraktor-actor-adaptor-tokio` が環境ごとの実装を渡します。最終的なバイナリがリンクする実行ホストは 1 つです。アクターカーネルは `fraktor-actor-port` にしか依存しないため、同じコードを標準ライブラリのある環境でも `thumbv7em-none-eabihf` のような組み込みターゲットでもビルドできます。実行ホストはアクターシステムの UID 生成に使う乱数源（`ExecutionHost::random_u64`）も担うため、`std` なしの環境ではプラットフォームの乱数源を読むアダプターが必要です。`fraktor-actor` の `wasm` と `embassy` の feature は、このアダプターをリンクします。Embassy では、アプリケーションが先に `EmbassyExecutionHost::set_random_provider` で乱数源を登録します。`std` もこの 2 つの feature も使わずに組んだバンドルは、システム生成時に panic する仮のホストをリンクします。
 

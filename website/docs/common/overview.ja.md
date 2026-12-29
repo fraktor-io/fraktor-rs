@@ -125,7 +125,8 @@
 | `fraktor-testkit-typed` | `BehaviorTestKit`、`ActorTestKit`、`TestProbe`、`LoggingTestKit` | `std` |
 | `fraktor-stream-testkit` | `TestSubscriber`、`TestPublisher`、`TestSink` のストリームプローブ | `std` |
 | `fraktor-remote-testkit` | `FakeClock`、`FakeTimer`、`FakeTransport` | `std` |
-| `fraktor-persistence-testkit` | インメモリのプラグイン、障害の注入、外部プラグイン向けの適合テスト | `std` |
+| `fraktor-persistence-testkit` | 永続アクターのテストに使うインメモリのプラグインと障害の注入 | `std` |
+| `fraktor-persistence-tck` | 外部の永続化プラグイン向けの適合テスト（TCK） | `std` |
 
 ## 関連ページ
 

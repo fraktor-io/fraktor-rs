@@ -646,6 +646,7 @@ dependencies = [
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
  "fraktor-persistence-query",
+ "fraktor-persistence-tck",
  "fraktor-persistence-testkit",
  "fraktor-stream-kernel",
  "fraktor-stream-testkit",
@@ -665,6 +666,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
+ "fraktor-persistence-tck",
  "fraktor-persistence-testkit",
  "fraktor-testkit",
  "fraktor-testkit-itf",
@@ -706,6 +708,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-port",
+ "fraktor-persistence-tck",
  "fraktor-persistence-testkit",
  "fraktor-stream",
  "fraktor-stream-kernel",
@@ -718,18 +721,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "fraktor-persistence-testkit"
+name = "fraktor-persistence-tck"
 version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
+ "fraktor-persistence-kernel",
+ "fraktor-persistence-port",
+]
+
+[[package]]
+name = "fraktor-persistence-testkit"
+version = "0.2.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-adaptor-std",
+ "fraktor-actor-kernel",
  "fraktor-actor-typed-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
  "fraktor-persistence-query",
+ "fraktor-persistence-tck",
  "fraktor-persistence-typed-kernel",
  "fraktor-stream-kernel",
  "fraktor-stream-testkit",

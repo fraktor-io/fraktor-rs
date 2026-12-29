@@ -1124,6 +1124,9 @@ pub const fn fraktor_persistence_query::DurableStateChange::offset(&self) -> &Of
 pub const fn fraktor_persistence_query::DurableStateChange::persistence_id(&self) -> &PersistenceId	persistence-durable-state-store-query
 pub const fn fraktor_persistence_query::PersistenceQuery::new(registry: Arc<R>, settings: ReadJournalSettings) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_query::PortReadJournal::new(port: Arc<P>, settings: ReadJournalSettings) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_tck::TckMode::all() -> [Self; 4]	persistence-tck
+pub const fn fraktor_persistence_tck::TckMode::uses_async_await(self) -> bool	persistence-tck
+pub const fn fraktor_persistence_tck::TckMode::uses_erased(self) -> bool	persistence-tck
 pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::assert_timeout(&self) -> Duration	persistence-actor-testkit
 pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::new() -> Self	persistence-actor-testkit
 pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::poll_interval(&self) -> Duration	persistence-actor-testkit
@@ -1139,9 +1142,6 @@ pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with
 pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_commands(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
 pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_equality(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
 pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_state(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
-pub const fn fraktor_persistence_testkit::tck::TckMode::all() -> [Self; 4]	persistence-testkit
-pub const fn fraktor_persistence_testkit::tck::TckMode::uses_async_await(self) -> bool	persistence-testkit
-pub const fn fraktor_persistence_testkit::tck::TckMode::uses_erased(self) -> bool	persistence-testkit
 pub const fn fraktor_persistence_typed_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_typed_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_typed_domain::StateRevision::new(raw: u64) -> Self	data-value
@@ -3093,6 +3093,7 @@ pub enum fraktor_persistence_port::read_journal::ReadJournalOffset	data-value
 pub enum fraktor_persistence_port::snapshot::SnapshotError	data-value
 pub enum fraktor_persistence_query::DurableStateChange<A = Vec<u8>>	persistence-durable-state-store-query
 pub enum fraktor_persistence_query::Offset	persistence-query-cursor
+pub enum fraktor_persistence_tck::TckMode	persistence-tck
 pub enum fraktor_persistence_testkit::fault::DurableStateFault	persistence-testkit
 pub enum fraktor_persistence_testkit::fault::JournalFault	persistence-testkit
 pub enum fraktor_persistence_testkit::fault::SnapshotFault	persistence-testkit
@@ -3100,7 +3101,6 @@ pub enum fraktor_persistence_testkit::kit::JournalOperation	persistence-actor-te
 pub enum fraktor_persistence_testkit::kit::ProcessingResult	persistence-actor-testkit
 pub enum fraktor_persistence_testkit::kit::SnapshotOperation	persistence-actor-testkit
 pub enum fraktor_persistence_testkit::kit::TestKitError	persistence-actor-testkit
-pub enum fraktor_persistence_testkit::tck::TckMode	persistence-testkit
 pub enum fraktor_persistence_typed_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_typed_domain::durable_state::CommandDisposition	persistence-durable-state-behavior
 pub enum fraktor_persistence_typed_domain::durable_state::PrimaryEffect<S>	persistence-durable-state-behavior
@@ -6541,6 +6541,15 @@ pub fn fraktor_persistence_query::DurableStateStoreQuery::current_changes(&self,
 pub fn fraktor_persistence_query::PersistenceId::as_str(&self) -> &str	persistence-query-cursor
 pub fn fraktor_persistence_query::PersistenceId::new(name: impl Into<String>) -> Option<Self>	persistence-query-cursor
 pub fn fraktor_persistence_query::PersistenceQuery::read_journal_for(&self, id: &PersistencePluginId) -> Option<RegistryReadJournal<R>>	persistence-query-cursor
+pub fn fraktor_persistence_tck::DurableStateStoreTck::run<S: DurableStateStorePort>(mut factory: impl FnMut() -> S)	persistence-tck
+pub fn fraktor_persistence_tck::DurableStateStoreTck::run_mode<S: DurableStateStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-tck
+pub fn fraktor_persistence_tck::JournalTck::run<J: JournalPort>(mut factory: impl FnMut() -> J)	persistence-tck
+pub fn fraktor_persistence_tck::JournalTck::run_mode<J: JournalPort>(mode: TckMode, mut factory: impl FnMut() -> J)	persistence-tck
+pub fn fraktor_persistence_tck::JournalTck::verify_replay_failure<J: JournalPort>(journal: J, mode: TckMode, persistence_id: &str, expected_prefix: &[JournalRecord]) -> JournalError	persistence-tck
+pub fn fraktor_persistence_tck::SnapshotStoreTck::run<S: SnapshotStorePort>(mut factory: impl FnMut() -> S)	persistence-tck
+pub fn fraktor_persistence_tck::SnapshotStoreTck::run_mode<S: SnapshotStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-tck
+pub fn fraktor_persistence_tck::drive_port_future<F: PortFuture>(future: F, timeout: Duration) -> Option<F::Output>	persistence-tck
+pub fn fraktor_persistence_tck::file_dispatcher() -> Arc<dyn TaskExecutor>	persistence-tck
 pub fn fraktor_persistence_testkit::dilated(duration: Duration) -> Duration	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::is_parked(&self) -> bool	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::new() -> Self	persistence-testkit
@@ -6657,15 +6666,6 @@ pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::run_
 pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::run_command_with_reply<R>(&mut self, make: impl FnOnce(ActorRef<R>) -> M) -> CommandResultWithReply<M, S, R> where R: Clone + Debug + PartialEq + Send + Sync + 'static	persistence-durable-state-behavior-test-kit
 pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::state(&self) -> S	persistence-durable-state-behavior-test-kit
 pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::with_settings(actors: &'a ActorTestKit<T>, store: Arc<InMemoryDurableStateStore>, behavior: Behavior<M>, settings: SerializationSettings) -> Self	persistence-durable-state-behavior-test-kit
-pub fn fraktor_persistence_testkit::tck::DurableStateStoreTck::run<S: DurableStateStorePort>(mut factory: impl FnMut() -> S)	persistence-testkit
-pub fn fraktor_persistence_testkit::tck::DurableStateStoreTck::run_mode<S: DurableStateStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-testkit
-pub fn fraktor_persistence_testkit::tck::JournalTck::run<J: JournalPort>(mut factory: impl FnMut() -> J)	persistence-testkit
-pub fn fraktor_persistence_testkit::tck::JournalTck::run_mode<J: JournalPort>(mode: TckMode, mut factory: impl FnMut() -> J)	persistence-testkit
-pub fn fraktor_persistence_testkit::tck::JournalTck::verify_replay_failure<J: JournalPort>(journal: J, mode: TckMode, persistence_id: &str, expected_prefix: &[JournalRecord]) -> JournalError	persistence-testkit
-pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run<S: SnapshotStorePort>(mut factory: impl FnMut() -> S)	persistence-testkit
-pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run_mode<S: SnapshotStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-testkit
-pub fn fraktor_persistence_testkit::tck::drive_port_future<F: PortFuture>(future: F, timeout: Duration) -> Option<F::Output>	persistence-testkit
-pub fn fraktor_persistence_testkit::tck::file_dispatcher() -> Arc<dyn TaskExecutor>	persistence-testkit
 pub fn fraktor_persistence_testkit::test_time_factor() -> f64	persistence-testkit
 pub fn fraktor_persistence_typed::PersistenceTypedBundle::bind<M, E, S>(&self, behavior: EventSourcedBehavior<M, E, S>) -> EventSourcedBehavior<M, E, S> where M: Clone + Send + 'static, E: Send + 'static, S: Clone + Send + Sync + 'static	persistence-typed-bundle
 pub fn fraktor_persistence_typed::PersistenceTypedBundle::file(root: impl AsRef<Path>, journal_id: PersistencePluginId, snapshot_store_id: PersistencePluginId) -> Self	persistence-typed-bundle
@@ -10941,6 +10941,10 @@ pub fraktor_persistence_query::Offset::Sequence(u64)	persistence-query-cursor
 pub fraktor_persistence_query::Offset::TimeBasedUuid(Box<str>)	persistence-query-cursor
 pub fraktor_persistence_query::ReadJournalSettings::page_size: NonZeroUsize	persistence-query-cursor
 pub fraktor_persistence_query::ReadJournalSettings::refresh_interval: Duration	persistence-query-cursor
+pub fraktor_persistence_tck::TckMode::DirectAsync	persistence-tck
+pub fraktor_persistence_tck::TckMode::DirectSync	persistence-tck
+pub fraktor_persistence_tck::TckMode::ErasedAsync	persistence-tck
+pub fraktor_persistence_tck::TckMode::ErasedSync	persistence-tck
 pub fraktor_persistence_testkit::fault::DurableStateFault::DeleteFail(DurableStateError)	persistence-testkit
 pub fraktor_persistence_testkit::fault::DurableStateFault::GetFail(DurableStateError)	persistence-testkit
 pub fraktor_persistence_testkit::fault::DurableStateFault::UpsertFail(DurableStateError)	persistence-testkit
@@ -10972,10 +10976,6 @@ pub fraktor_persistence_testkit::kit::TestKitError::ExpectedRejection	persistenc
 pub fraktor_persistence_testkit::kit::TestKitError::Extension(String)	persistence-actor-testkit
 pub fraktor_persistence_testkit::kit::TestKitError::PluginNotConfigured { plugin_id: String, reason: String }	persistence-actor-testkit
 pub fraktor_persistence_testkit::kit::TestKitError::Serialization(String)	persistence-actor-testkit
-pub fraktor_persistence_testkit::tck::TckMode::DirectAsync	persistence-testkit
-pub fraktor_persistence_testkit::tck::TckMode::DirectSync	persistence-testkit
-pub fraktor_persistence_testkit::tck::TckMode::ErasedAsync	persistence-testkit
-pub fraktor_persistence_testkit::tck::TckMode::ErasedSync	persistence-testkit
 pub fraktor_persistence_typed_domain::PersistenceMode::Deferred	data-value
 pub fraktor_persistence_typed_domain::PersistenceMode::Ephemeral	data-value
 pub fraktor_persistence_typed_domain::PersistenceMode::Persisted	data-value
@@ -12747,7 +12747,6 @@ pub mod fraktor_persistence_testkit::fault	namespace
 pub mod fraktor_persistence_testkit::kit	persistence-actor-testkit
 pub mod fraktor_persistence_testkit::memory	namespace
 pub mod fraktor_persistence_testkit::state_kit	persistence-durable-state-behavior-test-kit
-pub mod fraktor_persistence_testkit::tck	namespace
 pub mod fraktor_persistence_typed_domain::durable_state	persistence-durable-state-behavior
 pub mod fraktor_persistence_typed_domain::effector	namespace
 pub mod fraktor_persistence_typed_domain::event_sourcing	namespace
@@ -13695,6 +13694,9 @@ pub struct fraktor_persistence_query::PersistenceId	persistence-query-cursor
 pub struct fraktor_persistence_query::PersistenceQuery<R>	persistence-query-cursor
 pub struct fraktor_persistence_query::PortReadJournal<P, Selection = ()>	persistence-query-cursor
 pub struct fraktor_persistence_query::ReadJournalSettings	persistence-query-cursor
+pub struct fraktor_persistence_tck::DurableStateStoreTck	persistence-tck
+pub struct fraktor_persistence_tck::JournalTck	persistence-tck
+pub struct fraktor_persistence_tck::SnapshotStoreTck	persistence-tck
 pub struct fraktor_persistence_testkit::fault::WakeGate	persistence-testkit
 pub struct fraktor_persistence_testkit::kit::PersistenceTestKit	persistence-actor-testkit
 pub struct fraktor_persistence_testkit::kit::PersistenceTestKitPlugin	persistence-actor-testkit
@@ -13712,9 +13714,6 @@ pub struct fraktor_persistence_testkit::state_kit::CommandResultWithReply<M, S, 
 pub struct fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit<'a, M: Send + 'static, S: Send + Debug + 'static, T: Send + 'static>	persistence-durable-state-behavior-test-kit
 pub struct fraktor_persistence_testkit::state_kit::RestartResult<S>	persistence-durable-state-behavior-test-kit
 pub struct fraktor_persistence_testkit::state_kit::SerializationSettings	persistence-durable-state-behavior-test-kit
-pub struct fraktor_persistence_testkit::tck::DurableStateStoreTck	persistence-testkit
-pub struct fraktor_persistence_testkit::tck::JournalTck	persistence-testkit
-pub struct fraktor_persistence_testkit::tck::SnapshotStoreTck	persistence-testkit
 pub struct fraktor_persistence_typed::PersistenceTypedBundle	persistence-typed-bundle
 pub struct fraktor_persistence_typed_domain::StateRevision	data-value
 pub struct fraktor_persistence_typed_domain::durable_state::EffectPlan<S>	persistence-durable-state-behavior

@@ -41,10 +41,10 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
+use fraktor_persistence_tck::drive_port_future;
 use fraktor_persistence_testkit::{
   dilated,
   memory::{InMemoryJournal, InMemorySnapshotStore},
-  tck::drive_port_future,
 };
 use fraktor_testkit::test_kit::TestProbe;
 use support::{system_with_persistence, write_request, TokioTimerJournal};

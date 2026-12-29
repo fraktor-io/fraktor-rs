@@ -21,7 +21,7 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 
-use crate::tck::{driver::drive_mode, TckMode};
+use crate::{driver::drive_mode, TckMode};
 
 enum SnapshotTarget<S> {
   Direct(S),

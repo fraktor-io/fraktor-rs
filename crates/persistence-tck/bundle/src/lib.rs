@@ -14,7 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reusable third-party Plugin TCK conformance suites for `fraktor-persistence-port` traits.
+//! Reusable third-party Plugin TCK conformance suites for `fraktor-persistence-port` traits (#886, #944).
+//!
+//! A plugin author adds this crate as a dev-dependency and runs [`JournalTck`], [`SnapshotStoreTck`], and
+//! [`DurableStateStoreTck`] against the plugin. In-memory plugins and fault injection are in
+//! `fraktor-persistence-testkit`.
+
+#![deny(
+  clippy::doc_markdown,
+  clippy::empty_docs,
+  clippy::doc_lazy_continuation,
+  clippy::suspicious_doc_comments,
+  clippy::needless_doctest_main
+)]
 
 mod driver;
 mod durable_state_store_tck;

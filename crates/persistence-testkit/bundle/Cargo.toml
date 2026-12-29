@@ -7,8 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "In-memory persistence plugins, fault-injection hooks, and third-party Plugin TCK conformance suites for fraktor-rs"
-keywords = ["actor", "persistence", "testing", "testkit", "tck"]
+description = "In-memory persistence plugins and fault-injection hooks for fraktor-rs"
+keywords = ["actor", "persistence", "testing", "testkit"]
 categories = ["development-tools::testing", "concurrency"]
 publish = false
 exclude = ["**/*.qnt"]
@@ -18,9 +18,7 @@ workspace = true
 
 [dependencies]
 fraktor-actor.workspace = true
-fraktor-actor-adaptor-std.workspace = true
 fraktor-actor-kernel.workspace = true
-fraktor-actor-port.workspace = true
 fraktor-actor-typed-kernel.workspace = true
 fraktor-persistence-domain.workspace = true
 fraktor-persistence-kernel.workspace = true
@@ -29,7 +27,9 @@ fraktor-persistence-typed-kernel.workspace = true
 fraktor-testkit-typed.workspace = true
 
 [dev-dependencies]
+fraktor-actor-adaptor-std.workspace = true
 fraktor-persistence-query.workspace = true
+fraktor-persistence-tck.workspace = true
 fraktor-stream-kernel.workspace = true
 fraktor-stream-testkit.workspace = true
 fraktor-testkit.workspace = true

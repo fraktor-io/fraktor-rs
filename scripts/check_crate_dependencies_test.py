@@ -318,18 +318,28 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-persistence-kernel", None),
                 ("fraktor-persistence-domain", None),
                 ("fraktor-persistence-port", None),
+                ("fraktor-persistence-tck", "dev"),
                 ("fraktor-persistence-testkit", "dev"),
+            ),
+            package(
+                "fraktor-persistence-tck",
+                ("fraktor-actor", None),
+                ("fraktor-actor-adaptor-std", None),
+                ("fraktor-actor-kernel", None),
+                ("fraktor-actor-port", None),
+                ("fraktor-persistence-kernel", None),
+                ("fraktor-persistence-port", None),
             ),
             package(
                 "fraktor-persistence-testkit",
                 ("fraktor-actor", None),
-                ("fraktor-actor-port", None),
                 ("fraktor-actor-typed-kernel", None),
                 ("fraktor-persistence-kernel", None),
                 ("fraktor-persistence-domain", None),
                 ("fraktor-persistence-port", None),
                 ("fraktor-persistence-typed-kernel", None),
                 ("fraktor-testkit-typed", None),
+                ("fraktor-persistence-tck", "dev"),
             ),
             package("fraktor-testkit-itf"),
             package("fraktor-testkit-pbt"),
@@ -410,6 +420,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-persistence-domain is missing from Cargo metadata",
                 "fraktor-persistence-kernel is missing from Cargo metadata",
                 "fraktor-persistence-query is missing from Cargo metadata",
+                "fraktor-persistence-tck is missing from Cargo metadata",
                 "fraktor-persistence-testkit is missing from Cargo metadata",
                 "fraktor-persistence-typed is missing from Cargo metadata",
                 "fraktor-persistence-typed-domain is missing from Cargo metadata",
@@ -517,6 +528,7 @@ class CrateDependenciesTest(unittest.TestCase):
             "fraktor-persistence-domain",
             "fraktor-persistence-query",
             "fraktor-persistence-adaptor-std",
+            "fraktor-persistence-tck",
             "fraktor-persistence-testkit",
             "fraktor-persistence",
             "fraktor-persistence-typed",
@@ -532,7 +544,7 @@ class CrateDependenciesTest(unittest.TestCase):
                     )
 
     def test_the_classic_persistence_crates_never_reach_the_typed_one(self) -> None:
-        sources = ("kernel", "domain", "typed-domain", "query", "adaptor-std", "testkit")
+        sources = ("kernel", "domain", "typed-domain", "query", "adaptor-std", "tck", "testkit")
         targets = ("fraktor-persistence-typed", "fraktor-persistence-typed-kernel")
         for source, target, kind in itertools.product(sources, targets, KINDS):
             if (source, target) == ("testkit", "fraktor-persistence-typed-kernel"):
@@ -543,6 +555,17 @@ class CrateDependenciesTest(unittest.TestCase):
                 self.assertEqual(
                     violations(metadata), [f"fraktor-persistence-{source} depends on {target} ({kind or 'normal'})"]
                 )
+
+    def test_the_conformance_suites_never_reach_the_test_kit(self) -> None:
+        # `persistenceTestkit` uses `persistenceTck % Test`, and never the other way round (`build.sbt:340-353`, #3684).
+        forbidden = [("tck", "testkit", kind) for kind in KINDS]
+        forbidden += [("testkit", "tck", kind) for kind in KINDS if kind != "dev"]
+        for source, target, kind in forbidden:
+            with self.subTest(source=source, target=target, kind=kind):
+                source_name, target_name = f"fraktor-persistence-{source}", f"fraktor-persistence-{target}"
+                metadata = workspace(package("fraktor-actor-adaptor-std"))
+                metadata["packages"].append(package(source_name, (target_name, kind)))
+                self.assertEqual(violations(metadata), [f"{source_name} depends on {target_name} ({kind or 'normal'})"])
 
     def test_the_persistence_bundle_does_not_reach_the_domain(self) -> None:
         for source in ("fraktor-persistence", "fraktor-persistence-adaptor-tokio", "unlisted-package"):

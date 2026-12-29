@@ -24,11 +24,11 @@ use fraktor_persistence_port::{
   read_journal::{QueryPage, ReadJournalChange, ReadJournalError, ReadJournalOffset, ReadJournalPort},
   PortFuture,
 };
+use fraktor_persistence_tck::drive_port_future;
 use fraktor_persistence_testkit::{
   dilated,
   fault::{DurableStateFault, JournalFault, WakeGate},
   memory::{InMemoryDurableStateStore, InMemoryJournal, InMemoryReadJournal},
-  tck::drive_port_future,
 };
 
 const START: ReadJournalOffset = ReadJournalOffset::NoOffset;
