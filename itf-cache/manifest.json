@@ -46869,8 +46869,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "e475b907ef3dfcc76a5be63682d89a34090e491455f56883989a2ec3a3a8dcc9",
-      "itf_json_hash": "4a13e573ee252b73f376cc0fa60214b3cdd51fa21647b7177385106c1444c911"
+      "qnt_closure_hash": "380fe9fdc08629522a7505295a3ca99912b32efcb1fd1eaf598c802d48c22c0b",
+      "itf_json_hash": "147cf617cc257c0e0cff5486c583ec803cd63bf116f64cc82fc3762d30be51ab"
     },
     "tokio_dispatcher_end_impl/startWithoutThreads": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -46882,8 +46882,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "e475b907ef3dfcc76a5be63682d89a34090e491455f56883989a2ec3a3a8dcc9",
-      "itf_json_hash": "0673980ff4d509100b35ed92411a67797582bf2bd33a4077fa439723252317f5"
+      "qnt_closure_hash": "380fe9fdc08629522a7505295a3ca99912b32efcb1fd1eaf598c802d48c22c0b",
+      "itf_json_hash": "8921b53c58ab9866ed05a4377a493a7ac7c3b2de840df4d3fbe5ee4d0f21b70a"
     },
     "tokio_dispatcher_end_impl/start__mutantStepCloseRetires": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -46895,8 +46895,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "e475b907ef3dfcc76a5be63682d89a34090e491455f56883989a2ec3a3a8dcc9",
-      "itf_json_hash": "51172020049dbea187687f5aa88b90f682693a86eafb9d25cd6a8f34797f5a8b"
+      "qnt_closure_hash": "380fe9fdc08629522a7505295a3ca99912b32efcb1fd1eaf598c802d48c22c0b",
+      "itf_json_hash": "f23f8dd723cd7237b6e85b324c19c380a9b31df0fdc1441176920abebd11b181"
     },
     "tokio_dispatcher_end_impl/start__mutantStepEndDropsTasks": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -46908,8 +46908,8 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "e475b907ef3dfcc76a5be63682d89a34090e491455f56883989a2ec3a3a8dcc9",
-      "itf_json_hash": "4f01ab9c9b50410f3824c122b19d86b76b43c18dd67194bee3193560b1b88944"
+      "qnt_closure_hash": "380fe9fdc08629522a7505295a3ca99912b32efcb1fd1eaf598c802d48c22c0b",
+      "itf_json_hash": "d7f029700247b6331755ea9223fc0b5ccdf7d299ce87993d6ffe94c2e0f276f3"
     },
     "tokio_dispatcher_end_impl/start__mutantStepEndUnheard": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
@@ -46921,8 +46921,34 @@
       "max_samples": 40,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "e475b907ef3dfcc76a5be63682d89a34090e491455f56883989a2ec3a3a8dcc9",
-      "itf_json_hash": "972d6a5456d7686ed6a675911284b8d3a8f76e2616f5a6bc92904d6758e3e731"
+      "qnt_closure_hash": "380fe9fdc08629522a7505295a3ca99912b32efcb1fd1eaf598c802d48c22c0b",
+      "itf_json_hash": "be38b584161c1f82badef8877aec17d33e0f3d04c81515b38a1606ba2beeada7"
+    },
+    "tokio_dispatcher_end_impl/start__mutantStepWaitForLast": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/start__mutantStepWaitForLast.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "mutantStepWaitForLast",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "380fe9fdc08629522a7505295a3ca99912b32efcb1fd1eaf598c802d48c22c0b",
+      "itf_json_hash": "4deb2d897e1457cd2f013bf6b561cef3321a817e0704debc495b02ba3a24582f"
+    },
+    "tokio_dispatcher_end_impl/start__retirementStep": {
+      "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt",
+      "trace": "itf-cache/traces/tokio_dispatcher_end_impl/start__retirementStep.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "retirementStep",
+      "seed": "0x3601",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "380fe9fdc08629522a7505295a3ca99912b32efcb1fd1eaf598c802d48c22c0b",
+      "itf_json_hash": "7e8c2952ea7c0b5324f04b3f788cba80c5af27840c68748c72c3eeb1d12ae681"
     },
     "tokio_dispatcher_impl/start__finishWithoutYieldStep": {
       "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_impl.qnt",

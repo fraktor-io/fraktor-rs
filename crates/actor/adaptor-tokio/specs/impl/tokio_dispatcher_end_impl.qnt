@@ -11,7 +11,7 @@
 // the same time, also on a runtime with one worker.
 //
 // The end of the runtime drops the workers that are tasks, and tells the threads to
-// leave after their current task. The last worker to leave asks for one thread that
+// leave together once no task runs. The last worker to leave asks for one thread that
 // does not depend on the runtime (`RunQueue::leave`). When the system does not start
 // it, the queue closes and its tasks are dropped.
 //
@@ -28,7 +28,7 @@
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:135-171, actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:597-624, actor/src/main/resources/reference.conf:388-400, actor/src/main/resources/reference.conf:476-486
-// spec: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:332-345
+// spec: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:332-345, actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:561-585
 // Differences: a runtime that ends before the system takes its workers with it. One thread takes their place, and the tasks that wait are dropped only when the system starts no thread.
 module tokio_dispatcher_end_impl {
   import tokio_dispatcher_rules as contract from "../boundary/tokio_dispatcher_boundary"
@@ -80,7 +80,7 @@ module tokio_dispatcher_end_impl {
 
   // fraktor-added: the workers that take a task from the queue when they have none.
   pure def takers(s: State): int =
-    if (s.rescue == Retiring or (s.host == RuntimeTasks and s.rescue == Ready)) 0 else s.workers
+    if ((s.rescue == Retiring and s.running == 0) or (s.host == RuntimeTasks and s.rescue == Ready)) 0 else s.workers
 
   // fraktor-added: the workers that the runtime has not polled, so they are on their way to the queue.
   pure def comingIn(s: State): int = if (s.host == RuntimeTasks and s.rescue == Ready) s.workers else 0
@@ -175,12 +175,27 @@ module tokio_dispatcher_end_impl {
   // fraktor-added: next-state relation of the model.
   action step: bool = any { submit, finish, close, endRuntime, rest }
 
+  // fraktor-added: keep the first tasks blocked through the end of the runtime and a third submission.
+  action retirementStep: bool =
+    if (not(state.ended) or state.seen.taken < 3) any { submit, endRuntime }
+    else step
+
   // fraktor-added: negative control, threads that do not hear of the end of the runtime.
   action mutantEndUnheard: bool = all {
     not(state.ended),
     not(state.closed),
     state.host == EnteredThreads,
     state' = { ...state, ended: true },
+  }
+
+  // fraktor-added: negative control, idle threads leave a busy worker waiting for the next task.
+  action mutantWaitForLast: bool = all {
+    state.rescue == Retiring,
+    not(state.closed),
+    state.running > 0,
+    state.running < WORKERS,
+    state.seen.taken + state.seen.refused < MAX_TASKS,
+    state' = { ...state, workers: state.running, waiting: state.waiting + 1, seen: contract::take(state.seen, false) },
   }
 
   // fraktor-added: negative control, a last worker that gives up the tasks although a thread could start.
@@ -203,6 +218,9 @@ module tokio_dispatcher_end_impl {
 
   // fraktor-added: walks that may leave the threads on their own.
   action mutantStepEndUnheard: bool = any { step, mutantEndUnheard }
+
+  // fraktor-added: walks in which a later submission waits for the last busy thread.
+  action mutantStepWaitForLast: bool = any { step, mutantWaitForLast }
 
   // fraktor-added: walks that may lose tasks at the end of the runtime.
   action mutantStepEndDropsTasks: bool = any { step, mutantEndDropsTasks }
@@ -229,9 +247,15 @@ module tokio_dispatcher_end_impl {
   // fraktor-added: tasks are given up only when no thread starts.
   val droppedOnlyWithoutThreads: bool = state.seen.dropped > 0 implies not(state.threads)
 
-  // fraktor-added: the threads retire together, so none of them rests after the end of the runtime.
-  val retiredThreadsRun: bool =
-    (state.host == EnteredThreads and state.ended and state.rescue != Reserved) implies state.workers == state.running
+  // fraktor-added: the last run wakes the idle threads so that none stays behind.
+  val retiredThreadsLeave: bool =
+    (state.host == EnteredThreads and state.ended and state.running == 0 and state.rescue != Reserved)
+      implies state.workers == 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:561-585
+  val retiringKeepsCapacity: bool =
+    (state.rescue == Retiring and state.running > 0 and (not(state.closed) or state.waiting > 0))
+      implies state.workers == WORKERS
 
   // fraktor-added: a worker runs one task at a time.
   val oneTaskPerWorker: bool = 0 <= state.running and state.running <= state.workers and state.workers <= WORKERS
@@ -244,7 +268,8 @@ module tokio_dispatcher_end_impl {
     rescuedOnlyAfterEnd,
     closedFirstKeepsThreads,
     droppedOnlyWithoutThreads,
-    retiredThreadsRun,
+    retiredThreadsLeave,
+    retiringKeepsCapacity,
     oneTaskPerWorker,
   }
 
@@ -261,12 +286,18 @@ module tokio_dispatcher_end_impl {
     .expect(state.seen.started == 3 and state.running == 0 and state.workers == 1 and invariant)
     .then(close).expect(state.workers == 0 and invariant)
 
-  // fraktor-added: the threads end their tasks and take no other, and the last one asks for the thread.
-  run retiredThreadsLeaveTheirTasksTest = startOn(EnteredThreads)
+  // fraktor-added: a later task runs beside the one that waits for it.
+  run laterTaskUnblocksWorkerTest = startOn(EnteredThreads)
+    .then(submit).then(endRuntime).expect(state.workers == 2 and state.running == 1 and invariant)
+    .then(submit).expect(state.running == 2 and state.waiting == 0 and invariant)
+    .then(finish).then(finish).expect(state.workers == 1 and state.rescue == Reserved and invariant)
+
+  // fraktor-added: a worker that finishes while another still runs takes the next task.
+  run retiringThreadsShareWorkTest = startOn(EnteredThreads)
     .then(submit).then(submit).then(submit).then(endRuntime)
     .expect(state.workers == 2 and state.waiting == 1 and state.rescue == Retiring and invariant)
-    .then(finish).expect(state.workers == 1 and state.waiting == 1 and state.rescue == Retiring and invariant)
-    .then(finish).expect(state.workers == 1 and state.running == 1 and state.rescue == Reserved and invariant)
+    .then(finish).expect(state.running == 2 and state.waiting == 0 and state.rescue == Retiring and invariant)
+    .then(finish).then(finish).expect(state.workers == 1 and state.rescue == Reserved and invariant)
 
   // fraktor-added: a shutdown wins, and no thread is asked for.
   run shutdownFirstStartsNoThreadTest = startOn(EnteredThreads)
@@ -277,9 +308,9 @@ module tokio_dispatcher_end_impl {
 
   // fraktor-added: a shutdown after the end of the runtime gives up no task either.
   run shutdownWhileRetiringKeepsTasksTest = startOn(EnteredThreads)
-    .then(submit).then(submit).then(submit).then(endRuntime).then(close).then(finish).then(finish)
-    .expect(state.running == 1 and state.rescue == Reserved and invariant)
-    .then(finish).expect(state.workers == 0 and state.seen.started == 3 and invariant)
+    .then(submit).then(submit).then(endRuntime).then(submit).then(close).then(finish)
+    .expect(state.running == 2 and state.waiting == 0 and state.rescue == Retiring and invariant)
+    .then(finish).then(finish).expect(state.workers == 0 and state.seen.started == 3 and invariant)
 
   // fraktor-added: without a thread nobody is left.
   run endOfRuntimeWithoutThreadsTest = startWithoutThreads
@@ -289,7 +320,12 @@ module tokio_dispatcher_end_impl {
 
   // fraktor-added: the threads rest on.
   run mutantEndUnheardTest = startOn(EnteredThreads)
-    .then(mutantEndUnheard).expect(not(retiredThreadsRun))
+    .then(mutantEndUnheard).expect(not(retiredThreadsLeave))
+
+  // fraktor-added: an idle worker leaves instead of taking the task that would unblock the other.
+  run mutantWaitForLastTest = startOn(EnteredThreads)
+    .then(submit).then(endRuntime).then(mutantWaitForLast)
+    .expect(state.waiting == 1 and not(retiringKeepsCapacity))
 
   // fraktor-added: a stop message is lost.
   run mutantEndDropsTasksTest = startOn(RuntimeTasks)

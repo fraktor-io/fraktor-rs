@@ -30,9 +30,16 @@ fn name(decision: QueueLeaveDecision) -> &'static str {
 
 #[test]
 fn only_an_open_queue_that_was_not_rescued_retires_its_workers() {
-  let retires = |closed| ALL.map(|rescue| rescue.retire(closed).retires_workers());
+  let retires = |closed| ALL.map(|rescue| rescue.retire(closed).retires_workers(0));
   assert_eq!(retires(false), [false, true, true, false]);
   assert_eq!(retires(true), [false, false, true, false]);
+}
+
+#[test]
+fn any_running_task_keeps_the_entered_workers_available() {
+  for running in [1, usize::MAX] {
+    assert_eq!(ALL.map(|rescue| rescue.retires_workers(running)), [false; 4]);
+  }
 }
 
 #[test]

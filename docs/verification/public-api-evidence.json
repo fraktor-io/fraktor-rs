@@ -9403,6 +9403,7 @@
     "lean": [
       "tools/lean/product/QueueRescue/Proofs.lean#the_end_of_the_runtime_retires_exactly",
       "tools/lean/product/QueueRescue/Proofs.lean#the_end_of_the_runtime_changes_nothing_else",
+      "tools/lean/product/QueueRescue/Proofs.lean#keeps_capacity_exactly",
       "tools/lean/product/QueueRescue/Proofs.lean#is_reserved_exactly_when_the_thread_was_asked_for",
       "tools/lean/product/QueueRescue/Proofs.lean#leaves_to_others_exactly_when_there_are_some",
       "tools/lean/product/QueueRescue/Proofs.lean#asks_for_the_thread_exactly",
@@ -9413,7 +9414,7 @@
     "quint": [
       "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl.qnt#invariant"
     ],
-    "scope": "Who runs the tasks of a queue once its workers leave it. Lean proves for each stage, an open and a closed queue, and all numbers of workers and tasks that the last worker asks for one other thread exactly when nobody has asked yet and the queue is open or has tasks, and that tasks are given up only after that. The replay ends real runtimes before and after the shutdown of the executor."
+    "scope": "Entered workers keep taking tasks while any task runs during retirement. Lean proves for each stage, an open and a closed queue, and all numbers of workers and tasks that the last worker asks for one other thread exactly when nobody has asked yet and the queue is open or has tasks, and that tasks are given up only after that. The replay ends real runtimes before and after the shutdown of the executor."
   },
   "worker-count": {
     "lean": [

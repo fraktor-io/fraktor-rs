@@ -29,8 +29,7 @@ pub enum QueueRescue {
   Never,
   /// The workers run the tasks, and a thread can take their place.
   Ready,
-  /// The runtime has ended. The workers leave without another task, and a thread
-  /// can take their place.
+  /// The runtime has ended. The workers leave together once no task runs.
   Retiring,
   /// The one thread has been asked for.
   Reserved,
@@ -47,10 +46,11 @@ impl QueueRescue {
     }
   }
 
-  /// Whether the workers have to leave without another task.
+  /// Whether the entered workers can leave. A running task may need another
+  /// worker to run a later task, even after the executor closes.
   #[must_use]
-  pub const fn retires_workers(self) -> bool {
-    matches!(self, Self::Retiring)
+  pub const fn retires_workers(self, running: usize) -> bool {
+    matches!(self, Self::Retiring) && running == 0
   }
 
   /// Whether the one thread has been asked for.

@@ -6,6 +6,7 @@ Who runs the tasks of a queue once its workers leave it, translated from
 |---|---|
 | `type Rescue` | `Stage` |
 | `endRuntime`, the branch of `EnteredThreads` | `Retires` |
+| `takers`, `retiringKeepsCapacity` | `KeepsCapacity` |
 | `lastLeft`, the condition of its first branch without `threads` | `AsksForThread` |
 
 `Stage` has one more value, `never`: a pinned executor has one thread that does not depend on the
@@ -36,6 +37,12 @@ def Unasked (stage : Stage) : Prop :=
 and they stay retired. -/
 def Retires (stage : Stage) (closed : Prop) : Prop :=
   Unasked stage ∧ (closed → stage = .retiring)
+
+/-- `takers` and `retiringKeepsCapacity`: a task can depend on a later submission until it
+finishes (Pekko `actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:561-585`).
+Outside retirement, the end of the runtime does not prevent the workers taking tasks. -/
+def KeepsCapacity (stage : Stage) (running : Nat) : Prop :=
+  stage ≠ .retiring ∨ 0 < running
 
 /-- `lastLeft`: the queue is open, or a task waits in it. -/
 def StillNeeded (closed : Prop) (waiting : Nat) : Prop :=

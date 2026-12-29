@@ -5,6 +5,7 @@ translated from `crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_end_impl
 | `.qnt` | theorem |
 |---|---|
 | `endRuntime` | `the_end_of_the_runtime_retires_exactly`, `the_end_of_the_runtime_changes_nothing_else` |
+| `takers`, `retiringKeepsCapacity` | `keeps_capacity_exactly` |
 | `lastLeft` | `asks_for_the_thread_exactly`, `leaves_to_others_exactly_when_there_are_some`, `closes_exactly` |
 | `droppedOnlyWithoutThreads` | `tasks_are_given_up_only_after_the_thread_was_asked_for` |
 
@@ -38,14 +39,16 @@ private theorem none_or_some (n : Usize) :
 
 /- Informal: the end of the runtime moves only `Ready`, and only while the queue is open. -/
 theorem the_end_of_the_runtime_retires_exactly (rescue : Rescue) (closed : Bool) :
-    ∃ after retires,
-      executor.queue_rescue.QueueRescue.retire rescue closed = ok after ∧
-        executor.queue_rescue.QueueRescue.retires_workers after = ok retires ∧
-          (retires = true ↔ Retires (stageOf rescue) (closed = true)) := by
+    ∃ after, executor.queue_rescue.QueueRescue.retire rescue closed = ok after ∧
+      (stageOf after = .retiring ↔ Retires (stageOf rescue) (closed = true)) := by
   unfold Retires Unasked
-  cases rescue <;> cases closed <;>
-    simp [executor.queue_rescue.QueueRescue.retire,
-      executor.queue_rescue.QueueRescue.retires_workers, stageOf]
+  cases rescue <;> cases closed <;> simp [executor.queue_rescue.QueueRescue.retire, stageOf]
+
+/- Informal: even during retirement all workers can take tasks until the last run ends. -/
+theorem keeps_capacity_exactly (rescue : Rescue) (running : Usize) :
+    ∃ leave, executor.queue_rescue.QueueRescue.retires_workers rescue running = ok leave ∧
+      (leave = false ↔ KeepsCapacity (stageOf rescue) running.val) := by
+  cases rescue <;> simp [executor.queue_rescue.QueueRescue.retires_workers, KeepsCapacity, stageOf]
 
 /- Informal: without a retirement the stage stays, so a queue that was rescued counts as rescued. -/
 theorem the_end_of_the_runtime_changes_nothing_else (rescue : Rescue) (closed : Bool)

@@ -38,6 +38,7 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_domain::executor::QueueRescue;
 use fraktor_actor_port::{DispatcherExecutor, Runnable};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -316,9 +317,7 @@ impl EndScene {
       return true;
     }
     let served = queue.tasks.is_empty() || queue.running == queue.workers;
-    queue.running == self.running.len()
-      && queue.running + queue.resting == queue.workers
-      && (served || queue.rescue.retires_workers())
+    queue.running == self.running.len() && queue.running + queue.resting == queue.workers && served
   }
 
   fn play(&mut self, action: &str, host: Option<Host>) {
@@ -327,7 +326,7 @@ impl EndScene {
         let host = host.unwrap_or(Host::RuntimeTasks);
         *self = Self::new(self.flaw, self.kind, host, Rc::clone(&self.watch));
       },
-      | "submit" => self.submit(),
+      | "submit" | "mutantWaitForLast" => self.submit(),
       | "finish" => drop(self.running.pop_front().expect("a task runs")),
       | "close" | "mutantCloseRetires" => self.close(),
       | "endRuntime" | "mutantEndUnheard" | "mutantEndDropsTasks" => drop(self.runtime.take()),
@@ -368,7 +367,7 @@ impl ReplayDriver for EndScene {
       running: self.running.len(),
       waiting: queue.tasks.len(),
       closed: queue.closed,
-      retiring: queue.rescue.retires_workers(),
+      retiring: queue.rescue == QueueRescue::Retiring,
       rescued: queue.rescue.is_reserved(),
       started: self.started.len(),
       refused: self.refused,
@@ -421,8 +420,10 @@ fn replay(mode: ReplayMode, (init, step): (&str, &str), flaw: Flaw, kind: Kind) 
 
 fn assert_follows(mode: ReplayMode) {
   for kind in [Kind::CurrentThread, Kind::OneWorker] {
-    if let Err(divergence) = replay(mode, ("start", "step"), Flaw::None, kind) {
-      panic!("the executor leaves its model: {divergence}");
+    for step in ["step", "retirementStep"] {
+      if let Err(divergence) = replay(mode, ("start", step), Flaw::None, kind) {
+        panic!("the executor leaves its model: {divergence}");
+      }
     }
   }
 }
@@ -452,7 +453,7 @@ fn the_end_of_a_tokio_dispatcher_without_another_thread_follows_the_cached_walks
 }
 
 /// The controls play cached walks only, because quint-connect plays new ones in any order.
-fn assert_leaves(cases: [(&str, Flaw, &str); 3]) {
+fn assert_leaves<const N: usize>(cases: [(&str, Flaw, &str); N]) {
   for (step, flaw, divergence) in cases {
     for kind in [Kind::CurrentThread, Kind::OneWorker] {
       let verdict = replay(ReplayMode::Cache, ("start", step), flaw, kind);
@@ -467,8 +468,9 @@ const BROKEN_EXECUTORS: [(&str, Flaw, &str); 3] = [
   ("step", Flaw::WatchEndsFirst, "close: retiring: expected 0, got 1"),
 ];
 
-const BROKEN_MODELS: [(&str, Flaw, &str); 3] = [
-  ("mutantStepEndUnheard", Flaw::None, "mutantEndUnheard: workers: expected 2, got 1"),
+const BROKEN_MODELS: [(&str, Flaw, &str); 4] = [
+  ("mutantStepWaitForLast", Flaw::None, "mutantWaitForLast: workers: expected 1, got 2"),
+  ("mutantStepEndUnheard", Flaw::None, "mutantEndUnheard: retiring: expected 0, got 1"),
   ("mutantStepEndDropsTasks", Flaw::None, "mutantEndDropsTasks: workers: expected 0, got 1"),
   ("mutantStepCloseRetires", Flaw::None, "mutantCloseRetires: rescued: expected 1, got 0"),
 ];
