@@ -9650,6 +9650,10 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_queue_spec.rs
+    tests_not_counted:
+    - test: cleanup_keeps_the_next_sequence_when_only_whole_messages_remain
+      kind: auxiliary
+      reason: "The upstream cleanup case covers chunked messages. This regression checks that cleanup preserves the next sequence number when only whole messages remain (#434)."
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableWorkPullingSpec.scala
   name: actor-typed-tests:DurableWorkPullingSpec
