@@ -1,19 +1,16 @@
 {
-  "spec": "crates/actor/kernel/specs/interface/frequency_list_contract.qnt",
-  "source": "crates/actor/bundle/tests/frequency_list_mbt_test.rs",
+  "spec": "crates/actor/kernel/specs/boundary/frequency_list_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/collections/frequency_list/frequency_list_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
-  "mode": "fixture",
-  "package": "fraktor-actor",
-  "target": "frequency_list_mbt_test",
-  "test": "frequency_list_rejects_each_quint_mutant",
-  "job": "check",
-  "step": "cargo test",
-  "role": "negative",
-  "fixtures": [
-    "crates/actor/bundle/tests/frequency_list_no_promotion_traces.json",
-    "crates/actor/bundle/tests/frequency_list_stale_reverse_recency_traces.json",
-    "crates/actor/bundle/tests/frequency_list_no_aging_traces.json"
+  "target_files": [
+    "crates/actor/kernel/src/kernel/collections/frequency_list/frequency_list_value.rs"
   ],
-  "generator": "scripts/quint_run_fixtures.py"
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::collections::frequency_list::frequency_list_mbt_test::frequency_list_mbt_rejects_each_broken_run"
 }

@@ -21,7 +21,7 @@ use core::{error::Error, fmt};
 /// Why a [`SegmentedRecencyList`](super::SegmentedRecencyList) was not
 /// created, or refused a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SegmentedRecencyListError {
+pub(crate) enum SegmentedRecencyListError {
   /// There is no limit, so the list would have no segment. Pekko does not
   /// check this, and such a list fails at its first update.
   NoSegment,

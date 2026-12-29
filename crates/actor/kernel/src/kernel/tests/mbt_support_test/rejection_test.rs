@@ -148,6 +148,7 @@ fn rejected_with_expectation_catches_missed_trace_boundaries() {
   ];
   let expectation = RejectionExpectation {
     at: Some("act"),
+    at_step: None,
     differs: |model: &SyntheticState, rust: &SyntheticState| model.a != rust.a,
     is_trace_start: default_trace_start,
     expected_traces: Some(3),
@@ -156,6 +157,30 @@ fn rejected_with_expectation_catches_missed_trace_boundaries() {
     replay_synthetic_traces(observed, &[matching_trace, matching_trace])
   });
   assert!(verdict.is_err(), "mismatched trace-start count must fail loudly: {verdict:?}");
+}
+
+#[test]
+fn rejected_with_expectation_checks_the_step_of_the_divergence() {
+  let trace: &[(&str, SyntheticState, SyntheticState)] = &[
+    ("init", SyntheticState { a: 0, b: 0 }, SyntheticState { a: 0, b: 0 }),
+    ("act", SyntheticState { a: 1, b: 0 }, SyntheticState { a: 1, b: 0 }),
+    ("act", SyntheticState { a: 2, b: 0 }, SyntheticState { a: 1, b: 0 }),
+  ];
+  let verdict_at = |step| {
+    let expectation = RejectionExpectation {
+      at: Some("act"),
+      at_step: Some(step),
+      differs: |model: &SyntheticState, rust: &SyntheticState| model.a != rust.a,
+      is_trace_start: default_trace_start,
+      expected_traces: Some(1),
+    };
+    rejected_with_expectation("later-step", SyntheticDriver::default(), expectation, |observed| {
+      replay_synthetic_traces(observed, &[trace])
+    })
+  };
+  assert_eq!(verdict_at(2), Ok(()));
+  let error = verdict_at(1).expect_err("the traces agree at step 1");
+  assert!(error.contains("after act at step 2"), "{error}");
 }
 
 #[test]

@@ -1,19 +1,16 @@
 {
-  "spec": "crates/actor/kernel/specs/interface/segmented_recency_list_contract.qnt",
-  "source": "crates/actor/bundle/tests/segmented_recency_list_mbt_test.rs",
-  "package": "fraktor-actor",
-  "target": "segmented_recency_list_mbt_test",
-  "test": "segmented_recency_list_rejects_mutant_traces",
-  "job": "check",
-  "step": "cargo test",
-  "fixtures": [
-    "crates/actor/bundle/tests/segmented_recency_list_demotes_newest_traces.json",
-    "crates/actor/bundle/tests/segmented_recency_list_skips_rebalance_traces.json",
-    "crates/actor/bundle/tests/segmented_recency_list_reverses_expiry_traces.json"
-  ],
-  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/collections/segmented_recency_list/segmented_recency_list_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/collections/segmented_recency_list/segmented_recency_list_value.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
   "role": "negative",
-  "mode": "fixture"
+  "test": "kernel_crate::kernel::collections::segmented_recency_list::segmented_recency_list_mbt_test::segmented_recency_list_mbt_rejects_each_broken_run"
 }

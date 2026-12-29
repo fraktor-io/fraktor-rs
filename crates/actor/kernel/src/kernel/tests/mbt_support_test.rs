@@ -564,7 +564,7 @@ fn reject_each_mutant<D>(
     } else {
       Some(max_samples)
     };
-    let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
+    let expectation = RejectionExpectation { at, at_step: None, differs, is_trace_start, expected_traces };
     rejected_with_expectation(&label, driver(), expectation, |observed| {
       replay_mbt_in(target.mode, &label, path, target.main, target.bounds, observed)
     })
@@ -619,9 +619,42 @@ pub(crate) fn default_trace_start(step: &dyn StepView) -> bool {
   matches!(step.action_taken(), "init" | "Init")
 }
 
+/// A negative control that a spec holds as a run of its own. The run takes a
+/// broken action, and the implementation must differ from it at state number
+/// `step` (from 0), after the action `at`, where
+/// `differs(model, implementation)` holds.
+pub(crate) struct BrokenRun<S> {
+  pub(crate) run: &'static str,
+  pub(crate) step: usize,
+  pub(crate) at: &'static str,
+  pub(crate) differs: fn(&S, &S) -> bool,
+}
+
+/// Asserts that the implementation rejects each broken run at the step, after
+/// the action, and on the difference that the control names. `replay` replays
+/// the named run of the spec with the driver that it is given.
+pub(crate) fn assert_rejects_broken_runs<D: Driver>(
+  controls: &[BrokenRun<D::State>],
+  driver: impl Fn() -> D,
+  replay: impl Fn(&str, ObservedDriver<D>) -> Result,
+) {
+  assert_all_rejected(controls.iter().map(|&BrokenRun { run, step, at, differs }| {
+    let expectation = RejectionExpectation {
+      at: Some(at),
+      at_step: Some(step),
+      differs,
+      is_trace_start: default_trace_start,
+      expected_traces: Some(1),
+    };
+    rejected_with_expectation(run, driver(), expectation, |observed| replay(run, observed))
+  }));
+}
+
 /// The first state at which a trace differs from its model.
 struct Divergence {
   action: String,
+  /// The number of the state in its trace, from 0.
+  step: usize,
   model: String,
   implementation: String,
   expected: bool,
@@ -629,6 +662,7 @@ struct Divergence {
 
 struct RejectionExpectation<'a, S> {
   at: Option<&'a str>,
+  at_step: Option<usize>,
   differs: fn(&S, &S) -> bool,
   is_trace_start: fn(&dyn StepView) -> bool,
   expected_traces: Option<usize>,
@@ -636,6 +670,7 @@ struct RejectionExpectation<'a, S> {
 
 struct Observation<S> {
   action: String,
+  step: usize,
   differs: fn(&S, &S) -> bool,
   is_trace_start: fn(&dyn StepView) -> bool,
   traces_started: usize,
@@ -647,6 +682,7 @@ impl<S> Observation<S> {
   fn new(differs: fn(&S, &S) -> bool, is_trace_start: fn(&dyn StepView) -> bool) -> Self {
     Self {
       action: String::new(),
+      step: 0,
       differs,
       is_trace_start,
       traces_started: 0,
@@ -659,6 +695,9 @@ impl<S> Observation<S> {
     if self.traces_started == 0 || starts_trace {
       self.traces_started += 1;
       self.trace_diverged = false;
+      self.step = 0;
+    } else {
+      self.step += 1;
     }
     if self.trace_diverged {
       return false;
@@ -675,6 +714,7 @@ impl<S> Observation<S> {
     if !self.trace_diverged && model != implementation {
       let divergence = Divergence {
         action: self.action.clone(),
+        step: self.step,
         model: format!("{model:#?}"),
         implementation: format!("{implementation:#?}"),
         expected: (self.differs)(model, implementation),
@@ -687,11 +727,14 @@ impl<S> Observation<S> {
   fn verdict(
     &self,
     name: &str,
-    at: Option<&str>,
+    (at, at_step): (Option<&str>, Option<usize>),
     expected_traces: Option<usize>,
     replay_result: Result,
   ) -> result::Result<(), String> {
-    let expected_at = at.map_or_else(String::new, |action| format!(" after {action}"));
+    let mut expected_at = at.map_or_else(String::new, |action| format!(" after {action}"));
+    if let Some(step) = at_step {
+      expected_at.push_str(&format!(" at step {step}"));
+    }
     if let Err(error) = replay_result {
       return Err(format!("{name}: expected a rejection{expected_at}, got replay error `{error:#}`"));
     }
@@ -712,11 +755,15 @@ impl<S> Observation<S> {
     let mut unexpected: Vec<String> = self
       .divergences
       .iter()
-      .filter(|divergence| !(at.is_none_or(|action| divergence.action == action) && divergence.expected))
+      .filter(|divergence| {
+        !(at.is_none_or(|action| divergence.action == action)
+          && at_step.is_none_or(|step| divergence.step == step)
+          && divergence.expected)
+      })
       .map(|divergence| {
         format!(
-          "after {}\nmodel: {}\nimplementation: {}",
-          divergence.action, divergence.model, divergence.implementation
+          "after {} at step {}\nmodel: {}\nimplementation: {}",
+          divergence.action, divergence.step, divergence.model, divergence.implementation
         )
       })
       .collect();
@@ -843,7 +890,8 @@ pub(crate) fn rejected_as_named<D: Driver>(
   differs: fn(&D::State, &D::State) -> bool,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) -> result::Result<(), String> {
-  let expectation = RejectionExpectation { at, differs, is_trace_start: default_trace_start, expected_traces: None };
+  let expectation =
+    RejectionExpectation { at, at_step: None, differs, is_trace_start: default_trace_start, expected_traces: None };
   rejected_with_expectation(name, driver, expectation, replay)
 }
 
@@ -860,7 +908,7 @@ pub(crate) fn rejected_as_named_with_start<D: Driver>(
   expected_traces: Option<usize>,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) -> result::Result<(), String> {
-  let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
+  let expectation = RejectionExpectation { at, at_step: None, differs, is_trace_start, expected_traces };
   rejected_with_expectation(name, driver, expectation, replay)
 }
 
@@ -872,7 +920,8 @@ fn rejected_with_expectation<D: Driver>(
 ) -> result::Result<(), String> {
   let observation = Rc::new(RefCell::new(Observation::new(expectation.differs, expectation.is_trace_start)));
   let result = replay(ObservedDriver { driver, observation: Rc::clone(&observation) });
-  let verdict = observation.borrow().verdict(name, expectation.at, expectation.expected_traces, result);
+  let verdict =
+    observation.borrow().verdict(name, (expectation.at, expectation.at_step), expectation.expected_traces, result);
   verdict
 }
 

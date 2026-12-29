@@ -1,19 +1,19 @@
 {
-  "spec": "crates/actor/kernel/specs/interface/recency_list_contract.qnt",
-  "source": "crates/actor/kernel/tests/recency_list_mbt_test.rs",
+  "spec": "crates/actor/kernel/specs/boundary/recency_list_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/collections/recency_list/recency_list_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
     "crates/actor/kernel/src/kernel/collections/recency_list/recency_list_value.rs"
   ],
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
   "role": "positive",
-  "mode": "fixture",
-  "negative_controls": ["recency-list-mutants"],
-  "package": "fraktor-actor-kernel",
-  "target": "recency_list_mbt_test",
-  "test": "recency_list_replays_the_quint_runs",
-  "job": "check",
-  "step": "cargo test",
-  "fixture": "crates/actor/kernel/tests/recency_list_traces.json",
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+  "negative_controls": [
+    "recency-list-mutants"
+  ],
+  "test": "kernel_crate::kernel::collections::recency_list::recency_list_mbt_test::recency_list_mbt"
 }

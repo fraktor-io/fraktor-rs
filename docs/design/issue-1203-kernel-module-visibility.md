@@ -2,7 +2,7 @@
 
 English | [日本語](issue-1203-kernel-module-visibility.ja.md)
 
-[#1203](https://github.com/fraktor-io/fraktor-rs/issues/1203) lists 29 `pub` kernel modules that no production source of another crate named at that time, and asks for one decision for each. This page records the decisions. The users were counted again at `c38fcf2ff4`, because several modules have gained users since the issue was written.
+[#1203](https://github.com/fraktor-io/fraktor-rs/issues/1203) lists 29 `pub` kernel modules that no production source of another crate named at that time, and asks for one decision for each. This page records the decisions. The users were counted again at `c38fcf2ff4`, because several modules have gained users since the issue was written. The users of `collections` were counted once more at `0bd764f5e8`.
 
 A module is public when one of these holds. Otherwise it is internal.
 
@@ -54,13 +54,31 @@ The paths of the Pekko files are under `actor/src/main/scala/org/apache/pekko/ut
 | `wildcard_index` | public | `fraktor-remote-kernel` uses it (`large_message/large_message_router.rs:29`), and `WildcardIndexError` is in `DeployError::Index` and `LargeMessageError::InvalidDestination`. |
 | `double_linked_list` | internal, narrowed | `@InternalApi private[pekko]` (`DoubleLinkedList.scala:22-27`). |
 | `immutable_int_map` | internal, narrowed | `@InternalApi private[pekko]` (`ImmutableIntMap.scala:24-36`). |
-| `recency_list` | internal, not narrowed yet | `@InternalApi` (`RecencyList.scala:40-46`). |
-| `frequency_list` | internal, not narrowed yet | Internal API (`FrequencyList.scala:54`). |
-| `segmented_recency_list` | internal, not narrowed yet | Internal API (`SegmentedRecencyList.scala:44`). |
+| `recency_list` | internal, narrowed | `@InternalApi private[pekko]` (`RecencyList.scala:25-26,46-47`). |
+| `frequency_list` | internal, narrowed | `@InternalApi private[pekko]` (`FrequencyList.scala:25-26,63-64`). |
+| `segmented_recency_list` | internal, narrowed | `@InternalApi private[pekko]` (`SegmentedRecencyList.scala:25-26,50-51`). |
 | `index` | public | A public class in Pekko (`Index.scala:27,205`). |
-| `message_buffer` | public | A public class in Pekko (`MessageBuffer.scala:24`). |
+| `message_buffer` | public | Public classes in Pekko (`MessageBuffer.scala:24,184`). |
 | `bounded_blocking_queue` | public | A public class in Pekko (`BoundedBlockingQueue.scala:27`). |
 
-`recency_list`, `frequency_list`, and `segmented_recency_list` are not narrowed yet. Their replays are frozen `fixture` registrations. Moving a replay into the crate changes its `test`, so `xtask mbt-replay-policy` asks for `quint-connect` in the same change. Their `interface` specs become `boundary` specs in that change too, written in the `0.2.x` form.
+### Callers outside the actor kernel
 
-The narrowed modules have no production caller in the kernel. They stay as ports of Pekko utilities, with `#[expect(dead_code, reason = "...")]`, which fails the build as soon as it is no longer needed.
+The production callers of `collections` in other crates are these three files of `fraktor-remote-kernel`. The examples, the fuzz workspace, and the CodSpeed workspace do not name `collections`.
+
+| Caller | Items |
+| --- | --- |
+| `crates/remote/kernel/src/kernel/compress/hit_counter.rs:22` | `frequency_sketch::{FastFrequencySketch, FastFrequencySketchSettings}` |
+| `crates/remote/kernel/src/kernel/large_message/large_message_router.rs:29` | `wildcard_index::WildcardIndex` |
+| `crates/remote/kernel/src/kernel/large_message/large_message_error.rs:21` | `wildcard_index::WildcardIndexError` |
+
+Because of them `collections`, `frequency_sketch`, and `wildcard_index` stay `pub`, and only the submodules without such a caller are narrowed. `fraktor-remote-kernel` needs no change.
+
+### Items of `frequency_sketch`
+
+`FastFrequencySketch` and `FastFrequencySketchSettings` are public, and so are `StringHashCode`, `FrequencySketchHasher`, and `FrequencySketchError`, which their public signatures name. `FrequencySketch`, `FrequencySketchSettings`, and `StringHasher` are internal: only tests use them, and Pekko marks the sketch `@InternalApi private[pekko]` (`FrequencySketch.scala:44-45,129-130`). They are not narrowed yet. One of their tests replaces the global allocator, so it needs a test binary of its own and cannot simply move into the crate.
+
+### Contracts of the narrowed modules
+
+The specs of `recency_list`, `frequency_list`, and `segmented_recency_list` are `boundary` specs in the `0.2.x` form. Their replays run inside the crate through `quint-connect`, and the negative controls are runs of the specs.
+
+The narrowed modules have no production caller in the kernel. They stay as ports of Pekko utilities, with `#[expect(dead_code, unused_imports, reason = "...")]`, which fails the build as soon as it is no longer needed.

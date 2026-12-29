@@ -269,7 +269,6 @@ crates/actor/kernel/specs/interface/extension_registry_contract.qnt
 crates/actor/kernel/specs/interface/failure_cause_contract.qnt
 crates/actor/kernel/specs/interface/fatal_delivery_contexts_contract.qnt
 crates/actor/kernel/specs/interface/fatal_delivery_contract.qnt
-crates/actor/kernel/specs/interface/frequency_list_contract.qnt
 crates/actor/kernel/specs/interface/fsm_construction_contract.qnt
 crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt
 crates/actor/kernel/specs/interface/fsm_logging_contract.qnt
@@ -306,7 +305,6 @@ crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt
 crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt
 crates/actor/kernel/specs/interface/primitive_serializer_bounds_and_null_contract.qnt
 crates/actor/kernel/specs/interface/priority_mailbox_contract.qnt
-crates/actor/kernel/specs/interface/recency_list_contract.qnt
 crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt
 crates/actor/kernel/specs/interface/repeating_message_scheduler_contract.qnt
 crates/actor/kernel/specs/interface/resizable_pool_contract.qnt
@@ -320,7 +318,6 @@ crates/actor/kernel/specs/interface/router_management_contract.qnt
 crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt
 crates/actor/kernel/specs/interface/scheduler_task_hand_over_contract.qnt
 crates/actor/kernel/specs/interface/scheduler_thread_contract.qnt
-crates/actor/kernel/specs/interface/segmented_recency_list_contract.qnt
 crates/actor/kernel/specs/interface/selection_anchor_contract.qnt
 crates/actor/kernel/specs/interface/selection_cellless_anchor_contract.qnt
 crates/actor/kernel/specs/interface/selection_forward_and_elements_contract.qnt

@@ -26,7 +26,15 @@ pub mod bounded_blocking_queue;
   )
 )]
 pub(crate) mod double_linked_list;
-pub mod frequency_list;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    unused_imports,
+    reason = "a port of a Pekko utility that no production code of the kernel uses yet (#1203)"
+  )
+)]
+pub(crate) mod frequency_list;
 pub mod frequency_sketch;
 #[cfg_attr(
   not(test),
@@ -39,6 +47,22 @@ pub mod frequency_sketch;
 pub(crate) mod immutable_int_map;
 pub mod index;
 pub mod message_buffer;
-pub mod recency_list;
-pub mod segmented_recency_list;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    unused_imports,
+    reason = "a port of a Pekko utility that no production code of the kernel uses yet (#1203)"
+  )
+)]
+pub(crate) mod recency_list;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    unused_imports,
+    reason = "a port of a Pekko utility that no production code of the kernel uses yet (#1203)"
+  )
+)]
+pub(crate) mod segmented_recency_list;
 pub mod wildcard_index;

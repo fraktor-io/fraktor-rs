@@ -462,12 +462,6 @@
     ],
     "scope": "Which of two regions is the better home, and which region is chosen, for all statuses, versions and numbers of shards. The comparison is not transitive over three regions; the choice is the first of the least ones in the order of the list."
   },
-  "frequency-list": {
-    "mbt": [
-      "frequency-list"
-    ],
-    "scope": "FrequencyList with overall recency enabled: the elements that the four remove_overall operations return and the state that remains, compared after every step. The unit tests check the refusal when overall recency is not enabled."
-  },
   "bounded-queue": {
     "mbt": [
       "mailbox-selection"
@@ -3578,21 +3572,6 @@
       "crates/remote/kernel/specs/interface/remote_inbound_compressions_contract.qnt#resendsAreBounded"
     ],
     "scope": "The two advertisement timers of the decoder stage with two peers: each peer is offered the table of its own frames, an offer is resent three times and then given up, and a peer that is gone or quarantined loses the tables of both kinds. The replay drives the real stage on a manual clock."
-  },
-  "segmented-recency-list": {
-    "mbt": [
-      "segmented-recency-list"
-    ],
-    "scope": "SegmentedRecencyList built with empty and with new: the elements that update_limits and remove_overall_least_recent_outside remove and the state that remains, compared after every step. The unit tests check the refusals of missing segments, a changed number of segments, and a list without a clock."
-  },
-  "recency-list": {
-    "mbt": [
-      "recency-list"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/interface/recency_list_contract.qnt#invariant"
-    ],
-    "scope": "RecencyList under a manual clock: Pekko's RecencyListSpec flow plus runs for an update of a held value (the list keeps and returns the value it holds and refreshes its stamp), time windows at their exact boundary and wider than the clock's reading, and count removals that skip or reach past either end. After every step the replay compares both iteration orders, len, is_empty, contains for every key and the removed values in order."
   },
   "remote-actor-message-serializers": {
     "pbt": [
