@@ -37,6 +37,7 @@ use super::RemoteRouterPlacement;
 /// No router creates its routees on other nodes yet. The provider will do that by the deployment of the routee.
 ///
 /// ```
+/// # use fraktor_remote_testkit as _;
 /// use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 /// use fraktor_actor_domain::actor::Address;
 /// use fraktor_remote_kernel::kernel::routing::RemoteRouterConfig;
