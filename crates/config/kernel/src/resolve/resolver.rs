@@ -10,11 +10,13 @@ use alloc::{
   vec::Vec,
 };
 
+use core::mem::replace;
+
 use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   merge::ValueKind,
   resolve::{
-    CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ReferenceChain,
+    CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, PathWalk, ReferenceChain,
     ResolveVerdict, StackWindow, VisitError, VisitStack,
   },
 };
@@ -49,6 +51,14 @@ struct Visit {
   layers_left: Option<LayersLeft>,
 }
 
+/// A substitution that a lookup follows, together with what is left of the path behind it. Another child of the same
+/// target is another link and closes no cycle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Link {
+  visit: Visit,
+  rest: Vec<String>,
+}
+
 /// The number of segments of the field that looks back, and the number of its layers below the current one.
 type LayersLeft = (usize, usize);
 
@@ -71,6 +81,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
     active_layers: Vec::new(),
+    walks: Vec::new(),
     chain: ReferenceChain::new(),
     cycle_cut: CycleCut::new(),
   };
@@ -87,6 +98,8 @@ struct Resolver<'a> {
   id_paths: Vec<ConfigPath>,
   memo: BTreeMap<ConfigPath, ResolvedSlot>,
   active_layers: Vec<ActiveLayer>,
+  /// The lookups that are under way, the outermost first.
+  walks: Vec<PathWalk>,
   /// The chain of references that led to the value being read.
   chain: ReferenceChain,
   /// The fields that an optional reference read as omitted while they were being evaluated. A field above one of
@@ -296,6 +309,9 @@ impl Resolver<'_> {
   fn visibility(&self, path: &[String], chain_start: usize) -> LookupVisibility {
     let mut visibility = LookupVisibility::new(chain_start);
     for (place, layer) in self.active_layers.iter().enumerate() {
+      if self.walks.iter().any(|walk| walk.has_left(place)) {
+        continue;
+      }
       visibility.observe(place, path.starts_with(&layer.field), layer.field.starts_with(path), layer.looks_back);
     }
     visibility
@@ -307,7 +323,7 @@ impl Resolver<'_> {
 
   /// What a reference reads that looks back from the layer at `place`: the lower layers of the field, and below
   /// them what the lower layers of the objects around it have there.
-  fn layers_below(&mut self, place: usize, seen_subs: &mut Vec<Visit>) -> Result<Vec<ConfigValue>, ConfigError> {
+  fn layers_below(&mut self, place: usize, seen_links: &mut Vec<Link>) -> Result<Vec<ConfigValue>, ConfigError> {
     let field = self.active_layers[place].field.clone();
     let mut layers = self.active_layers[place].below.clone();
     for outer in (0..place).rev() {
@@ -320,7 +336,8 @@ impl Resolver<'_> {
         break;
       }
       let (depth, below) = (around.field.len(), around.below.clone());
-      if let ExtractOutcome::Found(value) = self.extract_from_layers(&below, &field, depth, seen_subs)? {
+      let outcome = self.in_walk(|resolver| resolver.extract_from_layers(&below, &field, depth, seen_links))?;
+      if let ExtractOutcome::Found(value) = outcome {
         layers.push(value);
       }
     }
@@ -386,19 +403,41 @@ impl Resolver<'_> {
   }
 
   /// Looks up the raw value. Only a self-reference in this substitution chain reads below an active layer.
-  fn lookup_raw(&mut self, path: &[String], seen_subs: &mut Vec<Visit>) -> Result<ExtractOutcome, ConfigError> {
+  fn lookup_raw(&mut self, path: &[String], seen_links: &mut Vec<Link>) -> Result<ExtractOutcome, ConfigError> {
     if let Some(place) = self.visibility(path, self.chain.start()).looks_back_from() {
       let depth = self.active_layers[place].field.len();
-      let below = self.layers_below(place, seen_subs)?;
+      let below = self.layers_below(place, seen_links)?;
       if !below.is_empty() {
         self.reserve_layer()?;
       }
-      return self.extract_from_layers(&below, path, depth, seen_subs);
+      return self.in_walk(|resolver| resolver.extract_from_layers(&below, path, depth, seen_links));
     }
     let Some(entry) = path.first().and_then(|first| self.root.get(first)).cloned() else {
       return Ok(ExtractOutcome::MissingInObject);
     };
-    self.extract_path(&entry, path, 1, seen_subs)
+    self.in_walk(|resolver| resolver.extract_path(&entry, path, 1, seen_links))
+  }
+
+  /// Runs `read` as a walk of its own.
+  fn in_walk<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+    self.walks.push(PathWalk::new(self.active_layers.len()));
+    let result = read(self);
+    self.walks.pop();
+    result
+  }
+
+  /// Runs `read` after the current walk has gone on into a child.
+  fn in_child<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+    let depth = self.active_layers.len();
+    let Some(walk) = self.walks.last_mut() else {
+      return read(self);
+    };
+    let around = replace(walk, walk.enter_child(depth));
+    let result = read(self);
+    if let Some(walk) = self.walks.last_mut() {
+      *walk = around;
+    }
+    result
   }
 
   /// Follows `path` in `value`, which stands at the first `depth` segments of it.
@@ -407,7 +446,7 @@ impl Resolver<'_> {
     value: &ConfigValue,
     path: &[String],
     depth: usize,
-    seen_subs: &mut Vec<Visit>,
+    seen_links: &mut Vec<Link>,
   ) -> Result<ExtractOutcome, ConfigError> {
     self.consume_budget(0, 1)?;
     let Some(key) = path.get(depth) else {
@@ -415,7 +454,7 @@ impl Resolver<'_> {
     };
     match value {
       | ConfigValue::Object(obj) => match obj.get(key) {
-        | Some(child) => self.extract_path(child, path, depth + 1, seen_subs),
+        | Some(child) => self.in_child(|resolver| resolver.extract_path(child, path, depth + 1, seen_links)),
         | None => {
           if obj.value_kind() == ValueKind::ClosedObject {
             Ok(ExtractOutcome::HiddenByNonObject)
@@ -425,18 +464,18 @@ impl Resolver<'_> {
         },
       },
       | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => {
-        self.extract_from_layers(layers, path, depth, seen_subs)
+        self.extract_from_layers(layers, path, depth, seen_links)
       },
       | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
         if parts.iter().any(|p| !matches!(p.value(), ConfigValue::Object(_) | ConfigValue::Unresolved(_))) {
           return Ok(ExtractOutcome::HiddenByNonObject);
         }
         self.merge_extracted(parts.iter().rev().map(ConcatPart::value), |resolver, _, part| {
-          resolver.extract_path(part, path, depth, seen_subs)
+          resolver.extract_path(part, path, depth, seen_links)
         })
       },
       | ConfigValue::Unresolved(Unresolved::Substitution { path: sub_path, optional: sub_opt, origin: sub_origin }) => {
-        match self.extract_from_substitution(sub_path, *sub_opt, sub_origin, &path[depth..], seen_subs) {
+        match self.extract_from_substitution(sub_path, *sub_opt, sub_origin, &path[depth..], seen_links) {
           | Err(ConfigError::Cycle { chain }) if decide_cycle(*sub_opt, sub_path, &chain) == CycleVerdict::OmitLink => {
             Ok(ExtractOutcome::MissingInObject)
           },
@@ -454,7 +493,7 @@ impl Resolver<'_> {
     layers: &[ConfigValue],
     path: &[String],
     depth: usize,
-    seen_subs: &mut Vec<Visit>,
+    seen_links: &mut Vec<Link>,
   ) -> Result<ExtractOutcome, ConfigError> {
     if depth == path.len() {
       return Ok(match layers {
@@ -468,7 +507,7 @@ impl Resolver<'_> {
       });
     }
     self.merge_extracted(layers.iter(), |resolver, index, layer| {
-      resolver.in_layer(&path[..depth], layers, index, |resolver| resolver.extract_path(layer, path, depth, seen_subs))
+      resolver.in_layer(&path[..depth], layers, index, |resolver| resolver.extract_path(layer, path, depth, seen_links))
     })
   }
 
@@ -544,22 +583,22 @@ impl Resolver<'_> {
     sub_opt: bool,
     sub_origin: &Origin,
     rest: &[String],
-    seen_subs: &mut Vec<Visit>,
+    seen_links: &mut Vec<Link>,
   ) -> Result<ExtractOutcome, ConfigError> {
     let layers_left = self.layers_left(self.visibility(sub_path.segments(), self.chain.start()).looks_back_from());
-    let visit = Visit { path: sub_path.clone(), layers_left };
-    if seen_subs.contains(&visit) {
+    let link = Link { visit: Visit { path: sub_path.clone(), layers_left }, rest: rest.to_vec() };
+    if seen_links.contains(&link) {
       if sub_opt {
         return Ok(ExtractOutcome::MissingInObject);
       }
-      return Err(ConfigError::Cycle { chain: build_seen_cycle_chain(seen_subs, &visit) });
+      return Err(ConfigError::Cycle { chain: build_seen_cycle_chain(seen_links, &link) });
     }
-    if seen_subs.len() >= self.options.max_depth() {
+    if seen_links.len() >= self.options.max_depth() {
       return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
     }
-    seen_subs.push(visit);
-    let outcome = self.extract_below_substitution(sub_path, sub_opt, sub_origin, rest, seen_subs);
-    seen_subs.pop();
+    seen_links.push(link);
+    let outcome = self.extract_below_substitution(sub_path, sub_opt, sub_origin, rest, seen_links);
+    seen_links.pop();
     outcome
   }
 
@@ -569,9 +608,9 @@ impl Resolver<'_> {
     sub_opt: bool,
     sub_origin: &Origin,
     rest: &[String],
-    seen_subs: &mut Vec<Visit>,
+    seen_links: &mut Vec<Link>,
   ) -> Result<ExtractOutcome, ConfigError> {
-    match self.lookup_raw(sub_path.segments(), seen_subs)? {
+    match self.lookup_raw(sub_path.segments(), seen_links)? {
       | ExtractOutcome::Unresolvable => Ok(ExtractOutcome::Unresolvable),
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => {
         if sub_opt {
@@ -588,7 +627,7 @@ impl Resolver<'_> {
           | other => other,
         };
         let path = [sub_path.segments(), rest].concat();
-        self.extract_path(&reopened, &path, sub_path.len(), seen_subs)
+        self.extract_path(&reopened, &path, sub_path.len(), seen_links)
       },
     }
   }
@@ -788,9 +827,9 @@ impl Resolver<'_> {
   }
 }
 
-fn build_seen_cycle_chain(seen: &[Visit], repeated: &Visit) -> Vec<String> {
-  let start = seen.iter().position(|visit| visit == repeated).unwrap_or(0);
-  seen[start..].iter().chain([repeated]).map(|visit| visit.path.render()).collect()
+fn build_seen_cycle_chain(seen: &[Link], repeated: &Link) -> Vec<String> {
+  let start = seen.iter().position(|link| link == repeated).unwrap_or(0);
+  seen[start..].iter().chain([repeated]).map(|link| link.visit.path.render()).collect()
 }
 
 /// Asks the domain what a cycle below the link to `path` means. Every entry of `chain` is numbered

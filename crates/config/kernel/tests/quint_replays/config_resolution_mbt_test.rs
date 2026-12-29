@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501) and partial resolves (#3178).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512) and partial resolves
+//! (#3178).
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -41,6 +42,10 @@ const fn object_walks(init: &'static str) -> Walks {
 
 const fn list_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepLists", samples: LIST_SAMPLES }
+}
+
+const fn path_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepPaths", samples: LIST_SAMPLES }
 }
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
@@ -788,5 +793,127 @@ fn config_resolution_rejects_own_list_reads_final() {
   .expect_err("an appended list that does not look back must diverge");
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyList", "own list"));
   assert!(matches!(mismatch.expected.as_str(), "cycle" | "missing"), "wrong mutant value {mismatch:?}");
+  assert_eq!(mismatch.actual, "lower");
+}
+
+/// `reference` goes through the child `k` of the object that the layer `a = ${b}` refers to. The spec describes each
+/// `reader`.
+fn build_path_hocon(reader: &str, mark: &str, has_lower: bool, in_object: bool, has_upper: bool) -> String {
+  let mut doc = String::new();
+  if has_lower {
+    doc.push_str("a.j.z = lower\n");
+  }
+  if reader == "itself" {
+    return doc + &format!("a = ${{{mark}b.k.z}}\nb.k = ${{?a.j}}");
+  }
+  let object = if reader == "hops" { "d" } else { "b" };
+  doc.push_str(&match reader {
+    | "direct" => format!("0 = ${{{mark}a.k.z}}\n"),
+    | "behind" => format!("0 = ${{{mark}c.z}}\nc = ${{a.k}}\n"),
+    | "hops" => format!("0 = ${{{mark}a.k.z}}\nb = ${{d}}\n"),
+    | other => panic!("unexpected reader `{other}`"),
+  });
+  doc.push_str("a = ${b}\n");
+  if has_upper {
+    doc.push_str("a.j.z = upper\n");
+  }
+  if in_object {
+    doc.push_str(&format!("{object}.j.z = middle\n"));
+  }
+  doc + &format!("{object}.k = ${{a.j}}")
+}
+
+/// Compares what the path reads, and then the fields on its way. Returns every reader with what it has read.
+fn replay_path_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, String)>, Mismatch> {
+  let mut seen = BTreeSet::new();
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if action != "runAnyPath" {
+        continue;
+      }
+      let reference = field_str_map(state, "reference");
+      let kind = field_str_map(state, "kind");
+      let document = build_path_hocon(
+        &reference["name"],
+        if reference["kind"] == "opt" { "?" } else { "" },
+        field_str_map(state, "fbKind")["a"] == "lit",
+        kind["b"] == "lit",
+        kind["a"] == "lit",
+      );
+      let resolved = Config::parse_str(&document).expect("valid document").resolve();
+      let read = |path: &str| match &resolved {
+        | Ok(config) if config.has_path(path).expect("a path") => config.get_string(path).expect("a string"),
+        | Ok(_) => "missing".to_owned(),
+        | Err(ConfigError::UnresolvedSubstitution { .. }) => "unresolved".to_owned(),
+        | Err(error) => format!("{error:?}"),
+      };
+      let is_itself = reference["name"] == "itself";
+      let keys = field_str_map(state, "resolvedKeys");
+      let mut fields = vec![(if is_itself { "itself" } else { "path" }, &reference["start"], &reference["outcome"])];
+      if !is_itself {
+        fields.extend(keys.iter().map(|(path, value)| ("resolvedKeys", path, value)));
+      }
+      for (field, path, expected) in fields {
+        let (expected, actual) = (expected.clone(), read(path));
+        if actual != expected {
+          return Err(Mismatch { trace_index, step_index, action: action.to_owned(), field, expected, actual });
+        }
+      }
+      seen.insert((reference["name"].clone(), reference["outcome"].clone()));
+    }
+  }
+  Ok(seen)
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_path_lookups() {
+  let seen = run_mbt(
+    SPEC,
+    path_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_path_lookups",
+    replay_path_traces,
+  )
+  .expect("a path must read the final value, and the path of a field itself the layers below");
+  for (reader, outcomes) in [
+    ("direct", &["upper", "middle", "lower"][..]),
+    ("behind", &["upper", "middle", "lower"]),
+    ("hops", &["upper", "middle", "lower"]),
+    ("itself", &["lower", "missing", "unresolved"]),
+  ] {
+    for outcome in outcomes {
+      assert!(seen.contains(&(reader.to_owned(), (*outcome).to_owned())), "no {outcome} for {reader}: {seen:?}");
+    }
+  }
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_path_looks_back() {
+  let mismatch = run_mbt(
+    SPEC,
+    path_walks("initPathLooksBack"),
+    "config_resolution_mbt_test::config_resolution_rejects_path_looks_back",
+    replay_path_traces,
+  )
+  .expect_err("a path that looks back from a layer behind it must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyPath", "path"));
+  assert_eq!(mismatch.expected, "lower");
+  assert!(matches!(mismatch.actual.as_str(), "upper" | "middle"), "wrong final value {mismatch:?}");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_path_forgets_field() {
+  let mismatch = run_mbt(
+    SPEC,
+    path_walks("initPathForgetsField"),
+    "config_resolution_mbt_test::config_resolution_rejects_path_forgets_field",
+    replay_path_traces,
+  )
+  .expect_err("a path that hides the field it belongs to must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyPath", "itself"));
+  assert!(matches!(mismatch.expected.as_str(), "missing" | "unresolved"), "wrong mutant value {mismatch:?}");
   assert_eq!(mismatch.actual, "lower");
 }

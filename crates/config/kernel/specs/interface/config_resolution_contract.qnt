@@ -3,7 +3,8 @@
 //
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
 // cycle detection, merge stacks, self-references, and expansion budgets (#1013 CFG-10,
-// #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), and the lists around a reference (#3501).
+// #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), the lists around a reference (#3501), and
+// the path of a reference that goes on into a child (#3512).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -28,6 +29,9 @@
 //   read the final value of a field. `HOCON.md:671-675,719-736`: `a = ${?a} [b]` is self-referential as a
 //   whole, so the list in it looks back with its field. The published jar looks back from a referenced
 //   list as well, and this contract follows the text. It does so for a referenced object, too.
+// - `HOCON.md:684-691,800-825`: `${a.k.z}` names another field than `a`. On the way it goes through the layers of `a`,
+//   and an object with a reference inside it is not self-referential, so the reference at `a.k` reads final values.
+//   `HOCON.md:669-678`: the field that is being evaluated stays self-referential on every way through other fields.
 // - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
 //   reference to the field that is being evaluated reads the layers below the current
 //   one, also when it is reached through another field. With nothing below, an optional
@@ -55,7 +59,8 @@ module config_resolution {
   var stepsUsed: int
   // The field that a partial resolve adds to the document, `name = ${start.x}` or
   // `name = ${?start.x}` (`kind`), and what the resolve leaves of it (`outcome`). For `runList`, `name` is one
-  // of `CONTAINERS`, and `outcome` is what the reference `${start}` or `${?start}` inside reads.
+  // of `CONTAINERS`, and `outcome` is what the reference `${start}` or `${?start}` inside reads. For `runPath`, `name`
+  // is one of `READERS`, and `outcome` is what its path reads.
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
@@ -350,6 +355,12 @@ module config_resolution {
 
   // Mutant 13: the list of `a = ${?a} [b]` does not look back with its field.
   action initOwnListReadsFinal = initWith("ownListReadsFinal", "edit")
+
+  // Mutant 14: a path looks back from the layers that it has left for a child.
+  action initPathLooksBack = initWith("pathLooksBack", "edit")
+
+  // Mutant 15: a path also hides the layers of the field that is being evaluated.
+  action initPathForgetsField = initWith("pathForgetsField", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -738,6 +749,80 @@ module config_resolution {
     idle,
   }
 
+  // Which reference goes through a child of the referenced object `{k = ${a.j}}`, with `<r>` for `${` or `${?`. The
+  // object is in the layer `a = ${b}`. `a.j.z` is in a lower layer when `fbKind` of `a` is "lit", in an upper one when
+  // `kind` of `a` is "lit", and in the object itself when `kind` of `b` is "lit".
+  // - "direct": `0 = <r>a.k.z}`
+  // - "behind": `0 = <r>c.z}, c = ${a.k}`
+  // - "hops": `0 = <r>a.k.z}, b = ${d}`, where the object is `d`
+  // - "itself": `a = <r>b.k.z}, b.k = ${?a.j}`, where the path belongs to the evaluation of `a`
+  pure val READERS: Set[str] = Set("direct", "behind", "hops", "itself")
+
+  pure def highestOf(hasLower: bool, inObject: bool, hasUpper: bool): str =
+    if (hasUpper) "upper" else if (inObject) "middle" else if (hasLower) "lower" else "missing"
+
+  pure def readPath(reader: str, opt: bool, hasLower: bool, inObject: bool, hasUpper: bool, r: str): str =
+    if (reader != "itself")
+      if (r == "pathLooksBack" and hasLower) "lower" else highestOf(hasLower, inObject, hasUpper)
+    else if (hasLower and r != "pathForgetsField") "lower"
+    else if (opt) "missing"
+    else "unresolved"
+
+  action runPath(reader: str, k: str): bool = {
+    val hasLower = fbKind.get("a") == "lit"
+    val inObject = kind.get("b") == "lit"
+    val hasUpper = kind.get("a") == "lit"
+    val final = highestOf(hasLower, inObject, hasUpper)
+    all {
+      phase == "edit",
+      layers == [],
+      if (reader == "itself") not(inObject) and not(hasUpper) else final != "missing",
+      phase' = "path",
+      reference' = Map(
+        "name" -> reader, "start" -> if (reader == "itself") "a" else "0", "kind" -> k,
+        "outcome" -> readPath(reader, k == "opt", hasLower, inObject, hasUpper, rule)
+      ),
+      resolvedKeys' =
+        if (reader == "itself") resolvedKeys else Map("a.j.z" -> final, "a.k.z" -> final, "b.k.z" -> final),
+      rule' = rule,
+      kind' = kind,
+      target' = target,
+      fbKind' = fbKind,
+      budgetLimit' = budgetLimit,
+      errKind' = errKind,
+      stepsUsed' = stepsUsed,
+      layers' = layers,
+      xs' = xs,
+      ys' = ys,
+    }
+  }
+
+  action runAnyPath = {
+    nondet reader = oneOf(READERS)
+    nondet refKind = oneOf(Set("req", "opt"))
+    runPath(reader, refKind)
+  }
+
+  action stepPaths = any {
+    setFallbackLit("a"),
+    setLit("a"),
+    setLit("b"),
+    runAnyPath,
+    idle,
+  }
+
+  // A path reads what the same path has in the resolved document, and that is the highest definition.
+  val pathReadsFinal: bool = (phase == "path" and reference.get("name") != "itself") implies and {
+    reference.get("outcome") == resolvedKeys.get("a.k.z"),
+    resolvedKeys.get("a.k.z") == resolvedKeys.get("a.j.z"),
+    kind.get("a") == "lit" implies reference.get("outcome") == "upper",
+    (kind.get("a") != "lit" and kind.get("b") == "lit") implies reference.get("outcome") == "middle",
+  }
+
+  // The path of a field that comes back to the field reads the layers below it.
+  val pathKeepsLookBack: bool = (phase == "path" and reference.get("name") == "itself") implies
+    (reference.get("outcome") == "lower") == (fbKind.get("a") == "lit")
+
   // What stands in a referenced list or object reads the final value of a field, also when that closes a cycle.
   val elementsReadFinal: bool = (phase == "list" and reference.get("name") != "own") implies and {
     reference.get("outcome") != "lower",
@@ -858,6 +943,7 @@ module config_resolution {
   val invariant: bool =
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
       and partialKeepsReference and childReadsFinal and elementsReadFinal and ownListLooksBack
+      and pathReadsFinal and pathKeepsLookBack
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
 
   run referencedObjectReadsLaterChildTest =
@@ -904,6 +990,34 @@ module config_resolution {
   run bugOwnListReadsFinalTest =
     initOwnListReadsFinal.then(setFallbackLit("a")).then(runList("own", "a", "req"))
       .expect(not(ownListLooksBack) and reference.get("outcome") == "cycle")
+
+  // `0 = ${a.k.z}, a.j.z = lower, a = ${b}, b = {j = {z = middle}, k = ${a.j}}`
+  run pathReadsTheObjectTest =
+    init.then(setFallbackLit("a")).then(setLit("b")).then(runPath("direct", "req"))
+      .expect(reference.get("outcome") == "middle" and invariant)
+
+  // `0 = ${?c.z}, c = ${a.k}, a.j.z = lower, a = ${b}, a.j.z = upper, b = {k = ${a.j}}`
+  run pathBehindAReferenceReadsTheHighestLayerTest =
+    init.then(setFallbackLit("a")).then(setLit("a")).then(runPath("behind", "opt"))
+      .expect(reference.get("outcome") == "upper" and invariant)
+
+  // `a.j.z = lower, a = ${b.k.z}, b.k = ${?a.j}`
+  run pathOfTheFieldItselfLooksBackTest =
+    init.then(setFallbackLit("a")).then(runPath("itself", "req"))
+      .expect(reference.get("outcome") == "lower" and invariant)
+
+  // `a = ${b.k.z}, b.k = ${?a.j}`
+  run pathOfTheFieldItselfWithNothingBelowTest =
+    init.then(runPath("itself", "req"))
+      .expect(reference.get("outcome") == "unresolved" and invariant)
+
+  run bugPathLooksBackTest =
+    initPathLooksBack.then(setFallbackLit("a")).then(setLit("b")).then(runPath("direct", "req"))
+      .expect(not(pathReadsFinal) and reference.get("outcome") == "lower")
+
+  run bugPathForgetsFieldTest =
+    initPathForgetsField.then(setFallbackLit("a")).then(runPath("itself", "opt"))
+      .expect(not(pathKeepsLookBack) and reference.get("outcome") == "missing")
 
   run resolvedChainTest =
     init
@@ -1170,7 +1284,7 @@ module config_resolution_induction {
   }
 
   action init = any { model::init, anyDocument }
-  action step = any { model::step, model::runObject, model::runAnyList }
+  action step = any { model::step, model::runObject, model::runAnyList, model::runAnyPath }
 
   // Every state that is still being edited is one that `anyDocument` can choose.
   val editsStayDocuments: bool = model::phase == "edit" implies and {

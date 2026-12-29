@@ -3,10 +3,10 @@ import ConfigResolve.Spec
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
-`LookupVisibility`, #1015; `ReferenceChain`, #3501).
+`LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
-`lookBack` and `selfRefReadsBelow` in
+`lookBack`, `selfRefReadsBelow`, `pathReadsFinal` and `pathKeepsLookBack` in
 `crates/config/kernel/specs/interface/config_resolution_contract.qnt`.
 
 Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
@@ -659,7 +659,7 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.lookup_visibility resolve.reference_chain Visibility
+open resolve.lookup_visibility resolve.path_walk resolve.reference_chain Visibility
 
 /-- Apply the extracted accumulator from the outermost layer inward. -/
 def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
@@ -790,5 +790,127 @@ theorem own_list_looks_back (way : List Step) (depth : Std.Usize) (l : Layer) (l
   rw [hb]
   simp [source, covers, reference]
   scalar_tac
+
+/-- Apply the extracted transitions from the start of a path expression inward. -/
+def pathWalk (start : Std.Usize) : List Std.Usize → Result PathWalk
+  | [] => PathWalk.new start
+  | depth :: children => do let w ← pathWalk start children; w.enter_child depth
+
+/-- After any sequence of children, also one whose depths go up and down, the walk has left exactly the layers
+    from its start up to the depth at which it entered the current child. -/
+theorem path_walk_spec (start : Std.Usize) (children : List Std.Usize) (place : Std.Usize) :
+    ∃ w left, pathWalk start children = ok w ∧ w.has_left place = ok left ∧
+      (left = true ↔ start ≤ place ∧ ∃ depth, children.head? = some depth ∧ place < depth) := by
+  suffices h : ∃ w, pathWalk start children = ok w ∧ w.start = start ∧
+      w.left = children.head?.getD start by
+    obtain ⟨w, hw, hs, hl⟩ := h
+    refine ⟨w, decide (start ≤ place) && decide (place < children.head?.getD start), hw, ?_, ?_⟩
+    · simp only [PathWalk.has_left, hs, hl]
+      split <;> simp [*]
+    · cases children with
+      | nil => simp
+      | cons depth children => simp
+  cases children with
+  | nil => exact ⟨⟨start, start⟩, rfl, rfl, rfl⟩
+  | cons depth children =>
+    suffices h : ∀ children, ∃ w, pathWalk start children = ok w ∧ w.start = start by
+      obtain ⟨w, hw, hs⟩ := h children
+      exact ⟨{ w with left := depth }, by simp [pathWalk, hw, PathWalk.enter_child], hs, rfl⟩
+    intro children
+    induction children with
+    | nil => exact ⟨⟨start, start⟩, rfl, rfl⟩
+    | cons next children ih =>
+      obtain ⟨w, hw, hs⟩ := ih
+      exact ⟨{ w with left := next }, by simp [pathWalk, hw, PathWalk.enter_child], hs⟩
+
+/-- One way through a document only adds layers. On such a way the walk leaves behind every layer that it added
+    before it went on into any of the children, and no other one. -/
+theorem path_walk_leaves_layers_of_parents (start : Std.Usize) (children : List Std.Usize)
+    (adds : children.Pairwise (· ≥ ·)) (place : Std.Usize) :
+    ∃ w left, pathWalk start children = ok w ∧ w.has_left place = ok left ∧
+      (left = true ↔ LeftBehind start children place) := by
+  obtain ⟨w, left, hw, hl, hiff⟩ := path_walk_spec start children place
+  refine ⟨w, left, hw, hl, hiff.trans (and_congr_right fun _ => ?_)⟩
+  cases children with
+  | nil => simp
+  | cons depth children =>
+    have hle := (List.pairwise_cons.mp adds).1
+    constructor
+    · rintro ⟨d, hd, hlt⟩
+      exact ⟨d, by simp at hd; simp [hd], hlt⟩
+    · rintro ⟨d, hd, hlt⟩
+      refine ⟨depth, rfl, ?_⟩
+      rcases List.mem_cons.mp hd with rfl | hd
+      · exact hlt
+      · have := hle d hd
+        scalar_tac
+
+/-- The lookup that skips the layers which the walk has left, from the outermost layer inward. -/
+def lookupInWalk (boundary : Std.Usize) (w : PathWalk) : List Layer → Result LookupVisibility
+  | [] => LookupVisibility.new boundary
+  | l :: ls => do
+    let state ← lookupInWalk boundary w ls
+    let left ← w.has_left l.place
+    if left then ok state else state.observe l.place l.covers l.contained l.reference
+
+private theorem lookup_in_walk_spec (boundary : Std.Usize) (w : PathWalk) (isLeft : Std.Usize → Bool)
+    (hleft : ∀ place, w.has_left place = ok (isLeft place)) (layers : List Layer) :
+    lookupInWalk boundary w layers = lookupLayers boundary (layers.filter fun l => !isLeft l.place) := by
+  induction layers with
+  | nil => rfl
+  | cons l ls ih =>
+    obtain ⟨state, hs, _⟩ := lookup_layers_spec boundary (ls.filter fun l => !isLeft l.place)
+    cases h : isLeft l.place <;> simp [lookupInWalk, lookupLayers, ih, hleft, h, hs]
+
+/-- A path that goes on into a child looks back from none of the layers that it added on the way, whatever fields
+    and references they have (`pathReadsFinal`). HOCON.md:684-691: an object with a substitution inside it is not
+    self-referential. -/
+theorem path_reads_final (boundary start depth : Std.Usize) (children : List Std.Usize)
+    (layers : List Layer) (way : ∀ l ∈ layers, l.place < depth) :
+    ∃ w state found, pathWalk start (depth :: children) = ok w ∧ lookupInWalk boundary w layers = ok state ∧
+      state.looks_back_from = ok found ∧ ∀ place, found = some place → place < start := by
+  have hwalk := path_walk_spec start (depth :: children)
+  obtain ⟨w, _, hw, _⟩ := hwalk start
+  have hleft : ∀ place, w.has_left place = ok (decide (start ≤ place) && decide (place < depth)) := by
+    intro place
+    obtain ⟨w', left, hw', hl, hiff⟩ := hwalk place
+    obtain rfl : w = w' := by simpa [hw] using hw'
+    rw [hl]
+    congr 1
+    rw [Bool.eq_iff_iff, hiff]
+    simp
+  obtain ⟨state, _, hs, hb, _⟩ := lookup_visibility_spec boundary
+    (layers.filter fun l => !(decide (start ≤ l.place) && decide (l.place < depth)))
+  refine ⟨w, state, _, hw, by rw [lookup_in_walk_spec boundary w _ hleft, hs], hb, fun place hplace => ?_⟩
+  unfold source at hplace
+  rw [Option.map_eq_some_iff] at hplace
+  obtain ⟨l, hl, rfl⟩ := hplace
+  have hmem := List.mem_of_find?_eq_some (Option.filter_eq_some_iff.mp hl).1
+  rw [List.mem_filter] at hmem
+  obtain ⟨hin, hkept⟩ := hmem
+  have := way l hin
+  simp only [Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not] at hkept
+  scalar_tac
+
+/-- The layers from before a walk are seen in it as they are seen without it, however far it goes, so the path of a
+    field that comes back to the field still looks back (`pathKeepsLookBack`, HOCON.md:669-678). -/
+theorem path_keeps_look_back (boundary start : Std.Usize) (children : List Std.Usize) (layers : List Layer)
+    (outer : ∀ l ∈ layers, l.place < start) :
+    ∃ w, pathWalk start children = ok w ∧ lookupInWalk boundary w layers = lookupLayers boundary layers := by
+  obtain ⟨w, _, hw, _⟩ := path_walk_spec start children start
+  refine ⟨w, hw, ?_⟩
+  induction layers with
+  | nil => rfl
+  | cons l ls ih =>
+    obtain ⟨w', left, hw', hl, hiff⟩ := path_walk_spec start children l.place
+    obtain rfl : w = w' := by simpa [hw] using hw'
+    have hlt := outer l List.mem_cons_self
+    have hkept : left = false := by
+      rw [Bool.eq_false_iff]
+      intro h
+      have := (hiff.mp h).1
+      scalar_tac
+    obtain ⟨state, hs, _⟩ := lookup_layers_spec boundary ls
+    simp [lookupInWalk, lookupLayers, ih fun l' h => outer l' (List.mem_cons_of_mem _ h), hs, hl, hkept]
 
 end fraktor_config_domain

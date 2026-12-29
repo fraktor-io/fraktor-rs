@@ -237,6 +237,31 @@ def resolve.lookup_visibility.LookupVisibility.reads_final_value
   (self : resolve.lookup_visibility.LookupVisibility) : Result Bool := do
   ok self.final_value
 
+/-- [fraktor_config_domain::resolve::path_walk::{fraktor_config_domain::resolve::path_walk::PathWalk}::new]:
+    Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 22:2-24:3
+    Visibility: public -/
+def resolve.path_walk.PathWalk.new
+  (depth : Std.Usize) : Result resolve.path_walk.PathWalk := do
+  ok { start := depth, left := depth }
+
+/-- [fraktor_config_domain::resolve::path_walk::{fraktor_config_domain::resolve::path_walk::PathWalk}::enter_child]:
+    Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 28:2-30:3
+    Visibility: public -/
+def resolve.path_walk.PathWalk.enter_child
+  (self : resolve.path_walk.PathWalk) (depth : Std.Usize) :
+  Result resolve.path_walk.PathWalk
+  := do
+  ok { self with left := depth }
+
+/-- [fraktor_config_domain::resolve::path_walk::{fraktor_config_domain::resolve::path_walk::PathWalk}::has_left]:
+    Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 34:2-36:3
+    Visibility: public -/
+def resolve.path_walk.PathWalk.has_left
+  (self : resolve.path_walk.PathWalk) (place : Std.Usize) : Result Bool := do
+  if self.start <= place
+  then ok (place < self.left)
+  else ok false
+
 /-- [fraktor_config_domain::resolve::reference_chain::{fraktor_config_domain::resolve::reference_chain::ReferenceChain}::new]:
     Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 23:2-25:3
     Visibility: public -/
