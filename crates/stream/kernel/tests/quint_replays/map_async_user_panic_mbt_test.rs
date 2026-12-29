@@ -26,15 +26,13 @@ use std::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
-  kernel::{
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
-    supervision::SupervisionDecider,
-  },
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

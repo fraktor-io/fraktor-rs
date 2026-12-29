@@ -47,21 +47,19 @@ use fraktor_actor_kernel::kernel::{
   message::Envelope,
 };
 use fraktor_actor_port::Clock;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
-  kernel::{
-    attributes::Attributes,
-    boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
-    error::{SpecViolationError, StreamError},
-    fusing::GraphInterpreterShell,
-    graph_ops::{GraphDsl, GraphStage},
-    interpreter::{Connection, GraphInterpreter},
-    materializer::StreamMaterializer,
-    shape::InletId,
-    stage::{CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    stage_actor::StreamSupervisor,
-    traversal::NotUsed,
-  },
+  attributes::Attributes,
+  boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
+  error::{SpecViolationError, StreamError},
+  fusing::GraphInterpreterShell,
+  graph_ops::{GraphDsl, GraphStage},
+  interpreter::{Connection, GraphInterpreter},
+  materializer::StreamMaterializer,
+  shape::InletId,
+  stage::{CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
+  traversal::NotUsed,
 };
 use serde::Deserialize;
 use support::{load, mismatch, IdleScheduler, Mismatch, Row, TestTime};

@@ -31,18 +31,16 @@ use fraktor_stream_domain::{
 use fraktor_actor_kernel::kernel::actor::logging::{LogLevel, LogPublisher};
 
 use super::MapAsyncUnorderedStatus;
-use crate::{
+use crate::kernel::{
   async_map::{call_user, poll_user, FailureLog, StageFuture},
   async_time::protocol_failure,
-  kernel::{
-    attributes::SupervisionStrategyAttribute,
-    error::StreamError,
-    operators::{FlowStage, TypedFlowStage},
-    shape::{InletId, OutletId},
-    stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
-    supervision::SupervisionDecider,
-    sync::{Arc, LockCell},
-  },
+  attributes::SupervisionStrategyAttribute,
+  error::StreamError,
+  operators::{FlowStage, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
+  supervision::SupervisionDecider,
+  sync::{Arc, LockCell},
 };
 
 #[cfg(test)]

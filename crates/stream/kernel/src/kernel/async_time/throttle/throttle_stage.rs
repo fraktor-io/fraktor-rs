@@ -26,8 +26,8 @@ use fraktor_stream_domain::{
 };
 
 use super::{RateExceededError, ThrottleMode};
-use crate::async_time::{protocol_failure, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey};
 use crate::kernel::{
+  async_time::{protocol_failure, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},

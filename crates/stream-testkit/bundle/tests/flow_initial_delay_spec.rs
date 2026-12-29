@@ -22,7 +22,7 @@ extern crate fraktor_actor;
 
 use std::time::Duration;
 
-use fraktor_stream_kernel::async_time::{
+use fraktor_stream_kernel::kernel::async_time::{
   timers::{InitialDelayStage, InitialTimeoutStage, StreamTimeoutError},
   StageTimerRegistry,
 };

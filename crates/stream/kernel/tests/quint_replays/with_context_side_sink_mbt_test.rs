@@ -20,14 +20,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    dsl::{Flow, Sink, Source},
-    graph_ops::GraphFragment,
-    shape::{Inlet, Outlet},
-    traversal::{Keep, NotUsed},
-  },
+  dsl::{Flow, Sink, Source},
+  graph_ops::GraphFragment,
+  shape::{Inlet, Outlet},
+  traversal::{Keep, NotUsed},
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

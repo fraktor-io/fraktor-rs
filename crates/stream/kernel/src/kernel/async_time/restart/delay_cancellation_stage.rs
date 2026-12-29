@@ -21,15 +21,13 @@ use alloc::{boxed::Box, format, vec};
 use core::{marker::PhantomData, time::Duration};
 
 use super::BackoffLog;
-use crate::{
+use crate::kernel::{
   async_time::{protocol_failure, StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    error::StreamError,
-    operators::{FlowStage, SharedCore, TypedFlowStage},
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    traversal::NotUsed,
-  },
+  error::StreamError,
+  operators::{FlowStage, SharedCore, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);

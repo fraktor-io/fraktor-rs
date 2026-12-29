@@ -32,16 +32,14 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes,
-    dsl::Flow,
-    graph_ops::GraphDsl,
-    operators::{BatchStage, FlowStage, MapStage},
-    stage::{CreateContext, MaterializationEnv, StageLogic},
-    traversal::NotUsed,
-  },
+  attributes::Attributes,
+  dsl::Flow,
+  graph_ops::GraphDsl,
+  operators::{BatchStage, FlowStage, MapStage},
+  stage::{CreateContext, MaterializationEnv, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::{
   GraphInterpreterSpecKit, GraphSinkProbe, GraphSourceProbe, InterpreterTestEvent,

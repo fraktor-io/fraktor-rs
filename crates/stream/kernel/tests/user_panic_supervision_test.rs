@@ -45,7 +45,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 use fraktor_stream_domain::supervision::SupervisionDirective;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::{
     map_async::MapAsyncStage,
     map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
@@ -53,16 +53,14 @@ use fraktor_stream_kernel::{
     ScanAsyncStage,
   },
   async_time::{ManualClock, SharedClock, StageTimerRegistry},
-  kernel::{
-    attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    operators::{FlowStage, SourceStage},
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    substream::{source::SubSource, GroupByStage, SplitStage},
-    supervision::SupervisionDecider,
-  },
+  attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  operators::{FlowStage, SourceStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  substream::{source::SubSource, GroupByStage, SplitStage},
+  supervision::SupervisionDecider,
 };
 use support::{LogProbe, TestSystem};
 

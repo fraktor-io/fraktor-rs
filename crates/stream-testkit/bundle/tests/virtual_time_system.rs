@@ -32,11 +32,9 @@ use fraktor_actor_kernel::kernel::actor::{
   scheduler::{LightArrayRevolverScheduler, Scheduler},
   setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
 };
-use fraktor_stream_kernel::{
-  async_time::ManualClock,
-  kernel::{
-    interpreter::GraphInterpreter, materializer::StreamMaterializer, stage::StageLogic, stage_actor::StreamSupervisor,
-  },
+use fraktor_stream_kernel::kernel::{
+  async_time::ManualClock, interpreter::GraphInterpreter, materializer::StreamMaterializer, stage::StageLogic,
+  stage_actor::StreamSupervisor,
 };
 
 use super::stream_test_kit_spec::dilated;

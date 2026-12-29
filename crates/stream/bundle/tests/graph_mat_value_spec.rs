@@ -31,25 +31,23 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::map_async::MapAsyncStage,
-  kernel::{
-    dsl::{Flow, RunnableGraph, Sink, Source},
-    error::StreamError,
-    graph_ops::{
-      junction::{Broadcast, Merge},
-      zip_unzip::Zip,
-      GraphDsl, GraphFlow, GraphFragment,
-    },
-    operators::{
-      basic_sources_sinks::{HeadSink, SinkValue, TakeLastSink},
-      lazy_future_unfold::AggregateWithBoundaryStage,
-      MapStage,
-    },
-    shape::{FlowShape, Inlet, Outlet},
-    stage::StageLogic,
-    traversal::{Keep, MatValue, NotUsed, TraversalBuilder},
+  dsl::{Flow, RunnableGraph, Sink, Source},
+  error::StreamError,
+  graph_ops::{
+    junction::{Broadcast, Merge},
+    zip_unzip::Zip,
+    GraphDsl, GraphFlow, GraphFragment,
   },
+  operators::{
+    basic_sources_sinks::{HeadSink, SinkValue, TakeLastSink},
+    lazy_future_unfold::AggregateWithBoundaryStage,
+    MapStage,
+  },
+  shape::{FlowShape, Inlet, Outlet},
+  stage::StageLogic,
+  traversal::{Keep, MatValue, NotUsed, TraversalBuilder},
 };
 use fraktor_stream_testkit::testkit::TestSubscriber;
 

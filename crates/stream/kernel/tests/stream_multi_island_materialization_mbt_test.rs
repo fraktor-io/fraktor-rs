@@ -42,17 +42,15 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
-  kernel::{
-    attributes::{Attributes, DispatcherAttribute},
-    error::StreamError,
-    graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage},
-    materializer::StreamMaterializer,
-    shape::{Inlet, InletId, Outlet, OutletId},
-    stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    stage_actor::StreamSupervisor,
-  },
+  attributes::{Attributes, DispatcherAttribute},
+  error::StreamError,
+  graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage},
+  materializer::StreamMaterializer,
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
 };
 use serde::Deserialize;
 use support::{load, mismatch, Mismatch, Row, TestTime};

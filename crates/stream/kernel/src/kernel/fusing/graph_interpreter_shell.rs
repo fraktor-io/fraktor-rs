@@ -23,16 +23,14 @@ use core::{fmt, mem, time::Duration};
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_domain::interpreter::ShellEventBudget;
 
-use crate::{
+use crate::kernel::{
   async_time::{SharedClock, StageTimerRegistry},
-  kernel::{
-    error::StreamError,
-    interpreter::GraphInterpreter,
-    materializer::{InterpreterSnapshot, LogicSnapshot, SubFusingActorMaterializer},
-    shape::InletId,
-    stage::{AsyncInput, AsyncInputHost},
-    sync::Arc,
-  },
+  error::StreamError,
+  interpreter::GraphInterpreter,
+  materializer::{InterpreterSnapshot, LogicSnapshot, SubFusingActorMaterializer},
+  shape::InletId,
+  stage::{AsyncInput, AsyncInputHost},
+  sync::Arc,
 };
 
 #[cfg(test)]

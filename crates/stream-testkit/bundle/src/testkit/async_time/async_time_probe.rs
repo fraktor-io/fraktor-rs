@@ -23,16 +23,14 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry},
-  kernel::{
-    dsl::Flow,
-    error::StreamError,
-    graph_ops::GraphDsl,
-    interpreter::GraphInterpreter,
-    shape::{Inlet, InletId, Outlet, OutletId},
-    stage::{InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-  },
+  dsl::Flow,
+  error::StreamError,
+  graph_ops::GraphDsl,
+  interpreter::GraphInterpreter,
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 
 use super::{AsyncTimeChain, AsyncTimeEnd, AsyncTimeSignal};

@@ -38,21 +38,19 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::StageTimerRegistry,
-  kernel::{
-    attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
-    error::{StreamError, SubscriptionTimeoutError},
-    graph_ops::{GraphDsl, GraphStage, TypedFlow},
-    interpreter::{Connection, GraphInterpreter},
-    materializer::StreamMaterializer,
-    operators::SourceStage,
-    shape::{Inlet, InletId, Outlet, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    stage_actor::StreamSupervisor,
-    substream::{source::SubSource, SplitStage},
-    traversal::NotUsed,
-  },
+  attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+  error::{StreamError, SubscriptionTimeoutError},
+  graph_ops::{GraphDsl, GraphStage, TypedFlow},
+  interpreter::{Connection, GraphInterpreter},
+  materializer::StreamMaterializer,
+  operators::SourceStage,
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
+  substream::{source::SubSource, SplitStage},
+  traversal::NotUsed,
 };
 use support::TestTime;
 

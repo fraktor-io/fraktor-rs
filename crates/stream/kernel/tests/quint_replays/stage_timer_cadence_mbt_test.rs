@@ -22,13 +22,11 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    error::StreamError,
-    interpreter::GraphInterpreter,
-    stage::{StageContext, StageLogic},
-  },
+  error::StreamError,
+  interpreter::GraphInterpreter,
+  stage::{StageContext, StageLogic},
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

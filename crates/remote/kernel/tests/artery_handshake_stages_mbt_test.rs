@@ -41,9 +41,8 @@ use fraktor_remote_kernel::kernel::{
   handshake::AssociationState,
   serialization::artery::{ActorSystemTerminating, ArteryHeartbeat, Flush},
 };
-use fraktor_stream_kernel::{
-  async_time::StageTimerRegistry,
-  kernel::{materializer::StreamMaterializer, stage_actor::StreamSupervisor},
+use fraktor_stream_kernel::kernel::{
+  async_time::StageTimerRegistry, materializer::StreamMaterializer, stage_actor::StreamSupervisor,
 };
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde_json::{json, Value};

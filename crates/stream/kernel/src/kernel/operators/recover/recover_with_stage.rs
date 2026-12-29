@@ -22,12 +22,12 @@ use core::future;
 use fraktor_stream_domain::supervision::RecoverWithBudget;
 
 use super::{recover_source::RecoverSourceKind, RecoverSource};
-use crate::async_map::StageFuture;
-use crate::kernel::operators::{lazy_future_unfold::FutureSource, FlowStage, SharedCore, TypedFlowStage};
 use crate::kernel::{
+  async_map::StageFuture,
   attributes::Attributes,
   dsl::{Sink, Source},
   error::StreamError,
+  operators::{lazy_future_unfold::FutureSource, FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   substream::sink::{SubSink, SubSinkInlet, SubSinkInletHandler},

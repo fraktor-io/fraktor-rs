@@ -26,23 +26,21 @@ use super::{
   retained_registry::{CleanupFn, Migration, TimeoutFn},
   FlowNames, RegisterShellFn, RetainedRegistry, RetentionHandle,
 };
-use crate::{
+use crate::kernel::{
   async_time::{SharedClock, StageTimerRegistry},
-  kernel::{
-    attributes::{
-      Attributes, DispatcherAttribute, InputBufferAttribute, StreamAttributes, SubscriptionTimeoutAttribute,
-      SyncProcessingLimitAttribute,
-    },
-    boundary::FanoutPublisherBridge,
-    error::{AbruptTerminationError, MaterializerError, StreamError},
-    fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
-    graph_ops::ClosedGraph,
-    interpreter::GraphInterpreter,
-    stage::MaterializationEnv,
-    stage_actor::{AbortHook, ActorRefName, StreamSupervisor, SupervisorAborts},
-    sync::{Arc, LockCell, Weak},
-    traversal::{MatValue, MaterializedTraversal, PhaseIsland, Traversal},
+  attributes::{
+    Attributes, DispatcherAttribute, InputBufferAttribute, StreamAttributes, SubscriptionTimeoutAttribute,
+    SyncProcessingLimitAttribute,
   },
+  boundary::FanoutPublisherBridge,
+  error::{AbruptTerminationError, MaterializerError, StreamError},
+  fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
+  graph_ops::ClosedGraph,
+  interpreter::GraphInterpreter,
+  stage::MaterializationEnv,
+  stage_actor::{AbortHook, ActorRefName, StreamSupervisor, SupervisorAborts},
+  sync::{Arc, LockCell, Weak},
+  traversal::{MatValue, MaterializedTraversal, PhaseIsland, Traversal},
 };
 
 /// The actor of an island that runs, and its timers.

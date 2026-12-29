@@ -21,8 +21,8 @@ use core::time::Duration;
 
 use fraktor_stream_domain::async_time::{IdleDeadline, KeepAliveDecision};
 
-use crate::async_time::{protocol_failure, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey};
 use crate::kernel::{
+  async_time::{protocol_failure, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},

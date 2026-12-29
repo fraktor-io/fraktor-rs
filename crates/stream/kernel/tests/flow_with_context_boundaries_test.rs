@@ -29,15 +29,13 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    dsl::Flow,
-    error::StreamError,
-    interpreter::GraphInterpreter,
-    shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext},
-  },
+  dsl::Flow,
+  error::StreamError,
+  interpreter::GraphInterpreter,
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext},
 };
 
 use quint_replays::flow_between;

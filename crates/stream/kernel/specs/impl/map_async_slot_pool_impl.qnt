@@ -17,7 +17,7 @@
 // | `settleLate` | `on_completed`, `complete_slot`: a result under the lease of an element that has left |
 //
 // The stage never settles a lease twice, because it handles one input after the other. `settleLate` does it all the
-// same, so that the fence of the generations has a replay of its own (`src/async_map/slot_lease_mbt_test.rs`).
+// same, so that the fence of the generations has a replay of its own (`src/kernel/async_map/slot_lease_mbt_test.rs`).
 //
 // Downstream always wants an element, so an ordered result waits only for an earlier element. `push` picks any free
 // slot, while the stage takes the one that was freed last.

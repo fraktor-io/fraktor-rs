@@ -32,16 +32,14 @@ use fraktor_remote_kernel::kernel::{
   handshake::{AssociationState, HandshakeSettings, OutboundItem},
   serialization::artery::{ActorSystemTerminatingAck, FlushAck, Quarantined},
 };
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{SharedClock, StageTimerRegistry},
-  kernel::{
-    attributes::Attributes,
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    operators::FlowStage,
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-  },
+  attributes::Attributes,
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  operators::FlowStage,
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 use std::{
   sync::{

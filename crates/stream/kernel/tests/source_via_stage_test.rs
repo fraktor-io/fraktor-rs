@@ -46,8 +46,8 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
 };
-use fraktor_stream_kernel::async_map::map_async::MapAsyncStage;
 use fraktor_stream_kernel::kernel::{
+  async_map::map_async::MapAsyncStage,
   attributes::{Attributes, LogLevelsAttribute},
   boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
   dsl::{Sink, Source},

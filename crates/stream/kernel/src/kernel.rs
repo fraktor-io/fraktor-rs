@@ -18,6 +18,8 @@
 //! materializer, dsl.
 
 pub mod actor_interop;
+pub mod async_map;
+pub mod async_time;
 pub mod attributes;
 pub mod boundary;
 pub mod buffer;

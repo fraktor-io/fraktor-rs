@@ -24,18 +24,16 @@ extern crate fraktor_actor;
 
 use std::{any::Any, iter, marker::PhantomData, sync::Arc, time::Duration};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::timers::InitialDelayStage,
-  kernel::{
-    attributes::{Attribute, Attributes},
-    boundary::Subscription,
-    dsl::{RunnableGraph, Sink, Source},
-    error::StreamError,
-    graph_ops::{junction::MergePrioritized, GraphFragment},
-    operators::{FlowStage, TypedFlowStage},
-    stage::{CreateContext, StageLogic},
-    traversal::NotUsed,
-  },
+  attributes::{Attribute, Attributes},
+  boundary::Subscription,
+  dsl::{RunnableGraph, Sink, Source},
+  error::StreamError,
+  graph_ops::{junction::MergePrioritized, GraphFragment},
+  operators::{FlowStage, TypedFlowStage},
+  stage::{CreateContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::TestSubscriber;
 

@@ -34311,13 +34311,13 @@ nodes:
     test_file: crates/stream-testkit/bundle/tests/flow_map_async_spec.rs
     cases_outside_test_file:
     - case: 'A Flow with mapAsync must: log error when future fails with resume supervision'
-      file: crates/stream/kernel/src/async_map_test.rs
+      file: crates/stream/kernel/src/kernel/async_map_test.rs
       test: a_flow_with_map_async_must_log_error_when_future_fails_with_resume_supervision
     - case: 'A Flow with mapAsync must: log error when mapAsync function throws with resume supervision'
-      file: crates/stream/kernel/src/async_map_test.rs
+      file: crates/stream/kernel/src/kernel/async_map_test.rs
       test: a_flow_with_map_async_must_log_error_when_map_async_function_throws_with_resume_supervision
     - case: 'A Flow with mapAsync must: not log when log level is Off and resume supervision is used'
-      file: crates/stream/kernel/src/async_map_test.rs
+      file: crates/stream/kernel/src/kernel/async_map_test.rs
       test: a_flow_with_map_async_must_not_log_when_log_level_is_off_and_resume_supervision_is_used
     tests_not_counted:
     - test: a_flow_with_map_async_must_resume_when_map_async_panics
@@ -34358,13 +34358,13 @@ nodes:
     test_file: crates/stream-testkit/bundle/tests/flow_map_async_unordered_spec.rs
     cases_outside_test_file:
     - case: 'A Flow with mapAsyncUnordered must: log error when future fails with resume supervision'
-      file: crates/stream/kernel/src/async_map_test.rs
+      file: crates/stream/kernel/src/kernel/async_map_test.rs
       test: a_flow_with_map_async_unordered_must_log_error_when_future_fails_with_resume_supervision
     - case: 'A Flow with mapAsyncUnordered must: log error when mapAsyncUnordered function throws with resume supervision'
-      file: crates/stream/kernel/src/async_map_test.rs
+      file: crates/stream/kernel/src/kernel/async_map_test.rs
       test: a_flow_with_map_async_unordered_must_log_error_when_map_async_unordered_function_throws_with_resume_supervision
     - case: 'A Flow with mapAsyncUnordered must: not log when log level is Off and resume supervision is used'
-      file: crates/stream/kernel/src/async_map_test.rs
+      file: crates/stream/kernel/src/kernel/async_map_test.rs
       test: a_flow_with_map_async_unordered_must_not_log_when_log_level_is_off_and_resume_supervision_is_used
     tests_not_counted:
     - test: a_flow_with_map_async_unordered_must_resume_when_map_async_unordered_panics

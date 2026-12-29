@@ -26,18 +26,16 @@
 mod stage_sink;
 mod stream_runner;
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    dsl::{Flow, Sink},
-    graph_ops::{GraphFlow, GraphFragment},
-    operators::{
-      basic_sources_sinks::{HeadSink, SinkValue},
-      sink::{ForeachSink, SinkCompletion},
-      AccumulateStage,
-    },
-    traversal::{Keep, NotUsed},
+  dsl::{Flow, Sink},
+  graph_ops::{GraphFlow, GraphFragment},
+  operators::{
+    basic_sources_sinks::{HeadSink, SinkValue},
+    sink::{ForeachSink, SinkCompletion},
+    AccumulateStage,
   },
+  traversal::{Keep, NotUsed},
 };
 pub use stage_sink::StageSink;
 pub use stream_runner::StreamRunner;

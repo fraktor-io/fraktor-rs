@@ -62,19 +62,17 @@ use std::{
 };
 
 use fraktor_stream_domain::async_slots::{AsyncCallbackPhase, HeadSlot};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::{
     map_async::{MapAsyncStage, MapAsyncStatus},
     map_async_unordered::{MapAsyncUnorderedStage, MapAsyncUnorderedStatus},
     ScanAsyncStage, StageFuture,
   },
-  kernel::{
-    error::{StreamDetachedError, StreamError},
-    interpreter::{Connection, GraphInterpreter},
-    shape::{InletId, OutletId},
-    stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
-    supervision::SupervisionDecider,
-  },
+  error::{StreamDetachedError, StreamError},
+  interpreter::{Connection, GraphInterpreter},
+  shape::{InletId, OutletId},
+  stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};

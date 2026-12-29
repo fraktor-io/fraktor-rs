@@ -42,24 +42,22 @@ use fraktor_stream_domain::{
   graph_ops::GraphWiringError,
   termination_signal::{SignalKind, TerminationState},
 };
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
+  actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
-  kernel::{
-    actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
-    attributes::Attributes,
-    boundary::{Subscriber, Subscription},
-    dsl::{Flow, Sink, Source},
-    error::StreamError,
-    flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
-    graph_ops::{junction::Broadcast, GraphDsl, GraphStage, PartialGraph, StageRef, TypedFlow},
-    interpreter::{Connection, GraphInterpreter},
-    materializer::StreamMaterializer,
-    operators::{expand::ExpandStage, recover::RecoverSource, FlowStage, MapStage, OverflowStrategy, SourceStage},
-    shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
-    stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    supervision::SupervisionDecider,
-    traversal::{Keep, NotUsed},
-  },
+  attributes::Attributes,
+  boundary::{Subscriber, Subscription},
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
+  flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
+  graph_ops::{junction::Broadcast, GraphDsl, GraphStage, PartialGraph, StageRef, TypedFlow},
+  interpreter::{Connection, GraphInterpreter},
+  materializer::StreamMaterializer,
+  operators::{expand::ExpandStage, recover::RecoverSource, FlowStage, MapStage, OverflowStrategy, SourceStage},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
+  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
+  traversal::{Keep, NotUsed},
 };
 use support::{TestSystem, TestTime};
 

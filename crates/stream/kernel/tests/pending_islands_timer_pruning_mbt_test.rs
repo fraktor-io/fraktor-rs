@@ -35,17 +35,15 @@ use fraktor_actor_kernel::kernel::actor::{
   setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
 };
 use fraktor_actor_port::Clock;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    materializer::StreamMaterializer,
-    shape::InletId,
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
-    stage_actor::StreamSupervisor,
-    traversal::{MatValue, TraversalBuilder},
-  },
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  materializer::StreamMaterializer,
+  shape::InletId,
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
+  traversal::{MatValue, TraversalBuilder},
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

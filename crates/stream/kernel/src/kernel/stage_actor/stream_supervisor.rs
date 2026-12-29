@@ -47,15 +47,13 @@ use portable_atomic::{AtomicBool, Ordering};
 use super::{
   AbortHook, IgnoredControl, StageActorError, SupervisorAborts, UnstartedInterpreterSlot, UnstartedSupervisorGuard,
 };
-use crate::{
+use crate::kernel::{
   async_time::SharedClock,
-  kernel::{
-    attributes::{Attributes, DispatcherAttribute},
-    error::{MaterializerError, StreamError},
-    fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
-    materializer::{MaterializerPromise, MaterializerSettings, RetainedRegistry},
-    sync::{Arc, LockCell},
-  },
+  attributes::{Attributes, DispatcherAttribute},
+  error::{MaterializerError, StreamError},
+  fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
+  materializer::{MaterializerPromise, MaterializerSettings, RetainedRegistry},
+  sync::{Arc, LockCell},
 };
 
 #[cfg(test)]

@@ -32,26 +32,24 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::StageFuture,
-  kernel::{
-    attributes::{StreamAttributes, SubscriptionTimeoutMode},
-    dsl::{Flow, Sink, Source},
-    error::{StreamError, SubscriptionTimeoutError},
-    graph_ops::{GraphFragment, GraphStage},
-    operators::{
-      flatten::{FlattenStage, FlattenSubSource},
-      lazy_future_unfold::{EagerFutureSink, EagerInnerSink},
-      FlowStage, SinkStage, SourceStage, TypedFlowStage,
-    },
-    shape::{Inlet, Outlet},
-    stage::{CreateContext, OutHandler, StageContext, StageLogic},
-    substream::{
-      prefix_and_tail::PrefixAndTailStage, sink::SubSink, source::SubSource, GroupByStage, SplitStage,
-      SubstreamMaterializedTwiceError,
-    },
-    traversal::NotUsed,
+  attributes::{StreamAttributes, SubscriptionTimeoutMode},
+  dsl::{Flow, Sink, Source},
+  error::{StreamError, SubscriptionTimeoutError},
+  graph_ops::{GraphFragment, GraphStage},
+  operators::{
+    flatten::{FlattenStage, FlattenSubSource},
+    lazy_future_unfold::{EagerFutureSink, EagerInnerSink},
+    FlowStage, SinkStage, SourceStage, TypedFlowStage,
   },
+  shape::{Inlet, Outlet},
+  stage::{CreateContext, OutHandler, StageContext, StageLogic},
+  substream::{
+    prefix_and_tail::PrefixAndTailStage, sink::SubSink, source::SubSource, GroupByStage, SplitStage,
+    SubstreamMaterializedTwiceError,
+  },
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{TestSink, TestSubscriber};
 

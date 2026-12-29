@@ -34,20 +34,18 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    attributes::Attributes,
-    dsl::{Flow, Source},
-    error::StreamError,
-    flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
-    graph_ops::{BidiFlow, GraphFlow, GraphStage},
-    interpreter::Connection,
-    operators::{DoOnCancelStage, FlowStage, MapStage, TypedFlowStage},
-    shape::{BidiShape, FlowShape, Inlet, InletId, Outlet, OutletId},
-    stage::{CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    traversal::{Keep, NotUsed},
-  },
+  attributes::Attributes,
+  dsl::{Flow, Source},
+  error::StreamError,
+  flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
+  graph_ops::{BidiFlow, GraphFlow, GraphStage},
+  interpreter::Connection,
+  operators::{DoOnCancelStage, FlowStage, MapStage, TypedFlowStage},
+  shape::{BidiShape, FlowShape, Inlet, InletId, Outlet, OutletId},
+  stage::{CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::{Keep, NotUsed},
 };
 use fraktor_stream_testkit::testkit::{
   graph::{GraphInterpreterSpecKit, InterpreterTestEvent},

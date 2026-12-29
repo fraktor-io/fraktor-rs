@@ -24,17 +24,15 @@ use std::{
 };
 
 use fraktor_stream_domain::{port::PortPhase, supervision::SupervisionDirective};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
-  kernel::{
-    attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
-    substream::{GroupByStage, SplitStage, SubstreamEvent},
-    supervision::SupervisionDecider,
-  },
+  attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  substream::{GroupByStage, SplitStage, SubstreamEvent},
+  supervision::SupervisionDecider,
 };
 use serde::{Deserialize, Serialize};
 

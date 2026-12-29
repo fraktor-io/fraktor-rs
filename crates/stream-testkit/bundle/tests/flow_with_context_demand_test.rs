@@ -21,7 +21,7 @@ extern crate fraktor_actor;
 
 use std::{iter, time::Duration};
 
-use fraktor_stream_kernel::{async_time::FlowWithContext, kernel::error::StreamError};
+use fraktor_stream_kernel::kernel::{async_time::FlowWithContext, error::StreamError};
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeProbe, AsyncTimeSignal};
 
 #[test]

@@ -34,24 +34,22 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_stream_domain::supervision::SupervisionDirective;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes,
-    error::StreamError,
-    fusing::{ActorGraphInterpreter, GraphInterpreterShell},
-    graph_ops::{GraphDsl, GraphStage},
-    interpreter::{Connection, GraphInterpreter},
-    operators::{recover::RecoverSource, AccumulateStage, FlowStage, MapStage, SourceStage},
-    shape::{Inlet, InletId, Outlet, OutletId},
-    stage::{
-      callback::AsyncCallback, CreateContext, InHandler, InOutHandler, MaterializationEnv, OutHandler, StageContext,
-      StageLogic,
-    },
-    stage_actor::StreamSupervisor,
-    supervision::SupervisionDecider,
-    traversal::NotUsed,
+  attributes::Attributes,
+  error::StreamError,
+  fusing::{ActorGraphInterpreter, GraphInterpreterShell},
+  graph_ops::{GraphDsl, GraphStage},
+  interpreter::{Connection, GraphInterpreter},
+  operators::{recover::RecoverSource, AccumulateStage, FlowStage, MapStage, SourceStage},
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{
+    callback::AsyncCallback, CreateContext, InHandler, InOutHandler, MaterializationEnv, OutHandler, StageContext,
+    StageLogic,
   },
+  stage_actor::StreamSupervisor,
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

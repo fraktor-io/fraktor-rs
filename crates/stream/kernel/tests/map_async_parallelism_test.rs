@@ -23,13 +23,14 @@ extern crate fraktor_actor;
 
 use std::future::ready;
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::{
     map_async::MapAsyncStage,
     map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
     map_async_unordered::MapAsyncUnorderedStage,
   },
-  kernel::{error::StreamError, io::IllegalArgumentError},
+  error::StreamError,
+  io::IllegalArgumentError,
 };
 
 const BELOW_ONE: [i32; 3] = [0, -1, i32::MIN];

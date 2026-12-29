@@ -27,17 +27,15 @@ use std::{
   marker::PhantomData,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    dsl::Flow,
-    error::StreamError,
-    graph_ops::{GraphDsl, GraphFragment, GraphStage, IslandGraph},
-    interpreter::{Connection, GraphInterpreter},
-    shape::{Inlet, InletId, Outlet, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    traversal::NotUsed,
-  },
+  dsl::Flow,
+  error::StreamError,
+  graph_ops::{GraphDsl, GraphFragment, GraphStage, IslandGraph},
+  interpreter::{Connection, GraphInterpreter},
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);

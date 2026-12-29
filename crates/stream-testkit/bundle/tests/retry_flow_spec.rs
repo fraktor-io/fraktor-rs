@@ -31,18 +31,16 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{FlowWithContext, ManualClock, RetryFlow, RetryFlowError, SharedClock, StageTimerRegistry},
-  kernel::{
-    dsl::Flow,
-    error::StreamError,
-    graph_ops::{GraphDsl, GraphFlow, GraphStage},
-    interpreter::GraphInterpreter,
-    operators::{BufferStage, OverflowStrategy},
-    shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    traversal::NotUsed,
-  },
+  dsl::Flow,
+  error::StreamError,
+  graph_ops::{GraphDsl, GraphFlow, GraphStage},
+  interpreter::GraphInterpreter,
+  operators::{BufferStage, OverflowStrategy},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeProbe, AsyncTimeSignal};
 

@@ -26,25 +26,23 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, actor_system::ActorSystem};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry},
-  kernel::{
-    attributes::{Attributes, NestedMaterializationCancellationPolicy},
-    dsl::Flow,
-    error::{AbruptStageTerminationError, NeverMaterializedError, StreamError},
-    graph_ops::GraphFlow,
-    interpreter::{Connection, GraphInterpreter},
-    materializer::StreamMaterializer,
-    operators::{basic_sources_sinks::SinkValue, FlowStage, SourceStage, TypedFlowStage},
-    shape::{InletId, OutletId},
-    stage::{
-      callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
-    },
-    stage_actor::StreamSupervisor,
-    substream::{
-      prefix_and_tail::{FlatMapPrefixStage, PrefixAndTailStage},
-      source::SubSource,
-    },
+  attributes::{Attributes, NestedMaterializationCancellationPolicy},
+  dsl::Flow,
+  error::{AbruptStageTerminationError, NeverMaterializedError, StreamError},
+  graph_ops::GraphFlow,
+  interpreter::{Connection, GraphInterpreter},
+  materializer::StreamMaterializer,
+  operators::{basic_sources_sinks::SinkValue, FlowStage, SourceStage, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{
+    callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
+  },
+  stage_actor::StreamSupervisor,
+  substream::{
+    prefix_and_tail::{FlatMapPrefixStage, PrefixAndTailStage},
+    source::SubSource,
   },
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};

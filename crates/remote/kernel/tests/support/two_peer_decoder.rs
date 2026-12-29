@@ -31,7 +31,7 @@ use fraktor_remote_kernel::kernel::{
   control::UniqueAddress,
   envelope::{CodecAssociation, EnvelopeBufferPool, EnvelopeHeader, HeaderRef, LaneEnvelope, PooledFrame},
 };
-use fraktor_stream_kernel::async_time::ManualClock;
+use fraktor_stream_kernel::kernel::async_time::ManualClock;
 
 use super::{serializing_system, stage_pipe::Pipe};
 

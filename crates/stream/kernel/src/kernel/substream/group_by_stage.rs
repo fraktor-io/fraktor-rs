@@ -20,18 +20,16 @@ use super::{
   substream_outlet::pull_in,
   TooManySubstreamsOpenError,
 };
-use crate::{
+use crate::kernel::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    attributes::{Attributes, SubscriptionTimeoutAttribute},
-    error::StreamError,
-    operators::{FlowStage, SharedCore, TypedFlowStage},
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    supervision::SupervisionDecider,
-    sync::Arc,
-    traversal::NotUsed,
-  },
+  attributes::{Attributes, SubscriptionTimeoutAttribute},
+  error::StreamError,
+  operators::{FlowStage, SharedCore, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
+  sync::Arc,
+  traversal::NotUsed,
 };
 use alloc::{
   boxed::Box,

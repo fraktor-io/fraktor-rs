@@ -23,16 +23,14 @@ use super::{
   mat_value_stack::MatValueStack, pending_islands::PendingIslands, pending_subscriptions::PendingSubscriptions,
   phase_island::PhaseIsland, traversal_wiring::TraversalWiring, wire_end::WireEnd, MatValue, Traversal, TraversalStep,
 };
-use crate::{
+use crate::kernel::{
   async_time::SharedClock,
-  kernel::{
-    attributes::{Attributes, InputBufferAttribute},
-    boundary::{IslandInputBoundary, IslandOutputBoundary, Publisher, PublisherOutputBoundary, RetainedPublisher},
-    error::StreamError,
-    interpreter::GraphInterpreter,
-    stage::{CreateContext, MaterializationEnv, StageLogic},
-    sync::Arc,
-  },
+  attributes::{Attributes, InputBufferAttribute},
+  boundary::{IslandInputBoundary, IslandOutputBoundary, Publisher, PublisherOutputBoundary, RetainedPublisher},
+  error::StreamError,
+  interpreter::GraphInterpreter,
+  stage::{CreateContext, MaterializationEnv, StageLogic},
+  sync::Arc,
 };
 
 const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;

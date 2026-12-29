@@ -24,7 +24,7 @@ use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{message::Message, sync::SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::handshake::{HandshakeAcceptance, HandshakeKind};
-use fraktor_stream_kernel::{async_time::SharedClock, kernel::stage::callback::AsyncCallback};
+use fraktor_stream_kernel::kernel::{async_time::SharedClock, stage::callback::AsyncCallback};
 
 use super::HandshakeEvents;
 use crate::kernel::{

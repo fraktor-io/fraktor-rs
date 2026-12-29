@@ -22,16 +22,14 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use crate::{
+use crate::kernel::{
   async_map::StageFuture,
-  kernel::{
-    error::StreamError,
-    operators::SourceStage,
-    shape::OutletId,
-    stage::{CreateContext, OutHandler, StageContext, StageLogic, WakeGate},
-    sync::{Arc, LockCell},
-    traversal::NotUsed,
-  },
+  error::StreamError,
+  operators::SourceStage,
+  shape::OutletId,
+  stage::{CreateContext, OutHandler, StageContext, StageLogic, WakeGate},
+  sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 /// A source that emits one successful result on demand, then completes.

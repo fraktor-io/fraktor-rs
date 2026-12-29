@@ -20,10 +20,7 @@ use core::task::Waker;
 
 use fraktor_stream_domain::async_slots::{DirectiveCache, HeadSlot, SlotTenancy};
 
-use crate::{
-  async_map::StageFuture,
-  kernel::{error::StreamError, stage::WakeGate},
-};
+use crate::kernel::{async_map::StageFuture, error::StreamError, stage::WakeGate};
 
 /// The future of one element, its outcome once ready, and the directive cached for its failure.
 ///

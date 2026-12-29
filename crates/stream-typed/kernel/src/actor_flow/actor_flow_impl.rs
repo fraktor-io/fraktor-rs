@@ -19,15 +19,13 @@ use alloc::string::ToString;
 
 use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutError, timing::timeout::Timeout};
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, pattern::StatusReply};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
+  actor_interop::WatchStage,
   async_map::map_async::MapAsyncStage,
-  kernel::{
-    actor_interop::WatchStage,
-    error::{StreamError, WatchedActorTerminatedError},
-    graph_ops::GraphFlow,
-    operators::{MapErrorStage, MapStage},
-    traversal::NotUsed,
-  },
+  error::{StreamError, WatchedActorTerminatedError},
+  graph_ops::GraphFlow,
+  operators::{MapErrorStage, MapStage},
+  traversal::NotUsed,
 };
 
 type ContextFlow<I, A, C> = GraphFlow<(I, C), (A, C), NotUsed>;

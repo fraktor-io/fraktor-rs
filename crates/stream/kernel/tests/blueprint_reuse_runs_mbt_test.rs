@@ -32,21 +32,19 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{
     throttle::{ThrottleMode, ThrottleStage},
     ManualClock, SharedClock, StageTimerRegistry,
   },
-  kernel::{
-    attributes::Attributes,
-    error::StreamError,
-    flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
-    interpreter::{Connection, GraphInterpreter},
-    operators::{FlowStage, MapStage},
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    traversal::NotUsed,
-  },
+  attributes::Attributes,
+  error::StreamError,
+  flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
+  interpreter::{Connection, GraphInterpreter},
+  operators::{FlowStage, MapStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use serde::Deserialize;
 use support::{load, mismatch};

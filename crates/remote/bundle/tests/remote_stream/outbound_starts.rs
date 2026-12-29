@@ -41,9 +41,8 @@ use fraktor_remote_kernel::kernel::artery::{
   },
   tcp::ConnectionFlows,
 };
-use fraktor_stream_kernel::{
-  async_time::FlowWithContext,
-  kernel::{dsl::Flow, error::StreamError, operators::MapStage, traversal::NotUsed},
+use fraktor_stream_kernel::kernel::{
+  async_time::FlowWithContext, dsl::Flow, error::StreamError, operators::MapStage, traversal::NotUsed,
 };
 
 use super::{super::remote_tls::patience, eventually, node::settings, Adaptor, Node};

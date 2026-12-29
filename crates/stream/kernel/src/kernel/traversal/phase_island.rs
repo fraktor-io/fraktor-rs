@@ -16,9 +16,8 @@
 
 //! An island that is ready to run (`GraphStageIsland`, `PhasedFusingActorMaterializer.scala:722-889`).
 
-use crate::{
-  async_time::StageTimerRegistry,
-  kernel::{attributes::Attributes, error::StreamError, interpreter::GraphInterpreter},
+use crate::kernel::{
+  async_time::StageTimerRegistry, attributes::Attributes, error::StreamError, interpreter::GraphInterpreter,
 };
 
 /// The interpreter of an island, the effective attributes where the traversal entered it, and the

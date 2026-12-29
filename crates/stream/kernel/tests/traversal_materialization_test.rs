@@ -45,20 +45,18 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
+  actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
-  kernel::{
-    actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
-    attributes::Attributes,
-    error::StreamError,
-    graph_ops::{GraphDsl, GraphFragment, GraphStage},
-    materializer::StreamMaterializer,
-    operators::{OverflowStrategy, SourceStage},
-    shape::{Inlet, InletId, Outlet, OutletId},
-    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    stage_actor::{StageActorReceive, StreamSupervisor},
-    traversal::{MatValue, TraversalBuilder},
-  },
+  attributes::Attributes,
+  error::StreamError,
+  graph_ops::{GraphDsl, GraphFragment, GraphStage},
+  materializer::StreamMaterializer,
+  operators::{OverflowStrategy, SourceStage},
+  shape::{Inlet, InletId, Outlet, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage_actor::{StageActorReceive, StreamSupervisor},
+  traversal::{MatValue, TraversalBuilder},
 };
 use support::{TestSystem, TestTime};
 

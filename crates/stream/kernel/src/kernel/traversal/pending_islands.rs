@@ -19,9 +19,9 @@
 use alloc::vec::Vec;
 use core::mem;
 
-use crate::{
+use crate::kernel::{
   async_time::{SharedClock, StageTimerRegistry},
-  kernel::stage::MaterializationEnv,
+  stage::MaterializationEnv,
 };
 
 /// One environment per island. With a clock each island gets timers of its own, which are cleared when

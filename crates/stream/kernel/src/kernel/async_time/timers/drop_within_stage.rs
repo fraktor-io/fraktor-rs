@@ -21,8 +21,8 @@ use core::{marker::PhantomData, time::Duration};
 
 use fraktor_stream_domain::async_time::IdleDeadline;
 
-use crate::async_time::{protocol_failure, SharedClock};
 use crate::kernel::{
+  async_time::{protocol_failure, SharedClock},
   error::StreamError,
   operators::{FlowStage, PullUpstreamOutHandler, TypedFlowStage},
   shape::{InletId, OutletId},

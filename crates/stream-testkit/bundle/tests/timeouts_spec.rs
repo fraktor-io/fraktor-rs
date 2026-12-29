@@ -27,7 +27,7 @@ extern crate fraktor_actor;
 
 use std::{sync::Arc, time::Duration};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{
     timers::{
       BackpressureTimeoutStage, CompletionTimeoutStage, IdleTimeoutStage, InitialTimeoutStage, StreamTimeoutError,
@@ -35,13 +35,11 @@ use fraktor_stream_kernel::{
     },
     StageTimerRegistry,
   },
-  kernel::{
-    dsl::{Flow, RunnableGraph, Sink, Source},
-    error::StreamError,
-    graph_ops::{BidiFlow, GraphDsl, GraphFlow},
-    stage::StageLogic,
-    traversal::Keep,
-  },
+  dsl::{Flow, RunnableGraph, Sink, Source},
+  error::StreamError,
+  graph_ops::{BidiFlow, GraphDsl, GraphFlow},
+  stage::StageLogic,
+  traversal::Keep,
 };
 use fraktor_stream_testkit::testkit::{
   async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal},

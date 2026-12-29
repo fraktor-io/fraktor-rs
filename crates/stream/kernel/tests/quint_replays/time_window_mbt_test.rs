@@ -22,13 +22,11 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    dsl::{Flow, Sink, Source},
-    graph_ops::GraphFragment,
-    shape::{Inlet, Outlet},
-  },
+  dsl::{Flow, Sink, Source},
+  graph_ops::GraphFragment,
+  shape::{Inlet, Outlet},
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

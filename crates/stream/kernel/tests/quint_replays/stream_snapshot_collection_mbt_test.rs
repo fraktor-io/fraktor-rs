@@ -39,14 +39,12 @@ use fraktor_actor_kernel::kernel::{
   timing::timeout::Timeout,
 };
 use fraktor_actor_port::Clock;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::ManualClock,
-  kernel::{
-    interpreter::GraphInterpreter,
-    materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer, StreamSnapshot, SystemMaterializer},
-    stage::{callback::AsyncCallback, StageLogic},
-    stage_actor::{StreamSupervisor, StreamSupervisorCommand, StreamSupervisorReply},
-  },
+  interpreter::GraphInterpreter,
+  materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer, StreamSnapshot, SystemMaterializer},
+  stage::{callback::AsyncCallback, StageLogic},
+  stage_actor::{StreamSupervisor, StreamSupervisorCommand, StreamSupervisorReply},
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

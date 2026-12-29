@@ -19,15 +19,13 @@
 
 use std::time::Duration;
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::RetryFlow,
-  kernel::{
-    dsl::{Flow, Sink, Source},
-    error::StreamError,
-    graph_ops::GraphFragment,
-    shape::{FlowShape, Inlet, Outlet},
-    traversal::NotUsed,
-  },
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
+  graph_ops::GraphFragment,
+  shape::{FlowShape, Inlet, Outlet},
+  traversal::NotUsed,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

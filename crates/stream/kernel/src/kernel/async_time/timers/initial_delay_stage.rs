@@ -19,8 +19,8 @@
 use alloc::{boxed::Box, vec};
 use core::time::Duration;
 
-use crate::async_time::{protocol_failure, StageTimerRegistry, TimerHandler, TimerKey};
 use crate::kernel::{
+  async_time::{protocol_failure, StageTimerRegistry, TimerHandler, TimerKey},
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},

@@ -19,14 +19,12 @@
 
 use std::{collections::BTreeMap, time::Duration};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::timers::{StreamTimeoutError, StreamTimeoutKind},
-  kernel::{
-    dsl::RunnableGraph,
-    error::StreamError,
-    graph_ops::{BidiFlow, GraphDsl},
-    shape::{FlowShape, Inlet, Outlet},
-  },
+  dsl::RunnableGraph,
+  error::StreamError,
+  graph_ops::{BidiFlow, GraphDsl},
+  shape::{FlowShape, Inlet, Outlet},
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

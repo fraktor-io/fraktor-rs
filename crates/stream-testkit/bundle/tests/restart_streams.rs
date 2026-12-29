@@ -31,18 +31,16 @@ use fraktor_actor_kernel::kernel::{
   actor::logging::{Info, LogEvent, LogLevel, Warning},
   event::EventClass,
 };
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::restart::{RestartLogSettings, RestartSettings},
-  kernel::{
-    attributes::{Attribute, Attributes},
-    boundary::Publisher,
-    dsl::{Flow, Sink, Source},
-    error::StreamError,
-    graph_ops::{GraphFragment, GraphStage},
-    shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
-    stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    traversal::NotUsed,
-  },
+  attributes::{Attribute, Attributes},
+  boundary::Publisher,
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
+  graph_ops::{GraphFragment, GraphStage},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher, TestSubscriber};
 

@@ -27,16 +27,14 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::restart::{CancellationDelayAttribute, RestartFlow, RestartSettings, RestartSink, RestartSource},
-  kernel::{
-    attributes::{Attributes, NameAttribute},
-    dsl::{Flow, Source},
-    error::StreamError,
-    operators::{DoOnCancelStage, FlowStage, MapStage, TypedFlowStage},
-    stage::{CreateContext, StageLogic},
-    traversal::NotUsed,
-  },
+  attributes::{Attributes, NameAttribute},
+  dsl::{Flow, Source},
+  error::StreamError,
+  operators::{DoOnCancelStage, FlowStage, MapStage, TypedFlowStage},
+  stage::{CreateContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{StreamTestKit, TestPublisher, TestSink, TestSubscriber};
 
