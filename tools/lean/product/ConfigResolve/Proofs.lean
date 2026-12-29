@@ -5,7 +5,7 @@ import ConfigResolve.Spec
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
 `LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512;
 `ObjectCarriers`, #3513; `StackExhaustion`, #3531; `StackScope`, `CopyForm`, #3541;
-`NamedField`, `CycleEnd`, `ReferenceVisits`, `ValueShape`, #3568).
+`NamedField`, `CycleEnd`, `ReferenceVisits`, `ValueShape`, #3568; `CopiedEntry`, #3632).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
 `lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`,
@@ -743,8 +743,9 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.around_layer resolve.copy_form resolve.cycle.cycle_end resolve.lookup_visibility resolve.named_field
-  resolve.object_carriers resolve.path_walk resolve.cycle.reference_visits resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
+open resolve.around_layer resolve.copy_form resolve.cycle.copied_entry resolve.cycle.cycle_end
+  resolve.lookup_visibility resolve.named_field resolve.object_carriers resolve.path_walk
+  resolve.cycle.reference_visits resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
 
 /-- Apply the extracted accumulator from the outermost layer inward. -/
 def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
@@ -1079,6 +1080,34 @@ theorem cycle_end_spec (isOptional keepsUnresolved isApart : Bool) :
       (last = CycleEnd.Omitted ↔ isOptional = true ∨ isApart = true) ∧
       (last = CycleEnd.Fails ↔ isOptional = false ∧ isApart = false ∧ keepsUnresolved = false) := by
   cases isOptional <;> cases keepsUnresolved <;> cases isApart <;> simp [CycleEnd.decide]
+
+/-- A lookup for `entry`, which goes on from the target of its reference through the keys of `rest`, hands on a
+    reference together with `entry` exactly when the lookup reads the final value of an entry that is being evaluated
+    (`selfReferenceIsMissing` in `config_copied_object_contract.qnt`, HOCON.md:714-717,738-746). Every other value
+    already has its field, or needs none. -/
+theorem copied_entry_keeps_its_field_iff (isReference : Bool) (rest : List String) (readsBelow : Option Std.Usize)
+    (entry : List String) (visited : List (List String)) :
+    ∃ keeps, CopiedEntry.keeps_its_field isReference (decide (rest ≠ [])) readsBelow.isSome
+        (decide (entry ∈ visited)) = ok keeps ∧
+      (keeps = true ↔ isReference = true ∧ rest ≠ [] ∧ readsBelow = none ∧ entry ∈ visited) := by
+  by_cases hr : rest = [] <;> by_cases hv : entry ∈ visited <;> cases isReference <;> cases readsBelow <;>
+    simp [CopiedEntry.keeps_its_field, hr, hv]
+
+/-- An entry without a value refers to itself exactly when a reference was followed since its visit began, the current
+    layer is the one of another field, and nothing is left below that layer (`selfReferenceIsMissing` and
+    `lookBackComesFirst` in `config_copied_object_contract.qnt`, HOCON.md:669-678,714-717,849-853). So an entry that is
+    only written inside itself, and one that has something to look back to, never close a cycle here. -/
+theorem copied_entry_closes_cycle_iff {α : Type} (references : List Std.Usize)
+    (begins : references.Pairwise (· ≥ ·)) (place : Std.Usize) (entry layerField : List String) (below : List α) :
+    ∃ state closes last, visitsAfter references = ok state ∧ state.closes_cycle place = ok closes ∧
+      CopiedEntry.decide closes (decide (layerField = entry)) (!below.isEmpty) = ok last ∧
+      (last = CopiedEntry.ClosesCycle ↔ ReferenceSince references place ∧ layerField ≠ entry ∧ below = []) := by
+  obtain ⟨state, closes, hstate, hcloses, hiff⟩ := cycle_closes_iff_reference_since references begins place
+  have hend : ∃ last, CopiedEntry.decide closes (decide (layerField = entry)) (!below.isEmpty) = ok last ∧
+      (last = CopiedEntry.ClosesCycle ↔ closes = true ∧ layerField ≠ entry ∧ below = []) := by
+    by_cases hf : layerField = entry <;> cases closes <;> cases below <;> simp [CopiedEntry.decide, hf]
+  obtain ⟨last, hdecide, hlast⟩ := hend
+  exact ⟨state, closes, last, hstate, hcloses, hdecide, by rw [← hiff]; exact hlast⟩
 
 /-- Apply the extracted transitions from the root of a document inward. -/
 def carriersAt : List Std.Usize → Result ObjectCarriers

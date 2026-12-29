@@ -47,6 +47,14 @@ inductive resolve.named_field.NamedField where
 | Another : resolve.named_field.NamedField
 | Itself : resolve.named_field.NamedField
 
+/-- [fraktor_config_domain::resolve::cycle::copied_entry::CopiedEntry]
+    Source: 'crates/config/domain/src/resolve/cycle/copied_entry.rs', lines 10:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.cycle.copied_entry.CopiedEntry where
+| Missing : resolve.cycle.copied_entry.CopiedEntry
+| ClosesCycle : resolve.cycle.copied_entry.CopiedEntry
+
 /-- [fraktor_config_domain::resolve::cycle::cycle_end::CycleEnd]
     Source: 'crates/config/domain/src/resolve/cycle/cycle_end.rs', lines 7:0-14:1
     Visibility: public -/

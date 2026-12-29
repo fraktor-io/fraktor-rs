@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Unit and property tests for the judgments of `resolve` (#1012, #1015, #1021, #3128, #3186, #3512, #3513,
-//! #3531, #3541, #3568).
+//! #3531, #3541, #3568, #3632).
 
 use fraktor_config_domain::resolve::{
-  cycle::{CycleEnd, ReferenceVisits},
+  cycle::{CopiedEntry, CycleEnd, ReferenceVisits},
   omission::ValueShape,
   AroundLayer, CopyForm, CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupPlace,
   LookupStep, LookupVisibility, NamedField, ObjectCarriers, PathWalk, ReferenceChain, ResolveVerdict, StackExhaustion,
@@ -491,6 +491,35 @@ fn a_cycle_has_a_reference_on_it() {
   assert_eq!(ReferenceVisits::new(), ReferenceVisits::default());
   let closes = places.map(|place| ReferenceVisits::follow(2).closes_cycle(place));
   assert_eq!(closes, [true, true, false, false, false], "the visits 0 and 1 began before the reference");
+}
+
+/// `b = {x = ${?c.x}}, c = ${b}`: `${?c.x}` reads the entry `b.x` of the copy, which is a reference and nothing else.
+#[test]
+fn a_reference_keeps_the_field_that_is_being_evaluated() {
+  assert!(CopiedEntry::keeps_its_field(true, true, false, true));
+  for [is_reference, is_inside, looks_back, is_visited] in
+    [[false, true, false, true], [true, false, false, true], [true, true, true, true], [true, true, false, false]]
+  {
+    let keeps = CopiedEntry::keeps_its_field(is_reference, is_inside, looks_back, is_visited);
+    assert!(!keeps, "{is_reference} {is_inside} {looks_back} {is_visited}");
+  }
+}
+
+#[test]
+fn an_entry_refers_to_itself_only_with_nothing_to_look_back_to() {
+  let bools = [false, true];
+  for closes_cycle in bools {
+    for is_own_layer in bools {
+      for has_below in bools {
+        let expected = match (closes_cycle, is_own_layer, has_below) {
+          | (true, false, false) => CopiedEntry::ClosesCycle,
+          | _ => CopiedEntry::Missing,
+        };
+        let end = CopiedEntry::decide(closes_cycle, is_own_layer, has_below);
+        assert_eq!(end, expected, "{closes_cycle} {is_own_layer} {has_below}");
+      }
+    }
+  }
 }
 
 #[test]

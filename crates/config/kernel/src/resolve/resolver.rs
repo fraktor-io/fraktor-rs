@@ -18,7 +18,7 @@ use fraktor_config_domain::{
   env::{EnvLookup, FieldOrder},
   merge::ValueKind,
   resolve::{
-    cycle::{CycleEnd, ReferenceVisits},
+    cycle::{CopiedEntry, CycleEnd, ReferenceVisits},
     CycleCut, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain,
     ResolveVerdict, StackScope, VisitError, VisitStack,
   },
@@ -425,6 +425,9 @@ impl Resolver<'_> {
     });
     if is_entered {
       self.pop_node(node_id);
+    } else if matches!(result, Ok(ResolvedSlot::Omitted)) && self.ends_copy_of(node_id) == CopiedEntry::ClosesCycle {
+      self.cut(node_id);
+      return Err(ConfigError::Cycle { chain: self.build_cycle_chain(node_id) });
     }
     self.finish_substitution(
       result?,
@@ -437,6 +440,15 @@ impl Resolver<'_> {
         origin: value.origin(),
       },
     )
+  }
+
+  /// The end of the entry `node_id`, which is being evaluated and has no value in the current layer.
+  fn ends_copy_of(&self, node_id: u32) -> CopiedEntry {
+    let closes_cycle = self.place_of(node_id).is_some_and(|place| self.reference_visits.closes_cycle(place));
+    let field = self.id_paths[node_id as usize].segments();
+    let (is_own_layer, has_below) =
+      self.active_layers.last().map_or((true, false), |layer| (layer.field == field, !layer.below.is_empty()));
+    CopiedEntry::decide(closes_cycle, is_own_layer, has_below)
   }
 
   fn eval_substitution(&mut self, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {

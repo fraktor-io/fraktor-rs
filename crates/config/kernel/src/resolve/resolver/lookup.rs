@@ -8,7 +8,10 @@ use core::mem::replace;
 use fraktor_config_domain::{
   env::EnvLookup,
   merge::ValueKind,
-  resolve::{AroundLayer, CopyForm, CycleCut, CycleVerdict, LookupStep, PathWalk, ResolveVerdict, StackExhaustion},
+  resolve::{
+    cycle::CopiedEntry, AroundLayer, CopyForm, CycleCut, CycleVerdict, LookupStep, PathWalk, ResolveVerdict,
+    StackExhaustion,
+  },
 };
 
 use super::{unresolved_error, Reference, Resolver, Visit};
@@ -417,6 +420,7 @@ impl Resolver<'_> {
   ) -> Result<Option<ExtractOutcome>, ConfigError> {
     let (sub_path, sub_opt) = (reference.target(), reference.optional);
     let layers_left = self.layers_left(self.visibility(sub_path.segments(), self.chain.start()).looks_back_from());
+    let looks_back = layers_left.is_some();
     let link = Link { visit: Visit { path: sub_path.clone(), layers_left }, rest: rest.to_vec() };
     if seen_links.contains(&link) {
       if sub_opt {
@@ -437,6 +441,11 @@ impl Resolver<'_> {
     match outcome? {
       | Some(ExtractOutcome::Found(value, exhausted)) => {
         let mut path = [sub_path.segments(), rest].concat();
+        if self.keeps_entry_field(&value, &path, !rest.is_empty(), looks_back)? {
+          let field = ConfigPath::from_segments(path)?;
+          let copy = ConfigValue::Unresolved(Unresolved::Copied { field, value: Box::new(value) });
+          return Ok(Some(ExtractOutcome::Found(copy, exhausted)));
+        }
         let named = value.named_field(&path);
         let copy = match CopyForm::decide(value.is_free_of(&path), named, holds_everywhere) {
           | CopyForm::AsFound => value,
@@ -455,6 +464,20 @@ impl Resolver<'_> {
       },
       | outcome => Ok(outcome),
     }
+  }
+
+  /// Whether `value`, which a lookup found for the field at `path`, is handed on with that field.
+  fn keeps_entry_field(
+    &self,
+    value: &ConfigValue,
+    path: &[String],
+    is_inside: bool,
+    looks_back: bool,
+  ) -> Result<bool, ConfigError> {
+    let is_reference = matches!(value, ConfigValue::Unresolved(Unresolved::Substitution { .. }));
+    let visit = Visit { path: ConfigPath::from_segments(path.to_vec())?, layers_left: None };
+    let is_visited = self.visit_ids.get(&visit).is_some_and(|&id| self.visit_stack.contains(id));
+    Ok(CopiedEntry::keeps_its_field(is_reference, is_inside, looks_back, is_visited))
   }
 
   /// Only an optional link in the document can cut a cycle. A visit with fewer layers left can still

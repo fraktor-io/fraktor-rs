@@ -57974,6 +57974,31 @@
       "qnt_closure_hash": "a97e5ead84441a5dc41cba0def1611ebbd44f73d3945074a7912e25ce75e88da",
       "itf_json_hash": "6f1f22f772cf683eae071eb1deadc496edf6dc967a6468d628b3dcf650b60715"
     },
+    "config_copied_object_contract/init": {
+      "spec": "crates/config/kernel/specs/interface/config_copied_object_contract.qnt",
+      "trace": "itf-cache/traces/config_copied_object_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "71f7bba6fadfec0bd5dc61db2129ccd57dc0329494e4ae5cdb5df12a4f50d3e5",
+      "itf_json_hash": "ae9d293f194772987c10e9508c438b279bb3994547414ba28b203d53df6d0ca6"
+    },
+    "config_copied_object_contract/mutantStepReadsItsOwnCopy": {
+      "spec": "crates/config/kernel/specs/interface/config_copied_object_contract.qnt",
+      "trace": "itf-cache/traces/config_copied_object_contract/mutantStepReadsItsOwnCopy.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepReadsItsOwnCopy",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "71f7bba6fadfec0bd5dc61db2129ccd57dc0329494e4ae5cdb5df12a4f50d3e5",
+      "itf_json_hash": "e1e4e62f066af7d22b69d052b862794eae5db0c34b47d8f1dbc18ef7940fde02"
+    },
     "config_force_overrides_contract/init": {
       "spec": "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt",
       "trace": "itf-cache/traces/config_force_overrides_contract/init.itf.json",
