@@ -3011,7 +3011,7 @@ nodes:
     module: actor-tests
     class: ControlAwareDispatcherSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -3022,14 +3022,37 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/control_aware_dispatcher_spec.rs
+    tests_not_counted:
+    - test: default_mailbox_kind_follows_actor_configuration
+      kind: auxiliary
+      reason: 'The default mailbox takes its kind and capacity from DispatchSettings. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: builtin_bounded_and_control_aware_mailboxes_enforce_capacity_and_priority
+      kind: auxiliary
+      reason: 'Capacity and priority of the built-in bounded and control-aware mailboxes. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: builtin_mailbox_inherits_default_bound
+      kind: auxiliary
+      reason: 'A built-in mailbox inherits the bound of the default mailbox. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: builtin_logger_queue_flushes_matching_log_events_on_stop_without_dead_letters
+      kind: auxiliary
+      reason: 'The logger mailbox flushes its log events when its actor stops. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: mailbox_kind_exposes_expected_semantics
+      kind: auxiliary
+      reason: 'The semantics of each MailboxKind. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: unbounded_mailbox_kind_with_finite_capacity_unstashes_without_dead_letters
+      kind: auxiliary
+      reason: 'Unstashing into an unbounded mailbox with a finite stash capacity. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: default_mailbox_with_bounded_definition_enforces_capacity_without_explicit_kind
+      kind: auxiliary
+      reason: 'A bounded definition of the default mailbox without an explicit kind. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
   name: actor-tests:CoordinatedShutdownSpec
   kind: test
@@ -7341,7 +7364,7 @@ nodes:
     module: actor-tests
     class: TailChoppingSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -7352,14 +7375,31 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/tail_chopping_spec.rs
+    tests_not_counted:
+    - test: tail_chopping_group_returns_response_from_second_actor_after_interval
+      kind: auxiliary
+      reason: 'Manual clock: a silent first routee, and no timeout after the reply. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: tail_chopping_group_fails_with_ask_timeout_when_no_routee_replies_within_deadline
+      kind: auxiliary
+      reason: 'Manual clock: the exact interval and deadline of the ask timeout. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: tail_chopping_pool_delivers_and_replies_immediately_when_first_routee_responds
+      kind: auxiliary
+      reason: 'TailChoppingPool, which the original does not test. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: tail_chopping_group_asks_every_routee_once_in_an_order_of_the_delivery
+      kind: auxiliary
+      reason: 'Each delivery shuffles the routees on its own (TailChopping.scala:544-575). Added by #3167; not a case of the original.'
+    - test: tail_chopping_rejects_zero_interval_without_asking_routees
+      kind: auxiliary
+      reason: 'A zero interval fails the ask without asking a routee. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala
   name: actor-tests:TcpConnectionSpec
   kind: test

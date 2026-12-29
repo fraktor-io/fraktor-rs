@@ -14,15 +14,22 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pekko v2.0.0 parity tests for `TailChoppingPool` and `TailChoppingGroup`
-//! (`TailChoppingSpec.scala`, #1254).
+//! Pekko v2.0.0: `actor-tests/src/test/scala/org/apache/pekko/routing/TailChoppingSpec.scala`.
+//!
+//! The four cases of the original come first, each under its name. Their actors
+//! sleep in `receive` as the original's do, so they run on threads of a pool, and
+//! every time of a case is multiplied by the time factor of the tests. The other
+//! tests drive the router by a manual clock (#1254).
 
 use core::time::Duration;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
@@ -31,14 +38,174 @@ use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Status;
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_kernel::kernel::routing::{AskTimeoutError, Broadcast};
 use fraktor_actor_port::Clock;
+use fraktor_testkit::fraktorspec::FraktorSpec;
+use fraktor_testkit::test_kit::{TestLatch, TestProbe};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+
+/// The original's `newActor`.
+struct SleepingActor {
+  times: usize,
+  sleep_time: Duration,
+}
+
+impl Actor for SleepingActor {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message == "stop" {
+      context.stop(&context.self_ref());
+    } else if message == "times" {
+      context.tell(&context.sender(), self.times);
+    } else {
+      self.times += 1;
+      thread::sleep(dilated(self.sleep_time));
+      context.tell(&context.sender(), "ack");
+    }
+    Ok(())
+  }
+}
+
+fn dilated(duration: Duration) -> Duration {
+  TestTimeFactor::from_env().dilated(duration)
+}
+
+fn spec() -> FraktorSpec {
+  let threads = ForkJoinExecutorFactory::new(NonZeroUsize::MIN.saturating_add(3));
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(threads), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  FraktorSpec::with_setup("TailChoppingSpec", setup)
+}
+
+fn new_actor(spec: &mut FraktorSpec, id: usize, sleep_time: Duration) -> ActorRef {
+  let props = Props::new(move || SleepingActor { times: 0, sleep_time });
+  spec.system_mut().actor_of_named(props, &format!("Actor:{id}")).expect("the name is free")
+}
+
+fn tail_chopping_group(
+  spec: &mut FraktorSpec,
+  routees: &[&ActorRef],
+  within: Duration,
+  interval: Duration,
+) -> ActorRef {
+  let paths = routees.iter().map(|routee| routee.path().to_string()).collect();
+  let kind = GroupKind::TailChopping { within: dilated(within), interval: dilated(interval) };
+  spec.system_mut().actor_of(Props::empty().with_group_router(GroupRouterConfig::new(kind, paths)))
+}
+
+/// `Await.result(ref ? "times", timeout.duration)` of each of `actors`.
+fn times(probe: &mut TestProbe, actors: &[&ActorRef]) -> Vec<usize> {
+  let mut times = |actor: &&ActorRef| {
+    probe.send(actor, "times");
+    probe.expect_msg_type::<usize>()
+  };
+  actors.iter().map(&mut times).collect()
+}
+
+struct Counter {
+  sum: Arc<AtomicUsize>,
+  done_latch: TestLatch,
+}
+
+impl Actor for Counter {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message == "end" {
+      self.done_latch.count_down();
+    } else if let Some(added) = message.downcast_ref::<usize>() {
+      self.sum.fetch_add(*added, Ordering::SeqCst);
+    }
+    Ok(())
+  }
+}
+
+// Tail-chopping group must: "deliver a broadcast message using the !"
+#[test]
+fn deliver_a_broadcast_message_using_the_tell() {
+  let mut spec = spec();
+  let done_latch = TestLatch::new(2, spec.test_kit_settings());
+  let [counter1, counter2] = [(); 2].map(|()| Arc::new(AtomicUsize::new(0)));
+  let mut new_counter = |counter: &Arc<AtomicUsize>| {
+    let (sum, latch) = (Arc::clone(counter), done_latch.clone());
+    spec.system_mut().actor_of(Props::new(move || Counter { sum: Arc::clone(&sum), done_latch: latch.clone() }))
+  };
+  let (actor1, actor2) = (new_counter(&counter1), new_counter(&counter2));
+  let routed_actor =
+    tail_chopping_group(&mut spec, &[&actor1, &actor2], Duration::from_secs(1), Duration::from_millis(100));
+  routed_actor.tell(Broadcast::new(1_usize), routed_actor.no_sender());
+  routed_actor.tell(Broadcast::new("end"), routed_actor.no_sender());
+
+  done_latch.ready(spec.system(), TestLatch::DEFAULT_TIMEOUT);
+
+  assert_eq!(counter1.load(Ordering::SeqCst), 1);
+  assert_eq!(counter2.load(Ordering::SeqCst), 1);
+  spec.terminate();
+}
+
+// Tail-chopping group must: "return response from second actor after inactivity from first one"
+#[test]
+fn return_response_from_second_actor_after_inactivity_from_first_one() {
+  let mut spec = spec();
+  let actor1 = new_actor(&mut spec, 1, Duration::from_millis(1));
+  let actor2 = new_actor(&mut spec, 2, Duration::from_millis(1));
+  let mut probe = TestProbe::new(spec.system_mut());
+  let routed_actor =
+    tail_chopping_group(&mut spec, &[&actor1, &actor2], Duration::from_secs(1), Duration::from_millis(50));
+
+  probe.send(&routed_actor, "");
+  probe.expect_msg("ack");
+
+  // `oneOfShouldEqual(1, 1, actor1, actor2)`: one actor answered, and it was asked once.
+  let times = times(&mut probe, &[&actor1, &actor2]);
+  assert_eq!(times.iter().filter(|times| **times == 1).count(), 1, "{times:?}");
+
+  routed_actor.tell(Broadcast::new("stop"), routed_actor.no_sender());
+  spec.terminate();
+}
+
+// Tail-chopping group must: "throw exception if no result will arrive within given time"
+#[test]
+fn throw_exception_if_no_result_will_arrive_within_given_time() {
+  let mut spec = spec();
+  let actor1 = new_actor(&mut spec, 3, Duration::from_millis(500));
+  let actor2 = new_actor(&mut spec, 4, Duration::from_millis(500));
+  let mut probe = TestProbe::new(spec.system_mut());
+  let routed_actor =
+    tail_chopping_group(&mut spec, &[&actor1, &actor2], Duration::from_millis(300), Duration::from_millis(50));
+
+  probe.send(&routed_actor, "");
+  let failure = probe.expect_msg_type::<Status>();
+  assert!(failure.cause().is_some_and(|cause| cause.is::<AskTimeoutError>()), "{failure:?}");
+
+  assert_eq!(times(&mut probe, &[&actor1, &actor2]), [1, 1]);
+
+  routed_actor.tell(Broadcast::new("stop"), routed_actor.no_sender());
+  spec.terminate();
+}
+
+// Tail-chopping group must: "reply ASAP"
+#[test]
+fn reply_asap() {
+  let mut spec = spec();
+  let actor1 = new_actor(&mut spec, 5, Duration::from_secs(1));
+  let actor2 = new_actor(&mut spec, 6, Duration::from_secs(4));
+  let mut probe = TestProbe::new(spec.system_mut());
+  let routed_actor =
+    tail_chopping_group(&mut spec, &[&actor1, &actor2], Duration::from_secs(5), Duration::from_millis(100));
+
+  probe.send(&routed_actor, "");
+  probe.expect_msg_within(Duration::from_secs(2), "ack");
+
+  routed_actor.tell(Broadcast::new("stop"), routed_actor.no_sender());
+  spec.terminate();
+}
+
 #[derive(Default)]
 struct ManualClock(Mutex<Duration>);
 
@@ -62,11 +229,7 @@ struct CountingResponder {
 }
 
 impl Actor for CountingResponder {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if message.downcast_ref::<&str>() == Some(&"broadcast-inc") {
-      self.hits.fetch_add(1, Ordering::SeqCst);
-      return Ok(());
-    }
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
     self.hits.fetch_add(1, Ordering::SeqCst);
     if self.reply_on_receive {
       let sender = context.sender();
@@ -89,32 +252,6 @@ fn new_world(name: &str) -> (ActorSystem, Arc<ManualClock>, ActorRef, Arc<Mutex<
     move |_, message| replies.lock().unwrap().push(message)
   });
   (system, clock, probe, replies)
-}
-
-#[test]
-fn tail_chopping_group_delivers_broadcast_to_all_routees() {
-  let (mut system, _clock, probe, _replies) = new_world("TailChoppingBroadcastSpec");
-  let c1 = Arc::new(AtomicUsize::new(0));
-  let c2 = Arc::new(AtomicUsize::new(0));
-  let a1 = system.actor_of(Props::new({
-    let c1 = c1.clone();
-    move || CountingResponder { hits: c1.clone(), reply_on_receive: false, reply_text: "ack" }
-  }));
-  let a2 = system.actor_of(Props::new({
-    let c2 = c2.clone();
-    move || CountingResponder { hits: c2.clone(), reply_on_receive: false, reply_text: "ack" }
-  }));
-  let group = system.actor_of(Props::empty().with_group_router(GroupRouterConfig::new(
-    GroupKind::TailChopping { within: Duration::from_secs(1), interval: Duration::from_millis(100) },
-    vec![a1.path().to_string(), a2.path().to_string()],
-  )));
-  system.run_until_idle();
-
-  group.tell(Broadcast::new("broadcast-inc"), probe);
-  system.run_until_idle();
-
-  assert_eq!(c1.load(Ordering::SeqCst), 1);
-  assert_eq!(c2.load(Ordering::SeqCst), 1);
 }
 
 #[test]
