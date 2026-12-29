@@ -139,6 +139,7 @@ mod start_failure_signal_test;
 mod stash_buffer_lock_test;
 mod stash_buffer_spec;
 mod stash_doc_spec;
+mod stash_doc_test;
 mod stash_spec;
 mod stateful_behavior_spec;
 mod stop_spec;
