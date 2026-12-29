@@ -19,13 +19,14 @@
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 use core::{mem, time::Duration};
 
-use fraktor_actor_domain::actor::DeploySetting;
+use fraktor_actor_domain::actor::{DeploySetting, PoolMailboxDecision, PoolMailboxSetting};
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
-  deployment_value::DeploymentValue, number_of_instances::NumberOfInstances,
-  optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection, resizer_section::ResizerSection,
-  router_selection::RouterSelection, setting_tree::SettingTree, typed_setting::TypedSetting,
+  deployment_value::DeploymentValue, deployment_value_error::DeploymentValueError,
+  number_of_instances::NumberOfInstances, optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection,
+  resizer_section::ResizerSection, router_selection::RouterSelection, setting_tree::SettingTree,
+  typed_setting::TypedSetting,
 };
 use crate::kernel::actor::error::ConfigurationError;
 
@@ -331,16 +332,27 @@ impl DeploymentSection {
   ///
   /// `hasPath` skips absent and null values. `getString` rejects lists and objects (`Dispatchers.scala:342-343`).
   pub(crate) fn read_pool_dispatcher_mailbox(&self) -> Result<Option<&str>, ConfigurationError> {
-    let wrong_type =
-      || ConfigurationError::new(String::from("wrong type for pool-dispatcher.mailbox: expected a string"));
-    match self.settings.get("pool-dispatcher.mailbox") {
-      // A merged nonempty object has only its children's paths in `settings`.
-      | None if self.settings.keys().any(|path| path.starts_with("pool-dispatcher.mailbox.")) => Err(wrong_type()),
-      | None | Some(DeploymentValue::Null) => Ok(None),
-      | Some(value) => match value.as_text() {
-        | Ok(Some(name)) => Ok(Some(name)),
-        | Ok(None) => Err(wrong_type()),
-        | Err(error) => Err(ConfigurationError::new(format!("pool-dispatcher.mailbox: {error}"))),
+    let setting = match self.settings.get("pool-dispatcher.mailbox") {
+      | None => PoolMailboxSetting::Missing {
+        has_children: self.settings.keys().any(|path| path.starts_with("pool-dispatcher.mailbox.")),
+      },
+      | Some(DeploymentValue::Null) => PoolMailboxSetting::Null,
+      | Some(DeploymentValue::Boolean(value)) => PoolMailboxSetting::Boolean(*value),
+      | Some(DeploymentValue::Number(text)) => PoolMailboxSetting::Number(text),
+      | Some(DeploymentValue::Text(text)) => PoolMailboxSetting::Text(text),
+      | Some(DeploymentValue::List(_)) => PoolMailboxSetting::List,
+      | Some(DeploymentValue::Object(_)) => PoolMailboxSetting::Object,
+      | Some(DeploymentValue::Substitution(_)) => PoolMailboxSetting::Substitution,
+      | Some(DeploymentValue::DelayedMerge(_)) => PoolMailboxSetting::DelayedMerge,
+    };
+    match setting.classify() {
+      | PoolMailboxDecision::DefaultQueue => Ok(None),
+      | PoolMailboxDecision::Named(name) => Ok(Some(name)),
+      | PoolMailboxDecision::WrongType => {
+        Err(ConfigurationError::new(String::from("wrong type for pool-dispatcher.mailbox: expected a string")))
+      },
+      | PoolMailboxDecision::NotResolved => {
+        Err(ConfigurationError::new(format!("pool-dispatcher.mailbox: {}", DeploymentValueError::NotResolved)))
       },
     }
   }

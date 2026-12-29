@@ -5,6 +5,8 @@
   "rust_paths": [
     "crates/actor/domain/src/actor/deploy_setting.rs",
     "crates/actor/domain/src/actor/merge_shape.rs",
+    "crates/actor/domain/src/actor/pool_mailbox_decision.rs",
+    "crates/actor/domain/src/actor/pool_mailbox_setting.rs",
     "crates/actor/domain/src/actor/setting_retention.rs",
     "crates/actor/domain/src/actor/setting_shadowing.rs",
     "crates/actor/domain/src/actor/setting_shape.rs"

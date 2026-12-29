@@ -2,6 +2,7 @@ import DeploySetting.Proofs
 import DeploySetting.ShadowingProofs
 import DeploySetting.MergeProofs
 import DeploySetting.RetentionProofs
+import DeploySetting.MailboxProofs
 
 #print axioms DeploySetting.Proofs.with_fallback_refines
 #print axioms DeploySetting.Proofs.given_setting_wins
@@ -37,3 +38,5 @@ import DeploySetting.RetentionProofs
 #print axioms DeploySetting.RetentionProofs.enters_unique
 #print axioms DeploySetting.RetentionProofs.refutes_mutant_always_kept
 #print axioms DeploySetting.RetentionProofs.refutes_mutant_always_replaced
+#print axioms DeploySetting.MailboxProofs.classify_refines
+#print axioms DeploySetting.MailboxProofs.refutes_mutant_wrong_type_counts_as_none

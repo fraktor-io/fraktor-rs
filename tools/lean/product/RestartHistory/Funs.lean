@@ -2439,6 +2439,40 @@ def actor.merge_shape.MergeShape.hides_fallback
       | actor.merge_shape.MergeShape.Substitution => ok false
       | actor.merge_shape.MergeShape.DelayedMerge => ok false
 
+/-- [fraktor_actor_domain::actor::pool_mailbox_setting::{fraktor_actor_domain::actor::pool_mailbox_setting::PoolMailboxSetting<'a>}::classify]:
+    Source: 'crates/actor/domain/src/actor/pool_mailbox_setting.rs', lines 53:2-62:3
+    Visibility: public -/
+def actor.pool_mailbox_setting.PoolMailboxSetting.classify
+  (self : actor.pool_mailbox_setting.PoolMailboxSetting) :
+  Result actor.pool_mailbox_decision.PoolMailboxDecision
+  := do
+  match self with
+  | actor.pool_mailbox_setting.PoolMailboxSetting.Missing b =>
+    if b
+    then ok actor.pool_mailbox_decision.PoolMailboxDecision.WrongType
+    else ok actor.pool_mailbox_decision.PoolMailboxDecision.DefaultQueue
+  | actor.pool_mailbox_setting.PoolMailboxSetting.Null =>
+    ok actor.pool_mailbox_decision.PoolMailboxDecision.DefaultQueue
+  | actor.pool_mailbox_setting.PoolMailboxSetting.Boolean b =>
+    if b
+    then
+      ok (actor.pool_mailbox_decision.PoolMailboxDecision.Named (toStr "true"))
+    else
+      ok (actor.pool_mailbox_decision.PoolMailboxDecision.Named (toStr
+        "false"))
+  | actor.pool_mailbox_setting.PoolMailboxSetting.Number «name» =>
+    ok (actor.pool_mailbox_decision.PoolMailboxDecision.Named «name»)
+  | actor.pool_mailbox_setting.PoolMailboxSetting.Text «name» =>
+    ok (actor.pool_mailbox_decision.PoolMailboxDecision.Named «name»)
+  | actor.pool_mailbox_setting.PoolMailboxSetting.List =>
+    ok actor.pool_mailbox_decision.PoolMailboxDecision.WrongType
+  | actor.pool_mailbox_setting.PoolMailboxSetting.Object =>
+    ok actor.pool_mailbox_decision.PoolMailboxDecision.WrongType
+  | actor.pool_mailbox_setting.PoolMailboxSetting.Substitution =>
+    ok actor.pool_mailbox_decision.PoolMailboxDecision.NotResolved
+  | actor.pool_mailbox_setting.PoolMailboxSetting.DelayedMerge =>
+    ok actor.pool_mailbox_decision.PoolMailboxDecision.NotResolved
+
 /-- [fraktor_actor_domain::actor::selection_anchor::{impl core::clone::Clone for fraktor_actor_domain::actor::selection_anchor::SelectionAnchor}::clone]:
     Source: 'crates/actor/domain/src/actor/selection_anchor.rs', lines 27:9-27:14
     Visibility: public -/
