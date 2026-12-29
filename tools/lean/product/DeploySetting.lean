@@ -6,3 +6,5 @@ import DeploySetting.MergeSpec
 import DeploySetting.MergeProofs
 import DeploySetting.RetentionSpec
 import DeploySetting.RetentionProofs
+import DeploySetting.MailboxSpec
+import DeploySetting.MailboxProofs

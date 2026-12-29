@@ -177,6 +177,31 @@ inductive actor.merge_shape.MergeShape where
 | Substitution : actor.merge_shape.MergeShape
 | DelayedMerge : actor.merge_shape.MergeShape
 
+/-- [fraktor_actor_domain::actor::pool_mailbox_decision::PoolMailboxDecision]
+    Source: 'crates/actor/domain/src/actor/pool_mailbox_decision.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.pool_mailbox_decision.PoolMailboxDecision where
+| DefaultQueue : actor.pool_mailbox_decision.PoolMailboxDecision
+| Named : Str → actor.pool_mailbox_decision.PoolMailboxDecision
+| WrongType : actor.pool_mailbox_decision.PoolMailboxDecision
+| NotResolved : actor.pool_mailbox_decision.PoolMailboxDecision
+
+/-- [fraktor_actor_domain::actor::pool_mailbox_setting::PoolMailboxSetting]
+    Source: 'crates/actor/domain/src/actor/pool_mailbox_setting.rs', lines 26:0-48:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.pool_mailbox_setting.PoolMailboxSetting where
+| Missing : Bool → actor.pool_mailbox_setting.PoolMailboxSetting
+| Null : actor.pool_mailbox_setting.PoolMailboxSetting
+| Boolean : Bool → actor.pool_mailbox_setting.PoolMailboxSetting
+| Number : Str → actor.pool_mailbox_setting.PoolMailboxSetting
+| Text : Str → actor.pool_mailbox_setting.PoolMailboxSetting
+| List : actor.pool_mailbox_setting.PoolMailboxSetting
+| Object : actor.pool_mailbox_setting.PoolMailboxSetting
+| Substitution : actor.pool_mailbox_setting.PoolMailboxSetting
+| DelayedMerge : actor.pool_mailbox_setting.PoolMailboxSetting
+
 /-- [fraktor_actor_domain::actor::selection_anchor::SelectionAnchor]
     Source: 'crates/actor/domain/src/actor/selection_anchor.rs', lines 28:0-35:1
     Visibility: public -/

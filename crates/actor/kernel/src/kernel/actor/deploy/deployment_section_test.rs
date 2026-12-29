@@ -46,10 +46,22 @@ fn the_pool_mailbox_is_absent_only_for_a_missing_or_null_setting() {
   for (value, name) in [
     (DeploymentValue::Null, None),
     (DeploymentValue::from("custom"), Some("custom")),
+    (DeploymentValue::from(""), Some("")),
     (DeploymentValue::Boolean(true), Some("true")),
     (DeploymentValue::Number("12".into()), Some("12")),
   ] {
     assert_eq!(section(&[(key, value)]).read_pool_dispatcher_mailbox(), Ok(name));
+  }
+}
+
+#[test]
+fn the_pool_mailbox_reports_an_unresolved_value_at_its_path() {
+  let substitution = DeploymentValue::Substitution("${mailbox}".into());
+  let merge = DeploymentValue::DelayedMerge(vec![DeploymentValue::from("fallback"), substitution.clone()]);
+  for value in [substitution, merge] {
+    let deployment = section(&[("pool-dispatcher.mailbox", value)]);
+    let error = deployment.read_pool_dispatcher_mailbox().expect_err("the mailbox still needs resolution");
+    assert_eq!(error.to_string(), "pool-dispatcher.mailbox: the value holds a substitution that is not resolved");
   }
 }
 
