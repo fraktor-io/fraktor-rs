@@ -164,6 +164,12 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - 破壊的変更とみなすのは、ヘッダに `!` があるコミットと、フッターで宣言したコミットです。フッターは、空行の後に続く最後の段落のうち、1 行目がフッターの形をしているものです。その中に `BREAKING CHANGE:` か `BREAKING-CHANGE:` で始まる行があれば、破壊的変更とします（Conventional Commits 1.0.0）。ほかの段落にある引用は数えません。
 - タグの種類、ナイトリーのタグ、ナイトリーを作らないバージョン、各コミットの距離、ノートの起点となるタグ、コミットのヘッダの各部分、フッター、コミットを載せる見出しは、`workflows-domain::release_tags` が決めます。`xtask` に残るのは Git の呼び出しと Markdown の生成だけです。`tools/lean/tooling/WorkflowsPolicy/ReleaseTags.lean` が、すべての入力についてこの判定を証明します。`tests/release_notes_mbt.rs` は、`specs/boundary/release_notes_boundary.qnt` を実際の Git リポジトリ上のコマンドで再生します。
 
+## クレートの状況のページ
+
+- `xtask crate-status-matrix --write`（`makers crate-status-matrix`）: クレートのマニフェスト、`ledger/nodes.yaml`、`crates/` の `.qnt`、Lean のターゲット、`examples/Cargo.toml` から `website/docs/common/crate-status-matrix.md` と `crate-status-matrix.ja.md` を生成します（#3535）。`git ls-files --cached --others --exclude-standard` が返すファイルだけを読み、ネットワークは使いません。
+- `xtask crate-status-matrix --check`（`makers crate-status-matrix-check`）: コミット済みのページを生成結果と比べ、違えば最初に異なる行を示して終了コード 1 で終わります。台帳、仕様、サンプルを変えるたびにページも変わるため、どのゲートからも呼びません。
+- `src/crate_status_matrix/` の `sources.rs` がファイルを読み、`matrix.rs` が集計先のグループを決め、`maturity.rs` が成熟度を判定します。両言語の文章は `page/` にあります。ページを直接編集せず、`page/` を直してください。
+
 ## ドキュメントサイトの配信
 
 - `xtask docs-deploy api-index <rustdoc dir>`: 文書化した全クレートを並べた `index.html` を書き、Cargo の `.lock` を消します。`cargo doc` はワークスペース全体の `index.html` を作らないためです（#2229）。

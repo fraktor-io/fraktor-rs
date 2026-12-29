@@ -160,6 +160,34 @@ pub const TASKS: &[Task] = &[
       "aggregate",
     ],
   },
+  Task {
+    name: "crate-status-matrix",
+    args: &[
+      "run",
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "xtask",
+      "--",
+      "crate-status-matrix",
+      "--write",
+    ],
+  },
+  Task {
+    name: "crate-status-matrix-check",
+    args: &[
+      "run",
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "xtask",
+      "--",
+      "crate-status-matrix",
+      "--check",
+    ],
+  },
 ];
 
 /// Every converted step, bound once to its task and mapping digest.

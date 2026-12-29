@@ -41,3 +41,11 @@ args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "x
 [tasks.ci-cargo-mutants-aggregate]
 command = "cargo"
 args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "cargo-mutants", "aggregate"]
+
+[tasks.crate-status-matrix]
+command = "cargo"
+args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "crate-status-matrix", "--write"]
+
+[tasks.crate-status-matrix-check]
+command = "cargo"
+args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "crate-status-matrix", "--check"]

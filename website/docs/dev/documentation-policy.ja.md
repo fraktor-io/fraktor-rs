@@ -24,6 +24,8 @@
 - ステージング時に `website/scripts/markdown_links.py` が `.md` および `.ja.md` の相対リンクを自動書き換えし、英語版を `/`、日本語版を `/ja/` に公開します。ステージング後に両言語のリンク先を確認します。
 - 新しいページを追加したら、`website/zensical.toml` の `nav` に英語エントリを追加し、`website/scripts/build_site.py` の `JA_NAV_LABELS` に日本語ラベルを登録します。
 
+[クレートの状況一覧](../common/crate-status-matrix.ja.md)は、`makers crate-status-matrix` が両言語とも生成します。ページを直接編集せず、数値を更新するときはこのコマンドを実行します。
+
 ## 公開前の確認
 
 個人の作業パスや非公開の識別子を記載しないでください。`scripts/check_public_hygiene.py` で追跡対象のファイルを検査します。

@@ -13,6 +13,7 @@ nav = [
   { "Home" = "index.md" },
   { "Common" = [
     { "Overview" = "common/overview.md" },
+    { "Crate status matrix" = "common/crate-status-matrix.md" },
     { "Architecture" = "common/architecture.md" },
     { "Pekko Differences" = "common/pekko-differences.md" },
     { "Glossary" = "common/glossary.md" },

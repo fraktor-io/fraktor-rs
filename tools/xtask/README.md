@@ -164,6 +164,12 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 - A commit is a breaking change when its header has a `!`, or when its last paragraph follows a blank line, starts with a footer, and has a line that starts with `BREAKING CHANGE:` or `BREAKING-CHANGE:` (Conventional Commits 1.0.0). A quote in another paragraph does not count.
 - `workflows-domain::release_tags` decides the kind of a tag, the nightly tag, the version that takes no nightly, the distance of each commit, the tag that the notes start from, the parts of a commit header, the footers, and the section of a commit. `xtask` keeps the Git calls and the Markdown. `tools/lean/tooling/WorkflowsPolicy/ReleaseTags.lean` proves these decisions for every input, and `tests/release_notes_mbt.rs` replays `specs/boundary/release_notes_boundary.qnt` on the command in real Git repositories.
 
+## Crate Status Page
+
+- `xtask crate-status-matrix --write` (`makers crate-status-matrix`): generates `website/docs/common/crate-status-matrix.md` and `crate-status-matrix.ja.md` from the crate manifests, `ledger/nodes.yaml`, the `.qnt` files below `crates/`, the Lean targets and `examples/Cargo.toml` (#3535). It reads only files that `git ls-files --cached --others --exclude-standard` lists and uses no network.
+- `xtask crate-status-matrix --check` (`makers crate-status-matrix-check`): compares the committed pages with the generated ones and exits 1 with the first line that differs. No gate runs it, because every change to the ledger, a spec or an example changes the pages.
+- `src/crate_status_matrix/sources.rs` reads the files, `matrix.rs` assigns each fact to a crate group, `maturity.rs` decides the level, and `page/` holds the texts of both languages. Edit the texts there and not on the pages.
+
 ## Documentation Site Deployment
 
 - `xtask docs-deploy api-index <rustdoc dir>`: writes the `index.html` that lists every documented crate, because `cargo doc` writes none for a workspace, and removes Cargo's `.lock` (#2229).
