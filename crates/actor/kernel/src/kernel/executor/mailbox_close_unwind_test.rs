@@ -254,7 +254,7 @@ impl Scheduler for PanickingScheduler {
     _: Arc<dyn SchedulerTask>,
     _: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    unreachable!()
+    panic!("unexpected fixed-delay task during dispatcher shutdown")
   }
 
   fn schedule_at_fixed_rate(
@@ -264,7 +264,7 @@ impl Scheduler for PanickingScheduler {
     _: Arc<dyn SchedulerTask>,
     _: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    unreachable!()
+    panic!("unexpected fixed-rate task during dispatcher shutdown")
   }
 
   fn max_frequency(&self) -> f64 {

@@ -8,7 +8,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use loom::cell::UnsafeCell;
 use loom::thread;
@@ -27,7 +27,7 @@ const NUMBER: usize = 7;
 /// queue or none, and one of the three drops it, after the last use.
 pub fn two_users_meet_a_close() {
   let drops = Arc::<AtomicU32>::default();
-  let custom = unmade(&drops);
+  let (custom, _) = unmade(&drops);
   custom.make(&ActorRef::ignore());
   let users = [(); 2].map(|()| {
     let custom = Arc::clone(&custom);
@@ -46,30 +46,36 @@ pub fn two_users_meet_a_close() {
 /// the queue, whichever comes first.
 pub fn a_close_meets_the_making() {
   let drops = Arc::<AtomicU32>::default();
-  let custom = unmade(&drops);
+  let (custom, made) = unmade(&drops);
   assert!(custom.enter().is_none(), "nobody enters a queue that is still to be made");
   let maker = {
     let custom = Arc::clone(&custom);
     thread::spawn(move || custom.make(&ActorRef::ignore()))
   };
-  let user = {
+  let closer = {
     let custom = Arc::clone(&custom);
-    thread::spawn(move || custom.number_of_messages())
+    thread::spawn(move || drop(custom.release()))
   };
-  drop(custom.release());
+  let found = custom.number_of_messages();
   maker.join().expect("the maker");
-  let found = user.join().expect("the user");
+  closer.join().expect("the closer");
   assert!(found == NUMBER || found == 0, "the whole queue or none: {found}");
-  assert_eq!(drops.load(Ordering::Relaxed), 1, "the queue is dropped once");
+  let created = made.load(Ordering::Relaxed);
+  assert!(created || found == 0, "a sender saw a queue that was never made");
+  assert_eq!(drops.load(Ordering::Relaxed), u32::from(created), "every queue made is dropped once");
+  assert_eq!(Arc::strong_count(&drops), 1, "the mailbox still holds the maker or its queue");
 }
 
-fn unmade(drops: &Arc<AtomicU32>) -> Arc<CustomQueue> {
+fn unmade(drops: &Arc<AtomicU32>) -> (Arc<CustomQueue>, Arc<AtomicBool>) {
+  let made = Arc::<AtomicBool>::default();
+  let created = Arc::clone(&made);
   let drops = Arc::clone(drops);
   let make = move |_: &ActorRef| {
-    let queue = Numbered { number: UnsafeCell::new(NUMBER), drops: Arc::clone(&drops) };
+    created.store(true, Ordering::Relaxed);
+    let queue = Numbered { number: UnsafeCell::new(NUMBER), drops };
     Arc::from(Box::new(queue) as Box<dyn MessageQueue>)
   };
-  Arc::new(CustomQueue::new(Box::new(make), None))
+  (Arc::new(CustomQueue::new(Box::new(make), None)), made)
 }
 
 /// A queue that says a number, which loom watches, and counts its drops.
