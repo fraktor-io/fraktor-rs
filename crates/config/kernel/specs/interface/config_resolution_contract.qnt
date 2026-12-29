@@ -22,6 +22,8 @@
 //   (`allowUnresolvedDoesAllowUnresolved`), with §5.3 of the design above: a
 //   partial resolve leaves a substitution that it cannot resolve in place (#3178).
 // - `HOCON.md#the--field-separator` (`:719-736`): `x += n` is `x = ${?x} [n]`.
+// - `HOCON.md:684-694,790-825,845-853`: a self-reference can name a descendant, but a lookup
+//   inside an object reads the final child, including a child that the object itself supplies.
 // - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
 //   reference to the field that is being evaluated reads the layers below the current
 //   one, also when it is reached through another field. With nothing below, an optional
@@ -335,6 +337,9 @@ module config_resolution {
   // Mutant 10: a self-reference reads the current value of its field instead of the layers below it.
   action initSelfReferenceReadsCurrentValue = initWith("selfReferenceReadsCurrentValue", "edit")
 
+  // Mutant 11: a child of a referenced object inherits its caller's look-back window.
+  action initChildLooksBack = initWith("childLooksBack", "edit")
+
   action setLit(k: str): bool = all {
     phase == "edit",
     k.in(KEYS),
@@ -632,6 +637,46 @@ module config_resolution {
     idle,
   }
 
+  // `a = ${b}` between two optional definitions of `a.x`. The object `b` contains
+  // `y = ${a.x}` and may supply `x` itself. Only the highest definition of `x` wins.
+  action runObject: bool = {
+    val below = if (fbKind.get("a") == "lit") "lower" else "missing"
+    val fromObject = if (kind.get("b") == "lit") "middle" else below
+    val winner = if (kind.get("a") == "lit") "upper" else fromObject
+    val child = if (rule == "childLooksBack") below else winner
+    all {
+      phase == "edit",
+      kind.get("a") == "lit" or (fbKind.get("a") == "lit" and kind.get("b") == "lit"),
+      phase' = "object",
+      resolvedKeys' = Map("a.x" -> winner, "a.y" -> child, "b.y" -> child),
+      rule' = rule,
+      kind' = kind,
+      target' = target,
+      fbKind' = fbKind,
+      budgetLimit' = budgetLimit,
+      errKind' = errKind,
+      stepsUsed' = stepsUsed,
+      reference' = reference,
+      layers' = layers,
+      xs' = xs,
+      ys' = ys,
+    }
+  }
+
+  action stepObjects = any {
+    setFallbackLit("a"),
+    setLit("a"),
+    setLit("b"),
+    runObject,
+    idle,
+  }
+
+  val childReadsFinal: bool = phase == "object" implies and {
+    resolvedKeys.get("a.y") == resolvedKeys.get("a.x"),
+    resolvedKeys.get("b.y") == resolvedKeys.get("a.x"),
+    resolvedKeys.get("a.x") == (if (kind.get("a") == "lit") "upper" else "middle"),
+  }
+
   val noPartialSuccess: bool =
     (phase == "resolved" implies (errKind == "none" and KEYS.forall(k =>
       resolvedKeys.get(k) == "top" or resolvedKeys.get(k) == "fb" or resolvedKeys.get(k) == "absent"
@@ -734,8 +779,20 @@ module config_resolution {
 
   val invariant: bool =
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
-      and partialKeepsReference
+      and partialKeepsReference and childReadsFinal
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
+
+  run referencedObjectReadsLaterChildTest =
+    init.then(setLit("a")).then(runObject)
+      .expect(childReadsFinal and resolvedKeys.get("b.y") == "upper")
+
+  run referencedObjectSuppliesChildTest =
+    init.then(setFallbackLit("a")).then(setLit("b")).then(runObject)
+      .expect(childReadsFinal and resolvedKeys.get("a.y") == "middle")
+
+  run bugChildLooksBackTest =
+    initChildLooksBack.then(setFallbackLit("a")).then(setLit("b")).then(runObject)
+      .expect(not(childReadsFinal) and resolvedKeys.get("a.y") == "lower")
 
   run resolvedChainTest =
     init
@@ -1002,7 +1059,7 @@ module config_resolution_induction {
   }
 
   action init = any { model::init, anyDocument }
-  action step = model::step
+  action step = any { model::step, model::runObject }
 
   // Every state that is still being edited is one that `anyDocument` can choose.
   val editsStayDocuments: bool = model::phase == "edit" implies and {

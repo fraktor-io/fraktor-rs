@@ -1,8 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
-import ConfigResolve.Funs
+import ConfigResolve.Spec
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`, #1015).
+`ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`, `LookupVisibility`, #1015).
+
+The visibility proofs formalize `runObject`, `childReadsFinal`, `lookBack` and `selfRefReadsBelow` in
+`crates/config/kernel/specs/interface/config_resolution_contract.qnt`.
 
 Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
 `FieldOutcome`. -/
@@ -653,5 +656,61 @@ theorem window_excludes_current (current len : Std.Usize) :
   obtain ⟨window, start, stop, hbelow, hstart, hstop, _, _, hread⟩ := window_strictly_below current len
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
+
+open resolve.lookup_visibility Visibility
+
+/-- Apply the extracted accumulator from the outermost layer inward. -/
+def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
+  | [] => LookupVisibility.new boundary
+  | l :: ls => do
+    let state ← lookupLayers boundary ls
+    state.observe l.place l.covers l.contained l.reference
+
+-- Induct on the innermost layer. Only a covering layer can replace the source, and only a
+-- strictly contained substitution can replace the nested candidate. Memo safety is universal.
+private theorem lookup_layers_spec (boundary : Std.Usize) (layers : List Layer) :
+    ∃ state, lookupLayers boundary layers = ok state ∧ state.object_start = boundary ∧
+      state.below = source boundary layers ∧ state.inside = nested layers ∧
+      (state.final_value = true ↔ reusable layers) := by
+  induction layers with
+  | nil =>
+    refine ⟨⟨boundary, none, none, true⟩, rfl, rfl, rfl, rfl, ?_⟩
+    simp [reusable]
+  | cons l ls ih =>
+    obtain ⟨s, hs, ho, hb, hi, hm⟩ := ih
+    rcases l with ⟨place, covers, contained, reference⟩
+    simp only [lookupLayers, hs, bind_ok]
+    unfold source at hb ⊢
+    unfold nested at hi ⊢
+    unfold reusable at hm ⊢
+    cases covers <;> cases contained <;> cases reference <;>
+      simp [LookupVisibility.observe, ho, hb, hi, hm, ge_iff_le] <;>
+      split <;> simp [*] <;> scalar_tac
+
+/-- The three visibility decisions agree with the innermost relevant layers and the condition
+    on every covering field, for arbitrary stacks, prefix relations, indices and object boundaries. -/
+theorem lookup_visibility_spec (boundary : Std.Usize) (layers : List Layer) :
+    ∃ state final, lookupLayers boundary layers = ok state ∧
+      state.looks_back_from = ok (source boundary layers) ∧
+      state.active_layer_inside = ok (nested layers) ∧
+      state.reads_final_value = ok final ∧ (final = true ↔ reusable layers) := by
+  obtain ⟨s, hs, _, hb, hi, hm⟩ := lookup_layers_spec boundary layers
+  exact ⟨s, s.final_value, hs, by rw [← hb]; rfl, by rw [← hi]; rfl, rfl, hm⟩
+
+/-- Upon entering an object its children can see all definitions, regardless of how many
+    layers the substitution chain traversed to reach it (`childReadsFinal`). -/
+theorem child_reads_final (boundary : Std.Usize) (layers : List Layer)
+    (outer : ∀ l ∈ layers, l.place < boundary) :
+    (do let s ← lookupLayers boundary layers; s.looks_back_from) = ok none := by
+  obtain ⟨s, _, hs, hb, _⟩ := lookup_visibility_spec boundary layers
+  rw [hs, bind_ok, hb]
+  unfold source
+  cases h : layers.find? Layer.covers with
+  | none => rfl
+  | some l =>
+    have hlt := outer l (List.mem_of_find?_eq_some h)
+    simp
+    intro _
+    scalar_tac
 
 end fraktor_config_domain

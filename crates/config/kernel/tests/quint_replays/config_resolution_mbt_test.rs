@@ -30,6 +30,10 @@ const fn self_reference_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepSelfReferences", samples: LINK_SAMPLES }
 }
 
+const fn object_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepObjects", samples: POSITIVE_SAMPLES }
+}
+
 const fn walks(init: &'static str, samples: usize) -> Walks {
   Walks { main: "config_resolution", init, step: "step", samples }
 }
@@ -551,4 +555,81 @@ fn config_resolution_rejects_no_depth_limit() {
   .expect_err("noDepthLimit mutant must diverge from Config::resolve");
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("runResolve", "phase"));
   assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("resolved", "error"));
+}
+
+fn replay_object_traces(traces: &[ConfigValue]) -> Result<(bool, bool), Mismatch> {
+  let mut later = false;
+  let mut supplied = false;
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if action != "runObject" {
+        continue;
+      }
+      let kind = field_str_map(state, "kind");
+      let fallback = field_str_map(state, "fbKind")["a"] == "lit";
+      let mut doc = String::new();
+      if fallback {
+        doc.push_str("a.x = lower\n");
+      }
+      doc.push_str("a = ${b}\n");
+      if kind["a"] == "lit" {
+        doc.push_str("a.x = upper\n");
+        later |= !fallback && kind["b"] != "lit";
+      }
+      if kind["b"] == "lit" {
+        doc.push_str("b.x = middle\n");
+        supplied |= fallback && kind["a"] != "lit";
+      }
+      doc.push_str("b.y = ${a.x}");
+      let expected = field_str_map(state, "resolvedKeys");
+      let resolved = Config::parse_str(&doc).expect("valid object layers").resolve();
+      for field in ["a.x", "a.y", "b.y"] {
+        let actual = match &resolved {
+          | Ok(config) => config.get_string(field).expect("resolved child"),
+          | Err(err) => format!("{err:?}"),
+        };
+        if actual != expected[field] {
+          return Err(Mismatch {
+            trace_index,
+            step_index,
+            action: action.to_owned(),
+            field,
+            expected: expected[field].clone(),
+            actual,
+          });
+        }
+      }
+    }
+  }
+  Ok((later, supplied))
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_object_lookups() {
+  let (later, supplied) = run_mbt(
+    SPEC,
+    object_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_object_lookups",
+    replay_object_traces,
+  )
+  .expect("object children must read the final value");
+  assert!(later, "a later definition supplies the only value of a.x");
+  assert!(supplied, "the referenced object overrides the earlier a.x");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_child_looks_back() {
+  let mismatch = run_mbt(
+    SPEC,
+    object_walks("initChildLooksBack"),
+    "config_resolution_mbt_test::config_resolution_rejects_child_looks_back",
+    replay_object_traces,
+  )
+  .expect_err("a child that looks back must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runObject", "a.y"));
+  assert!(matches!(mismatch.expected.as_str(), "lower" | "missing"), "wrong look-back value {mismatch:?}");
+  assert!(matches!(mismatch.actual.as_str(), "upper" | "middle"), "wrong final value {mismatch:?}");
 }

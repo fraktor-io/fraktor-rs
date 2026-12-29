@@ -5,6 +5,7 @@
     "crates/config/domain/src/resolve/expansion_budget.rs",
     "crates/config/domain/src/resolve/expansion_error.rs",
     "crates/config/domain/src/resolve/field_outcome.rs",
+    "crates/config/domain/src/resolve/lookup_visibility.rs",
     "crates/config/domain/src/resolve/resolve_verdict.rs",
     "crates/config/domain/src/resolve/stack_window.rs",
     "crates/config/domain/src/resolve/visit_error.rs",
@@ -18,7 +19,7 @@
   "axioms_file": "product/ConfigResolve/Axioms.lean",
   "extract": {
     "crate_dir": "crates/config/domain",
-    "start_from": "crate::resolve::visit_stack::VisitStack::new,crate::resolve::visit_stack::VisitStack::contains,crate::resolve::visit_stack::VisitStack::push,crate::resolve::visit_stack::VisitStack::pop,crate::resolve::resolve_verdict::ResolveVerdict::decide,crate::resolve::resolve_verdict::ResolveVerdict::is_error,crate::resolve::resolve_verdict::ResolveVerdict::yields_value,crate::resolve::expansion_budget::ExpansionBudget::new,crate::resolve::expansion_budget::ExpansionBudget::consume,crate::resolve::cycle_verdict::CycleVerdict::decide,crate::resolve::cycle_cut::CycleCut::new,crate::resolve::cycle_cut::CycleCut::cut,crate::resolve::cycle_cut::CycleCut::end_visit,crate::resolve::field_outcome::FieldOutcome::is_memoized,crate::resolve::stack_window::StackWindow::below,crate::resolve::stack_window::StackWindow::start,crate::resolve::stack_window::StackWindow::end",
+    "start_from": "crate::resolve::visit_stack::VisitStack::new,crate::resolve::visit_stack::VisitStack::contains,crate::resolve::visit_stack::VisitStack::push,crate::resolve::visit_stack::VisitStack::pop,crate::resolve::resolve_verdict::ResolveVerdict::decide,crate::resolve::resolve_verdict::ResolveVerdict::is_error,crate::resolve::resolve_verdict::ResolveVerdict::yields_value,crate::resolve::expansion_budget::ExpansionBudget::new,crate::resolve::expansion_budget::ExpansionBudget::consume,crate::resolve::cycle_verdict::CycleVerdict::decide,crate::resolve::cycle_cut::CycleCut::new,crate::resolve::cycle_cut::CycleCut::cut,crate::resolve::cycle_cut::CycleCut::end_visit,crate::resolve::field_outcome::FieldOutcome::is_memoized,crate::resolve::stack_window::StackWindow::below,crate::resolve::stack_window::StackWindow::start,crate::resolve::stack_window::StackWindow::end,crate::resolve::lookup_visibility::LookupVisibility::new,crate::resolve::lookup_visibility::LookupVisibility::observe,crate::resolve::lookup_visibility::LookupVisibility::looks_back_from,crate::resolve::lookup_visibility::LookupVisibility::active_layer_inside,crate::resolve::lookup_visibility::LookupVisibility::reads_final_value",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ConfigResolve.llbc",
