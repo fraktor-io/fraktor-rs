@@ -840,7 +840,7 @@ nodes:
     module: actor-tests
     class: AbstractActorPreRestartFinalSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -851,14 +851,35 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 6
+    ported: 2
+    passing: 2
+    excluded:
+    - name: 'be declared final via reflection'
+      reason: 'v2.0.0 AbstractActorPreRestartFinalSpec.scala:77-83. Java reflection on the final modifier of the Scala Option overload of preRestart, which keeps a Java subclass from overriding the wrong overload. Actor::pre_restart has no overload, so there is no wrong one to override.'
+      alternative: 'crates/actor/kernel/src/kernel/actor.rs:252 (the single trait method Actor::pre_restart), crates/actor/bundle/tests/abstract_actor_pre_restart_final_spec.rs (delegate_to_pre_restart_which_is_overridable)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'not be overridable in AbstractActor subclass (preRestart with Optional is the extension point)'
+      reason: 'v2.0.0 AbstractActorPreRestartFinalSpec.scala:104-111. Java reflection that the Optional overload of preRestart is not final. A provided trait method can always be overridden, and both ported cases do so.'
+      alternative: 'crates/actor/kernel/src/kernel/actor.rs:252 (the single trait method Actor::pre_restart), crates/actor/bundle/tests/abstract_actor_pre_restart_final_spec.rs (delegate_to_pre_restart_which_is_overridable, call_overridden_pre_restart_and_unstash_on_restart)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'still extend StashSupport (stash/unstash available)'
+      reason: 'v2.0.0 AbstractActorPreRestartFinalSpec.scala:133-143. Java class hierarchy of the three AbstractActorWith*Stash classes. There is no stash base class: every actor has ActorContext::stash and ActorContext::unstash_all.'
+      alternative: 'crates/actor/kernel/src/kernel/actor/actor_context.rs:409,440, crates/actor/bundle/tests/abstract_actor_pre_restart_final_spec.rs (call_overridden_pre_restart_and_unstash_on_restart), crates/actor/bundle/tests/context_stash_test.rs:183 (a_restart_returns_the_stash_to_the_new_instance_before_later_messages)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'also have final preRestart(Throwable, Option[Any]) (inherited from AbstractActor)'
+      reason: 'v2.0.0 AbstractActorPreRestartFinalSpec.scala:148-154. Java reflection on the final modifier that UntypedAbstractActor inherits. There is one Actor trait and no second base class.'
+      alternative: 'crates/actor/kernel/src/kernel/actor.rs:252 (the single trait method Actor::pre_restart), crates/actor/bundle/tests/abstract_actor_pre_restart_final_spec.rs (delegate_to_pre_restart_which_is_overridable)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/abstract_actor_pre_restart_final_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/actor/AbstractActorPreRestartFinalTest.java
   name: actor-tests:AbstractActorPreRestartFinalTest
   kind: test
