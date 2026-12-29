@@ -5738,6 +5738,37 @@ def dispatch.fifo_policy.FifoPolicy.supports_multiple_consumers
   | dispatch.fifo_policy.FifoPolicy.SingleConsumerUnbounded => ok false
   | dispatch.fifo_policy.FifoPolicy.Bounded => ok true
 
+/-- [fraktor_actor_domain::dispatch::interceptor_target::{fraktor_actor_domain::dispatch::interceptor_target::InterceptorTarget<T>}::select]:
+    Source: 'crates/actor/domain/src/dispatch/interceptor_target.rs', lines 39:2-45:3
+    Visibility: public -/
+def dispatch.interceptor_target.InterceptorTarget.select
+  {T : Type _} (kind : Option dispatch.dispatcher_kind_tag.DispatcherKindTag)
+  (registration : Option (Bool × T)) :
+  Result (dispatch.interceptor_target.InterceptorTarget T)
+  := do
+  match registration with
+  | none =>
+    let b ←
+      match kind with
+      | none => ok false
+      | some dkt =>
+        match dkt with
+        | dispatch.dispatcher_kind_tag.DispatcherKindTag.Default => ok false
+        | dispatch.dispatcher_kind_tag.DispatcherKindTag.ForkJoin => ok false
+        | dispatch.dispatcher_kind_tag.DispatcherKindTag.Pinned => ok false
+        | dispatch.dispatcher_kind_tag.DispatcherKindTag.Balancing => ok false
+        | dispatch.dispatcher_kind_tag.DispatcherKindTag.Manual => ok false
+        | dispatch.dispatcher_kind_tag.DispatcherKindTag.CallingThread =>
+          ok true
+    if b
+    then ok dispatch.interceptor_target.InterceptorTarget.CallingThread
+    else ok dispatch.interceptor_target.InterceptorTarget.Refused
+  | some p =>
+    let (b, slot) := p
+    if b
+    then ok dispatch.interceptor_target.InterceptorTarget.Refused
+    else ok (dispatch.interceptor_target.InterceptorTarget.Shared slot)
+
 /-- [fraktor_actor_domain::dispatch::lifecycle_step::{impl core::clone::Clone for fraktor_actor_domain::dispatch::lifecycle_step::LifecycleStep}::clone]:
     Source: 'crates/actor/domain/src/dispatch/lifecycle_step.rs', lines 21:9-21:14
     Visibility: public -/
@@ -7630,8 +7661,24 @@ def
     | dispatch.application_claim.ApplicationClaim.Registered _ => ok true
   ok (¬ b)
 
+/-- [fraktor_actor_domain::dispatch::module_dispatcher_policy::{fraktor_actor_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::takes_module_interceptor]:
+    Source: 'crates/actor/domain/src/dispatch/module_dispatcher_policy.rs', lines 49:2-51:3
+    Visibility: public -/
+def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.takes_module_interceptor
+  (own : dispatch.application_claim.ApplicationClaim) (has_interceptor : Bool)
+  :
+  Result Bool
+  := do
+  let b ←
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor
+      own
+  if b
+  then ok (¬ has_interceptor)
+  else ok false
+
 /-- [fraktor_actor_domain::dispatch::module_dispatcher_policy::{fraktor_actor_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::merged_kind]:
-    Source: 'crates/actor/domain/src/dispatch/module_dispatcher_policy.rs', lines 53:2-67:3
+    Source: 'crates/actor/domain/src/dispatch/module_dispatcher_policy.rs', lines 60:2-74:3
     Visibility: public -/
 def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.merged_kind
   (is_default_id : Bool) (own : dispatch.application_claim.ApplicationClaim)
@@ -7650,7 +7697,7 @@ def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.merged_kind
   | dispatch.application_claim.ApplicationClaim.Registered kind => ok kind
 
 /-- [fraktor_actor_domain::dispatch::module_dispatcher_policy::{fraktor_actor_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::is_kind_open]:
-    Source: 'crates/actor/domain/src/dispatch/module_dispatcher_policy.rs', lines 72:2-74:3
+    Source: 'crates/actor/domain/src/dispatch/module_dispatcher_policy.rs', lines 79:2-81:3
     Visibility: public -/
 def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.is_kind_open
   (own : dispatch.application_claim.ApplicationClaim) (is_module_open : Bool) :
@@ -7666,7 +7713,7 @@ def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.is_kind_open
   else ok false
 
 /-- [fraktor_actor_domain::dispatch::module_dispatcher_policy::{fraktor_actor_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::first_given]:
-    Source: 'crates/actor/domain/src/dispatch/module_dispatcher_policy.rs', lines 79:2-84:3
+    Source: 'crates/actor/domain/src/dispatch/module_dispatcher_policy.rs', lines 86:2-91:3
     Visibility: public -/
 def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.first_given
   {T : Type _} (coremarkerCopyInst : core.marker.Copy T) (own : Option T)

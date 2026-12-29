@@ -1905,6 +1905,7 @@
   },
   "dispatcher-interceptor": {
     "lean": [
+      "tools/lean/product/DispatcherResolution/Proofs.lean#interceptor_target_refines",
       "tools/lean/product/DispatcherResolution/Proofs.lean#observer_lifecycle_u8_roundtrip",
       "tools/lean/product/DispatcherResolution/Proofs.lean#observer_begin_register_at_most_once",
       "tools/lean/product/DispatcherResolution/Proofs.lean#observer_unregister_never_before_register_finishes",
@@ -1918,9 +1919,10 @@
     ],
     "quint": [
       "crates/actor/kernel/specs/impl/dispatcher_interceptor_impl.qnt#invariant",
+      "crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt#firstRegistrationWins",
       "crates/actor/kernel/specs/interface/calling_thread_dispatcher_model_contract.qnt#invariant"
     ],
-    "scope": "\u30b9\u30ec\u30c3\u30c9\u30d7\u30fc\u30eb dispatcher \u304c interceptor \u306b\u77e5\u3089\u305b\u308b\u3001\u30a2\u30af\u30bf\u30fc\u306e\u767b\u9332\u3068\u767b\u9332\u306e\u89e3\u9664\uff08\u505c\u6b62\u3092\u91cd\u306d\u3066\u3082 1 \u56de\uff09\u3001\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u53d7\u3051\u4ed8\u3051\uff08\u505c\u6b62\u4e2d\u30fb\u4e2d\u65ad\u4e2d\u3082\u6570\u3048\u308b\uff09\u3001mailbox \u306e\u4e2d\u65ad\u3068\u518d\u958b\u3001\u4e2d\u65ad\u4e2d\u306f\u51e6\u7406\u3057\u306a\u3044\u3053\u3068\u3002\u672c\u7269\u306e ActorSystem \u3067 Suspend \u3068 Resume \u306e\u7cfb\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u3068\u505c\u6b62\u3092 run \u306e\u9806\u306b\u8d77\u3053\u3057\u3066\u518d\u751f\u3059\u308b\u3002executor \u306e\u505c\u6b62\u306e\u77e5\u3089\u305b\u306f ActorModelSpec \u306e\u79fb\u690d\uff08crates/actor/bundle/tests/actor_model_spec.rs\uff09\u3067\u78ba\u304b\u3081\u308b\u3002calling-thread dispatcher \u304c\u77e5\u3089\u305b\u308b\u767b\u9332\u3068\u767b\u9332\u306e\u89e3\u9664\u3001\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u53d7\u3051\u4ed8\u3051\u3001\u505c\u6b62\u306f\u3001calling_thread_dispatcher_model_contract.qnt \u306e\u518d\u751f\u3067\u78ba\u304b\u3081\u308b\u3002"
+    "scope": "Lean proves which instance receives an interceptor for every registration and dispatcher kind. A shared executor takes it, a pinned one refuses it, and only a calling-thread dispatcher can report without an executor. Replays on an ActorSystem check registration and unregistration, repeated stops, dispatch during suspension and stopping, mailbox suspension and resumption, and the absence of processing while suspended. The calling-thread replay also checks shutdown. crates/actor/bundle/tests/actor_model_spec.rs checks executor shutdown."
   },
   "dispatcher-lifecycle": {
     "lean": [
@@ -5996,6 +5998,7 @@
   },
   "setup-default-dispatchers": {
     "lean": [
+      "tools/lean/product/DispatcherResolution/Proofs.lean#takes_module_interceptor_refines",
       "tools/lean/product/DispatcherResolution/Proofs.lean#keeps_module_executor_refines",
       "tools/lean/product/DispatcherResolution/Proofs.lean#merged_kind_refines",
       "tools/lean/product/DispatcherResolution/Proofs.lean#first_given_refines"
@@ -6006,7 +6009,7 @@
     "quint": [
       "crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt#invariant"
     ],
-    "scope": "A system adds the dispatchers that its setups bring along to its own table. The test goes through every pair of 192 definitions of the application and 192 of a module, and checks that the kind, the least and the greatest parallelism, and the shutdown timeout each come from the application when it gives them, and from the module otherwise."
+    "scope": "A system adds the dispatchers that its setups bring along to its own table. The test goes through every pair of 192 definitions of the application and 192 of a module, and checks that the kind, the least and the greatest parallelism, and the shutdown timeout each come from the application when it gives them, and from the module otherwise. Lean proves that an application registration or interceptor takes precedence over the module's calling-thread interceptor for every application claim."
   },
   "single-consumer-mailbox": {
     "lean": [

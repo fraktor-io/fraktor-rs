@@ -64,6 +64,8 @@ import DispatcherResolution.Proofs
 #print axioms DispatcherResolution.Proofs.refutes_mutant_ignores_user_alias
 #print axioms DispatcherResolution.Proofs.refutes_mutant_ignores_registration
 #print axioms DispatcherResolution.Proofs.keeps_module_executor_refines
+#print axioms DispatcherResolution.Proofs.interceptor_target_refines
+#print axioms DispatcherResolution.Proofs.takes_module_interceptor_refines
 #print axioms DispatcherResolution.Proofs.only_an_application_executor_replaces_the_module
 #print axioms DispatcherResolution.Proofs.merged_kind_refines
 #print axioms DispatcherResolution.Proofs.named_kind_precedes_module_configuration

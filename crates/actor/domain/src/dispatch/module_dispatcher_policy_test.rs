@@ -30,6 +30,18 @@ fn only_an_executor_of_the_application_replaces_the_one_of_the_module() {
 }
 
 #[test]
+fn an_application_executor_or_interceptor_blocks_the_module_interceptor() {
+  for claim in [Unnamed, Named(CallingThread), Named(ForkJoin)] {
+    assert!(Policy::takes_module_interceptor(claim, false));
+    assert!(!Policy::takes_module_interceptor(claim, true));
+  }
+  for claim in [Registered(CallingThread), Registered(Pinned), Registered(ForkJoin)] {
+    assert!(!Policy::takes_module_interceptor(claim, false));
+    assert!(!Policy::takes_module_interceptor(claim, true));
+  }
+}
+
+#[test]
 fn a_kind_that_the_application_names_goes_ahead_of_the_configuration_of_the_module() {
   assert_eq!(Policy::merged_kind(false, Unnamed, Pinned, None), Pinned);
   assert_eq!(Policy::merged_kind(false, Named(CallingThread), Pinned, None), CallingThread);

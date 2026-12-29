@@ -49,6 +49,8 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 | `unregisteredOnce`                   | `observer_done_never_unregisters_again`        |
 | `unregisteredOnce` (failed spawn)    | `observer_failed_spawn_never_unregisters`      |
 | `ObserverLifecycle` encoding         | `observer_lifecycle_u8_roundtrip`              |
+| `crates/actor/kernel/specs/interface/calling_thread_dispatcher_model_contract.qnt` | |
+| `attachActor`                        | `interceptor_target_refines`                   |
 | `dispatcher_fallback_executor.qnt`   |                                                |
 | `spawnBalancing` / `spawnPoolDispatcher` (#88) | `resolve_fallback_throughput_refines` |
 | `spawnBalancing` / `spawnPoolDispatcher` (#88) | `own_throughput_precedes_default`     |
@@ -67,7 +69,9 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 | stream `reference.conf:35`           | `other_ids_never_follow_reference_alias`       |
 | `mutantIgnoresAlias` (#2790)         | `refutes_mutant_ignores_user_alias`            |
 | `Dispatchers.scala:164, 196`         | `refutes_mutant_ignores_registration`          |
-| `module_dispatchers_contract.qnt` (#3059) |                                           |
+| `crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt` (#3059) |       |
+| `registered`, `started`              | `interceptor_target_refines`                   |
+| `firstRegistrationWins`, `eachSettingHasItsSource` | `takes_module_interceptor_refines` |
 | `firstRegistrationWins`              | `keeps_module_executor_refines`                |
 | `refusesLostInterceptors`            | `only_an_application_executor_replaces_the_module` |
 | `eachSettingHasItsSource`            | `first_given_refines`                          |
@@ -734,6 +738,32 @@ def absClaim : RustClaim → Claim
   | .Unnamed => .unnamed
   | .Named kind => .named (absKindTag kind)
   | .Registered kind => .registered (absKindTag kind)
+
+/- Informal: a shared registration must receive the very slot supplied by its caller.
+Without a registration only the calling-thread instance can report. Refusal is
+equivalent to the absence of both reporters, including for a pinned registration. -/
+theorem interceptor_target_refines {T : Type} (kind : Option RustKindTag) (registration : Option (Bool × T)) :
+    ∃ target,
+      dispatch.interceptor_target.InterceptorTarget.select kind registration = ok target ∧
+      (∀ slot, target = .Shared slot ↔ sharedReporter registration = some slot) ∧
+      (target = .CallingThread ↔ callerReports (kind.map absKindTag) registration.isSome = true) ∧
+      (target = .Refused ↔ sharedReporter registration = none ∧
+        callerReports (kind.map absKindTag) registration.isSome = false) := by
+  rcases registration with _ | ⟨pinned, slot⟩
+  · rcases kind with _ | kind
+    · simp [dispatch.interceptor_target.InterceptorTarget.select, sharedReporter, callerReports]
+    · cases kind <;> simp [dispatch.interceptor_target.InterceptorTarget.select, sharedReporter, callerReports, absKindTag]
+  · cases pinned <;> exact ⟨_, rfl, by simp [sharedReporter, callerReports]⟩
+
+/- Informal: for each application claim, compare the winner of the first registration
+and per-setting fallback with the decision to take the module's interceptor. -/
+theorem takes_module_interceptor_refines (own : RustClaim) (hasInterceptor : Bool) :
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.takes_module_interceptor own hasInterceptor =
+      ok (interceptorSource (absClaim own) hasInterceptor == some .fromModule) := by
+  cases own <;> cases hasInterceptor <;>
+    simp [dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.takes_module_interceptor,
+      dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor, interceptorSource,
+      withFallback, absClaim, Claim.registers, registeredBy, putIfAbsent]
 
 /- Informal: the executor of the module counts exactly when its registration is the
 one that `putIfAbsent` leaves for the lookup (`Dispatchers.scala:159-160, 212-213`). -/

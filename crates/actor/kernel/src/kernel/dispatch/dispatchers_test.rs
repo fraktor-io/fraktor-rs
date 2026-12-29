@@ -317,6 +317,16 @@ fn a_calling_thread_dispatcher_takes_an_interceptor_without_an_executor() {
   let pooled = table.with_executor(POOL, factory(), Throughput::new(3));
   assert!(callers(&pooled).is_empty(), "its actors run on the executor now");
   assert!(pooled.interceptor_of(POOL).is_none(), "the registration drops the interceptor");
+
+  let pooled = pooled.with_interceptor(POOL, Arc::clone(&last));
+  assert_eq!(pooled.validate_interceptors(), Ok(()));
+  let [registration] = pooled.executor_registrations() else { panic!("expected one shared executor") };
+  assert!(registration.interceptor.as_ref().is_some_and(|own| Arc::ptr_eq(own, &last)));
+  assert!(callers(&pooled).is_empty());
+
+  let pinned = pooled.with_pinned(POOL, factory()).with_interceptor(POOL, last);
+  assert!(pinned.validate_interceptors().is_err());
+  assert!(pinned.interceptor_of(POOL).is_none());
 }
 
 #[test]

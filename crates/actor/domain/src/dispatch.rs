@@ -29,6 +29,7 @@ mod dispatcher_ref;
 mod dispatcher_selection;
 mod execution_context_target;
 mod fifo_policy;
+mod interceptor_target;
 mod lifecycle_step;
 pub mod mailbox;
 mod module_dispatcher_policy;
@@ -43,6 +44,8 @@ mod creation_join_test;
 mod dispatcher_ref_test;
 #[cfg(test)]
 mod dispatcher_selection_test;
+#[cfg(test)]
+mod interceptor_target_test;
 
 pub use actor_executor_placement::ActorExecutorPlacement;
 pub use application_claim::ApplicationClaim;
@@ -55,6 +58,7 @@ pub use dispatcher_ref::DispatcherRef;
 pub use dispatcher_selection::DispatcherSelection;
 pub use execution_context_target::ExecutionContextTarget;
 pub use fifo_policy::FifoPolicy;
+pub use interceptor_target::InterceptorTarget;
 pub use lifecycle_step::LifecycleStep;
 pub use module_dispatcher_policy::ModuleDispatcherPolicy;
 pub use observer_lifecycle::ObserverLifecycle;
