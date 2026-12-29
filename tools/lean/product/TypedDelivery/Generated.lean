@@ -507,4 +507,146 @@ def durable_queue_progress.DurableQueueProgress.demand
       requested := all_confirmed
     }
 
+/-- [fraktor_actor_typed_domain::work_pulling_request::WorkPullingRequest]
+    Source: 'crates/actor-typed/domain/src/work_pulling_request.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive work_pulling_request.WorkPullingRequest where
+| Ask : work_pulling_request.WorkPullingRequest
+| KeepOpen : work_pulling_request.WorkPullingRequest
+| Wait : work_pulling_request.WorkPullingRequest
+
+/-- [fraktor_actor_typed_domain::work_pulling_request::{fraktor_actor_typed_domain::work_pulling_request::WorkPullingRequest}::after_message]:
+    Source: 'crates/actor-typed/domain/src/work_pulling_request.rs', lines 37:2-64:3
+    Visibility: public -/
+def work_pulling_request.WorkPullingRequest.after_message
+  (is_durable : Bool) (requested : Bool) (was_stashed : Bool)
+  (has_more_demand : Bool) (stash_is_empty : Bool) :
+  Result (Option work_pulling_request.WorkPullingRequest)
+  := do
+  if requested
+  then
+    if was_stashed
+    then ok (some work_pulling_request.WorkPullingRequest.KeepOpen)
+    else
+      if has_more_demand
+      then ok (some work_pulling_request.WorkPullingRequest.Ask)
+      else ok (some work_pulling_request.WorkPullingRequest.Wait)
+  else
+    if was_stashed
+    then
+      if has_more_demand
+      then
+        if stash_is_empty
+        then ok (some work_pulling_request.WorkPullingRequest.Ask)
+        else ok (some work_pulling_request.WorkPullingRequest.Wait)
+      else ok (some work_pulling_request.WorkPullingRequest.Wait)
+    else
+      if is_durable
+      then ok (some work_pulling_request.WorkPullingRequest.Wait)
+      else ok none
+
+/-- [fraktor_actor_typed_domain::work_pulling_request::{fraktor_actor_typed_domain::work_pulling_request::WorkPullingRequest}::after_demand]:
+    Source: 'crates/actor-typed/domain/src/work_pulling_request.rs', lines 69:2-75:3
+    Visibility: public -/
+def work_pulling_request.WorkPullingRequest.after_demand
+  (requested : Bool) : Result work_pulling_request.WorkPullingRequest := do
+  if requested
+  then ok work_pulling_request.WorkPullingRequest.KeepOpen
+  else ok work_pulling_request.WorkPullingRequest.Ask
+
+/-- [fraktor_actor_typed_domain::work_pulling_request::{fraktor_actor_typed_domain::work_pulling_request::WorkPullingRequest}::is_open]:
+    Source: 'crates/actor-typed/domain/src/work_pulling_request.rs', lines 79:2-81:3
+    Visibility: public -/
+def work_pulling_request.WorkPullingRequest.is_open
+  (self : work_pulling_request.WorkPullingRequest) : Result Bool := do
+  let b ←
+    match self with
+    | work_pulling_request.WorkPullingRequest.Ask => ok false
+    | work_pulling_request.WorkPullingRequest.KeepOpen => ok false
+    | work_pulling_request.WorkPullingRequest.Wait => ok true
+  ok (¬ b)
+
+/-- [fraktor_actor_typed_domain::work_pulling_route::WorkPullingRoute]
+    Source: 'crates/actor-typed/domain/src/work_pulling_route.rs', lines 22:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive work_pulling_route.WorkPullingRoute where
+| Refuse : work_pulling_route.WorkPullingRoute
+| Stash : work_pulling_route.WorkPullingRoute
+| Overflow : work_pulling_route.WorkPullingRoute
+| Send : work_pulling_route.WorkPullingRoute
+| Store : work_pulling_route.WorkPullingRoute
+
+/-- [fraktor_actor_typed_domain::work_pulling_route::{fraktor_actor_typed_domain::work_pulling_route::WorkPullingRoute}::decide]:
+    Source: 'crates/actor-typed/domain/src/work_pulling_route.rs', lines 41:2-61:3
+    Visibility: public -/
+def work_pulling_route.WorkPullingRoute.decide
+  (is_durable : Bool) (requested : Bool) (was_stashed : Bool)
+  (has_worker : Bool) (stash_is_full : Bool) :
+  Result work_pulling_route.WorkPullingRoute
+  := do
+  if is_durable
+  then
+    if has_worker
+    then
+      if is_durable
+      then ok work_pulling_route.WorkPullingRoute.Store
+      else ok work_pulling_route.WorkPullingRoute.Send
+    else
+      if stash_is_full
+      then ok work_pulling_route.WorkPullingRoute.Overflow
+      else ok work_pulling_route.WorkPullingRoute.Stash
+  else
+    if requested
+    then
+      if has_worker
+      then
+        if is_durable
+        then ok work_pulling_route.WorkPullingRoute.Store
+        else ok work_pulling_route.WorkPullingRoute.Send
+      else
+        if stash_is_full
+        then ok work_pulling_route.WorkPullingRoute.Overflow
+        else ok work_pulling_route.WorkPullingRoute.Stash
+    else
+      if was_stashed
+      then
+        if has_worker
+        then
+          if is_durable
+          then ok work_pulling_route.WorkPullingRoute.Store
+          else ok work_pulling_route.WorkPullingRoute.Send
+        else
+          if stash_is_full
+          then ok work_pulling_route.WorkPullingRoute.Overflow
+          else ok work_pulling_route.WorkPullingRoute.Stash
+      else ok work_pulling_route.WorkPullingRoute.Refuse
+
+/-- [fraktor_actor_typed_domain::work_pulling_worker::{fraktor_actor_typed_domain::work_pulling_worker::WorkPullingWorker}::is_eligible]:
+    Source: 'crates/actor-typed/domain/src/work_pulling_worker.rs', lines 27:2-29:3
+    Visibility: public -/
+def work_pulling_worker.WorkPullingWorker.is_eligible
+  (has_demand : Bool) (is_preselected : Bool) : Result Bool := do
+  if has_demand
+  then ok (¬ is_preselected)
+  else ok false
+
+/-- [fraktor_actor_typed_domain::work_pulling_worker::{fraktor_actor_typed_domain::work_pulling_worker::WorkPullingWorker}::choose]:
+    Source: 'crates/actor-typed/domain/src/work_pulling_worker.rs', lines 34:2-40:3
+    Visibility: public -/
+def work_pulling_worker.WorkPullingWorker.choose
+  (draw : Std.U64) (eligible : Std.U64) : Result (Option Std.U64) := do
+  if eligible = 0#u64
+  then ok none
+  else let i ← draw % eligible
+       ok (some i)
+
+/-- [fraktor_actor_typed_domain::work_pulling_worker::{fraktor_actor_typed_domain::work_pulling_worker::WorkPullingWorker}::is_confirmed]:
+    Source: 'crates/actor-typed/domain/src/work_pulling_worker.rs', lines 45:2-47:3
+    Visibility: public -/
+def work_pulling_worker.WorkPullingWorker.is_confirmed
+  (seq_nr : Std.U64) (confirmed : Std.U64) : Result Bool := do
+  ok (seq_nr <= confirmed)
+
 end fraktor_actor_typed_domain

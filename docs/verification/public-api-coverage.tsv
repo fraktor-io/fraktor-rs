@@ -597,6 +597,13 @@ pub const fn fraktor_actor_typed_domain::DurableQueueProgress::demand(self, all_
 pub const fn fraktor_actor_typed_domain::DurableQueueProgress::keeps(stored: u64, confirmed: u64, same_qualifier: bool) -> bool	typed-delivery
 pub const fn fraktor_actor_typed_domain::DurableQueueProgress::store(self, seq_nr: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DurableQueueProgress::without_messages(self) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::WorkPullingRequest::after_demand(requested: bool) -> Self	work-pulling
+pub const fn fraktor_actor_typed_domain::WorkPullingRequest::after_message(is_durable: bool, requested: bool, was_stashed: bool, has_more_demand: bool, stash_is_empty: bool) -> Option<Self>	work-pulling
+pub const fn fraktor_actor_typed_domain::WorkPullingRequest::is_open(self) -> bool	work-pulling
+pub const fn fraktor_actor_typed_domain::WorkPullingRoute::decide(is_durable: bool, requested: bool, was_stashed: bool, has_worker: bool, stash_is_full: bool) -> Self	work-pulling
+pub const fn fraktor_actor_typed_domain::WorkPullingWorker::choose(draw: u64, eligible: u64) -> Option<u64>	work-pulling
+pub const fn fraktor_actor_typed_domain::WorkPullingWorker::is_confirmed(seq_nr: u64, confirmed: u64) -> bool	work-pulling
+pub const fn fraktor_actor_typed_domain::WorkPullingWorker::is_eligible(has_demand: bool, is_preselected: bool) -> bool	work-pulling
 pub const fn fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict::decide(bound_incarnation: Option<i32>, same_path: bool, incoming_incarnation: i32) -> Self	typed-stateful-behavior
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step
 pub const fn fraktor_actor_typed_domain::behavior::NextBehaviorStep::of(tag: BehaviorTag) -> Self	typed-next-behavior-step
@@ -2926,6 +2933,8 @@ pub enum fraktor_actor_port::timed_wait::WaitOutcome	std-timed-wait
 pub enum fraktor_actor_typed_domain::ChunkCollection	typed-delivery
 pub enum fraktor_actor_typed_domain::DeliveryArrival	typed-delivery
 pub enum fraktor_actor_typed_domain::DeliveryStash	typed-delivery
+pub enum fraktor_actor_typed_domain::WorkPullingRequest	work-pulling
+pub enum fraktor_actor_typed_domain::WorkPullingRoute	work-pulling
 pub enum fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict	typed-stateful-behavior
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
@@ -10164,6 +10173,14 @@ pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery
 pub fraktor_actor_typed_domain::DurableQueueAttempt::0: u32	typed-delivery
 pub fraktor_actor_typed_domain::DurableQueueProgress::current: u64	typed-delivery
 pub fraktor_actor_typed_domain::DurableQueueProgress::highest_confirmed: u64	typed-delivery
+pub fraktor_actor_typed_domain::WorkPullingRequest::Ask	work-pulling
+pub fraktor_actor_typed_domain::WorkPullingRequest::KeepOpen	work-pulling
+pub fraktor_actor_typed_domain::WorkPullingRequest::Wait	work-pulling
+pub fraktor_actor_typed_domain::WorkPullingRoute::Overflow	work-pulling
+pub fraktor_actor_typed_domain::WorkPullingRoute::Refuse	work-pulling
+pub fraktor_actor_typed_domain::WorkPullingRoute::Send	work-pulling
+pub fraktor_actor_typed_domain::WorkPullingRoute::Stash	work-pulling
+pub fraktor_actor_typed_domain::WorkPullingRoute::Store	work-pulling
 pub fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict::AllowSameOwner	typed-stateful-behavior
 pub fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict::BindOwner	typed-stateful-behavior
 pub fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict::RejectForeignOwner	typed-stateful-behavior
@@ -13314,6 +13331,7 @@ pub struct fraktor_actor_typed_domain::DeliveryDemand	typed-delivery
 pub struct fraktor_actor_typed_domain::DeliveryWindow	typed-delivery
 pub struct fraktor_actor_typed_domain::DurableQueueAttempt	typed-delivery
 pub struct fraktor_actor_typed_domain::DurableQueueProgress	typed-delivery
+pub struct fraktor_actor_typed_domain::WorkPullingWorker	work-pulling
 pub struct fraktor_actor_typed_domain::eventstream::SubclassLinks<K>	typed-event-subclass-links
 pub struct fraktor_actor_typed_domain::eventstream::SubclassRoute<K>	typed-event-subclass-links
 pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value

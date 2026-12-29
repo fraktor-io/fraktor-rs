@@ -39,6 +39,9 @@ mod delivery_stash;
 mod delivery_window;
 mod durable_queue_attempt;
 mod durable_queue_progress;
+mod work_pulling_request;
+mod work_pulling_route;
+mod work_pulling_worker;
 
 pub mod behavior;
 pub mod eventstream;
@@ -53,3 +56,6 @@ pub use delivery_stash::DeliveryStash;
 pub use delivery_window::DeliveryWindow;
 pub use durable_queue_attempt::DurableQueueAttempt;
 pub use durable_queue_progress::DurableQueueProgress;
+pub use work_pulling_request::WorkPullingRequest;
+pub use work_pulling_route::WorkPullingRoute;
+pub use work_pulling_worker::WorkPullingWorker;
