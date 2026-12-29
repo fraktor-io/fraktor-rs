@@ -38,7 +38,7 @@
 //   right after `unstashAll` cancels it, because Pekko's `enqueueFirst` queues
 //   it again as a DeathWatch notice (`terminatedQueuedFor`). The first case is
 //   the runtime contract of ActorWithStashSpec's "re-receive unstashed
-//   Terminated messages"; that node stays unported in the ledger.
+//   Terminated messages", which `actor_with_stash_spec.rs` ports.
 // - Notices for one watched actor share one DeathWatch record, as Pekko keys
 //   `terminatedQueued` by the actor: two stashed `Terminated` for the same
 //   target are re-received once, while each other target keeps its own.
