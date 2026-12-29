@@ -1,0 +1,18 @@
+{
+  "issue": 3501,
+  "behavior": "A list that a substitution led to reads the final value of a field, so a reference back to the field is a cycle, and a list in the concatenation of its own field looks back (HOCON.md:671-694,719-736)",
+  "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+  "module": "config_resolution",
+  "run": "referencedListClosesCycleTest",
+  "replay": "config-resolution-list",
+  "evidence": {
+    "operation": "Resolve a field whose upper layer leads to a list, directly or through other fields and containers, with a reference back to the field or to a child inside the list",
+    "observation": "The reference reads the final value or closes a cycle, and an optional one is left out. The list of `a = ${?a} [b]` reads the layer below",
+    "pending": {
+      "quint": "Locally, quint test passes 36 runs, and bugListLooksBackTest and bugOwnListReadsFinalTest break the invariant; no CI run is recorded yet",
+      "reach": "Locally, the body of config_resolution_matches_list_lookups passes on cached and live traces; no CI run is recorded yet",
+      "rust": "Locally, the bodies of config_resolution_rejects_list_looks_back and config_resolution_rejects_own_list_reads_final name the step and the field that differ; no CI run is recorded yet",
+      "before_fix": "Locally, the replay stops at `runAnyList: referenced container: expected upper, got unresolved` on the resolver before the fix; no CI run is recorded"
+    }
+  }
+}

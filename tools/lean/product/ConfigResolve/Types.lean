@@ -66,10 +66,18 @@ inductive resolve.field_outcome.FieldOutcome where
     Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 10:0-15:1
     Visibility: public -/
 structure resolve.lookup_visibility.LookupVisibility where
-  object_start : Std.Usize
+  chain_start : Std.Usize
   below : Option Std.Usize
   inside : Option Std.Usize
   final_value : Bool
+
+/-- [fraktor_config_domain::resolve::reference_chain::ReferenceChain]
+    Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 14:0-18:1
+    Visibility: public -/
+structure resolve.reference_chain.ReferenceChain where
+  start : Std.Usize
+  value_start : Std.Usize
+  reentry_start : Std.Usize
 
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 7:0-16:1

@@ -3,8 +3,8 @@
 //! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186).
 
 use fraktor_config_domain::resolve::{
-  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ResolveVerdict, StackWindow,
-  VisitError, VisitStack,
+  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ReferenceChain,
+  ResolveVerdict, StackWindow, VisitError, VisitStack,
 };
 
 #[test]
@@ -219,4 +219,43 @@ fn a_parent_lookup_distinguishes_its_innermost_active_child() {
   assert_eq!(view.active_layer_inside(), Some(1));
   assert_eq!(view.looks_back_from(), None);
   assert!(view.reads_final_value());
+}
+
+#[test]
+fn a_parent_lookup_sees_no_active_child_outside_of_its_chain() {
+  let mut view = LookupVisibility::new(1);
+  view.observe(0, false, true, true);
+  assert_eq!(view.active_layer_inside(), None);
+  view.observe(1, false, true, true);
+  assert_eq!(view.active_layer_inside(), Some(1));
+}
+
+#[test]
+fn a_list_starts_a_new_chain_only_when_a_reference_led_to_it() {
+  let root = ReferenceChain::default();
+  assert_eq!((root.start(), root.reentry_start()), (0, 0));
+  assert_eq!(root.enter_list().start(), 0, "the list of `a = ${{a}} [${{a}}]`");
+  assert_eq!(root.follow(1).start(), 0, "a reference looks back through the one before it");
+  assert_eq!(root.follow(1).enter_list().start(), 1, "the list of `a = ${{b}}, b = [${{a}}]`");
+  assert_eq!(root.follow(1).enter_list().enter_list().start(), 1);
+  assert_eq!(root.follow(1).enter_list().follow(3).start(), 1, "a reference keeps the chain that it stands in");
+  assert_eq!(root.follow(1).follow(2).enter_list().start(), 2, "the last reference decides");
+}
+
+#[test]
+fn an_object_starts_a_new_chain_wherever_it_stands() {
+  let inside = ReferenceChain::new().enter_object(2);
+  assert_eq!(inside.start(), 2);
+  assert_eq!(inside.enter_list().start(), 2, "the layers around the object stay out of sight");
+  assert_eq!(inside.follow(3).enter_object(4).start(), 4);
+}
+
+#[test]
+fn a_field_that_is_entered_again_looks_back_as_the_reference_that_led_to_it() {
+  let followed = ReferenceChain::new().follow(1);
+  assert_eq!(followed.enter_object(1).reentry_start(), 0, "`${{a}}` of `a.x = ${{a}}` stands outside of a container");
+  let from_object = ReferenceChain::new().enter_object(1).follow(1);
+  assert_eq!(from_object.enter_object(1).reentry_start(), 1);
+  let from_list = ReferenceChain::new().follow(1).enter_list().follow(1);
+  assert_eq!(from_list.enter_object(2).enter_list().reentry_start(), 1);
 }

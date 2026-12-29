@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128) and partial resolves (#3178).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501) and partial resolves (#3178).
 
-use std::{collections::BTreeMap, iter::successors};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  iter::successors,
+};
 
 use fraktor_config_kernel::{
   resolve::ResolveOptions,
@@ -19,6 +22,8 @@ const SPEC: &str = "specs/interface/config_resolution_contract.qnt";
 const POSITIVE_SAMPLES: usize = 40;
 const LINK_SAMPLES: usize = 60;
 const MUTANT_SAMPLES: usize = 40;
+/// Enough for the walks to read from every place of a reference.
+const LIST_SAMPLES: usize = 120;
 /// `DEPTH_LIMIT` of the spec. It is no value of `budgetLimit`, so the limit in the error tells the two apart.
 const DEPTH_LIMIT: usize = 4;
 
@@ -32,6 +37,10 @@ const fn self_reference_walks(init: &'static str) -> Walks {
 
 const fn object_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepObjects", samples: POSITIVE_SAMPLES }
+}
+
+const fn list_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepLists", samples: LIST_SAMPLES }
 }
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
@@ -632,4 +641,152 @@ fn config_resolution_rejects_child_looks_back() {
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("runObject", "a.y"));
   assert!(matches!(mismatch.expected.as_str(), "lower" | "missing"), "wrong look-back value {mismatch:?}");
   assert!(matches!(mismatch.actual.as_str(), "upper" | "middle"), "wrong final value {mismatch:?}");
+}
+
+/// The document of a `runAnyList` step, whose field `at` holds what the reference inside of `container` read.
+struct ListDocument {
+  hocon: String,
+  at: &'static str,
+  /// The elements at `at` that stand before the one of the reference.
+  before: usize,
+}
+
+fn build_list_hocon(container: &str, reference: &str, reads_child: bool, has_lower: bool) -> ListDocument {
+  let mut hocon = String::new();
+  if has_lower {
+    hocon.push_str(match (container, reads_child) {
+      | (_, true) => "a = {k = lower}\n",
+      | ("aroundList" | "aroundObject", _) => "a.x = lower\n",
+      | _ => "a = [lower]\n",
+    });
+  }
+  let (at, before) = if container == "own" { ("a", usize::from(has_lower)) } else { ("b", 0) };
+  hocon.push_str(&match container {
+    | "list" => format!("a = ${{b}}\nb = [{reference}]\n"),
+    | "nested" => format!("a = ${{b}}\nb = [[{reference}]]\n"),
+    | "own" => format!("a = ${{?a}} [{reference}]\n"),
+    | "aroundList" => format!("a.x = ${{b}}\nb = [{reference}]\n"),
+    | "aroundObject" => format!("a.x = ${{b}}\nb = {{y = {reference}}}\n"),
+    | other => panic!("unexpected container `{other}`"),
+  });
+  if reads_child {
+    hocon.push_str("a = {k = upper}\n");
+  }
+  ListDocument { hocon, at, before }
+}
+
+/// The text that a value holds at any depth.
+fn text_inside(value: &ConfigValue) -> Option<&str> {
+  match value {
+    | ConfigValue::String(text, _) => Some(text),
+    | ConfigValue::List(items, _) => items.iter().find_map(text_inside),
+    | ConfigValue::Object(object) => object.entries().values().find_map(text_inside),
+    | other => panic!("unexpected value {other:?}"),
+  }
+}
+
+/// What the reference of `document` read: a text, `missing`, `cycle`, or `unresolved`.
+fn read_inside(document: &ListDocument) -> String {
+  let config = Config::parse_str(&document.hocon).unwrap_or_else(|e| panic!("parse `{}` failed: {e}", document.hocon));
+  match config.resolve() {
+    | Ok(resolved) => {
+      let text = match resolved.root().get(document.at) {
+        | Some(ConfigValue::List(items, _)) => items.iter().skip(document.before).find_map(text_inside),
+        | Some(object) => text_inside(object),
+        | None => panic!("`{}` has no `{}`", document.hocon, document.at),
+      };
+      text.unwrap_or("missing").to_owned()
+    },
+    | Err(ConfigError::Cycle { .. }) => "cycle".to_owned(),
+    | Err(ConfigError::UnresolvedSubstitution { .. }) => "unresolved".to_owned(),
+    | Err(other) => panic!("unexpected error for `{}`: {other:?}", document.hocon),
+  }
+}
+
+/// Resolves the document of every `runAnyList` step, and returns every pair of a container and what was read in it.
+fn replay_list_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, String)>, Mismatch> {
+  let mut seen = BTreeSet::new();
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if action != "runAnyList" {
+        continue;
+      }
+      let reference = field_str_map(state, "reference");
+      let mark = if reference["kind"] == "opt" { "?" } else { "" };
+      let document = build_list_hocon(
+        &reference["name"],
+        &format!("${{{mark}{}}}", reference["start"]),
+        reference["start"] == "a.k",
+        field_str_map(state, "fbKind")["a"] == "lit",
+      );
+      let expected = reference["outcome"].clone();
+      let actual = read_inside(&document);
+      if actual != expected {
+        return Err(Mismatch {
+          trace_index,
+          step_index,
+          action: action.to_owned(),
+          field: if reference["name"] == "own" { "own list" } else { "referenced container" },
+          expected,
+          actual,
+        });
+      }
+      seen.insert((reference["name"].clone(), actual));
+    }
+  }
+  Ok(seen)
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_list_lookups() {
+  let seen = run_mbt(
+    SPEC,
+    list_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_list_lookups",
+    replay_list_traces,
+  )
+  .expect("a referenced list must read the final value, and an appended one the layers below");
+  for (container, outcomes) in [
+    ("list", &["cycle", "missing", "upper"][..]),
+    ("nested", &["cycle", "missing", "upper"]),
+    ("own", &["cycle", "missing", "lower"]),
+    ("aroundList", &["cycle", "missing"]),
+    ("aroundObject", &["cycle", "missing"]),
+  ] {
+    for outcome in outcomes {
+      assert!(seen.contains(&(container.to_owned(), (*outcome).to_owned())), "no {outcome} in {container}: {seen:?}");
+    }
+  }
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_list_looks_back() {
+  let mismatch = run_mbt(
+    SPEC,
+    list_walks("initListLooksBack"),
+    "config_resolution_mbt_test::config_resolution_rejects_list_looks_back",
+    replay_list_traces,
+  )
+  .expect_err("a referenced list that looks back must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyList", "referenced container"));
+  assert_eq!(mismatch.expected, "lower");
+  assert!(matches!(mismatch.actual.as_str(), "cycle" | "missing" | "upper"), "wrong final value {mismatch:?}");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_own_list_reads_final() {
+  let mismatch = run_mbt(
+    SPEC,
+    list_walks("initOwnListReadsFinal"),
+    "config_resolution_mbt_test::config_resolution_rejects_own_list_reads_final",
+    replay_list_traces,
+  )
+  .expect_err("an appended list that does not look back must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyList", "own list"));
+  assert!(matches!(mismatch.expected.as_str(), "cycle" | "missing"), "wrong mutant value {mismatch:?}");
+  assert_eq!(mismatch.actual, "lower");
 }
