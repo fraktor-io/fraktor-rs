@@ -605,7 +605,9 @@ module substream_groupby_split_impl {
     nondet forgotten0 = optional(keyed and sub0 != Closed and (waiting != 0 or recreates)).oneOf()
     nondet forgotten1 = optional(keyed and sub1 != Closed and (waiting != 1 or recreates)).oneOf()
     val active = one(sub0 != Closed and not(forgotten0)) + one(sub1 != Closed and not(forgotten1))
-    nondet closedSubstreams = (if (operator == GroupBy) 0.to(MAX_SUBSTREAMS - active) else Set(0)).oneOf()
+    // Apalache takes only a range with constant bounds.
+    nondet closedSubstreams = 0.to(MAX_SUBSTREAMS).filter(count =>
+      count == 0 or (operator == GroupBy and count + active <= MAX_SUBSTREAMS)).oneOf()
     nondet startedBefore0 = optional(keyed and isUnused0).oneOf()
     nondet startedBefore1 = optional(keyed and isUnused1).oneOf()
     val hasTimer0 = sub0 == FirstPending and not(forgotten0) and waiting != 0
