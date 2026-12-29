@@ -188,3 +188,15 @@ requirements:
     text: "The parser shall produce equal trees for documents that spell the same data with different HOCON syntax."
     status: forward-draft
     sources: [EquivalentsTest.scala::testEquivalents@v1.4.9]
+  - id: EARS-CDOC-032
+    parent: SRS-CDOC-015
+    pattern: event_driven
+    text: "When a config is rendered with any RenderOptions that show every value, the text shall parse back to an equal tree, quote a HOCON string or key only when it would not read back as itself, and list keys that are numbers first in numeric order."
+    status: forward-draft
+    sources: [ConfigTest.scala::renderRoundTrip@v1.4.9, ConcatenationTest.scala::renderArrayConcatenationRoundTrip@v1.4.9, UtilTest.scala::renderJsonString@v1.4.9, UtilTest.scala::renderUnquotedIfPossible@v1.4.9, ConfigValueTest.scala::renderSorting@v1.4.9, ConfigValueTest.scala::renderList@v1.4.9]
+  - id: EARS-CDOC-033
+    parent: SRS-CDOC-015
+    pattern: optional
+    text: "Where origin comments are on, formatted text shall name the origin of each field and list element in comment lines, and where environment values are hidden, a placeholder shall stand for each value whose origin is the environment."
+    status: forward-draft
+    sources: [ConfigTest.scala::renderShowEnvVariableValues@v1.4.9, ConfigValueTest.scala::renderWithNewlinesInDescription@v1.4.9, ConfigTest.scala::test01Origins@v1.4.9, ConfigValueTest.scala::configOriginFileAndLine@v1.4.9, ConfigValueTest.scala::mergeOriginsWorks@v1.4.9]

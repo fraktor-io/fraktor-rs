@@ -1019,9 +1019,13 @@
       "tools/lean/product/ConfigLiteral/Proofs.lean#newline_separates_fields",
       "tools/lean/product/ConfigLiteral/Proofs.lean#brace_implies_separator",
       "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented",
+      "tools/lean/product/ConfigLiteral/Quote.lean#needs_quotes_iff_unsafe",
+      "tools/lean/product/ConfigLiteral/NumberRendering.lean#number_rendering_spec",
+      "tools/lean/product/ConfigLiteral/RenderKey.lean#compare_spec",
       "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
       "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
       "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
+      "tools/lean/product/ConfigMerge/Proofs.lean#origin_sources",
       "tools/lean/product/ConfigUnits/Proofs.lean#memory_size_narrow_iff_le_u64_max",
       "tools/lean/product/ConfigUnits/Proofs.lean#fraction_truncates_toward_zero",
       "tools/lean/product/ConfigUnits/Proofs.lean#negative_duration_rejected"
@@ -1047,9 +1051,15 @@
       "crates/config/kernel/tests/config_merge_test.rs#any_three_configs_merge_associatively",
       "crates/config/kernel/tests/config_units_test.rs#parse_duration",
       "crates/config/kernel/tests/config_units_test.rs#parse_memory_size_in_bytes",
+      "crates/config/kernel/tests/config_render_test.rs#a_rendered_config_parses_back_to_an_equal_one",
+      "crates/config/kernel/tests/config_render_test.rs#every_string_reads_back_as_a_value_a_key_and_a_path_segment",
+      "crates/config/kernel/tests/config_render_test.rs#numbers_read_back_as_equal_numbers",
+      "crates/config/kernel/tests/config_render_test.rs#doubles_render_with_readable_numeric_spellings",
+      "crates/config/kernel/tests/config_render_test.rs#only_a_file_origin_has_a_filename",
+      "crates/config/kernel/tests/config_render_test.rs#a_merge_names_each_source_once",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), with_fallback recursive object merging, NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path, list, duration, and memory-size reads with exact unit arithmetic reusing ConfigPath, ConfigLiteral, ConfigConcat, ConfigMerge, and ConfigUnits (#1006, #1007, #1008, #1009, #1010, #1011)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), with_fallback recursive object merging, NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path, list, duration, and memory-size reads with exact unit arithmetic, and rendering as JSON or HOCON with value origins, reusing ConfigPath, ConfigLiteral, ConfigConcat, ConfigMerge, and ConfigUnits (#1006, #1007, #1008, #1009, #1010, #1011, #1024)."
   },
   "config-kernel-resolve": {
     "lean": [
@@ -1132,6 +1142,12 @@
       "tools/lean/product/ConfigLiteral/Proofs.lean#newline_separates_fields",
       "tools/lean/product/ConfigLiteral/Proofs.lean#brace_implies_separator",
       "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented",
+      "tools/lean/product/ConfigLiteral/Quote.lean#needs_quotes_iff_unsafe",
+      "tools/lean/product/ConfigLiteral/Quote.lean#segment_needs_quotes_iff_unsafe",
+      "tools/lean/product/ConfigLiteral/NumberRendering.lean#number_rendering_spec",
+      "tools/lean/product/ConfigLiteral/NumberRendering.lean#nonzero_fraction_uses_display",
+      "tools/lean/product/ConfigLiteral/RenderKey.lean#number_start_spec",
+      "tools/lean/product/ConfigLiteral/RenderKey.lean#compare_spec",
       "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
       "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
       "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
@@ -1139,7 +1155,7 @@
       "tools/lean/product/ConfigUnits/Proofs.lean#fraction_truncates_toward_zero",
       "tools/lean/product/ConfigUnits/Proofs.lean#negative_duration_rejected"
     ],
-    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, field/key-value separators, and boolean words (#1005, #1007, #1008)."
+    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, field/key-value separators, boolean words, quoting, rendered key order, and numeric rendering (#1005, #1007, #1008, #1024)."
   },
   "config-merge-domain": {
     "lean": [
@@ -1149,9 +1165,11 @@
       "tools/lean/product/ConfigMerge/Proofs.lean#absent_takes_fallback",
       "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
       "tools/lean/product/ConfigMerge/Proofs.lean#resolved_non_object_idempotent",
-      "tools/lean/product/ConfigMerge/Proofs.lean#list_never_merges"
+      "tools/lean/product/ConfigMerge/Proofs.lean#list_never_merges",
+      "tools/lean/product/ConfigMerge/Proofs.lean#origin_decide_total",
+      "tools/lean/product/ConfigMerge/Proofs.lean#origin_sources"
     ],
-    "scope": "HOCON 1.0 with_fallback value kinds and merge decisions (#1011)."
+    "scope": "HOCON 1.0 with_fallback value kinds, merge decisions and the choice of origin for merged objects (#1011, #1024)."
   },
   "config-path-domain": {
     "lean": [

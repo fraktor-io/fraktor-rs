@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Exhaustive unit tests for `ValueKind` and `MergeDecision` (#1011).
+//! Exhaustive tests for value and origin decisions in object merges.
 
-use fraktor_config_domain::merge::{MergeDecision, ValueKind};
+use fraktor_config_domain::merge::{MergeDecision, OriginDecision, ValueKind};
 
 const KINDS: [ValueKind; 6] = [
   ValueKind::Absent,
@@ -12,6 +12,14 @@ const KINDS: [ValueKind; 6] = [
   ValueKind::ClosedObject,
   ValueKind::Unresolved,
 ];
+
+#[test]
+fn nonempty_objects_supply_origins_with_the_winner_as_default() {
+  assert_eq!(OriginDecision::decide(false, false), OriginDecision::Both);
+  assert_eq!(OriginDecision::decide(false, true), OriginDecision::Winner);
+  assert_eq!(OriginDecision::decide(true, false), OriginDecision::Fallback);
+  assert_eq!(OriginDecision::decide(true, true), OriginDecision::Winner);
+}
 
 #[test]
 fn merge_decision_table_matches_hocon_rules() {

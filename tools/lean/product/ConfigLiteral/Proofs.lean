@@ -12,7 +12,7 @@ private theorem idx_ok (s : Slice Std.U8) (i : Std.Usize) (h : i.val < s.val.len
     Slice.index_usize s i = ok (s.val[i.val]'h) := by
   simp [Slice.index_usize, h]
 
-private theorem idx_ok_nat (s : Slice Std.U8) (i : Std.Usize) (n : Nat)
+theorem idx_ok_nat (s : Slice Std.U8) (i : Std.Usize) (n : Nat)
     (heq : i.val = n) (h : n < s.val.length) :
     Slice.index_usize s i = ok (s.val[n]'h) := by
   subst heq
@@ -21,7 +21,14 @@ private theorem idx_ok_nat (s : Slice Std.U8) (i : Std.Usize) (n : Nat)
 private theorem iff_of_impossible {P Q : Prop} (hP : ¬ P) (hQ : ¬ Q) : P ↔ Q :=
   ⟨fun hp => absurd hp hP, fun hq => absurd hq hQ⟩
 
-private theorem is_ascii_digit_spec (b : Std.U8) :
+theorem ok_of_spec {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ x => p x ⦄) :
+    ∃ x, m = ok x ∧ p x := by
+  cases m with
+  | ret x => exact ⟨x, rfl, (WP.spec_ok x).mp h⟩
+  | vis e k => exact ((WP.spec_vis e k).mp h).elim
+  | div => exact (WP.spec_div.mp h).elim
+
+theorem is_ascii_digit_spec (b : Std.U8) :
     ∃ r : Bool, NumberShape.is_ascii_digit b = ok r ∧ (r = true ↔ 48 ≤ b.val ∧ b.val ≤ 57) := by
   unfold NumberShape.is_ascii_digit
   by_cases h1 : 48#u8 <= b
@@ -49,7 +56,7 @@ private theorem is_ascii_digit_false (b : Std.U8) (h : b.val < 48 ∨ 57 < b.val
     have := hiff.mp rfl
     rcases h with h | h <;> scalar_tac
 
-private theorem is_number_start_total (b : Std.U8) :
+theorem is_number_start_total (b : Std.U8) :
     ∃ r : Bool, NumberShape.is_number_start b = ok r := by
   unfold NumberShape.is_number_start
   by_cases hm : b = 45#u8
@@ -523,7 +530,7 @@ private theorem matches_tail3_spec (input : Slice Std.U8) (b1 b2 b3 : Std.U8) :
         simp only [c1', ↓reduceIte]
       · exact iff_of_impossible (fun h => by cases h) (fun ⟨_, h1, _, _⟩ => c1 h1)
 
-private theorem keyword_prefix_spec (input : Slice Std.U8) :
+theorem keyword_prefix_spec (input : Slice Std.U8) :
     ∃ kp : KeywordPrefix, KeywordPrefix.detect input = ok kp ∧
       (kp = .True ↔ ∃ h : 4 ≤ input.val.length,
         input.val[0]'(by scalar_tac) = 116#u8 ∧ input.val[1]'(by scalar_tac) = 114#u8 ∧
@@ -744,7 +751,7 @@ private theorem char_class_total (cp : Std.U32) : ∃ c : CharClass, CharClass.c
   unfold CharClass.classify
   split <;> exact ⟨_, rfl⟩
 
-private theorem is_stop_at_total (input : Slice Std.U8) (index : Std.Usize) :
+theorem is_stop_at_total (input : Slice Std.U8) (index : Std.Usize) :
     UnquotedRule.is_stop_at input index ⦃ _ => True ⦄ := by
   have hds : UnquotedRule.is_double_slash_at input index ⦃ _ => True ⦄ := by
     unfold UnquotedRule.is_double_slash_at

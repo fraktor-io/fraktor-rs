@@ -58,9 +58,9 @@ One domain is one `.qnt` where a state machine exists. Pure-syntax and pure-arit
 
 | Domain | Code | `.qnt` | Lean targets | Fuzz targets | Slices |
 |---|---|---|---|---|---|
-| `config_document` | `CDOC` | none (pure parsing and projection) | `ConfigPath`, `ConfigLiteral`, `ConfigConcat` | `config_parse` | CFG-01 to CFG-06, CFG-21 |
+| `config_document` | `CDOC` | none (pure parsing and projection) | `ConfigPath`, `ConfigLiteral`, `ConfigConcat`, `ConfigMerge` | `config_parse` | CFG-01 to CFG-06, CFG-21 |
 | `config_units` | `CUNT` | none (pure arithmetic) | `ConfigUnits` | none | CFG-07 |
-| `config_merge` | `CMRG` | none (pure decision) | `ConfigMerge` | none | CFG-08, CFG-11 |
+| `config_merge` | `CMRG` | none (pure decision) | `ConfigMerge` | none | CFG-08, CFG-11, CFG-21 |
 | `config_resolution` | `CRES` | `config_resolution.qnt` | `ConfigResolve`, `ConfigEnv` (`ListIndexProbe`) | `config_resolve` | CFG-09 to CFG-15 |
 | `config_include` | `CINC` | `config_include.qnt` | `ConfigInclude` | `config_include` | CFG-16, CFG-17, CFG-18 |
 | `config_include_sandbox` | `CSBX` | `config_include_sandbox.qnt` | none (canonical paths are I/O) | none | CFG-19 |
@@ -220,10 +220,10 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 | Target | Theorems |
 |---|---|
 | `ConfigPath` | `char_class_total`, `char_class_disjoint`, `forbidden_never_unquoted`, `scan_spans_ordered`, `scan_spans_within_input`, `scan_segments_le_dots_succ`, `scan_segments_le_max_depth`, `scan_rejects_empty_segment`, `scan_quoted_dot_not_separator`, `nesting_depth_le_max`, `nesting_enter_leave_id`, `nesting_consume_monotone`, `nesting_exhaust_err` |
-| `ConfigLiteral` | `number_shape_accepts_digits`, `number_shape_accepts_trailing_dot`, `number_shape_accepts_minus_dot_digits`, `number_shape_rejects_leading_dot`, `number_shape_rejects_minus_without_digits`, `number_shape_len_le_input`, `escape_decodes_documented`, `escape_surrogate_pair_combines`, `escape_lone_surrogate_rejected`, `keyword_prefix_exact`, `unquoted_never_starts_with_digit_or_minus`, `double_slash_stops_unquoted`, `newline_separates_fields`, `brace_implies_separator`, `bool_word_documented`, `needs_quotes_iff_unsafe` |
+| `ConfigLiteral` | `number_shape_accepts_digits`, `number_shape_accepts_trailing_dot`, `number_shape_accepts_minus_dot_digits`, `number_shape_rejects_leading_dot`, `number_shape_rejects_minus_without_digits`, `number_shape_len_le_input`, `escape_decodes_documented`, `escape_surrogate_pair_combines`, `escape_lone_surrogate_rejected`, `keyword_prefix_exact`, `unquoted_never_starts_with_digit_or_minus`, `double_slash_stops_unquoted`, `newline_separates_fields`, `brace_implies_separator`, `bool_word_documented`, `needs_quotes_iff_unsafe`, `number_rendering_spec`, `nonzero_fraction_uses_display` |
 | `ConfigConcat` | `concat_strings_is_string`, `concat_lists_is_list`, `concat_objects_merges`, `concat_mixed_rejected`, `whitespace_kept_between_strings_only`, `index_key_non_negative_only`, `index_order_numeric` |
 | `ConfigUnits` | `memory_size_narrow_iff_le_u64_max`, `duration_lookup_documented`, `duration_lookup_rejects_uppercase`, `memory_lookup_documented`, `kibi_is_1024`, `kilo_is_1000`, `binary_multiplier_pow_1024`, `decimal_multiplier_pow_1000`, `integer_converts_exactly`, `fraction_truncates_toward_zero`, `fraction_within_one_unit`, `overflow_iff_exceeds_range`, `zero_is_zero`, `negative_duration_rejected` |
-| `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges` |
+| `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges`, `origin_decide_total`, `origin_sources` |
 | `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky`, `cycle_omits_iff_optional_inside`, `cycle_separates_inner_from_leading_links`, `cycle_required_link_reports` |
 | `ConfigEnv` | `mangle_meets_spec`, `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_long_run_rejected`, `mangle_len_le_input`, `mangle_deterministic`, `first_gap_exists`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
 | `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `url_judge_meets_spec`, `port_taken_iff` |

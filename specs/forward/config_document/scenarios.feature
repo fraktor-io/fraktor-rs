@@ -170,3 +170,15 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Given groups of documents that spell the same data in JSON and in several HOCON forms
     When the parser reads each document
     Then every tree in a group is equal
+
+  @SCN-CDOC-029 @EARS-CDOC-032 @status:forward-draft
+  Scenario: Render a config that parses back to an equal tree
+    Given resolved and unresolved configs with special strings, numbers, keys, concatenations, and pending merges
+    When Config::render writes each one with every combination of syntax, layout, and comment options
+    Then the text parses back to an equal tree and resolves to an equal config
+
+  @SCN-CDOC-030 @EARS-CDOC-033 @status:forward-draft
+  Scenario: Name the origins of values and hide the environment
+    Given values from files, resources, URLs, the environment, and merges of several sources
+    When Config::render writes origin comments or hides environment values
+    Then each comment names the source and the line of its value, and hidden values show a placeholder

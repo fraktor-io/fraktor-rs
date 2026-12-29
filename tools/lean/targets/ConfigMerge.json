@@ -1,6 +1,7 @@
 {
   "rust_paths": [
     "crates/config/domain/src/merge/merge_decision.rs",
+    "crates/config/domain/src/merge/origin_decision.rs",
     "crates/config/domain/src/merge/value_kind.rs"
   ],
   "src_dir": "product",
@@ -11,7 +12,7 @@
   "axioms_file": "product/ConfigMerge/Axioms.lean",
   "extract": {
     "crate_dir": "crates/config/domain",
-    "start_from": "crate::merge::merge_decision::MergeDecision::decide,crate::merge::merge_decision::MergeDecision::result_kind",
+    "start_from": "crate::merge::merge_decision::MergeDecision::decide,crate::merge::merge_decision::MergeDecision::result_kind,crate::merge::origin_decision::OriginDecision::decide",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ConfigMerge.llbc",

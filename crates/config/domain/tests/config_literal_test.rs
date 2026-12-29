@@ -2,10 +2,57 @@
 
 //! Unit tests for `fraktor-config-domain::literal`.
 
+use core::cmp::Ordering;
+
 use fraktor_config_domain::literal::{
-  BoolWord as Bw, EscapeDecoding as Ed, FieldSeparator as Fs, KeywordPrefix as Kp, NumberShape as Ns,
-  UnquotedRule as Ur,
+  BoolWord as Bw, EscapeDecoding as Ed, FieldSeparator as Fs, KeywordPrefix as Kp, NumberRendering, NumberShape as Ns,
+  QuoteDecision as Qd, RenderKey, UnquotedRule as Ur,
 };
+
+#[test]
+fn only_infinities_and_positive_two_to_63_need_special_spellings() {
+  let boundary = 9_223_372_036_854_775_808.0_f64;
+  assert_eq!(NumberRendering::from_bits(f64::INFINITY.to_bits()), NumberRendering::PositiveInfinity);
+  assert_eq!(NumberRendering::from_bits(f64::NEG_INFINITY.to_bits()), NumberRendering::NegativeInfinity);
+  assert_eq!(NumberRendering::from_bits(boundary.to_bits()), NumberRendering::TwoTo63);
+  for value in [
+    0.0,
+    -0.0,
+    1.25,
+    f64::from_bits(1),
+    -boundary,
+    boundary.next_down(),
+    boundary.next_up(),
+    f64::MAX,
+    f64::MIN,
+    f64::NAN,
+    -f64::NAN,
+    f64::from_bits(f64::INFINITY.to_bits() + 1),
+  ] {
+    assert_eq!(NumberRendering::from_bits(value.to_bits()), NumberRendering::Display, "{value:?}");
+  }
+}
+
+#[test]
+fn rendered_keys_compare_by_decimal_value_then_by_text() {
+  let prefix = "9".repeat(100);
+  let cases = [
+    ("0", "000", Ordering::Equal),
+    ("000107", "107", Ordering::Equal),
+    ("0009", "10", Ordering::Less),
+    ("", "00", Ordering::Greater),
+    ("", "a", Ordering::Less),
+    ("0x", "123", Ordering::Greater),
+    ("09x", "1x", Ordering::Less),
+    ("９", "a", Ordering::Greater),
+    (&format!("{prefix}1"), &format!("{prefix}2"), Ordering::Less),
+    (&prefix, &format!("1{}", "0".repeat(100)), Ordering::Less),
+  ];
+  for (left, right, expected) in cases {
+    assert_eq!(RenderKey::compare(left.as_bytes(), right.as_bytes()), expected, "{left} vs {right}");
+    assert_eq!(RenderKey::compare(right.as_bytes(), left.as_bytes()), expected.reverse(), "{right} vs {left}");
+  }
+}
 
 #[test]
 fn number_shape_accepts_json_and_the_other_spellings_of_config_1_4_9() {
@@ -122,5 +169,20 @@ fn bool_word_accepts_only_the_six_documented_lowercase_spellings() {
   ] {
     assert_eq!(Bw::parse(bad.as_bytes()), Bw::None, "input={bad:?}");
     assert_eq!(Bw::parse(bad.as_bytes()).as_bool(), None, "input={bad:?}");
+  }
+}
+
+#[test]
+fn quote_decision_quotes_what_would_not_read_back_as_itself() {
+  for (texts, value, segment) in [
+    (&["a", "日本", "a/", "include"][..], false, false),
+    (&["", "a b", "a\u{a0}", "a=b", "a//b", "//", "{"], true, true),
+    (&["a.b", "a."], false, true),
+    (&["1a", "-a", "true", "nullable"], true, false),
+  ] {
+    for text in texts {
+      let got = [Qd::needs_quotes, Qd::segment_needs_quotes].map(|decide| decide(text.as_bytes()));
+      assert_eq!(got, [value, segment], "input={text:?}");
+    }
   }
 }

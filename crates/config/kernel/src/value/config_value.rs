@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tagged configuration value tree with source origins and JSON rendering.
+//! Tagged configuration value tree with source origins and rendering.
 
 use alloc::{
   format,
@@ -19,6 +19,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::{parse_hocon_value, IncludeHandling},
+  render::{RenderOptions, Renderer},
   value::{BigInt, ConfigObject, NonNanF64, Origin, Unresolved},
 };
 
@@ -63,7 +64,7 @@ impl ConfigValue {
   /// Returns [`ConfigError::Parse`] when `input` is malformed or exceeds the budget, and
   /// [`ConfigError::WrongType`] when it joins values that do not concatenate.
   pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
-    parse_hocon_value(input, "string", budget, IncludeHandling::Refuse)
+    parse_hocon_value(input, &Origin::new("string", 1), budget, IncludeHandling::Refuse)
   }
 
   /// Reads all of `text` as a number, as the parser does, or returns `None` when it stands for none.
@@ -145,6 +146,15 @@ impl ConfigValue {
     let mut out = String::new();
     self.write_json(&mut out);
     out
+  }
+
+  /// Renders this value as text that parses back to an equal value.
+  ///
+  /// The text of an unresolved value keeps the substitutions, and what it parses to resolves to an equal value.
+  /// No text expresses a merge that a partial resolution left inside a concatenation, nor that an object replaced
+  /// another value and so ignores its fallbacks.
+  pub fn render(&self, options: RenderOptions) -> String {
+    Renderer::render_value(self, options)
   }
 
   /// Merges this value with `fallback` according to [`MergeDecision`].
