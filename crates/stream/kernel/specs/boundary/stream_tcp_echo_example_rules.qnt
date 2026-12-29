@@ -17,8 +17,19 @@ module stream_tcp_echo_example_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/Tcp.scala:216-249
   type Command = NoCommand | Close | ConfirmedClose | Abort
 
-  // fraktor-added: what a poll returns, by the names of `TcpConnectionEvent`. `Quiet` is no event.
-  type Event = Quiet | Received | WriteAck | PeerClosed | ConfirmedClosed | Closed | Aborted | ErrorClosed
+  // fraktor-added: what a poll returns, by the names of `TcpConnectionEvent`. `Quiet` is no event. A write
+  // that is refused answers `RefusedAsClosed` (`IoErrorKind::Closed`) or `RefusedAsReset` (`IoErrorKind::Other`).
+  type Event =
+    | Quiet
+    | Received
+    | WriteAck
+    | PeerClosed
+    | ConfirmedClosed
+    | Closed
+    | Aborted
+    | ErrorClosed
+    | RefusedAsClosed
+    | RefusedAsReset
 
   // fraktor-added: how one side has ended its output, as the other side sees it.
   type End = Open | Finished | Reset
@@ -73,6 +84,10 @@ module stream_tcp_echo_example_rules {
   pure def accepts(c: Contract): Contract =
     { ...c, event: Quiet, written: c.written + 1, late: c.late or c.command != NoCommand }
 
+  // fraktor-added: the connection refuses a write, and tells whether it was reset or closed.
+  pure def refuses(c: Contract): Contract =
+    { ...c, event: if (c.command == Abort) RefusedAsReset else RefusedAsClosed, refused: c.refused + 1 }
+
   // fraktor-added: a write is acknowledged, and the peer has read its `payloads`.
   pure def acknowledges(c: Contract, payloads: int): Contract =
     { ...c, event: WriteAck, acked: c.acked + 1, delivered: c.delivered + payloads }
@@ -87,6 +102,8 @@ module stream_tcp_echo_example_rules {
     | Closed => c.command == Close
     | Aborted => c.command == Abort
     | ErrorClosed => peerGone
+    | RefusedAsClosed => c.command != Abort and (c.command != NoCommand or c.ends > 0)
+    | RefusedAsReset => c.command == Abort
   }
 
   // fraktor-added: `waiting` counts the accepted writes that are neither acknowledged nor lost.

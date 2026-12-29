@@ -14,6 +14,7 @@
 // Actions and what the replay calls:
 // - `writePayload`, `writeNothing` -> `write` with one byte and with none
 // - `closeBoth`, `confirmedClose`, `abort` -> `close` with each command
+// - `lateClose`, `lateConfirmedClose`, `lateAbort` -> the same calls after an abort or after the end
 // - `resume`, `poll` -> `resume_reading`, `poll_event`
 // - `peerSends`, `peerFinishes`, `peerResets` -> the peer writes a byte, ends its output, or resets
 // - `peerLooks` -> the peer reads how the connection has ended
@@ -59,6 +60,10 @@ module stream_tcp_echo_example_impl {
   // fraktor-added: the accepted writes that still wait.
   pure def waiting(s: State): int = if (s.unsent == NothingUnsent) 0 else 1
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:346-348
+  // An abort and the end of the connection stop the actor, so no later command has an effect.
+  pure def takesNoCommand(s: State): bool = ended(s) or s.seen.command == contract::Abort
+
   // fraktor-added: the socket still reads, so the peer can act on it.
   pure def reads(s: State): bool = and {
     not(ended(s)),
@@ -79,27 +84,31 @@ module stream_tcp_echo_example_impl {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:315-344
-  pure def commanded(s: State, command: contract::Command): State = {
-    val told = { ...s, seen: { ...contract::quiet(s.seen), command: command } }
-    if (s.unsent == NothingUnsent) shutDown(told) else told
-  }
+  pure def commanded(s: State, command: contract::Command): State =
+    if (takesNoCommand(s)) { ...s, seen: contract::quiet(s.seen) }
+    else {
+      val told = { ...s, seen: { ...contract::quiet(s.seen), command: command } }
+      if (s.unsent == NothingUnsent) shutDown(told) else told
+    }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:317-319
-  pure def aborted(s: State): State = {
-    ...s,
-    unsent: NothingUnsent,
-    seen: {
-      ...contract::quiet(s.seen),
-      command: contract::Abort,
-      dropped: s.seen.dropped + waiting(s),
-      output: if (s.seen.output == contract::Open) contract::Reset else s.seen.output,
-    },
-  }
+  pure def aborted(s: State): State =
+    if (takesNoCommand(s)) { ...s, seen: contract::quiet(s.seen) }
+    else {
+      ...s,
+      unsent: NothingUnsent,
+      seen: {
+        ...contract::quiet(s.seen),
+        command: contract::Abort,
+        dropped: s.seen.dropped + waiting(s),
+        output: if (s.seen.output == contract::Open) contract::Reset else s.seen.output,
+      },
+    }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:169-182
   pure def written(s: State, write: Unsent): State =
     if (ended(s) or s.seen.command != contract::NoCommand)
-      { ...s, seen: { ...contract::quiet(s.seen), refused: s.seen.refused + 1 } }
+      { ...s, seen: contract::refuses(s.seen) }
     else { ...s, unsent: write, seen: contract::accepts(s.seen) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:350-353
@@ -190,6 +199,24 @@ module stream_tcp_echo_example_impl {
     state' = aborted(state),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:346-348
+  action lateClose: bool = all {
+    takesNoCommand(state),
+    state' = commanded(state, contract::Close),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:346-348
+  action lateConfirmedClose: bool = all {
+    takesNoCommand(state),
+    state' = commanded(state, contract::ConfirmedClose),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:346-348
+  action lateAbort: bool = all {
+    takesNoCommand(state),
+    state' = aborted(state),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:387-425
   action resume: bool = all {
     reads(state),
@@ -249,6 +276,9 @@ module stream_tcp_echo_example_impl {
     closeBoth,
     confirmedClose,
     abort,
+    lateClose,
+    lateConfirmedClose,
+    lateAbort,
     resume,
     poll,
     peerSends,
@@ -348,7 +378,43 @@ module stream_tcp_echo_example_impl {
   }
 
   // fraktor-added: next-state relation with `mutantWritesAfterClose`.
-  action mutantWritesAfterCloseStep: bool = any { closeBoth, confirmedClose, abort, mutantWritesAfterClose }
+  action mutantWritesAfterCloseStep: bool = any { closeBoth, confirmedClose, mutantWritesAfterClose }
+
+  // fraktor-added: negative control, a close that replaces an abort whose event is still due. The step also
+  // polls, which shows the event.
+  action mutantCloseReplacesAbort: bool = all {
+    state.seen.command == contract::Abort,
+    not(ended(state)),
+    state' = { ...state, seen: contract::ends(state.seen, contract::Closed) },
+  }
+
+  // fraktor-added: next-state relation with `mutantCloseReplacesAbort`.
+  action mutantCloseReplacesAbortStep: bool = any { writePayload, abort, mutantCloseReplacesAbort }
+
+  // fraktor-added: negative control, a write after an abort that is refused as if the connection had closed.
+  action mutantRefusesResetAsClosed: bool = all {
+    state.seen.command == contract::Abort,
+    state.seen.written + state.seen.refused < contract::MAX_MESSAGES,
+    state' = {
+      ...state,
+      seen: { ...state.seen, event: contract::RefusedAsClosed, refused: state.seen.refused + 1 },
+    },
+  }
+
+  // fraktor-added: next-state relation with `mutantRefusesResetAsClosed`.
+  action mutantRefusesResetAsClosedStep: bool = any { poll, abort, mutantRefusesResetAsClosed }
+
+  // fraktor-added: negative control, an abort that resets a connection that has already closed. The peer also
+  // looks in this step, which shows the reset.
+  action mutantLateAbortResets: bool = all {
+    state.seen.last == contract::Closed,
+    state.seen.noticed == contract::Open,
+    state.peer != contract::Reset,
+    state' = { ...state, seen: { ...contract::quiet(state.seen), noticed: contract::Reset } },
+  }
+
+  // fraktor-added: next-state relation with `mutantLateAbortResets`.
+  action mutantLateAbortResetsStep: bool = any { writePayload, closeBoth, poll, mutantLateAbortResets }
 
   // fraktor-added: negative control, a read that the stage has not asked for.
   action mutantReadsUnasked: bool = all {
@@ -403,6 +469,26 @@ module stream_tcp_echo_example_impl {
     .expect(state.seen.event == contract::Aborted and state.seen.delivered == 0 and invariant)
     .then(peerLooks).expect(state.seen.noticed == contract::Reset and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:346-348
+  run closeAfterAbortIsIgnoredTest = init
+    .then(writePayload).then(abort).then(lateClose).then(lateConfirmedClose).then(poll)
+    .expect(state.seen.event == contract::Aborted and invariant)
+    .then(lateClose).then(poll).expect(state.seen.event == contract::Quiet and invariant)
+    .then(peerLooks).expect(state.seen.noticed == contract::Reset and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/TcpConnection.scala:346-348
+  run abortAfterTheEndIsIgnoredTest = init
+    .then(writePayload).then(closeBoth).then(poll).then(poll).then(lateAbort).then(poll)
+    .expect(state.seen.event == contract::Quiet and state.seen.dropped == 0 and invariant)
+    .then(writePayload).expect(state.seen.event == contract::RefusedAsClosed and invariant)
+    .then(peerLooks).expect(state.seen.noticed == contract::Finished and invariant)
+
+  // fraktor-added: a refused write tells an abort from an ordinary close, before and after the end.
+  run refusalNamesItsCauseTest = init
+    .then(closeBoth).then(writePayload).expect(state.seen.event == contract::RefusedAsClosed and invariant)
+    .then(init).then(abort).then(writePayload).expect(state.seen.event == contract::RefusedAsReset and invariant)
+    .then(poll).then(writeNothing).expect(state.seen.event == contract::RefusedAsReset and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala:492-556
   run confirmedCloseWaitsForThePeerTest = init
     .then(writePayload).then(confirmedClose).then(poll).then(resume).then(poll)
@@ -444,4 +530,7 @@ module stream_tcp_echo_example_impl {
     .then(init).then(closeBoth).then(mutantWritesAfterClose).expect(not(invariant))
     .then(init).then(peerSends).then(mutantReadsUnasked).expect(not(invariant))
     .then(init).then(closeBoth).then(poll).then(mutantEndsTwice).expect(not(invariant))
+    .then(init).then(abort).then(mutantCloseReplacesAbort).expect(not(invariant))
+    .then(init).then(abort).then(mutantRefusesResetAsClosed).expect(not(invariant))
+    .then(init).then(closeBoth).then(poll).then(mutantLateAbortResets).expect(not(invariant))
 }
