@@ -22,10 +22,13 @@ use core::{
   hint, mem, ptr,
 };
 
-use fraktor_actor_kernel::kernel::message::{Message, MessageEnvelope};
+use fraktor_actor_kernel::kernel::message::{Message, MessageEnvelope, MessageTransport};
 use spin::Mutex;
 
-use crate::internal::adapter::{carried::CarriedSlot, carried::LentMessage};
+use crate::internal::{
+  adapter::{carried::CarriedSlot, carried::LentMessage},
+  context::erased::ErasedContextView,
+};
 
 #[cfg(test)]
 #[path = "message_test.rs"]
@@ -97,6 +100,24 @@ impl<T: Send + 'static> MessageEnvelope for CarriedMessage<T> {
 
   fn message_type_id(&self) -> TypeId {
     self.message_type
+  }
+
+  fn transport(&self) -> Option<&dyn MessageTransport> {
+    Some(self)
+  }
+}
+
+impl<T: Send + 'static> MessageTransport for CarriedMessage<T> {
+  fn take_payload(&self) -> Option<Box<dyn Any + Send>> {
+    self.take().map(ErasedContextView::<T>::erase_message)
+  }
+
+  fn rewrap(&self, decoded: Message) -> Option<Message> {
+    if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
+      let value = decoded.try_into_erased_payload().ok()?;
+      return Some(CarriedMessage::new(value).into_message());
+    }
+    decoded.try_into_inner::<T>().ok().map(|value| Self::new(value).into_message())
   }
 }
 

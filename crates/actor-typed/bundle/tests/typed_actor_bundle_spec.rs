@@ -132,6 +132,8 @@ fn create_with_setup_keeps_the_prerequisites_of_the_caller() {
 }
 
 mod serialize_messages {
+  use std::any::type_name;
+  use std::cell::Cell;
   use std::sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc, Arc,
@@ -139,7 +141,7 @@ mod serialize_messages {
 
   use fraktor_actor::adaptor::ChannelBoundary;
   use fraktor_actor_kernel::kernel::{
-    actor::{logging::Error, setup::ActorSystemSetup},
+    actor::{logging::Error, setup::ActorSystemSetup, NoSerializationVerificationNeeded},
     event::EventClass,
     message::Message,
     serialization::{
@@ -191,7 +193,7 @@ mod serialize_messages {
     [defaults.clone(), defaults.with_no_verification_prefixes(&[])]
   }
 
-  fn receiver(setup: ActorSystemSetup) -> (ActorSystem<Request>, mpsc::Receiver<Request>) {
+  fn receiver<T: Send + 'static>(setup: ActorSystemSetup) -> (ActorSystem<T>, mpsc::Receiver<T>) {
     let (sender, received) = mpsc::channel();
     let behavior = Behaviors::receive_message(move |message| {
       sender.send(message).unwrap();
@@ -200,6 +202,23 @@ mod serialize_messages {
     let mut system = ActorSystem::with_setup(behavior, "TypedVerification", Arc::new(ChannelBoundary::new()), setup);
     system.run_until_idle();
     (system, received)
+  }
+
+  struct Local(Cell<u8>);
+
+  impl NoSerializationVerificationNeeded for Local {}
+
+  #[test]
+  fn a_marked_send_only_message_keeps_its_exemption() {
+    let serialization = SerializationSetup::new(|cx| {
+      cx.types().register_no_verification::<Local>("app.Local");
+      Vec::new()
+    });
+    let strict = SerializationSettings::default().with_serialize_messages(true).with_no_verification_prefixes(&[]);
+    let (mut system, received) = receiver(ActorSystemSetup::empty().with_setup(strict).with_setup(serialization));
+    system.tell(Local(Cell::new(7)));
+    system.run_until_idle();
+    assert_eq!(received.try_recv().unwrap().0.get(), 7);
   }
 
   #[test]
@@ -218,26 +237,38 @@ mod serialize_messages {
       let cause = logged[0].downcast_ref::<Error>().unwrap().cause().unwrap();
       let failure = cause.downcast_ref::<SerializationCheckFailed>().unwrap();
       assert_eq!(failure.cause().kind(), SerializationErrorKind::NotSerializable);
-      assert!(failure.to_string().contains(std::any::type_name::<Request>()));
+      let name = type_name::<Request>();
+      assert!(failure.to_string().contains(&format!("message of type {name} for testing")));
     }
+  }
+
+  fn send_with_codec(settings: SerializationSettings) -> (Vec<Request>, usize) {
+    let writes = Arc::<AtomicUsize>::default();
+    let counted = Arc::clone(&writes);
+    let serialization = SerializationSetup::new(move |cx| {
+      let request = cx.types().register::<Request>("app.Request");
+      vec![SerializerDetails::new("app", Arc::new(Codec(Arc::clone(&counted))), vec![request])]
+    });
+    let (mut system, received) = receiver(ActorSystemSetup::empty().with_setup(settings).with_setup(serialization));
+    system.tell(Request(1));
+    system.guardian().unsafe_upcast::<Request>().tell(Request(3));
+    system.run_until_idle();
+    (received.try_iter().collect(), writes.load(Ordering::SeqCst))
   }
 
   #[test]
   fn typed_and_erased_sends_deliver_the_decoded_copy() {
     for settings in settings() {
-      let writes = Arc::<AtomicUsize>::default();
-      let counted = Arc::clone(&writes);
-      let serialization = SerializationSetup::new(move |cx| {
-        let request = cx.types().register::<Request>("app.Request");
-        vec![SerializerDetails::new("app", Arc::new(Codec(Arc::clone(&counted))), vec![request])]
-      });
-      let (mut system, received) = receiver(ActorSystemSetup::empty().with_setup(settings).with_setup(serialization));
-      system.tell(Request(1));
-      system.guardian().unsafe_upcast::<Request>().tell(Request(3));
-      system.run_until_idle();
+      assert_eq!(send_with_codec(settings), (vec![Request(2), Request(4)], 2));
+    }
+  }
 
-      assert_eq!(received.try_iter().collect::<Vec<_>>(), [Request(2), Request(4)]);
-      assert_eq!(writes.load(Ordering::SeqCst), 2);
+  #[test]
+  fn disabled_verification_and_an_exempt_application_prefix_preserve_the_original() {
+    let exempt =
+      SerializationSettings::default().with_serialize_messages(true).with_no_verification_prefixes(&["app."]);
+    for settings in [SerializationSettings::default(), exempt] {
+      assert_eq!(send_with_codec(settings), (vec![Request(1), Request(3)], 0));
     }
   }
 }

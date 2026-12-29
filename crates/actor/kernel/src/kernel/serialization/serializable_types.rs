@@ -25,7 +25,7 @@ use core::any::{Any, TypeId};
 use crate::kernel::{
   actor::{deploy::Scope, NoSerializationVerificationNeeded},
   bytes::byte_string::ByteString,
-  message::Message,
+  message::{Message, MessageTransport},
   sync::{arc_dyn, Arc},
 };
 
@@ -33,6 +33,8 @@ use super::SerializableType;
 
 /// How a message of a type becomes the scope of a deployment. Pekko casts with the class at run time.
 type ScopeCast = fn(&Message) -> Option<Arc<dyn Scope>>;
+
+type MessageCast = fn(&dyn MessageTransport) -> Option<Message>;
 
 /// The lookup of registered message types and their declared subtype hierarchy.
 ///
@@ -46,6 +48,7 @@ pub struct SerializableTypes {
   primary_names: BTreeMap<TypeId, Arc<str>>,
   parents: BTreeMap<Arc<str>, Vec<Arc<str>>>,
   scopes: BTreeMap<TypeId, ScopeCast>,
+  messages: BTreeMap<TypeId, MessageCast>,
 }
 
 impl SerializableTypes {
@@ -59,13 +62,30 @@ impl SerializableTypes {
 
   /// Registers a concrete type under the given serialization name.
   ///
+  /// A serializer reads a shared [`Message`]. For typed sends the registration
+  /// also converts the owned value in its transport into that shared message.
+  ///
   /// Returns the type descriptor used by programmatic bindings.
   ///
   /// # Panics
   ///
   /// Panics if the name has already been registered for another Rust type or as
   /// an abstract type.
-  pub fn register<T: Any>(&mut self, name: &str) -> SerializableType {
+  pub fn register<T: Any + Send + Sync>(&mut self, name: &str) -> SerializableType {
+    let ty = self.register_name::<T>(name);
+    self.messages.insert(TypeId::of::<T>(), |transport| {
+      let value = transport.take_payload()?.downcast::<T>().ok()?;
+      Some(Message::new(*value))
+    });
+    ty
+  }
+
+  /// Returns the conversion only for a registered, shareable message type.
+  pub(super) fn message_cast(&self, id: TypeId) -> Option<MessageCast> {
+    self.messages.get(&id).copied()
+  }
+
+  fn register_name<T: Any>(&mut self, name: &str) -> SerializableType {
     let type_id = TypeId::of::<T>();
     if let Some(existing) = self.named.get(name) {
       assert_eq!(existing.type_id, Some(type_id), "serialization name [{name}] belongs to another type");
@@ -110,7 +130,7 @@ impl SerializableTypes {
   ///
   /// Panics as [`register`](Self::register) does.
   pub fn register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str) -> SerializableType {
-    let ty = self.register::<T>(name);
+    let ty = self.register_name::<T>(name);
     self.register_abstract(Self::NO_VERIFICATION_NEEDED);
     self.declare_subclass(name, Self::NO_VERIFICATION_NEEDED);
     ty

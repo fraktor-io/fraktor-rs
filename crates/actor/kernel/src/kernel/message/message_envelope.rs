@@ -18,6 +18,8 @@
 
 use core::any::{Any, TypeId};
 
+use super::MessageTransport;
+
 /// A payload that stands for the message it carries.
 ///
 /// In Pekko a typed actor's message is the classic message itself, so its
@@ -32,6 +34,11 @@ pub trait MessageEnvelope: Any + Send + Sync {
 
   /// Returns the type of the message.
   fn message_type_id(&self) -> TypeId;
+
+  /// Returns the transport when the serializer should see the enclosed message.
+  fn transport(&self) -> Option<&dyn MessageTransport> {
+    None
+  }
 
   /// Returns the type that says whether the message influences the receive
   /// timeout: its own, unless the payload is not the message but only takes

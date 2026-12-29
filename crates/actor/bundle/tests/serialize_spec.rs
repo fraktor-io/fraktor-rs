@@ -381,7 +381,7 @@ fn reference_configuration_binds_serializable_classes_to_the_disabled_java_seria
   assert_eq!(serializer_for(&serialization, SERIALIZABLE), DISABLED_JAVA);
 }
 
-fn register_function<T: Any>(types: &mut SerializableTypes, _function: &T) {
+fn register_function<T: Any + Send + Sync>(types: &mut SerializableTypes, _function: &T) {
   let name = "org.apache.pekko.serialization.ReferenceSerializationSpec$$Lambda";
   types.register::<T>(name);
   types.declare_subclass(name, SERIALIZABLE);
