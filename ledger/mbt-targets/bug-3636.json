@@ -1,0 +1,18 @@
+{
+  "issue": 3636,
+  "behavior": "An optional reference of an included document that closes a cycle is missing only while the field it looks back in is evaluated, so afterwards it reads the object in the merge stack of that field; a required one is refused as config 1.4.9 does (HOCON.md:714-716,839-853,1008-1011)",
+  "spec": "crates/config/kernel/specs/interface/config_include_cycle_contract.qnt",
+  "module": "config_include_cycle_contract",
+  "run": "optionalReferenceReadsTheObjectTest",
+  "replay": "config-include-cycle",
+  "evidence": {
+    "operation": "Load documents through an in-memory include resolver, at the root and inside an object, in which `x` has the layer `${?y}` alone, before an object, or after it, and `y` refers to `x` or `x.k` with an optional or a required reference, with and without an `x` at the root",
+    "observation": "`x` and `y` have the values of the spec, and a required reference that finds nothing while `x` is evaluated fails the resolution",
+    "pending": {
+      "quint": "Locally, quint test passes 5 runs, and cycleMutantsBreakTheInvariantTest breaks each invariant that it names; no CI run is recorded yet",
+      "reach": "Locally, the body of include_cycles_match_quint_spec passes on live traces; no CI run is recorded yet",
+      "rust": "Locally, the bodies of include_cycles_reject_keeping_an_omission and include_cycles_reject_forgiving_a_required_reference name the field that differs; no CI run is recorded yet",
+      "before_fix": "Locally, the replay stops at `y`: expected `1`, actual `nothing` on the resolver before the fix; no CI run is recorded"
+    }
+  }
+}

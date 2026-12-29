@@ -130,8 +130,23 @@ def resolve.cycle_cut.CycleCut.cut
     then ok { lowest := self.lowest }
     else ok { lowest := (some place) }
 
+/-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::look_back]:
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 32:2-36:3
+    Visibility: public -/
+def resolve.cycle_cut.CycleCut.look_back
+  (self : resolve.cycle_cut.CycleCut) (place : Option Std.Usize)
+  (is_found : Bool) :
+  Result resolve.cycle_cut.CycleCut
+  := do
+  match place with
+  | none => ok self
+  | some place1 =>
+    if is_found
+    then ok self
+    else resolve.cycle_cut.CycleCut.cut self place1
+
 /-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::join]:
-    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 31:2-37:3
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 40:2-46:3
     Visibility: public -/
 def resolve.cycle_cut.CycleCut.join
   (self : resolve.cycle_cut.CycleCut) (other : resolve.cycle_cut.CycleCut) :
@@ -142,7 +157,7 @@ def resolve.cycle_cut.CycleCut.join
   | some place => resolve.cycle_cut.CycleCut.cut self place
 
 /-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::end_visit]:
-    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 41:2-49:3
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 50:2-58:3
     Visibility: public -/
 def resolve.cycle_cut.CycleCut.end_visit
   (self : resolve.cycle_cut.CycleCut) (place : Std.Usize) :

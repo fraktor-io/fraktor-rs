@@ -11,6 +11,8 @@ quint:
       model_internal: [init, record, enter, leave, consume, step, mutantEnter, mutantLeave, mutantConsume, mutantStep]
     - spec: crates/config/kernel/specs/interface/config_include_contract.qnt
       model_internal: [init, load, follow, close, step, mutantAcceptEscapeByDefault, mutantIgnoreRequired, mutantNoCycleCheck, mutantIncludedOverridesIncluder, mutantRootOnlyLookup, mutantStepAcceptEscapeByDefault, mutantStepIgnoreRequired, mutantStepRootOnlyLookup]
+    - spec: crates/config/kernel/specs/interface/config_include_cycle_contract.qnt
+      model_internal: [init, begin, readInsideX, finishX, readY, loadNext, step, mutantKeepOmission, mutantForgiveRequired, mutantStepKeepOmission, mutantStepForgiveRequired]
 scenarios:
   SCN-CINC-001:
     quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
@@ -91,6 +93,14 @@ scenarios:
     rust_tests: [crates/config/kernel/tests/config_include_substitution_test.rs::the_environment_comes_last_under_the_name_in_the_document]
     lean_theorems: [fraktor_config_domain.included_lookup_order]
     upstream_sources: [HOCON.md#substitution-fallback-to-environment-variables@v1.4.9, ConfigSubstitutionTest.scala::fallbackToEnvWhenRelativized@v1.4.9]
+  SCN-CINC-013:
+    quint_runs: [optionalReferenceReadsTheObjectTest, requiredReferenceIsRefusedTest, rootValueStaysTest, objectBelowTheLinkTest]
+    quint_invariants: [objectReachesReference, requiredNeedsValueInside, rootComesSecond]
+    mbt_replays: [mbt-replays/config-include-cycle.json]
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::a_look_back_that_finds_nothing_makes_the_omissions_above_it_provisional, crates/config/kernel/tests/config_include_substitution_test.rs::an_optional_cycle_beside_the_statement_keeps_the_object_in_its_stack, crates/config/kernel/tests/config_include_substitution_test.rs::an_optional_cycle_through_a_path_keeps_the_object_in_its_stack, crates/config/kernel/tests/config_include_substitution_test.rs::a_required_cycle_beside_the_statement_is_unresolved_although_its_stack_has_an_object]
+    lean_theorems: [fraktor_config_domain.omission_final_iff_no_failed_look_back_below]
+    fuzz_targets: [config_include]
+    upstream_sources: [HOCON.md#self-referential-substitutions@v1.4.9, HOCON.md#include-semantics-substitution@v1.4.9]
 negative_control_runs:
   - run: mutantsBreakContractTest
     breaks: [invariant]
@@ -98,3 +108,6 @@ negative_control_runs:
   - run: mutantsBreakTheInvariantTest
     breaks: [escapeRejectedUnlessOptIn, requiredMissingFails, cycleReported, includerOverridesIncluded, includedSubstitutionRelativized]
     ears: [EARS-CINC-011, EARS-CINC-013, EARS-CINC-014, EARS-CINC-015, EARS-CINC-016]
+  - run: cycleMutantsBreakTheInvariantTest
+    breaks: [objectReachesReference, requiredNeedsValueInside]
+    ears: [EARS-CINC-020]

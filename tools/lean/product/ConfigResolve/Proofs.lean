@@ -637,6 +637,61 @@ theorem join_answers_as_one_mark (first second : List Std.Usize) (place : Std.Us
   rw [hfinal, hboth, hfirst, hsecond, List.forall_mem_append]
   simp [cutsFrom]
 
+/-- The mark after `lookups`, in this order. Each one has the field on the visit stack that it looked back in, or none,
+    and whether it found a value there. -/
+def lookBackAll : List (Option Std.Usize × Bool) → CycleCut → Result CycleCut
+  | [], mark => ok mark
+  | (field, found) :: lookups, mark => do
+    let next ← CycleCut.look_back mark field found
+    lookBackAll lookups next
+
+private theorem look_back_spec (mark : CycleCut) (field : Option Std.Usize) (found : Bool) :
+    ∃ next, CycleCut.look_back mark field found = ok next ∧
+      ∀ floor : Nat, cutsFrom next floor ↔
+        cutsFrom mark floor ∧ ∀ place, field = some place → found = false → floor ≤ place.val := by
+  cases field with
+  | none => exact ⟨mark, rfl, fun floor => by simp⟩
+  | some place =>
+    cases found with
+    | true => exact ⟨mark, rfl, fun floor => by simp⟩
+    | false =>
+      obtain ⟨next, hcut, hiff⟩ := cut_spec mark place
+      exact ⟨next, by simp [CycleCut.look_back, hcut], fun floor => by simp [hiff]⟩
+
+private theorem look_back_all_spec (lookups : List (Option Std.Usize × Bool)) :
+    ∀ mark : CycleCut, ∃ last, lookBackAll lookups mark = ok last ∧
+      ∀ floor : Nat, cutsFrom last floor ↔
+        cutsFrom mark floor ∧ ∀ place, (some place, false) ∈ lookups → floor ≤ place.val := by
+  induction lookups with
+  | nil => exact fun mark => ⟨mark, rfl, fun floor => by simp⟩
+  | cons lookup lookups ih =>
+    obtain ⟨field, found⟩ := lookup
+    intro mark
+    obtain ⟨next, hnext, hone⟩ := look_back_spec mark field found
+    obtain ⟨last, hlast, hall⟩ := ih next
+    refine ⟨last, by simp [lookBackAll, hnext, hlast], fun floor => ?_⟩
+    rw [hall, hone, and_assoc]
+    refine and_congr_right fun _ => ⟨fun h place hmem => ?_, fun h => ⟨fun place hf hn => ?_, fun place hmem => ?_⟩⟩
+    · rcases List.mem_cons.mp hmem with heq | htail
+      · exact h.1 place (Prod.mk.inj heq).1.symm (Prod.mk.inj heq).2.symm
+      · exact h.2 place htail
+    · exact h place (by simp [hf, hn])
+    · exact h place (List.mem_cons_of_mem _ hmem)
+
+/-- For all lookups and every field: an omission of the field at `place` is final exactly when no lookup looked back in
+    vain in a field below it on the visit stack. HOCON.md:714-716,839-853 of config v1.4.9: such a lookup has a missing
+    value because of the cycle, and the field that it looked back in still gets its value. This is
+    `objectReachesReference` of `crates/config/kernel/specs/interface/config_include_cycle_contract.qnt` (#3636). -/
+theorem omission_final_iff_no_failed_look_back_below (lookups : List (Option Std.Usize × Bool)) (place : Std.Usize) :
+    ∃ mark final rest, (do let fresh ← CycleCut.new; lookBackAll lookups fresh) = ok mark ∧
+      CycleCut.end_visit mark place = ok (final, rest) ∧
+      (final = true ↔ ∀ field, (some field, false) ∈ lookups → place.val ≤ field.val) := by
+  obtain ⟨mark, hmark, hall⟩ := look_back_all_spec lookups ⟨none⟩
+  obtain ⟨final, rest, hend, hfinal, _⟩ := end_visit_spec mark place
+  refine ⟨mark, final, rest, by simp [CycleCut.new, hmark], hend, ?_⟩
+  rw [hfinal, hall]
+  simp [cutsFrom]
+
 /-- The evaluation of a field is remembered exactly when a later one gives the same: it is a value without
     substitutions, or an omission that no cycle below the field on the visit stack decided. -/
 theorem memoized_iff_settled (outcome : FieldOutcome) (places : List Std.Usize)

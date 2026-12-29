@@ -116,3 +116,9 @@ requirements:
     text: If a substitution is part of a cycle in the object with the include statement, then the resolver shall not look up its path from the root.
     status: forward-draft
     sources: []
+  - id: EARS-CINC-020
+    parent: SRS-CINC-003
+    pattern: unwanted
+    text: If a substitution of an included document looks back in a field that is being evaluated and no place has a value, then the resolver shall treat it as missing for that evaluation only, and shall resolve an optional substitution with the value of the field afterwards.
+    status: forward-draft
+    sources: [HOCON.md#self-referential-substitutions@v1.4.9, HOCON.md#include-semantics-substitution@v1.4.9]

@@ -174,6 +174,29 @@ fn cycle_cut_makes_an_omission_final_only_at_or_below_the_lowest_place() {
   }
 }
 
+/// A lookup that finds something, or that looks back in no field, leaves an omission final.
+#[test]
+fn a_look_back_that_finds_nothing_makes_the_omissions_above_it_provisional() {
+  for (place, is_found, visit, is_final) in [
+    (Some(1), false, 2, false),
+    (Some(1), false, 1, true),
+    (Some(1), true, 2, true),
+    (None, false, 2, true),
+    (None, true, 2, true),
+    (Some(0), false, usize::MAX, false),
+    (Some(usize::MAX), false, usize::MAX, true),
+  ] {
+    let mut cut = CycleCut::new();
+    cut.look_back(place, is_found);
+    assert_eq!(cut.end_visit(visit), is_final, "{place:?}, found: {is_found}, at {visit}");
+  }
+  let mut cut = CycleCut::new();
+  cut.look_back(Some(1), false);
+  cut.look_back(Some(2), true);
+  cut.look_back(None, false);
+  assert!(!cut.end_visit(2), "a later lookup does not take the mark away");
+}
+
 #[test]
 fn field_outcome_remembers_values_without_substitutions_and_final_omissions() {
   for is_final in [false, true] {
