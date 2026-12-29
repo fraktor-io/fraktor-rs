@@ -4928,7 +4928,11 @@ pub fn fraktor_actor_kernel::kernel::message::Message::try_into_inner<T: Any>(se
 pub fn fraktor_actor_kernel::kernel::message::Message::unwrapped_type_name(&self) -> &'static str	remote-logging-instrument
 pub fn fraktor_actor_kernel::kernel::message::Message::with_display<M: Any + Send + Sync + fmt::Display>(payload: M) -> Self	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::message_type_id(&self) -> TypeId	data-value
+pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::message_type_name(&self) -> &'static str	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::receive_timeout_type_id(&self) -> TypeId	data-value
+pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::transport(&self) -> Option<&dyn MessageTransport>	serialize-messages-verification
+pub fn fraktor_actor_kernel::kernel::message::MessageTransport::rewrap(&self, decoded: Message) -> Option<Message>	serialize-messages-verification
+pub fn fraktor_actor_kernel::kernel::message::MessageTransport::take_payload(&self) -> Option<Box<dyn Any + Send>>	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::await_result(&self, max: Duration) -> Message	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::into_on_complete(self, callback: impl FnOnce(Result<Message, AskError>) + Send + 'static)	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::is_completed(&self) -> bool	gap-actor-time
@@ -5165,7 +5169,7 @@ pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::by_type_i
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::declare_subclass(&mut self, child: &str, parent: &str)	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::for_message(&self, message: &Message) -> Option<&SerializableType>	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::is_assignable_from(&self, parent: &SerializableType, child: &SerializableType) -> bool	serialization-type-names
-pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register<T: Any>(&mut self, name: &str) -> SerializableType	serialization-type-names
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register<T: Any + Send + Sync>(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_abstract(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str) -> SerializableType	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_scope<T: Scope + Clone>(&mut self, name: &str) -> SerializableType	deployment-scope-types
@@ -5701,8 +5705,11 @@ pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::classic_re
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<ClassicActorRef>	stored-value
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
-pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: Box<dyn Any + Send>)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: ErasedMessage)	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::tell_boxed(&self, message: ErasedMessage) where T: From<Box<dyn Any + Send>>	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::into_box(self) -> Box<dyn Any + Send>	gap-typed-runtime
+pub fn fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage::new<T: Send + 'static>(message: T) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_all_timers(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed_kernel::internal::context::erased::ErasedActorContext::cancel_receive_timeout(&mut self)	typed-receive-timeout
@@ -13565,6 +13572,7 @@ pub struct fraktor_actor_typed_kernel::eventstream::UnhandledMessage	gap-actor-e
 pub struct fraktor_actor_typed_kernel::extension::ExtensionKey	typed-extensions
 pub struct fraktor_actor_typed_kernel::extension::ExtensionSetup<E: ExtensionId>	typed-extensions
 pub struct fraktor_actor_typed_kernel::extension::TypedExtensionsSetup	typed-extensions
+pub struct fraktor_actor_typed_kernel::internal::actor_ref::ErasedMessage	gap-typed-runtime
 pub struct fraktor_actor_typed_kernel::internal::receptionist::LocalReceptionist	data-value
 pub struct fraktor_actor_typed_kernel::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
 pub struct fraktor_actor_typed_kernel::internal::routing::RandomLogic<T>	typed-random-routing
@@ -14660,6 +14668,7 @@ pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue: S
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueueFactory: Send + Sync	message-queue-factory
 pub trait fraktor_actor_kernel::kernel::executor::ShardBoundary: Send + Sync	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::message::MessageEnvelope: Any + Send + Sync	data-value
+pub trait fraktor_actor_kernel::kernel::message::MessageTransport	serialize-messages-verification
 pub trait fraktor_actor_kernel::kernel::routing::CustomRoutee: Send + Sync	gap-actor-routing
 pub trait fraktor_actor_kernel::kernel::routing::OptimalSizeExploringResizer: Resizer	optimal-resizer-runtime
 pub trait fraktor_actor_kernel::kernel::routing::Resizer: Any + Send + Sync	gap-actor-routing
