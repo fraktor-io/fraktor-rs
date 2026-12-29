@@ -104,6 +104,7 @@ mod local_receptionist_spec;
 mod log_messages_spec;
 mod logger_ops_spec;
 mod logging_event_missing_message_test;
+mod logging_test_kit_java_test;
 mod logging_test_kit_spec;
 mod logging_test_kit_test;
 mod mailbox_doc_spec;

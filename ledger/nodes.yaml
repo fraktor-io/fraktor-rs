@@ -668,7 +668,7 @@ nodes:
     module: actor-testkit-typed
     class: LoggingTestKitTest
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -679,14 +679,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/logging_test_kit_java_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/ManualTimeSpec.scala
   name: actor-testkit-typed:ManualTimeSpec
   # v2.0.0 追加（#556）。
