@@ -19,12 +19,13 @@ use fraktor_config_domain::{
   text::NestingBudget,
   units::{DurationUnit, MemorySize},
 };
+use fraktor_config_port::EnvProvider;
 
 use crate::{
   config_error::ConfigError,
   parse::{parse_hocon_object, IncludeHandling},
   render::{RenderOptions, Renderer},
-  resolve::{resolve_object, ResolveOptions},
+  resolve::{force_overrides, resolver::resolve_object, ResolveOptions},
   unit_query::{to_bytes, to_duration, to_duration_in, to_duration_nanos, to_memory_size},
   value::{indexed_values, parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin, Unresolved},
 };
@@ -92,6 +93,20 @@ impl Config {
     parse_hocon_object(input, &Origin::new("string", 1), budget, IncludeHandling::Ignore).map(Self::from_object)
   }
 
+  /// Builds the overrides that the `CONFIG_FORCE_` variables of `env` ask for (HOCON analogue:
+  /// `ConfigFactory.systemEnvironmentOverrides`).
+  ///
+  /// In the rest of the name, one underscore stands for `.`, two for `-`, and three for `_`. Every value is a string,
+  /// which the getters convert. When one variable names a parent of another one, only the deeper one counts.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::BadPath`] when a name has more than three underscores in a row or is nested deeper than
+  /// [`ConfigPath`](crate::value::ConfigPath) allows, and [`ConfigError::Env`] when `env` cannot be read.
+  pub fn from_env_overrides(env: &dyn EnvProvider) -> Result<Self, ConfigError> {
+    force_overrides(env).map(Self::from_object)
+  }
+
   /// Returns a reference to the root [`ConfigObject`].
   pub fn root(&self) -> &ConfigObject {
     &self.root
@@ -132,7 +147,21 @@ impl Config {
   /// A key nested deeper than [`ConfigPath`](crate::value::ConfigPath) allows gives
   /// [`ConfigError::BadPath`].
   pub fn resolve_with(&self, options: ResolveOptions) -> Result<Self, ConfigError> {
-    resolve_object(&self.root, options).map(Self::from_object)
+    resolve_object(&self.root, options, None).map(Self::from_object)
+  }
+
+  /// Resolves all substitutions as [`Self::resolve_with`] does, and reads the ones that this configuration has no value
+  /// for from `env`, unless [`ResolveOptions::use_env_fallback`] is off.
+  ///
+  /// `${NAME}` reads the variable `NAME`, whose value is a string, or an object of the variables whose names start with
+  /// `NAME.` when there are any. `${NAME[]}` reads a list from `NAME_0`, `NAME_1`, and so on, up to the first one that
+  /// is not set. Every value in this configuration blocks the fallback, `null` as well.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::resolve_with`] does, and returns [`ConfigError::Env`] when `env` cannot be read.
+  pub fn resolve_with_env(&self, options: ResolveOptions, env: &dyn EnvProvider) -> Result<Self, ConfigError> {
+    resolve_object(&self.root, options, Some(env)).map(Self::from_object)
   }
 
   /// Merges this configuration with `fallback`, letting this configuration win on key conflicts.

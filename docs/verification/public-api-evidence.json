@@ -1045,6 +1045,45 @@
     ],
     "scope": "The paths that `include file()` may name, and the limits on include depth and included bytes (#1019)."
   },
+  "config-kernel-env": {
+    "lean": [
+      "tools/lean/product/ConfigResolve/Proofs.lean#optional_missing_not_error",
+      "tools/lean/product/ConfigResolve/Proofs.lean#required_missing_not_value",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_meets_spec",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_requires_prefix",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_triple_to_underscore",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_double_to_dash",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_single_to_dot",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_long_run_rejected",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_len_le_input",
+      "tools/lean/product/ConfigEnv/Proofs.lean#mangle_deterministic",
+      "tools/lean/product/ConfigEnv/Proofs.lean#probe_stops_at_first_gap",
+      "tools/lean/product/ConfigEnv/Proofs.lean#probe_count_eq_gap_index",
+      "tools/lean/product/ConfigEnv/Proofs.lean#env_name_eligible",
+      "tools/lean/product/ConfigEnv/Proofs.lean#env_enclosing_reference",
+      "tools/lean/product/ConfigEnv/Proofs.lean#env_cycle_suppression",
+      "tools/lean/product/ConfigEnv/Proofs.lean#env_object_precedence",
+      "tools/lean/product/ConfigEnv/Proofs.lean#env_omitted_child",
+      "tools/lean/product/ConfigEnv/Proofs.lean#field_hash_step",
+      "tools/lean/product/ConfigEnv/Proofs.lean#field_mask_width",
+      "tools/lean/product/ConfigEnv/Proofs.lean#field_rank_bits"
+    ],
+    "mbt": [
+      "config-resolution-environment",
+      "config-force-overrides"
+    ],
+    "quint": [
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#treeHidesEnv",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#envFillsMissing",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#envListEndsAtGap",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#envNameEligible",
+      "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt#nestedKeys",
+      "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt#objectWins",
+      "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt#overridesWin",
+      "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt#fallbackSurvives"
+    ],
+    "scope": "Fallback of substitutions to environment variables through `EnvProvider`, environment lists `${NAME[]}`, and the configuration that `CONFIG_FORCE_` names make (#1018)."
+  },
   "config-kernel-json": {
     "lean": [
       "tools/lean/product/ConfigPath/Proofs.lean#char_class_total",

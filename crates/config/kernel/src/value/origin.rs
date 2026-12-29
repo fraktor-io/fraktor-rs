@@ -10,6 +10,7 @@ use alloc::{
 };
 use core::{
   fmt::{Display, Formatter, Result as FmtResult},
+  hash::{Hash, Hasher},
   slice::from_ref,
 };
 
@@ -25,38 +26,40 @@ enum OriginSource {
   File(String),
   Resource { description: String, name: String, url: Option<String> },
   Url(String),
-  EnvVariables,
+  EnvVariables(String),
   Merged { description: String, origins: Vec<Origin> },
 }
 
 /// Source location metadata (HOCON analogue: `ConfigOrigin`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Eq)]
 pub struct Origin {
   source: Arc<OriginSource>,
   line: usize,
+  /// Breaks ties in field visitation order within one line. Origin identity remains source and line.
+  offset: usize,
 }
 
 impl Origin {
   /// Creates an origin with description and 1-based line number (`0` when unspecified).
   pub fn new(description: &str, line: usize) -> Self {
-    Self { source: Arc::new(OriginSource::Named(description.to_string())), line }
+    Self { source: Arc::new(OriginSource::Named(description.to_string())), line, offset: 0 }
   }
 
   /// Creates the origin of a file, which its path describes.
   pub fn from_file(path: &str) -> Self {
-    Self { source: Arc::new(OriginSource::File(path.to_string())), line: 0 }
+    Self { source: Arc::new(OriginSource::File(path.to_string())), line: 0, offset: 0 }
   }
 
   /// Creates the origin of a named resource, together with the URL that it was read from.
   pub fn from_resource(name: &str, url: Option<&str>) -> Self {
     let description = url.map_or_else(|| name.to_string(), |url| format!("{name} @ {url}"));
     let source = OriginSource::Resource { description, name: name.to_string(), url: url.map(String::from) };
-    Self { source: Arc::new(source), line: 0 }
+    Self { source: Arc::new(source), line: 0, offset: 0 }
   }
 
   /// Creates the origin of a document at a URL.
   pub fn from_url(url: &str) -> Self {
-    Self { source: Arc::new(OriginSource::Url(url.to_string())), line: 0 }
+    Self { source: Arc::new(OriginSource::Url(url.to_string())), line: 0, offset: 0 }
   }
 
   /// Creates the origin of a value taken from an environment variable.
@@ -64,7 +67,11 @@ impl Origin {
   /// [`RenderOptions::with_show_env_variable_values`](crate::render::RenderOptions::with_show_env_variable_values)
   /// decides whether rendered text shows such a value.
   pub fn env_variables() -> Self {
-    Self { source: Arc::new(OriginSource::EnvVariables), line: 0 }
+    Self::from_env("env variables".to_string())
+  }
+
+  pub(crate) fn from_env(description: String) -> Self {
+    Self { source: Arc::new(OriginSource::EnvVariables(description)), line: 0, offset: 0 }
   }
 
   /// Returns the origin of a merge, which lists the origins of `winner` and then those of `fallback`, each once.
@@ -80,7 +87,7 @@ impl Origin {
     }
     let names: Vec<String> = origins.iter().map(ToString::to_string).collect();
     let description = format!("merge of {}", names.join(","));
-    Self { source: Arc::new(OriginSource::Merged { description, origins }), line: 0 }
+    Self { source: Arc::new(OriginSource::Merged { description, origins }), line: 0, offset: 0 }
   }
 
   fn merged_sources(&self) -> &[Self] {
@@ -93,9 +100,11 @@ impl Origin {
   /// Returns the source description, without the line number.
   pub fn description(&self) -> &str {
     match self.source.as_ref() {
-      | OriginSource::Named(text) | OriginSource::File(text) | OriginSource::Url(text) => text,
+      | OriginSource::Named(text)
+      | OriginSource::File(text)
+      | OriginSource::Url(text)
+      | OriginSource::EnvVariables(text) => text,
       | OriginSource::Resource { description, .. } | OriginSource::Merged { description, .. } => description,
-      | OriginSource::EnvVariables => "env variables",
     }
   }
 
@@ -134,12 +143,34 @@ impl Origin {
 
   /// Returns `true` when the value was taken from an environment variable.
   pub fn is_env_variables(&self) -> bool {
-    matches!(self.source.as_ref(), OriginSource::EnvVariables)
+    matches!(self.source.as_ref(), OriginSource::EnvVariables(_))
   }
 
   /// Returns a clone of this origin with an updated line number.
   pub fn with_line(&self, line: usize) -> Self {
-    Self { source: Arc::clone(&self.source), line }
+    Self { line, ..self.clone() }
+  }
+
+  pub(crate) fn at_offset(mut self, offset: usize) -> Self {
+    self.offset = offset;
+    self
+  }
+
+  pub(crate) fn offset(&self) -> usize {
+    self.offset
+  }
+}
+
+impl PartialEq for Origin {
+  fn eq(&self, other: &Self) -> bool {
+    self.line == other.line && self.source == other.source
+  }
+}
+
+impl Hash for Origin {
+  fn hash<H: Hasher>(&self, state: &mut H) {
+    self.source.hash(state);
+    self.line.hash(state);
   }
 }
 

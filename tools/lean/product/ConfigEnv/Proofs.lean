@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigEnv.Funs
 import ConfigEnv.Spec
+import Mathlib.Data.Nat.Size
 
 /-! Formal proofs for `fraktor-config-domain::env` (`ForceKeyMangling`, `ListIndexProbe`, #1017).
 The rules of the names are in `ConfigEnv.Spec`. The probe follows `HOCON.md:904-908` of Lightbend
@@ -783,5 +784,107 @@ theorem probe_count_eq_gap_index (present : Nat → Bool) (gap : Nat) (hgap : Fi
     have hle := hgap.2.1
     exact ⟨count, rfl, by scalar_tac⟩
   | false => simp [ListIndexProbe.index] at hstopped
+
+/-! ### Environment eligibility and the first lookup of a nested field
+
+`crates/config/kernel/specs/interface/config_resolution_contract.qnt`:
+`runEnvironment`, `envNameEligible`, `treeHidesEnv`, and `envFillsMissing`. -/
+
+open env.env_lookup env.field_order
+
+/-- Split on the written form, then distinguish an empty path, a key and a longer path. -/
+theorem env_name_eligible (depth : Std.Usize) (dot list : Bool) :
+    EnvLookup.for_path depth dot list ⦃ result => namesValue depth.val dot list result ⦄ := by
+  cases dot <;> cases list <;> simp only [EnvLookup.for_path, Bool.false_eq_true, ↓reduceIte] <;>
+    (try split_ifs) <;> simp [WP.spec_ok, namesValue] <;> scalar_tac
+
+/-- Strict containment excludes the current field itself and every unrelated field. -/
+theorem env_enclosing_reference (field depth : Std.Usize) (ancestor reference : Bool) :
+    EnvLookup.encloses field depth ancestor reference ⦃ yes =>
+      yes = true ↔ ancestor = true ∧ reference = true ∧ field.val < depth.val ⦄ := by
+  cases ancestor <;> cases reference <;> simp [EnvLookup.encloses, WP.spec_ok]
+
+/-- Enumerate the three possible look-back states. Any cut retains the exact stack position. -/
+theorem env_cycle_suppression (request : EnvLookup) (back : Option Bool) (parent : Option Std.Usize) :
+    EnvLookup.in_chain request back parent ⦃ result => chainOutcome request back parent result ⦄ := by
+  cases back with
+  | none => cases parent <;> simp [EnvLookup.in_chain, chainOutcome, WP.spec_ok]
+  | some b => cases b <;> simp [EnvLookup.in_chain, chainOutcome, WP.spec_ok]
+
+/-- Even one descendant forces an object, whether or not the exact variable exists. -/
+theorem env_object_precedence (children : Std.Usize) :
+    EnvLookup.use_object children ⦃ object => object = true ↔ 0 < children.val ⦄ := by
+  simp [EnvLookup.use_object, WP.spec_ok]
+
+/-- A missing child is visible only through a fresh lookup inside a resolved object. -/
+theorem env_omitted_child (depth : Std.Usize) (bound : Bool) :
+    EnvLookup.exposes_omission depth bound ⦃ exposed =>
+      exposed = false ↔ depth.val ≤ 1 ∨ bound = true ⦄ := by
+  unfold EnvLookup.exposes_omission
+  split <;> cases bound <;> simp [WP.spec_ok] <;> scalar_tac
+
+/-- Appending a code unit evaluates one term of the base-31 polynomial modulo 2^32. -/
+theorem field_hash_step (hash : Std.U32) (unit : Std.U16) :
+    FieldOrder.extend hash unit ⦃ next => next.val = (31 * hash.val + unit.val) % 2^32 ⦄ := by
+  simp only [FieldOrder.extend, lift, bind_ok, WP.spec_ok, core.num.U32.wrapping_add_val_eq,
+    core.num.U32.wrapping_mul_val_eq, UScalar.cast_val_eq, UScalar.size_def, UScalarTy.numBits]
+  change (hash.val * 31 % 2^32 + unit.val % 2^32) % 2^32 = _
+  rw [← Nat.add_mod, Nat.mul_comm]
+
+private theorem bits_half (n : Nat) (h : n ≠ 0) : n.size = (n / 2).size + 1 := by
+  cases n using Nat.bitCasesOn with
+  | bit b m => rw [Nat.size_bit h, Nat.bit_div_two]
+
+/-- Each halving consumes one bit. Doubling the represented slot count adds that bit
+    even when the low bits have already filled the entire hash. -/
+private theorem mask_loop_spec (groups : Std.Usize) (mask : Std.U32) :
+    FieldOrder.mask_loop groups mask ⦃ result =>
+      result.val + 1 ≡ (mask.val + 1) * 2 ^ groups.val.size [MOD 2^32] ⦄ := by
+  rw [FieldOrder.mask_loop]
+  split
+  · rename_i h
+    simp only [lift, bind_ok]
+    step as ⟨half, hhalf⟩
+    refine WP.spec_mono (mask_loop_spec half _) ?_
+    intro result count
+    refine count.trans ?_
+    rw [bits_half groups.val (by scalar_tac), hhalf, pow_succ 2 (groups.val / 2).size]
+    rw [show (mask.val + 1) * (2 ^ (groups.val / 2).size * 2) =
+      (mask.val * 2 + 1 + 1) * 2 ^ (groups.val / 2).size by ring]
+    apply Nat.ModEq.mul_right
+    apply Nat.ModEq.add_right
+    simp only [Nat.ModEq, core.num.U32.wrapping_add_val_eq, core.num.U32.wrapping_mul_val_eq,
+      UScalar.size_def, UScalarTy.numBits]
+    change ((mask.val * 2 % 2^32 + 1) % 2^32) % 2^32 = _
+    rw [Nat.mod_mod, Nat.mod_add_mod]
+  · have hz : groups.val = 0 := by scalar_tac
+    simp [WP.spec_ok, hz, Nat.ModEq]
+termination_by groups.val
+decreasing_by scalar_tac
+
+/-- The mask spans precisely the slots of the object, including zero and maximal field counts. -/
+theorem field_mask_width (fields : Std.Usize) :
+    FieldOrder.mask fields ⦃ mask => mask.val + 1 ≡ fieldSlots fields.val [MOD 2^32] ⦄ := by
+  unfold FieldOrder.mask
+  split
+  · rename_i hz
+    subst fields
+    simp only [WP.spec_ok]
+    exact Nat.ModEq.refl 16
+  · step as ⟨last, hlast⟩
+    step as ⟨groups, hg⟩
+    refine WP.spec_mono (mask_loop_spec groups _) ?_
+    intro mask count
+    rw [fieldSlots, pow_add, ← show groups.val = (fields.val - 1) / 12 by scalar_tac]
+    exact count
+
+/-- Test an arbitrary bit. The mask gates the parity of the two corresponding input bits. -/
+theorem field_rank_bits (hash mask : Std.U32) :
+    FieldOrder.rank hash mask ⦃ rank => ∀ i, rank.val.testBit i = rankBit hash.val mask.val i ⦄ := by
+  unfold FieldOrder.rank
+  step as ⟨upper, hu, _⟩
+  simp only [lift, bind_ok, WP.spec_ok, UScalar.val_and, UScalar.val_xor, hu]
+  intro i
+  simp [rankBit, Nat.testBit_shiftRight, Bool.and_comm, Nat.add_comm]
 
 end fraktor_config_domain

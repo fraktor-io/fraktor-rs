@@ -10,12 +10,14 @@ use crate::value::{ConcatPart, ConfigPath, ConfigValue, Origin};
 /// evaluates it.
 #[derive(Debug, Clone)]
 pub enum Unresolved {
-  /// `${path}` or `${?path}` substitution reference.
+  /// `${path}` or `${?path}` substitution reference, or one with the suffix `[]`.
   Substitution {
     /// Target path expression to look up from the configuration root.
     path: ConfigPath,
     /// Whether the substitution is optional (`${?path}`).
     optional: bool,
+    /// Whether the environment fallback reads a list (`${path[]}`).
+    list_suffix: bool,
     /// Source origin where the substitution appeared.
     origin: Origin,
   },
@@ -43,10 +45,10 @@ impl Unresolved {
 
   pub(crate) fn write_concise(&self, out: &mut String) {
     match self {
-      | Self::Substitution { path, optional, .. } => {
+      | Self::Substitution { path, optional, list_suffix, .. } => {
         out.push_str(if *optional { "${?" } else { "${" });
         out.push_str(&path.render());
-        out.push('}');
+        out.push_str(if *list_suffix { "[]}" } else { "}" });
       },
       | Self::Concatenation(parts, _) => ConcatPart::write_concise(parts, out),
       | Self::DelayedMerge(layers, _) => {
@@ -66,9 +68,9 @@ impl PartialEq for Unresolved {
   fn eq(&self, other: &Self) -> bool {
     match (self, other) {
       | (
-        Self::Substitution { path: a_path, optional: a_opt, .. },
-        Self::Substitution { path: b_path, optional: b_opt, .. },
-      ) => a_path == b_path && a_opt == b_opt,
+        Self::Substitution { path: a_path, optional: a_opt, list_suffix: a_list, .. },
+        Self::Substitution { path: b_path, optional: b_opt, list_suffix: b_list, .. },
+      ) => a_path == b_path && a_opt == b_opt && a_list == b_list,
       | (Self::Concatenation(a, _), Self::Concatenation(b, _)) => a == b,
       | (Self::DelayedMerge(a, _), Self::DelayedMerge(b, _)) => a == b,
       | (Self::Copied { field: a_field, value: a }, Self::Copied { field: b_field, value: b }) => {

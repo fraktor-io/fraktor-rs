@@ -8,6 +8,7 @@ use fraktor_config_domain::resolve::VisitStack;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolveOptions {
   allow_unresolved: bool,
+  use_env_fallback: bool,
   max_depth: usize,
   max_bytes: u64,
   max_steps: u64,
@@ -19,10 +20,12 @@ impl ResolveOptions {
   /// Default maximum resolution step budget.
   pub const DEFAULT_MAX_STEPS: u64 = 100_000;
 
-  /// Creates default options that fail on missing required substitutions and use default budgets.
+  /// Creates default options that fail on missing required substitutions, allow the environment fallback, and use
+  /// default budgets.
   pub fn new() -> Self {
     Self {
       allow_unresolved: false,
+      use_env_fallback: true,
       max_depth: VisitStack::MAX_CAPACITY,
       max_bytes: Self::DEFAULT_MAX_BYTES,
       max_steps: Self::DEFAULT_MAX_STEPS,
@@ -32,6 +35,13 @@ impl ResolveOptions {
   /// Sets whether missing required substitutions remain unresolved instead of failing.
   pub fn with_allow_unresolved(mut self, allow: bool) -> Self {
     self.allow_unresolved = allow;
+    self
+  }
+
+  /// Sets whether [`crate::Config::resolve_with_env`] reads a substitution that the tree has no value for from the
+  /// environment.
+  pub fn with_use_env_fallback(mut self, use_env_fallback: bool) -> Self {
+    self.use_env_fallback = use_env_fallback;
     self
   }
 
@@ -56,6 +66,11 @@ impl ResolveOptions {
   /// Returns `true` when unresolved required substitutions are kept in place.
   pub fn allow_unresolved(self) -> bool {
     self.allow_unresolved
+  }
+
+  /// Returns `true` when substitutions that the tree has no value for may be read from the environment.
+  pub fn use_env_fallback(self) -> bool {
+    self.use_env_fallback
   }
 
   /// Returns the configured maximum active substitution chain depth.

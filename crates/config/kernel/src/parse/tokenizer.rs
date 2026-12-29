@@ -31,7 +31,7 @@ pub(crate) enum TokenKind {
   Number(ConfigValue),
   String(String),
   Unquoted(String),
-  Substitution { path: ConfigPath, optional: bool },
+  Substitution { path: ConfigPath, optional: bool, list_suffix: bool },
   Eof,
 }
 
@@ -56,7 +56,7 @@ impl<'a> Tokenizer<'a> {
   }
 
   pub(crate) fn origin_at(&self, line: usize) -> Origin {
-    self.origin.with_line(line)
+    self.origin.with_line(line).at_offset(self.token_start)
   }
 
   pub(crate) fn line(&self) -> usize {
@@ -332,11 +332,12 @@ impl<'a> Tokenizer<'a> {
           let path_end = self.pos;
           self.consume_budget(1, 0, line)?;
           self.pos += 1;
-          let path = ConfigPath::parse(&self.input[path_start..path_end]).map_err(|e| match e {
+          let (path_text, list_suffix) = split_list_suffix(&self.input[path_start..path_end]);
+          let path = ConfigPath::parse(path_text).map_err(|e| match e {
             | ConfigError::BadPath { reason, .. } => self.err(line, &reason),
             | other => other,
           })?;
-          return Ok(TokenKind::Substitution { path, optional });
+          return Ok(TokenKind::Substitution { path, optional, list_suffix });
         }
         if b == b'\n' {
           return Err(self.err(line, "unclosed substitution before newline"));
@@ -516,4 +517,10 @@ fn decode_char_at(input: &str, pos: usize) -> (u32, usize) {
 
 fn is_number_byte(byte: u8) -> bool {
   matches!(byte, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E')
+}
+
+/// Splits the suffix `[]`, which asks for a list from the environment (`HOCON.md:893-915`), off the text in `${...}`.
+fn split_list_suffix(text: &str) -> (&str, bool) {
+  let trimmed = text.trim_end_matches(|ch: char| matches!(CharClass::classify(ch as u32), CharClass::Whitespace));
+  trimmed.strip_suffix("[]").map_or((text, false), |path| (path, true))
 }

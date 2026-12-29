@@ -58,7 +58,7 @@ pub enum ConfigError {
   UnresolvedSubstitution {
     /// Where in the source the substitution stands.
     origin: Origin,
-    /// The path the substitution refers to.
+    /// The path the substitution refers to, with `[]` after it when it asks for an environment list.
     path: String,
   },
   /// HOCON analogue: `ConfigException.UnresolvedSubstitution` caused by a substitution cycle.
@@ -75,6 +75,11 @@ pub enum ConfigError {
   ExpansionExceeded {
     /// The budget that was exceeded.
     limit: u64,
+  },
+  /// The environment could not be read.
+  Env {
+    /// Why the read failed.
+    reason: String,
   },
 }
 
@@ -99,6 +104,7 @@ impl Display for ConfigError {
       | Self::ExpansionExceeded { limit } => {
         write!(f, "substitution expansion exceeded configured limit ({limit})")
       },
+      | Self::Env { reason } => f.write_str(reason),
     }
   }
 }

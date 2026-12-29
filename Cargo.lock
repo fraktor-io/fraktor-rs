@@ -486,7 +486,12 @@ name = "fraktor-config-kernel"
 version = "0.1.0"
 dependencies = [
  "fraktor-config-domain",
+ "fraktor-config-port",
 ]
+
+[[package]]
+name = "fraktor-config-port"
+version = "0.1.0"
 
 [[package]]
 name = "fraktor-coordination"

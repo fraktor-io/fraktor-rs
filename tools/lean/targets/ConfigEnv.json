@@ -1,5 +1,7 @@
 {
   "rust_paths": [
+    "crates/config/domain/src/env/env_lookup.rs",
+    "crates/config/domain/src/env/field_order.rs",
     "crates/config/domain/src/env/force_key_mangling.rs",
     "crates/config/domain/src/env/list_index_probe.rs",
     "crates/config/domain/src/env/mangle_error.rs"
@@ -12,7 +14,7 @@
   "axioms_file": "product/ConfigEnv/Axioms.lean",
   "extract": {
     "crate_dir": "crates/config/domain",
-    "start_from": "crate::env::force_key_mangling::ForceKeyMangling::mangle,crate::env::list_index_probe::ListIndexProbe::new,crate::env::list_index_probe::ListIndexProbe::index,crate::env::list_index_probe::ListIndexProbe::record,crate::env::list_index_probe::ListIndexProbe::count",
+    "start_from": "crate::env::force_key_mangling::ForceKeyMangling::mangle,crate::env::list_index_probe::ListIndexProbe::new,crate::env::list_index_probe::ListIndexProbe::index,crate::env::list_index_probe::ListIndexProbe::record,crate::env::list_index_probe::ListIndexProbe::count,crate::env::env_lookup::EnvLookup::for_path,crate::env::env_lookup::EnvLookup::in_chain,crate::env::env_lookup::EnvLookup::encloses,crate::env::env_lookup::EnvLookup::use_object,crate::env::env_lookup::EnvLookup::exposes_omission,crate::env::field_order::FieldOrder::extend,crate::env::field_order::FieldOrder::mask,crate::env::field_order::FieldOrder::rank",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

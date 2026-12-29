@@ -685,6 +685,14 @@ pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::new
 pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::remember_entities(&self) -> bool	stored-value
 pub const fn fraktor_cluster_sharding_domain::coordinator::RegionShards::region(&self) -> &R	stored-value
 pub const fn fraktor_cluster_sharding_domain::entity::AckTargets::new() -> Self	data-value
+pub const fn fraktor_config_domain::env::EnvLookup::encloses(field_depth: usize, depth: usize, prefix: bool, reference: bool) -> bool	config-kernel-env
+pub const fn fraktor_config_domain::env::EnvLookup::exposes_omission(depth: usize, already_read: bool) -> bool	config-kernel-env
+pub const fn fraktor_config_domain::env::EnvLookup::for_path(depth: usize, literal_dot: bool, list_suffix: bool) -> Self	config-kernel-env
+pub const fn fraktor_config_domain::env::EnvLookup::in_chain(self, look_back: Option<bool>, enclosing: Option<usize>) -> Self	config-kernel-env
+pub const fn fraktor_config_domain::env::EnvLookup::use_object(descendants: usize) -> bool	config-kernel-env
+pub const fn fraktor_config_domain::env::FieldOrder::extend(hash: u32, unit: u16) -> u32	config-kernel-env
+pub const fn fraktor_config_domain::env::FieldOrder::mask(fields: usize) -> u32	config-kernel-env
+pub const fn fraktor_config_domain::env::FieldOrder::rank(hash: u32, mask: u32) -> u32	config-kernel-env
 pub const fn fraktor_config_domain::env::ListIndexProbe::count(self) -> u64	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::index(self) -> Option<u64>	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::new() -> Self	config-env-domain
@@ -2855,6 +2863,7 @@ pub enum fraktor_cluster_sharding_domain::coordinator::CoordinatorStateError<R, 
 pub enum fraktor_cluster_sharding_domain::entity::EntityState<A>	data-value
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
+pub enum fraktor_config_domain::env::EnvLookup	config-kernel-env
 pub enum fraktor_config_domain::env::MangleError	config-env-domain
 pub enum fraktor_config_domain::include::IncludeError	config-include-limits
 pub enum fraktor_config_domain::include::IncludePathPolicy	config-include-limits
@@ -2884,6 +2893,7 @@ pub enum fraktor_config_domain::units::UnitError	config-units-domain
 pub enum fraktor_config_kernel::ConfigError	config-kernel-json
 pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
 pub enum fraktor_config_kernel::value::Unresolved	config-kernel-resolve
+pub enum fraktor_config_port::EnvError	config-kernel-env
 pub enum fraktor_coordination::lease::LeaseError	data-value
 pub enum fraktor_coordination::lease::TimeoutSettingsError	data-value
 pub enum fraktor_coordination::lease::config::HeartbeatInterval	data-value
@@ -5820,6 +5830,7 @@ pub fn fraktor_config_domain::units::MemoryUnit::bytes_per_unit(self) -> u128	co
 pub fn fraktor_config_domain::units::MemoryUnit::parse(unit: &[u8]) -> Result<Self, UnitError>	config-units-domain
 pub fn fraktor_config_kernel::Config::empty() -> Self	config-kernel-json
 pub fn fraktor_config_kernel::Config::entries(&self) -> Vec<(String, &ConfigValue)>	config-kernel-json
+pub fn fraktor_config_kernel::Config::from_env_overrides(env: &dyn EnvProvider) -> Result<Self, ConfigError>	config-kernel-env
 pub fn fraktor_config_kernel::Config::from_object(root: ConfigObject) -> Self	data-value
 pub fn fraktor_config_kernel::Config::get_bool(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_bool_list(&self, path: &str) -> Result<Vec<bool>, ConfigError>	config-kernel-json
@@ -5855,6 +5866,7 @@ pub fn fraktor_config_kernel::Config::parse_str_with_origin(input: &str, origin:
 pub fn fraktor_config_kernel::Config::render(&self, options: RenderOptions) -> String	config-kernel-json
 pub fn fraktor_config_kernel::Config::resolve(&self) -> Result<Self, ConfigError>	config-kernel-resolve
 pub fn fraktor_config_kernel::Config::resolve_with(&self, options: ResolveOptions) -> Result<Self, ConfigError>	config-kernel-resolve
+pub fn fraktor_config_kernel::Config::resolve_with_env(&self, options: ResolveOptions, env: &dyn EnvProvider) -> Result<Self, ConfigError>	config-kernel-env
 pub fn fraktor_config_kernel::Config::root(&self) -> &ConfigObject	stored-value
 pub fn fraktor_config_kernel::Config::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
 pub fn fraktor_config_kernel::render::RenderOptions::concise() -> Self	config-kernel-json
@@ -5867,10 +5879,12 @@ pub fn fraktor_config_kernel::resolve::ResolveOptions::max_bytes(self) -> u64	co
 pub fn fraktor_config_kernel::resolve::ResolveOptions::max_depth(self) -> usize	config-kernel-resolve
 pub fn fraktor_config_kernel::resolve::ResolveOptions::max_steps(self) -> u64	config-kernel-resolve
 pub fn fraktor_config_kernel::resolve::ResolveOptions::new() -> Self	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::use_env_fallback(self) -> bool	config-kernel-env
 pub fn fraktor_config_kernel::resolve::ResolveOptions::with_allow_unresolved(mut self, allow: bool) -> Self	config-kernel-resolve
 pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_bytes(mut self, max_bytes: u64) -> Self	config-kernel-resolve
 pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_depth(mut self, max_depth: usize) -> Self	config-kernel-resolve
 pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_steps(mut self, max_steps: u64) -> Self	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::with_use_env_fallback(mut self, use_env_fallback: bool) -> Self	config-kernel-env
 pub fn fraktor_config_kernel::value::BigInt::as_str(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::BigInt::parse(input: &str) -> Option<Self>	config-kernel-json
 pub fn fraktor_config_kernel::value::BigInt::source_text(&self) -> &str	stored-value
@@ -5920,6 +5934,8 @@ pub fn fraktor_config_kernel::value::Origin::resource(&self) -> Option<&str>	con
 pub fn fraktor_config_kernel::value::Origin::url(&self) -> Option<&str>	config-kernel-json
 pub fn fraktor_config_kernel::value::Origin::with_line(&self, line: usize) -> Self	stored-value
 pub fn fraktor_config_kernel::value::Unresolved::origin(&self) -> &Origin	config-kernel-resolve
+pub fn fraktor_config_port::EnvProvider::get(&self, name: &str) -> Result<Option<String>, EnvError>	config-kernel-env
+pub fn fraktor_config_port::EnvProvider::names_with_prefix(&self, prefix: &str) -> Result<Vec<String>, EnvError>	config-kernel-env
 pub fn fraktor_coordination::lease::Lease::acquire(&self) -> LeaseFuture	coordination-lease
 pub fn fraktor_coordination::lease::Lease::acquire_with_callback(&self, lease_lost: LeaseLostCallback) -> LeaseFuture	coordination-lease
 pub fn fraktor_coordination::lease::Lease::check_lease(&self) -> bool	coordination-lease
@@ -10059,6 +10075,10 @@ pub fraktor_config_domain::concat::ConcatKind::IndexedObject	config-concat-domai
 pub fraktor_config_domain::concat::ConcatKind::List	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
+pub fraktor_config_domain::env::EnvLookup::Blocked	config-kernel-env
+pub fraktor_config_domain::env::EnvLookup::Cut(usize)	config-kernel-env
+pub fraktor_config_domain::env::EnvLookup::List	config-kernel-env
+pub fraktor_config_domain::env::EnvLookup::Name	config-kernel-env
 pub fraktor_config_domain::env::MangleError::BufferTooSmall	config-env-domain
 pub fraktor_config_domain::env::MangleError::LongUnderscoreRun	config-env-domain
 pub fraktor_config_domain::include::IncludeError::BytesExceeded	config-include-limits
@@ -10157,6 +10177,7 @@ pub fraktor_config_domain::units::UnitError::UnknownUnit	config-units-domain
 pub fraktor_config_kernel::ConfigError::BadPath { text: String, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::BadValue { path: String, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::Cycle { chain: Vec<String> }	config-kernel-resolve
+pub fraktor_config_kernel::ConfigError::Env { reason: String }	config-kernel-env
 pub fraktor_config_kernel::ConfigError::ExpansionExceeded { limit: u64 }	config-kernel-resolve
 pub fraktor_config_kernel::ConfigError::Missing { path: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::NotResolved { path: String }	config-kernel-resolve
@@ -10176,7 +10197,9 @@ pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-ker
 pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConcatPart>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Copied { field: ConfigPath, value: Box<ConfigValue> }	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
-pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, origin: Origin }	config-kernel-resolve
+pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, list_suffix: bool, origin: Origin }	config-kernel-resolve
+pub fraktor_config_port::EnvError::NotUnicode { name: String }	config-kernel-env
+pub fraktor_config_port::EnvError::Unavailable { reason: String }	config-kernel-env
 pub fraktor_coordination::lease::LeaseError::AskTimedOut(AskTimeoutError)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::Failed(String)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::Other(Arc<dyn Error + Send + Sync>)	coordination-lease
@@ -13041,6 +13064,7 @@ pub struct fraktor_cluster_sharding_domain::coordinator::RegionShards<R, S>	data
 pub struct fraktor_cluster_sharding_domain::entity::AckTargets<A>	data-value
 pub struct fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError<A>	data-value
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
+pub struct fraktor_config_domain::env::FieldOrder	config-kernel-env
 pub struct fraktor_config_domain::env::ForceKeyMangling	config-env-domain
 pub struct fraktor_config_domain::env::ListIndexProbe	config-env-domain
 pub struct fraktor_config_domain::include::IncludeBudget	config-include-limits
@@ -14129,6 +14153,7 @@ pub trait fraktor_actor_typed_kernel::logging::LoggerOps: ActorLogger	typed-log-
 pub trait fraktor_actor_typed_kernel::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
 pub trait fraktor_cluster_domain::member::NodeKey: Ord + Clone	data-value
 pub trait fraktor_cluster_sharding_domain::allocation::VersionOrder	data-value
+pub trait fraktor_config_port::EnvProvider	config-kernel-env
 pub trait fraktor_coordination::lease::Lease: Send + Sync	coordination-lease
 pub trait fraktor_distributed_data_domain::lww_register::LwwRegisterClock<A>	data-value
 pub trait fraktor_distributed_data_domain::pruning_state::AddressedNode	data-value
