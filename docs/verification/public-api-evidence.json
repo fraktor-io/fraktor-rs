@@ -2876,6 +2876,17 @@
     "scope": "When a malformed element of a received selection fails the receiving actor with InvalidSelectionElementError. The lookup of a name fails on a uid that is no number, also after a fan-out. When a lookup finds nobody and no pattern has fanned out before, the path of the empty reference reads every element from the first to the last, so a bad uid behind the unresolved element and a name with a path separator fail the actor too. After a fan-out there is no empty reference: an unresolved name with a separator is dropped, and a bad uid behind an unresolved element is not read, both without a failure. The supervisor decides what follows a failure. The replay compares each outcome and the number of failures under a supervisor that chooses Resume, and only under that choice does the same actor go on. The Lean proofs cover the verdict on one element and the order of its checks for every input. A selection that the program tells itself is outside the contract."
   },
   "manifest-info": {
+    "lean": [
+      "tools/lean/product/ManifestInfo/Proofs.lean#check_refines",
+      "tools/lean/product/ManifestInfo/Proofs.lean#related_in_manifest_order",
+      "tools/lean/product/ManifestInfo/Proofs.lean#empty_updates_iff_uniform"
+    ],
+    "mbt": [
+      "manifest-info"
+    ],
+    "quint": [
+      "crates/actor/domain/specs/interface/manifest_info_contract.qnt#check"
+    ],
     "pbt": [
       "crates/actor/bundle/tests/manifest_info_spec.rs#the_message_names_the_newest_version_and_every_older_artifact"
     ],

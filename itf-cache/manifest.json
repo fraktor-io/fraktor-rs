@@ -20224,6 +20224,47 @@
       "qnt_closure_hash": "273e31521621e2768ad2428920efc50833e08729c2cbcfa4d8f63f490ff507cd",
       "itf_json_hash": "899c20b938a32bdda7761e2244703312e4fbfc30ea1ea83f176fcb1c76459793"
     },
+    "manifest_info_contract/init": {
+      "spec": "crates/actor/domain/specs/interface/manifest_info_contract.qnt",
+      "trace": "itf-cache/traces/manifest_info_contract/init.itf.json",
+      "kind": "run",
+      "main": "manifest_info_contract",
+      "init": "init",
+      "seed": "0x3571",
+      "max_samples": 40,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "ecdd783552c8feee6675204b1e3e7ce682394e897d1045f19223090da7dd0924",
+      "itf_json_hash": "1a9559df789541262a9ce7afa6d4c74828b5cb29ed0de3e816167b87ecd2dc4c"
+    },
+    "manifest_info_contract/mutantUnrelated": {
+      "spec": "crates/actor/domain/specs/interface/manifest_info_contract.qnt",
+      "trace": "itf-cache/traces/manifest_info_contract/mutantUnrelated.itf.json",
+      "kind": "run",
+      "main": "manifest_info_contract",
+      "init": "init",
+      "step": "mutantUnrelated",
+      "seed": "0x3571",
+      "max_samples": 40,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "ecdd783552c8feee6675204b1e3e7ce682394e897d1045f19223090da7dd0924",
+      "itf_json_hash": "3ffb873c9fb2ce9e612cd6b0259bd8aa7c5e093eb314b9b99d902c871cd90cab"
+    },
+    "manifest_info_contract/mutantUpdate": {
+      "spec": "crates/actor/domain/specs/interface/manifest_info_contract.qnt",
+      "trace": "itf-cache/traces/manifest_info_contract/mutantUpdate.itf.json",
+      "kind": "run",
+      "main": "manifest_info_contract",
+      "init": "init",
+      "step": "mutantUpdate",
+      "seed": "0x3571",
+      "max_samples": 40,
+      "max_steps": 5,
+      "mbt": true,
+      "qnt_closure_hash": "ecdd783552c8feee6675204b1e3e7ce682394e897d1045f19223090da7dd0924",
+      "itf_json_hash": "4e25049615f62dfc5ac802606f8f81a1501f517c1a8e8832951843a79a752eca"
+    },
     "mailbox_close_drain_impl/currentOrderTest": {
       "spec": "crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt",
       "trace": "itf-cache/traces/mailbox_close_drain_impl/currentOrderTest.itf.json",

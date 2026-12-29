@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/domain/specs/interface/manifest_info_contract.qnt",
+  "source": "crates/actor/bundle/tests/manifest_info_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "manifest_info_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "negative",
+  "test": "manifest_info_rejects_mutants"
+}

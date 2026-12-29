@@ -98,6 +98,8 @@ impl_def core.time.Duration.Insts.CoreCmpPartialOrdDuration :
     core.time.Duration.Insts.CoreCmpPartialOrdDuration
   le := core.cmp.PartialOrd.le.trait_default
     core.time.Duration.Insts.CoreCmpPartialOrdDuration
+  gt := core.cmp.PartialOrd.gt.trait_default
+    core.time.Duration.Insts.CoreCmpPartialOrdDuration
 }
 
 /-- Trait implementation: [core::time::{impl core::fmt::Debug for core::time::Duration}]
@@ -1836,6 +1838,8 @@ impl_def actor.address.Address.Insts.CoreCmpPartialOrdAddress :
   lt := core.cmp.PartialOrd.lt.trait_default
     actor.address.Address.Insts.CoreCmpPartialOrdAddress
   le := core.cmp.PartialOrd.le.trait_default
+    actor.address.Address.Insts.CoreCmpPartialOrdAddress
+  gt := core.cmp.PartialOrd.gt.trait_default
     actor.address.Address.Insts.CoreCmpPartialOrdAddress
 }
 
@@ -18503,5 +18507,240 @@ def timing.time_after_update.time_after_update
   if i >= 0#i64
   then ok now
   else ok current
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::older_artifacts]: loop body 0:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 91:4-97:5 -/
+@[rust_loop_body]
+def version.manifest_mismatch.ManifestMismatch.older_artifacts_loop.body
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpOrdInst : core.cmp.Ord V) (related : Slice (K × V)) (highest : V)
+  (updates : alloc.vec.Vec K) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec K) × Std.Usize) (alloc.vec.Vec K))
+  := do
+  let i1 := Slice.len related
+  if i < i1
+  then
+    let (t, t1) ← Slice.index_usize related i
+    let b ← corecmpOrdInst.eqInst.partialEqInst.ne t1 highest
+    let updates1 ← if b
+                     then alloc.vec.Vec.push updates t
+                     else ok updates
+    let i2 ← i + 1#usize
+    ok (cont (updates1, i2))
+  else ok (done updates)
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::older_artifacts]: loop 0:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 91:4-97:5 -/
+@[rust_loop]
+def version.manifest_mismatch.ManifestMismatch.older_artifacts_loop
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpOrdInst : core.cmp.Ord V) (related : Slice (K × V)) (highest : V)
+  (updates : alloc.vec.Vec K) (i : Std.Usize) :
+  Result (alloc.vec.Vec K)
+  := do
+  loop
+    (fun (updates1, i1) =>
+      version.manifest_mismatch.ManifestMismatch.older_artifacts_loop.body
+      coremarkerCopyInst corecmpOrdInst related highest updates1 i1)
+    (updates, i)
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::older_artifacts]:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 88:2-99:3 -/
+@[reducible]
+def version.manifest_mismatch.ManifestMismatch.older_artifacts
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpPartialEqInst : core.cmp.PartialEq K K) (coremarkerCopyInst1 :
+  core.marker.Copy V) (corecmpOrdInst : core.cmp.Ord V)
+  (related : Slice (K × V)) (highest : V) :
+  Result (alloc.vec.Vec K)
+  := do
+  version.manifest_mismatch.ManifestMismatch.older_artifacts_loop
+    coremarkerCopyInst corecmpOrdInst related highest (alloc.vec.Vec.new K)
+    0#usize
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::newest]: loop body 0:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 78:4-84:5 -/
+@[rust_loop_body]
+def version.manifest_mismatch.ManifestMismatch.newest_loop.body
+  {K : Type _} {V : Type _} (corecmpPartialEqInst : core.cmp.PartialEq K K)
+  (corecmpOrdInst : core.cmp.Ord V) (related : Slice (K × V)) (highest : V)
+  (i : Std.Usize) :
+  Result (ControlFlow (V × Std.Usize) V)
+  := do
+  let i1 := Slice.len related
+  if i < i1
+  then
+    let (_, version) ← Slice.index_usize related i
+    let b ← corecmpOrdInst.partialOrdInst.gt version highest
+    let highest1 ← if b
+                     then ok version
+                     else ok highest
+    let i2 ← i + 1#usize
+    ok (cont (highest1, i2))
+  else ok (done highest)
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::newest]: loop 0:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 78:4-84:5 -/
+@[rust_loop]
+def version.manifest_mismatch.ManifestMismatch.newest_loop
+  {K : Type _} {V : Type _} (corecmpPartialEqInst : core.cmp.PartialEq K K)
+  (corecmpOrdInst : core.cmp.Ord V) (related : Slice (K × V)) (highest : V)
+  (i : Std.Usize) :
+  Result V
+  := do
+  loop
+    (fun (highest1, i1) =>
+      version.manifest_mismatch.ManifestMismatch.newest_loop.body
+      corecmpPartialEqInst corecmpOrdInst related highest1 i1)
+    (highest, i)
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::newest]:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 75:2-86:3 -/
+def version.manifest_mismatch.ManifestMismatch.newest
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpPartialEqInst : core.cmp.PartialEq K K) (coremarkerCopyInst1 :
+  core.marker.Copy V) (corecmpOrdInst : core.cmp.Ord V)
+  (related : Slice (K × V)) :
+  Result V
+  := do
+  let (_, highest) ← Slice.index_usize related 0#usize
+  version.manifest_mismatch.ManifestMismatch.newest_loop corecmpPartialEqInst
+    corecmpOrdInst related highest 1#usize
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::listed]: loop body 0:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 53:4-60:3 -/
+@[rust_loop_body]
+def version.manifest_mismatch.ManifestMismatch.listed_loop.body
+  {K : Type _} (corecmpPartialEqInst : core.cmp.PartialEq K K)
+  (dependencies : Slice K) (artifact : K) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len dependencies
+  if i < i1
+  then
+    let t ← Slice.index_usize dependencies i
+    let b ← corecmpPartialEqInst.eq t artifact
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::listed]: loop 0:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 53:4-60:3 -/
+@[rust_loop]
+def version.manifest_mismatch.ManifestMismatch.listed_loop
+  {K : Type _} (corecmpPartialEqInst : core.cmp.PartialEq K K)
+  (dependencies : Slice K) (artifact : K) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => version.manifest_mismatch.ManifestMismatch.listed_loop.body
+      corecmpPartialEqInst dependencies artifact i1)
+    i
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::listed]:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 51:2-60:3 -/
+@[reducible]
+def version.manifest_mismatch.ManifestMismatch.listed
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpPartialEqInst : core.cmp.PartialEq K K) (coremarkerCopyInst1 :
+  core.marker.Copy V) (corecmpOrdInst : core.cmp.Ord V)
+  (dependencies : Slice K) (artifact : K) :
+  Result Bool
+  := do
+  version.manifest_mismatch.ManifestMismatch.listed_loop corecmpPartialEqInst
+    dependencies artifact 0#usize
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::related_entries]: loop body 0:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 65:4-71:5 -/
+@[rust_loop_body]
+def version.manifest_mismatch.ManifestMismatch.related_entries_loop.body
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpPartialEqInst : core.cmp.PartialEq K K) (coremarkerCopyInst1 :
+  core.marker.Copy V) (corecmpOrdInst : core.cmp.Ord V)
+  (dependencies : Slice K) (versions : Slice (K × V))
+  (related : alloc.vec.Vec (K × V)) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (K × V)) × Std.Usize) (alloc.vec.Vec (K
+    × V)))
+  := do
+  let i1 := Slice.len versions
+  if i < i1
+  then
+    let (t, t1) ← Slice.index_usize versions i
+    let b ←
+      version.manifest_mismatch.ManifestMismatch.listed coremarkerCopyInst
+        corecmpPartialEqInst coremarkerCopyInst1 corecmpOrdInst dependencies t
+    let related1 ←
+      if b
+      then alloc.vec.Vec.push related (t, t1)
+      else ok related
+    let i2 ← i + 1#usize
+    ok (cont (related1, i2))
+  else ok (done related)
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::related_entries]: loop 0:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 65:4-71:5 -/
+@[rust_loop]
+def version.manifest_mismatch.ManifestMismatch.related_entries_loop
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpPartialEqInst : core.cmp.PartialEq K K) (coremarkerCopyInst1 :
+  core.marker.Copy V) (corecmpOrdInst : core.cmp.Ord V)
+  (dependencies : Slice K) (versions : Slice (K × V))
+  (related : alloc.vec.Vec (K × V)) (i : Std.Usize) :
+  Result (alloc.vec.Vec (K × V))
+  := do
+  loop
+    (fun (related1, i1) =>
+      version.manifest_mismatch.ManifestMismatch.related_entries_loop.body
+      coremarkerCopyInst corecmpPartialEqInst coremarkerCopyInst1
+      corecmpOrdInst dependencies versions related1 i1)
+    (related, i)
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::related_entries]:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 62:2-73:3 -/
+@[reducible]
+def version.manifest_mismatch.ManifestMismatch.related_entries
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpPartialEqInst : core.cmp.PartialEq K K) (coremarkerCopyInst1 :
+  core.marker.Copy V) (corecmpOrdInst : core.cmp.Ord V)
+  (dependencies : Slice K) (versions : Slice (K × V)) :
+  Result (alloc.vec.Vec (K × V))
+  := do
+  version.manifest_mismatch.ManifestMismatch.related_entries_loop
+    coremarkerCopyInst corecmpPartialEqInst coremarkerCopyInst1 corecmpOrdInst
+    dependencies versions (alloc.vec.Vec.new (K × V)) 0#usize
+
+/-- [fraktor_actor_domain::version::manifest_mismatch::{fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch<K, V>}::check]:
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 37:2-49:3
+    Visibility: public -/
+def version.manifest_mismatch.ManifestMismatch.check
+  {K : Type _} {V : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (corecmpPartialEqInst : core.cmp.PartialEq K K) (coremarkerCopyInst1 :
+  core.marker.Copy V) (corecmpOrdInst : core.cmp.Ord V)
+  (dependencies : Slice K) (versions : Slice (K × V)) :
+  Result (Option (version.manifest_mismatch.ManifestMismatch K V))
+  := do
+  let related ←
+    version.manifest_mismatch.ManifestMismatch.related_entries
+      coremarkerCopyInst corecmpPartialEqInst coremarkerCopyInst1
+      corecmpOrdInst dependencies versions
+  let b ← alloc.vec.Vec.is_empty related
+  if b
+  then ok none
+  else
+    let s := alloc.vec.Vec.deref related
+    let highest ←
+      version.manifest_mismatch.ManifestMismatch.newest coremarkerCopyInst
+        corecmpPartialEqInst coremarkerCopyInst1 corecmpOrdInst s
+    let s1 := alloc.vec.Vec.deref related
+    let updates ←
+      version.manifest_mismatch.ManifestMismatch.older_artifacts
+        coremarkerCopyInst corecmpPartialEqInst coremarkerCopyInst1
+        corecmpOrdInst s1 highest
+    let b1 ← alloc.vec.Vec.is_empty updates
+    if b1
+    then ok none
+    else ok (some { highest, related, updates })
 
 end fraktor_actor_domain

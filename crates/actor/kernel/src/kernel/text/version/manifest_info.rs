@@ -18,6 +18,8 @@
 
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
+use fraktor_actor_domain::version::ManifestMismatch;
+
 use super::Version;
 
 /// Checks the versions of artifacts that belong together.
@@ -41,18 +43,13 @@ impl ManifestInfo {
   /// Mirrors `ManifestInfo.checkSameVersion` (`ManifestInfo.scala:73-97`).
   #[must_use]
   pub fn check_same_version(product_name: &str, dependencies: &[&str], versions: &[(&str, Version)]) -> Option<String> {
-    let found: Vec<_> = versions.iter().filter(|(artifact, _)| dependencies.contains(artifact)).collect();
+    let entries: Vec<_> = versions.iter().map(|(artifact, version)| (*artifact, version)).collect();
+    let ManifestMismatch { highest, related, updates } = ManifestMismatch::check(dependencies, &entries)?;
+    let to_be_updated = updates.join(", ");
     let mut by_version: BTreeMap<&Version, Vec<&str>> = BTreeMap::new();
-    for (artifact, version) in &found {
+    for (artifact, version) in related {
       by_version.entry(version).or_default().push(artifact);
     }
-    if by_version.len() < 2 {
-      return None;
-    }
-    let (&highest, _) = by_version.last_key_value()?;
-    let to_be_updated: Vec<&str> =
-      found.iter().filter(|(_, version)| version != highest).map(|(artifact, _)| *artifact).collect();
-    let to_be_updated = to_be_updated.join(", ");
     let grouped: Vec<String> = by_version
       .iter_mut()
       .map(|(version, artifacts)| {

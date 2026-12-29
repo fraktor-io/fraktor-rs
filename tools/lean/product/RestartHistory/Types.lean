@@ -1358,4 +1358,13 @@ inductive supervision.supervision_policy.SupervisionPolicy where
 @[reducible]
 def timing.max_increment.MaxIncrement := Std.I64
 
+/-- [fraktor_actor_domain::version::manifest_mismatch::ManifestMismatch]
+    Source: 'crates/actor/domain/src/version/manifest_mismatch.rs', lines 24:0-31:1
+    Visibility: public -/
+structure version.manifest_mismatch.ManifestMismatch (K : Type _) (V : Type _)
+  where
+  highest : V
+  related : alloc.vec.Vec (K × V)
+  updates : alloc.vec.Vec K
+
 end fraktor_actor_domain

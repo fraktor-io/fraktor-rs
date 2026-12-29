@@ -41,3 +41,4 @@ pub mod routing;
 pub mod serialization;
 pub mod supervision;
 pub mod timing;
+pub mod version;
