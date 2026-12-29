@@ -250,7 +250,7 @@ pub const fn fraktor_actor_domain::executor::PoolDrainDecision::decide(input: Po
 pub const fn fraktor_actor_domain::executor::QueueRescue::is_reserved(self) -> bool	queue-rescue
 pub const fn fraktor_actor_domain::executor::QueueRescue::leave(self, others: usize, closed: bool, waiting: usize) -> QueueLeaveDecision	queue-rescue
 pub const fn fraktor_actor_domain::executor::QueueRescue::retire(self, closed: bool) -> Self	queue-rescue
-pub const fn fraktor_actor_domain::executor::QueueRescue::retires_workers(self) -> bool	queue-rescue
+pub const fn fraktor_actor_domain::executor::QueueRescue::retires_workers(self, running: usize) -> bool	queue-rescue
 pub const fn fraktor_actor_domain::executor::RunsBeforeYield::end_run(&mut self) -> bool	runs-before-yield
 pub const fn fraktor_actor_domain::executor::RunsBeforeYield::new(runs_per_yield: u32) -> Self	runs-before-yield
 pub const fn fraktor_actor_domain::executor::TerminationSettleDecision::decide(input: TerminationSettleInput) -> Self	termination-settle

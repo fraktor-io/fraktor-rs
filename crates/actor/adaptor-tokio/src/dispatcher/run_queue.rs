@@ -140,13 +140,13 @@ impl RunQueue {
   }
 
   /// Notes that the run of the last task is over if the worker `has_run` one,
-  /// and gives it the oldest task that waits, unless the runtime has ended.
+  /// and gives it the oldest task that waits, unless the workers can retire.
   pub(super) fn next(&self, has_run: bool) -> Next {
     let mut state = self.lock();
     if has_run {
       state.running -= 1;
     }
-    if state.rescue.retires_workers() {
+    if state.rescue.retires_workers(state.running) {
       return Next::Leave;
     }
     match state.tasks.pop_front() {
@@ -160,11 +160,10 @@ impl RunQueue {
   }
 
   /// Registers `call` for the next ring, unless a task has arrived since the
-  /// worker found the queue empty, the queue has been closed, or the runtime has
-  /// ended.
+  /// worker found the queue empty, the queue has closed, or the workers can retire.
   pub(super) fn rest(&self, call: Pin<&mut OwnedNotified>) -> bool {
     let mut state = self.lock();
-    if state.closed || state.rescue.retires_workers() || !state.tasks.is_empty() {
+    if state.closed || state.rescue.retires_workers(state.running) || !state.tasks.is_empty() {
       return false;
     }
     call.enable();
@@ -182,6 +181,10 @@ impl RunQueue {
   pub(super) fn close(&self) {
     let mut state = self.lock();
     state.closed = true;
+    self.wake_all(state);
+  }
+
+  fn wake_all(&self, mut state: MutexGuard<'_, QueueState>) {
     state.resting = 0;
     drop(state);
     self.bell.notify_waiters();
@@ -193,19 +196,14 @@ impl RunQueue {
     state.running >= state.workers
   }
 
-  /// Retires the workers with threads of their own, because the runtime has ended.
-  /// Each one ends its current task and leaves the others to the last one.
-  ///
-  /// The workers of a closed queue go on until it is empty.
+  /// Marks the entered workers for retirement when their runtime ends first.
+  /// If any task still runs, the last one to finish wakes the sleepers in `leave`.
   pub(super) fn retire(&self) {
     let mut state = self.lock();
     state.rescue = state.rescue.retire(state.closed);
-    if !state.rescue.retires_workers() {
-      return;
+    if state.rescue.retires_workers(state.running) {
+      self.wake_all(state);
     }
-    state.resting = 0;
-    drop(state);
-    self.bell.notify_waiters();
   }
 
   /// Takes a worker off.
@@ -222,7 +220,12 @@ impl RunQueue {
     let mut state = self.lock();
     state.workers -= 1;
     match state.rescue.leave(state.workers, state.closed, state.tasks.len()) {
-      | QueueLeaveDecision::LeaveToOthers => return None,
+      | QueueLeaveDecision::LeaveToOthers => {
+        if state.resting > 0 && state.rescue.retires_workers(state.running) {
+          self.wake_all(state);
+        }
+        return None;
+      },
       | QueueLeaveDecision::Rescue => {
         state.rescue = QueueRescue::Reserved;
         state.workers = 1;

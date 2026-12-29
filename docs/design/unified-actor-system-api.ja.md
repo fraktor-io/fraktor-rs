@@ -249,7 +249,7 @@ Typed のバンドルは `fraktor-actor` をリンクする（`crates/actor-type
 **Tokio のランタイムが先に終わる場合。** いまは最後のワーカーが `RunQueue::leave` を呼ぶと、キューを閉じて残りのタスクを捨てる（`crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs:163-176`）。PR-3 では、ワーカーがキューを離れるまでの処理を次のように分ける。
 
 - `RunOnWorkers` では、[Tokio の終了時](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Runtime.html#shutdown)にワーカーの future が drop される。各ワーカーの `Worker::drop` が `leave` を呼ぶ（`crates/actor/adaptor-tokio/src/dispatcher/worker.rs:118-120`）。
-- `RunOnEnteredThreads` では、専用スレッドが [`Handle::enter`](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Handle.html#method.enter) でランタイムのコンテキストに入る。スレッドを所有するのは executor である。終了を通知するため、`on_threads` はキューへの弱参照を持つガードを作り、待機する Tokio タスクに渡す。最初の poll より前にキャンセルされても通知できるよう、ガードはタスクの起動前に用意する。ガードが drop されると、専用スレッドのワーカーに終了を指示し、待機中のワーカーを起こす。各ワーカーは実行中の処理を終え、新たなタスクを取らずにキューを離れる。救済用にキューは開いたままにする。
+- `RunOnEnteredThreads` では、専用スレッドが [`Handle::enter`](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Handle.html#method.enter) でランタイムのコンテキストに入る。スレッドを所有するのは executor である。終了を通知するため、`on_threads` はキューへの弱参照を持つガードを作り、待機する Tokio タスクに渡す。最初の poll より前にキャンセルされても通知できるよう、ガードはタスクの起動前に用意する。ガードが drop されると、専用スレッドのワーカーに終了を指示する。実行中のタスクが後続のタスクを待っている場合に備え、ほかのワーカーは引き続きタスクを受け取る。実行中のタスクがなくなった時点で、待機中のワーカーを起こし、全員がキューを離れる。救済用にキューは開いたままにする。
 
 どちらの場合も、キューが開いていれば、最後のワーカーがキューのロックを保持したまま救済スレッド 1 本の起動を予約する。ロックを放してから起動し、残りのタスクと以後のタスクを Tokio に頼らず実行する。executor の `shutdown()` が先なら、キューを閉じてからガードのタスクをキャンセルする。ガードは閉じたキューには何もしない。ワーカーは受け付けたタスクを実行してから終了し、救済スレッドは起動しない。救済スレッドを起動できなければ、これまでどおり `leave` がキューを閉じて残りのタスクを解放する。
 
@@ -404,7 +404,7 @@ setup が持つランタイムは 1 つまで、という規則は trait オブ�
 |---|---|
 | dispatcher をすべてプールで動かすシステムが、`tell`、`ask` の期限切れ、receive timeout、`terminate()`、終了コールバックを、誰も動かさずに終えられること（前提の確認） | PR-4a |
 | `impl<S: Setup> From<S> for ActorSystemSetup` が、標準の包括的な `From` の実装と衝突せずにコンパイルできること | PR-1 |
-| `current_thread` と 1 ワーカーのマルチスレッド版では、最初の poll より前でもガードのタスクをキャンセルすると専用スレッドが終了すること。2 ワーカー以上ではワーカーの future が drop されること。どちらも executor が開いていれば、最後の `RunQueue::leave` が救済スレッドを 1 本だけ起動すること。 | PR-3 |
+| `current_thread` と 1 ワーカーのマルチスレッド版では、最初の poll より前でもガードのタスクをキャンセルすると専用スレッドに終了が通知されること。executor の終了処理中でも、実行中のタスクが待つ後続のタスクが動くこと。2 ワーカー以上ではワーカーの future が drop されること。どちらも executor が開いていれば、最後の `RunQueue::leave` が救済スレッドを 1 本だけ起動すること。 | PR-3 |
 | `RunOnEnteredThreads` のときに `uses_async_pool_for_drop` が `true` になること | PR-3 |
 | 1 ワーカーの Tokio で多数のアクターを作るコストの、変更前と変更後の値。#2321 は、#2446 が終わる前にアクターをスレッドへ移すと作成が遅くなると報告している。 | PR-3 |
 | 4.1 節の import を使い、setup を明示しない Classic と Typed のバイナリを別々に実行する。どちらの `create` でも `std` の既定が 1 件だけ見つかること。ガイドには両方のリンク方法を載せる。 | PR-6b |

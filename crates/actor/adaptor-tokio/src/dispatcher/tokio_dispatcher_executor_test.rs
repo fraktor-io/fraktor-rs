@@ -446,16 +446,11 @@ fn the_end_of_the_runtime_retires_the_entered_threads_and_starts_one_other() {
   const TASKS: usize = 100;
   for runtime in one_worker_runtimes() {
     let executor = entered(&runtime, WORKERS);
-    let release = hold(&executor, 1);
     // The runtime has not polled the watch yet when the test is its only thread.
     drop(runtime);
-    wait_until("the idle threads leave", || executor.is_at_full_throttle());
     let (sender, received) = channel();
     (0..TASKS).for_each(|_| submit_name(&executor, &sender));
-    assert!(received.recv_timeout(dilated(QUIET)).is_err(), "a retired thread takes no further task");
-    drop(release);
-    (0..TASKS).for_each(|_| submit_name(&executor, &sender));
-    let names: BTreeSet<_> = (0..2 * TASKS).map(|_| receive(&received, "every task runs")).collect();
+    let names: BTreeSet<_> = (0..TASKS).map(|_| receive(&received, "every task runs")).collect();
     assert_eq!(names, BTreeSet::from([Some("entered-4".to_owned())]), "one thread after the first {WORKERS}");
 
     let queue = Arc::downgrade(&executor.queue);
