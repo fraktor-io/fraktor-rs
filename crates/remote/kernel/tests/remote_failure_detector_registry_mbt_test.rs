@@ -18,26 +18,46 @@
 //! `DefaultFailureDetectorRegistry` with `PhiAccrualFailureDetector`, and reads the warnings from the event
 //! stream of an actor system.
 //!
-//! A call that overlaps a heartbeat runs while that heartbeat reads its clock: after it read the registry
-//! and before it replaces the detector. Real threads are in `default_failure_detector_registry_test.rs`.
+//! Where a call overlaps a heartbeat, the harness lets it run inside that heartbeat:
+//!
+//! - A heartbeat that warns lets the other one run from its warning, so after it read the state of the detector
+//!   and before it replaces it. The compare-and-set then fails, and the heartbeat starts again.
+//! - A first heartbeat lets the other call run while the new detector reads its clock, so inside the creation.
+//!   Another first heartbeat is on a thread of its own, because it has to wait for the creation to end.
+//! - A removal of the detector runs while the heartbeat reads the clock, so after it looked the detector up.
+//!
+//! Without a warning nothing of the caller runs between the two accesses to the state. The other heartbeat then
+//! runs at the clock too. More threads are in `default_failure_detector_registry_test.rs`.
 
 extern crate fraktor_remote_testkit;
 
 mod support {
   mod serializing_system;
+  mod test_time;
   mod warnings;
 
   pub(super) use serializing_system::start_system;
+  pub(super) use test_time::TestTime;
   pub(super) use warnings::Warnings;
 }
 
 use std::{
-  cell::{Cell, RefCell},
+  cell::RefCell,
   rc::Rc,
+  sync::{
+    atomic::{AtomicU64, AtomicUsize, Ordering},
+    mpsc::{sync_channel, RecvTimeoutError},
+    Arc, Mutex,
+  },
+  thread::{self, JoinHandle},
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, logging::Warning},
+  event::EventClass,
+  message::Message,
+};
 use fraktor_remote_kernel::kernel::failure_detector::{
   phi_accrual_failure_detector::{PhiAccrualFailureDetector, PhiAccrualSettings},
   DefaultFailureDetectorRegistry, FailureDetector,
@@ -50,16 +70,27 @@ use quint_connect::{
 };
 use serde::{de::Error, Deserialize, Deserializer, Serialize};
 use serde_json::{to_value, Value};
-use support::{start_system, Warnings};
+use support::{start_system, TestTime, Warnings};
 
 const SPEC: &str = "specs/interface/remote_failure_detector_registry_contract.qnt";
 const SEED: &str = "0x2805";
+/// Two thirds of the pause of 8 milliseconds, in whole milliseconds.
+const WARNING_INTERVAL: u64 = 4;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "tag")]
 enum Resource {
   First,
   Second,
+}
+
+impl Resource {
+  fn other(self) -> Self {
+    match self {
+      | Self::First => Self::Second,
+      | Self::Second => Self::First,
+    }
+  }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -109,33 +140,65 @@ struct Observation {
   second: Detector,
   warnings: Vec<Warned>,
   answer: Answer,
+  #[serde(deserialize_with = "integer")]
+  created: u64,
 }
 
-type Overlapping = Rc<RefCell<Option<Box<dyn FnOnce()>>>>;
+type Call = Box<dyn FnOnce() + Send>;
+
+/// The call that overlaps the next heartbeat, until it runs.
+#[derive(Clone, Default)]
+struct Overlapping(Arc<Mutex<Option<Call>>>);
+
+impl Overlapping {
+  fn arm(&self, call: impl FnOnce() + Send + 'static) {
+    let waiting = self.0.lock().expect("the call").replace(Box::new(call));
+    assert!(waiting.is_none(), "one call at a time");
+  }
+
+  fn run(&self) {
+    let call = self.0.lock().expect("the call").take();
+    if let Some(call) = call {
+      call();
+    }
+  }
+
+  fn is_done(&self) -> bool {
+    self.0.lock().expect("the call").is_none()
+  }
+}
 
 /// A manual clock that runs one other call when it is read.
 #[derive(Clone, Default)]
 struct OverlapClock {
-  millis: Rc<Cell<u64>>,
+  millis: Arc<AtomicU64>,
   overlapping: Overlapping,
+}
+
+impl OverlapClock {
+  fn now_ms(&self) -> u64 {
+    self.millis.load(Ordering::SeqCst)
+  }
 }
 
 impl RemoteClockPort for OverlapClock {
   fn now_nanos(&self) -> u64 {
-    let overlapping = self.overlapping.borrow_mut().take();
-    if let Some(call) = overlapping {
-      call();
-    }
-    self.millis.get() * 1_000_000
+    let now = self.now_ms() * 1_000_000;
+    self.overlapping.run();
+    now
   }
 }
 
 type PhiDetector = PhiAccrualFailureDetector<OverlapClock>;
-type Registry = DefaultFailureDetectorRegistry<Resource, Box<dyn Fn() -> PhiDetector>, PhiDetector>;
+type Factory = Box<dyn Fn() -> PhiDetector + Send + Sync>;
+type Registry = DefaultFailureDetectorRegistry<Resource, Factory, PhiDetector>;
 
 struct Harness {
   clock: OverlapClock,
-  registry: Rc<Registry>,
+  /// Runs one other call when a warning is published.
+  at_warning: Overlapping,
+  registry: Arc<Registry>,
+  created: Arc<AtomicUsize>,
   warnings: Warnings,
   warned: Vec<Warned>,
   answer: Answer,
@@ -146,7 +209,14 @@ impl Harness {
   fn new() -> Self {
     let mut system = start_system();
     let warnings = Warnings::of(&mut system);
-    let clock = OverlapClock::default();
+    let (clock, at_warning) = (OverlapClock::default(), Overlapping::default());
+    let overlapping = at_warning.clone();
+    let subscriber = system.function_ref("overlap", move |_, message: Message| {
+      if message.is::<Warning>() {
+        overlapping.run();
+      }
+    });
+    assert!(system.event_stream().subscribe(Some(subscriber), EventClass::of::<Warning>()));
     // The threshold of the model is two standard deviations above the mean.
     let settings = PhiAccrualSettings::default()
       .with_threshold(PhiDetector::phi_for(2, 0.0, 1.0))
@@ -156,35 +226,83 @@ impl Harness {
       .expect("valid settings")
       .with_acceptable_heartbeat_pause(Duration::from_millis(8));
     let (factory_clock, events) = (clock.clone(), system.event_stream());
-    let factory: Box<dyn Fn() -> PhiDetector> = Box::new(move || {
+    let created = Arc::new(AtomicUsize::new(0));
+    let count = created.clone();
+    let factory: Factory = Box::new(move || {
+      count.fetch_add(1, Ordering::SeqCst);
       let detector = PhiAccrualFailureDetector::new(settings, factory_clock.clone()).expect("valid settings");
       detector.with_event_stream(events.clone())
     });
-    let registry = Rc::new(DefaultFailureDetectorRegistry::new(factory, |resource| format!("{resource:?}")));
-    Self { clock, registry, warnings, warned: Vec::new(), answer: Answer::NotAsked, _system: system }
+    let registry = Arc::new(DefaultFailureDetectorRegistry::new(factory, |resource| format!("{resource:?}")));
+    Self {
+      clock,
+      at_warning,
+      registry,
+      created,
+      warnings,
+      warned: Vec::new(),
+      answer: Answer::NotAsked,
+      _system: system,
+    }
   }
 
-  fn heartbeat_overlapped_by(&self, resource: Resource, call: fn(&Registry, Resource)) {
-    let registry = Rc::clone(&self.registry);
-    *self.clock.overlapping.borrow_mut() = Some(Box::new(move || call(&registry, resource)));
+  /// A heartbeat that the other call overlaps from `seam`.
+  fn heartbeat_with(&self, seam: &Overlapping, resource: Resource, call: impl FnOnce(&Arc<Registry>) + Send + 'static) {
+    let registry = Arc::clone(&self.registry);
+    seam.arm(move || call(&registry));
     self.registry.heartbeat(resource);
-    assert!(self.clock.overlapping.borrow().is_none(), "the other call ran during the heartbeat");
+    assert!(seam.is_done(), "the other call ran during the heartbeat");
+  }
+
+  fn overlap_heartbeats(&self, resource: Resource) {
+    match self.detector(resource) {
+      | Detector::Absent => self.overlap_first_heartbeats(resource),
+      | Detector::Monitored { value } => {
+        let warns = value.age >= WARNING_INTERVAL && self.registry.is_available(&resource);
+        let seam = if warns { &self.at_warning } else { &self.clock.overlapping };
+        self.heartbeat_with(seam, resource, move |registry| registry.heartbeat(resource));
+      },
+    }
+  }
+
+  fn overlap_first_heartbeats(&self, resource: Resource) {
+    let second: Arc<Mutex<Option<JoinHandle<()>>>> = Arc::default();
+    let slot = Arc::clone(&second);
+    self.heartbeat_with(&self.clock.overlapping, resource, move |registry| {
+      let registry = Arc::clone(registry);
+      let (done, is_done) = sync_channel(1);
+      let thread = thread::spawn(move || {
+        registry.heartbeat(resource);
+        done.send(()).unwrap_or_default();
+      });
+      let early = is_done.recv_timeout(TestTime::dilated(Duration::from_millis(5)));
+      assert_eq!(early, Err(RecvTimeoutError::Timeout), "the second heartbeat waits for the creation");
+      *slot.lock().expect("the thread") = Some(thread);
+    });
+    let thread = second.lock().expect("the thread").take().expect("a second heartbeat");
+    thread.join().expect("the second heartbeat");
   }
 
   fn apply(&mut self, step: &dyn StepView) -> QuintResult {
     let resource =
       || Resource::deserialize(step.nondet_pick("resource").expect("a resource").clone()).expect("a known resource");
     self.answer = Answer::NotAsked;
+    self.created.store(0, Ordering::SeqCst);
     match step.action_taken() {
       | "Init" => *self = Self::new(),
       | "Advance" => {
         let delta = u64::deserialize(step.nondet_pick("delta").expect("a delta").clone())?;
-        self.clock.millis.set(self.clock.millis.get() + delta);
+        self.clock.millis.fetch_add(delta, Ordering::SeqCst);
       },
       | "Heartbeat" => self.registry.heartbeat(resource()),
-      | "HeartbeatsOverlap" => self.heartbeat_overlapped_by(resource(), Registry::heartbeat),
+      | "HeartbeatsOverlap" => self.overlap_heartbeats(resource()),
       | "RemoveOverlapsHeartbeat" => {
-        self.heartbeat_overlapped_by(resource(), |registry, resource| registry.remove(&resource));
+        let resource = resource();
+        self.heartbeat_with(&self.clock.overlapping, resource, move |registry| registry.remove(&resource));
+      },
+      | "RemoveOverlapsCreation" => {
+        let resource = resource();
+        self.heartbeat_with(&self.clock.overlapping, resource, move |registry| registry.remove(&resource.other()));
       },
       | "IsAvailable" => self.answer = Answer::Available { value: self.registry.is_available(&resource()) },
       | "IsMonitoring" => self.answer = Answer::Monitoring { value: self.registry.is_monitoring(&resource()) },
@@ -208,9 +326,10 @@ impl Harness {
   fn detector(&self, resource: Resource) -> Detector {
     let Some(detector) = self.registry.detector(&resource) else { return Detector::Absent };
     assert!(detector.is_monitoring(), "a registered detector has a heartbeat");
-    let intervals = detector.history().intervals();
+    let history = detector.history();
+    let intervals = history.intervals();
     let (oldest, latest) = (intervals[0], intervals[1]);
-    let age = self.clock.millis.get() - detector.last_timestamp_ms().expect("a heartbeat");
+    let age = self.clock.now_ms() - detector.last_timestamp_ms().expect("a heartbeat");
     Detector::Monitored { value: Monitoring { oldest, latest, age } }
   }
 
@@ -220,6 +339,7 @@ impl Harness {
       second: self.detector(Resource::Second),
       warnings: self.warned.clone(),
       answer: self.answer.clone(),
+      created: self.created.load(Ordering::SeqCst) as u64,
     }
   }
 }
@@ -349,6 +469,7 @@ fn replay_runs(mode: ReplayMode) {
     ("overlappingFirstHeartbeatsShareADetectorTest", 2),
     ("overlappingHeartbeatsBothCountTest", 4),
     ("removalWinsOverAHeartbeatTest", 5),
+    ("creationUndoesAnOverlappingRemovalTest", 5),
   ] {
     assert_eq!(replay(run, mode), Ok(states), "{run}");
   }
@@ -385,6 +506,11 @@ fn reject_mutants(mode: ReplayMode) {
     (
       "mutantCreatesTwoDetectorsTest",
       r#"step 1 HeartbeatsOverlap.first: expected {"tag":"Monitored","value":{"age":0,"latest":5,"oldest":3}}, got {"tag":"Monitored","value":{"age":0,"latest":0,"oldest":5}}"#,
+    ),
+    ("mutantAsksTheFactoryTwiceTest", "step 1 HeartbeatsOverlap.created: expected 2, got 1"),
+    (
+      "mutantCreationKeepsARemovalTest",
+      r#"step 2 RemoveOverlapsCreation.first: expected {"tag":"Absent"}, got {"tag":"Monitored","value":{"age":0,"latest":5,"oldest":3}}"#,
     ),
     (
       "mutantRevivesARemovedDetectorTest",

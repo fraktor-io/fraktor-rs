@@ -61,7 +61,7 @@ impl FailureDetector for NodeDetector {
     true
   }
 
-  fn heartbeat(&mut self) {}
+  fn heartbeat(&self) {}
 }
 
 type Factory = Box<dyn FnMut() -> NodeDetector>;

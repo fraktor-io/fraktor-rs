@@ -90,7 +90,7 @@ impl FailureDetector for Detector {
   fn is_monitoring(&self) -> bool {
     self.inner.is_monitoring()
   }
-  fn heartbeat(&mut self) {
+  fn heartbeat(&self) {
     self.inner.heartbeat();
     self.events.send(Event::Sample).unwrap();
   }

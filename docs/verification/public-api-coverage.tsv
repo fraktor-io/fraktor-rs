@@ -1463,8 +1463,6 @@ pub const fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::new(mess
 pub const fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::new(factory: F) -> Self	remote-failure-detector-runtime
 pub const fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::with_resource_name(mut self, resource_name: fn (&K) -> String) -> Self	remote-failure-detector-registry
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::intervals(&self) -> &VecDeque<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::history(&self) -> &HeartbeatHistory	stored-value
-pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::last_timestamp_ms(&self) -> Option<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::default_settings() -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_acceptable_heartbeat_pause(mut self, acceptable_heartbeat_pause: Duration) -> Self	remote-failure-detector-settings
 pub const fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualSettings::with_first_heartbeat_estimate(mut self, estimate: Duration) -> Result<Self, FailureDetectorError>	remote-failure-detector-settings
@@ -6770,7 +6768,7 @@ pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRe
 pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::new(detector_factory: F, resource_name: fn (&K) -> String) -> Self	remote-failure-detector-registry
 pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::remove(&self, resource: &K)	remote-failure-detector-registry
 pub fn fraktor_remote_kernel::kernel::failure_detector::DefaultFailureDetectorRegistry::reset(&self)	remote-failure-detector-registry
-pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::heartbeat(&mut self)	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::heartbeat(&self)	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::is_available(&self) -> bool	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::is_monitoring(&self) -> bool	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::set_address(&mut self, _address: &str)	remote-failure-detector-registry
@@ -6785,6 +6783,8 @@ pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_dete
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::push(&mut self, interval_ms: u64)	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::std_deviation(&self) -> f64	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::HeartbeatHistory::variance(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::history(&self) -> HeartbeatHistory	stored-value
+pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::last_timestamp_ms(&self) -> Option<u64>	stored-value
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::new(settings: PhiAccrualSettings, clock: C) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::phi(&self) -> f64	remote-failure-detector-runtime
 pub fn fraktor_remote_kernel::kernel::failure_detector::phi_accrual_failure_detector::PhiAccrualFailureDetector::phi_for(time_diff_ms: i64, mean_ms: f64, std_deviation_ms: f64) -> f64	remote-failure-detector-runtime

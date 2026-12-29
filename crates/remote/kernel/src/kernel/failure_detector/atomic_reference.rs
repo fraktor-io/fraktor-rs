@@ -17,7 +17,8 @@
 //! A reference that is replaced as a whole (`DefaultFailureDetectorRegistry.scala:29`,
 //! `PhiAccrualFailureDetector.scala:134`).
 
-use core::mem;
+use alloc::boxed::Box;
+use core::{mem, ptr};
 
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
@@ -28,16 +29,28 @@ use crate::kernel::sync::{Arc, LockCell};
 ///
 /// The lock is held only to copy or swap the pointer. No code of `T` runs under it, not even its `Drop`.
 pub(super) struct AtomicReference<T> {
-  current: LockCell<Arc<T>>,
+  current: Box<LockCell<Arc<T>>>,
 }
 
 impl<T> AtomicReference<T> {
   pub(super) fn new(value: T) -> Self {
-    Self { current: LockCell::new(SpinLockFactory.new_lock(), Arc::new(value)) }
+    Self { current: Box::new(LockCell::new(SpinLockFactory.new_lock(), Arc::new(value))) }
+  }
+
+  /// A number that no other reference has while this one lives, and that moving it does not change.
+  pub(super) fn identity(&self) -> usize {
+    ptr::from_ref(&*self.current).addr()
   }
 
   pub(super) fn get(&self) -> Arc<T> {
     self.current.with(|current| Arc::clone(current))
+  }
+
+  /// Replaces the value with `new`, whatever it is.
+  pub(super) fn set(&self, new: T) {
+    let new = Arc::new(new);
+    // The old value leaves the section before it is dropped.
+    drop(self.current.with(|current| mem::replace(current, new)));
   }
 
   /// Replaces the value with `new` if it is still `expected`, and returns whether it was.

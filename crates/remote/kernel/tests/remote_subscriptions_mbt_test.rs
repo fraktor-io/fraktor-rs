@@ -47,7 +47,7 @@ impl FailureDetector for SharedDetector {
     true
   }
 
-  fn heartbeat(&mut self) {}
+  fn heartbeat(&self) {}
 }
 
 type Factory = Box<dyn FnMut() -> SharedDetector>;

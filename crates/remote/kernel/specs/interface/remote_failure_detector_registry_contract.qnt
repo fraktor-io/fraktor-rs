@@ -10,7 +10,10 @@
 // spec: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala:65-155
 // Differences: none.
 //
-// No test of Pekko covers the warning or overlapping calls, so both follow the implementation. Time is in
+// No test of Pekko covers the warning or overlapping calls, so both follow the implementation. A heartbeat
+// that another one overtakes after an outage may also warn of the interval that it then drops, because Pekko
+// reads the state again to judge it (PhiAccrualFailureDetector.scala:145,156,191). That takes an exact order
+// of two reads, which no caller can bring about, so the model leaves this warning out. Time is in
 // milliseconds. The threshold of phi is the one at two standard deviations above the mean, as in
 // remote_failure_detector_contract.qnt, so that the comparison is exact without logarithms.
 module remote_failure_detector_registry_contract {
@@ -46,15 +49,18 @@ module remote_failure_detector_registry_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:32-40
   type Answer = NotAsked | Available(bool) | Monitoring(bool)
 
-  // `warnings` and `recorded` hold what the last call published and added to a history.
+  // `warnings` and `recorded` hold what the last call published and added to a history, and `created` how
+  // many detectors it asked the factory for.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:29
   type State = {
     first: Detector, second: Detector, warnings: List[Warning], recorded: List[Warning], answer: Answer,
+    created: int,
   }
 
   // fraktor-added: the call that a replay makes.
   type Action =
     | Init | Advance({ delta: int }) | Heartbeat({ resource: Resource }) | HeartbeatsOverlap({ resource: Resource })
+    | RemoveOverlapsCreation({ resource: Resource })
     | RemoveOverlapsHeartbeat({ resource: Resource }) | IsAvailable({ resource: Resource })
     | IsMonitoring({ resource: Resource }) | Remove({ resource: Resource }) | Reset
 
@@ -65,7 +71,8 @@ module remote_failure_detector_registry_contract {
   var lastAction: Action
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:29
-  pure val initial: State = { first: Absent, second: Absent, warnings: [], recorded: [], answer: NotAsked }
+  pure val initial: State =
+    { first: Absent, second: Absent, warnings: [], recorded: [], answer: NotAsked, created: 0 }
 
   // fraktor-added: reads the detector of a resource.
   pure def detectorOf(s: State, resource: Resource): Detector = if (resource == First) s.first else s.second
@@ -73,7 +80,7 @@ module remote_failure_detector_registry_contract {
   // fraktor-added: replaces the detector of a resource and forgets what the last call showed.
   pure def withDetector(s: State, resource: Resource, d: Detector): State = {
     first: if (resource == First) d else s.first, second: if (resource == Second) d else s.second,
-    warnings: [], recorded: [], answer: NotAsked,
+    warnings: [], recorded: [], answer: NotAsked, created: 0,
   }
 
   // Twice the elapsed time against twice the mean, the pause and two standard deviations.
@@ -104,21 +111,30 @@ module remote_failure_detector_registry_contract {
     | Monitored(m) => if (available(Monitored(m))) [{ address: resource, interval: m.age }] else []
   }
 
+  // The first heartbeat of a resource creates its detector.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:46-67
+  pure def createdBy(s: State, resource: Resource): int = if (detectorOf(s, resource) == Absent) 1 else 0
+
+  // fraktor-added: the resource that a call is not about.
+  pure def otherThan(resource: Resource): Resource = if (resource == First) Second else First
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:42-70
   pure def afterHeartbeat(s: State, resource: Resource): State = {
     val recorded = recordedBy(s, resource)
     val updated = withDetector(s, resource, beaten(detectorOf(s, resource)))
-    { ...updated, recorded: recorded, warnings: warningsOf(recorded) }
+    { ...updated, recorded: recorded, warnings: warningsOf(recorded), created: createdBy(s, resource) }
   }
 
   // Two heartbeats read the same detector before either replaces it. Each publishes its warning. The one
-  // that comes second starts again and adds an interval of 0. Without a detector only one is created.
+  // that comes second starts again and adds an interval of 0. Without a detector the second call waits until
+  // the first one has created the only one (DefaultFailureDetectorRegistry.scala:48-68).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:145-166
   pure def afterOverlap(s: State, resource: Resource): State = {
     val read = recordedBy(s, resource)
     val once = beaten(detectorOf(s, resource))
     val recorded = read.concat(read).append({ address: resource, interval: 0 })
-    { ...withDetector(s, resource, beaten(once)), recorded: recorded, warnings: warningsOf(recorded) }
+    { ...withDetector(s, resource, beaten(once)),
+      recorded: recorded, warnings: warningsOf(recorded), created: createdBy(s, resource) }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:29
@@ -158,15 +174,27 @@ module remote_failure_detector_registry_contract {
     lastAction' = RemoveOverlapsHeartbeat({ resource: resource }),
   }
 
+  // The removal of the other resource falls into the creation of a detector. It does not wait for the lock of
+  // the creation, which then puts back the table that it began with (lines 72-82). So the removal is lost.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:52-66
+  action removeOverlapsCreation(resource: Resource): bool = all {
+    detectorOf(state, resource) == Absent,
+    detectorOf(state, otherThan(resource)) != Absent,
+    state' = afterHeartbeat(state, resource),
+    lastAction' = RemoveOverlapsCreation({ resource: resource }),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:32-35
   action isAvailable(resource: Resource): bool = all {
-    state' = { ...state, warnings: [], recorded: [], answer: Available(available(detectorOf(state, resource))) },
+    state' = { ...state,
+      warnings: [], recorded: [], created: 0, answer: Available(available(detectorOf(state, resource))) },
     lastAction' = IsAvailable({ resource: resource }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:37-40
   action isMonitoring(resource: Resource): bool = all {
-    state' = { ...state, warnings: [], recorded: [], answer: Monitoring(detectorOf(state, resource) != Absent) },
+    state' = { ...state,
+      warnings: [], recorded: [], created: 0, answer: Monitoring(detectorOf(state, resource) != Absent) },
     lastAction' = IsMonitoring({ resource: resource }),
   }
 
@@ -185,6 +213,7 @@ module remote_failure_detector_registry_contract {
     nondet delta = Set(3, 4, 14).oneOf()
     any {
       advance(delta), heartbeat(resource), heartbeatsOverlap(resource), removeOverlapsHeartbeat(resource),
+      removeOverlapsCreation(resource),
       isAvailable(resource), isMonitoring(resource), remove(resource), reset,
     }
   }
@@ -228,10 +257,27 @@ module remote_failure_detector_registry_contract {
     | _ => true
   }
 
+  // A heartbeat asks for a detector when it is the first one, and overlapping first heartbeats ask for one.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:48-60
+  val oneDetectorIsCreatedForAResource: bool = match lastAction {
+    | Heartbeat(_) => state.created == 0 or (state.created == 1 and state.recorded == [])
+    | HeartbeatsOverlap(_) => state.created == 0 or (state.created == 1 and state.recorded.length() == 1)
+    | RemoveOverlapsCreation(_) => state.created == 1
+    | _ => state.created == 0
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:52-66
+  val aCreationPutsItsTableBack: bool = match lastAction {
+    | RemoveOverlapsCreation(new) =>
+        detectorOf(state, new.resource) == FIRST_HEARTBEAT and detectorOf(state, otherThan(new.resource)) != Absent
+    | _ => true
+  }
+
   // fraktor-added: conjunction checked at each step.
   val invariant: bool = and {
     warnsOfEveryLongRecordedInterval, historyEndsWithTheRecordedInterval, answersFollowTheDetector,
-    removalForgetsTheDetector, bothOverlappingHeartbeatsCount,
+    removalForgetsTheDetector, bothOverlappingHeartbeatsCount, oneDetectorIsCreatedForAResource,
+    aCreationPutsItsTableBack,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:170-180
@@ -272,6 +318,7 @@ module remote_failure_detector_registry_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:46-67
   run overlappingFirstHeartbeatsShareADetectorTest = init.then(heartbeatsOverlap(First))
     .expect(state.first == Monitored({ oldest: 5, latest: 0, age: 0 }) and state.warnings == [] and invariant)
+    .expect(state.created == 1)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:145-166
   run overlappingHeartbeatsBothCountTest = init.then(heartbeat(First)).then(advance(4)).then(heartbeatsOverlap(First))
@@ -282,6 +329,13 @@ module remote_failure_detector_registry_contract {
   run removalWinsOverAHeartbeatTest = init.then(heartbeat(First)).then(advance(4)).then(removeOverlapsHeartbeat(First))
     .expect(state.first == Absent and state.warnings == [{ address: First, interval: 4 }] and invariant)
     .then(isMonitoring(First)).expect(state.answer == Monitoring(false) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:52-66
+  run creationUndoesAnOverlappingRemovalTest = init.then(heartbeat(First)).then(advance(3))
+    .then(removeOverlapsCreation(Second))
+    .expect(state.first == Monitored({ oldest: 3, latest: 5, age: 3 }) and state.second == FIRST_HEARTBEAT)
+    .expect(state.created == 1 and invariant)
+    .then(isMonitoring(First)).expect(state.answer == Monitoring(true) and invariant)
 
   // fraktor-added: the warning needs more than two thirds of the pause.
   run mutantMissesTheExactIntervalTest = init.then(heartbeat(First)).then(advance(4))
@@ -323,6 +377,17 @@ module remote_failure_detector_registry_contract {
     .then(mutantClaims(HeartbeatsOverlap({ resource: First }), { ...afterOverlap(state, First),
       first: FIRST_HEARTBEAT, recorded: [] }))
     .expect(not(bothOverlappingHeartbeatsCount))
+
+  // fraktor-added: each of two overlapping first heartbeats asks the factory for a detector.
+  run mutantAsksTheFactoryTwiceTest = init
+    .then(mutantClaims(HeartbeatsOverlap({ resource: First }), { ...afterOverlap(state, First), created: 2 }))
+    .expect(not(oneDetectorIsCreatedForAResource))
+
+  // fraktor-added: a removal that overlaps a creation holds.
+  run mutantCreationKeepsARemovalTest = init.then(heartbeat(First))
+    .then(mutantClaims(RemoveOverlapsCreation({ resource: Second }),
+      { ...afterHeartbeat(state, Second), first: Absent }))
+    .expect(not(aCreationPutsItsTableBack))
 
   // fraktor-added: a heartbeat puts a removed detector back.
   run mutantRevivesARemovedDetectorTest = init.then(heartbeat(First)).then(advance(4))

@@ -4249,7 +4249,9 @@
     "quint": [
       "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#warnsOfEveryLongRecordedInterval",
       "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#removalForgetsTheDetector",
-      "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#bothOverlappingHeartbeatsCount"
+      "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#bothOverlappingHeartbeatsCount",
+      "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#oneDetectorIsCreatedForAResource",
+      "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#aCreationPutsItsTableBack"
     ],
     "scope": "The registry that threads share, with calls that overlap a heartbeat, and the warning of a growing heartbeat interval on the event stream of a system."
   },

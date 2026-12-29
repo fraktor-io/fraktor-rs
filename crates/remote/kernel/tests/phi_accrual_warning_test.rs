@@ -64,7 +64,7 @@ fn warned_intervals(pause: Duration, intervals: &[u64]) -> Vec<u64> {
   let mut system = start_system_with(ActorSystemSetup::empty());
   let warnings = Warnings::of(&mut system);
   let clock = ManualClock::default();
-  let mut detector = detector(pause, &clock).with_event_stream(system.event_stream());
+  let detector = detector(pause, &clock).with_event_stream(system.event_stream());
   detector.heartbeat();
   for interval in intervals {
     clock.advance(*interval);
@@ -90,11 +90,24 @@ fn the_warning_has_the_text_and_the_marker_of_pekko() {
     warning.message(),
     Some("heartbeat interval is growing too large for address pekko://sys@host:25520: 2000 millis")
   );
+  assert_eq!(warning.log_source(), detector.to_string());
+  let hash = warning.log_source().strip_prefix("org.apache.pekko.remote.PhiAccrualFailureDetector@");
+  assert!(hash.is_some_and(|hash| usize::from_str_radix(hash, 16).is_ok()), "{}", warning.log_source());
   let marker = warning.marker().expect("a marker");
   assert_eq!(marker.name(), "pekkoFailureDetectorGrowing");
   assert_eq!(marker.properties().len(), 1);
   assert_eq!(marker.properties()["pekkoRemoteAddress"], MdcValue::from("pekko://sys@host:25520"));
   assert!(warning.mdc().is_empty());
+}
+
+#[test]
+fn the_source_of_a_warning_tells_detectors_apart_and_stays() {
+  let clock = ManualClock::default();
+  let (first, second) = (detector(Duration::ZERO, &clock), detector(Duration::ZERO, &clock));
+  let source = first.to_string();
+  assert_ne!(source, second.to_string());
+  first.heartbeat();
+  assert_eq!(Box::new(first).to_string(), source);
 }
 
 #[test]
@@ -124,7 +137,7 @@ fn neither_the_first_heartbeat_nor_the_one_after_an_outage_warns() {
 fn a_detector_without_an_address_reports_that_it_has_none() {
   let mut system = start_system();
   let warnings = Warnings::of(&mut system);
-  let mut detector = detector(Duration::ZERO, &ManualClock::default()).with_event_stream(system.event_stream());
+  let detector = detector(Duration::ZERO, &ManualClock::default()).with_event_stream(system.event_stream());
   detector.heartbeat();
   detector.heartbeat();
   assert_eq!(warnings.take_named(), [("N/A".to_owned(), 0)]);

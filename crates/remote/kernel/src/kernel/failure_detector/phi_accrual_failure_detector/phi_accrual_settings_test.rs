@@ -37,7 +37,7 @@ fn with_threshold_accepts_positive_infinity_and_keeps_detector_available() {
   let settings =
     PhiAccrualSettings::default().with_threshold(f64::INFINITY).expect("positive infinity threshold must be accepted");
   let clock = FakeClock(vec![0, 1000, 1100, 8100, 8100], Cell::new(0));
-  let mut fd = PhiAccrualFailureDetector::new(settings, clock).expect("valid");
+  let fd = PhiAccrualFailureDetector::new(settings, clock).expect("valid");
   for _ in 0..3 {
     fd.heartbeat();
   }

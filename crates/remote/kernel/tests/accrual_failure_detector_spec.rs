@@ -108,7 +108,7 @@ fn return_phi_value_of_zero_on_startup_when_no_heartbeats() {
 
 #[test]
 fn return_phi_based_on_guess_when_only_one_heartbeat() {
-  let mut fd = detector(PhiAccrualSettings::default(), &[0, 1000, 1000, 1000, 1000]);
+  let fd = detector(PhiAccrualSettings::default(), &[0, 1000, 1000, 1000, 1000]);
   fd.heartbeat();
   approx(fd.phi(), 0.3, 0.2);
   approx(fd.phi(), 4.5, 0.3);
@@ -117,7 +117,7 @@ fn return_phi_based_on_guess_when_only_one_heartbeat() {
 
 #[test]
 fn return_phi_value_using_first_interval_after_second_heartbeat() {
-  let mut fd = detector(PhiAccrualSettings::default(), &[0, 100, 100, 100]);
+  let fd = detector(PhiAccrualSettings::default(), &[0, 100, 100, 100]);
   fd.heartbeat();
   assert!(fd.phi() > 0.0);
   fd.heartbeat();

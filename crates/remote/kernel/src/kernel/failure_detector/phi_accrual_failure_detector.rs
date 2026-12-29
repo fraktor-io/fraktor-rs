@@ -20,9 +20,11 @@
 
 mod heartbeat_history;
 mod phi_accrual_settings;
+mod phi_state;
 
 pub use heartbeat_history::HeartbeatHistory;
 pub use phi_accrual_settings::PhiAccrualSettings;
+use phi_state::PhiState;
 
 use alloc::{
   format,
@@ -30,6 +32,7 @@ use alloc::{
 };
 use core::{
   f64::consts::{LN_10, LN_2, SQRT_2},
+  fmt,
   time::Duration,
 };
 
@@ -37,23 +40,28 @@ use fraktor_actor_kernel::kernel::{
   actor::logging::{LogMarker, Mdc, MdcValue, Warning},
   event::EventStream,
 };
+use fraktor_remote_domain::failure_detector::HeartbeatIntervalVerdict;
 use fraktor_remote_port::RemoteClockPort;
 
-use crate::kernel::failure_detector::{FailureDetector, FailureDetectorError};
+use crate::kernel::failure_detector::{atomic_reference::AtomicReference, FailureDetector, FailureDetectorError};
 
 /// Implementation of the Phi Accrual Failure Detector (Hayashibara et al.) matching
 /// Apache Pekko's `PhiAccrualFailureDetector` (`PhiAccrualFailureDetector.scala:68-228`).
-#[derive(Clone)]
+///
+/// Threads may share it. A heartbeat replaces the whole state, and one that another heartbeat overtook starts
+/// again (`PhiAccrualFailureDetector.scala:126-134,142-167`). As in Pekko, it may have published a warning by
+/// then, and it reads the state again to judge and to record its interval.
+///
+/// It displays as the source of its warnings, which in Pekko is `toString`: the name of the class and a hash
+/// that differs between detectors.
 pub struct PhiAccrualFailureDetector<C: RemoteClockPort> {
   threshold: f64,
   acceptable_heartbeat_pause_ms: f64,
   min_std_deviation_ms: f64,
   first_heartbeat: HeartbeatHistory,
-  history: HeartbeatHistory,
-  last_timestamp_ms: Option<u64>,
+  state: AtomicReference<PhiState>,
   clock: C,
-  /// The interval in whole milliseconds from which a heartbeat is reported.
-  growing_interval_ms: u128,
+  acceptable_pause_whole_ms: u128,
   address: String,
   event_stream: Option<EventStream>,
 }
@@ -79,11 +87,10 @@ impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
       threshold: settings.threshold,
       acceptable_heartbeat_pause_ms: duration_to_ms_f64(settings.acceptable_heartbeat_pause),
       min_std_deviation_ms: duration_to_ms_f64(settings.min_std_deviation),
-      history: first_heartbeat.clone(),
+      state: AtomicReference::new(PhiState { history: first_heartbeat.clone(), timestamp_ms: None }),
       first_heartbeat,
-      last_timestamp_ms: None,
       clock,
-      growing_interval_ms: settings.acceptable_heartbeat_pause.as_millis() / 3 * 2,
+      acceptable_pause_whole_ms: settings.acceptable_heartbeat_pause.as_millis(),
       address: "N/A".to_string(),
       event_stream: None,
     })
@@ -97,16 +104,16 @@ impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
     self
   }
 
-  /// Returns the current heartbeat interval history.
+  /// Returns the heartbeat interval history as it is now.
   #[must_use]
-  pub const fn history(&self) -> &HeartbeatHistory {
-    &self.history
+  pub fn history(&self) -> HeartbeatHistory {
+    self.state.get().history.clone()
   }
 
   /// Returns the last recorded heartbeat timestamp in milliseconds, if any.
   #[must_use]
-  pub const fn last_timestamp_ms(&self) -> Option<u64> {
-    self.last_timestamp_ms
+  pub fn last_timestamp_ms(&self) -> Option<u64> {
+    self.state.get().timestamp_ms
   }
 
   /// Returns the current suspicion level `phi` (`0.0` before the first heartbeat).
@@ -135,31 +142,54 @@ impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
   }
 
   fn phi_at(&self, timestamp_ms: u64) -> f64 {
-    let Some(old_timestamp_ms) = self.last_timestamp_ms else {
+    let state = self.state.get();
+    let Some(old_timestamp_ms) = state.timestamp_ms else {
       return 0.0;
     };
     let time_diff = i64::try_from(timestamp_ms.saturating_sub(old_timestamp_ms)).unwrap_or(i64::MAX);
-    let std_deviation = self.history.std_deviation().max(self.min_std_deviation_ms);
-    Self::phi_for(time_diff, self.history.mean() + self.acceptable_heartbeat_pause_ms, std_deviation)
+    let std_deviation = state.history.std_deviation().max(self.min_std_deviation_ms);
+    Self::phi_for(time_diff, state.history.mean() + self.acceptable_heartbeat_pause_ms, std_deviation)
   }
 
   fn is_available_at(&self, timestamp_ms: u64) -> bool {
     self.phi_at(timestamp_ms) < self.threshold
   }
 
-  /// `PhiAccrualFailureDetector.scala:170-180`.
-  fn record_interval(&mut self, interval_ms: u64) {
-    if let Some(event_stream) = &self.event_stream {
-      if u128::from(interval_ms) >= self.growing_interval_ms {
-        let address = &self.address;
-        let text = format!("heartbeat interval is growing too large for address {address}: {interval_ms} millis");
-        // `RemoteLogMarker.failureDetectorGrowing` (`RemoteLogMarker.scala:33-34`).
-        let properties = Mdc::from([("pekkoRemoteAddress".to_string(), MdcValue::from(address.as_str()))]);
-        let marker = LogMarker::with_properties("pekkoFailureDetectorGrowing", properties);
-        event_stream.publish(Warning::new("PhiAccrualFailureDetector".to_string(), 0, &text).with_marker(marker));
-      }
+  /// The history after a heartbeat at `timestamp_ms` that found `old` (`PhiAccrualFailureDetector.scala:147-160`).
+  fn history_after(&self, old: &PhiState, timestamp_ms: u64) -> HeartbeatHistory {
+    let Some(latest) = old.timestamp_ms else {
+      return self.first_heartbeat.clone();
+    };
+    let interval_ms = timestamp_ms.saturating_sub(latest);
+    let available = self.is_available_at(timestamp_ms);
+    let pause_ms = self.acceptable_pause_whole_ms;
+    match HeartbeatIntervalVerdict::of(available, self.event_stream.is_some(), interval_ms, pause_ms) {
+      | HeartbeatIntervalVerdict::Excluded => return old.history.clone(),
+      | HeartbeatIntervalVerdict::Recorded => {},
+      | HeartbeatIntervalVerdict::RecordedWithWarning => self.warn_of_growing_interval(interval_ms),
     }
-    self.history.push(interval_ms);
+    let mut history = self.history();
+    history.push(interval_ms);
+    history
+  }
+
+  /// `PhiAccrualFailureDetector.scala:171-178`.
+  fn warn_of_growing_interval(&self, interval_ms: u64) {
+    let Some(event_stream) = &self.event_stream else {
+      return;
+    };
+    let address = &self.address;
+    let text = format!("heartbeat interval is growing too large for address {address}: {interval_ms} millis");
+    // `RemoteLogMarker.failureDetectorGrowing` (`RemoteLogMarker.scala:33-34`).
+    let properties = Mdc::from([("pekkoRemoteAddress".to_string(), MdcValue::from(address.as_str()))]);
+    let marker = LogMarker::with_properties("pekkoFailureDetectorGrowing", properties);
+    event_stream.publish(Warning::new(self.to_string(), 0, &text).with_marker(marker));
+  }
+}
+
+impl<C: RemoteClockPort> fmt::Display for PhiAccrualFailureDetector<C> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "org.apache.pekko.remote.PhiAccrualFailureDetector@{:x}", self.state.identity())
   }
 }
 
@@ -169,20 +199,18 @@ impl<C: RemoteClockPort> FailureDetector for PhiAccrualFailureDetector<C> {
   }
 
   fn is_monitoring(&self) -> bool {
-    self.last_timestamp_ms.is_some()
+    self.state.get().timestamp_ms.is_some()
   }
 
-  fn heartbeat(&mut self) {
-    let timestamp_ms = self.now_ms();
-    match self.last_timestamp_ms {
-      | None => self.history = self.first_heartbeat.clone(),
-      | Some(latest) => {
-        if self.is_available_at(timestamp_ms) {
-          self.record_interval(timestamp_ms.saturating_sub(latest));
-        }
-      },
+  fn heartbeat(&self) {
+    loop {
+      let timestamp_ms = self.now_ms();
+      let old = self.state.get();
+      let history = self.history_after(&old, timestamp_ms);
+      if self.state.compare_and_set(&old, PhiState { history, timestamp_ms: Some(timestamp_ms) }) {
+        return;
+      }
     }
-    self.last_timestamp_ms = Some(timestamp_ms);
   }
 
   fn set_address(&mut self, address: &str) {

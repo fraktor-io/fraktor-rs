@@ -32,7 +32,7 @@ impl FailureDetector for Silent {
     true
   }
 
-  fn heartbeat(&mut self) {}
+  fn heartbeat(&self) {}
 }
 
 fn on_node(number: u16) -> RemoteActorRefId {

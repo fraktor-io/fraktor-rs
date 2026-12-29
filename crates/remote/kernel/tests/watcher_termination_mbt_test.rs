@@ -38,7 +38,7 @@ impl FailureDetector for StubDetector {
     true
   }
 
-  fn heartbeat(&mut self) {}
+  fn heartbeat(&self) {}
 }
 
 #[derive(Deserialize)]

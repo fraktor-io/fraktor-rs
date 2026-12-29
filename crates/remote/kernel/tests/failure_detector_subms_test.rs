@@ -51,8 +51,7 @@ fn phi_detector(settings: PhiAccrualSettings, intervals_ms: &[u64]) -> PhiAccrua
 #[test]
 fn deadline_sub_millisecond_interval_and_pause_do_not_truncate_to_zero() {
   let clock = FakeNanosClock(vec![0, 0, 999_999, 1_000_000], Cell::new(0));
-  let mut fd =
-    DeadlineFailureDetector::new(Duration::from_micros(500), Duration::from_micros(500), clock).expect("valid");
+  let fd = DeadlineFailureDetector::new(Duration::from_micros(500), Duration::from_micros(500), clock).expect("valid");
   fd.heartbeat();
   assert!(fd.is_available());
   assert!(fd.is_available());
@@ -62,7 +61,7 @@ fn deadline_sub_millisecond_interval_and_pause_do_not_truncate_to_zero() {
 #[test]
 fn deadline_sub_millisecond_interval_with_zero_pause_preserves_deadline() {
   let clock = FakeNanosClock(vec![0, 499_999, 500_000], Cell::new(0));
-  let mut fd = DeadlineFailureDetector::new(Duration::ZERO, Duration::from_micros(500), clock).expect("valid");
+  let fd = DeadlineFailureDetector::new(Duration::ZERO, Duration::from_micros(500), clock).expect("valid");
   fd.heartbeat();
   assert!(fd.is_available());
   assert!(!fd.is_available());
@@ -78,7 +77,7 @@ fn phi_sub_millisecond_min_std_deviation_does_not_produce_nan_on_zero_variance()
     .with_max_sample_size(2)
     .and_then(|s| s.with_min_std_deviation(Duration::from_micros(500)))
     .expect("valid");
-  let mut fd = phi_detector(settings, &[0, 1000, 1000, 1000, 0]);
+  let fd = phi_detector(settings, &[0, 1000, 1000, 1000, 0]);
   for _ in 0..3 {
     fd.heartbeat();
   }
@@ -94,8 +93,8 @@ fn phi_sub_millisecond_first_heartbeat_estimate_and_pause_do_not_truncate_to_zer
     .with_min_std_deviation(Duration::from_micros(500))
     .and_then(|s| s.with_first_heartbeat_estimate(Duration::from_micros(500)))
     .expect("valid");
-  let mut fd_zero_pause = phi_detector(base_settings, &[0, 1, 0]);
-  let mut fd_subms_pause =
+  let fd_zero_pause = phi_detector(base_settings, &[0, 1, 0]);
+  let fd_subms_pause =
     phi_detector(base_settings.with_acceptable_heartbeat_pause(Duration::from_micros(500)), &[0, 1, 0]);
   assert!(fd_zero_pause.history().mean() >= 1.0);
   fd_zero_pause.heartbeat();
