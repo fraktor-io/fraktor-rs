@@ -217,6 +217,10 @@ path = "tests/byte_string_reads_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "typed_multi_map_mbt_test"
+path = "tests/typed_multi_map_mbt_test.rs"
+
+[[test]]
 name = "byte_string_serialization_proxy_mbt_test"
 path = "tests/byte_string_serialization_proxy_mbt_test.rs"
 required-features = ["std"]

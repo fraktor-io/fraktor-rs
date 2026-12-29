@@ -1,0 +1,17 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/typed_multi_map_contract.qnt",
+  "source": "crates/actor/bundle/tests/typed_multi_map_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/collections/typed_multi_map.rs",
+    "crates/actor/kernel/src/kernel/collections/typed_multi_map/value_set.rs"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "typed_multi_map_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "negative",
+  "test": "typed_multi_map_rejects_each_broken_run"
+}

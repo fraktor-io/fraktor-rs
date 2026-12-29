@@ -401,6 +401,7 @@ pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFr
 pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::size(&self) -> i32	sketch-general
 pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::new(seed: i32) -> Self	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::index::Index::map_size_hint(&self) -> usize	gap-collections
+pub const fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::empty() -> Self	typed-multi-map
 pub const fn fraktor_actor_kernel::kernel::dispatch::Failure::cause_name(&self) -> &'static str	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::dispatch::Failure::child(&self) -> &ActorRef	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::dispatch::RestartCause::cause_name(&self) -> &'static str	remote-actor-message-serializers
@@ -4508,6 +4509,14 @@ pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferM
 pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::remove<Q>(&mut self, id: &Q) where I: Borrow<Q>, Q: Ord + ?Sized	message-buffer
 pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::size(&self) -> usize	message-buffer
 pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::total_size(&self) -> usize	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::concat(&self, other: &Self) -> Self	typed-multi-map
+pub fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::get<'a, Q>(&'a self, key: &Q) -> impl Iterator<Item = &'a F::Value> where Q: Borrow<T>, F: TypeFunction<Q>	typed-multi-map
+pub fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::inserted<Q>(&self, key: &Q, value: F::Value) -> Self where Q: Borrow<T>, F: TypeFunction<Q>	typed-multi-map
+pub fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::key_removed<Q: Borrow<T>>(&self, key: &Q) -> Self	typed-multi-map
+pub fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::key_set(&self) -> impl Iterator<Item = & T>	typed-multi-map
+pub fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::removed<Q>(&self, key: &Q, value: &F::Value) -> Self where Q: Borrow<T>, F: TypeFunction<Q>	typed-multi-map
+pub fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::set_all<Q>(&self, key: &Q, values: impl IntoIterator<Item = F::Value>) -> Self where Q: Borrow<T>, F: TypeFunction<Q>	typed-multi-map
+pub fn fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap::value_removed<V: Any>(&self, value: &V) -> Self	typed-multi-map
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::find(&self, elems: &[& str]) -> Option<&T>	wildcard-index
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::insert(&self, elems: &[& str], value: T) -> Result<Self, WildcardIndexError>	wildcard-index
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::insert_mut(&mut self, elems: &[& str], value: T) -> Result<(), WildcardIndexError>	wildcard-index
@@ -12109,6 +12118,7 @@ pub mod fraktor_actor_kernel::kernel::collections::bounded_blocking_queue	namesp
 pub mod fraktor_actor_kernel::kernel::collections::frequency_sketch	namespace
 pub mod fraktor_actor_kernel::kernel::collections::index	namespace
 pub mod fraktor_actor_kernel::kernel::collections::message_buffer	namespace
+pub mod fraktor_actor_kernel::kernel::collections::typed_multi_map	namespace
 pub mod fraktor_actor_kernel::kernel::collections::wildcard_index	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch	namespace
 pub mod fraktor_actor_kernel::kernel::dispatch::message_queue	namespace
@@ -12733,6 +12743,7 @@ pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHa
 pub struct fraktor_actor_kernel::kernel::collections::index::Index<K, V>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer<M, S>	message-buffer
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	message-buffer
+pub struct fraktor_actor_kernel::kernel::collections::typed_multi_map::TypedMultiMap<T, F>	typed-multi-map
 pub struct fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex<T>	wildcard-index
 pub struct fraktor_actor_kernel::kernel::dispatch::DispatchFailureReporting	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::DispatcherConfig	gap-actor-mailbox
@@ -14010,6 +14021,7 @@ pub trait fraktor_actor_kernel::kernel::actor::timer::TimerScheduler	classic-act
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue<E>	gap-collections
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget<E>	gap-collections
 pub trait fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchHasher<A: ?Sized>: HasherSeal<A>	gap-collections
+pub trait fraktor_actor_kernel::kernel::collections::typed_multi_map::TypeFunction<Q>	typed-multi-map
 pub trait fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor: Send + Sync	dispatcher-interceptor
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::ControlMessage	control-aware-queue
 pub trait fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue: Send + Sync	message-queue
@@ -14178,6 +14190,7 @@ pub type fraktor_actor_kernel::kernel::actor::extension::ExtensionId::Ext	gap-ac
 pub type fraktor_actor_kernel::kernel::actor::logging::Mdc = BTreeMap<String, MdcValue>	gap-actor-event
 pub type fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataCloner<D> = Arc<dyn Fn(&D) -> Arc<dyn Any + Send + Sync> + Send + Sync>	data-value
 pub type fraktor_actor_kernel::kernel::collections::index::ConcurrentMultiMap<K, V> = Index<K, V>	gap-collections
+pub type fraktor_actor_kernel::kernel::collections::typed_multi_map::TypeFunction::Value	typed-multi-map
 pub type fraktor_actor_kernel::kernel::message::MessageEnvelope::Message	data-value
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	target-portable-arc-alias
 pub type fraktor_actor_kernel::kernel::sync::Arc<T> = sync::Arc<T>	target-portable-arc-alias

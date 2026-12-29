@@ -502,6 +502,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "byte_string_reads_mbt_test",
       "--test",
+      "typed_multi_map_mbt_test",
+      "--test",
       "byte_string_serialization_proxy_mbt_test",
       "--test",
       "run_failure_types_mbt_test",
