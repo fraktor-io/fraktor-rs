@@ -6,10 +6,10 @@ nodes:
     module: actor-testkit-typed
     class: ActorTestKitApiTest
     test_cases_approx: 0
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The file has no @Test. Its two methods only have to compile, on null references, to show that Java can call each overload of the Java API of the test kit. Rust has no overloads and no separate Java API, and the tests of the crate compile and run the methods. The two methods are counted as the cases. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-terminated', 'await-assert', 'fish-for-message', 'expect-message', 'receive-message']
     premise_flags: []
@@ -18,14 +18,26 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "compileOnlyTestCase"
+      reason: "v2.0.0 ActorTestKitApiTest.java:25-45. Compile-only and never run: the Java overloads of createTestProbe, spawn and stop, and scheduler, serializationTestKit and shutdownTestKit, on a null ActorTestKit. fraktor-testkit-typed has no serializationTestKit."
+      alternative: "Separate methods instead of overloads: crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:294 (create_test_probe), crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:302 (create_test_probe_named), crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:205 (spawn), crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:233 (spawn_named), crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:220 (spawn_with_props), crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:246 (spawn_named_with_props), crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:265 (stop), crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:277 (stop_within), crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:393 (shutdown_test_kit). A run through them: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:47 (generates_a_test_kit_from_the_provided_actor_system)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "testProbeCompileOnlyTestCase"
+      reason: "v2.0.0 ActorTestKitApiTest.java:47-107. Compile-only and never run: the Java overloads of awaitAssert, expectMessage, receiveMessage, expectMessageClass, fishForMessage, expectNoMessage, receiveSeveralMessages, getRemaining and expectTerminated, on a null TestProbe."
+      alternative: "Separate methods instead of overloads: crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs:450 (await_assert), crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs:115 (expect_message), crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs:158 (receive_message), crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs:379 (fish_for_message), crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs:224 (expect_no_message), crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs:187 (receive_messages), crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs:295 (remaining), crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs:247 (expect_terminated). The type parameter M replaces the Class argument. Runs: crates/actor-testkit-typed/bundle/tests/test_probe_spec.rs:65 (allows_fishing_for_message), crates/actor-testkit-typed/bundle/tests/test_probe_spec.rs:141 (allows_receiving_several_messages), crates/actor-testkit-typed/bundle/tests/test_probe_spec.rs:193 (supports_watch_and_stop_of_probe)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/org/apache/pekko/actor/testkit/typed/javadsl/ActorTestKitJUnitJupiterTest.java
   name: actor-testkit-typed:ActorTestKitJUnitJupiterTest
   kind: test
@@ -33,10 +45,10 @@ nodes:
     module: actor-testkit-typed
     class: ActorTestKitJUnitJupiterTest
     test_cases_approx: 4
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec checks the JUnit Jupiter integration of the Java test kit: TestKitJUnitJupiterExtension finds the annotated field by reflection, and the default name comes from the test class. Rust tests build ActorTestKit themselves. The two cases that do not depend on JUnit repeat ActorTestKitTest.java:49-57 and 60-69, which are ported. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit']
     premise_flags: []
@@ -45,14 +57,36 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "systemNameShouldComeFromTestClassViaJunitResource"
+      reason: "v2.0.0 ActorTestKitJUnitJupiterTest.java:37-40. The name of the system comes from the test class, through the JUnit Jupiter extension and the JVM call stack. Rust has no test class to read."
+      alternative: "The test passes the name: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:205 (uses_explicit_sanitized_names_across_constructors)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "systemNameShouldComeFromTestClass"
+      reason: "v2.0.0 ActorTestKitJUnitJupiterTest.java:42-50. ActorTestKit.create() takes the name of the calling class from the JVM call stack. Rust has no test class to read."
+      alternative: "The test passes the name: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:205 (uses_explicit_sanitized_names_across_constructors)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "systemNameShouldComeFromGivenClassName"
+      reason: "v2.0.0 ActorTestKitJUnitJupiterTest.java:52-61. The package name is removed from a given class name. Same case as ActorTestKitTest.java:49-57."
+      alternative: "crates/actor-testkit-typed/bundle/tests/actor_test_kit_java_test.rs:29 (system_name_should_come_from_given_class_name)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "testKitShouldSpawnActor"
+      reason: "v2.0.0 ActorTestKitJUnitJupiterTest.java:63-73. The test kit starts the behavior it is given. Same case as ActorTestKitTest.java:60-69."
+      alternative: "crates/actor-testkit-typed/bundle/tests/actor_test_kit_java_test.rs:38 (test_kit_should_spawn_actor)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/ActorTestKitSpec.scala
   name: actor-testkit-typed:ActorTestKitSpec
   kind: test
@@ -352,10 +386,10 @@ nodes:
     module: actor-testkit-typed
     class: JUnitJupiterIntegrationExampleTest
     test_cases_approx: 3
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec is the documentation sample of the JUnit Jupiter integration of the Java test kit. Rust tests build ActorTestKit themselves, and need no extension. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message']
     premise_flags: []
@@ -363,14 +397,31 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "junitJupiterTest"
+      reason: "v2.0.0 JUnitJupiterIntegrationExampleTest.java:34-38. The kit that the JUnit Jupiter extension supplies has a system with an address."
+      alternative: "The kit gives the system, and an actor reads its address: crates/actor-testkit-typed/bundle/src/actor_test_kit/actor_test_kit_impl.rs:181 (system), crates/actor-testkit-typed/bundle/tests/actor_context_real_system_test.rs:243 (typed_system_and_stub_honor_pekko_protocol_override)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "testSomething"
+      reason: "v2.0.0 JUnitJupiterIntegrationExampleTest.java:40-50. An echo actor under a kit that the JUnit Jupiter extension supplies answers a probe."
+      alternative: "Request and reply through a probe: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "testSomething2"
+      reason: "v2.0.0 JUnitJupiterIntegrationExampleTest.java:52-61. The same echo test a second time, with the name ping2, to show that the test methods share the kit."
+      alternative: "Request and reply through a probe: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response); several actors in one kit: crates/actor-testkit-typed/bundle/tests/actor_test_kit_test.rs:103 (the_test_kit_names_and_stops_the_actors_it_spawns)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/JUnit5TestKitBuilderSpec.scala
   name: actor-testkit-typed:JUnit5TestKitBuilderSpec
   kind: test
@@ -378,10 +429,10 @@ nodes:
     module: actor-testkit-typed
     class: JUnit5TestKitBuilderSpec
     test_cases_approx: 5
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec checks javadsl.JUnit5TestKitBuilder, a builder for JUnit 5 fields that Pekko 2.0.0 deprecates in favor of JUnitJupiterTestKitBuilder. The constructors of ActorTestKit take the name, the settings or the system, so no builder is needed. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -389,14 +440,41 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "create a Testkit with name hello"
+      reason: "v2.0.0 JUnit5TestKitBuilderSpec.scala:34-38. JUnit5TestKitBuilder.withName names the system. The builder is deprecated since 2.0.0."
+      alternative: "ActorTestKit::new takes the name: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:94 (uses_the_same_name_if_passed_valid_actor_system_name)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "create a Testkit with the classname as name"
+      reason: "v2.0.0 JUnit5TestKitBuilderSpec.scala:42-47. Without a name, JUnit5TestKitBuilder takes the name of the test class from the JVM call stack. Rust has no test class to read."
+      alternative: "The test passes the name: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:205 (uses_explicit_sanitized_names_across_constructors)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "create a Testkit with a custom config"
+      reason: "v2.0.0 JUnit5TestKitBuilderSpec.scala:51-60. JUnit5TestKitBuilder.withCustomConfig takes a HOCON application.conf from the classpath, and the name comes from the JVM call stack. The Rust test kit takes typed settings and an explicit name."
+      alternative: "ActorTestKit::with_setup and with_setup_and_settings take the settings: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:191 (configures_typed_setup_and_settings_without_hocon)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "create a Testkit with a custom config and name"
+      reason: "v2.0.0 JUnit5TestKitBuilderSpec.scala:64-74. JUnit5TestKitBuilder.withCustomConfig and withName together. The Rust constructors take both as arguments."
+      alternative: "Settings: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:191 (configures_typed_setup_and_settings_without_hocon); name together with a setup: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:205 (uses_explicit_sanitized_names_across_constructors)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "create a Testkit with a custom system"
+      reason: "v2.0.0 JUnit5TestKitBuilderSpec.scala:78-86. JUnit5TestKitBuilder.withSystem wraps an existing ActorSystem. The builder is deprecated since 2.0.0."
+      alternative: "ActorTestKit::from_system wraps it: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:47 (generates_a_test_kit_from_the_provided_actor_system)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/JUnitJupiterTestKitBuilderSpec.scala
   name: actor-testkit-typed:JUnitJupiterTestKitBuilderSpec
   # v2.0.0 追加（#556）。
@@ -405,10 +483,10 @@ nodes:
     module: actor-testkit-typed
     class: JUnitJupiterTestKitBuilderSpec
     test_cases_approx: 5
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec checks javadsl.JUnitJupiterTestKitBuilder, a builder for JUnit Jupiter fields. The constructors of ActorTestKit take the name, the settings or the system, so no builder is needed. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -416,14 +494,41 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "create a Testkit with name hello"
+      reason: "v2.0.0 JUnitJupiterTestKitBuilderSpec.scala:31-35. JUnitJupiterTestKitBuilder.withName names the system."
+      alternative: "ActorTestKit::new takes the name: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:94 (uses_the_same_name_if_passed_valid_actor_system_name)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "create a Testkit with the classname as name"
+      reason: "v2.0.0 JUnitJupiterTestKitBuilderSpec.scala:39-44. Without a name, JUnitJupiterTestKitBuilder takes the name of the test class from the JVM call stack. Rust has no test class to read."
+      alternative: "The test passes the name: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:205 (uses_explicit_sanitized_names_across_constructors)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "create a Testkit with a custom config"
+      reason: "v2.0.0 JUnitJupiterTestKitBuilderSpec.scala:48-57. JUnitJupiterTestKitBuilder.withCustomConfig takes a HOCON application.conf from the classpath, and the name comes from the JVM call stack. The Rust test kit takes typed settings and an explicit name."
+      alternative: "ActorTestKit::with_setup and with_setup_and_settings take the settings: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:191 (configures_typed_setup_and_settings_without_hocon)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "create a Testkit with a custom config and name"
+      reason: "v2.0.0 JUnitJupiterTestKitBuilderSpec.scala:61-71. JUnitJupiterTestKitBuilder.withCustomConfig and withName together. The Rust constructors take both as arguments."
+      alternative: "Settings: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:191 (configures_typed_setup_and_settings_without_hocon); name together with a setup: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:205 (uses_explicit_sanitized_names_across_constructors)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "create a Testkit with a custom system"
+      reason: "v2.0.0 JUnitJupiterTestKitBuilderSpec.scala:75-83. JUnitJupiterTestKitBuilder.withSystem wraps an existing ActorSystem."
+      alternative: "ActorTestKit::from_system wraps it: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:47 (generates_a_test_kit_from_the_provided_actor_system)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/jdocs/org/apache/pekko/actor/testkit/typed/javadsl/JunitIntegrationExampleTest.java
   name: actor-testkit-typed:JunitIntegrationExampleTest
   kind: test
@@ -431,10 +536,10 @@ nodes:
     module: actor-testkit-typed
     class: JunitIntegrationExampleTest
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec is the documentation sample of the JUnit integration with TestKitJUnitJupiterExtension and LogCapturingExtension. Rust tests build ActorTestKit themselves, and need no extension. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -442,14 +547,21 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "testSomething"
+      reason: "v2.0.0 JunitIntegrationExampleTest.java:36-42. An echo actor under a kit that the JUnit Jupiter extension supplies answers a probe."
+      alternative: "Request and reply through a probe: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/jdocs/org/apache/pekko/actor/testkit/typed/javadsl/LogCapturingExampleTest.java
   name: actor-testkit-typed:LogCapturingExampleTest
   kind: test
@@ -457,10 +569,10 @@ nodes:
     module: actor-testkit-typed
     class: LogCapturingExampleTest
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec is the documentation sample of LogCapturingExtension, which buffers the Logback output of a JUnit test and prints it when the test fails. The Rust test harness captures output itself. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -468,14 +580,21 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "testSomething"
+      reason: "v2.0.0 LogCapturingExampleTest.java:35-41. An echo actor answers a probe while LogCapturingExtension buffers the log. The test asserts only the reply."
+      alternative: "The test harness of cargo test captures the output of a test and prints it when the test fails; request and reply through a probe: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/java/jdocs/org/apache/pekko/actor/testkit/typed/javadsl/LogCapturingExtensionExampleTest.java
   name: actor-testkit-typed:LogCapturingExtensionExampleTest
   kind: test
@@ -483,10 +602,10 @@ nodes:
     module: actor-testkit-typed
     class: LogCapturingExtensionExampleTest
     test_cases_approx: 2
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec is the JUnit Jupiter documentation sample of LogCapturingExtension, copied from LogCapturingExampleTest.java. The Rust test harness captures output itself. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message']
     premise_flags: []
@@ -494,14 +613,26 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "testSomething"
+      reason: "v2.0.0 LogCapturingExtensionExampleTest.java:40-46. An echo actor answers a probe while LogCapturingExtension buffers the log. The test asserts only the reply."
+      alternative: "The test harness of cargo test captures the output of a test and prints it when the test fails; request and reply through a probe: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "testSomething2"
+      reason: "v2.0.0 LogCapturingExtensionExampleTest.java:48-54. The same body as testSomething, to show the extension on a second test method."
+      alternative: "The test harness of cargo test captures the output of a test and prints it when the test fails for each test on its own; request and reply through a probe: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/LoggingEventFilterSpec.scala
   name: actor-testkit-typed:LoggingEventFilterSpec
   kind: test
@@ -652,10 +783,10 @@ nodes:
     module: actor-testkit-typed
     class: ScalaTestIntegrationExampleSpec
     test_cases_approx: 3
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec is the documentation sample of the ScalaTest traits ScalaTestWithActorTestKit, LogCapturing and ScalaTestWithActorTestKitBase. Rust tests build ActorTestKit themselves and share code through functions. The file declares three cases, and two of them have the same name, so the one of LogCapturingExampleSpec carries its class name. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -663,14 +794,31 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "behave correctly"
+      reason: "v2.0.0 ScalaTestIntegrationExampleSpec.scala:37-42. In ScalaTestIntegrationExampleSpec, an echo actor under the kit of ScalaTestWithActorTestKit answers a probe."
+      alternative: "Request and reply through a probe: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "LogCapturingExampleSpec:behave correctly"
+      reason: "v2.0.0 ScalaTestIntegrationExampleSpec.scala:51-56. The same body with the LogCapturing trait, which buffers the Logback output of a ScalaTest test."
+      alternative: "The test harness of cargo test captures the output of a test and prints it when the test fails; request and reply through a probe: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "behave when extended in different ways"
+      reason: "v2.0.0 ScalaTestIntegrationExampleSpec.scala:65-72. The trait ExtendTestMultipleTimes declares the case, and TestWithOneImplementation and TestWithAnotherImplementation at lines 77-78 run it to show that a test trait can be mixed into several suites."
+      alternative: "Several #[test] functions call one helper function, each with its own kit: crates/actor-testkit-typed/bundle/tests/adaptation_failure_spec.rs:80 (assert_crashes_on_adapter_failure)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/ScalaTestWithActorTestKitSpec.scala
   name: actor-testkit-typed:ScalaTestWithActorTestKitSpec
   # v2.0.0 追加（#556）。
@@ -679,10 +827,10 @@ nodes:
     module: actor-testkit-typed
     class: ScalaTestWithActorTestKitSpec
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec checks the initialization order of the ScalaTest base class ScalaTestWithActorTestKit when a subclass overrides testKit. Rust has no test base class and no member to override. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit', 'default-timeout']
     premise_flags: []
@@ -690,14 +838,21 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "allow testKit to be overridden with a val"
+      reason: "v2.0.0 ScalaTestWithActorTestKitSpec.scala:42-52. The PatienceConfig of ScalaTest must use the default timeout of the overriding testKit, not of the one that the base class got."
+      alternative: "A test passes its settings to the one kit it builds: crates/actor-testkit-typed/bundle/tests/actor_test_kit_spec.rs:191 (configures_typed_setup_and_settings_without_hocon); the default timeout is kept and dilated: crates/actor-testkit-typed/bundle/src/test_kit_settings_test.rs:105 (custom_settings_are_preserved_and_dilated)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/SyncTestingExampleSpec.scala
   name: actor-testkit-typed:SyncTestingExampleSpec
   kind: test
@@ -8373,32 +8528,6 @@ nodes:
     test_file: crates/actor-testkit-typed/bundle/tests/actor_ref_serialization_spec.rs
   goal: null
   verified_against: v2.0.0
-- id: actor-typed-tests/src/test/scala-2.13+/org/apache/pekko/actor/typed/ActorSystemScala213PlusSpec.scala
-  name: actor-typed-tests:ActorSystemScala213PlusSpec
-  kind: test
-  pekko:
-    module: actor-typed-tests
-    class: ActorSystemScala213PlusSpec
-    test_cases_approx: 1
-  status: unported
-  triage:
-    kind: pending
-    reason: null
-  needs:
-    testkit: ['extends-pekko-spec', 'pekko-spec']
-    premise_flags: []
-  depends_on_impl:
-    modules: []
-    coverage: approx
-  cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
-  rust:
-    crate: null
-    test_file: null
-  goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorSystemSpec.scala
   name: actor-typed-tests:ActorSystemSpec
   kind: test
@@ -8421,6 +8550,13 @@ nodes:
     ported: 3
     passing: 3
     excluded: []
+    carried:
+    - name: "Scala's Using automatically terminates ActorSystem"
+      from: actor-typed-tests/src/test/scala-2.13+/org/apache/pekko/actor/typed/ActorSystemScala213PlusSpec.scala
+      source: "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorSystemSpec.scala:56-62 (v2.0.0, upstream d5ee8a63e3 #2486)"
+      rust_test: crates/actor-testkit-typed/bundle/tests/typed_actor_system_spec.rs
+      verified_against: v2.0.0
+      evidence: "drop_automatically_terminates_actor_system is one of the 3 passing cases of this node (#425). This record adds no test run."
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/actor-testkit-typed/bundle/tests/typed_actor_system_spec.rs
@@ -8597,10 +8733,10 @@ nodes:
     module: actor-typed-tests
     class: AdaptationFailureSpec
     test_cases_approx: 0
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec repeats the AbstractBehavior cases of scaladsl/AdaptationFailureSpec.scala for javadsl.AbstractBehavior and newReceiveBuilder. fraktor-actor-typed-kernel has ExtensibleBehavior instead of AbstractBehavior (#427, #902), and adaptation_failure_spec.rs tests the same three behaviors with it. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'log-capturing']
     premise_flags: []
@@ -8608,14 +8744,31 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "default to crash the actor or AbstractBehavior"
+      reason: "v2.0.0 AdaptationFailureSpec.scala:65-77. The name is built from lines 55 and 67, and the behavior is at lines 31-34. A javadsl.AbstractBehavior without signal handlers fails on MessageAdaptionFailure."
+      alternative: "ExtensibleBehavior passes the failure on: crates/actor-testkit-typed/bundle/tests/adaptation_failure_spec.rs:207 (extensible_behavior_propagating_adaption_failure_crashes_actor)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "default to crash the actor or AbstractBehavior handling other signals"
+      reason: "v2.0.0 AdaptationFailureSpec.scala:65-77. The name is built from lines 56 and 67, and the behavior is at lines 36-40. A javadsl.AbstractBehavior that handles only PreRestart fails on MessageAdaptionFailure."
+      alternative: "ExtensibleBehavior passes the failure on: crates/actor-testkit-typed/bundle/tests/adaptation_failure_spec.rs:217 (extensible_behavior_propagating_adaption_failure_while_handling_other_signals_crashes_actor)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "ignore the failure for AbstractBehavior handling MessageAdaptationFailure"
+      reason: "v2.0.0 AdaptationFailureSpec.scala:79-106. The name is built from lines 60 and 81, and the behavior is at lines 42-47. A javadsl.AbstractBehavior that handles MessageAdaptionFailure keeps running."
+      alternative: "crates/actor-testkit-typed/bundle/tests/adaptation_failure_spec.rs:197 (ignore_the_failure_for_extensible_behavior_handling_message_adaption_failure)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/AdaptationFailureSpec.scala
   name: actor-typed-tests:AdaptationFailureSpec
   kind: test
@@ -9623,10 +9776,10 @@ nodes:
     module: actor-typed-tests
     class: FunctionWildcardBoundsTest
     test_cases_approx: 6
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec checks the wildcard bounds (? super T, ? extends R) of the Java API: a function value typed over a supertype of the message must be accepted as is. Rust has no subtypes between message types, and closures and generic functions take the message type itself, so there are no bounds to check. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'fish-for-message', 'expect-message', 'receive-message']
     premise_flags: []
@@ -9634,14 +9787,46 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "receiveMessageAcceptsHandlerOverSupertype"
+      reason: "v2.0.0 FunctionWildcardBoundsTest.java:49-61. Behaviors.receiveMessage accepts a Function<Object, Behavior<String>>."
+      alternative: "A closure or a generic function is compiled for the message type: crates/actor-testkit-typed/bundle/tests/actor_test_kit_test.rs:66 (a_spawned_behavior_receives_what_its_reference_is_sent)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "receiveAcceptsHandlerOverSupertypes"
+      reason: "v2.0.0 FunctionWildcardBoundsTest.java:63-76. Behaviors.receive accepts a Function2<Object, Object, Behavior<String>>."
+      alternative: "The closure takes the context and the message type itself: crates/actor-testkit-typed/bundle/tests/message_adapter_spec.rs:45 (message_adapters_must_map_messages_inside_the_actor) starts its ping-pong actor with Behaviors::receive"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "behaviorBuilderAcceptsHandlerOverSupertype"
+      reason: "v2.0.0 FunctionWildcardBoundsTest.java:78-91. BehaviorBuilder.onMessage(String.class, ...) accepts a function over CharSequence."
+      alternative: "An enum message and match replace the builder: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:184 (contain_a_sample_for_adapted_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "messageAdapterAcceptsFunctionOverSupertype"
+      reason: "v2.0.0 FunctionWildcardBoundsTest.java:93-112. ActorContext.messageAdapter(Integer.class, ...) accepts a Function<Object, String>."
+      alternative: "The closure of context.message_adapter takes the adapted type itself: crates/actor-testkit-typed/bundle/tests/message_adapter_spec.rs:45 (message_adapters_must_map_messages_inside_the_actor)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "monitorAcceptsRefOfSupertype"
+      reason: "v2.0.0 FunctionWildcardBoundsTest.java:114-123. Behaviors.monitor accepts an ActorRef<Object> for a Behavior<String>."
+      alternative: "The monitor has the message type of the behavior: crates/actor-testkit-typed/bundle/tests/monitor_spec.rs:30 (monitor_messages)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "fishForMessageAcceptsFunctionOverSupertype"
+      reason: "v2.0.0 FunctionWildcardBoundsTest.java:125-136. TestProbe.fishForMessage accepts a function over Object."
+      alternative: "The closure takes a reference to the message type itself: crates/actor-testkit-typed/bundle/tests/test_probe_spec.rs:65 (allows_fishing_for_message)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/GracefulStopDocSpec.scala
   name: actor-typed-tests:GracefulStopDocSpec
   kind: test
@@ -9756,10 +9941,10 @@ nodes:
     module: actor-typed-tests
     class: InteractionPatterns3Spec
     test_cases_approx: 10
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec is InteractionPatternsSpec.scala again in Scala 3 syntax, with the same ten case names. Only the adapted response differs: it uses a union type and narrow instead of a message adapter. interaction_patterns_spec.rs ports the ten cases of InteractionPatternsSpec.scala. The owner approved not_built on 2026-12-29."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9767,14 +9952,66 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "contain a sample for fire and forget"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:55-83. Same case as InteractionPatternsSpec.scala:48-76, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:66 (contain_a_sample_for_fire_and_forget)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for request response"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:85-121. Same case as InteractionPatternsSpec.scala:78-114, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:100 (contain_a_sample_for_request_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for adapted response"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:123-184. The frontend receives the replies of the backend through the union type Command | Backend.Response and narrow (lines 141-166). Rust has no untagged union of message types."
+      alternative: "The enum FrontendCommand has a variant for the replies, and a message adapter wraps them: crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:184 (contain_a_sample_for_adapted_response)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for scheduling messages to self"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:188-244. Same case as InteractionPatternsSpec.scala:186-242, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:273 (contain_a_sample_for_scheduling_messages_to_self)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for ask"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:246-311. Same case as InteractionPatternsSpec.scala:244-309, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:353 (contain_a_sample_for_ask)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for outside ask with status"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:313-366. Same case as InteractionPatternsSpec.scala:311-364, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:410 (contain_a_sample_for_outside_ask_with_status)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for per session child"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:368-462. Same case as InteractionPatternsSpec.scala:366-460, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:525 (contain_a_sample_for_per_session_child)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for ask from outside the actor system"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:464-530. Same case as InteractionPatternsSpec.scala:462-528, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:561 (contain_a_sample_for_ask_from_outside_the_actor_system)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for ask with status from outside the actor system"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:532-594. Same case as InteractionPatternsSpec.scala:530-592, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:604 (contain_a_sample_for_ask_with_status_from_outside_the_actor_system)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
+    - name: "contain a sample for pipeToSelf"
+      reason: "v2.0.0 InteractionPatterns3Spec.scala:596-658. Same case as InteractionPatternsSpec.scala:594-656, in Scala 3 syntax."
+      alternative: "crates/actor-testkit-typed/bundle/tests/interaction_patterns_spec.rs:698 (contain_a_sample_for_pipe_to_self)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/InteractionPatternsAskWithStatusTest.java
   name: actor-typed-tests:InteractionPatternsAskWithStatusTest
   kind: test
@@ -11140,10 +11377,10 @@ nodes:
     module: actor-typed-tests
     class: StashBufferInstrumentationPointsSpec
     test_cases_approx: 1
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: "The spec reads the constant pool of the compiled class file StashBufferImpl.class, so that the Scala 2 optimizer does not inline the @InternalStableApi methods that bytecode agents attach to. Rust has no class files and no bytecode agents. The owner approved not_built on 2026-12-29."
   needs:
     testkit: []
     premise_flags: []
@@ -11151,14 +11388,21 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: "still call its @InternalStableApi instrumentation hooks"
+      reason: "v2.0.0 StashBufferInstrumentationPointsSpec.scala:91-98. The class file must still call createNode, dropHeadForUnstash, interpretUnstashedMessage, unstashed and stashCleared."
+      alternative: "Nothing to replace for the bytecode check. The stash operations around the hooks are tested by their results: crates/actor-testkit-typed/bundle/tests/stash_buffer_spec.rs:67 (a_stash_buffer_must_append_and_drop), crates/actor-testkit-typed/bundle/tests/stash_buffer_spec.rs:142 (a_stash_buffer_must_unstash_to_returned_behaviors), crates/actor-testkit-typed/bundle/tests/stash_buffer_spec.rs:269 (a_stash_buffer_must_clear)"
+      approved_by: j5ik2o
+      approved_at: "2026-12-29"
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala
   name: actor-typed-tests:StashBufferSpec
   kind: test
@@ -41503,3 +41747,34 @@ retired:
     at: 2026-11-25
     reason: "Pekko v2.0.0 にこのファイルが無い。上流 #2486 は 1.x では 3be76d1be7 でこの scala-2.13+ のファイルを足し、2.0 では d5ee8a63e3 で同じケースを ActorSystemSpec.scala に入れた（共通祖先 0ca804c7af にこのファイルは無い）。ノードは v1.7.1 で照合した記録として残し、ケースは後継のノードに引き継いだ"
     successor: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
+- id: actor-typed-tests/src/test/scala-2.13+/org/apache/pekko/actor/typed/ActorSystemScala213PlusSpec.scala
+  name: actor-typed-tests:ActorSystemScala213PlusSpec
+  kind: test
+  pekko:
+    module: actor-typed-tests
+    class: ActorSystemScala213PlusSpec
+    test_cases_approx: 1
+  status: green
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: ['extends-pekko-spec', 'pekko-spec']
+    premise_flags: []
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: 1
+    ported: 1
+    passing: 1
+    excluded: []
+  rust:
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/typed_actor_system_spec.rs
+  goal: null
+  verified_against: v1.7.1
+  retired:
+    at: 2026-12-29
+    reason: "Pekko v2.0.0 does not have this file. Upstream #2486 added this scala-2.13+ file on 1.x (3be76d1be7) and put the same case into ActorSystemSpec.scala on 2.0 (d5ee8a63e3). The node was unported until its retirement. On 2026-12-29 its one case at v1.7.1 (ActorSystemScala213PlusSpec.scala:28-34) was compared with v2.0.0 ActorSystemSpec.scala:56-62: the bodies are the same, and drop_automatically_terminates_actor_system in typed_actor_system_spec.rs ports it. The successor carries the case. The owner approved the retirement on 2026-12-29."
+    successor: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorSystemSpec.scala
