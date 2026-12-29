@@ -165,6 +165,7 @@ mod deployer_spec;
 mod deployment_wiring_test;
 mod detached_future_test;
 mod diagnostic_actor_logging_test;
+mod disabled_java_serializer_warning_spec;
 mod dispatch_failure_reporting_spec;
 mod dispatcher_actor_spec;
 mod dispatcher_actors_spec;
