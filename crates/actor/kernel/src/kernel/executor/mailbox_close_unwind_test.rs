@@ -41,12 +41,16 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
-use crate::kernel::actor::scheduler::WeakScheduler;
+use crate::kernel::actor::scheduler::{
+  Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor, WeakScheduler,
+};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext};
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::{HandledRun, Mailbox, MailboxRun};
-use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue};
+use crate::kernel::dispatch::message_queue::{
+  ClassifiedEnvelope, CustomQueue, MessageQueue, MessageQueueFactory, UnboundedQueue,
+};
 use crate::kernel::dispatch::pool::{
   DispatcherPool, ExecutorLink, LazyDispatcherExecutor, LazyDispatcherPrerequisites, SlotRunner,
 };
@@ -59,6 +63,7 @@ use crate::kernel::tests::{dilated, ChannelBoundary};
 pub(super) const DRAIN_FAILURE: &str = "the queue fails to drain";
 const CAPTURE_FAILURE: &str = "the capture fails to drop";
 const UNREGISTER_FAILURE: &str = "the interceptor fails to unregister";
+const SHUTDOWN_FAILURE: &str = "the scheduler fails to schedule shutdown";
 const LOOK_FAILURE: &str = "the queue fails to look for messages";
 
 /// An executor that runs nothing.
@@ -228,6 +233,84 @@ fn a_panicking_unregister_does_not_keep_the_system_in_a_closed_mailbox() {
 fn a_panicking_queue_does_not_keep_the_system_in_a_closed_mailbox() {
   let linked = Linked::new(Arc::new(PanickingDrain), Arc::new(QuietInterceptor));
   linked.assert_gives_the_system_up(DRAIN_FAILURE);
+}
+
+struct PanickingScheduler;
+
+impl Scheduler for PanickingScheduler {
+  fn schedule_once(
+    &self,
+    _: Duration,
+    _: Arc<dyn SchedulerTask>,
+    _: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    panic!("{SHUTDOWN_FAILURE}");
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    _: Duration,
+    _: Duration,
+    _: Arc<dyn SchedulerTask>,
+    _: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    unreachable!()
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    _: Duration,
+    _: Duration,
+    _: Arc<dyn SchedulerTask>,
+    _: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    unreachable!()
+  }
+
+  fn max_frequency(&self) -> f64 {
+    1.0
+  }
+}
+
+#[test]
+fn a_panicking_detach_releases_the_custom_queue_and_the_pinned_slot() {
+  let scheduler: Arc<dyn Scheduler> = Arc::new(PanickingScheduler);
+  let dispatcher = LazyDispatcherExecutor::pinned(
+    "close-unwind-pinned".into(),
+    Arc::new(IdleExecutors),
+    None,
+    Duration::from_secs(1),
+    LazyDispatcherPrerequisites {
+      scheduler: WeakScheduler::custom(Arc::downgrade(&scheduler)),
+      locks: &SpinLockFactory,
+    },
+  );
+  let pool = DispatcherPool::with_dispatchers(vec![dispatcher], None, None, Box::new(|_| {}), &SpinLockFactory);
+  let executor = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
+  executor.install_pool(pool, Arc::new(Entrance { system: Arc::new(()) }));
+  let make = |owner: &ActorRef| {
+    let owner = owner.clone();
+    let call = Arc::new(move |_| {
+      let _keep = &owner;
+    });
+    Arc::new(CallingQueue { queue: UnboundedQueue::new(&SpinLockFactory), call }) as Arc<dyn MessageQueue>
+  };
+  let custom = Arc::new(CustomQueue::new(Box::new(make), None));
+  let mailbox = mailbox_of(Arc::new(Arc::clone(&custom)), Arc::downgrade(&executor));
+  let mailbox = Arc::new(mailbox.with_custom_queue(Some(custom)).with_pinned_slot(0));
+  assert!(mailbox.make_queue(&actor_of(1, &mailbox)).is_ok());
+  assert!(executor.link(&mailbox).is_some());
+  let pool = executor.pool().expect("the pinned dispatcher pool");
+  pool.park(0);
+  let retained = Arc::downgrade(&mailbox);
+
+  assert_eq!(panic_of(|| drop(mailbox.close())), SHUTDOWN_FAILURE);
+  assert!(mailbox.is_closed());
+  assert_eq!(mailbox.dispatcher().expect("the pinned dispatcher").inhabitants(), 0);
+  drop(mailbox);
+  assert!(retained.upgrade().is_none(), "the custom queue still keeps its owner and mailbox");
+  assert!(!pool.has_executor(0), "the pool still keeps the pinned slot");
+  assert!(!pool.has_parked(), "the pool still keeps a ticket for the closed mailbox");
 }
 
 #[test]

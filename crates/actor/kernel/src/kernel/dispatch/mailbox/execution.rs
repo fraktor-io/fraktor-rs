@@ -36,8 +36,8 @@ impl<C: MailboxCell> Mailbox<C> {
   /// messages in order, and the parked cell if it was in its slot. The caller
   /// routes or drops them. Closing a closed mailbox returns empty.
   ///
-  /// When the queue or the interceptor of the dispatcher unwinds, the mailbox
-  /// still leaves its executor, and the panic goes on to the caller.
+  /// If draining, unregistering, or detaching panics, the mailbox still gives up
+  /// its executor link and custom queue. The panic goes on to the caller.
   pub(crate) fn close(&self) -> CloseDrain<C> {
     // A member leaves its team before it closes, as `unregister` does
     // (`BalancingDispatcher.scala:100-104`).
@@ -78,9 +78,10 @@ impl<C: MailboxCell> Mailbox<C> {
       self.queue.wake_waiting_senders();
     }
     self.observer.unregister();
-    mem::forget(detach);
     self.leave_executor();
-    CloseDrain { messages, system: system.reversed().collect(), cell, queue: self.release_queue() }
+    let drain = CloseDrain { messages, system: system.reversed().collect(), cell, queue: self.release_queue() };
+    mem::forget(detach);
+    drain
   }
 
   /// Ends the use of the executor by the closed mailbox

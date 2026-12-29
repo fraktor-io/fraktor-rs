@@ -86,11 +86,13 @@ impl PoolAttachment {
     if !self.attached.swap(false, Ordering::AcqRel) {
       return;
     }
-    if let Some(dispatcher) = self.dispatcher.upgrade() {
-      dispatcher.detach();
-    }
+    // Detaching can panic in the shutdown scheduler. The attachment keeps
+    // the pinned dispatcher alive after its slot leaves the pool.
     if let Some((pool, (_, slot))) = pool.zip(self.own.as_ref()) {
       pool.remove(*slot);
+    }
+    if let Some(dispatcher) = self.dispatcher.upgrade() {
+      dispatcher.detach();
     }
   }
 }
