@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 
 use super::{ByteChunk, ByteString, ByteStringBuilderOutputStream};
-use crate::kernel::bytes::byte_iterator::ByteOrder;
+use crate::kernel::bytes::{byte_iterator::ByteOrder, swar};
 use crate::kernel::sync::Arc;
 
 use core::mem;
@@ -100,21 +100,21 @@ impl ByteStringBuilder {
   /// Corresponds to Pekko's `putShort(x)(byteOrder)`, which takes an `Int` and
   /// writes its low two bytes.
   pub fn put_short(&mut self, x: i16, byte_order: ByteOrder) -> &mut Self {
-    self.put_ordered(x.to_be_bytes(), byte_order)
+    self.put_number(2, |array, index| swar::put_short(array, index, i32::from(x), byte_order))
   }
 
   /// Adds the bytes of `x` in `byte_order`.
   ///
   /// Corresponds to Pekko's `putInt(x)(byteOrder)`.
   pub fn put_int(&mut self, x: i32, byte_order: ByteOrder) -> &mut Self {
-    self.put_ordered(x.to_be_bytes(), byte_order)
+    self.put_number(4, |array, index| swar::put_int(array, index, x, byte_order))
   }
 
   /// Adds the bytes of `x` in `byte_order`.
   ///
   /// Corresponds to Pekko's `putLong(x)(byteOrder)`.
   pub fn put_long(&mut self, x: i64, byte_order: ByteOrder) -> &mut Self {
-    self.put_ordered(x.to_be_bytes(), byte_order)
+    self.put_number(8, |array, index| swar::put_long(array, index, x, byte_order))
   }
 
   /// Adds the `n` least significant bytes of `x` in `byte_order`.
@@ -141,14 +141,14 @@ impl ByteStringBuilder {
   ///
   /// Corresponds to Pekko's `putFloat(x)(byteOrder)`.
   pub fn put_float(&mut self, x: f32, byte_order: ByteOrder) -> &mut Self {
-    self.put_ordered(x.to_be_bytes(), byte_order)
+    self.put_int(x.to_bits() as i32, byte_order)
   }
 
   /// Adds the raw bits of `x` in `byte_order`.
   ///
   /// Corresponds to Pekko's `putDouble(x)(byteOrder)`.
   pub fn put_double(&mut self, x: f64, byte_order: ByteOrder) -> &mut Self {
-    self.put_ordered(x.to_be_bytes(), byte_order)
+    self.put_long(x.to_bits() as i64, byte_order)
   }
 
   /// Adds each number of `values` in `byte_order`, in order.
@@ -156,8 +156,8 @@ impl ByteStringBuilder {
   /// Corresponds to Pekko's `putShorts(array, start, len)(byteOrder)` over
   /// `array[start..start + len]`.
   pub fn put_shorts(&mut self, values: &[i16], byte_order: ByteOrder) -> &mut Self {
-    for value in values {
-      self.put_ordered(value.to_be_bytes(), byte_order);
+    for &value in values {
+      self.put_short(value, byte_order);
     }
     self
   }
@@ -167,8 +167,8 @@ impl ByteStringBuilder {
   /// Corresponds to Pekko's `putInts(array, start, len)(byteOrder)` over
   /// `array[start..start + len]`.
   pub fn put_ints(&mut self, values: &[i32], byte_order: ByteOrder) -> &mut Self {
-    for value in values {
-      self.put_ordered(value.to_be_bytes(), byte_order);
+    for &value in values {
+      self.put_int(value, byte_order);
     }
     self
   }
@@ -178,8 +178,8 @@ impl ByteStringBuilder {
   /// Corresponds to Pekko's `putLongs(array, start, len)(byteOrder)` over
   /// `array[start..start + len]`.
   pub fn put_longs(&mut self, values: &[i64], byte_order: ByteOrder) -> &mut Self {
-    for value in values {
-      self.put_ordered(value.to_be_bytes(), byte_order);
+    for &value in values {
+      self.put_long(value, byte_order);
     }
     self
   }
@@ -189,8 +189,8 @@ impl ByteStringBuilder {
   /// Corresponds to Pekko's `putFloats(array, start, len)(byteOrder)` over
   /// `array[start..start + len]`.
   pub fn put_floats(&mut self, values: &[f32], byte_order: ByteOrder) -> &mut Self {
-    for value in values {
-      self.put_ordered(value.to_be_bytes(), byte_order);
+    for &value in values {
+      self.put_float(value, byte_order);
     }
     self
   }
@@ -200,8 +200,8 @@ impl ByteStringBuilder {
   /// Corresponds to Pekko's `putDoubles(array, start, len)(byteOrder)` over
   /// `array[start..start + len]`.
   pub fn put_doubles(&mut self, values: &[f64], byte_order: ByteOrder) -> &mut Self {
-    for value in values {
-      self.put_ordered(value.to_be_bytes(), byte_order);
+    for &value in values {
+      self.put_double(value, byte_order);
     }
     self
   }
@@ -303,13 +303,12 @@ impl ByteStringBuilder {
     self.pending.reserve_exact(new_capacity - self.pending.len());
   }
 
-  // Adds `bytes`, given most significant first, in `byte_order`.
-  fn put_ordered<const N: usize>(&mut self, bytes: [u8; N], byte_order: ByteOrder) -> &mut Self {
-    self.ensure_pending_capacity(N);
-    match byte_order {
-      | ByteOrder::BigEndian => self.pending.extend_from_slice(&bytes),
-      | ByteOrder::LittleEndian => self.pending.extend(bytes.iter().rev()),
-    }
+  // Adds the `len` bytes that `put` writes at the index it gets.
+  fn put_number(&mut self, len: usize, put: impl FnOnce(&mut [u8], usize)) -> &mut Self {
+    self.ensure_pending_capacity(len);
+    let index = self.pending.len();
+    self.pending.resize(index + len, 0);
+    put(&mut self.pending, index);
     self
   }
 

@@ -6694,7 +6694,7 @@ nodes:
     module: actor-tests
     class: SWARUtilSpec
     test_cases_approx: 18
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -6705,14 +6705,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 18
+    ported: 18
+    passing: 18
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/bytes/swar_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/dispatch/SameThreadExecutionContextSpec.scala
   name: actor-tests:SameThreadExecutionContextSpec
   kind: test

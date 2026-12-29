@@ -41,7 +41,7 @@ use core::hash::{Hash, Hasher};
 use core::iter;
 use core::num::NonZeroUsize;
 
-use crate::kernel::bytes::byte_iterator::ByteIterator;
+use crate::kernel::bytes::{byte_iterator::ByteIterator, swar};
 use crate::kernel::sync::Arc;
 use fraktor_actor_domain::bytes::NumericReadVerdict;
 
@@ -702,7 +702,7 @@ impl ByteString {
   /// Returns [`IndexOutOfBoundsError`] when fewer than 2 bytes start at
   /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
   pub fn read_short_be(&self, offset: usize) -> Result<i16, IndexOutOfBoundsError> {
-    self.read_array(offset).map(i16::from_be_bytes)
+    self.read_array(offset).map(|bytes: [u8; 2]| swar::get_short_be(&bytes, 0))
   }
 
   /// Reads the 2 bytes from `offset` on as a little-endian `i16`.
@@ -714,7 +714,7 @@ impl ByteString {
   /// Returns [`IndexOutOfBoundsError`] when fewer than 2 bytes start at
   /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
   pub fn read_short_le(&self, offset: usize) -> Result<i16, IndexOutOfBoundsError> {
-    self.read_array(offset).map(i16::from_le_bytes)
+    self.read_array(offset).map(|bytes: [u8; 2]| swar::get_short_le(&bytes, 0))
   }
 
   /// Reads the 4 bytes from `offset` on as a big-endian `i32`.
@@ -726,7 +726,7 @@ impl ByteString {
   /// Returns [`IndexOutOfBoundsError`] when fewer than 4 bytes start at
   /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
   pub fn read_int_be(&self, offset: usize) -> Result<i32, IndexOutOfBoundsError> {
-    self.read_array(offset).map(i32::from_be_bytes)
+    self.read_array(offset).map(|bytes: [u8; 4]| swar::get_int_be(&bytes, 0))
   }
 
   /// Reads the 4 bytes from `offset` on as a little-endian `i32`.
@@ -738,7 +738,7 @@ impl ByteString {
   /// Returns [`IndexOutOfBoundsError`] when fewer than 4 bytes start at
   /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
   pub fn read_int_le(&self, offset: usize) -> Result<i32, IndexOutOfBoundsError> {
-    self.read_array(offset).map(i32::from_le_bytes)
+    self.read_array(offset).map(|bytes: [u8; 4]| swar::get_int_le(&bytes, 0))
   }
 
   /// Reads the 8 bytes from `offset` on as a big-endian `i64`.
@@ -750,7 +750,7 @@ impl ByteString {
   /// Returns [`IndexOutOfBoundsError`] when fewer than 8 bytes start at
   /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
   pub fn read_long_be(&self, offset: usize) -> Result<i64, IndexOutOfBoundsError> {
-    self.read_array(offset).map(i64::from_be_bytes)
+    self.read_array(offset).map(|bytes: [u8; 8]| swar::get_long_be(&bytes, 0))
   }
 
   /// Reads the 8 bytes from `offset` on as a little-endian `i64`.
@@ -762,7 +762,7 @@ impl ByteString {
   /// Returns [`IndexOutOfBoundsError`] when fewer than 8 bytes start at
   /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
   pub fn read_long_le(&self, offset: usize) -> Result<i64, IndexOutOfBoundsError> {
-    self.read_array(offset).map(i64::from_le_bytes)
+    self.read_array(offset).map(|bytes: [u8; 8]| swar::get_long_le(&bytes, 0))
   }
 
   // The `N` bytes from `offset` on.
