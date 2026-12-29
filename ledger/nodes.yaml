@@ -25742,10 +25742,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedSequenceNumberSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'EventSourcedSequenceNumberSpec.scala:90-174 has three cases, and none is ported (#949). Each one reads lastSequenceNumber in the event handler and in the signal handler. Here only the command handler gets a handle with the sequence number, and the number does not advance for each event before its event handler runs (Running.scala:544,617).'
+    reason: 'EventSourcedSequenceNumberSpec.scala:90-174 has three cases.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -25754,13 +25754,18 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 0
-    passing: 0
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_sequence_number_spec.rs
+    tests_not_counted:
+    - test: a_signal_keeps_the_number_of_a_refused_event
+      kind: auxiliary
+      reason: 'The number after a refused event and a signal (Running.scala:292,544,1010), which this Pekko spec does not cover (#949).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedSnapshotAdapterSpec.scala
   name: persistence-typed-tests:EventSourcedSnapshotAdapterSpec
   kind: test
