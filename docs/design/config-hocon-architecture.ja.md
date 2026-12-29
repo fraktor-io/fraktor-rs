@@ -108,6 +108,7 @@ crates/config/domain/src/
 | `EscapeDecoding` | 引用した文字列の JSON のエスケープを、`\\uXXXX` とサロゲートの対も含めて復号する | `ConfigLiteral` | 対になっていないサロゲートを拒む。対は 1 つのスカラー値にまとまる。 |
 | `KeywordPrefix`, `UnquotedRule` | `true`、`false`、`null` をトークンの先頭でだけ認め、引用なしの文字列を使えない文字か `//` で止める（`HOCON.md` の "Unquoted strings"） | `ConfigLiteral` | `truefoo` は `true` と `foo` になる。`footrue` は 1 つの文字列のまま。`//` は必ず引用なしの文字列を終える。 |
 | `FieldSeparator`, `BoolWord`, `QuoteDecision` | 改行を暗黙のカンマとし、`{` を暗黙の区切りとする判定、真偽の語 `true`、`yes`、`on`、`false`、`no`、`off`、出力のときにキーや文字列を引用すべきかの判定 | `ConfigLiteral` | 判定は全域である。引用せずに出力した文字列は、読み直すと同じ 1 つのトークンになる。 |
+| `CopyText`、`TextPlace` | 一部だけの解決で別のフィールドから写した値を、どう出力するか。値そのものを書くか、元のフィールドへの参照を書くかの 2 つがある。マージは、その下に別の値が来ない場所でだけ、層ごとにキーを繰り返して書く | `ConfigLiteral` | 層を書き並べるのは、マージした値と同じ意味になる場所に限る。写した値の出力は、元のフィールドでの値と同じ意味になる。 |
 | `ConcatKind`, `ConcatDecision` | 値の連結の結果の種類：文字列は間の空白を保って結ぶ、リストはつなげる、オブジェクトはマージする、番号のキーを持つオブジェクトはリストの隣ではリストとして扱う、それ以外の組み合わせは誤り（`HOCON.md` の "Value concatenation"） | `ConfigConcat` | 種類の混ざった連結は拒む。空白が残るのは文字列の間だけである。 |
 | `IndexKey` | オブジェクトのキーが 0 以上の整数の添字かを判定し、そうしたキーを数の順に並べる。数で添字づけたオブジェクトをリストとして読むために使う | `ConfigConcat` | 当てはまるのは 0 以上の整数だけ。順は文字の順ではなく数の順である。 |
 | `NestingBudget` | 構文解析の入れ子の深さ、文書のバイト数、トークン数に上限を設ける。`enter`、`leave`、`consume` は、再帰する代わりに上限で `Err` を返す | `ConfigPath` | 深さは上限を超えない。`enter` のあと `leave` すると元に戻る。消費は単調に増える。 |

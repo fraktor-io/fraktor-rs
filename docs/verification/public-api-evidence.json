@@ -1140,6 +1140,8 @@
       "tools/lean/product/ConfigLiteral/Quote.lean#needs_quotes_iff_unsafe",
       "tools/lean/product/ConfigLiteral/NumberRendering.lean#number_rendering_spec",
       "tools/lean/product/ConfigLiteral/RenderKey.lean#compare_spec",
+      "tools/lean/product/ConfigLiteral/CopyText.lean#merge_is_spelled_out_iff_it_keeps_its_value",
+      "tools/lean/product/ConfigLiteral/CopyText.lean#copy_text_means_what_its_field_does",
       "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
       "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
       "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
@@ -1287,6 +1289,11 @@
       "tools/lean/product/ConfigLiteral/NumberRendering.lean#nonzero_fraction_uses_display",
       "tools/lean/product/ConfigLiteral/RenderKey.lean#number_start_spec",
       "tools/lean/product/ConfigLiteral/RenderKey.lean#compare_spec",
+      "tools/lean/product/ConfigLiteral/CopyText.lean#merge_is_spelled_out_iff_it_keeps_its_value",
+      "tools/lean/product/ConfigLiteral/CopyText.lean#merge_in_its_own_field_is_no_reference_above",
+      "tools/lean/product/ConfigLiteral/CopyText.lean#copy_text_means_what_its_field_does",
+      "tools/lean/product/ConfigLiteral/CopyText.lean#plain_copy_is_a_reference_iff_it_refers_back",
+      "tools/lean/product/ConfigLiteral/CopyText.lean#place_is_lowest_iff_nothing_below",
       "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
       "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
       "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
@@ -1294,7 +1301,7 @@
       "tools/lean/product/ConfigUnits/Proofs.lean#fraction_truncates_toward_zero",
       "tools/lean/product/ConfigUnits/Proofs.lean#negative_duration_rejected"
     ],
-    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, field/key-value separators, boolean words, quoting, rendered key order, and numeric rendering (#1005, #1007, #1008, #1024)."
+    "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, field/key-value separators, boolean words, quoting, rendered key order, numeric rendering, and the text of a copied value (#1005, #1007, #1008, #1024, #3593)."
   },
   "config-merge-domain": {
     "lean": [

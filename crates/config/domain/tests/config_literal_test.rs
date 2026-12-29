@@ -5,9 +5,34 @@
 use core::cmp::Ordering;
 
 use fraktor_config_domain::literal::{
-  BoolWord as Bw, EscapeDecoding as Ed, FieldSeparator as Fs, KeywordPrefix as Kp, NumberRendering, NumberShape as Ns,
-  QuoteDecision as Qd, RenderKey, UnquotedRule as Ur,
+  BoolWord as Bw, CopyText, EscapeDecoding as Ed, FieldSeparator as Fs, KeywordPrefix as Kp, NumberRendering,
+  NumberShape as Ns, QuoteDecision as Qd, RenderKey, TextPlace, UnquotedRule as Ur,
 };
+
+// A merge is written layer by layer under a key with nothing below it (HOCON.md:197-205), or in its own field
+// (HOCON.md:738-746), and a text that refers back to that field only
+// there (#3593).
+#[test]
+fn a_copied_merge_is_spelled_out_only_where_its_layers_mean_the_same() {
+  use TextPlace::{Above, Lowest, Operand};
+  for (place, is_own_field, expected) in [
+    (Lowest, false, CopyText::Value),
+    (Lowest, true, CopyText::Value),
+    (Above, false, CopyText::Reference),
+    (Above, true, CopyText::Value),
+    (Operand, false, CopyText::Reference),
+    (Operand, true, CopyText::Reference),
+  ] {
+    assert_eq!(CopyText::decide(place, true, is_own_field, false), expected, "{place:?} {is_own_field}");
+    assert_eq!(CopyText::decide(place, false, is_own_field, false), CopyText::Value, "{place:?} {is_own_field}");
+    for is_merge in [false, true] {
+      let back = if is_own_field { CopyText::decide(place, is_merge, true, false) } else { CopyText::Reference };
+      assert_eq!(CopyText::decide(place, is_merge, is_own_field, true), back, "{place:?} {is_own_field} {is_merge}");
+    }
+  }
+  assert_eq!([Lowest.entry(), Above.entry(), Operand.entry()], [Lowest, Above, Above]);
+  assert_eq!([Lowest.layer(true), Lowest.layer(false), Above.layer(true)], [Lowest, Above, Above]);
+}
 
 #[test]
 fn only_infinities_and_positive_two_to_63_need_special_spellings() {

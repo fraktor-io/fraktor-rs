@@ -142,6 +142,93 @@ fn a_partly_resolved_concatenation_keeps_its_text() {
   }
 }
 
+/// Renders what a partial resolve of `document` leaves, and checks that the text still resolves to what `document` does
+/// once `late` is there. Returns the concise HOCON text.
+fn partial_text(document: &str, late: &str) -> String {
+  let (config, late) = (parsed("doc", document), parsed("late", late));
+  let partial = config.resolve_with(ResolveOptions::new().with_allow_unresolved(true)).expect("partial");
+  let expected = config.with_fallback(&late).resolve().expect("resolve");
+  assert_eq!(partial.with_fallback(&late).resolve().expect("resolve"), expected, "{document}: without a text");
+  for options in option_combinations() {
+    let text = partial.render(options);
+    let again = Config::parse_str(&text).unwrap_or_else(|error| panic!("{document}: {error}\n{options:?}\n{text}"));
+    let resolved = again.with_fallback(&late).resolve().unwrap_or_else(|error| panic!("{document}: {error}\n{text}"));
+    assert_eq!(resolved, expected, "{document}: {options:?}\n{text}");
+  }
+  partial.render(hocon())
+}
+
+/// A copied merge stack has the key once for each layer, as the field has that it was copied from (#3593).
+#[test]
+fn a_copied_merge_stack_repeats_its_key() {
+  let stack = "c = ${late}, c = {x = 1}";
+  for (fields, expected) in [
+    ("a = ${c}", "a=${late},a={x=1}"),
+    ("a = {k = ${c}}", "a={k=${late},k={x=1}}"),
+    ("a = ${b}, b = ${c}", "a=${late},a={x=1},b=${late},b={x=1}"),
+    ("a = ${c}, a.y = 1", "a=${late},a={x=1},a={y=1}"),
+    ("a = [${c}]", "a=[]{0=${late},0={x=1}}"),
+    ("a = [1, ${c}, 2, ${c}]", "a=[1]{0=${late},0={x=1}}[2]{0=${late},0={x=1}}"),
+    ("a = [{k = ${c}}]", "a=[{k=${late},k={x=1}}]"),
+    ("a = [[${c}]]", "a=[[]{0=${late},0={x=1}}]"),
+  ] {
+    let text = partial_text(&format!("{fields}, {stack}"), "late = {z = 3}");
+    assert_eq!(text, format!("{{{expected},c=${{late}},c={{x=1}}}}"));
+  }
+}
+
+/// An append in a copied stack has the element once (`HOCON.md:719-736`, #3593).
+#[test]
+fn a_copied_append_reads_back_once() {
+  let stack = "c.x = ${late}, c.x += 2";
+  for (fields, expected) in [
+    ("a = ${c}", "a={x=${late},x=${late}[2]}"),
+    ("a = ${c.x}", "a=${late},a=${late}[2]"),
+    ("a = [${c.x}]", "a=[]{0=${late},0=${late}[2]}"),
+    ("a = ${c.x} [3]", "a=${c.x}[3]"),
+  ] {
+    let text = partial_text(&format!("{fields}, {stack}"), "late = [1]");
+    assert_eq!(text, format!("{{{expected},c={{x=${{late}},x=${{late}}[2]}}}}"));
+  }
+}
+
+/// No key can stand for each layer between the parts of a concatenation, and above another value a layer that is no
+/// object would hide it (`HOCON.md:197-205`). An append to a stack of several layers refers to them, which only its own
+/// field can do (`HOCON.md:738-746`). A reference to the field stands for such a copy (#3593).
+#[test]
+fn a_copy_whose_text_would_change_its_meaning_is_a_reference() {
+  for (document, late, expected) in [
+    ("a = ${c} {y = 2}, c = ${late}, c = {x = 1}", "late = {z = 3}", "a=${c}{y=2},c=${late},c={x=1}"),
+    ("a = [${c} {y = 2}], c = ${late}, c = {x = 1}", "late = {z = 3}", "a=[${c}{y=2}],c=${late},c={x=1}"),
+    // A stack that may turn out to be no value keeps the reference optional.
+    (
+      "a = ${?c} {y = 2}, c = ${?d.p}, c = ${?d.q}, d = ${late}",
+      "late = {z = 3}",
+      "a=${?c}{y=2},c=${?d.p},c=${?d.q},d=${late}",
+    ),
+    ("a = {q = 1}, a = ${c}, c = 5, c = ${late}", "late = {z = 3}", "a={q=1},a=${c},c=5,c=${late}"),
+    ("a = {x = [2]}, a = {x = ${late}}, a = ${?a.x}", "late = {z = 3}", "a={x=[2],x=${late}},a=${a.x}"),
+    (
+      "b.x = ${late}, b.x = ${late}, b.x += 1, z = ${b.x}",
+      "late = [3]",
+      "b={x=${late},x=${late},x=${b.x}[1]},z=${b.x}",
+    ),
+  ] {
+    assert_eq!(partial_text(document, late), format!("{{{expected}}}"));
+  }
+}
+
+/// The text of a copy hides the values of environment variables as every other text does.
+#[test]
+fn a_copy_hides_values_from_the_environment() {
+  let secret = ConfigValue::String("secret".to_string(), Origin::env_variables());
+  let environment = Config::from_object(object(Origin::env_variables(), &[("home", secret)]));
+  let config = parsed("doc", "a = ${c}, c = ${home}\" \"${late}").with_fallback(&environment);
+  let partial = config.resolve_with(ResolveOptions::new().with_allow_unresolved(true)).expect("partial");
+  let text = partial.render(hocon().with_show_env_variable_values(false));
+  assert!(!text.contains("secret"), "{text}");
+}
+
 // Upstream case: ConfigValueTest.scala::renderSorting@v1.4.9
 #[test]
 fn number_keys_come_first_in_numeric_order() {

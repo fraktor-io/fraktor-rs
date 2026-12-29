@@ -724,6 +724,9 @@ pub const fn fraktor_config_domain::env::ListIndexProbe::new() -> Self	config-en
 pub const fn fraktor_config_domain::env::ListIndexProbe::record(&mut self, present: bool)	config-env-domain
 pub const fn fraktor_config_domain::include::IncludeFinding::decide(documents: usize, is_required: bool) -> Self	config-include-limits
 pub const fn fraktor_config_domain::include::TargetBase::decide(name: PathVerdict, is_file: bool) -> Self	config-include-limits
+pub const fn fraktor_config_domain::literal::CopyText::decide(place: TextPlace, is_merge: bool, is_own_field: bool, refers_back: bool) -> Self	config-literal-domain
+pub const fn fraktor_config_domain::literal::TextPlace::entry(self) -> Self	config-literal-domain
+pub const fn fraktor_config_domain::literal::TextPlace::layer(self, is_last: bool) -> Self	config-literal-domain
 pub const fn fraktor_config_domain::resolve::CopyForm::decide(is_free: bool, named: NamedField, holds_everywhere: bool) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CopyForm::is_free_reference(is_around: bool, is_inside: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CopyForm::needs_optional_reference(link_is_optional: bool, may_be_omitted: bool) -> bool	config-resolve-domain
@@ -2937,11 +2940,13 @@ pub enum fraktor_config_domain::include::PathVerdict	config-include-limits
 pub enum fraktor_config_domain::include::TargetBase	config-include-limits
 pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
 pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
+pub enum fraktor_config_domain::literal::CopyText	config-literal-domain
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
 pub enum fraktor_config_domain::literal::FieldSeparator	config-literal-domain
 pub enum fraktor_config_domain::literal::KeywordPrefix	config-literal-domain
 pub enum fraktor_config_domain::literal::NumberRendering	config-literal-domain
 pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
+pub enum fraktor_config_domain::literal::TextPlace	config-literal-domain
 pub enum fraktor_config_domain::merge::MergeDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::OriginDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
@@ -10274,6 +10279,8 @@ pub fraktor_config_domain::include::UrlVerdict::Refused	config-include-domain
 pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::None	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::True	config-literal-domain
+pub fraktor_config_domain::literal::CopyText::Reference	config-literal-domain
+pub fraktor_config_domain::literal::CopyText::Value	config-literal-domain
 pub fraktor_config_domain::literal::EscapeDecoding::Decoded { code_point: u32, consumed: usize }	config-literal-domain
 pub fraktor_config_domain::literal::EscapeDecoding::Incomplete	config-literal-domain
 pub fraktor_config_domain::literal::EscapeDecoding::InvalidHex	config-literal-domain
@@ -10296,6 +10303,9 @@ pub fraktor_config_domain::literal::NumberShape::Decimal(usize)	config-literal-d
 pub fraktor_config_domain::literal::NumberShape::Integer(usize)	config-literal-domain
 pub fraktor_config_domain::literal::NumberShape::Invalid	config-literal-domain
 pub fraktor_config_domain::literal::NumberShape::NoNumber	config-literal-domain
+pub fraktor_config_domain::literal::TextPlace::Above	config-literal-domain
+pub fraktor_config_domain::literal::TextPlace::Lowest	config-literal-domain
+pub fraktor_config_domain::literal::TextPlace::Operand	config-literal-domain
 pub fraktor_config_domain::merge::MergeDecision::CloseWinner	config-merge-domain
 pub fraktor_config_domain::merge::MergeDecision::DelayMerge	config-merge-domain
 pub fraktor_config_domain::merge::MergeDecision::KeepAbsent	config-merge-domain
