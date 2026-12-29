@@ -34,6 +34,7 @@ use core::any::Any;
 use core::fmt;
 
 use crate::kernel::dispatch::Dispatchers;
+use crate::kernel::runtime_setup::RuntimeSource;
 
 /// A setup part that can be put inside an [`ActorSystemSetup`].
 ///
@@ -68,6 +69,15 @@ pub trait Setup: Any + Send + Sync + fmt::Debug {
   /// goes ahead, setting by setting. Two modules should not define the same dispatcher: which of them
   /// goes ahead is not specified.
   fn default_dispatchers(&self) -> Option<Dispatchers> {
+    None
+  }
+
+  /// Returns the runtime that this setup chooses for the system, or `None` when
+  /// it chooses none, which is the default.
+  ///
+  /// An [`ActorSystemSetup`] holds at most one setup that chooses a runtime:
+  /// adding a second one removes the first, whatever their types are.
+  fn runtime_source(&self) -> Option<&dyn RuntimeSource> {
     None
   }
 }

@@ -603,7 +603,7 @@ fn a_start_that_fails_ends_the_system_and_its_guardian() {
   let mut end = None;
   let started = ActorSystem::try_with_guardian_init(
     "FailedStart",
-    Arc::new(ChannelBoundary::new()),
+    Some(Arc::new(ChannelBoundary::new())),
     ActorSystemSetup::empty(),
     Props::new(move || Guardian { log: guardian.clone() }),
     |system| {

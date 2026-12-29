@@ -123,7 +123,7 @@ fn a_system_whose_start_fails_ends_after_its_guardian_has_stopped() {
       let started = panic::catch_unwind(AssertUnwindSafe(|| {
         ActorSystem::try_with_guardian_init(
           "FailedStart",
-          Arc::new(ChannelBoundary::new()),
+          Some(Arc::new(ChannelBoundary::new())),
           setup(failing, is_pooled),
           Props::new(move || Guardian(tell.clone())),
           |_| if matches!(failing, Failing::Panic) { panic!("the extension panics") } else { Err(broken()) },

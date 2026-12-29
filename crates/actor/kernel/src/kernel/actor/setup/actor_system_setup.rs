@@ -23,6 +23,7 @@ use core::fmt;
 
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::dispatch::Dispatchers;
+use crate::kernel::runtime_setup::RuntimeSource;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
@@ -35,6 +36,10 @@ mod tests;
 /// setup by its runtime class; the port keys it by the [`TypeId`] of its
 /// concrete type. The values are shared, so cloning a setup copies no setup
 /// value.
+///
+/// At most one of them brings a [runtime](Setup::runtime_source). The one that is
+/// added last takes the place of the one before, as a setup does with an earlier
+/// one of its type.
 #[derive(Clone, Default)]
 pub struct ActorSystemSetup {
   setups: BTreeMap<TypeId, Arc<dyn Setup>>,
@@ -52,13 +57,17 @@ impl ActorSystemSetup {
   /// Returns a setup holding each of `setups`, keyed by its concrete type.
   ///
   /// Mirrors `ActorSystemSetup(settings*)` and the Java `create(settings*)`.
-  /// When two of `setups` have the same concrete type, the later one is kept.
+  /// When two of `setups` have the same concrete type, or both bring a
+  /// [runtime](Setup::runtime_source), the later one is kept.
   pub fn from_setups<I>(setups: I) -> Self
   where
     I: IntoIterator<Item = Arc<dyn Setup>>,
   {
-    let setups = setups.into_iter().map(|setup| (Any::type_id(setup.as_ref()), setup)).collect();
-    Self { setups }
+    let mut set = Self::empty();
+    for setup in setups {
+      set.insert(Any::type_id(setup.as_ref()), setup);
+    }
+    set
   }
 
   /// Returns the setup of concrete type `T`, if this set holds one.
@@ -70,12 +79,20 @@ impl ActorSystemSetup {
   }
 
   /// Returns this set with `setup` added, replacing the setup of the same
-  /// concrete type if there is one.
+  /// concrete type if there is one, and the one that brings a
+  /// [runtime](Setup::runtime_source) if `setup` brings one as well.
   ///
   /// Mirrors `withSetup`.
   pub fn with_setup<T: Setup>(mut self, setup: T) -> Self {
-    self.setups.insert(TypeId::of::<T>(), Arc::from(Box::new(setup) as Box<dyn Setup>));
+    self.insert(TypeId::of::<T>(), Arc::from(Box::new(setup) as Box<dyn Setup>));
     self
+  }
+
+  fn insert(&mut self, key: TypeId, setup: Arc<dyn Setup>) {
+    if setup.runtime_source().is_some() {
+      self.setups.retain(|_, held| held.runtime_source().is_none());
+    }
+    self.setups.insert(key, setup);
   }
 
   /// Returns this set with `setup` added, as [`with_setup`](Self::with_setup)
@@ -99,9 +116,22 @@ impl ActorSystemSetup {
     self.with_setup(own.with_fallback(&defaults))
   }
 
+  /// Returns the runtime that a setup of this set brings, if one does.
+  pub(crate) fn runtime_source(&self) -> Option<&dyn RuntimeSource> {
+    self.iter().find_map(Setup::runtime_source)
+  }
+
   /// Returns the setups this set holds.
   pub(crate) fn iter(&self) -> impl Iterator<Item = &dyn Setup> {
     self.setups.values().map(|setup| setup.as_ref())
+  }
+}
+
+impl<S: Setup> From<S> for ActorSystemSetup {
+  /// Returns a set that holds `setup` alone, as `ActorSystemSetup(setup)` does
+  /// (`ActorSystemSetup.scala:48-49`).
+  fn from(setup: S) -> Self {
+    Self::empty().with_setup(setup)
   }
 }
 

@@ -62,13 +62,16 @@ impl ActorSystem {
   ///
   /// Panics as [`with_setup`](Self::with_setup) does.
   pub fn with_guardian(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props) -> Self {
-    Self::try_with_guardian_init(name, boundary, setup, guardian, |_| Ok(()))
+    Self::try_with_guardian_init(name, Some(boundary), setup, guardian, |_| Ok(()))
       .unwrap_or_else(|error| panic!("the actor system failed to start: {error}"))
   }
 
   /// Creates a system with `guardian` and runs `after_library_extensions` as
   /// the last part of its start. If that fails, the system ends, and the
   /// guardian with it.
+  ///
+  /// Without a `boundary` the system starts on the runtime that
+  /// [`create_with_setup`](Self::create_with_setup) finds.
   ///
   /// # Errors
   ///
@@ -78,13 +81,12 @@ impl ActorSystem {
   #[doc(hidden)]
   pub fn try_with_guardian_init(
     name: &str,
-    boundary: Arc<dyn ShardBoundary>,
+    boundary: Option<Arc<dyn ShardBoundary>>,
     setup: ActorSystemSetup,
     guardian: Props,
     after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>,
   ) -> Result<Self, ExtensionError> {
-    let catcher = boundary.failure_catcher();
-    let system = Self::try_start(name, boundary, setup, Some(guardian), catcher)
+    let system = Self::try_start(name, boundary, setup, Some(guardian))
       .map_err(|error| ExtensionError::system_not_started(&error))?
       .try_with_library_extensions(after_library_extensions)?;
     Executor::lend(&system.executor, |executor| executor.offer_user_guardian());

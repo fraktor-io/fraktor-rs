@@ -27,6 +27,7 @@ use std::sync::Mutex as StdMutex;
 use std::thread::{self, JoinHandle};
 
 use fraktor_actor_port::scheduler::TickOutcome;
+use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
   Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, ProcessExit, Runnable, WakeSignal,
@@ -52,6 +53,7 @@ use crate::kernel::{
   dispatch::{DispatcherPrerequisites, Dispatchers, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
   message::{Envelope, Message},
+  runtime_setup::BoundaryRuntimeSetup,
   sync::Arc,
   tests::{ChannelBoundary, CondvarSignal},
 };
@@ -95,7 +97,7 @@ fn new_and_try_with_setup_mark_actor_system_initialized() {
 /// system is handed over without its extensions, and goes on to end.
 #[test]
 fn a_system_told_to_end_while_it_starts_loads_no_extension() {
-  let system = ActorSystem::start("ToldToEnd", Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty(), None);
+  let system = ActorSystem::start("ToldToEnd", Some(Arc::new(ChannelBoundary::new())), ActorSystemSetup::empty(), None);
   system.terminate();
 
   let mut is_loading = false;
@@ -322,12 +324,17 @@ fn every_constructor_with_a_result_returns_the_missing_clock() {
     .expect_err("the system has no clock");
   assert!(extensions.message().starts_with(MISSING_CLOCK), "{extensions}");
   let mut is_initialized = false;
-  let guardian =
-    ActorSystem::try_with_guardian_init("clockless", boundary(), ActorSystemSetup::empty(), Props::empty(), |_| {
+  let guardian = ActorSystem::try_with_guardian_init(
+    "clockless",
+    Some(boundary()),
+    ActorSystemSetup::empty(),
+    Props::empty(),
+    |_| {
       is_initialized = true;
       Ok(())
-    })
-    .expect_err("the system has no clock");
+    },
+  )
+  .expect_err("the system has no clock");
   assert!(guardian.message().starts_with(MISSING_CLOCK), "{guardian}");
   assert!(!is_initialized, "the refused start goes on to the extensions");
 }
@@ -336,6 +343,33 @@ fn every_constructor_with_a_result_returns_the_missing_clock() {
 #[should_panic(expected = "unable to create the actor system: it has no monotonic clock")]
 fn a_missing_clock_panics_out_of_a_constructor_without_a_result() {
   ActorSystem::new("clockless", Arc::new(ClocklessBoundary::new()));
+}
+
+struct UnusedCatcher;
+
+impl FailureCatcher for UnusedCatcher {
+  fn run(&self, _body: &mut dyn FnMut()) -> RunOutcome {
+    panic!("the refused system runs nothing");
+  }
+}
+
+/// Pekko checks the name first in the constructor (`ActorSystem.scala:837-840`),
+/// so it is the name that a caller with two mistakes hears about.
+#[test]
+fn a_constructor_with_a_boundary_refuses_the_name_before_a_second_runtime() {
+  type Constructor = fn(&str, Arc<dyn ShardBoundary>, ActorSystemSetup) -> ActorSystem;
+  let constructors: [Constructor; 3] = [
+    ActorSystem::with_setup,
+    |name, boundary, setup| ActorSystem::try_with_setup(name, boundary, setup).expect("no system is refused"),
+    |name, boundary, setup| ActorSystem::with_setup_and_failure_catcher(name, boundary, setup, Arc::new(UnusedCatcher)),
+  ];
+  for (at, constructor) in constructors.into_iter().enumerate() {
+    let second = BoundaryRuntimeSetup::new(Arc::new(ChannelBoundary::new()));
+    let start = || constructor("not a name", Arc::new(ChannelBoundary::new()), second.into());
+    let refusal = catch_unwind(AssertUnwindSafe(start)).expect_err("the name is refused");
+    let text = refusal.downcast_ref::<String>().expect("a constructor panics with a text");
+    assert!(text.starts_with("invalid ActorSystem name"), "constructor {at}: {text}");
+  }
 }
 
 struct StandingClock;
