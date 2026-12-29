@@ -3,14 +3,21 @@
 #[cfg(unix)]
 mod replay {
   use std::{
+    cell::RefCell,
     env, fs,
     os::unix::fs::symlink,
     path::{Path, PathBuf},
     process::{self, Command, Output},
+    rc::Rc,
   };
 
   use coverage_domain::accept;
   use md5::{Digest, Md5};
+  use quint_connect::{
+    runner::{run_test, Config, RunConfig},
+    Driver, Result, State, Step,
+  };
+  use serde::Deserialize;
   use serde_json::{json, Value};
 
   // Model line 1 is printed as line 9991, so the views cross line 10000, where
@@ -19,6 +26,13 @@ mod replay {
 
   fn row(line: usize, count: &str, source: &str) -> String {
     format!("{:>5}|{count:>7}|{source}\n", line + OFFSET)
+  }
+
+  // Both scenarios print these rows. In "macro_split" the line is not in a macro body.
+  const METHOD: &str = "fn $method(&self) { run(self) }";
+
+  fn is_method(scenario: &str) -> bool {
+    matches!(scenario, "macro" | "macro_split")
   }
 
   fn source_rel_path(fault: &str, first: bool) -> &'static str {
@@ -43,12 +57,19 @@ mod replay {
         | 13 => 1,
         | _ => 7,
       };
-      let source = if line == 14 { "register(|system| run(system))" } else { "work()" };
+      let source = match line {
+        | 14 if is_method(fault) => METHOD,
+        | 14 => "register(|system| run(system))",
+        | _ => "work()",
+      };
       let hit = covered(line);
       view += &row(line, &hit.to_string(), source);
       for i in 0..size {
-        let name =
-          if line == 14 { format!("caller{}::REGISTRATION::{{closure#0}}", i % 5) } else { format!("fn{line}<{i}>") };
+        let name = match line {
+          | 14 if is_method(fault) => format!("<demo::Port as demo::Query{0}>::method{0}", i % 5),
+          | 14 => format!("caller{}::REGISTRATION::{{closure#0}}", i % 5),
+          | _ => format!("fn{line}<{i}>"),
+        };
         raw += &format!("FN:{},{name}\n", line + OFFSET);
         // Line 3 is unhit in the file view. One instance hits it, and in
         // "wrapped" another carries the -1 that cancelled that hit.
@@ -141,7 +162,9 @@ mod replay {
 
   fn collect(root: &Path, name: &str, scenario: &str) -> (Value, Output, PathBuf) {
     let dir = root.join(name);
-    let source = format!("macro_rules! demo {{\n{}\n}}", "work()\n".repeat(OFFSET + 14));
+    let item = if scenario == "macro_split" { "mod demo" } else { "macro_rules! demo" };
+    let last = if is_method(scenario) { METHOD } else { "work()" };
+    let source = format!("{item} {{\n{}{last}\n}}", "work()\n".repeat(OFFSET + 12));
     let uses_tools = matches!(scenario, "tools" | "out_of_scope");
     let crate_dir = if uses_tools { "tools/demo" } else { "crates/demo" };
     fs::create_dir_all(dir.join(crate_dir).join("src")).unwrap();
@@ -245,6 +268,94 @@ mod replay {
     assert!(log.contains("unexpected source") && log.contains("tools/demo/tests/outside.rs"), "{log}");
   }
 
+  #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+  struct View {
+    phase:     String,
+    complete:  bool,
+    checked:   bool,
+    published: bool,
+  }
+
+  /// The trace that the coverage CLI wrote for `scenario`, compared one action at a time.
+  struct Pipeline<'a> {
+    root:     &'a Path,
+    scenario: &'static str,
+    trace:    Vec<View>,
+    seen:     Rc<RefCell<Vec<(String, View)>>>,
+  }
+
+  impl State<Pipeline<'_>> for View {
+    fn from_driver(driver: &Pipeline) -> Result<Self> {
+      Ok(driver.seen.borrow().last().expect("an action before each comparison").1.clone())
+    }
+  }
+
+  impl Driver for Pipeline<'_> {
+    type State = View;
+
+    fn step(&mut self, step: &Step) -> Result {
+      let index = match step.action_taken.as_str() {
+        | "replay" => {
+          let (trace, ..) = collect(self.root, &format!("connect-{}", self.scenario), self.scenario);
+          self.trace = serde_json::from_value(trace)?;
+          0
+        },
+        | "selectProfiles" => 1,
+        | "exportObjects" => 2,
+        | "reconcileViews" => 3,
+        | "applyGate" => 4,
+        | "publish" => 5,
+        | other => panic!("unexpected coverage action {other}"),
+      };
+      self.seen.borrow_mut().push((step.action_taken.clone(), self.trace[index].clone()));
+      Ok(())
+    }
+  }
+
+  /// Plays the "macro" walk of the model against the pipeline that collects `scenario`.
+  fn replay_macro(root: &Path, scenario: &'static str) -> (Result, Vec<(String, View)>) {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let driver = Pipeline { root, scenario, trace: Vec::new(), seen: Rc::clone(&seen) };
+    let result = run_test(driver, Config {
+      test_name:  format!("coverage pipeline, {scenario}"),
+      gen_config: RunConfig {
+        spec:        concat!(env!("CARGO_MANIFEST_DIR"), "/../specs/coverage_pipeline.qnt").into(),
+        main:        None,
+        init:        Some("replay(\"macro\")".into()),
+        step:        None,
+        max_samples: Some(1),
+        max_steps:   Some(5),
+        seed:        "0x3479".into(),
+      },
+    });
+    let seen = seen.take();
+    (result, seen)
+  }
+
+  // Five traits get their method from one line of a macro, so LLVM reports one group.
+  fn publishes_macro_methods(root: &Path) {
+    let (result, seen) = replay_macro(root, "macro");
+    result.unwrap();
+    let published = View { phase: "done".into(), complete: true, checked: true, published: true };
+    assert_eq!((seen.len(), seen.last()), (6, Some(&("publish".into(), published))));
+  }
+
+  // Without the shared macro site each trait keeps its own group: 18 groups against
+  // `FNF:14`. This is what a reconciliation without the grouping of macro methods reports.
+  fn rejects_split_macro_methods(root: &Path) {
+    let (result, seen) = replay_macro(root, "macro_split");
+    let error = result.expect_err("split macro methods must leave the macro walk at `applyGate`");
+    assert!(error.to_string().contains("State invariant failed"), "`checked` must diverge: {error:#}");
+    let unchecked = View { phase: "gate".into(), complete: true, checked: false, published: false };
+    assert_eq!(
+      (seen.len(), seen.last()),
+      (5, Some(&("applyGate".into(), unchecked))),
+      "split macro methods must first diverge at step 4 `applyGate`, in `checked`"
+    );
+    let log = fs::read_to_string(root.join("connect-macro_split/diagnostics/aaaa/reconciliation.log")).unwrap();
+    assert!(log.contains("FNF:14 (ambiguous function groups near <demo::Port as demo::Query1>::method1)"), "{log}");
+  }
+
   pub fn run() {
     let args: Vec<_> = env::args().collect();
     let name = Path::new(&args[0]).file_name().unwrap().to_str().unwrap();
@@ -322,6 +433,8 @@ mod replay {
     rejects_unwrapped_disagreement(&root);
     rejects_unmapped_object(&root);
     rejects_out_of_scope_source(&root);
+    publishes_macro_methods(&root);
+    rejects_split_macro_methods(&root);
     let mut paths = Vec::new();
     for _ in 0..2 {
       let out = Command::new(cli)
