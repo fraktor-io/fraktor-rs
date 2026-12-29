@@ -224,6 +224,12 @@ negative_control_runs:
     breaks:
     - openUpstreamKeepsNestedInput
     mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
+  bugNestedFailureEndsAbruptlyTest:
+    ears_ids:
+    - EARS-SPT-003
+    breaks:
+    - failedHandoverIsNeverMaterialized
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: work on empty input
