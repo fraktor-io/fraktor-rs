@@ -90,11 +90,11 @@ crates/config/domain/src/
                cycle_verdict.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
-               url_rule.rs, authority_rule.rs, byte_scan.rs, char_scan.rs, ipv6_rule.rs,
-               url_verdict.rs
+               include_finding.rs, target_base.rs, url_rule.rs, url_verdict.rs, authority_rule.rs,
+               byte_scan.rs, char_scan.rs, ipv6_rule.rs
 ```
 
-いちばん大きいディレクトリは `include/` の 10 葉で、同じ接頭辞の繰り返しは最大 3（`include_`）である。
+いちばん大きいディレクトリは `resolve/` の 17 葉で、同じ接頭辞の繰り返しは最大 4（`include_`）である。
 
 ### 3.3 値オブジェクトと証明の対象
 
@@ -127,6 +127,8 @@ crates/config/domain/src/
 | `ForceKeyMangling` | `CONFIG_FORCE_` の接頭辞を持つ環境変数の名前を、呼び出し側のバッファに設定のパスとして書く。`_` の並びをひとまとまりとして、`___` を `_`、`__` を `-`、`_` を `.` にする。4 つ以上の並びは、原典のテストが求めるとおり誤りとする（`README.md` の "Optional system or env variable overrides"、`ConfigTest.testEnvVariablesNameMangling`） | `ConfigEnv` | 接頭辞の無い名前は何も生まない。出力の長さは入力の長さ以下である。3 つの並びの規則が成り立つ。 |
 | `ListIndexProbe` | `${NAME[]}` について `NAME_0`、`NAME_1`、… を順に調べ、最初に欠けた添字で止まる（`HOCON.md` の "List values from environment variables"） | `ConfigEnv` | 最初の欠けで止まる。集めた数は欠けた添字に等しい。 |
 | `IncludePathPolicy`, `PathVerdict` | `include file(...)` の対象についての字面の方針：呼び出し側が許さない限り、絶対パスと、`..` で基準の根より上に出るパスを拒む。判定はどのプラットフォームでも同じである。先頭のスラッシュ、バックスラッシュ、ドライブ（`C:`）は絶対パスとし、`..` は、バックスラッシュが名前を区切る場合も区切らない場合も、根より上に出てはならない。空のパスと NUL バイトを含むパスは、どの方針でも無効とする | `ConfigInclude` | 受け入れたパスは正規化しても根より上に出ない。既定では絶対パスを拒む。許可したときは、構文として正しいパスをすべて受け入れる。 |
+| `TargetBase` | `include` 文の名前がどこから始まるか。相対の名前は include した文書から、`file(...)` の名前は基準の根から始まり、無効な名前はどこにも至らない。絶対の名前はそのまま使う（`HOCON.md:1148-1182`） | `ConfigInclude` | include した文書によって対象が変わるのは、`file(...)` の外にある正しい相対の名前だけである。 |
+| `IncludeFinding` | 対象を探した後で、文が何を表すか。文書、空のオブジェクト、誤りのどれかである（`HOCON.md:1051-1072`） | `ConfigInclude` | 読み込みが失敗するのは、必須の対象に文書が無いときだけである。見つけたものは何も落とさない。 |
 | `IncludeBudget` | include の深さと読み込んだバイト数の合計に上限を設ける | `ConfigInclude` | 深さとバイト数は上限を超えない。入って出ると深さは元に戻る。 |
 | `UrlRule`, `UrlVerdict` | `include url(...)` の文字列が `java.net.URL` にとって URL かどうかを判定する。知っているプロトコル、`jar:` のアーカイブ1つ、フラグメントを除くこと、ユーザー情報、ホストの文字、角括弧の中の IPv6 アドレスとゾーン、ポートの形、`mailto:` の後に空白以外の文字があることを見る | `ConfigInclude` | どのバイト列でも判定が終わる。判定はリスト上の仕様と等しい。 |
 
@@ -147,12 +149,16 @@ pub trait IncludeResolver {
   fn resolve(&self, request: &IncludeRequest) -> Result<IncludeOutcome, IncludeError>;
 }
 
-pub struct IncludeRequest { /* includer origin, target text, kind (heuristic | file), required flag */ }
-pub enum IncludeOutcome { Found(ConfigSource), Missing }
+pub struct IncludeRequest { /* includer origin, target path below the base root, kind (heuristic | file), required flag */ }
+pub enum IncludeOutcome { Found(Vec<ConfigSource>), Missing }
 pub struct ConfigSource { /* origin description, syntax (Conf | Json), text: String */ }
 ```
 
 `EnvError` と `IncludeError` は、I/O の失敗を「無い」ことと分けて持つ。`HOCON.md` の "Include semantics: missing files and required files" は、どの I/O の誤りを無視してよいかを実装に任せている。ここでの決まりは、無視してよいのは `Missing` だけ、ということである。必須でない include でも、それ以外の失敗はすべて誤りにする。
+
+- `Found` は文書をいくつか持てる。拡張子のない `include "x"` が、`x.json` とその次の `x.conf` を表すためである（§7）。空の並びは `Missing` と同じに扱う。
+- `IncludeRequest::target` は、方針が判定したパスそのものである。推測の形では、include した側のディレクトリをカーネルが名前の前に付ける。`file(...)` の対象は、いつも基準の根からの相対である。`HOCON.md` が、この形は include した側からの相対にならないと書いているためである。
+- `Json` の文書は、素の JSON でなければならない。公開されている 1.4.9 の jar も、`.json` のファイルにある HOCON の書き方を拒む。
 
 ## 5. `fraktor-config-kernel`
 
@@ -191,7 +197,7 @@ pub struct Config { root: ConfigObject }   // the query surface
 - 字句解析は `&str` の上で動き、`CharClass` で分類する。出どころと誤りのために行番号を追う。
 - 構文解析は、`NestingBudget` で上限を設けた明示的なスタックの上で反復する。入れ子ごとに再帰しないので、深い入力は `ConfigError::Parse` で失敗し、呼び出しスタックを溢れさせない。
 - 扱う構文（すべて `HOCON.md` の "Syntax" から）：JSON の上位集合、`#` と `//` のコメント、根の波括弧の省略、`:` と `=` の区切り、`{` の前の区切りの省略、省略可能なカンマと改行による区切り、空白の規則、重複するキーのオブジェクトのマージ、引用なしの文字列、三重引用の文字列、文字列・配列・オブジェクトの値の連結、パス式とキーとしてのパス、`${path}` と `${?path}` の置換、`+=` の区切り、`include` の指示。
-- include は指示として解析し、`IncludeResolver` を通して処理する。カーネルはファイルシステムに触れない。
+- include は指示として解析し、`IncludeResolver` を通して処理する。カーネルはファイルシステムに触れない。`Config::parse_source` は、根の文書、リゾルバー、`IncludeOptions` を受け取る。`IncludeOptions` は、パスの方針、include の深さの上限（既定は上流と同じ 50）、include したバイト数の上限を持つ。1 回の読み込みに出てくる文書はすべて同じ解析の予算を使うので、include の数にも上限がある。
 
 ### 5.3 マージと解決
 
@@ -233,7 +239,8 @@ pub enum ConfigError {
   BadValue { path, reason }, BadPath { text, reason },
   Parse { origin, reason }, UnresolvedSubstitution { origin, path },
   Cycle { chain }, NotResolved { path }, ExpansionExceeded { limit },
-  Include { origin, reason }, IncludeDenied { origin, verdict }, IncludeBudgetExceeded { limit },
+  Include { origin, reason }, IncludeDenied { origin, verdict },
+  IncludeCycle { origin, chain }, IncludeBudgetExceeded { origin, limit },
   Env { reason },
 }
 ```
@@ -257,7 +264,7 @@ pub enum ConfigError {
 
 ## 6. `fraktor-config-adaptor-std`
 
-- `FsIncludeResolver::new(root)` は、`include file("x")` と推測の `include "x"` を、include した側のディレクトリからの相対で解決する。まずドメインの判定（カーネルの中）を通し、次に正規化して、正規化した根の外にあるパスを拒む。これでシンボリックリンクで外に出るものも捕まえる。`FsIncludeResolver::allow_outside_root()` が明示的な許可である。
+- `FsIncludeResolver::new(root)` は、要求の対象を `root` の下で解決する。推測の `include "x"` では、include した側のディレクトリをカーネルが名前の前に付けてある。`include file("x")` は `root` からの相対である。まずドメインの判定（カーネルの中）を通し、次に正規化して、正規化した根の外にあるパスを拒む。これでシンボリックリンクで外に出るものも捕まえる。`FsIncludeResolver::allow_outside_root()` が明示的な許可である。
 - 拡張子の無い対象は `.json`、次に `.conf` を試し、両方あれば両方をマージし、`.conf` を最後に解析する（`HOCON.md` の "Include semantics: file formats and extensions"）。Phase 1 では `.properties` を扱わない。
 - `StdEnvProvider` は `std::env::var_os` を読む。UTF-8 でない値は黙って捨てずに `EnvError` にする。名前の比較は、どの環境でも大文字小文字を区別する（`HOCON.md` の "Note on Windows and case sensitivity of environment variables"）。
 - アダプタは解析しない。ポートを通して `ConfigSource` の文字列を返すだけなので、依存は `fraktor-config-port` だけである。`ConfigFactory::parse_file(path)` と `ConfigFactory::parse_file_any_syntax(basename)` はファサードに置き、アダプタの読み取りとカーネルの解析を組み合わせる。
@@ -353,19 +360,19 @@ crates/config/kernel/src/
              concatenation.rs, unresolved.rs
   resolve/   resolver.rs, resolve_options.rs, substitution.rs, delayed_merge.rs, self_reference.rs,
              env_fallback.rs, force_overrides.rs
-  include/   include_directive.rs, include_context.rs, include_options.rs, relativize.rs
+  include/   include_context.rs, include_options.rs
   query/     conversion.rs, duration_query.rs, size_query.rs, list_query.rs
   render/    render_options.rs, renderer.rs
 crates/config/port/src/
   lib.rs, env_provider.rs, env_error.rs, include_resolver.rs, include_request.rs,
-  include_outcome.rs, include_error.rs, config_source.rs, source_syntax.rs
+  include_kind.rs, include_outcome.rs, include_error.rs, config_source.rs, source_syntax.rs
 crates/config/adaptor-std/src/
   lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs, source_syntax_probe.rs
 crates/config/bundle/src/
   lib.rs, config_factory.rs, load_options.rs, reference_registry.rs, std_loader.rs
 ```
 
-いちばん大きいディレクトリは 8 葉（ポートの `src/`）と 7 葉（`parse/`、`value/`、`resolve/`、ドメインの `literal/`）である。同じ接頭辞のいちばん大きい組は 4 葉（`value/` の `config_*`、ポートの `include_*`）である。どちらの上限（葉 20、接頭辞ごとに 5）にも余裕があるので、`cohesion.lock` の項目は要らない。
+いちばん大きいディレクトリは 9 葉（ポートの `src/`）と 7 葉（`parse/`、`value/`、`resolve/`、ドメインの `literal/`）である。同じ接頭辞のいちばん大きい組は 5 葉（ポートの `include_*`）と 4 葉（`value/` の `config_*`）である。どちらの上限（葉 20、接頭辞ごとに 5）も守られるので、`cohesion.lock` の項目は要らない。ポートに 6 つ目の `include_*` を足すときは、専用のディレクトリが要る。
 
 ## 11. 方針とライセンス
 

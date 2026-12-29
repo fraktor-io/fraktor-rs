@@ -6070,6 +6070,44 @@
       "qnt_closure_hash": "6ac32a5662c614d7960d8ccd2e70c3eb5a0f1e414a903c97f9d97e491b1a3ebf",
       "itf_json_hash": "edefaa345ccaf7a550a0df0746939e77e1ef9e9ed3bc7d5d192bc9f94cb8801b"
     },
+    "config_include_contract/init": {
+      "spec": "crates/config/kernel/specs/interface/config_include_contract.qnt",
+      "trace": "itf-cache/traces/config_include_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "5c068d8fd3c84e21bbb1952f8e149a15180c242a6a95f7961fa7ade9ceacfe16",
+      "itf_json_hash": "b0e197746602f9376dff50f0e04ed0c0b2c3a23fc677f9b245586db2877115ce"
+    },
+    "config_include_contract/mutantStepAcceptEscapeByDefault": {
+      "spec": "crates/config/kernel/specs/interface/config_include_contract.qnt",
+      "trace": "itf-cache/traces/config_include_contract/mutantStepAcceptEscapeByDefault.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepAcceptEscapeByDefault",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "5c068d8fd3c84e21bbb1952f8e149a15180c242a6a95f7961fa7ade9ceacfe16",
+      "itf_json_hash": "af03c996dee130b33e93b65307ad8816b3dd9b5850167adf19e549da075fa08d"
+    },
+    "config_include_contract/mutantStepIgnoreRequired": {
+      "spec": "crates/config/kernel/specs/interface/config_include_contract.qnt",
+      "trace": "itf-cache/traces/config_include_contract/mutantStepIgnoreRequired.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepIgnoreRequired",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "5c068d8fd3c84e21bbb1952f8e149a15180c242a6a95f7961fa7ade9ceacfe16",
+      "itf_json_hash": "ba990e2fb6cf041392633fbf3b5e31c668aeeb4f8e4c2f960204b46029ee84f0"
+    },
     "config_resolution_contract/init": {
       "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
       "trace": "itf-cache/traces/config_resolution_contract/init.itf.json",

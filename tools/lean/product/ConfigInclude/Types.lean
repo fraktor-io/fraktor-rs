@@ -46,6 +46,15 @@ inductive include.include_error.IncludeError where
 | DepthUnderflow : include.include_error.IncludeError
 | BytesExceeded : include.include_error.IncludeError
 
+/-- [fraktor_config_domain::include::include_finding::IncludeFinding]
+    Source: 'crates/config/domain/src/include/include_finding.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive include.include_finding.IncludeFinding where
+| Documents : include.include_finding.IncludeFinding
+| EmptyObject : include.include_finding.IncludeFinding
+| Failure : include.include_finding.IncludeFinding
+
 /-- [fraktor_config_domain::include::include_path_policy::IncludePathPolicy]
     Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 16:0-22:1
     Visibility: public -/
@@ -63,5 +72,14 @@ inductive include.path_verdict.PathVerdict where
 | Invalid : include.path_verdict.PathVerdict
 | Absolute : include.path_verdict.PathVerdict
 | AboveRoot : include.path_verdict.PathVerdict
+
+/-- [fraktor_config_domain::include::target_base::TargetBase]
+    Source: 'crates/config/domain/src/include/target_base.rs', lines 9:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive include.target_base.TargetBase where
+| Nowhere : include.target_base.TargetBase
+| Root : include.target_base.TargetBase
+| Includer : include.target_base.TargetBase
 
 end fraktor_config_domain

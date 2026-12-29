@@ -8,6 +8,7 @@ extern crate alloc;
 
 mod config;
 mod config_error;
+pub mod include;
 mod parse;
 pub mod render;
 pub mod resolve;

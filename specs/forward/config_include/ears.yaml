@@ -44,3 +44,51 @@ requirements:
     text: When an included document closes, the include budget shall restore the depth from before it opened and keep the bytes that were read.
     status: forward-draft
     sources: []
+  - id: EARS-CINC-008
+    parent: SRS-CINC-001
+    pattern: event_driven
+    text: When an object has an `include "x"` or `include file("x")` statement, the parser shall ask the include resolver for the target, with the directory of the includer before the name in the first form only.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-locating-resources@v1.4.9, PublicApiTest.scala::includersAreUsedRecursivelyWithString@v1.4.9, PublicApiTest.scala::fullIncluderUsed@v1.4.9]
+  - id: EARS-CINC-009
+    parent: SRS-CINC-001
+    pattern: unwanted
+    text: If a statement has `url(...)`, `classpath(...)`, or the name of a URL, then the parser shall return an include error and shall not ask the include resolver.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-locating-resources@v1.4.9]
+  - id: EARS-CINC-010
+    parent: SRS-CINC-001
+    pattern: unwanted
+    text: If a document that is included inside a list has a substitution, then the parser shall return an include error.
+    status: forward-draft
+    sources: [PublicApiTest.scala::detectIncludeFromList@v1.4.9]
+  - id: EARS-CINC-011
+    parent: SRS-CINC-002
+    pattern: event_driven
+    text: When a target is found, the parser shall merge the fields of its documents in the place of the statement, so that they override the fields before it and the fields after it override them.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-merging@v1.4.9, ConfigTest.scala::test03Includes@v1.4.9]
+  - id: EARS-CINC-012
+    parent: SRS-CINC-004
+    pattern: event_driven
+    text: When the target of a statement without `required(...)` does not exist, the parser shall go on as if it were an empty object.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-missing-files-and-required-files@v1.4.9, ConfParserTest.scala::includeRequiredFoundButNestedIncludeMissing@v1.4.9]
+  - id: EARS-CINC-013
+    parent: SRS-CINC-004
+    pattern: unwanted
+    text: If the target of a statement with `required(...)` does not exist, or a target cannot be read, then the parser shall return an include error, also inside a document that is not required itself.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-missing-files-and-required-files@v1.4.9, ConfParserTest.scala::includeRequiredMissing@v1.4.9]
+  - id: EARS-CINC-014
+    parent: SRS-CINC-005
+    pattern: unwanted
+    text: If a document is included while it is open, then the parser shall return a cycle error with the documents of the cycle.
+    status: forward-draft
+    sources: [PublicApiTest.scala::detectIncludeCycle@v1.4.9]
+  - id: EARS-CINC-015
+    parent: SRS-CINC-006
+    pattern: unwanted
+    text: If the include path policy refuses a target, then the parser shall fail and shall not ask the include resolver for it.
+    status: forward-draft
+    sources: []

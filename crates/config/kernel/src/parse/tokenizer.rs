@@ -2,13 +2,17 @@
 
 //! HOCON/JSON tokenizer delegating lexical decisions to `fraktor-config-domain`.
 
-use alloc::string::{String, ToString};
+use alloc::{
+  string::{String, ToString},
+  vec,
+};
 use core::{iter::repeat_n, ops::Range};
 
 use fraktor_config_domain::{
   literal::{FieldSeparator, KeywordPrefix, NumberShape, UnquotedRule},
   text::{BudgetError, CharClass, NestingBudget},
 };
+use fraktor_config_port::SourceSyntax;
 
 use crate::{
   config_error::ConfigError,
@@ -48,11 +52,31 @@ pub(crate) struct Tokenizer<'a> {
   line: usize,
   origin: Origin,
   budget: NestingBudget,
+  syntax: SourceSyntax,
 }
 
 impl<'a> Tokenizer<'a> {
   pub(crate) fn new(input: &'a str, origin: Origin, budget: NestingBudget) -> Self {
-    Self { input, pos: 0, token_start: 0, line: 1, origin, budget }
+    Self { input, pos: 0, token_start: 0, line: 1, origin, budget, syntax: SourceSyntax::Conf }
+  }
+
+  pub(crate) fn with_syntax(mut self, syntax: SourceSyntax) -> Self {
+    self.syntax = syntax;
+    self
+  }
+
+  /// Whether the document has to be JSON, without the other forms that HOCON has.
+  pub(crate) fn is_json(&self) -> bool {
+    self.syntax == SourceSyntax::Json
+  }
+
+  pub(crate) fn budget(&self) -> NestingBudget {
+    self.budget
+  }
+
+  /// Goes on with what an included document has left of the budget.
+  pub(crate) fn set_budget(&mut self, budget: NestingBudget) {
+    self.budget = budget;
   }
 
   pub(crate) fn origin_at(&self, line: usize) -> Origin {
@@ -75,7 +99,10 @@ impl<'a> Tokenizer<'a> {
   /// Skips whitespace on the current line and returns `true` when another value follows on it.
   pub(crate) fn value_continues(&mut self) -> Result<bool, ConfigError> {
     self.skip_ws_and_comments(false)?;
-    Ok(!matches!(self.input.as_bytes().get(self.pos), None | Some(b'\n' | b',' | b'}' | b']' | b':' | b'=')))
+    Ok(
+      !self.is_json()
+        && !matches!(self.input.as_bytes().get(self.pos), None | Some(b'\n' | b',' | b'}' | b']' | b':' | b'=')),
+    )
   }
 
   pub(crate) fn step_depth(&mut self, line: usize, enter: bool) -> Result<(), ConfigError> {
@@ -117,10 +144,11 @@ impl<'a> Tokenizer<'a> {
     }
   }
 
-  /// Whether an unquoted `include` is the whole first word of the key that comes next.
+  /// Whether an unquoted `include` is the whole first word of the key that comes next. JSON has no such statement.
   pub(crate) fn at_include(&self) -> bool {
     let rest = &self.input[self.pos..];
-    rest.starts_with(INCLUDE)
+    !self.is_json()
+      && rest.starts_with(INCLUDE)
       && UnquotedRule::scan(&rest.as_bytes()[..rest.len().min(INCLUDE.len() + 4)]) == INCLUDE.len()
   }
 
@@ -134,7 +162,19 @@ impl<'a> Tokenizer<'a> {
     Ok(true)
   }
 
+  /// Reads a JSON key, which is a single name whatever stands in the quotes.
+  fn scan_json_key(&mut self) -> Result<(ConfigPath, usize), ConfigError> {
+    let Token { kind: TokenKind::String(name), line } = self.next_token()? else {
+      return Err(self.err(self.line, "expected a quoted key in a JSON document"));
+    };
+    let path = ConfigPath::from_segments(vec![name])?;
+    Ok((path, line))
+  }
+
   pub(crate) fn scan_key_path(&mut self) -> Result<(ConfigPath, usize), ConfigError> {
+    if self.is_json() {
+      return self.scan_json_key();
+    }
     let key_line = self.line;
     self.consume_budget(0, 1, key_line)?;
     let (start, bytes) = (self.pos, self.input.as_bytes());
@@ -185,7 +225,9 @@ impl<'a> Tokenizer<'a> {
       },
       | b'"' if self.input[self.pos..].starts_with("\"\"\"") => self.scan_triple_quoted_string(line)?,
       | b'"' => self.scan_string(line)?,
-      | b'$' if self.input.as_bytes().get(self.pos + 1) == Some(&b'{') => self.scan_substitution(line)?,
+      | b'$' if !self.is_json() && self.input.as_bytes().get(self.pos + 1) == Some(&b'{') => {
+        self.scan_substitution(line)?
+      },
       | _ if NumberShape::is_number_start(b) => self.scan_number(line)?,
       | _ => self.scan_keyword_or_unquoted(line)?,
     };
@@ -206,7 +248,7 @@ impl<'a> Tokenizer<'a> {
     let (bytes, mut saw_newline) = (self.input.as_bytes(), false);
     while self.pos < bytes.len() {
       let b = bytes[self.pos];
-      if b == b'#' || (b == b'/' && bytes.get(self.pos + 1) == Some(&b'/')) {
+      if !self.is_json() && (b == b'#' || (b == b'/' && bytes.get(self.pos + 1) == Some(&b'/'))) {
         self.skip_line_comment()?;
         continue;
       }
@@ -365,7 +407,7 @@ impl<'a> Tokenizer<'a> {
     let slice = &input[start..self.pos];
     match ConfigValue::from_number_text(slice, self.origin_at(line)) {
       | Some(number) => Ok(TokenKind::Number(number)),
-      | None if slice.contains('+') => Err(self.err(line, "invalid number")),
+      | None if self.is_json() || slice.contains('+') => Err(self.err(line, "invalid number")),
       | None => Ok(TokenKind::Unquoted(slice.to_string())),
     }
   }
@@ -387,6 +429,9 @@ impl<'a> Tokenizer<'a> {
       self.consume_budget(len as u64, 0, line)?;
       self.pos += len;
       return Ok(kind);
+    }
+    if self.is_json() {
+      return Err(self.err(line, "text without quotes in a JSON document"));
     }
     let bounded = bounded_utf8_prefix(rest_str, remaining);
     if !UnquotedRule::can_start(bounded.as_bytes()) {

@@ -2,46 +2,65 @@
 
 //! `include` statements per "Include syntax" in `HOCON.md`. Nothing here opens what a statement names.
 
-use alloc::format;
+use alloc::{format, string::String};
 
 use fraktor_config_domain::include::{UrlRule, UrlVerdict};
 
 use crate::{
   config_error::ConfigError,
+  include::IncludeContext,
   parse::tokenizer::{TokenKind, Tokenizer},
 };
 
 /// What the parser does with an `include` statement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IncludeHandling {
+pub(crate) enum IncludeHandling<'c, 'r> {
   /// Fails, since there is no includer that could follow the statement.
   Refuse,
   /// Takes an empty object for whatever the statement names, a required resource as well.
   Ignore,
+  /// Reads what the statement names in its place.
+  Follow(&'c mut IncludeContext<'r>),
 }
 
-impl IncludeHandling {
+/// The word around the name of a resource.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IncludeResource {
+  Heuristic,
+  File,
+  Classpath,
+  Url,
+}
+
+/// An `include` statement as it is written.
+pub(crate) struct IncludeStatement {
+  pub(crate) line: usize,
+  pub(crate) resource: IncludeResource,
+  pub(crate) name: String,
+  pub(crate) required: bool,
+}
+
+impl IncludeStatement {
   /// Reads the statement whose `include` keyword comes next.
-  pub(crate) fn read_statement(self, tokenizer: &mut Tokenizer<'_>) -> Result<(), ConfigError> {
+  pub(crate) fn read(tokenizer: &mut Tokenizer<'_>) -> Result<Self, ConfigError> {
     let line = tokenizer.line();
     tokenizer.take("include")?;
     tokenizer.peek_byte_after_ws()?;
-    if tokenizer.take("required(")? {
+    let required = tokenizer.take("required(")?;
+    if required {
       tokenizer.peek_byte_after_ws()?;
-      read_resource(tokenizer)?;
+    }
+    let (resource, name) = read_resource(tokenizer)?;
+    if required {
       close_parenthesis(tokenizer)?;
-    } else {
-      read_resource(tokenizer)?;
     }
-    match self {
-      | Self::Ignore => Ok(()),
-      | Self::Refuse => Err(tokenizer.err(line, "an include statement cannot be followed without an includer")),
-    }
+    Ok(Self { line, resource, name, required })
   }
 }
 
-fn read_resource(tokenizer: &mut Tokenizer<'_>) -> Result<(), ConfigError> {
-  for kind in ["file(", "classpath(", "url("] {
+fn read_resource(tokenizer: &mut Tokenizer<'_>) -> Result<(IncludeResource, String), ConfigError> {
+  for (kind, resource) in
+    [("file(", IncludeResource::File), ("classpath(", IncludeResource::Classpath), ("url(", IncludeResource::Url)]
+  {
     if !tokenizer.take(kind)? {
       continue;
     }
@@ -49,14 +68,15 @@ fn read_resource(tokenizer: &mut Tokenizer<'_>) -> Result<(), ConfigError> {
     let TokenKind::String(name) = next_kind(tokenizer)? else {
       return Err(tokenizer.err(line, &format!("expected a quoted string in {kind})")));
     };
-    if kind == "url(" && UrlRule::judge(name.as_bytes()) == UrlVerdict::Refused {
+    if resource == IncludeResource::Url && UrlRule::judge(name.as_bytes()) == UrlVerdict::Refused {
       return Err(tokenizer.err(line, "include url() names an invalid URL"));
     }
-    return close_parenthesis(tokenizer);
+    close_parenthesis(tokenizer)?;
+    return Ok((resource, name));
   }
   let line = tokenizer.line();
   match next_kind(tokenizer)? {
-    | TokenKind::String(_) => Ok(()),
+    | TokenKind::String(name) => Ok((IncludeResource::Heuristic, name)),
     | _ => Err(tokenizer.err(
       line,
       "expected a quoted resource name, file(), classpath(), url(), or required() after include, without a space before '('",

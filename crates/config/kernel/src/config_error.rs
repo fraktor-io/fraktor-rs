@@ -8,6 +8,8 @@ use core::{
   fmt::{Display, Formatter, Result as FmtResult},
 };
 
+use fraktor_config_domain::include::PathVerdict;
+
 use crate::value::Origin;
 
 /// Failure produced while parsing a document, validating a path, querying, or resolving a
@@ -76,6 +78,35 @@ pub enum ConfigError {
     /// The budget that was exceeded.
     limit: u64,
   },
+  /// An `include` statement names something that does not exist though it is required, that cannot be read, or that
+  /// has a form which is not supported.
+  Include {
+    /// Where in the source the statement stands.
+    origin: Origin,
+    /// Why nothing can be included.
+    reason: String,
+  },
+  /// An `include` statement names a path that the include path policy refuses.
+  IncludeDenied {
+    /// Where in the source the statement stands.
+    origin: Origin,
+    /// Why the path is refused.
+    verdict: PathVerdict,
+  },
+  /// An `include` statement names a document that is being read already (HOCON analogue: `ConfigException.Parse`).
+  IncludeCycle {
+    /// Where in the source the statement stands.
+    origin: Origin,
+    /// The names of the documents of the cycle, in the order they were followed.
+    chain: Vec<String>,
+  },
+  /// Included documents are nested too deep or have too many bytes together.
+  IncludeBudgetExceeded {
+    /// Where in the source the statement stands that goes beyond the limit.
+    origin: Origin,
+    /// The limit that was exceeded.
+    limit: u64,
+  },
   /// The environment could not be read.
   Env {
     /// Why the read failed.
@@ -103,6 +134,19 @@ impl Display for ConfigError {
       },
       | Self::ExpansionExceeded { limit } => {
         write!(f, "substitution expansion exceeded configured limit ({limit})")
+      },
+      | Self::Include { origin, reason } => write!(f, "{origin}: {reason}"),
+      | Self::IncludeDenied { origin, verdict } => {
+        let reason = match verdict {
+          | PathVerdict::Absolute => "is absolute",
+          | PathVerdict::AboveRoot => "climbs above the base root",
+          | PathVerdict::Invalid | PathVerdict::Accepted => "names no file",
+        };
+        write!(f, "{origin}: the path of the include {reason}")
+      },
+      | Self::IncludeCycle { origin, chain } => write!(f, "{origin}: include cycle detected: {}", chain.join(" -> ")),
+      | Self::IncludeBudgetExceeded { origin, limit } => {
+        write!(f, "{origin}: included documents exceeded configured limit ({limit})")
       },
       | Self::Env { reason } => f.write_str(reason),
     }
