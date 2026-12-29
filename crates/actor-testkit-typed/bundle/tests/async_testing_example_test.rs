@@ -17,9 +17,10 @@
 //! Port of Pekko v2.0.0
 //! `actor-testkit-typed/src/test/java/jdocs/org/apache/pekko/actor/testkit/typed/javadsl/AsyncTestingExampleTest.java`.
 //!
-//! Four of the five cases are ported here. `systemNameShouldComeFromTestClass`
-//! (L207-210) stays unported: it needs a test kit constructor without a name,
-//! which names the system after the test that calls it.
+//! Covers all 5 upstream cases. `systemNameShouldComeFromTestClass` expects the
+//! name of the test class, which upstream finds on the call stack
+//! (`TestKitUtils.scala:35-65`). Rust has no test class, so the file of the
+//! calling test stands for it, and the port expects the name of this file.
 
 use std::{sync::Arc, time::Duration};
 
@@ -32,6 +33,7 @@ use fraktor_actor_typed_kernel::{
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestKitSettings};
 
 const SYSTEM_NAME: &str = "AsyncTestingExampleTest";
+const THIS_FILE: &str = "async_testing_example_test";
 
 struct Ping {
   message: String,
@@ -150,4 +152,16 @@ fn test_observe_mocked_behavior() {
     assert_eq!(probe.receive_message().i, i);
   }
   kit.shutdown_test_kit();
+}
+
+// AsyncTestingExampleTest.java L207-210: systemNameShouldComeFromTestClass
+//
+// The upstream `testKit` field (L48) takes its name from the call stack
+// (`JUnitJupiterTestKitBuilder.scala:33`).
+#[test]
+fn system_name_should_come_from_test_class() {
+  let mut kit = ActorTestKit::create();
+  let name = kit.system().name().to_owned();
+  kit.shutdown_test_kit();
+  assert_eq!(name, THIS_FILE);
 }

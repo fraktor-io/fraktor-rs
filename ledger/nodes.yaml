@@ -215,10 +215,10 @@ nodes:
     module: actor-testkit-typed
     class: AsyncTestingExampleTest
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
-    kind: pending
-    reason: 'Four of the five cases (L141, L151, L161, L178) pass in async_testing_example_test.rs. The remaining case systemNameShouldComeFromTestClass (L207) stays unported and counts in the total: it needs a test kit constructor without a name, which names the system after the test that calls it. The same constructor serves ActorTestKitTest L34 and L39.'
+    kind: ported
+    reason: 'All 5 cases (AsyncTestingExampleTest.java L141, L151, L161, L178, L207) pass in async_testing_example_test.rs. Rust has no test class, so L207 expects the name of the test file, which ActorTestKit::create reads from its caller.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'receive-message']
     premise_flags: []
@@ -228,13 +228,14 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 4
-    passing: 4
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/actor-testkit-typed/bundle/tests/async_testing_example_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/BehaviorTestKitSpec.scala
   name: actor-testkit-typed:BehaviorTestKitSpec
   kind: test
