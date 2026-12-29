@@ -20,7 +20,7 @@ use std::{ops::Deref, sync::Arc};
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  actor::{actor_system::ActorSystem, dispatch_settings::DispatchSettings, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
@@ -54,11 +54,20 @@ impl StreamSystem {
     Self::with_materializer(StreamMaterializer::from_attributes(attributes), ids)
   }
 
+  /// Starts the system `name`, which knows the dispatchers `ids` and has the dispatcher `settings`.
+  pub(crate) fn named(name: &str, ids: &[&str], settings: DispatchSettings) -> Self {
+    Self::build(name, StreamMaterializer::defaults(), ids, settings)
+  }
+
   pub(crate) const fn actors(&mut self) -> &mut ActorSystem {
     &mut self.system
   }
 
   fn with_materializer(materializer: StreamMaterializer, ids: &[&str]) -> Self {
+    Self::build("StreamSpec", materializer, ids, DispatchSettings::new())
+  }
+
+  fn build(name: &str, materializer: StreamMaterializer, ids: &[&str], settings: DispatchSettings) -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
     let default = boundary.default_dispatcher_executor_factory().expect("default executor");
     let internal = boundary.internal_dispatcher_executor_factory().expect("internal executor");
@@ -66,8 +75,9 @@ impl StreamSystem {
       .with_executor(DEFAULT_DISPATCHER_ID, default.clone(), Throughput::new(5))
       .with_executor(INTERNAL_DISPATCHER_ID, internal, Throughput::new(5));
     let dispatchers = ids.iter().fold(known, |table, id| table.with_executor(id, default.clone(), Throughput::new(5)));
-    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
-    let system = ActorSystem::with_setup("StreamSpec", boundary, setup);
+    let setup =
+      ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers).with_setup(settings);
+    let system = ActorSystem::with_setup(name, boundary, setup);
     let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
     Self { materializer: materializer.with_supervisor(&supervisor), system }
   }

@@ -99,6 +99,7 @@ mod script_runner_test;
 mod side_sink;
 mod source_spec;
 mod source_with_context_spec;
+mod stage_blueprint;
 mod stream_dispatcher_spec;
 mod stream_future_source_mbt_test;
 mod stream_system;
