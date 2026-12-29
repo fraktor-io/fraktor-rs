@@ -99,8 +99,12 @@ impl Reservation {
 pub(super) struct HeldScheduler(Mutex<Vec<Reservation>>);
 
 impl HeldScheduler {
+  /// Returns the FSM timers in booking order. Dispatcher shutdown shares the
+  /// named timer's one-second delay but runs on close (`AbstractDispatcher.scala:287`).
   pub(super) fn reservations(&self) -> Vec<Reservation> {
-    self.0.lock().unwrap().clone()
+    let mut reservations = self.0.lock().unwrap().clone();
+    reservations.retain(|reservation| !reservation.task.runs_on_close());
+    reservations
   }
 
   fn hold(
