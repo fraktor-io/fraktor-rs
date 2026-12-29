@@ -18,6 +18,7 @@
 
 mod support {
   mod circuit_breaker_identified_cases;
+  mod gzip;
   mod held_dispatcher;
   mod idle_scheduler;
   mod joined_threads_factory;
@@ -28,6 +29,7 @@ mod support {
   mod stepped_scheduler_advance;
 
   pub(super) use circuit_breaker_identified_cases::identified_cases;
+  pub(super) use gzip::gzip;
   pub(super) use held_dispatcher::HeldDispatcher;
   pub(super) use idle_scheduler::IdleScheduler;
   pub(super) use joined_threads_factory::{JoinedThreadsFactory, THREADS};
@@ -155,6 +157,7 @@ mod dead_letters_trampoline_test;
 mod death_pact_spec;
 mod death_watch_spec;
 mod death_watch_stage4c1;
+mod decompression_spec;
 mod default_log_level_test;
 mod deploy_construction_test;
 mod deployer_property_test;
