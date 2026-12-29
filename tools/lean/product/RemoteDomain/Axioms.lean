@@ -145,6 +145,12 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.firing_verdict_stale_iff
 #print axioms RemoteDomain.Proofs.firing_verdict_last_iff
 #print axioms RemoteDomain.Proofs.firing_verdict_repeats_iff
+#print axioms RemoteDomain.Proofs.heartbeat_interval_verdict_spec
+#print axioms RemoteDomain.Proofs.heartbeat_interval_excluded_iff
+#print axioms RemoteDomain.Proofs.heartbeat_interval_warns_iff
+#print axioms RemoteDomain.Proofs.heartbeat_interval_recorded_iff
+#print axioms RemoteDomain.Proofs.warning_limit_bounds
+#print axioms RemoteDomain.Proofs.heartbeat_interval_short_pause_always_warns
 #print axioms RemoteDomain.Proofs.setting_bound_admits_iff
 #print axioms RemoteDomain.Proofs.resolved_reference_temporary_iff
 #print axioms RemoteDomain.Proofs.resolved_reference_cacheable_iff

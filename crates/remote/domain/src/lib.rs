@@ -28,6 +28,7 @@ pub mod artery_handshake_stage;
 pub mod association_state;
 pub mod compression_table;
 pub mod envelope_header;
+pub mod failure_detector;
 pub mod flush;
 pub mod framing;
 pub mod handshake;
