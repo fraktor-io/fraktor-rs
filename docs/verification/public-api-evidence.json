@@ -8004,6 +8004,25 @@
     ],
     "scope": "The initial, completion, idle and backpressure timeout stages and the initial delay stage, each built and driven on the real GraphInterpreter and StageTimerRegistry tick by tick: a timeout fails the stage with its StreamTimeoutKind only once its deadline has passed, an element resets the idle deadline, downstream demand stops the backpressure deadline, completion stops the timers, and the initial delay holds the upstream pull until the delay passed."
   },
+  "stream-ring-buffer-reader-count": {
+    "lean": [
+      "tools/lean/product/StreamDomain/RingBufferReaders.lean#readers_join_follows_the_model",
+      "tools/lean/product/StreamDomain/RingBufferReaders.lean#readers_join_at_the_limit_is_unknown",
+      "tools/lean/product/StreamDomain/RingBufferReaders.lean#readers_leave_follows_the_model",
+      "tools/lean/product/StreamDomain/RingBufferReaders.lean#readers_leave_scans_iff_unknown_zero_or_one",
+      "tools/lean/product/StreamDomain/RingBufferReaders.lean#readers_join_keeps_the_count_exact",
+      "tools/lean/product/StreamDomain/RingBufferReaders.lean#readers_leave_keeps_the_count_exact",
+      "tools/lean/product/StreamDomain/RingBufferReaders.lean#readers_leave_scans_only_after_the_last",
+      "tools/lean/product/StreamDomain/RingBufferReaders.lean#oldest_scan_finds_the_minimum_and_its_readers"
+    ],
+    "mbt": [
+      "stream-ring-buffer-readers"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt#invariant"
+    ],
+    "scope": "The count of the readers at the oldest element of the fanout ring buffer, for every count (unknown, zero, one, several, usize::MAX) and every list of cursors: a join and a departure follow the model and keep the count exact, a departure asks for a scan exactly when the count is unknown, zero or one, and a scan finds the least position and the exact number of readers there, for up to usize::MAX cursors. The replay drives a real ResizableMultiReaderRingBuffer, which calls all of these functions, and compares the indices, the capacity, the cursors and the looks at a cursor after every step."
+  },
   "stream-timer-numbers": {
     "lean": [
       "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_book_takes_free_then_new",

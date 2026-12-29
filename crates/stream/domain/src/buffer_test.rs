@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{BufferAllocationKind, BufferSelection, ModuloRebase, RingBufferBounds};
+use super::{BufferAllocationKind, BufferSelection, ModuloRebase, OldestReaders, ReadersAtReadIx, RingBufferBounds};
 
 #[test]
 fn zero_capacity_has_no_buffer_strategy() {
@@ -93,4 +93,45 @@ fn ring_buffer_growth_stops_at_the_maximum() {
   assert!(RingBufferBounds::can_grow(1, 2));
   assert!(!RingBufferBounds::can_grow(2, 2));
   assert!(!RingBufferBounds::can_grow(4, 2));
+}
+
+#[test]
+fn a_joining_reader_is_counted_only_when_the_count_is_known() {
+  for (before, after) in [
+    (ReadersAtReadIx::Unknown, ReadersAtReadIx::Unknown),
+    (ReadersAtReadIx::Known(0), ReadersAtReadIx::Known(1)),
+    (ReadersAtReadIx::Known(1), ReadersAtReadIx::Known(2)),
+    (ReadersAtReadIx::Known(usize::MAX - 1), ReadersAtReadIx::Known(usize::MAX)),
+    (ReadersAtReadIx::Known(usize::MAX), ReadersAtReadIx::Unknown),
+  ] {
+    assert_eq!(before.join(), after, "{before:?}");
+  }
+}
+
+#[test]
+fn only_the_last_reader_that_leaves_asks_for_a_scan() {
+  for (before, after) in [
+    (ReadersAtReadIx::Unknown, None),
+    (ReadersAtReadIx::Known(0), None),
+    (ReadersAtReadIx::Known(1), None),
+    (ReadersAtReadIx::Known(2), Some(ReadersAtReadIx::Known(1))),
+    (ReadersAtReadIx::Known(usize::MAX), Some(ReadersAtReadIx::Known(usize::MAX - 1))),
+  ] {
+    assert_eq!(before.leave(), after, "{before:?}");
+  }
+}
+
+#[test]
+fn a_scan_finds_the_oldest_position_and_counts_its_readers() {
+  for (write_ix, cursors, position, readers) in [
+    (5, &[][..], 5, 0),
+    (5, &[5, 5], 5, 2),
+    (5, &[4, 3, 4, 3], 3, 2),
+    (5, &[3, 5, 0], 0, 1),
+    (u64::MAX, &[u64::MAX, u64::MAX - 1], u64::MAX - 1, 1),
+  ] {
+    let oldest = cursors.iter().fold(OldestReaders::new(write_ix), |oldest, cursor| oldest.visit(*cursor));
+    assert_eq!(oldest.position(), position, "{cursors:?}");
+    assert_eq!(oldest.count(), ReadersAtReadIx::Known(readers), "{cursors:?}");
+  }
 }

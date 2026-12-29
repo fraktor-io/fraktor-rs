@@ -145,3 +145,13 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.emitted_iff_first_or_distinct
 #print axioms StreamDomain.Proofs.only_restart_forgets
 #print axioms StreamDomain.Proofs.previous_element_follows_the_last_compared
+#print axioms StreamDomain.Proofs.usize_max_val
+#print axioms StreamDomain.Proofs.readers_join_follows_the_model
+#print axioms StreamDomain.Proofs.readers_join_at_the_limit_is_unknown
+#print axioms StreamDomain.Proofs.readers_leave_follows_the_model
+#print axioms StreamDomain.Proofs.readers_leave_scans_iff_unknown_zero_or_one
+#print axioms StreamDomain.Proofs.readers_join_keeps_the_count_exact
+#print axioms StreamDomain.Proofs.readers_leave_keeps_the_count_exact
+#print axioms StreamDomain.Proofs.readers_leave_scans_only_after_the_last
+#print axioms StreamDomain.Proofs.scan_from_extends
+#print axioms StreamDomain.Proofs.oldest_scan_finds_the_minimum_and_its_readers

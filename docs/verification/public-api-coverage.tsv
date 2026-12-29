@@ -1867,6 +1867,12 @@ pub const fn fraktor_stream_domain::boundary::OutputBatchPolicy::should_batch(un
 pub const fn fraktor_stream_domain::buffer::BufferSelection::select(size: u32, max_fixed_buffer_size: u32) -> Option<BufferAllocationKind>	stream-buffer-selection
 pub const fn fraktor_stream_domain::buffer::ModuloRebase::compute_shift(threshold: u64, capacity: u64) -> Option<u64>	gap-stream-domain
 pub const fn fraktor_stream_domain::buffer::ModuloRebase::rebase_indices(read_idx: u64, write_idx: u64, shift: u64) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_domain::buffer::OldestReaders::count(self) -> ReadersAtReadIx	stream-ring-buffer-reader-count
+pub const fn fraktor_stream_domain::buffer::OldestReaders::new(write_ix: u64) -> Self	stream-ring-buffer-reader-count
+pub const fn fraktor_stream_domain::buffer::OldestReaders::position(self) -> u64	stream-ring-buffer-reader-count
+pub const fn fraktor_stream_domain::buffer::OldestReaders::visit(self, cursor: u64) -> Self	stream-ring-buffer-reader-count
+pub const fn fraktor_stream_domain::buffer::ReadersAtReadIx::join(self) -> Self	stream-ring-buffer-reader-count
+pub const fn fraktor_stream_domain::buffer::ReadersAtReadIx::leave(self) -> Option<Self>	stream-ring-buffer-reader-count
 pub const fn fraktor_stream_domain::buffer::RingBufferBounds::can_grow(current_cap: u32, max_size: u32) -> bool	gap-stream-domain
 pub const fn fraktor_stream_domain::buffer::RingBufferBounds::is_power_of_two(n: u32) -> bool	gap-stream-domain
 pub const fn fraktor_stream_domain::buffer::RingBufferBounds::validate(initial_size: u32, max_size: u32) -> Option<Self>	gap-stream-domain
@@ -3176,6 +3182,7 @@ pub enum fraktor_stream_domain::boundary::BoundaryDemandError	gap-stream-domain
 pub enum fraktor_stream_domain::boundary::InputBufferError	gap-stream-domain
 pub enum fraktor_stream_domain::boundary::OutputBatchFlushKind	stream-output-batch-policy
 pub enum fraktor_stream_domain::buffer::BufferAllocationKind	gap-stream-domain
+pub enum fraktor_stream_domain::buffer::ReadersAtReadIx	stream-ring-buffer-reader-count
 pub enum fraktor_stream_domain::buffering::BatchStep	gap-stream-domain
 pub enum fraktor_stream_domain::buffering::BufferOverflowAction	gap-stream-domain
 pub enum fraktor_stream_domain::buffering::OverflowStrategyKind	gap-stream-domain
@@ -11631,6 +11638,8 @@ pub fraktor_stream_domain::buffer::BufferAllocationKind::ModuloFixed	gap-stream-
 pub fraktor_stream_domain::buffer::BufferAllocationKind::PowerOfTwoFixed	gap-stream-domain
 pub fraktor_stream_domain::buffer::ModuloRebase::read_idx: u64	gap-stream-domain
 pub fraktor_stream_domain::buffer::ModuloRebase::write_idx: u64	gap-stream-domain
+pub fraktor_stream_domain::buffer::ReadersAtReadIx::Known(usize)	stream-ring-buffer-reader-count
+pub fraktor_stream_domain::buffer::ReadersAtReadIx::Unknown	stream-ring-buffer-reader-count
 pub fraktor_stream_domain::buffer::RingBufferBounds::initial_size: u32	gap-stream-domain
 pub fraktor_stream_domain::buffer::RingBufferBounds::max_size: u32	gap-stream-domain
 pub fraktor_stream_domain::buffering::BatchBudget::has_agg: bool	gap-stream-domain
@@ -13664,6 +13673,7 @@ pub struct fraktor_stream_domain::boundary::InputBufferConfig	gap-stream-domain
 pub struct fraktor_stream_domain::boundary::OutputBatchPolicy	stream-output-batch-policy
 pub struct fraktor_stream_domain::buffer::BufferSelection	gap-stream-domain
 pub struct fraktor_stream_domain::buffer::ModuloRebase	gap-stream-domain
+pub struct fraktor_stream_domain::buffer::OldestReaders	stream-ring-buffer-reader-count
 pub struct fraktor_stream_domain::buffer::RingBufferBounds	gap-stream-domain
 pub struct fraktor_stream_domain::buffering::BatchBudget	gap-stream-domain
 pub struct fraktor_stream_domain::buffering::BufferOverflowPolicy	gap-stream-domain

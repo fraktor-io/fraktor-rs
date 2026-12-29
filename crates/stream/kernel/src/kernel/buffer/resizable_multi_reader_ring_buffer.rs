@@ -18,7 +18,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_stream_domain::buffer::RingBufferBounds;
+use fraktor_stream_domain::buffer::{OldestReaders, ReadersAtReadIx, RingBufferBounds};
 
 use super::{BufferError, RingCursor, RingCursors};
 use crate::kernel::error::StreamError;
@@ -33,8 +33,8 @@ pub struct ResizableMultiReaderRingBuffer<T> {
   slots: Vec<Option<T>>,
   read_ix: u64,
   write_ix: u64,
-  /// Number of readers at `read_ix`, or `None` until the first scan finds it (`readersAtReadIx`, `:51-53`).
-  readers_at_read_ix: Option<usize>,
+  /// Number of readers at `read_ix`, unknown until the first scan finds it (`readersAtReadIx`, `:51-53`).
+  readers_at_read_ix: ReadersAtReadIx,
 }
 
 impl<T> ResizableMultiReaderRingBuffer<T> {
@@ -53,16 +53,14 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
     for _ in 0..cap {
       slots.push(None);
     }
-    Ok(Self { bounds, slots, read_ix: 0, write_ix: 0, readers_at_read_ix: None })
+    Ok(Self { bounds, slots, read_ix: 0, write_ix: 0, readers_at_read_ix: ReadersAtReadIx::Unknown })
   }
 
   /// Moves `cursor` to the oldest buffered element, for a reader that joins
   /// (`ResizableMultiReaderRingBuffer.scala:89-92`).
   pub fn init_cursor(&mut self, cursor: &mut impl RingCursor) {
     cursor.set_cursor(self.read_ix);
-    if let Some(readers) = &mut self.readers_at_read_ix {
-      *readers += 1;
-    }
+    self.readers_at_read_ix = self.readers_at_read_ix.join();
   }
 
   /// Returns the current number of buffered elements (`write_ix - read_ix`).
@@ -195,7 +193,7 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
   /// has caught up afterwards.
   pub fn clear_reclaiming(&mut self, cursors: &mut impl RingCursors) -> Vec<T> {
     cursors.for_each_cursor(|cursor| cursor.set_cursor(self.write_ix));
-    self.readers_at_read_ix = None;
+    self.readers_at_read_ix = ReadersAtReadIx::Unknown;
     self.reclaim_until(self.write_ix)
   }
 
@@ -221,27 +219,15 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
   }
 
   /// A reader has left `read_ix` (`ResizableMultiReaderRingBuffer.scala:145-165`).
-  ///
-  /// Only the last reader that leaves can free elements. A scan at each step of each reader would
-  /// make the broadcast of one element to N equally paced readers O(N^2).
   fn update_read_ix(&mut self, cursors: &mut impl RingCursors) -> Vec<T> {
-    if let Some(readers) = self.readers_at_read_ix.as_mut().filter(|readers| **readers > 1) {
-      *readers -= 1;
+    if let Some(remaining) = self.readers_at_read_ix.leave() {
+      self.readers_at_read_ix = remaining;
       return Vec::new();
     }
-    let mut oldest = self.write_ix;
-    let mut readers = 0;
-    cursors.for_each_cursor(|cursor| {
-      let pos = cursor.cursor();
-      if pos < oldest {
-        oldest = pos;
-        readers = 1;
-      } else if pos == oldest {
-        readers += 1;
-      }
-    });
-    self.readers_at_read_ix = Some(readers);
-    self.reclaim_until(oldest)
+    let mut oldest = OldestReaders::new(self.write_ix);
+    cursors.for_each_cursor(|cursor| oldest = oldest.visit(cursor.cursor()));
+    self.readers_at_read_ix = oldest.count();
+    self.reclaim_until(oldest.position())
   }
 
   fn reclaim_until(&mut self, index: u64) -> Vec<T> {

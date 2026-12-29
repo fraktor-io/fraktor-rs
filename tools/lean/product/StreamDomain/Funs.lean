@@ -418,6 +418,77 @@ def buffer.modulo_rebase.ModuloRebase.rebase_indices
       let i1 ← write_idx - shift
       ok (some { read_idx := i, write_idx := i1 })
 
+/-- [fraktor_stream_domain::buffer::oldest_readers::{fraktor_stream_domain::buffer::oldest_readers::OldestReaders}::new]:
+    Source: 'crates/stream/domain/src/buffer/oldest_readers.rs', lines 31:2-33:3
+    Visibility: public -/
+def buffer.oldest_readers.OldestReaders.new
+  (write_ix : Std.U64) : Result buffer.oldest_readers.OldestReaders := do
+  ok { position := write_ix, readers := 0#usize }
+
+/-- [fraktor_stream_domain::buffer::oldest_readers::{fraktor_stream_domain::buffer::oldest_readers::OldestReaders}::visit]:
+    Source: 'crates/stream/domain/src/buffer/oldest_readers.rs', lines 37:2-45:3
+    Visibility: public -/
+def buffer.oldest_readers.OldestReaders.visit
+  (self : buffer.oldest_readers.OldestReaders) (cursor : Std.U64) :
+  Result buffer.oldest_readers.OldestReaders
+  := do
+  if cursor < self.position
+  then ok { position := cursor, readers := 1#usize }
+  else
+    if cursor = self.position
+    then let i ← self.readers + 1#usize
+         ok { self with readers := i }
+    else ok self
+
+/-- [fraktor_stream_domain::buffer::oldest_readers::{fraktor_stream_domain::buffer::oldest_readers::OldestReaders}::position]:
+    Source: 'crates/stream/domain/src/buffer/oldest_readers.rs', lines 49:2-51:3
+    Visibility: public -/
+def buffer.oldest_readers.OldestReaders.impl.position
+  (self : buffer.oldest_readers.OldestReaders) : Result Std.U64 := do
+  ok self.position
+
+/-- [fraktor_stream_domain::buffer::oldest_readers::{fraktor_stream_domain::buffer::oldest_readers::OldestReaders}::count]:
+    Source: 'crates/stream/domain/src/buffer/oldest_readers.rs', lines 55:2-57:3
+    Visibility: public -/
+def buffer.oldest_readers.OldestReaders.count
+  (self : buffer.oldest_readers.OldestReaders) :
+  Result buffer.readers_at_read_ix.ReadersAtReadIx
+  := do
+  ok (buffer.readers_at_read_ix.ReadersAtReadIx.Known self.readers)
+
+/-- [fraktor_stream_domain::buffer::readers_at_read_ix::{fraktor_stream_domain::buffer::readers_at_read_ix::ReadersAtReadIx}::join]:
+    Source: 'crates/stream/domain/src/buffer/readers_at_read_ix.rs', lines 38:2-43:3
+    Visibility: public -/
+def buffer.readers_at_read_ix.ReadersAtReadIx.join
+  (self : buffer.readers_at_read_ix.ReadersAtReadIx) :
+  Result buffer.readers_at_read_ix.ReadersAtReadIx
+  := do
+  match self with
+  | buffer.readers_at_read_ix.ReadersAtReadIx.Unknown =>
+    ok buffer.readers_at_read_ix.ReadersAtReadIx.Unknown
+  | buffer.readers_at_read_ix.ReadersAtReadIx.Known readers =>
+    if readers < core.num.Usize.MAX
+    then
+      let i ← readers + 1#usize
+      ok (buffer.readers_at_read_ix.ReadersAtReadIx.Known i)
+    else ok buffer.readers_at_read_ix.ReadersAtReadIx.Unknown
+
+/-- [fraktor_stream_domain::buffer::readers_at_read_ix::{fraktor_stream_domain::buffer::readers_at_read_ix::ReadersAtReadIx}::leave]:
+    Source: 'crates/stream/domain/src/buffer/readers_at_read_ix.rs', lines 50:2-55:3
+    Visibility: public -/
+def buffer.readers_at_read_ix.ReadersAtReadIx.leave
+  (self : buffer.readers_at_read_ix.ReadersAtReadIx) :
+  Result (Option buffer.readers_at_read_ix.ReadersAtReadIx)
+  := do
+  match self with
+  | buffer.readers_at_read_ix.ReadersAtReadIx.Unknown => ok none
+  | buffer.readers_at_read_ix.ReadersAtReadIx.Known readers =>
+    if readers > 1#usize
+    then
+      let i ← readers - 1#usize
+      ok (some (buffer.readers_at_read_ix.ReadersAtReadIx.Known i))
+    else ok none
+
 /-- [fraktor_stream_domain::buffer::ring_buffer_bounds::{fraktor_stream_domain::buffer::ring_buffer_bounds::RingBufferBounds}::MAX_ALLOWED_SIZE]
     Source: 'crates/stream/domain/src/buffer/ring_buffer_bounds.rs', lines 31:2-31:50
     Visibility: public -/
