@@ -3,6 +3,7 @@
     "crates/remote/domain/src/tls.rs",
     "crates/remote/domain/src/tls/attribute_place.rs",
     "crates/remote/domain/src/tls/common_name_choice.rs",
+    "crates/remote/domain/src/tls/common_name_encoding.rs",
     "crates/remote/domain/src/tls/der_element.rs",
     "crates/remote/domain/src/tls/exact_bytes.rs",
     "crates/remote/domain/src/tls/peer_subject_verdict.rs"
@@ -15,7 +16,7 @@
   "axioms_file": "product/RemoteTls/Axioms.lean",
   "extract": {
     "crate_dir": "crates/remote/domain",
-    "start_from": "crate::tls::exact_bytes::ExactBytes::new,crate::tls::exact_bytes::ExactBytes::is,crate::tls::exact_bytes::ExactBytes::is_among,crate::tls::peer_subject_verdict::PeerSubjectVerdict::of,crate::tls::attribute_place::AttributePlace::of,crate::tls::common_name_choice::CommonNameChoice::of,crate::tls::der_element::DerElement::read",
+    "start_from": "crate::tls::exact_bytes::ExactBytes::new,crate::tls::exact_bytes::ExactBytes::is,crate::tls::exact_bytes::ExactBytes::is_among,crate::tls::peer_subject_verdict::PeerSubjectVerdict::of,crate::tls::attribute_place::AttributePlace::of,crate::tls::common_name_choice::CommonNameChoice::of,crate::tls::common_name_encoding::CommonNameEncoding::of,crate::tls::der_element::DerElement::read",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

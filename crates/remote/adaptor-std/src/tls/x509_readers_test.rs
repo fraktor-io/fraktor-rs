@@ -121,12 +121,16 @@ fn the_first_common_name_counts_unless_a_type_that_sorts_before_it_shares_its_pl
 fn a_common_name_of_any_text_type_is_read() {
   for (tag, value, expected) in [
     (0x0C, " two  words \u{65E5}".as_bytes(), Some(" two  words \u{65E5}")),
+    (0x0C, b"\xFF", Some("\u{FFFD}")),
     (0x13, b"Example.COM", Some("Example.COM")),
     (0x14, b"cn-\xE9", Some("cn-\u{E9}")),
     (0x16, b"cn-\xE9", Some("cn-\u{E9}")),
     (0x1B, b"cn", Some("cn")),
+    (0x1C, b"", Some("")),
+    (0x1C, b"\0\0\xD7\xFF\0\0\xE0\0\0\x01\xD8\0\0\x10\xFF\xFF", Some("\u{D7FF}\u{E000}\u{1D800}\u{10FFFF}")),
     (0x1C, b"\0\0\0c\0\0\x65\xE5\0\x01\xF3\x0D", Some("c\u{65E5}\u{1F30D}")),
     (0x1E, b"\x00c\x65\xE5", Some("c\u{65E5}")),
+    (0x1E, b"\xD8\0x", Some("\u{FFFD}")),
     // A NumericString, a VisibleString, and an OCTET STRING.
     (0x12, b"cn", None),
     (0x1A, b"cn", None),

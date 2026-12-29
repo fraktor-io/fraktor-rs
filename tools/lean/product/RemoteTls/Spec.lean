@@ -5,6 +5,7 @@ What the judgments of `fraktor_remote_domain::tls` have to answer, stated withou
 |---|---|
 | `shares` and `refuses` of `remote_peer_subject_verifier_contract.qnt`, `SessionVerifier.scala:59-78` | `Share` |
 | `X509Readers.scala:33-36` over the type names of RFC 2253, 2.3 | `typeNames`, `order`, `IsCommonName` |
+| `CommonName` in `remote_peer_subject_verifier_contract.qnt`, `X509Readers.scala:32-36`, Unicode §3.4 D76 | `IsScalar`, `IsUniversalString`, `HasText` |
 | X.690 (2021), 8.1.2, 8.1.3 and 10.1 | `number`, `IsLength`, `IsElement` |
 
 Apache Pekko v2.0.0, `remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ssl/`.
@@ -35,6 +36,21 @@ def order (identifier : List Nat) : Ordering :=
 attribute. -/
 def IsCommonName (orders : List Ordering) (place : Nat) : Prop :=
   orders[place]? = some .eq ∧ (∀ k < place, orders[k]? ≠ some .eq) ∧ Ordering.lt ∉ orders
+
+/-- A Unicode scalar value (Unicode Standard, §3.4, D76). -/
+def IsScalar (n : Nat) : Prop := n < 0xD800 ∨ 0xE000 ≤ n ∧ n ≤ 0x10FFFF
+
+/-- Each character of a UniversalString occupies four octets, most significant first (X.690, 8.23).
+The empty string is valid. No partial character can contribute text. -/
+def IsUniversalString : List (BitVec 8) → Prop
+  | [] => True
+  | a :: b :: c :: d :: rest => IsScalar (a ++ b ++ c ++ d).toNat ∧ IsUniversalString rest
+  | _ => False
+
+/-- The first CN contributes a name to `subjectNames` exactly for the text forms observed through
+`X509Readers.scala:32-36`. UTF8String and BMPString allow replacement characters. -/
+def HasText (tag : Nat) (bytes : List (BitVec 8)) : Prop :=
+  tag ∈ [12, 19, 20, 22, 27, 30] ∨ tag = 28 ∧ IsUniversalString bytes
 
 /-- The number that these digits spell in base 256, the most significant one first. -/
 def number (digits : List Nat) : Nat := digits.foldl (fun value digit => value * 256 + digit) 0

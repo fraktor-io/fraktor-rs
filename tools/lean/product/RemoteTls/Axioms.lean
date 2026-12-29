@@ -14,6 +14,12 @@ import RemoteTls
 #print axioms RemoteTls.NameProofs.common_name_spec
 #print axioms RemoteTls.NameProofs.common_name_at_iff
 #print axioms RemoteTls.NameProofs.common_name_missing_iff
+#print axioms RemoteTls.EncodingProofs.append_octet
+#print axioms RemoteTls.EncodingProofs.four_bytes
+#print axioms RemoteTls.EncodingProofs.short_iff
+#print axioms RemoteTls.EncodingProofs.universal_string_loop_spec
+#print axioms RemoteTls.EncodingProofs.universal_string_iff
+#print axioms RemoteTls.EncodingProofs.common_name_encoding_iff
 #print axioms RemoteTls.ElementProofs.number_append
 #print axioms RemoteTls.ElementProofs.number_lt
 #print axioms RemoteTls.ElementProofs.element_cons_iff

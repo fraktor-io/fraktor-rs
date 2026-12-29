@@ -22,7 +22,7 @@ mod tests;
 
 use std::collections::BTreeSet;
 
-use fraktor_remote_domain::tls::{AttributePlace, CommonNameChoice, ExactBytes};
+use fraktor_remote_domain::tls::{AttributePlace, CommonNameChoice, CommonNameEncoding, ExactBytes};
 use fraktor_remote_port::tls::TlsError;
 
 use super::der_reader::DerReader;
@@ -76,7 +76,7 @@ fn common_name(subject: &[u8]) -> Result<Option<String>, TlsError> {
     }
     if let CommonNameChoice::At(index) = CommonNameChoice::of(&places) {
       let (tag, value) = values[index];
-      return Ok(text(tag, value));
+      return Ok(CommonNameEncoding::of(tag, value).map(|encoding| decode(encoding, value)));
     }
   }
   Ok(None)
@@ -104,24 +104,22 @@ fn add_alternative_names(extensions: &[u8], names: &mut BTreeSet<String>) -> Res
   Ok(())
 }
 
-/// The text of an attribute, or `None` for an unsupported type or a malformed `UniversalString`.
-fn text(tag: u8, value: &[u8]) -> Option<String> {
-  match tag {
-    // UTF8String.
-    | 0x0C => Some(String::from_utf8_lossy(value).into_owned()),
-    // PrintableString, TeletexString, IA5String, and GeneralString.
-    | 0x13 | 0x14 | 0x16 | 0x1B => Some(latin1(value)),
-    // UniversalString.
-    | 0x1C => {
-      let (units, []) = value.as_chunks() else { return None };
-      units.iter().copied().map(u32::from_be_bytes).map(char::from_u32).collect()
-    },
-    // BMPString.
-    | 0x1E => {
+fn decode(encoding: CommonNameEncoding, value: &[u8]) -> String {
+  match encoding {
+    | CommonNameEncoding::Utf8 => String::from_utf8_lossy(value).into_owned(),
+    | CommonNameEncoding::Latin1 => latin1(value),
+    | CommonNameEncoding::Utf32Be => value
+      .as_chunks()
+      .0
+      .iter()
+      .copied()
+      .map(u32::from_be_bytes)
+      .map(|point| char::from_u32(point).expect("CommonNameEncoding checked every scalar"))
+      .collect(),
+    | CommonNameEncoding::Utf16Be => {
       let units = value.as_chunks().0.iter().copied().map(u16::from_be_bytes);
-      Some(char::decode_utf16(units).map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)).collect())
+      char::decode_utf16(units).map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
     },
-    | _ => None,
   }
 }
 

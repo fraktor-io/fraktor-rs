@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{AttributePlace, CommonNameChoice, DerElement, ExactBytes, PeerSubjectVerdict};
+use super::{AttributePlace, CommonNameChoice, CommonNameEncoding, DerElement, ExactBytes, PeerSubjectVerdict};
 
 const fn text(name: &str) -> ExactBytes<'_> {
   ExactBytes::new(name.as_bytes())
@@ -80,6 +80,28 @@ fn the_first_common_name_counts_unless_another_type_sorts_before_it() {
     (&[Before, Name], CommonNameChoice::Missing),
   ] {
     assert_eq!(CommonNameChoice::of(places), choice, "{places:?}");
+  }
+}
+
+#[test]
+fn only_text_tags_give_a_common_name() {
+  use CommonNameEncoding::{Latin1, Utf16Be, Utf32Be, Utf8};
+  for tag in u8::MIN..=u8::MAX {
+    let expected = [(12, Utf8), (19, Latin1), (20, Latin1), (22, Latin1), (27, Latin1), (28, Utf32Be), (30, Utf16Be)];
+    let encoding = expected.into_iter().find(|&(number, _)| number == tag).map(|(_, encoding)| encoding);
+    assert_eq!(CommonNameEncoding::of(tag, &[]), encoding, "{tag:#04x}");
+  }
+}
+
+#[test]
+fn a_universal_string_requires_whole_unicode_scalars_everywhere() {
+  for point in [0_u32, 0xD7FF, 0xD800, 0xDFFF, 0xE000, 0x1D800, 0x10FFFF, 0x11_0000, u32::MAX] {
+    let value = [65_u32.to_be_bytes(), point.to_be_bytes(), 66_u32.to_be_bytes()].concat();
+    let expected = char::from_u32(point).map(|_| CommonNameEncoding::Utf32Be);
+    assert_eq!(CommonNameEncoding::of(0x1C, &value), expected, "{point:#x}");
+  }
+  for length in 5..8 {
+    assert_eq!(CommonNameEncoding::of(0x1C, &[0; 8][..length]), None, "{length} bytes");
   }
 }
 
