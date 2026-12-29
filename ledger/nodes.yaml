@@ -36509,7 +36509,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 4 件を linear_traversal_builder_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "#1888: linear_traversal_builder_spec.rs has 29 of the 56 cases with the exact Pekko assertions. 22 cases fail only on the order of the visit: Pekko prepends the appended module, so it creates the downstream stage first (TraversalBuilder.scala:1113-1114, PhasedFusingActorMaterializer.scala:739-743), and GraphDsl creates the upstream stage first, which shifts every slot and the order of attributesAssignments. Their connections and attributes are checked without the order in tests_not_counted. The 5 island cases (LinearTraversalBuilderSpec.scala:806-918) need makeIsland(islandTag) (TraversalBuilder.scala:1189-1194) and the attributes of an island, which no public API offers. The 2 pending cases (LinearTraversalBuilderSpec.scala:286-288) are not in the total."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'stream-testkit']
     premise_flags: []
@@ -36518,12 +36518,91 @@ nodes:
     coverage: approx
   cases:
     total: 56
-    ported: 4
-    passing: 4
+    ported: 29
+    passing: 29
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/linear_traversal_builder_spec.rs
+    tests_not_counted:
+    - test: work_with_two_flows
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:50-65 without the order of the visit, which differs from Pekko (#1888).'
+    - test: work_with_two_flows_wired_in_opposite_order
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:67-81 without the order of the visit, which differs from Pekko (#1888).'
+    - test: work_with_two_flows_wired_in_an_irregular_order
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:83-98 without the order of the visit, which differs from Pekko (#1888).'
+    - test: work_with_a_flow_appended_to_its_imported_self
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:100-119 without the order of the visit, which differs from Pekko (#1888).'
+    - test: work_with_a_nested_flow_chain
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:121-138 without the order of the visit, which differs from Pekko (#1888).'
+    - test: work_with_a_nested_flow_chain_used_twice_appended_to_self
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:140-162 without the order of the visit, which differs from Pekko (#1888).'
+    - test: work_with_a_two_flows_wired_back_to_self
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:174-185 without the order of the visit, which differs from Pekko (#1888).'
+    - test: be_able_to_be_joined_with_a_composite_flow
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:226-245 without the order of the visit, which differs from Pekko (#1888).'
+    - test: be_able_to_embed_a_composite_flow_in_a_linear_traversal
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:290-303 without the order of the visit, which differs from Pekko (#1888).'
+    - test: be_able_to_embed_a_composite_flow_multiple_times_appended_to_self
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:329-345 without the order of the visit, which differs from Pekko (#1888).'
+    - test: be_able_to_embed_a_composite_flow_multiple_times_appended_to_self_alternating_with_linear_flow
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:347-371 without the order of the visit, which differs from Pekko (#1888).'
+    - test: be_able_to_embed_a_composite_flow_wrapped_in_linear_if_the_input_port_is_of_the_second_flow
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:373-403 without the order of the visit, which differs from Pekko (#1888).'
+    - test: properly_set_attributes_for_whole_chain
+      kind: auxiliary
+      reason: 'Checks the attributes of LinearTraversalBuilderSpec.scala:577-588 without the order of the visit, which differs from Pekko (#1888).'
+    - test: properly_accumulate_attributes_in_chain
+      kind: auxiliary
+      reason: 'Checks the attributes of LinearTraversalBuilderSpec.scala:590-602 without the order of the visit, which differs from Pekko (#1888).'
+    - test: overwrite_last_attributes_until_a_new_module_is_added
+      kind: auxiliary
+      reason: 'Checks the attributes of LinearTraversalBuilderSpec.scala:604-618 without the order of the visit, which differs from Pekko (#1888).'
+    - test: propagate_attributes_to_embedded_linear_sink_and_source
+      kind: auxiliary
+      reason: 'Checks the attributes of LinearTraversalBuilderSpec.scala:620-633 without the order of the visit, which differs from Pekko (#1888).'
+    - test: propagate_attributes_to_embedded_linear_flow
+      kind: auxiliary
+      reason: 'Checks the attributes of LinearTraversalBuilderSpec.scala:635-651 without the order of the visit, which differs from Pekko (#1888).'
+    - test: propagate_attributes_to_embedded_composite_sink
+      kind: auxiliary
+      reason: 'Checks the attributes of LinearTraversalBuilderSpec.scala:653-668 without the order of the visit, which differs from Pekko (#1888).'
+    - test: propagate_attributes_to_embedded_composite_source
+      kind: auxiliary
+      reason: 'Checks the attributes of LinearTraversalBuilderSpec.scala:670-692 without the order of the visit, which differs from Pekko (#1888).'
+    - test: propagate_attributes_to_embedded_composite_flow
+      kind: auxiliary
+      reason: 'Checks the attributes of LinearTraversalBuilderSpec.scala:694-712 without the order of the visit, which differs from Pekko (#1888).'
+    - test: properly_append_a_flow_to_empty_linear
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:742-758 without the order of the visit, which differs from Pekko (#1888).'
+    - test: properly_append_a_composite_flow_to_empty_linear
+      kind: auxiliary
+      reason: 'Checks the connections of LinearTraversalBuilderSpec.scala:788-804 without the order of the visit, which differs from Pekko (#1888).'
+    - test: single_source_and_sink_linear_wiring
+      kind: auxiliary
+      reason: 'Checks the default linear offset of TraversalBuilder. It is not a case of the original spec (#1888).'
+    - test: linear_keep_left_right_both_none_and_custom_compose
+      kind: auxiliary
+      reason: 'Checks the materialized value instructions of TraversalBuilder. It is not a case of the original spec (#1888).'
+    - test: linear_embedded_composite_rewires_first_input_offset
+      kind: auxiliary
+      reason: 'Checks rewire_first_to of TraversalBuilder. It is not a case of the original spec (#1888).'
+    - test: linear_transform_mat_and_async_attributes_wrapping
+      kind: auxiliary
+      reason: 'Checks that an async attribute of TraversalBuilder enters an island. It is not a case of the original spec (#1888).'
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
   name: stream-tests:MaterializerStateSpec
