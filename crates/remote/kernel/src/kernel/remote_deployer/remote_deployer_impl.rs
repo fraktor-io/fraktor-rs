@@ -19,10 +19,13 @@
 use alloc::{format, string::String, vec::Vec};
 
 use fraktor_actor_domain::actor::Address;
-use fraktor_actor_kernel::kernel::actor::{
-  address::AddressFromUriString,
-  deploy::{CustomRouterRegistry, Deploy, DeployError, DeployedRouter, Deployer, DeploymentSection, DeploymentValue},
-  error::ConfigurationError,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    address::AddressFromUriString,
+    deploy::{CustomRouterRegistry, Deploy, DeployError, DeployedRouter, Deployer, DeploymentSection, DeploymentValue},
+    error::ConfigurationError,
+  },
+  routing::router_config::RouterConfig,
 };
 use fraktor_remote_domain::remote_deployer::{
   DeployParseVerdict, PathHead, RemoteNodeName, RemotePathStrip, RouterShape, TargetNodes,
@@ -134,8 +137,10 @@ impl RemoteDeployer {
         Err(ConfigurationError::new(format!("Malformed URL: {}", malformed.map_or("", String::as_str))))
       },
       | (DeployParseVerdict::WrapPool, _, Some(nodes), DeployedRouter::PoolConfig(pool)) => {
-        let pool = RemoteRouterConfig::new(pool, nodes)?;
-        Ok(Deploy { router: DeployedRouter::PoolConfig(pool.into()), ..deploy })
+        // The section keeps the pool, so that each router that it heads takes a fresh exploring resizer.
+        let remote: RouterConfig = RemoteRouterConfig::new(pool, nodes)?.into();
+        let router = deploy.router.with_routee_placement(remote.routee_placement().cloned());
+        Ok(Deploy { router, ..deploy })
       },
       | _ => Ok(deploy),
     }

@@ -3863,6 +3863,7 @@ pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::as_optimal_
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::lower_bound(&self) -> u32	resizer-variant-view
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer::upper_bound(&self) -> u32	resizer-variant-view
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::in_code(&self) -> DeployedRouter	remote-deployer
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::with_routee_placement(self, placement: Option<Arc<dyn PoolRouteePlacement>>) -> DeployedRouter	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::deploy(&mut self, deploy: Deploy) -> Result<(), DeployError>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::from_sections(sections: impl IntoIterator<Item = (String, DeploymentSection)>) -> Result<Self, DeployError>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::from_sections_with_routers(sections: impl IntoIterator<Item = (String, DeploymentSection)>, routers: &CustomRouterRegistry) -> Result<Self, DeployError>	gap-actor-config
@@ -9394,7 +9395,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::FromConfig(From
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::Group { kind: GroupKind, paths: Vec<String> }	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::GroupConfig(GroupRouterConfig)	deploy-fallback
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::NoRouter	gap-actor-config
-pub fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::Pool { kind: PoolKind, nr_of_instances: i32, resizer: Option<DeployedResizer>, use_pool_dispatcher: bool }	data-value
+pub fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::Pool { kind: PoolKind, nr_of_instances: i32, resizer: Option<DeployedResizer>, use_pool_dispatcher: bool, routee_placement: Option<Arc<dyn PoolRouteePlacement>> }	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter::PoolConfig(RouterConfig)	deploy-fallback
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::dispatcher: DeploySetting<String>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::mailbox: DeploySetting<String>	data-value

@@ -39,7 +39,13 @@ use crate::kernel::routing::DefaultOptimalSizeExploringResizer;
 use crate::kernel::sync::Arc;
 
 fn section_pool(nr_of_instances: i32) -> DeployedRouter {
-  DeployedRouter::Pool { kind: PoolKind::RoundRobin, nr_of_instances, resizer: None, use_pool_dispatcher: false }
+  DeployedRouter::Pool {
+    kind: PoolKind::RoundRobin,
+    nr_of_instances,
+    resizer: None,
+    use_pool_dispatcher: false,
+    routee_placement: None,
+  }
 }
 
 fn code_pool(nr_of_instances: usize) -> RouterConfig {
@@ -89,6 +95,7 @@ fn a_section_resizer_equals_the_same_resizer_built_in_code() {
     nr_of_instances: 2,
     resizer: Some(DeployedResizer::Default(DefaultResizer::defaults())),
     use_pool_dispatcher: true,
+    routee_placement: None,
   };
   let built =
     RouterConfig::new(PoolKind::Random, 2).with_resizer(DefaultResizer::defaults()).with_pool_dispatcher(true);
@@ -152,6 +159,7 @@ fn exploring_pool() -> DeployedRouter {
     nr_of_instances: 2,
     resizer: Some(DeployedResizer::OptimalSizeExploring(resizer)),
     use_pool_dispatcher: false,
+    routee_placement: None,
   }
 }
 

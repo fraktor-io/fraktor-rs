@@ -330,6 +330,7 @@ fn deployer_pool_kinds_carry_the_section_values_the_original_reads() {
       nr_of_instances: 1,
       resizer: None,
       use_pool_dispatcher: false,
+      routee_placement: None,
     }
   );
 }

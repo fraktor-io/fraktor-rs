@@ -27625,6 +27625,9 @@ nodes:
     - test: target_nodes_wrap_a_pool_and_keep_their_order_and_repeats
       kind: auxiliary
       reason: 'RemoteDeployer.scala:45-49 (#455).'
+    - test: an_exploring_resizer_is_fresh_for_each_layering_of_a_pool_with_target_nodes
+      kind: auxiliary
+      reason: 'RemoteDeployer.scala:49, with the exploring resizer of a section (#455).'
     - test: a_remote_node_wins_over_target_nodes_that_are_not_even_read
       kind: auxiliary
       reason: 'RemoteDeployer.scala:42 (#455).'

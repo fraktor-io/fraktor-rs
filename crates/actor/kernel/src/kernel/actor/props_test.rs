@@ -134,6 +134,7 @@ fn a_deployment_router_replaces_the_router_of_the_recipe_unless_it_names_none() 
       nr_of_instances: 12,
       resizer: None,
       use_pool_dispatcher: false,
+      routee_placement: None,
     },
     ..Deploy::default()
   };
@@ -394,6 +395,7 @@ fn a_negative_section_size_survives_the_fallback() {
       nr_of_instances: -1,
       resizer: None,
       use_pool_dispatcher: false,
+      routee_placement: None,
     },
     ..Deploy::default()
   };

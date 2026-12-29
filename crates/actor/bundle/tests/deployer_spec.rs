@@ -90,7 +90,7 @@ fn deployer() -> Deployer {
 }
 
 fn pool(kind: PoolKind, nr_of_instances: i32) -> DeployedRouter {
-  DeployedRouter::Pool { kind, nr_of_instances, resizer: None, use_pool_dispatcher: false }
+  DeployedRouter::Pool { kind, nr_of_instances, resizer: None, use_pool_dispatcher: false, routee_placement: None }
 }
 
 // "be able to parse 'pekko.actor.deployment._' with all default values"
@@ -251,6 +251,7 @@ fn deployer_section_with_a_resizer_section_yields_a_pool_with_the_default_resize
       nr_of_instances: 1,
       resizer: Some(DeployedResizer::Default(DefaultResizer::defaults())),
       use_pool_dispatcher: false,
+      routee_placement: None,
     }
   );
   assert_eq!(found.scope.given(), None, "NoScopeGiven");
