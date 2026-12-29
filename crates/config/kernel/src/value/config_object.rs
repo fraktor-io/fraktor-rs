@@ -157,6 +157,9 @@ fn write_field(key: &str, value: &ConfigValue, out: &mut String) {
     }
     return;
   }
+  if let ConfigValue::Unresolved(Unresolved::Copied { value, .. }) = value {
+    return write_field(key, value, out);
+  }
   write_json_string(key, out);
   out.push(':');
   value.write_json(out);

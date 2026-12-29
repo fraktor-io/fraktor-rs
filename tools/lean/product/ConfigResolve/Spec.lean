@@ -4,8 +4,8 @@ import ConfigResolve.Funs
 /-! The lookup rules of `crates/config/kernel/specs/interface/config_resolution_contract.qnt`,
 `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`, `lookBack`,
 `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`, `entryKeepsBelow`,
-`otherStacksKeepTheirLayers` and `ownStackIsReadOnce` (HOCON.md:197-205,398-399,669-694,719-736,738-761,790-825,
-845-853).
+`otherStacksKeepTheirLayers`, `ownStackIsReadOnce`, `copiedAppendAddsItsElementOnce` and `copiedAppendClosesNoCycle`
+(HOCON.md:197-205,398-399,669-694,719-736,738-761,790-825,845-853).
 The innermost layer is first in these lists. A field covers the path if it is a prefix of the path.
 The path contains the field if it is a prefix of the field. Both hold exactly at equality. -/
 
@@ -85,5 +85,22 @@ def ValueOf (containers : List Std.Usize) (place : Std.Usize) : Prop :=
     has read what is below it already. -/
 def IsRead (stack : Option Std.Usize) (layers : List (List Std.Usize)) (index : Nat) : Prop :=
   index < layers.length ∧ ∀ owners ∈ layers.take index, ∀ owner ∈ owners, stack ≠ some owner
+
+/-- An active layer around a merge stack. `share` is what stands below it for the field of the stack. -/
+structure OuterLayer (α : Type) where
+  place : Std.Usize
+  isAround : Bool
+  looksBack : Bool
+  share : List α
+
+/-- All that stands below a reference in one evaluation: what its own field has, and then the shares of the layers
+    around that field, the innermost first. HOCON.md:197-205: a merge reads every layer of the field.
+    HOCON.md:738-746: a self-reference around the field has read the layers further out. -/
+def wholeStack {α : Type} (below : List α) : List (OuterLayer α) → List α
+  | [] => below
+  | layer :: outer =>
+    if layer.isAround then
+      if layer.looksBack then below else wholeStack (below ++ layer.share) outer
+    else wholeStack below outer
 
 end fraktor_config_domain.Visibility

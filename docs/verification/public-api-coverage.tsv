@@ -683,6 +683,8 @@ pub const fn fraktor_config_domain::env::ListIndexProbe::count(self) -> u64	conf
 pub const fn fraktor_config_domain::env::ListIndexProbe::index(self) -> Option<u64>	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::new() -> Self	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::record(&mut self, present: bool)	config-env-domain
+pub const fn fraktor_config_domain::resolve::CopyForm::decide(is_free: bool, names_field: bool, holds_everywhere: bool) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::CopyForm::is_free_reference(is_around: bool, is_inside: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::join(self, other: Self) -> Self	config-resolve-domain
@@ -708,6 +710,10 @@ pub const fn fraktor_config_domain::resolve::ReferenceChain::reentry_start(self)
 pub const fn fraktor_config_domain::resolve::ReferenceChain::start(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackExhaustion::below(place: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackExhaustion::ends(self, stack: Option<usize>) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackScope::around(self, place: usize, is_around: bool, looks_back: bool, has_below: bool) -> AroundLayer	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackScope::copied(depth: usize) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackScope::document() -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackScope::walk(self, depth: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::below(current: usize, len: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
@@ -2853,6 +2859,8 @@ pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
 pub enum fraktor_config_domain::merge::MergeDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::OriginDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
+pub enum fraktor_config_domain::resolve::AroundLayer	config-resolve-domain
+pub enum fraktor_config_domain::resolve::CopyForm	config-resolve-domain
 pub enum fraktor_config_domain::resolve::CycleVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
 pub enum fraktor_config_domain::resolve::FieldOutcome	config-resolve-domain
@@ -10046,6 +10054,12 @@ pub fraktor_config_domain::merge::ValueKind::List	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Object	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Scalar	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Unresolved	config-merge-domain
+pub fraktor_config_domain::resolve::AroundLayer::Adds	config-resolve-domain
+pub fraktor_config_domain::resolve::AroundLayer::Ends	config-resolve-domain
+pub fraktor_config_domain::resolve::AroundLayer::Skipped	config-resolve-domain
+pub fraktor_config_domain::resolve::CopyForm::AsFound	config-resolve-domain
+pub fraktor_config_domain::resolve::CopyForm::InItsField	config-resolve-domain
+pub fraktor_config_domain::resolve::CopyForm::Reference	config-resolve-domain
 pub fraktor_config_domain::resolve::CycleVerdict::OmitLink	config-resolve-domain
 pub fraktor_config_domain::resolve::CycleVerdict::ReportCycle	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
@@ -10102,6 +10116,7 @@ pub fraktor_config_kernel::value::ConfigValue::Object(ConfigObject)	config-kerne
 pub fraktor_config_kernel::value::ConfigValue::String(String, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConcatPart>, Origin)	config-kernel-resolve
+pub fraktor_config_kernel::value::Unresolved::Copied { field: ConfigPath, value: Box<ConfigValue> }	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, origin: Origin }	config-kernel-resolve
 pub fraktor_coordination::lease::LeaseError::AskTimedOut(AskTimeoutError)	coordination-lease
@@ -12971,6 +12986,7 @@ pub struct fraktor_config_domain::resolve::ObjectCarriers	config-resolve-domain
 pub struct fraktor_config_domain::resolve::PathWalk	config-resolve-domain
 pub struct fraktor_config_domain::resolve::ReferenceChain	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackExhaustion	config-resolve-domain
+pub struct fraktor_config_domain::resolve::StackScope	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain

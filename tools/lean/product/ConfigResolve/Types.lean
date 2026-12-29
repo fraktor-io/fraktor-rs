@@ -20,6 +20,24 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::resolve::around_layer::AroundLayer]
+    Source: 'crates/config/domain/src/resolve/around_layer.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.around_layer.AroundLayer where
+| Skipped : resolve.around_layer.AroundLayer
+| Adds : resolve.around_layer.AroundLayer
+| Ends : resolve.around_layer.AroundLayer
+
+/-- [fraktor_config_domain::resolve::copy_form::CopyForm]
+    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 9:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.copy_form.CopyForm where
+| AsFound : resolve.copy_form.CopyForm
+| Reference : resolve.copy_form.CopyForm
+| InItsField : resolve.copy_form.CopyForm
+
 /-- [fraktor_config_domain::resolve::cycle_cut::CycleCut]
     Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 10:0-12:1
     Visibility: public -/
@@ -108,6 +126,13 @@ inductive resolve.resolve_verdict.ResolveVerdict where
     Visibility: public -/
 structure resolve.stack_exhaustion.StackExhaustion where
   owner : Std.Usize
+
+/-- [fraktor_config_domain::resolve::stack_scope::StackScope]
+    Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 16:0-19:1
+    Visibility: public -/
+structure resolve.stack_scope.StackScope where
+  copy_start : Std.Usize
+  walk_start : Std.Usize
 
 /-- [fraktor_config_domain::resolve::stack_window::StackWindow]
     Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 11:0-14:1

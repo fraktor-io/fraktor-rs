@@ -1,0 +1,18 @@
+{
+  "issue": 3541,
+  "behavior": "An append that a reference copies into another field is evaluated in the field that it is written in, so it adds its element once and closes no cycle, whichever key is read first (HOCON.md:669-678,719-736,738-746)",
+  "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+  "module": "config_resolution",
+  "run": "copiedAppendAddsItsElementOnceTest",
+  "replay": "config-resolution-copies",
+  "evidence": {
+    "operation": "Resolve documents in which `a.x` gets an append of another field: through one or two references with a reference back to `a`, through two fields that refer to each other, from inside the same object, and below an append of `a.x` itself, with a reader of `a.x` before all other keys, after them, and without one, and with the append one object deeper",
+    "observation": "`a.x` and its reader have the element once, the field that the append is written in has it once as well, and no document closes a cycle",
+    "pending": {
+      "quint": "Locally, quint test passes 66 runs, and bugCopyReadsFinalTest and bugLayersReadTwiceTest break the invariant; no CI run is recorded yet",
+      "reach": "Locally, the body of config_resolution_matches_copied_appends passes on cached and live traces; no CI run is recorded yet",
+      "rust": "Locally, the bodies of config_resolution_rejects_copy_reads_final and config_resolution_rejects_layers_read_twice name the step and the field that differ; no CI run is recorded yet",
+      "before_fix": "Locally, the replay stops at `runAnyCopies: start: expected 1, got 1,1` on the resolver before the fix; no CI run is recorded"
+    }
+  }
+}

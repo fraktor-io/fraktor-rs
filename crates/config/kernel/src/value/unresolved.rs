@@ -2,7 +2,7 @@
 
 //! Unresolved HOCON value nodes awaiting substitution resolution.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 
 use crate::value::{ConcatPart, ConfigPath, ConfigValue, Origin};
 
@@ -23,6 +23,13 @@ pub enum Unresolved {
   Concatenation(Vec<ConcatPart>, Origin),
   /// Merge stack awaiting resolution before merging; the first element wins.
   DelayedMerge(Vec<ConfigValue>, Origin),
+  /// Copy of a value that is written in another field and still evaluated there.
+  Copied {
+    /// The field that the value is written in.
+    field: ConfigPath,
+    /// The value, or the whole merge stack of the field.
+    value: Box<ConfigValue>,
+  },
 }
 
 impl Unresolved {
@@ -30,6 +37,7 @@ impl Unresolved {
   pub fn origin(&self) -> &Origin {
     match self {
       | Self::Substitution { origin, .. } | Self::Concatenation(_, origin) | Self::DelayedMerge(_, origin) => origin,
+      | Self::Copied { value, .. } => value.origin(),
     }
   }
 
@@ -49,6 +57,7 @@ impl Unresolved {
           layer.write_json(out);
         }
       },
+      | Self::Copied { value, .. } => value.write_json(out),
     }
   }
 }
@@ -62,6 +71,9 @@ impl PartialEq for Unresolved {
       ) => a_path == b_path && a_opt == b_opt,
       | (Self::Concatenation(a, _), Self::Concatenation(b, _)) => a == b,
       | (Self::DelayedMerge(a, _), Self::DelayedMerge(b, _)) => a == b,
+      | (Self::Copied { field: a_field, value: a }, Self::Copied { field: b_field, value: b }) => {
+        a_field == b_field && a == b
+      },
       | _ => false,
     }
   }

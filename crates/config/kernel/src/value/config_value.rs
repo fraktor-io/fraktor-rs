@@ -3,16 +3,23 @@
 //! Tagged configuration value tree with source origins and rendering.
 
 use alloc::{
+  boxed::Box,
+  collections::BTreeMap,
   format,
   string::{String, ToString},
   vec,
   vec::Vec,
 };
-use core::fmt::{Display, Formatter, Result as FmtResult};
+use core::{
+  fmt::{Display, Formatter, Result as FmtResult},
+  slice::from_ref,
+};
 
 use fraktor_config_domain::{
+  concat::{ConcatKind, IndexKey},
   literal::{EscapeDecoding, NumberShape},
   merge::{MergeDecision, ValueKind},
+  resolve::CopyForm,
   text::NestingBudget,
 };
 
@@ -20,7 +27,7 @@ use crate::{
   config_error::ConfigError,
   parse::{parse_hocon_value, IncludeHandling},
   render::{RenderOptions, Renderer},
-  value::{BigInt, ConfigObject, NonNanF64, Origin, Unresolved},
+  value::{BigInt, ConfigObject, ConfigPath, NonNanF64, Origin, Unresolved},
 };
 
 /// Configuration value carrying its source [`Origin`] (HOCON analogue: `ConfigValue`).
@@ -196,21 +203,81 @@ impl ConfigValue {
     }
   }
 
-  /// Puts every value that waits for resolution into a merge stack of its own, so that a self-reference in it does not
-  /// see a layer that is merged below.
-  pub(crate) fn set_apart(self) -> Self {
+  /// The merge stack of this value, the winning layer first. A value that merges with nothing is the only layer.
+  pub(crate) fn merge_layers(&self) -> &[Self] {
     match self {
-      | Self::Object(obj) if !obj.is_resolved() => {
-        let entries = obj.entries().iter().map(|(key, value)| (key.clone(), value.clone().set_apart())).collect();
-        Self::Object(obj.with_entries(entries))
-      },
-      | Self::Unresolved(_) => {
-        let origin = self.origin().clone();
-        let own = Self::Unresolved(Unresolved::DelayedMerge(vec![self], origin.clone()));
-        Self::Unresolved(Unresolved::DelayedMerge(vec![own], origin))
-      },
-      | other => other,
+      | Self::Unresolved(Unresolved::DelayedMerge(layers, _)) => layers,
+      | other => from_ref(other),
     }
+  }
+
+  /// How this value takes part in a concatenation with `other`.
+  pub(crate) fn concat_kind_with(&self, other: &Self) -> ConcatKind {
+    match self {
+      | Self::List(..) => ConcatKind::List,
+      | Self::Object(obj)
+        if matches!(other, Self::List(..))
+          && obj.entries().keys().any(|key| IndexKey::parse(key.as_bytes()).is_some()) =>
+      {
+        ConcatKind::IndexedObject
+      },
+      | Self::Object(_) => ConcatKind::Object,
+      | _ => ConcatKind::Simple,
+    }
+  }
+
+  /// What a copy of this value counts for the expansion budget.
+  pub(crate) fn estimated_bytes(&self) -> u64 {
+    let mut total: u64 = 0;
+    let mut stack = vec![self];
+    while let Some(value) = stack.pop() {
+      match value {
+        | Self::String(text, _) => total = total.saturating_add(text.len().max(1) as u64),
+        | Self::BigInt(number, _) => total = total.saturating_add(number.as_str().len() as u64),
+        | Self::List(items, _) => {
+          total = total.saturating_add(8);
+          stack.extend(items);
+        },
+        | Self::Object(obj) => {
+          total = total.saturating_add(8);
+          for (key, entry) in obj.entries() {
+            total = total.saturating_add(key.len() as u64);
+            stack.push(entry);
+          }
+        },
+        | _ => total = total.saturating_add(8),
+      }
+    }
+    total
+  }
+
+  /// Returns `true` when this value of the field at `path` means the same in every other field.
+  pub(crate) fn is_free_of(&self, path: &[String]) -> bool {
+    match self {
+      | Self::Unresolved(Unresolved::Substitution { path: target, .. }) => {
+        CopyForm::is_free_reference(path.starts_with(target.segments()), target.segments().starts_with(path))
+      },
+      | _ => self.is_resolved(),
+    }
+  }
+
+  /// Copies this value of the field at `path`. What depends on its place there keeps the name of its field.
+  pub(crate) fn copied_from(self, path: &mut Vec<String>) -> Result<Self, ConfigError> {
+    if self.is_free_of(path) {
+      return Ok(self);
+    }
+    let Self::Object(obj) = self else {
+      let field = ConfigPath::from_segments(path.clone())?;
+      return Ok(Self::Unresolved(Unresolved::Copied { field, value: Box::new(self) }));
+    };
+    let mut entries = BTreeMap::new();
+    for (key, value) in obj.entries() {
+      path.push(key.clone());
+      let copy = value.clone().copied_from(path)?;
+      path.pop();
+      entries.insert(key.clone(), copy);
+    }
+    Ok(Self::Object(obj.with_entries(entries)))
   }
 
   pub(crate) fn write_json(&self, out: &mut String) {

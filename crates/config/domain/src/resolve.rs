@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Pure substitution-resolution cycle detection, lookup verdicts, expansion budgets (#1012), and the layers that a
-//! self-reference reads (#1015).
+//! Pure substitution-resolution cycle detection, lookup verdicts, expansion budgets (#1012), the layers that a
+//! self-reference reads (#1015), and the field in which a copied value is evaluated (#3541).
 
+mod around_layer;
+mod copy_form;
 mod cycle_cut;
 mod cycle_verdict;
 mod expansion_budget;
@@ -14,10 +16,13 @@ mod path_walk;
 mod reference_chain;
 mod resolve_verdict;
 mod stack_exhaustion;
+mod stack_scope;
 mod stack_window;
 mod visit_error;
 mod visit_stack;
 
+pub use around_layer::AroundLayer;
+pub use copy_form::CopyForm;
 pub use cycle_cut::CycleCut;
 pub use cycle_verdict::CycleVerdict;
 pub use expansion_budget::ExpansionBudget;
@@ -29,6 +34,7 @@ pub use path_walk::PathWalk;
 pub use reference_chain::ReferenceChain;
 pub use resolve_verdict::ResolveVerdict;
 pub use stack_exhaustion::StackExhaustion;
+pub use stack_scope::StackScope;
 pub use stack_window::StackWindow;
 pub use visit_error::VisitError;
 pub use visit_stack::VisitStack;
