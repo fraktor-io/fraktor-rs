@@ -168,7 +168,7 @@ impl Replay {
     if tick {
       self.executor.internal_task_executor.execute_later(continuation);
       assert!(self.pool.take_ticket(), "discard the dispatcher ticket so only the tick can drain");
-      *self.clock.0.lock().unwrap() = self.executor.scheduler_tick_duration() * 2;
+      *self.clock.0.lock().unwrap() = self.executor.scheduler.tick_duration() * 2;
       self.executor.fire_due_tasks();
     } else {
       assert!(self.executor.internal_task_executor.try_execute_async(continuation), "the dispatcher takes the drain");
