@@ -15,8 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `lazy_future_unfold.qnt` through `LazySource`, `EagerFutureSink`,
-//! `UnfoldResourceSourceAsync` and `AggregateWithBoundaryStage`, `LazySource` on a stream actor and
-//! the others each in its own `GraphInterpreter`. The test resource, futures and probes only answer the stages; every spec
+//! `UnfoldResourceSourceAsync` and `AggregateWithBoundaryStage`, `LazySource` and `EagerFutureSink` on stream actors
+//! and the others each in its own `GraphInterpreter`. The test resource, futures and probes only answer the stages; every spec
 //! field is read from what the stages did to them.
 
 use std::{
@@ -33,18 +33,24 @@ use core::{future::Future, pin::Pin};
 
 use serde::Deserialize;
 
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+
 use super::{
   tests::{cancel, probe_sink, probe_source, pull, push, settle, started, Gate, LazyStream, Signals},
-  AggregateWithBoundaryStage, EagerFutureSink, EagerInnerSink, FutureSource, UnfoldResourceSourceAsync,
+  AggregateWithBoundaryStage, EagerFutureSink, FutureSource, UnfoldResourceSourceAsync,
 };
 use crate::kernel::{
   attributes::{Attributes, SupervisionStrategyAttribute},
-  dsl::Source,
+  dsl::{Sink, Source},
   error::{NeverMaterializedError, StreamError},
   interpreter::GraphInterpreter,
-  operators::{basic_sources_sinks::SinkValue, FlowStage, SinkStage, SourceStage},
+  materializer::StreamMaterializer,
+  operators::{basic_sources_sinks::SinkValue, FlowStage, SourceStage},
   stage::{CreateContext, MaterializationEnv},
+  stage_actor::StreamSupervisor,
   supervision::SupervisionDecider,
+  tests::QueueBoundary,
+  traversal::Keep,
 };
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -169,13 +175,34 @@ fn aggregate_graph(sink: &Arc<Mutex<Signals>>) -> GraphInterpreter {
   started(vec![probe_source(&Arc::default()), logic, probe_sink(1, sink)])
 }
 
+/// An [`EagerFutureSink`] behind a source without elements, on the actor of its stream, which runs the
+/// inner sink as well.
+struct EagerStream {
+  system: ActorSystem,
+  gate: Gate<Result<Sink<i32, u8>, StreamError>>,
+  value: SinkValue<u8>,
+}
+
+impl EagerStream {
+  fn run() -> Self {
+    let mut system = ActorSystem::new("EagerFutureSink", Arc::new(QueueBoundary::new()));
+    let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+    system.run_until_idle();
+    let gate = Gate::new(None);
+    let future = gate.clone();
+    let sink: Sink<i32, _> = Sink::from_stage(EagerFutureSink::new(move || Box::pin(future.clone())));
+    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    let value = Source::maybe().to_mat(sink, Keep::right).run(&materializer).expect("a running stream");
+    system.run_until_idle();
+    Self { system, gate, value }
+  }
+}
+
 struct Probe {
   lazy: LazyStream,
   factory_calls: Arc<Mutex<usize>>,
   inner_done: Gate<()>,
-  eager: GraphInterpreter,
-  eager_value: SinkValue<u8>,
-  eager_gate: Gate<Result<EagerInnerSink<i32, u8>, StreamError>>,
+  eager: EagerStream,
   resource: GraphInterpreter,
   resource_sink: Arc<Mutex<Signals>>,
   log: Arc<Mutex<ResourceLog>>,
@@ -185,8 +212,6 @@ struct Probe {
 
 impl Probe {
   fn new() -> Self {
-    let (env, none) = (MaterializationEnv::empty(), Attributes::none());
-    let cx = CreateContext::new(&none, &env);
     let (factory_calls, inner_done) = (Arc::new(Mutex::new(0)), Gate::new(None));
     let (calls, done) = (factory_calls.clone(), inner_done.clone());
     let lazy = LazyStream::run(move || {
@@ -202,12 +227,6 @@ impl Probe {
       Ok(Source::from_stage("futureSource", inner).map_materialized_value(|_| 7_u8))
     });
 
-    let eager_gate = Gate::new(None);
-    let future = eager_gate.clone();
-    let eager_stage = EagerFutureSink::new(move || Box::pin(future.clone()));
-    let (logic, eager_value) = eager_stage.create_logic_and_materialized_value(0, &cx).unwrap();
-    let eager = started(vec![probe_source(&Arc::default()), logic]);
-
     let resource_sink = Arc::default();
     let (resource, log) = resource_graph(SupervisionDecider::restarting(), &resource_sink);
     let aggregate_sink = Arc::default();
@@ -216,9 +235,7 @@ impl Probe {
       lazy,
       factory_calls,
       inner_done,
-      eager,
-      eager_value,
-      eager_gate,
+      eager: EagerStream::run(),
       resource,
       resource_sink,
       log,
@@ -250,8 +267,7 @@ impl Probe {
       | "cancelBeforeLazyTrigger" => self.lazy.cancel(),
       | "completeLazyStage" => self.inner_done.resolve(()),
       | "eagerFutureSinkResolve" => {
-        let sink: EagerInnerSink<i32, u8> = Box::new(|_handle| 9);
-        self.eager_gate.resolve(Ok(sink));
+        self.eager.gate.resolve(Ok(Sink::ignore().map_materialized_value(|_| 9)));
       },
       | "resourceCreate" => {
         self.resolve_close();
@@ -281,7 +297,8 @@ impl Probe {
       | other => panic!("unknown action {other}"),
     }
     self.lazy.settle();
-    for graph in [&mut self.eager, &mut self.resource, &mut self.aggregate] {
+    self.eager.system.run_until_idle();
+    for graph in [&mut self.resource, &mut self.aggregate] {
       settle(graph);
     }
   }
@@ -297,7 +314,7 @@ impl Probe {
         3
       },
     };
-    let eager_materialized = match self.eager_value.value() {
+    let eager_materialized = match self.eager.value.value() {
       | None => false,
       | Some(value) => value.expect("the inner sink materialized") == 9,
     };

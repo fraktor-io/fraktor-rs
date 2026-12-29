@@ -7321,6 +7321,16 @@
     ],
     "scope": "What a run of a Source, a Flow, a Sink or a RunnableGraph shows from outside: one actor for each part with a stage and none for a wire end, the dispatcher that runs each part, that the caller runs nothing, and the refusal after a shutdown."
   },
+  "stream-eager-future-sink": {
+    "mbt": [
+      "stream-eager-future-sink",
+      "stream-eager-future-sink-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt#invariant"
+    ],
+    "scope": "The stage asks for one element when it starts and takes the result of the future afterwards, also when the future has completed before. It holds that element and the end of the upstream for the created sink, which runs in the island of the stage. A failed future, a failed materialization and an abrupt stop fail the materialized value. The created sink gets a failure of the upstream, and its cancellation cancels the upstream."
+  },
   "stream-fanin-merge-variants-runtime": {
     "mbt": [
       "stream-fanin-merge-variants"

@@ -60617,6 +60617,236 @@
       "max_samples": 1,
       "qnt_closure_hash": "aac704de0b1756f778fe5c38df370ff53a2cef616efc8518d502cd3884c33424",
       "itf_json_hash": "a8dd9edcda7990ba7cec96d8bec3ec6f6c0930a1b668889194c8ac2f375971c2"
+    },
+    "eager_future_sink_contract/brokenUpstreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/brokenUpstreamTest.itf.json",
+      "kind": "test",
+      "test": "brokenUpstreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "5786169d8196d2324ae6316bcfa1639f5dec224a886b8f1fded5c2ec5f203174"
+    },
+    "eager_future_sink_contract/completedFutureHoldsTheElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/completedFutureHoldsTheElementTest.itf.json",
+      "kind": "test",
+      "test": "completedFutureHoldsTheElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "304d2e52fc80419e3fb40449a19eb415a28865626f76a88ad91cbd7d2271e68a"
+    },
+    "eager_future_sink_contract/completedFutureHoldsTheLastElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/completedFutureHoldsTheLastElementTest.itf.json",
+      "kind": "test",
+      "test": "completedFutureHoldsTheLastElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "f7daf5ad332daa1f68a2bc9b941e2533d84bcb5a8525e9bf6fa0a9698c7418d8"
+    },
+    "eager_future_sink_contract/completedFutureTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/completedFutureTest.itf.json",
+      "kind": "test",
+      "test": "completedFutureTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "5367cd12195bc5aaa0a9bd9566b60a37d6242fe869890012445d5e9c4f1245f9"
+    },
+    "eager_future_sink_contract/completedFutureWithTheLastElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/completedFutureWithTheLastElementTest.itf.json",
+      "kind": "test",
+      "test": "completedFutureWithTheLastElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "6c10f88179a6444b4b2a876ac178a463d6cac016bef74403b16028b8155c384d"
+    },
+    "eager_future_sink_contract/elementBeforeTheSinkAsksTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/elementBeforeTheSinkAsksTest.itf.json",
+      "kind": "test",
+      "test": "elementBeforeTheSinkAsksTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "22387fbb9ace0509edd02e142e5bba0f709fe6a3aa3d9b9c1089e79de6544073"
+    },
+    "eager_future_sink_contract/emptyUpstreamBeforeTheFutureTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/emptyUpstreamBeforeTheFutureTest.itf.json",
+      "kind": "test",
+      "test": "emptyUpstreamBeforeTheFutureTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "fdce616d5997ed8a5755bfceb98403ebd155f06c2289388ebd8ee4cf05175014"
+    },
+    "eager_future_sink_contract/emptyUpstreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/emptyUpstreamTest.itf.json",
+      "kind": "test",
+      "test": "emptyUpstreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "76b39702f132008abf24233e987440b7555c12c2daadf8be418f44b2d626e3cf"
+    },
+    "eager_future_sink_contract/failedFutureTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/failedFutureTest.itf.json",
+      "kind": "test",
+      "test": "failedFutureTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "0798b927edec93339e443895db75a89d3b9fc9b26ac5e38b42ecae1ec943419c"
+    },
+    "eager_future_sink_contract/futureCompletesAfterAnElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/futureCompletesAfterAnElementTest.itf.json",
+      "kind": "test",
+      "test": "futureCompletesAfterAnElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "850956b6d497d7151cb5b408db4b1ba456fe6ed6dcb5e334dfeb4d1c3603b255"
+    },
+    "eager_future_sink_contract/futureFailsAfterTheUpstreamBrokeTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/futureFailsAfterTheUpstreamBrokeTest.itf.json",
+      "kind": "test",
+      "test": "futureFailsAfterTheUpstreamBrokeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "2404252d7aa9a81896cca472d984f53a953eaaf24fedc7b9d685ab6603ffee97"
+    },
+    "eager_future_sink_contract/futureFailsLateTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/futureFailsLateTest.itf.json",
+      "kind": "test",
+      "test": "futureFailsLateTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "4e28db9146ef81a1423e4fbdbf0017145019f87ff9703279cf769b0b6e7da9d1"
+    },
+    "eager_future_sink_contract/innerLeavesTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/innerLeavesTest.itf.json",
+      "kind": "test",
+      "test": "innerLeavesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "ba43898d87cb9d0c49b9f693428ce972c5f11e642c05a82a8a8372500bfb1216"
+    },
+    "eager_future_sink_contract/innerLeavesWithADemandTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/innerLeavesWithADemandTest.itf.json",
+      "kind": "test",
+      "test": "innerLeavesWithADemandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "5916b5abb35cebbed366d63aff7741b7e07a0130896723fa293efd5be7e34655"
+    },
+    "eager_future_sink_contract/materializerStopsTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/materializerStopsTest.itf.json",
+      "kind": "test",
+      "test": "materializerStopsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "ccb7b2f06a3a0fd39a28fd590084c3c4d8cfff0d2210406abb0d9ebf536ca2d4"
+    },
+    "eager_future_sink_contract/sinkBeforeTheFirstElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/sinkBeforeTheFirstElementTest.itf.json",
+      "kind": "test",
+      "test": "sinkBeforeTheFirstElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "d4377b4710981455ced158bbd8fbaa40a866dd499367f54ea4fc4164776feb36"
+    },
+    "eager_future_sink_contract/unusableSinkTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/unusableSinkTest.itf.json",
+      "kind": "test",
+      "test": "unusableSinkTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "6e764f2bb079af5e6629be0ed66f91625dc54dff5dc8aed647fe7d04c2facb7e"
+    },
+    "eager_future_sink_contract/upstreamBreaksBehindAHeldElementTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/upstreamBreaksBehindAHeldElementTest.itf.json",
+      "kind": "test",
+      "test": "upstreamBreaksBehindAHeldElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "3ca69c7e9f71d9096d9a96e0152ad8977bb0f63d12cabb3928222f30fe0fa22f"
+    },
+    "eager_future_sink_contract/upstreamCompletesBeforeTheSinkAsksTest": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/upstreamCompletesBeforeTheSinkAsksTest.itf.json",
+      "kind": "test",
+      "test": "upstreamCompletesBeforeTheSinkAsksTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "32d90b68f4ff696250601f4e73f84e8a3c5680df33aec5f5f5b3e8543cd3e098"
+    },
+    "eager_future_sink_contract/mutant/BugForgetsTheFailureOfTheUpstream": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/mutant/BugForgetsTheFailureOfTheUpstream.itf.json",
+      "kind": "test",
+      "test": "brokenUpstreamTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "8f9e8b747e789e9d1bb271339fec636fb1d52071ec84f0e29d6536ada40d5fa6"
+    },
+    "eager_future_sink_contract/mutant/BugForgetsTheHeldElement": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/mutant/BugForgetsTheHeldElement.itf.json",
+      "kind": "test",
+      "test": "completedFutureHoldsTheLastElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "52a88da43b9e1a8a47d4fc2bcd306eab94cd4a64cbcaf0b22d1971489e8d6c32"
+    },
+    "eager_future_sink_contract/mutant/BugKeepsTheUpstreamOfALeaver": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/mutant/BugKeepsTheUpstreamOfALeaver.itf.json",
+      "kind": "test",
+      "test": "innerLeavesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "944a97478ec464cfb222f446c368318768f1246efbe9d65f437cf7d1089671aa"
+    },
+    "eager_future_sink_contract/mutant/BugResolvesBeforeTheFirstElement": {
+      "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+      "trace": "itf-cache/traces/eager_future_sink_contract/mutant/BugResolvesBeforeTheFirstElement.itf.json",
+      "kind": "test",
+      "test": "completedFutureHoldsTheElementTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "2c3ecb1c1f5d7e2040e1b16e448418f91fa037c8e28de4ae19d1600de48ee119",
+      "itf_json_hash": "8dc45a549b3ac9a27a9c2b3124956605d55c61aab4bde93499e0dbf7f7ff371d"
     }
   }
 }
