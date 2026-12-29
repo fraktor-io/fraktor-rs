@@ -37960,10 +37960,10 @@ nodes:
     module: stream-tests
     class: ResizableMultiReaderRingBufferSpec
     test_cases_approx: 6
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "原典 8 ケースのうち 7 件を移植・緑化済み（#1888）。残りは \"keep cursor reads linear when equally paced readers consume an element\"（:132-153）。原典は試験が実装した Cursor の読み取り回数を数えるが、fraktor のバッファは cursor を内部に持ち、読み取り回数を外から観測できない。"
+    reason: "All 8 upstream cases are ported and pass (#1888). As in Pekko, each reader owns its cursor and lends it to the buffer, so the test of ResizableMultiReaderRingBufferSpec.scala:132-153 counts the reads of its own cursors."
   needs:
     testkit: []
     premise_flags: ['random']
@@ -37972,8 +37972,8 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 2
-    passing: 2
+    ported: 3
+    passing: 3
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -38001,6 +38001,7 @@ nodes:
       kind: auxiliary
       reason: "#1888 で追加した、拡張時の cursor の付け替えと remaining_for を確かめる補助試験。原典のケースではない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   name: stream-tests:RestartSpec
   kind: test

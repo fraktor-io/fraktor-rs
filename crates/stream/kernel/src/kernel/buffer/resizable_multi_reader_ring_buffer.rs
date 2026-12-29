@@ -16,24 +16,25 @@
 
 //! Resizable multi-reader ring buffer (`ResizableMultiReaderRingBuffer.scala:30-185`).
 
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::vec::Vec;
 
 use fraktor_stream_domain::buffer::RingBufferBounds;
 
-use super::{BufferError, RingCursor};
+use super::{BufferError, RingCursor, RingCursors};
 use crate::kernel::error::StreamError;
-use core::mem;
 
 /// Power-of-two ring buffer supporting multiple independent cursors and doubling up to `max_size`.
+///
+/// As in Pekko, each reader owns its [`RingCursor`], and the owner of the readers lends them as
+/// [`RingCursors`] to every call that may look at all of them.
 #[derive(Debug)]
 pub struct ResizableMultiReaderRingBuffer<T> {
   bounds: RingBufferBounds,
   slots: Vec<Option<T>>,
   read_ix: u64,
   write_ix: u64,
-  next_cursor_id: u64,
-  cursors: BTreeMap<u64, u64>,
-  pos_counts: BTreeMap<u64, usize>,
+  /// Number of readers at `read_ix`, or `None` until the first scan finds it (`readersAtReadIx`, `:51-53`).
+  readers_at_read_ix: Option<usize>,
 }
 
 impl<T> ResizableMultiReaderRingBuffer<T> {
@@ -52,26 +53,16 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
     for _ in 0..cap {
       slots.push(None);
     }
-    Ok(Self {
-      bounds,
-      slots,
-      read_ix: 0,
-      write_ix: 0,
-      next_cursor_id: 1,
-      cursors: BTreeMap::new(),
-      pos_counts: BTreeMap::new(),
-    })
+    Ok(Self { bounds, slots, read_ix: 0, write_ix: 0, readers_at_read_ix: None })
   }
 
-  /// Registers a new reader cursor positioned at the current `read_ix`
+  /// Moves `cursor` to the oldest buffered element, for a reader that joins
   /// (`ResizableMultiReaderRingBuffer.scala:89-92`).
-  #[must_use]
-  pub fn init_cursor(&mut self) -> RingCursor {
-    let id = self.next_cursor_id;
-    self.next_cursor_id += 1;
-    self.cursors.insert(id, self.read_ix);
-    *self.pos_counts.entry(self.read_ix).or_insert(0) += 1;
-    RingCursor::new(id)
+  pub fn init_cursor(&mut self, cursor: &mut impl RingCursor) {
+    cursor.set_cursor(self.read_ix);
+    if let Some(readers) = &mut self.readers_at_read_ix {
+      *readers += 1;
+    }
   }
 
   /// Returns the current number of buffered elements (`write_ix - read_ix`).
@@ -110,16 +101,11 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
     self.write_ix
   }
 
-  /// Returns the current position of `cursor`, or `None` if removed.
+  /// Returns the number of unread elements remaining for `cursor`
+  /// (`ResizableMultiReaderRingBuffer.scala:81-84`).
   #[must_use]
-  pub fn cursor_position(&self, cursor: RingCursor) -> Option<u64> {
-    self.cursors.get(&cursor.id()).copied()
-  }
-
-  /// Returns the number of unread elements remaining for `cursor`.
-  #[must_use]
-  pub fn remaining_for(&self, cursor: RingCursor) -> usize {
-    self.cursors.get(&cursor.id()).map_or(0, |&pos| (self.write_ix - pos) as usize)
+  pub fn remaining_for(&self, cursor: &impl RingCursor) -> usize {
+    (self.write_ix - cursor.cursor()) as usize
   }
 
   /// Attempts to write `elem` into the ring buffer, doubling capacity and rebasing cursors
@@ -127,13 +113,13 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
   ///
   /// # Errors
   /// Returns the element if the ring is full at its maximum capacity.
-  pub fn try_write(&mut self, elem: T) -> Result<(), T> {
+  pub fn try_write(&mut self, elem: T, cursors: &mut impl RingCursors) -> Result<(), T> {
     let cap = self.slots.len();
     if self.len() == cap {
       if !RingBufferBounds::can_grow(cap as u32, self.bounds.max_size) {
         return Err(elem);
       }
-      self.grow_and_rebase();
+      self.grow_and_rebase(cursors);
     }
     let mask = self.slots.len() - 1;
     let idx = (self.write_ix as usize) & mask;
@@ -144,93 +130,76 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
 
   /// Writes `elem` into the ring buffer, doubling capacity and rebasing cursors if needed.
   /// Returns `false` without modifying the buffer when full at `max_size`
-  /// (`ResizableMultiReaderRingBuffer.scala:98-125`).
-  pub fn write(&mut self, elem: T) -> bool {
-    self.try_write(elem).is_ok()
+  /// (`ResizableMultiReaderRingBuffer.scala:98-123`).
+  pub fn write(&mut self, elem: T, cursors: &mut impl RingCursors) -> bool {
+    self.try_write(elem, cursors).is_ok()
   }
 
-  /// Reads the next element for `cursor` and returns `(element, reclaimed_slots)` so callers
-  /// holding a lock can drop reclaimed elements after releasing the lock.
+  /// Reads the next element for the reader `key` and returns `(element, reclaimed_slots)` so callers
+  /// holding a lock can drop reclaimed elements after releasing the lock
+  /// (`ResizableMultiReaderRingBuffer.scala:130-138`).
   ///
   /// # Errors
-  /// Returns an error if the cursor is unknown or has no element to read.
-  pub fn read_reclaiming(&mut self, cursor: RingCursor) -> Result<(T, Vec<T>), StreamError>
+  /// Returns an error if `cursors` has no reader `key` or the reader has no element to read.
+  pub fn read_reclaiming<C: RingCursors>(&mut self, key: C::Key, cursors: &mut C) -> Result<(T, Vec<T>), StreamError>
   where
     T: Clone,
   {
-    let Some(&pos) = self.cursors.get(&cursor.id()) else {
+    let Some(cursor) = cursors.cursor_mut(key) else {
       return Err(StreamError::from_message("unknown ring buffer cursor"));
     };
+    let pos = cursor.cursor();
     if pos >= self.write_ix {
       return Err(StreamError::from_message("NothingToReadException: cursor has caught up with write_ix"));
     }
     let mask = self.slots.len() - 1;
-    let idx = (pos as usize) & mask;
-    let Some(elem) = self.slots[idx].clone() else {
+    let Some(elem) = self.slots[(pos as usize) & mask].clone() else {
       return Err(StreamError::from_message("NothingToReadException: slot is empty"));
     };
-    self.decrement_pos_count(pos);
-    let next_pos = pos + 1;
-    self.cursors.insert(cursor.id(), next_pos);
-    *self.pos_counts.entry(next_pos).or_insert(0) += 1;
-    let reclaimed = self.update_read_ix();
+    cursor.set_cursor(pos + 1);
+    let reclaimed = if pos == self.read_ix { self.update_read_ix(cursors) } else { Vec::new() };
     Ok((elem, reclaimed))
   }
 
-  /// Reads the next element for `cursor` and advances `read_ix` to the oldest active cursor.
+  /// Reads the next element for the reader `key` and advances `read_ix` to the oldest reader.
   ///
   /// # Errors
-  /// Returns an error if the cursor is unknown or has no element to read.
-  pub fn read(&mut self, cursor: RingCursor) -> Result<T, StreamError>
+  /// Returns an error if `cursors` has no reader `key` or the reader has no element to read.
+  pub fn read<C: RingCursors>(&mut self, key: C::Key, cursors: &mut C) -> Result<T, StreamError>
   where
     T: Clone,
   {
-    let (elem, reclaimed) = self.read_reclaiming(cursor)?;
+    let (elem, reclaimed) = self.read_reclaiming(key, cursors)?;
     drop(reclaimed);
     Ok(elem)
   }
 
-  /// Removes `cursor` and returns all reclaimed elements so callers can drop them outside locks.
-  pub fn remove_cursor_reclaiming(&mut self, cursor: RingCursor) -> Vec<T> {
-    if let Some(pos) = self.cursors.remove(&cursor.id()) {
-      self.decrement_pos_count(pos);
+  /// Reclaims the slots that only `removed` still needed, and returns their elements so callers can
+  /// drop them outside locks. Call it after `removed` has left `cursors`
+  /// (`ResizableMultiReaderRingBuffer.scala:140-143`).
+  pub fn remove_cursor_reclaiming(&mut self, removed: &impl RingCursor, cursors: &mut impl RingCursors) -> Vec<T> {
+    if removed.cursor() == self.read_ix {
+      self.update_read_ix(cursors)
+    } else {
+      Vec::new()
     }
-    self.update_read_ix()
   }
 
-  /// Removes `cursor` and reclaims slots no longer needed by any active cursor.
-  pub fn on_cursor_removed(&mut self, cursor: RingCursor) {
-    let reclaimed = self.remove_cursor_reclaiming(cursor);
+  /// Reclaims the slots that only `removed` still needed. Call it after `removed` has left `cursors`.
+  pub fn on_cursor_removed(&mut self, removed: &impl RingCursor, cursors: &mut impl RingCursors) {
+    let reclaimed = self.remove_cursor_reclaiming(removed, cursors);
     drop(reclaimed);
   }
 
-  /// Drains and returns all buffered elements so callers can drop them outside locks.
-  pub fn clear_reclaiming(&mut self) -> Vec<T> {
-    let mut reclaimed = Vec::with_capacity(self.len());
-    let mask = self.slots.len() - 1;
-    while self.read_ix < self.write_ix {
-      let idx = (self.read_ix as usize) & mask;
-      if let Some(elem) = self.slots[idx].take() {
-        reclaimed.push(elem);
-      }
-      self.read_ix += 1;
-    }
-    self.cursors.clear();
-    self.pos_counts.clear();
-    reclaimed
+  /// Drains and returns all buffered elements so callers can drop them outside locks. Every reader
+  /// has caught up afterwards.
+  pub fn clear_reclaiming(&mut self, cursors: &mut impl RingCursors) -> Vec<T> {
+    cursors.for_each_cursor(|cursor| cursor.set_cursor(self.write_ix));
+    self.readers_at_read_ix = None;
+    self.reclaim_until(self.write_ix)
   }
 
-  fn decrement_pos_count(&mut self, pos: u64) {
-    if let Some(count) = self.pos_counts.get_mut(&pos) {
-      if *count <= 1 {
-        self.pos_counts.remove(&pos);
-      } else {
-        *count -= 1;
-      }
-    }
-  }
-
-  fn grow_and_rebase(&mut self) {
+  fn grow_and_rebase(&mut self, cursors: &mut impl RingCursors) {
     let old_cap = self.slots.len();
     let new_cap = old_cap * 2;
     let old_mask = old_cap - 1;
@@ -248,24 +217,38 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
     self.slots = new_slots;
     self.read_ix = 0;
     self.write_ix = used as u64;
-    for pos in self.cursors.values_mut() {
-      *pos -= shift;
-    }
-    let old_counts = mem::take(&mut self.pos_counts);
-    for (pos, count) in old_counts {
-      self.pos_counts.insert(pos - shift, count);
-    }
+    cursors.for_each_cursor(|cursor| cursor.set_cursor(cursor.cursor() - shift));
   }
 
-  fn update_read_ix(&mut self) -> Vec<T> {
-    let min_pos = self.pos_counts.keys().next().copied().unwrap_or(self.write_ix);
+  /// A reader has left `read_ix` (`ResizableMultiReaderRingBuffer.scala:145-165`).
+  ///
+  /// Only the last reader that leaves can free elements. A scan at each step of each reader would
+  /// make the broadcast of one element to N equally paced readers O(N^2).
+  fn update_read_ix(&mut self, cursors: &mut impl RingCursors) -> Vec<T> {
+    if let Some(readers) = self.readers_at_read_ix.as_mut().filter(|readers| **readers > 1) {
+      *readers -= 1;
+      return Vec::new();
+    }
+    let mut oldest = self.write_ix;
+    let mut readers = 0;
+    cursors.for_each_cursor(|cursor| {
+      let pos = cursor.cursor();
+      if pos < oldest {
+        oldest = pos;
+        readers = 1;
+      } else if pos == oldest {
+        readers += 1;
+      }
+    });
+    self.readers_at_read_ix = Some(readers);
+    self.reclaim_until(oldest)
+  }
+
+  fn reclaim_until(&mut self, index: u64) -> Vec<T> {
     let mask = self.slots.len() - 1;
     let mut reclaimed = Vec::new();
-    while self.read_ix < min_pos {
-      let idx = (self.read_ix as usize) & mask;
-      if let Some(elem) = self.slots[idx].take() {
-        reclaimed.push(elem);
-      }
+    while self.read_ix < index {
+      reclaimed.extend(self.slots[(self.read_ix as usize) & mask].take());
       self.read_ix += 1;
     }
     reclaimed

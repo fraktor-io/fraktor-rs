@@ -37036,6 +37036,56 @@
       "qnt_closure_hash": "6944c04785957fb368783580643dbaeb0ba128f56c1c4986ee6d0fb62c956b9f",
       "itf_json_hash": "4b0137b246721a9fde24b86939815f3a0b42cb6c34aec5e54ab9067b9cb31457"
     },
+    "ring_buffer_readers_impl/joiningLeavingAndGrowthKeepTheCountTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/joiningLeavingAndGrowthKeepTheCountTest.itf.json",
+      "kind": "test",
+      "test": "joiningLeavingAndGrowthKeepTheCountTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4170e27f60ce7e8b1221162015f2c5c8ab0c16b26ba07859031bb5106b6af501",
+      "itf_json_hash": "b8dd275c4b253afcaffa9fea3c0a82a86448058b9d15efdec3ada86d927d9364"
+    },
+    "ring_buffer_readers_impl/mutantLeaveIsNotCountedTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/mutantLeaveIsNotCountedTest.itf.json",
+      "kind": "test",
+      "test": "mutantLeaveIsNotCountedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4170e27f60ce7e8b1221162015f2c5c8ab0c16b26ba07859031bb5106b6af501",
+      "itf_json_hash": "4a127a82eb4069a1771f21497052aed1c82fe20547696293f961b626df1c1b62"
+    },
+    "ring_buffer_readers_impl/mutantReadAlwaysScansTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/mutantReadAlwaysScansTest.itf.json",
+      "kind": "test",
+      "test": "mutantReadAlwaysScansTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4170e27f60ce7e8b1221162015f2c5c8ab0c16b26ba07859031bb5106b6af501",
+      "itf_json_hash": "e3194e030d42bdf655f81104921abe4ec0336a7349d54b154029c33a7fc1d377"
+    },
+    "ring_buffer_readers_impl/mutantReadFreesForAllTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/mutantReadFreesForAllTest.itf.json",
+      "kind": "test",
+      "test": "mutantReadFreesForAllTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4170e27f60ce7e8b1221162015f2c5c8ab0c16b26ba07859031bb5106b6af501",
+      "itf_json_hash": "b187b2be51b65fb2eb9056f3c622c1ff5214d7fd9c18f55cfc76e1f5f034f510"
+    },
+    "ring_buffer_readers_impl/onlyTheLastReaderScansTest": {
+      "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
+      "trace": "itf-cache/traces/ring_buffer_readers_impl/onlyTheLastReaderScansTest.itf.json",
+      "kind": "test",
+      "test": "onlyTheLastReaderScansTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4170e27f60ce7e8b1221162015f2c5c8ab0c16b26ba07859031bb5106b6af501",
+      "itf_json_hash": "5d01263b9da3ec47fa3266b7073eaad0e15f56009e7f386d32727d4b5cd3a5e0"
+    },
     "flow_with_context_supervision_contract/limitStopsTest": {
       "spec": "crates/stream/kernel/specs/interface/flow_with_context_supervision_contract.qnt",
       "trace": "itf-cache/traces/flow_with_context_supervision_contract/limitStopsTest.itf.json",
