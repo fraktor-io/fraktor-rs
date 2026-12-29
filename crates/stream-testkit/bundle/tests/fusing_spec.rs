@@ -300,10 +300,15 @@ impl FlowStage for Grouped {
   }
 }
 
+/// `grouped(n)`.
+pub(crate) fn grouped(n: u64) -> Flow<i32, Vec<i32>, NotUsed> {
+  Flow::from_graph(GraphFlow::from_flow_stage(Grouped(GroupedWeightedStage::new(n, |_| 1))))
+}
+
 /// `grouped(1000).runWith(Sink.head).futureValue.sorted`.
 fn sorted_group(source: Source<i32>) -> Vec<i32> {
   let mat = StreamSystem::start();
-  let grouped = source.via_stage(Grouped(GroupedWeightedStage::new(1000, |_| 1)));
+  let grouped = source.via(grouped(1000));
   let mut group = await_value(&grouped.run_with(&head(), &mat).expect("the stream runs")).expect("one group");
   group.sort_unstable();
   group
