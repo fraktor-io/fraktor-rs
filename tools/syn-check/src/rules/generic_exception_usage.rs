@@ -24,8 +24,12 @@ const GENERIC_ERROR: &str = "IllegalStateError";
 const GENERIC_ERROR_EXEMPT: [&str; 2] = ["crates", "stream"];
 
 /// The table of the upstream exception classes. Its strings are the data of the event filter, not errors.
-/// Constructor calls in this file still count.
-const STRING_TAG_EXEMPT: &str = "crates/actor/testkit/src/event_filter/cause_hierarchy.rs";
+/// Constructor calls in this file still count. Both the current path and the top-level testkit target path
+/// (#3505) are listed so `syn checker at the base` accepts the move.
+const STRING_TAG_EXEMPT: [&str; 2] = [
+  "crates/actor/testkit/src/event_filter/cause_hierarchy.rs",
+  "crates/actor-testkit/bundle/src/event_filter/cause_hierarchy.rs",
+];
 
 /// Rejects each string tag of `IllegalArgumentException` and `IllegalStateException`, and each constructor of these
 /// types and of `IllegalStateError`, in the production code under `crates/` (#3040).
@@ -47,7 +51,7 @@ impl Rule for GenericExceptionUsage {
     if let Some(ast) = file.ast()
       && !ast.attrs.iter().any(ast::is_literal_cfg_test)
     {
-      let string_tags = !file.path().ends_with(Path::new(STRING_TAG_EXEMPT));
+      let string_tags = !STRING_TAG_EXEMPT.iter().any(|exempt| file.path().ends_with(Path::new(exempt)));
       let generic_error = !paths::has_dirs(file.path(), GENERIC_ERROR_EXEMPT);
       Checker { sink, string_tags, generic_error }.visit_file(ast);
     }
