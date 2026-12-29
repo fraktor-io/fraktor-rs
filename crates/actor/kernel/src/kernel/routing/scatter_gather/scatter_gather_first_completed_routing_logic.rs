@@ -23,7 +23,7 @@ use crate::kernel::routing::{scatter_gather::ScatterGatherRoutees, CustomRoutee,
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
-#[path = "routing_logic_test.rs"]
+#[path = "scatter_gather_first_completed_routing_logic_test.rs"]
 mod tests;
 
 /// Asks all routees and pipes the first completed result to the original sender.

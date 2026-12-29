@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/impl/switch_impl.qnt",
-  "source": "crates/actor/kernel/src/kernel/sync/switch/switch_mbt_test.rs",
+  "source": "crates/actor/kernel/src/kernel/sync/switch_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -12,5 +12,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::sync::switch::switch_value::tests::switch_mbt_test::switch_mbt"
+  "test": "kernel_crate::kernel::sync::switch::tests::switch_mbt_test::switch_mbt"
 }

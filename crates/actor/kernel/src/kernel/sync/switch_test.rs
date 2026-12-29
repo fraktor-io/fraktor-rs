@@ -26,7 +26,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 mod switch_mbt_test;
 
-use super::super::revert_guard::RevertGuard;
+use super::revert_guard::RevertGuard;
 use super::Switch;
 use crate::kernel::sync::SpinLockFactory;
 

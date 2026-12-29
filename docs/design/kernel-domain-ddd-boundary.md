@@ -824,12 +824,12 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/routing/management/add_routee.rs:27` | `AddRoutee` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
 | `crates/actor/kernel/src/kernel/routing/management/adjust_pool_size.rs:26` | `AdjustPoolSize` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/routing/ask_timeout_error.rs:30` | `AskTimeoutError` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
-| `crates/actor/kernel/src/kernel/routing/broadcast.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/routing/broadcast/subscribe.rs:26` | `Subscribe` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
-| `crates/actor/kernel/src/kernel/routing/broadcast/subscriber_registry.rs:46` | `Subscribers` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_context`, `actor_ref`, `message`, `subscribe`, and others |
-| `crates/actor/kernel/src/kernel/routing/broadcast/unsubscribe.rs:26` | `Unsubscribe` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
-| `crates/actor/kernel/src/kernel/routing/broadcast/with_subscribers.rs:28` | `WithSubscribers` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/routing/broadcast_envelope.rs:28` | `Broadcast` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message` |
+| `crates/actor/kernel/src/kernel/routing/listeners.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/routing/listeners/subscribe.rs:26` | `Subscribe` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
+| `crates/actor/kernel/src/kernel/routing/listeners/subscribers.rs:46` | `Subscribers` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_context`, `actor_ref`, `message`, `subscribe`, and others |
+| `crates/actor/kernel/src/kernel/routing/listeners/unsubscribe.rs:26` | `Unsubscribe` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
+| `crates/actor/kernel/src/kernel/routing/listeners/with_subscribers.rs:28` | `WithSubscribers` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/routing/broadcast.rs:28` | `Broadcast` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message` |
 | `crates/actor/kernel/src/kernel/routing/broadcast_routing_logic.rs:27` | `BroadcastRoutingLogic` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message`, `routee`, `routing_logic` |
 | `crates/actor/kernel/src/kernel/routing/custom_routee.rs:32` | `CustomRoutee` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/routing/management/get_routees.rs:27` | `GetRoutees` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
@@ -845,7 +845,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/routing/management/routees.rs:28` | `Routees` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
 | `crates/actor/kernel/src/kernel/routing/router.rs:35` | `Router` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/routing/routing_logic.rs:25` | `RoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
-| `crates/actor/kernel/src/kernel/routing/scatter_gather/routing_logic.rs:33` | `ScatterGatherFirstCompletedRoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
+| `crates/actor/kernel/src/kernel/routing/scatter_gather/scatter_gather_first_completed_routing_logic.rs:33` | `ScatterGatherFirstCompletedRoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/reply.rs:33` | `GatherSink`, `PendingReply`, `ScatterGatherReply` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/request.rs:24` | `Phase`, `ScatterGatherRequest` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/routees.rs:35` | `ScatterGatherRoutees` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
@@ -861,10 +861,10 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/sync/reentrant_cell.rs:45` | `LeaveSignal`, `ReentrantCell`, `Holder`, `Place`, `Entered`, `Suspended`, `Borrowed` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/sync/set_once.rs:38` | `SetOnce` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
 | `crates/actor/kernel/src/kernel/sync/spin_lock_factory.rs:36` | `SpinLockFactory`, `SpinRawLock` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/sync/switch.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/sync/switch.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `Switch`. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/sync/switch/locked_switch.rs:35` | `LockedSwitch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/sync/switch/revert_guard.rs:31` | `RevertGuard` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
-| `crates/actor/kernel/src/kernel/sync/switch/switch_value.rs:49` | `Switch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
+| `crates/actor/kernel/src/kernel/sync/switch.rs:54` | `Switch` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics |
 
 ### 8.25 `kernel/text` (12 files)
 
@@ -875,13 +875,13 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/text/helpers.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/text/helpers/current_time_millis_to_utc_string.rs:1` | Functions only | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
 | `crates/actor/kernel/src/kernel/text/helpers/timestamp.rs:1` | Functions only | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on port (Decision D) |
-| `crates/actor/kernel/src/kernel/text/version.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/text/version.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `Version`. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/text/version/fraktor_version.rs:30` | `FraktorVersion` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
 | `crates/actor/kernel/src/kernel/text/version/pre_release_kind.rs:26` | `PreReleaseKind` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/text/version/release_version.rs:29` | `ReleaseVersion` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/text/version/unsupported_fraktor_version.rs:34` | `UnsupportedFraktorVersion` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
 | `crates/actor/kernel/src/kernel/text/version/version_parse_error.rs:32` | `VersionParseError` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
-| `crates/actor/kernel/src/kernel/text/version/version_value.rs:44` | `Version` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
+| `crates/actor/kernel/src/kernel/text/version.rs:52` | `Version` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
 
 ### 8.26 `kernel/timing` (8 files)
 
@@ -890,10 +890,10 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/timing/pretty_duration.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/timing/pretty_duration/pretty_duration_format.rs:1` | Functions only | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
 | `crates/actor/kernel/src/kernel/timing/pretty_duration/pretty_duration_input.rs:34` | `PrettyDurationInput` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
-| `crates/actor/kernel/src/kernel/timing/timeout.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/timing/timeout/timeout_value.rs:31` | `Timeout` | VO (no decision) | Keep in kernel | — | — | — | Duration wrapper without decision logic. Move together in the Wave that extracts the decision |
-| `crates/actor/kernel/src/kernel/timing/token_bucket.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | Entity | Needs owner decision D (W6) | `fraktor_actor_domain::timing::token_bucket` | fraktor-actor-kernel, fraktor-actor, tools/lean | TokenBucket (repoint extraction to `kernel-domain`): `offer_negative`, `offer_keeps_state`, `offer_step`, `offer_qnt_invariants`. Remove `Clock` trait (port) and accept `now: i64` as parameter | Core extraction (public type) |
+| `crates/actor/kernel/src/kernel/timing/timeout.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `Timeout`. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/timing/timeout.rs:33` | `Timeout` | VO (no decision) | Keep in kernel | — | — | — | Duration wrapper without decision logic. Move together in the Wave that extracts the decision |
+| `crates/actor/kernel/src/kernel/timing/token_bucket.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `TokenBucket`. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/timing/token_bucket.rs:45` | `TokenBucket` | Entity | Needs owner decision D (W6) | `fraktor_actor_domain::timing::token_bucket` | fraktor-actor-kernel, fraktor-actor, tools/lean | TokenBucket (repoint extraction to `kernel-domain`): `offer_negative`, `offer_keeps_state`, `offer_step`, `offer_qnt_invariants`. Remove `Clock` trait (port) and accept `now: i64` as parameter | Core extraction (public type) |
 
 ## 9. Out of scope for this document
 

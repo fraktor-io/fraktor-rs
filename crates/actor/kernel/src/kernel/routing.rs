@@ -20,13 +20,13 @@
 
 mod ask_timeout_error;
 mod balancing_routing_logic;
-pub mod broadcast;
-mod broadcast_envelope;
+mod broadcast;
 mod broadcast_routing_logic;
 mod consistent_hash;
 pub mod consistent_hashing;
 mod custom_routee;
 mod default_optimal_size_exploring_resizer;
+pub mod listeners;
 pub mod management;
 mod murmur_hash;
 mod optimal_size_exploring_resizer;
@@ -49,7 +49,7 @@ mod under_utilization_streak;
 
 pub use ask_timeout_error::AskTimeoutError;
 pub use balancing_routing_logic::BalancingRoutingLogic;
-pub use broadcast_envelope::Broadcast;
+pub use broadcast::Broadcast;
 pub use broadcast_routing_logic::BroadcastRoutingLogic;
 pub use consistent_hash::ConsistentHash;
 pub use custom_routee::CustomRoutee;

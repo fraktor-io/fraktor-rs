@@ -5,7 +5,7 @@
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
     "crates/actor/kernel/src/kernel/serialization/async_delegating_serializer.rs",
-    "crates/actor/kernel/src/kernel/serialization/serialization_value.rs"
+    "crates/actor/kernel/src/kernel/serialization.rs"
   ],
   "role": "positive",
   "mode": "fixture",

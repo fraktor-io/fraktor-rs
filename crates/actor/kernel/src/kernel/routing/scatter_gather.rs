@@ -24,9 +24,9 @@
 mod reply;
 mod request;
 mod routees;
-mod routing_logic;
+mod scatter_gather_first_completed_routing_logic;
 
 pub(crate) use reply::ScatterGatherReply;
 pub(crate) use request::ScatterGatherRequest;
 pub(crate) use routees::ScatterGatherRoutees;
-pub use routing_logic::ScatterGatherFirstCompletedRoutingLogic;
+pub use scatter_gather_first_completed_routing_logic::ScatterGatherFirstCompletedRoutingLogic;

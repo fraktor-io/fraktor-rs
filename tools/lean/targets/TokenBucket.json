@@ -1,7 +1,7 @@
 {
   "rust_paths": [
     "crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_error.rs",
-    "crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs",
+    "crates/actor/kernel/src/kernel/timing/token_bucket.rs",
     "crates/actor/port/src/clock.rs"
   ],
   "src_dir": "product",
@@ -13,7 +13,7 @@
   "axioms_file": "product/TokenBucket/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
-    "start_from": "crate::kernel::timing::token_bucket::token_bucket_value::TokenBucket::offer",
+    "start_from": "crate::kernel::timing::token_bucket::TokenBucket::offer",
     "rustc_cap_lints": true,
     "cargo_args": [
       "-p",
