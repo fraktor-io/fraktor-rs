@@ -86,6 +86,7 @@ where
   E: Send + 'static,
   S: Clone + Send + Sync + 'static,
 {
+  effector.settle_sequence_nr();
   effector.with_state(move |state| {
     for step in steps {
       match step {

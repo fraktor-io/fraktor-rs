@@ -21,10 +21,10 @@ use fraktor_persistence_typed_domain::{effector::TypedStashOverflowStrategy, eve
 use crate::{internal::NoOpSnapshotAdapter, signal::EffectorSignal, EventAdapter, PersistenceConfig, SnapshotAdapter};
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
-type ApplyEvent<S, E> = Arc<dyn Fn(S, &E) -> S + Send + Sync>;
+type ApplyEvent<S, E> = Arc<dyn Fn(S, &E, u64) -> S + Send + Sync>;
 type Tagger<S, E> = Arc<dyn Fn(&S, &E) -> Vec<String> + Send + Sync>;
 type SnapshotWhen<S, E> = Arc<dyn Fn(&S, &E, u64) -> bool + Send + Sync>;
-type SignalHandler<S> = Arc<dyn Fn(&S, &EffectorSignal) -> Result<bool, ActorError> + Send + Sync>;
+type SignalHandler<S> = Arc<dyn Fn(&S, &EffectorSignal, Option<u64>) -> Result<bool, ActorError> + Send + Sync>;
 type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 /// Configuration of an [`EventSourcedEffector`](crate::EventSourcedEffector) for state `S` and
@@ -66,6 +66,29 @@ where
     persistence_id: impl Into<String>,
     initial_state: impl Fn() -> S + Send + Sync + 'static,
     apply_event: impl Fn(S, &E) -> S + Send + Sync + 'static,
+    adapter: impl EventAdapter<E>,
+  ) -> Self {
+    Self::new_with_sequence_number(
+      persistence_id,
+      initial_state,
+      move |state, event, _| apply_event(state, event),
+      adapter,
+    )
+  }
+
+  /// The same with an event handler whose last argument is the sequence number of the event
+  /// ([`EventSourcedBehavior::last_sequence_number`](crate::behavior::EventSourcedBehavior::last_sequence_number)).
+  ///
+  /// The number has moved to the event before the handler runs, during recovery and for each event of
+  /// a batch (`Running.scala:544,617`, `ReplayingEvents.scala:151`).
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`new`](Self::new) does.
+  pub fn new_with_sequence_number(
+    persistence_id: impl Into<String>,
+    initial_state: impl Fn() -> S + Send + Sync + 'static,
+    apply_event: impl Fn(S, &E, u64) -> S + Send + Sync + 'static,
     adapter: impl EventAdapter<E>,
   ) -> Self {
     let persistence_id = persistence_id.into();
@@ -199,7 +222,7 @@ where
     mut self,
     handler: impl Fn(&S, &EffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static,
   ) -> Self {
-    self.signal_handler = Some(Arc::new(handler));
+    self.signal_handler = Some(Arc::new(move |state, signal, _| handler(state, signal)));
     self
   }
 

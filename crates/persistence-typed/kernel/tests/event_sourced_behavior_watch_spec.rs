@@ -81,7 +81,7 @@ fn parent(probe: ActorRef<Report>, on_signal: Option<SignalHandler>) -> Behavior
     match on_signal {
       | Some(on_signal) => {
         let probe = probe.clone();
-        behavior.receive_signal(move |_, signal| Ok::<_, ActorError>(on_signal(&probe, signal)))
+        behavior.receive_signal(move |_, signal, _| Ok::<_, ActorError>(on_signal(&probe, signal)))
       },
       | None => behavior,
     }

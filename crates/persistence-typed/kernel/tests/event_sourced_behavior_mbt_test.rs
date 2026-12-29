@@ -38,4 +38,5 @@ mod event_sourced_behavior {
   mod drain;
   mod journal_failure_replay;
   mod replay;
+  mod sequence_number_replay;
 }

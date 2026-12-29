@@ -71,7 +71,7 @@ fn deliver_with_state<S, E, M: 'static>(
   };
   let mut result = Ok(false);
   let caught = execution_host().catch(&mut || {
-    result = handler(state, signal);
+    result = handler(state, signal, cell.current_seq_nr());
   });
   let outcome = caught.map_err(ActorError::from_panic_payload).and(result);
   match outcome {

@@ -142,7 +142,7 @@ fn event_sourced_counter(persistence_id: &str, signals: Option<ActorRef<String>>
     SupervisorStrategy::restart_with_backoff(Duration::from_secs(1), Duration::from_secs(2), 0.0)
       .with_logging_enabled(false),
   )
-  .receive_signal(move |state, signal| {
+  .receive_signal(move |state, signal, _| {
     let text = match signal {
       | EffectorSignal::Persistence(EventSourcedSignal::RecoveryCompleted) => {
         format!("RecoveryCompleted-{}", state.value)

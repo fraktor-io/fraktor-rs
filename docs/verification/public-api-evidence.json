@@ -3280,6 +3280,15 @@
     ],
     "scope": "Compare typed command effects with direct effector writes, committed replies, callback order, user stash draining and termination. Prove journal and command dispositions for every batch length and terminal directive."
   },
+  "persistence-event-sourced-behavior-sequence-number": {
+    "mbt": [
+      "persistence-event-sourced-behavior-sequence-number"
+    ],
+    "quint": [
+      "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt#invariant"
+    ],
+    "scope": "Give the command, event and signal handlers and the side effects of an event sourced behavior the sequence number of the last event, and signal handlers none before the replay starts, during recovery, single writes, batches, unstashing, snapshots and after an event handler that fails."
+  },
   "persistence-eventsourced-mode": {
     "lean": [
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#eventsourced_mode_recovery_and_persist_disjoint",

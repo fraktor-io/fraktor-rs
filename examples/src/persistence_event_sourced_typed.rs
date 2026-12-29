@@ -56,7 +56,7 @@ pub fn shopping_cart(persistence_id: &str, observer: ActorRef<CartNotice>) -> Be
     .event_adapter(JsonAdapter)
     .snapshot_adapter(JsonAdapter)
     .snapshot_when(|_cart, _event, sequence_nr| sequence_nr % SNAPSHOT_EVERY == 0)
-    .receive_signal(move |cart, signal| {
+    .receive_signal(move |cart, signal, _| {
       let notice = match signal {
         | EffectorSignal::Persistence(EventSourcedSignal::RecoveryCompleted) => CartNotice::Recovered(cart.clone()),
         | EffectorSignal::Persistence(EventSourcedSignal::SnapshotCompleted(metadata)) => {

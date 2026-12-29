@@ -103,7 +103,7 @@ pub(crate) fn counter(persistence_id: &str, probes: Probes) -> Counter {
       state
     },
   )
-  .receive_signal(move |_, signal| {
+  .receive_signal(move |_, signal, _| {
     let EffectorSignal::Persistence(signal) = signal else { return Ok(false) };
     match signal {
       | EventSourcedSignal::RecoveryCompleted => {},
