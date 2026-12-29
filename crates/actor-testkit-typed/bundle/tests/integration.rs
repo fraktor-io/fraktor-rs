@@ -91,6 +91,7 @@ mod erased_context_effects_mbt_test;
 mod erased_context_stack_mbt_test;
 mod event_stream_concurrent_reading_test;
 mod execution_context_test;
+mod fault_tolerance_doc_spec;
 mod fsm_doc_spec;
 mod graceful_stop_doc_spec;
 mod graceful_stop_spec;
