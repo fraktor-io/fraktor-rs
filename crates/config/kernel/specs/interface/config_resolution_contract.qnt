@@ -2,7 +2,8 @@
 // spec-kind: interface
 //
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
-// cycle detection, merge stacks, and expansion budgets (#1013 CFG-10, #1014 CFG-11).
+// cycle detection, merge stacks, self-references, and expansion budgets (#1013 CFG-10,
+// #1014 CFG-11, #1015 CFG-12).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -21,12 +22,12 @@
 //   (`allowUnresolvedDoesAllowUnresolved`), with §5.3 of the design above: a
 //   partial resolve leaves a substitution that it cannot resolve in place (#3178).
 // - `HOCON.md#the--field-separator` (`:719-736`): `x += n` is `x = ${?x} [n]`.
-// - `HOCON.md#self-referential-field-lookup` (`:623-694`): an optional reference to
-//   the field that is being evaluated reads the layers below the current one, also
-//   when it is reached through another field. The document leaves open what the other
-//   field keeps. The values here were observed on the published `config` 1.4.9 jar:
-//   all documents of three keys with optional references only, and all stacks of the
-//   field `x` up to four layers.
+// - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
+//   reference to the field that is being evaluated reads the layers below the current
+//   one, also when it is reached through another field. With nothing below, an optional
+//   reference is missing and a required one fails. The document leaves open what the
+//   other field keeps. The values here were observed on the published `config` 1.4.9
+//   jar: all documents of three keys, and all stacks of the field `x` up to four layers.
 //
 // `x` is a field that is built by appending, and `y = [8], y = ${?x} [9]` reads it.
 // `y` has a layer of its own, so a reference through it crosses two merge stacks.
@@ -71,6 +72,33 @@ module config_resolution {
   pure def hasRequiredCycle(ks: str -> str, ts: str -> str): bool =
     inReqCycle("a", ks, ts) or inReqCycle("b", ks, ts) or inReqCycle("c", ks, ts)
 
+  // The key at which the evaluation of `k` enters a cycle of required links, or "" when it meets none.
+  pure def entryOf(k: str, ks: str -> str, ts: str -> str): str = {
+    pure def linked(from: str): str = if (from.in(KEYS) and ks.get(from).in(Set("req", "opt"))) ts.get(from) else ""
+    val k1 = linked(k)
+    val k2 = linked(k1)
+    if (inReqCycle(k, ks, ts)) k
+    else if (k1.in(KEYS) and inReqCycle(k1, ks, ts)) k1
+    else if (k2.in(KEYS) and inReqCycle(k2, ks, ts)) k2
+    else ""
+  }
+
+  // Whether a cycle of required links stays one. The key where it is entered first is the one that looks back, so the
+  // cycle breaks when that key has a layer below its reference.
+  pure def hasUnbreakableCycle(ks: str -> str, ts: str -> str, fbs: str -> str): bool = {
+    val ea = entryOf("a", ks, ts)
+    val eb = entryOf("b", ks, ts)
+    val ec = entryOf("c", ks, ts)
+    pure def isOnCycleOf(e: str, known: str): bool =
+      known != "" and Set(known, reqNext(known, ks, ts), reqNext(reqNext(known, ks, ts), ks, ts)).contains(e)
+    pure def isStuck(e: str): bool = e != "" and fbs.get(e) != "lit"
+    or {
+      isStuck(ea),
+      isStuck(eb) and not(isOnCycleOf(eb, ea)),
+      isStuck(ec) and not(isOnCycleOf(ec, ea)) and not(isOnCycleOf(ec, eb)),
+    }
+  }
+
   // The mutant view of the graph in which `?` does not take a link out of a cycle.
   pure def withoutOptional(ks: str -> str): str -> str =
     KEYS.mapBy(k => if (ks.get(k) == "opt") "req" else ks.get(k))
@@ -90,12 +118,11 @@ module config_resolution {
   pure def fallbackValue(k: str, fbs: str -> str): str =
     if (fbs.get(k) == "lit") FB_OF.get(k) else "absent"
 
-  // A reference to the field `t`, which is being evaluated at `place`. An optional one reads
-  // the layer below.
-  pure def lookBack(t: str, opt: bool, place: int, fbs: str -> str, found: Outcome): Outcome =
-    if (not(opt)) { ...found, value: "cycle", cut: place }
-    else if (fbs.get(t) == "lit") { ...found, value: FB_OF.get(t) }
-    else { ...found, value: "absent", cut: place }
+  // A reference to the field `t`, which is being evaluated at `place`. It reads the layer below. With nothing there,
+  // an optional reference is missing, and a required one closes a cycle that cannot be broken.
+  pure def lookBack(t: str, opt: bool, place: int, fbs: str -> str, r: str, found: Outcome): Outcome =
+    if (fbs.get(t) == "lit" and r != "selfReferenceReadsCurrentValue") { ...found, value: FB_OF.get(t) }
+    else { ...found, value: if (opt) "absent" else "cycle", cut: place }
 
   // Field `k` at `place`, whose winning layer is a reference that gave `found`. An optional
   // reference on a cycle that failed counts as undefined. A value is kept for later references,
@@ -137,7 +164,7 @@ module config_resolution {
       val found =
         if (not(t.in(KEYS))) { ...before, value: "absent" }
         else if (before.known.get(t) != "") { ...before, value: before.known.get(t) }
-        else lookBack(t, opt, if (t == k0) 0 else if (t == k1) 1 else 2, fbs, before)
+        else lookBack(t, opt, if (t == k0) 0 else if (t == k1) 1 else 2, fbs, r, before)
       settle(k2, opt, 2, fbs, found)
     }
 
@@ -152,7 +179,7 @@ module config_resolution {
       val found =
         if (not(t.in(KEYS))) { ...before, value: "absent" }
         else if (before.known.get(t) != "") { ...before, value: before.known.get(t) }
-        else if (t == k0 or t == k1) lookBack(t, opt, if (t == k0) 0 else 1, fbs, before)
+        else if (t == k0 or t == k1) lookBack(t, opt, if (t == k0) 0 else 1, fbs, r, before)
         else evalThird(k0, k1, t, ks, ts, fbs, r, before)
       settle(k1, opt, 1, fbs, found)
     }
@@ -170,7 +197,7 @@ module config_resolution {
       val found =
         if (not(t.in(KEYS))) { ...before, value: "absent" }
         else if (before.known.get(t) != "") { ...before, value: before.known.get(t) }
-        else if (t == k) lookBack(t, opt, 0, fbs, before)
+        else if (t == k) lookBack(t, opt, 0, fbs, r, before)
         else evalSecond(k, t, ks, ts, fbs, r, before)
       settle(k, opt, 0, fbs, found)
     }
@@ -304,6 +331,9 @@ module config_resolution {
 
   // Mutant 9: still reports a cycle when an optional link has dropped out of it.
   action initOptionalLinkKeepsCycle = initWithBudget("optionalLinkKeepsCycle", 9, "edit")
+
+  // Mutant 10: a self-reference reads the current value of its field instead of the layers below it.
+  action initSelfReferenceReadsCurrentValue = initWith("selfReferenceReadsCurrentValue", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -588,18 +618,43 @@ module config_resolution {
     idle,
   }
 
+  // Walks over fields with a lower layer that refer to themselves, or to each other.
+  action stepSelfReferences = any {
+    nondet k = oneOf(KEYS)
+    setFallbackLit(k),
+    nondet k = oneOf(KEYS)
+    nondet t = oneOf(Set(k, "a"))
+    setReq(k, t),
+    nondet k = oneOf(KEYS)
+    nondet t = oneOf(Set(k, "a"))
+    setOpt(k, t),
+    runResolve,
+    idle,
+  }
+
   val noPartialSuccess: bool =
     (phase == "resolved" implies (errKind == "none" and KEYS.forall(k =>
       resolvedKeys.get(k) == "top" or resolvedKeys.get(k) == "fb" or resolvedKeys.get(k) == "absent"
     )))
       and (phase == "error" implies (errKind != "none" and KEYS.forall(k => resolvedKeys.get(k) == "absent")))
 
-  // A cycle fails only when every reference on it is required. The first failure in the order of the keys
-  // is the one that is reported, and `a` is the first key.
+  // A cycle fails only when every reference on it is required and none of them finds a layer to look back at. The
+  // first failure in the order of the keys is the one that is reported, and `a` is the first key.
   val cycleIffGraphCycle: bool = and {
-    phase == "resolved" implies not(hasRequiredCycle(kind, target)),
-    errKind == "cycle" implies hasRequiredCycle(kind, target),
-    (phase == "error" and inReqCycle("a", kind, target)) implies errKind == "cycle",
+    phase == "resolved" implies not(hasUnbreakableCycle(kind, target, fbKind)),
+    errKind == "cycle" implies hasUnbreakableCycle(kind, target, fbKind),
+    (phase == "error" and inReqCycle("a", kind, target) and fbKind.get("a") != "lit") implies errKind == "cycle",
+  }
+
+  // A self-reference reads the layers strictly below its own, so it never reads itself nor what overrides it. A field
+  // that refers to itself has the value below it or none, and only a field with nothing below it fails.
+  val selfRefReadsBelow: bool = and {
+    KEYS.forall(k => (kind.get(k).in(Set("req", "opt")) and target.get(k) == k) implies and {
+      (phase == "resolved" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb",
+      (phase == "resolved" and fbKind.get(k) != "lit")
+        implies (kind.get(k) == "opt" and resolvedKeys.get(k) == "absent"),
+    }),
+    errKind == "cycle" implies KEYS.exists(k => inReqCycle(k, kind, target) and fbKind.get(k) != "lit"),
   }
 
   val optionalMissingRemoves: bool = and {
@@ -620,8 +675,8 @@ module config_resolution {
 
   // Two fields that refer to each other: the first one reads its own lower layer through the second.
   val lookBackCrossesFields: bool =
-    (phase == "resolved" and kind.get("a") == "opt" and target.get("a") == "b" and fbKind.get("a") == "lit"
-      and kind.get("b") == "opt" and target.get("b") == "a")
+    (phase == "resolved" and kind.get("a").in(Set("req", "opt")) and target.get("a") == "b"
+      and fbKind.get("a") == "lit" and kind.get("b").in(Set("req", "opt")) and target.get("b") == "a")
       implies (resolvedKeys.get("a") == "fb" and resolvedKeys.get("b") == "top")
 
   // `x` has the element of each layer that no later "base" hides, and the element of `y` once when one of
@@ -674,7 +729,7 @@ module config_resolution {
   val invariant: bool =
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
       and partialKeepsReference
-      and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
+      and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
 
   run resolvedChainTest =
     init
@@ -776,6 +831,33 @@ module config_resolution {
       .then(runPartialGrowing("m", "a", "req"))
       .expect(errKind == "badPath" and not(partialKeepsReference))
 
+  run requiredSelfReferenceReadsBelowTest =
+    init
+      .then(setFallbackLit("a"))
+      .then(setReq("a", "a"))
+      .then(setReq("b", "a"))
+      .then(runResolve)
+      .expect(resolvedKeys == Map("a" -> "fb", "b" -> "top", "c" -> "absent") and invariant)
+
+  // `a = ${a}` alone, and the same behind an optional reference.
+  run requiredSelfReferenceWithNothingBelowTest =
+    init
+      .then(setOpt("a", "b"))
+      .then(setReq("b", "b"))
+      .then(setFallbackLit("c"))
+      .then(setReq("c", "c"))
+      .then(runResolve)
+      .expect(phase == "error" and errKind == "cycle" and invariant)
+
+  // Observed on the jar: the cycle breaks at `a`, where it is entered, so only the layer below `a` helps.
+  run requiredCycleLooksBackWhereItIsEnteredTest =
+    init
+      .then(setFallbackLit("b"))
+      .then(setReq("a", "b"))
+      .then(setReq("b", "a"))
+      .then(runResolve)
+      .expect(phase == "error" and errKind == "cycle" and invariant)
+
   // Observed on the jar: `b` keeps what it read below the top layer of `a`.
   run lookBackThroughAnotherFieldTest =
     init
@@ -846,6 +928,13 @@ module config_resolution {
       .then(addLayer("append"))
       .then(runResolve)
       .expect(not(appendKeepsBelow))
+
+  run bugSelfReferenceReadsCurrentValueTest =
+    initSelfReferenceReadsCurrentValue
+      .then(setFallbackLit("a"))
+      .then(setReq("a", "a"))
+      .then(runResolve)
+      .expect(errKind == "cycle" and not(selfRefReadsBelow))
 
   run bugNoDepthLimitTest =
     initNoDepthLimit

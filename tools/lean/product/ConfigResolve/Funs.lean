@@ -215,6 +215,32 @@ def resolve.resolve_verdict.ResolveVerdict.yields_value
   | resolve.resolve_verdict.ResolveVerdict.OmitOptional => ok false
   | resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved => ok false
 
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::below]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 20:2-26:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.below
+  (current : Std.Usize) (len : Std.Usize) :
+  Result resolve.stack_window.StackWindow
+  := do
+  if current < len
+  then let i ← current + 1#usize
+       ok { start := i, «end» := len }
+  else ok { start := len, «end» := len }
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::start]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 30:2-32:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.impl.start
+  (self : resolve.stack_window.StackWindow) : Result Std.Usize := do
+  ok self.start
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::end]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 36:2-38:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.impl.end
+  (self : resolve.stack_window.StackWindow) : Result Std.Usize := do
+  ok self.end
+
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::MAX_CAPACITY]
     Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 20:2-20:37
     Visibility: public -/

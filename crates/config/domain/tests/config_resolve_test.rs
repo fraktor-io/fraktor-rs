@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for the judgments of `resolve` (#1012, #3128, #3186).
+//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186).
 
 use fraktor_config_domain::resolve::{
-  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, VisitError, VisitStack,
+  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, StackWindow, VisitError,
+  VisitStack,
 };
 
 #[test]
@@ -175,5 +176,21 @@ fn field_outcome_remembers_values_without_substitutions_and_final_omissions() {
     assert!(FieldOutcome::Resolved.is_memoized(is_final));
     assert!(!FieldOutcome::Unresolved.is_memoized(is_final));
     assert_eq!(FieldOutcome::Omitted.is_memoized(is_final), is_final);
+  }
+}
+
+#[test]
+fn stack_window_holds_the_layers_below_the_current_one() {
+  let window = |current, len| (StackWindow::below(current, len).start(), StackWindow::below(current, len).end());
+  assert_eq!(window(0, 3), (1, 3));
+  assert_eq!(window(1, 3), (2, 3));
+  assert_eq!(window(usize::MAX - 1, usize::MAX), (usize::MAX, usize::MAX));
+}
+
+#[test]
+fn stack_window_is_empty_below_the_last_layer_and_past_it() {
+  for (current, len) in [(2, 3), (3, 3), (4, 3), (0, 0), (usize::MAX, 0), (usize::MAX, usize::MAX)] {
+    let window = StackWindow::below(current, len);
+    assert_eq!((window.start(), window.end()), (len, len), "layer {current} of {len}");
   }
 }

@@ -673,6 +673,9 @@ pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usi
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::FieldOutcome::is_memoized(self, omission_is_final: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackWindow::below(current: usize, len: usize) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::units::DecimalQuantity::is_negative(self) -> bool	config-units-domain
 pub const fn fraktor_config_domain::units::DecimalQuantity::new(negative: bool, mantissa: u128, scale: u8) -> Self	config-units-domain
 pub const fn fraktor_config_domain::units::DurationUnit::nanos_per_unit(self) -> u128	config-units-domain
@@ -12716,6 +12719,7 @@ pub struct fraktor_config_domain::include::UrlRule	config-include-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::resolve::CycleCut	config-resolve-domain
 pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
+pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain

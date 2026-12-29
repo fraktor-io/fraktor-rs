@@ -15,3 +15,5 @@ import ConfigResolve
 #print axioms fraktor_config_domain.omission_final_iff_no_cut_below
 #print axioms fraktor_config_domain.end_visit_keeps_outer_answers
 #print axioms fraktor_config_domain.memoized_iff_settled
+#print axioms fraktor_config_domain.window_excludes_current
+#print axioms fraktor_config_domain.window_strictly_below

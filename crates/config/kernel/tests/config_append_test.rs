@@ -46,7 +46,7 @@ fn append_adds_to_the_list_before_it() {
     ("a = [1], a += ${?a}", r#"{"a":[1,[1]]}"#),
     ("a = {0 = 1}, a += 2", r#"{"a":[1,2]}"#),
     ("a = x, a = ${?a}y", r#"{"a":"xy"}"#),
-    // A list that holds the reference is no self-referential field (`HOCON.md:680-688`).
+    // A list that holds the reference is no self-referential field (`HOCON.md:684-691`).
     ("a = [1], a = [${?a}]", r#"{"a":[]}"#),
   ] {
     assert_eq!(resolve(hocon), resolved, "{hocon}");

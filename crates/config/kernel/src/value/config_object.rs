@@ -79,6 +79,23 @@ impl ConfigObject {
     }
   }
 
+  /// Drops the entries that no merge below `winner` can show, so that nobody evaluates them (`HOCON.md:778-788`).
+  pub(crate) fn without_hidden_by(&self, winner: &Self) -> Self {
+    let visible = self.entries.iter().filter_map(|(key, value)| {
+      let above = winner.get(key);
+      match (MergeDecision::decide(above.map_or(ValueKind::Absent, ConfigValue::value_kind), value.value_kind()), above)
+      {
+        | (MergeDecision::KeepWinner, _) => None,
+        | (MergeDecision::MergeObjects, Some(ConfigValue::Object(above))) => match value {
+          | ConfigValue::Object(below) => Some((key.clone(), ConfigValue::Object(below.without_hidden_by(above)))),
+          | _ => Some((key.clone(), value.clone())),
+        },
+        | _ => Some((key.clone(), value.clone())),
+      }
+    });
+    self.with_entries(visible.collect())
+  }
+
   /// Returns the attached source [`Origin`].
   pub fn origin(&self) -> &Origin {
     &self.origin

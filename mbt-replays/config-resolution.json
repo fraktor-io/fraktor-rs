@@ -15,7 +15,8 @@
     "config-resolution-reverse-merge-order",
     "config-resolution-rewritten-reference",
     "config-resolution-growing-reference",
-    "config-resolution-optional-link-keeps-cycle"
+    "config-resolution-optional-link-keeps-cycle",
+    "config-resolution-self-reference-reads-current-value"
   ],
   "test": "config_resolution_mbt_test::config_resolution_matches_quint_spec"
 }

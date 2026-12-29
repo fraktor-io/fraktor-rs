@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #3128) and partial resolves (#3178).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128) and partial resolves (#3178).
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, iter::successors};
 
 use fraktor_config_kernel::{
   resolve::ResolveOptions,
@@ -24,6 +24,10 @@ const DEPTH_LIMIT: usize = 4;
 
 const fn link_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepLinks", samples: LINK_SAMPLES }
+}
+
+const fn self_reference_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepSelfReferences", samples: LINK_SAMPLES }
 }
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
@@ -157,17 +161,25 @@ fn resolve_class(doc: &str) -> &'static str {
   }
 }
 
+/// Whether required links alone lead from a key back to it.
+fn has_required_cycle(kind: &BTreeMap<String, String>, target: &BTreeMap<String, String>) -> bool {
+  let next = |key: &String| target.get(key).filter(|_| kind[key] == "req");
+  kind.keys().any(|start| successors(next(start), |key| next(key)).take(kind.len()).any(|key| key == start))
+}
+
 /// The first key whose lookup below it does not end as the spec expects, with the class it got.
 ///
-/// With a cycle of required links in the graph, the lookup may meet a missing value first, and a
-/// budget counts other steps here, so only the other two outcomes are compared.
+/// A document with a missing value may have a cycle of required links as well, and the lookup may meet
+/// the other one of the two first. A budget counts other steps here. So neither is compared.
 fn path_lookup_divergence(
   kind: &BTreeMap<String, String>,
   target: &BTreeMap<String, String>,
   fb_kind: &BTreeMap<String, String>,
   expected_err: &str,
 ) -> Option<(&'static str, &'static str)> {
-  if !matches!(expected_err, "none" | "unresolved") {
+  if !matches!(expected_err, "none" | "unresolved")
+    || (expected_err == "unresolved" && has_required_cycle(kind, target))
+  {
     return None;
   }
   ["a", "b", "c"]
@@ -349,6 +361,23 @@ fn config_resolution_matches_quint_spec() {
     link_partial.contains_key("asWritten") && link_partial.contains_key("omitted"),
     "expected both outcomes of a partial resolve in traces of links only, got {link_partial:?}"
   );
+
+  let self_reference_checks = run_mbt(
+    SPEC,
+    self_reference_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_quint_spec",
+    |traces| {
+      let reads_below = traces.iter().flat_map(extract_states).any(|state| {
+        field_str(state, "phase") == "resolved"
+          && field_str_map(state, "kind")["a"] == "req"
+          && field_str_map(state, "target")["a"] == "a"
+      });
+      assert!(reads_below, "the walks resolve `a = ${{a}}` over a lower layer");
+      replay_traces(traces)
+    },
+  )
+  .expect("traces of self-references must match");
+  assert!(self_reference_checks > 0, "expected at least one runResolve step in traces of self-references");
 }
 
 #[test]
@@ -446,6 +475,20 @@ fn config_resolution_rejects_optional_link_keeps_cycle() {
   assert_eq!(mismatch.field, "errKind");
   assert_eq!(mismatch.expected, "cycle");
   assert_eq!(mismatch.actual, "unresolved");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_self_reference_reads_current_value() {
+  let mismatch = run_mbt(
+    SPEC,
+    self_reference_walks("initSelfReferenceReadsCurrentValue"),
+    "config_resolution_mbt_test::config_resolution_rejects_self_reference_reads_current_value",
+    replay_traces,
+  )
+  .expect_err("selfReferenceReadsCurrentValue mutant must diverge from Config::resolve");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runResolve", "phase"));
+  assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("error", "resolved"));
 }
 
 #[test]
