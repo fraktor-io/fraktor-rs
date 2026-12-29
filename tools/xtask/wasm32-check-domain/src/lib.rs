@@ -13,7 +13,7 @@ pub enum Role {
   Adaptor,
   /// An adaptor to a host runtime: `<family>-adaptor-std`, `<family>-adaptor-tokio`.
   HostAdaptor,
-  /// A testkit: any name with the word `testkit`.
+  /// A testkit: any name with the word `testkit` or `tck`.
   Testkit,
   /// A package without a layer, such as the bundle `fraktor-actor`.
   Bundle,
@@ -151,7 +151,7 @@ pub enum Word {
 pub enum NameShape {
   /// The name does not start with `fraktor-`.
   Unprefixed,
-  /// The word `testkit` is in the name, at any place and among any number of words.
+  /// The word `testkit` or `tck` is in the name, at any place and among any number of words.
   Testkit,
   /// `<family>`
   Family,
@@ -207,7 +207,7 @@ pub fn name_shape(name: &str) -> NameShape {
     rest.strip_prefix("persistence-").filter(|family| family.split('-').next() == Some("typed")).unwrap_or(rest);
   // `stream-typed` is one family too, beside the family `stream` (#3426).
   let rest = rest.strip_prefix("stream-").filter(|family| family.split('-').next() == Some("typed")).unwrap_or(rest);
-  if rest.split('-').any(|word| word == "testkit") {
+  if rest.split('-').any(|word| matches!(word, "testkit" | "tck")) {
     return NameShape::Testkit;
   }
   let mut words = rest.split('-').skip(1).map(word);

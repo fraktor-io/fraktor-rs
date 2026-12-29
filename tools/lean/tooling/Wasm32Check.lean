@@ -138,7 +138,7 @@ theorem classify_adaptor_iff (s : NameShape) :
   | Three a b => cases a <;> cases b <;> simp [classify_role]
   | _ => simp [classify_role]
 
-/-- A testkit is any name with the word `testkit`, and nothing else is. -/
+/-- A testkit is any name with the word `testkit` or `tck`, and nothing else is. -/
 theorem classify_testkit_iff (s : NameShape) :
     classify_role s = ok (some Role.Testkit) ↔ s = .Testkit := by
   cases s with
