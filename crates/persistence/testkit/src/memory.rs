@@ -18,10 +18,13 @@
 
 mod in_memory_durable_state_store;
 mod in_memory_journal;
+mod in_memory_read_journal;
 mod in_memory_snapshot_store;
 mod pending_port_future;
+mod query_window;
 
 pub use in_memory_durable_state_store::InMemoryDurableStateStore;
 pub use in_memory_journal::InMemoryJournal;
+pub use in_memory_read_journal::InMemoryReadJournal;
 pub use in_memory_snapshot_store::InMemorySnapshotStore;
 pub use pending_port_future::PendingPortFuture;

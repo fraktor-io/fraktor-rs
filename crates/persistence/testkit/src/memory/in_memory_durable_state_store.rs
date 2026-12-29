@@ -18,32 +18,57 @@
 
 use std::{
   collections::BTreeMap,
-  sync::{Mutex, MutexGuard},
+  sync::{Arc, Mutex, MutexGuard},
+  time::{SystemTime, UNIX_EPOCH},
 };
 
-use fraktor_persistence_domain::ClearGeneration;
-use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
+use fraktor_persistence_domain::{ClearGeneration, OffsetSequence};
+use fraktor_persistence_port::{
+  durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
+  read_journal::{QueryPage, ReadJournalChange, ReadJournalOffset},
+};
 
 use crate::{
   fault::{DurableStateFault, WakeGate},
-  memory::{pending_port_future::StoreControl, PendingPortFuture},
+  memory::{pending_port_future::StoreControl, query_window::QueryWindow, PendingPortFuture},
 };
 
 #[cfg(test)]
 #[path = "in_memory_durable_state_store_test.rs"]
 mod tests;
 
+/// The most recent change of one state.
+struct Change {
+  offset: u64,
+  /// The stored state. A deletion takes its bytes and keeps its tag.
+  record: DurableStateRecord,
+  deleted: bool,
+}
+
 #[derive(Default)]
 struct StoredEntry {
-  record: Option<DurableStateRecord>,
+  /// `None` when the state has never been stored, only deleted.
+  change: Option<Change>,
   revision: u64,
 }
 
 #[derive(Default)]
 struct DurableStateStorage {
+  offsets: OffsetSequence,
   entries: BTreeMap<String, StoredEntry>,
   control: StoreControl<DurableStateFault>,
   clears: Clears,
+}
+
+impl DurableStateStorage {
+  /// Gives out the offset of the next change. A clear does not start the offsets again
+  /// (`PersistenceTestKitDurableStateStore.scala:56-58,72`).
+  fn next_offset(&mut self) -> Result<u64, DurableStateError> {
+    let reserved = self.offsets.reserve(1);
+    let (offset, offsets) = reserved.ok_or_else(|| DurableStateError::Rejected("state offsets exhausted".into()))?;
+    self.offsets = offsets;
+    Ok(offset)
+  }
 }
 
 /// Which writes a clear has overtaken.
@@ -83,9 +108,12 @@ impl Clears {
 
 /// Deterministic in-memory [`DurableStateStorePort`] enforcing optimistic CAS revisions,
 /// preserving deletion tombstones and tags, and supporting fault injection and wake gates.
-#[derive(Default)]
+///
+/// A clone shares the states, the faults and the gates. An
+/// [`InMemoryReadJournal`](super::InMemoryReadJournal) queries the changes.
+#[derive(Clone, Default)]
 pub struct InMemoryDurableStateStore {
-  state: Mutex<DurableStateStorage>,
+  state: Arc<Mutex<DurableStateStorage>>,
 }
 
 impl InMemoryDurableStateStore {
@@ -155,7 +183,21 @@ impl InMemoryDurableStateStore {
     {
       return Err(err);
     }
-    Ok(state.entries.get(pid).map_or((None, 0), |slot| (slot.record.clone(), slot.revision)))
+    Ok(state.entries.get(pid).map_or((None, 0), |slot| {
+      let stored = slot.change.as_ref().filter(|change| !change.deleted);
+      (stored.map(|change| change.record.clone()), slot.revision)
+    }))
+  }
+
+  /// Reads the most recent changes with `tag` in the order of their writes.
+  pub(crate) fn query_changes(
+    &self,
+    tag: &str,
+    window: QueryWindow,
+  ) -> QueryPage<ReadJournalChange, ReadJournalOffset> {
+    let state = self.lock_state();
+    let changes = state.entries.values().filter_map(|slot| slot.change.as_ref());
+    window.page(changes.filter(|change| change.record.tag == tag).map(|change| (change.offset, change)), row)
   }
 
   fn exec_upsert(&self, record: DurableStateRecord, begun: ClearGeneration) -> Result<(), DurableStateError> {
@@ -168,15 +210,16 @@ impl InMemoryDurableStateStore {
     if state.clears.overtook(&record.persistence_id, begun) {
       return Ok(());
     }
-    let slot = state.entries.entry(record.persistence_id.clone()).or_default();
-    let Some(expected) = slot.revision.checked_add(1) else {
+    let revision = state.entries.get(&record.persistence_id).map_or(0, |slot| slot.revision);
+    let Some(expected) = revision.checked_add(1) else {
       return Err(DurableStateError::Rejected("durable state revision exhausted".into()));
     };
     if record.revision != expected {
       return Err(DurableStateError::RevisionConflict { expected, actual: record.revision });
     }
-    slot.revision = expected;
-    slot.record = Some(record);
+    let change = Change { offset: state.next_offset()?, record, deleted: false };
+    let pid = change.record.persistence_id.clone();
+    state.entries.insert(pid, StoredEntry { change: Some(change), revision: expected });
     Ok(())
   }
 
@@ -195,16 +238,45 @@ impl InMemoryDurableStateStore {
     if state.clears.overtook(pid, begun) {
       return Ok(());
     }
-    let slot = state.entries.entry(pid.to_owned()).or_default();
-    let Some(expected) = slot.revision.checked_add(1) else {
+    let revision = state.entries.get(pid).map_or(0, |slot| slot.revision);
+    let Some(expected) = revision.checked_add(1) else {
       return Err(DurableStateError::Rejected("durable state revision exhausted".into()));
     };
     if let Some(actual) = expected_revision.filter(|rev| *rev != expected) {
       return Err(DurableStateError::RevisionConflict { expected, actual });
     }
+    // The deletion of a state that was never stored is no change, and takes no offset
+    // (`PersistenceTestKitDurableStateStore.scala:92-100`).
+    let stored = state.entries.get(pid).is_some_and(|slot| slot.change.is_some());
+    let offset = if stored { Some(state.next_offset()?) } else { None };
+    let slot = state.entries.entry(pid.to_owned()).or_default();
     slot.revision = expected;
-    slot.record = None;
+    if let Some((change, offset)) = slot.change.as_mut().zip(offset) {
+      change.offset = offset;
+      change.deleted = true;
+      change.record.revision = expected;
+      change.record.payload = Vec::new();
+      change.record.timestamp_millis = now_millis();
+    }
     Ok(())
+  }
+}
+
+fn now_millis() -> u64 {
+  let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+  u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}
+
+fn row(Change { offset, record, deleted }: &Change) -> ReadJournalChange {
+  ReadJournalChange {
+    offset: ReadJournalOffset::from_position(*offset),
+    persistence_id: record.persistence_id.clone(),
+    revision: record.revision,
+    payload: (!deleted).then(|| record.payload.clone()),
+    serializer_id: record.serializer_id,
+    manifest: record.manifest.clone(),
+    tag: record.tag.clone(),
+    timestamp_millis: record.timestamp_millis,
   }
 }
 

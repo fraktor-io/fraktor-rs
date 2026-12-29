@@ -19,30 +19,65 @@
 use std::{
   collections::BTreeMap,
   ops::RangeInclusive,
-  sync::{Mutex, MutexGuard},
+  sync::{Arc, Mutex, MutexGuard},
 };
 
-use fraktor_persistence_port::journal::{
-  JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
+use fraktor_persistence_domain::{OffsetSequence, QueryCursor};
+use fraktor_persistence_port::{
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
+  read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalOffset},
 };
 
 use crate::{
   fault::{JournalFault, WakeGate},
-  memory::{pending_port_future::StoreControl, PendingPortFuture},
+  memory::{pending_port_future::StoreControl, query_window::QueryWindow, PendingPortFuture},
 };
+
+struct StoredEvent {
+  offset: u64,
+  record: JournalRecord,
+}
+
+/// What the journal keeps of one persistence ID. A deletion of its events leaves the numbers.
+#[derive(Default)]
+struct Entity {
+  /// Offset of its first event.
+  created: u64,
+  highest: u64,
+  events: Vec<StoredEvent>,
+}
 
 #[derive(Default)]
 struct JournalState {
-  records: BTreeMap<String, Vec<JournalRecord>>,
-  highest: BTreeMap<String, u64>,
+  offsets: OffsetSequence,
+  entities: BTreeMap<String, Entity>,
   control: StoreControl<JournalFault>,
+}
+
+impl JournalState {
+  /// Stores the events of one batch under the next global offsets.
+  fn append(&mut self, persistence_id: String, rows: Vec<JournalRecord>) -> Result<(), JournalError> {
+    let Some(highest) = rows.iter().map(|row| row.sequence_nr).max() else {
+      return Ok(());
+    };
+    let reserved = u64::try_from(rows.len()).ok().and_then(|count| self.offsets.reserve(count));
+    let (first, offsets) = reserved.ok_or_else(|| JournalError::Rejected("journal offsets exhausted".into()))?;
+    self.offsets = offsets;
+    let entity = self.entities.entry(persistence_id).or_insert_with(|| Entity { created: first, ..Entity::default() });
+    entity.highest = entity.highest.max(highest);
+    entity.events.extend((first..).zip(rows).map(|(offset, record)| StoredEvent { offset, record }));
+    Ok(())
+  }
 }
 
 /// Deterministic in-memory [`JournalPort`] that replays the events of several
 /// writers in the order of their writes, with injected faults.
-#[derive(Default)]
+///
+/// A clone shares the events, the faults and the gates. An
+/// [`InMemoryReadJournal`](super::InMemoryReadJournal) queries the events.
+#[derive(Clone, Default)]
 pub struct InMemoryJournal {
-  state: Mutex<JournalState>,
+  state: Arc<Mutex<JournalState>>,
 }
 
 impl InMemoryJournal {
@@ -77,7 +112,7 @@ impl InMemoryJournal {
   /// Returns the number of stored records currently retained for `persistence_id`.
   #[must_use]
   pub fn raw_record_count(&self, persistence_id: &str) -> usize {
-    self.lock_state().records.get(persistence_id).map_or(0, Vec::len)
+    self.lock_state().entities.get(persistence_id).map_or(0, |entity| entity.events.len())
   }
 
   fn lock_state(&self) -> MutexGuard<'_, JournalState> {
@@ -103,13 +138,7 @@ impl InMemoryJournal {
         }
       }
       let pid = batch.persistence_id().to_owned();
-      let rows = batch.into_records();
-      if let Some(max_seq) = rows.iter().map(|r| r.sequence_nr).max() {
-        let entry = state.highest.entry(pid.clone()).or_insert(0);
-        *entry = (*entry).max(max_seq);
-      }
-      state.records.entry(pid).or_default().extend(rows);
-      decisions.push(Ok(()));
+      decisions.push(state.append(pid, batch.into_records()));
     }
     Ok(decisions)
   }
@@ -123,8 +152,9 @@ impl InMemoryJournal {
   ) -> Result<(), JournalError> {
     let (events, fault) = {
       let mut state = self.lock_state();
-      let stored = state.records.get(persistence_id).into_iter().flatten();
+      let stored = state.entities.get(persistence_id).into_iter().flat_map(|entity| &entity.events);
       let events: Vec<JournalRecord> = stored
+        .map(|event| &event.record)
         .filter(|event| !event.deleted && window.contains(&event.sequence_nr))
         .take(usize::try_from(max).unwrap_or(usize::MAX))
         .cloned()
@@ -143,8 +173,8 @@ impl InMemoryJournal {
     if let Some(JournalFault::DeleteFail(err)) = state.control.pop_fault(|f| matches!(f, JournalFault::DeleteFail(_))) {
       return Err(err);
     }
-    if let Some(rows) = state.records.get_mut(pid) {
-      rows.retain(|r| r.sequence_nr > to_seq);
+    if let Some(entity) = state.entities.get_mut(pid) {
+      entity.events.retain(|event| event.record.sequence_nr > to_seq);
     }
     Ok(())
   }
@@ -156,7 +186,64 @@ impl InMemoryJournal {
     {
       return Err(err);
     }
-    Ok(state.highest.get(pid).copied().unwrap_or(0))
+    Ok(state.entities.get(pid).map_or(0, |entity| entity.highest))
+  }
+
+  /// Of two events with one number the later one counts, as a second write replaces the first under its
+  /// key in `LeveldbStore.scala:180-184`.
+  pub(crate) fn query_by_id(&self, pid: &str, from: u64, to: u64, limit: usize) -> QueryPage<ReadJournalEnvelope, u64> {
+    let state = self.lock_state();
+    let Some(entity) = state.entities.get(pid) else {
+      return QueryPage { rows: Vec::new(), highest: 0 };
+    };
+    let stored = entity.events.iter().filter(|event| !event.record.deleted);
+    let found: BTreeMap<u64, &StoredEvent> = stored
+      .filter(|event| QueryCursor::in_range(from, event.record.sequence_nr, to))
+      .map(|event| (event.record.sequence_nr, event))
+      .collect();
+    QueryPage { rows: found.into_values().take(limit).map(envelope).collect(), highest: entity.highest }
+  }
+
+  /// Reads the events with `tag` in the order of their writes.
+  pub(crate) fn query_by_tag(
+    &self,
+    tag: &str,
+    window: QueryWindow,
+  ) -> QueryPage<ReadJournalEnvelope, ReadJournalOffset> {
+    let state = self.lock_state();
+    let stored = state.entities.values().flat_map(|entity| &entity.events);
+    let tagged = stored.filter(|event| !event.record.deleted && event.record.tags.iter().any(|name| name == tag));
+    window.page(tagged.map(|event| (event.offset, event)), envelope)
+  }
+
+  /// Reads the names after `cursor` in their own order. A name stays when its events are deleted.
+  pub(crate) fn query_names(
+    &self,
+    cursor: Option<&str>,
+    to: u64,
+    limit: usize,
+  ) -> QueryPage<String, ReadJournalOffset> {
+    let state = self.lock_state();
+    let highest = state.entities.values().map(|entity| entity.created).max().unwrap_or(0);
+    let after = |pid: &str| cursor.is_some_and(|cursor| pid > cursor);
+    let names = state.entities.iter().filter(|(pid, entity)| {
+      QueryCursor::advances(cursor.is_none(), entity.created != 0, after(pid), false, entity.created > to)
+    });
+    let rows = names.take(limit).map(|(pid, _)| pid.clone()).collect();
+    QueryPage { rows, highest: ReadJournalOffset::from_position(highest) }
+  }
+}
+
+fn envelope(StoredEvent { offset, record }: &StoredEvent) -> ReadJournalEnvelope {
+  ReadJournalEnvelope {
+    offset: ReadJournalOffset::from_position(*offset),
+    persistence_id: record.persistence_id.to_string(),
+    sequence_nr: record.sequence_nr,
+    payload: record.payload.clone(),
+    serializer_id: record.serializer_id,
+    manifest: record.manifest.to_string(),
+    timestamp_millis: record.timestamp_millis,
+    tags: record.tags.clone(),
   }
 }
 
