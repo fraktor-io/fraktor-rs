@@ -22,11 +22,13 @@ mod auto_received_kind;
 mod envelope;
 mod message_envelope;
 mod message_kind;
+mod message_transport;
 
 pub(crate) use auto_received_kind::AutoReceivedKind;
 pub use envelope::Envelope;
 pub use message_envelope::MessageEnvelope;
 pub(crate) use message_kind::MessageKind;
+pub use message_transport::MessageTransport;
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -49,6 +51,9 @@ mod tests;
 /// A type-erased payload that retains its Rust type name for diagnostics.
 trait Payload: Any + Send + Sync {
   fn payload_type_id(&self) -> TypeId;
+  fn transport(&self) -> Option<&dyn MessageTransport> {
+    None
+  }
   /// Returns what the message is to the cell of an actor. Each payload type
   /// has this function of its own, in which its type is a constant.
   fn kind(&self) -> MessageKind {
@@ -114,6 +119,10 @@ impl<M: Any + Send + Sync> Payload for PlainPayload<M> {
 struct EnvelopePayload<M: MessageEnvelope>(Option<M>);
 
 impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
+  fn transport(&self) -> Option<&dyn MessageTransport> {
+    self.0.as_ref().and_then(MessageEnvelope::transport)
+  }
+
   fn payload_type_id(&self) -> TypeId {
     TypeId::of::<M>()
   }
@@ -447,6 +456,11 @@ impl Message {
   /// subscribers of `event.getClass`.
   pub(crate) fn payload_type_id(&self) -> TypeId {
     self.payload.payload_type_id()
+  }
+
+  /// Returns the transport of a message that needs unwrapping for verification.
+  pub(crate) fn transport(&self) -> Option<&dyn MessageTransport> {
+    self.payload.transport()
   }
 
   /// Returns what the message is to the cell of an actor, which its payload

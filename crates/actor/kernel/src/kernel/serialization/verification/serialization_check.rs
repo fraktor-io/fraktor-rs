@@ -48,7 +48,15 @@ impl SerializationCheck {
   /// Returns whether `payload` is delivered as it is, whatever the
   /// serialization extension knows about it.
   pub(crate) fn exempts(&self, payload: &Message) -> bool {
-    self.passes(LibraryMessages::includes(payload), payload.payload_type_name())
+    self.passes(LibraryMessages::includes(payload), Self::message_name(payload))
+  }
+
+  fn message_name(payload: &Message) -> &'static str {
+    if payload.transport().is_some() {
+      payload.unwrapped_type_name()
+    } else {
+      payload.payload_type_name()
+    }
   }
 
   fn passes(&self, marked: bool, name: &str) -> bool {
@@ -64,6 +72,41 @@ impl SerializationCheck {
   ///
   /// Without a `catcher` a serializer that panics unwinds to the sender.
   pub(crate) fn verify(
+    &self,
+    serialization: &Serialization,
+    payload: &Message,
+    catcher: Option<&dyn FailureCatcher>,
+  ) -> Result<Message, SerializationCheckFailed> {
+    let Some(transport) = payload.transport() else {
+      return self.verify_payload(serialization, payload, catcher);
+    };
+    let id = payload.marker_type_id();
+    let types = serialization.types();
+    let name = Self::message_name(payload);
+    let failure = |cause| SerializationCheckFailed::new(payload.clone(), String::from(name), cause);
+    if types.by_type_id(id).is_some_and(|ty| types.needs_no_verification(ty)) {
+      return Ok(payload.clone());
+    }
+    let Some(cast) = types.message_cast(id) else {
+      if name.starts_with(SerializationSettings::LIBRARY_PREFIX) {
+        return Ok(payload.clone());
+      }
+      return Err(failure(Serialization::unbound(name)));
+    };
+    let copy = {
+      let original = cast(transport).ok_or_else(|| failure(Serialization::unbound(name)))?;
+      if self.exempts(&original) {
+        original
+      } else {
+        self.verify_payload(serialization, &original, catcher)?
+      }
+    };
+    transport.rewrap(copy).ok_or_else(|| {
+      failure(SerializationError::new(SerializationErrorKind::ClassCast, "cannot deliver the decoded typed message"))
+    })
+  }
+
+  fn verify_payload(
     &self,
     serialization: &Serialization,
     payload: &Message,
@@ -87,7 +130,7 @@ impl SerializationCheck {
   /// The failure of a check whose serialization extension did not start.
   pub(crate) fn without_extension(payload: &Message, reason: &str) -> SerializationCheckFailed {
     let cause = SerializationError::new(SerializationErrorKind::IllegalState, reason);
-    SerializationCheckFailed::new(payload.clone(), String::from(payload.payload_type_name()), cause)
+    SerializationCheckFailed::new(payload.clone(), String::from(Self::message_name(payload)), cause)
   }
 
   fn round_trip(serialization: &Serialization, payload: &Message) -> Result<Message, SerializationError> {

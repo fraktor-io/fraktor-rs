@@ -16,6 +16,8 @@
 
 //! The messages of the kernel that carry the marker.
 
+use core::any::TypeId;
+
 use crate::kernel::actor::logging::{Debug, Error, Info, InitializeLogger, Warning};
 use crate::kernel::actor::timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg};
 use crate::kernel::actor::{NoSerializationVerificationNeeded, Terminated, UnhandledMessage};
@@ -31,28 +33,29 @@ pub(crate) struct LibraryMessages;
 impl LibraryMessages {
   /// Returns whether `message` is one of the kernel's marked messages.
   pub(crate) fn includes(message: &Message) -> bool {
+    let id = if message.transport().is_some() { message.marker_type_id() } else { message.payload_type_id() };
     // `Logging.scala:736`: every log event is marked, so the report of a failed
     // verification is not verified on its way to a logger.
-    Self::is_marked::<Error>(message)
-      || Self::is_marked::<Warning>(message)
-      || Self::is_marked::<Info>(message)
-      || Self::is_marked::<Debug>(message)
+    Self::is_marked::<Error>(id)
+      || Self::is_marked::<Warning>(id)
+      || Self::is_marked::<Info>(id)
+      || Self::is_marked::<Debug>(id)
       // `Logging.scala:978`
-      || Self::is_marked::<InitializeLogger>(message)
+      || Self::is_marked::<InitializeLogger>(id)
       // `Actor.scala:127-131`
-      || Self::is_marked::<Terminated>(message)
+      || Self::is_marked::<Terminated>(id)
       // `Actor.scala:297-301`
-      || Self::is_marked::<UnhandledMessage>(message)
+      || Self::is_marked::<UnhandledMessage>(id)
       // `TimerSchedulerImpl.scala:34-39`
-      || Self::is_marked::<InfluenceReceiveTimeoutTimerMsg>(message)
-      || Self::is_marked::<NotInfluenceReceiveTimeoutTimerMsg>(message)
+      || Self::is_marked::<InfluenceReceiveTimeoutTimerMsg>(id)
+      || Self::is_marked::<NotInfluenceReceiveTimeoutTimerMsg>(id)
       // `io/dns/DnsProtocol.scala:88-89`
-      || Self::is_marked::<Resolved>(message)
+      || Self::is_marked::<Resolved>(id)
   }
 
   // A type that loses its marker no longer compiles here.
-  fn is_marked<T: NoSerializationVerificationNeeded>(message: &Message) -> bool {
-    message.is::<T>()
+  fn is_marked<T: NoSerializationVerificationNeeded>(id: TypeId) -> bool {
+    id == TypeId::of::<T>()
   }
 }
 
