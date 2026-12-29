@@ -1,0 +1,21 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt",
+  "source": "crates/actor/bundle/tests/pipe_to_chain_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "quint-connect",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/pattern/pipe.rs",
+    "crates/actor/kernel/src/kernel/pattern/pipeable_future.rs",
+    "crates/actor/kernel/src/kernel/pattern/shared_outcome.rs"
+  ],
+  "negative_controls": [
+    "pipe-to-chain-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "pipe_to_chain_mbt_test",
+  "test": "a_chain_of_pipes_sends_as_in_the_model",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

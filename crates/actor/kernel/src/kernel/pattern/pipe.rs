@@ -20,25 +20,43 @@ use core::any::Any;
 use core::error::Error;
 use core::future::Future;
 
-use super::detached::DetachedFuture;
+use super::PipeableFuture;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::actor::{actor_selection::ActorSelection, Status};
-use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
+/// Runs `future` to its end on `dispatcher`, and returns it as one whose result can be
+/// sent to recipients.
+///
+/// Mirrors the implicit conversion `pipe` (`PipeToSupport.scala:99-100`), for calls such as
+/// `pipe(future, dispatcher).to(&recipient, sender)`. The caller polls the future once, and
+/// [`DetachedFuture`](super::detached::DetachedFuture) says how it goes on. A panic of the
+/// future is its failure.
+pub fn pipe<T, E>(
+  future: impl Future<Output = Result<T, E>> + Send + 'static,
+  dispatcher: Arc<dyn TaskExecutor>,
+) -> PipeableFuture<T>
+where
+  T: Any + Send + Sync,
+  E: Error + Send + Sync + 'static,
+{
+  PipeableFuture::start(future, dispatcher)
+}
+
 /// Runs `future` to its end on `dispatcher`, which then sends its value or a
-/// [`Status::failure`] to `recipient`.
+/// [`Status::failure`](crate::kernel::actor::Status::failure) to `recipient`.
 ///
 /// `dispatcher` is the `ExecutionContext` of Pekko's `pipeTo`
 /// (`PipeToSupport.scala:30-36, 99`), such as [`ActorContext::dispatcher`]. An actor may
 /// name another one, so that the result does not wait behind the actor
 /// (`SplitBrainResolver.scala:379-388`). The caller polls the future once, and
-/// [`DetachedFuture`] says how it goes on. A panic of the future arrives as a failure. A
-/// `dispatcher` that refuses the send reports that, and nothing arrives.
+/// [`DetachedFuture`](super::detached::DetachedFuture) says how it goes on. A panic of the
+/// future arrives as a failure. A `dispatcher` that refuses the send reports that, and
+/// nothing arrives.
 ///
-/// Pekko's `pipeTo` also returns the future (`:31-36`). Here the value moves into the
-/// message, so nothing is returned.
+/// Returns the future with the same result, for the next recipient or for whoever waits
+/// for it, as Pekko's `pipeTo` does. See [`PipeableFuture::pipe_to`]. It need not be kept.
 ///
 /// Pass `recipient.no_sender()` as `sender` when there is no reply address.
 ///
@@ -48,12 +66,12 @@ pub fn pipe_to<T, E>(
   recipient: &ActorRef,
   sender: ActorRef,
   dispatcher: Arc<dyn TaskExecutor>,
-) where
+) -> PipeableFuture<T>
+where
   T: Any + Send + Sync,
   E: Error + Send + Sync + 'static,
 {
-  let recipient = recipient.clone();
-  pipe(future, dispatcher, move |message| recipient.send_message(message, sender));
+  pipe(future, dispatcher).pipe_to(recipient, sender)
 }
 
 /// Does what [`pipe_to`] does, for a selection.
@@ -65,28 +83,10 @@ pub fn pipe_to_selection<T, E>(
   recipient: &ActorSelection,
   sender: ActorRef,
   dispatcher: Arc<dyn TaskExecutor>,
-) where
+) -> PipeableFuture<T>
+where
   T: Any + Send + Sync,
   E: Error + Send + Sync + 'static,
 {
-  let recipient = recipient.clone();
-  pipe(future, dispatcher, move |message| recipient.send_message(message, sender));
-}
-
-fn pipe<T, E>(
-  future: impl Future<Output = Result<T, E>> + Send + 'static,
-  dispatcher: Arc<dyn TaskExecutor>,
-  send: impl FnOnce(Message) + Send + 'static,
-) where
-  T: Any + Send + Sync,
-  E: Error + Send + Sync + 'static,
-{
-  let piped = move |outcome| {
-    send(match outcome {
-      | Ok(Ok(value)) => Message::new(value),
-      | Ok(Err(cause)) => Message::new(Status::failure(cause)),
-      | Err(failure) => Message::new(Status::failed_with(failure)),
-    });
-  };
-  DetachedFuture::start(future, Arc::clone(&dispatcher)).on_complete(piped, dispatcher);
+  pipe(future, dispatcher).pipe_to_selection(recipient, sender)
 }
