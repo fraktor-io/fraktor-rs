@@ -8,6 +8,9 @@ The conflict theorem preserves the owner checked by `firstOwnerKept`.
 
 Refines `chosen`, `severalEvents`, `warnsOfJava` and `notByPekko` in
 `crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt`.
+
+Refines `isExempt` and `staysLocal` in
+`crates/actor/kernel/specs/interface/serialize_messages_verification_contract.qnt`.
 -/
 
 namespace SerializationVerdicts.Proofs
@@ -170,5 +173,27 @@ theorem foreign_warning_refines (pekkoClass pekkoSerializer : Bool) :
       (due = true ↔ ForeignIsDue pekkoClass pekkoSerializer) := by
   cases pekkoClass <;> cases pekkoSerializer <;>
     simp [serialization.serializer_warnings.SerializerWarnings.is_foreign_due, ForeignIsDue]
+
+/-- For all settings, prefixes, classes and serializers: the kernel writes a message exactly when
+neither of its two questions lets it pass. `javaClass` is a class of Pekko or of `java.lang`. -/
+theorem verification_refines (usage noVerification marked javaClass disabledJava : Bool)
+    (startsName : List Bool) :
+    ∃ warnings due first second,
+      serialization.serializer_warnings.SerializerWarnings.new usage noVerification = ok warnings ∧
+      serialization.serializer_warnings.SerializerWarnings.is_java_due warnings disabledJava javaClass marked =
+        ok due ∧
+      serialization.verification_verdict.VerificationVerdict.of_message marked (startsName.any id) = ok first ∧
+      serialization.verification_verdict.VerificationVerdict.of_serializer disabledJava due = ok second ∧
+      ((first = .RoundTrip ∧ second = .RoundTrip) ↔
+        IsWrittenAndReadBack marked startsName disabledJava
+          (JavaIsDue usage noVerification disabledJava javaClass marked)) := by
+  obtain ⟨warnings, due, made, asked, meaning⟩ :=
+    java_warning_refines usage noVerification disabledJava javaClass marked
+  have prefixes : startsName.any id = false ↔ ∀ starts ∈ startsName, starts = false := by simp
+  refine ⟨warnings, due, ?_⟩
+  simp only [IsWrittenAndReadBack, ← meaning, ← prefixes, made, asked]
+  cases marked <;> cases startsName.any id <;> cases disabledJava <;> cases due <;>
+    simp [serialization.verification_verdict.VerificationVerdict.of_message,
+      serialization.verification_verdict.VerificationVerdict.of_serializer]
 
 end SerializationVerdicts.Proofs

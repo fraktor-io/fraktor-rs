@@ -19302,6 +19302,110 @@ def serialization.serializer_warnings.SerializerWarnings.is_foreign_due
   then ok (¬ pekko_serializer)
   else ok false
 
+/-- [fraktor_actor_domain::serialization::verification_verdict::{impl core::clone::Clone for fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}::clone]:
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 28:9-28:14
+    Visibility: public -/
+def
+  serialization.verification_verdict.VerificationVerdict.Insts.CoreCloneClone.clone
+  (self : serialization.verification_verdict.VerificationVerdict) :
+  Result serialization.verification_verdict.VerificationVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::verification_verdict::{impl core::clone::Clone for fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}]
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 28:9-28:14 -/
+@[reducible]
+def serialization.verification_verdict.VerificationVerdict.Insts.CoreCloneClone
+  : core.clone.Clone serialization.verification_verdict.VerificationVerdict
+  := {
+  clone :=
+    serialization.verification_verdict.VerificationVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::verification_verdict::{impl core::marker::Copy for fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}]
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 28:16-28:20 -/
+@[reducible]
+def serialization.verification_verdict.VerificationVerdict.Insts.CoreMarkerCopy
+  : core.marker.Copy serialization.verification_verdict.VerificationVerdict
+  := {
+  cloneInst :=
+    serialization.verification_verdict.VerificationVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::verification_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict> for fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}::eq]:
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 28:22-28:31
+    Visibility: public -/
+def
+  serialization.verification_verdict.VerificationVerdict.Insts.CoreCmpPartialEqVerificationVerdict.eq
+  (self : serialization.verification_verdict.VerificationVerdict)
+  (other : serialization.verification_verdict.VerificationVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::verification_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict> for fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}]
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 28:22-28:31 -/
+@[reducible]
+impl_def
+  serialization.verification_verdict.VerificationVerdict.Insts.CoreCmpPartialEqVerificationVerdict
+  : core.cmp.PartialEq serialization.verification_verdict.VerificationVerdict
+  serialization.verification_verdict.VerificationVerdict := {
+  eq :=
+    serialization.verification_verdict.VerificationVerdict.Insts.CoreCmpPartialEqVerificationVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.verification_verdict.VerificationVerdict.Insts.CoreCmpPartialEqVerificationVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::verification_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}]
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 28:22-28:31 -/
+@[reducible]
+def
+  serialization.verification_verdict.VerificationVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  serialization.verification_verdict.VerificationVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::verification_verdict::{impl core::cmp::Eq for fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}]
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 28:33-28:35 -/
+@[reducible]
+impl_def serialization.verification_verdict.VerificationVerdict.Insts.CoreCmpEq
+  : core.cmp.Eq serialization.verification_verdict.VerificationVerdict := {
+  partialEqInst :=
+    serialization.verification_verdict.VerificationVerdict.Insts.CoreCmpPartialEqVerificationVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    serialization.verification_verdict.VerificationVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::serialization::verification_verdict::{fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}::of_message]:
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 43:2-49:3
+    Visibility: public -/
+def serialization.verification_verdict.VerificationVerdict.of_message
+  (marked : Bool) (exempt_name : Bool) :
+  Result serialization.verification_verdict.VerificationVerdict
+  := do
+  if marked
+  then ok serialization.verification_verdict.VerificationVerdict.AsItIs
+  else
+    if exempt_name
+    then ok serialization.verification_verdict.VerificationVerdict.AsItIs
+    else ok serialization.verification_verdict.VerificationVerdict.RoundTrip
+
+/-- [fraktor_actor_domain::serialization::verification_verdict::{fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict}::of_serializer]:
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 56:2-62:3
+    Visibility: public -/
+def serialization.verification_verdict.VerificationVerdict.of_serializer
+  (disabled_java : Bool) (java_due : Bool) :
+  Result serialization.verification_verdict.VerificationVerdict
+  := do
+  if disabled_java
+  then
+    if java_due
+    then ok serialization.verification_verdict.VerificationVerdict.RoundTrip
+    else ok serialization.verification_verdict.VerificationVerdict.AsItIs
+  else ok serialization.verification_verdict.VerificationVerdict.RoundTrip
+
 /-- [fraktor_actor_domain::supervision::hook_outcome_resolution::{impl core::clone::Clone for fraktor_actor_domain::supervision::hook_outcome_resolution::HookOutcomeResolution}::clone]:
     Source: 'crates/actor/domain/src/supervision/hook_outcome_resolution.rs', lines 32:9-32:14
     Visibility: public -/
