@@ -94,6 +94,7 @@ struct Core<In, Out, M> {
 
 impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> Core<In, Out, M> {
   /// Creates the nested flow and runs it in the island of this stage (`FlatMapPrefix.scala:165-169`).
+  /// A panic of the factory or of the materialization is an error, as one `try` covers both there.
   fn run_nested(
     &mut self,
     cx: &StageContext<'_>,
@@ -106,7 +107,8 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> Core<In, Out, M
     let host = cx
       .sub_fusing_materializer()
       .ok_or_else(|| StreamError::from_message("flatMapPrefix needs a materializer that runs its island"))?;
-    host.materialize_graph(&graph.under(&self.attributes).closed()?)
+    let graph = graph.under(&self.attributes).closed()?;
+    StreamError::catching(|| host.materialize_graph(&graph)).and_then(|value| value)
   }
 
   fn never_materialized(&self, cause: Option<StreamError>) {
