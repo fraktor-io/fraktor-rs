@@ -19,8 +19,8 @@
 use alloc::{boxed::Box, vec};
 use core::{marker::PhantomData, time::Duration};
 
-use crate::async_time::{protocol_failure, TimerHandler, TimerKey};
 use crate::kernel::{
+  async_time::{protocol_failure, TimerHandler, TimerKey},
   error::StreamError,
   operators::{FlowStage, PullUpstreamOutHandler, TypedFlowStage},
   shape::{InletId, OutletId},

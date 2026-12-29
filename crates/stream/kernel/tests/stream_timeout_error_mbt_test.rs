@@ -20,7 +20,7 @@ extern crate fraktor_actor;
 
 use std::{collections::BTreeMap, time::Duration};
 
-use fraktor_stream_kernel::async_time::timers::{StreamTimeoutError, StreamTimeoutKind};
+use fraktor_stream_kernel::kernel::async_time::timers::{StreamTimeoutError, StreamTimeoutKind};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

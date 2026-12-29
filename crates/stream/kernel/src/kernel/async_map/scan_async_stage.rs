@@ -26,18 +26,16 @@ use core::{
 use fraktor_stream_domain::supervision::SupervisionDirective;
 
 use super::{call_user, poll_user, StageFuture};
-use crate::{
+use crate::kernel::{
   async_time::protocol_failure,
-  kernel::{
-    attributes::SupervisionStrategyAttribute,
-    error::StreamError,
-    operators::{FlowStage, TypedFlowStage},
-    shape::{InletId, OutletId},
-    stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
-    supervision::SupervisionDecider,
-    sync::{Arc, LockCell},
-    traversal::NotUsed,
-  },
+  attributes::SupervisionStrategyAttribute,
+  error::StreamError,
+  operators::{FlowStage, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic, WakeGate},
+  supervision::SupervisionDecider,
+  sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 type ScanFn<In, Out> = dyn Fn(Out, In) -> Result<StageFuture<Option<Out>>, StreamError> + Send + Sync;

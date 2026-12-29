@@ -18,12 +18,9 @@
 
 use crate::accumulator_probe::Probe;
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
-use fraktor_stream_kernel::{
-  async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes, dsl::Flow, graph_ops::GraphFlow, operators::AccumulateStage,
-    supervision::SupervisionDecider, traversal::NotUsed,
-  },
+use fraktor_stream_kernel::kernel::{
+  async_time::FlowWithContext, attributes::Attributes, dsl::Flow, graph_ops::GraphFlow, operators::AccumulateStage,
+  supervision::SupervisionDecider, traversal::NotUsed,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

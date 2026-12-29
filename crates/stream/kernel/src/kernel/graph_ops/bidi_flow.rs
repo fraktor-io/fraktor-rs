@@ -24,8 +24,8 @@ use fraktor_stream_domain::{
 };
 
 use super::{bidi_pass_through::BidiPassThrough, GraphFlow, GraphFragment};
-use crate::async_time::timers::IdleTimeoutBidiStage;
 use crate::kernel::{
+  async_time::timers::IdleTimeoutBidiStage,
   shape::{BidiShape, FlowShape},
   traversal::{Keep, NotUsed},
 };
@@ -164,7 +164,7 @@ impl<I: Send + 'static, O: Send + 'static> BidiFlow<I, I, O, O, NotUsed> {
     Self::from_stage(BidiPassThrough::<I, O>::new(BidiTermination::Coupled))
   }
 
-  /// Fails the stream with a [`StreamTimeoutError`](crate::async_time::timers::StreamTimeoutError)
+  /// Fails the stream with a [`StreamTimeoutError`](crate::kernel::async_time::timers::StreamTimeoutError)
   /// if the time between two elements in either direction exceeds `timeout`
   /// (`BidiFlow.scala:314-324`).
   ///

@@ -21,16 +21,14 @@ use core::task::{Context, Poll, Waker};
 
 use fraktor_stream_domain::port::PortProtocolError;
 
-use crate::{
+use crate::kernel::{
   async_map::StageFuture,
-  kernel::{
-    error::StreamError,
-    operators::{basic_sources_sinks::SinkValue, SinkStage},
-    shape::InletId,
-    stage::{CreateContext, InHandler, StageContext, StageLogic, WakeGate},
-    substream::source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
-    sync::{Arc, LockCell},
-  },
+  error::StreamError,
+  operators::{basic_sources_sinks::SinkValue, SinkStage},
+  shape::InletId,
+  stage::{CreateContext, InHandler, StageContext, StageLogic, WakeGate},
+  substream::source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
+  sync::{Arc, LockCell},
 };
 
 const IN: InletId = InletId::new(0);

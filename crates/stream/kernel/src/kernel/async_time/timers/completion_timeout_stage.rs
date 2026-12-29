@@ -14,56 +14,49 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Initial timeout operator (`Timers.Initial`, `Timers.scala:54-82`).
+//! Completion timeout operator (`Timers.Completion`, `Timers.scala:88-104`).
 
 use alloc::{boxed::Box, vec};
 use core::time::Duration;
 
 use super::{StreamTimeoutError, StreamTimeoutKind};
-use crate::async_time::{protocol_failure, PullUpstream, StageTimerRegistry, TimerHandler, TimerKey};
 use crate::kernel::{
+  async_time::{protocol_failure, PullUpstream, StageTimerRegistry, TimerHandler, TimerKey},
   error::StreamError,
   shape::{InletId, OutletId},
   stage::{InHandler, StageContext, StageLogic},
-  sync::{Arc, LockCell},
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-struct InitialIn {
-  initial_has_passed: Arc<LockCell<bool>>,
-}
+struct PassThrough;
 
-impl InHandler for InitialIn {
+impl InHandler for PassThrough {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.initial_has_passed.with(|passed| *passed = true);
-    let element = cx.grab_any(IN).ok_or_else(|| StreamError::from_message("initial timeout: no element to grab"))?;
+    let element = cx.grab_any(IN).ok_or_else(|| StreamError::from_message("completion timeout: no element to grab"))?;
     cx.push_any(OUT, element).map_err(protocol_failure)
   }
 }
 
-struct InitialTimer {
+struct CompletionTimer {
   timeout: Duration,
-  initial_has_passed: Arc<LockCell<bool>>,
 }
 
-impl TimerHandler for InitialTimer {
+impl TimerHandler for CompletionTimer {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
-    if !self.initial_has_passed.with(|passed| *passed) {
-      cx.fail_stage(StreamError::from_error(StreamTimeoutError::new(StreamTimeoutKind::Initial, self.timeout)));
-    }
+    cx.fail_stage(StreamError::from_error(StreamTimeoutError::new(StreamTimeoutKind::Completion, self.timeout)));
     Ok(())
   }
 }
 
-/// Fails the stream when its first element does not pass within `timeout` (`initialTimeout`).
+/// Fails the stream when it does not complete within `timeout` (`completionTimeout`).
 #[derive(Clone, Copy)]
-pub struct InitialTimeoutStage {
+pub struct CompletionTimeoutStage {
   timeout: Duration,
 }
 
-impl InitialTimeoutStage {
+impl CompletionTimeoutStage {
   /// Creates the operator with `timeout`.
   #[must_use]
   pub const fn new(timeout: Duration) -> Self {
@@ -80,18 +73,17 @@ impl InitialTimeoutStage {
     out_conn: usize,
     registry: &StageTimerRegistry,
   ) -> StageLogic {
-    let passed = Arc::new(LockCell::new(false));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
-    logic.set_label("InitialTimeout");
+    logic.set_label("CompletionTimeout");
     let timers = registry.stage_timers(stage_id);
     let timeout = self.timeout;
     logic.set_pre_start(move |_cx| {
       timers.schedule_once(TimerKey::STAGE, timeout);
       Ok(())
     });
-    logic.set_in_handler(IN.index(), Box::new(InitialIn { initial_has_passed: passed.clone() }));
+    logic.set_in_handler(IN.index(), Box::new(PassThrough));
     logic.set_out_handler(OUT.index(), Box::new(PullUpstream));
-    registry.install(&mut logic, stage_id, Box::new(InitialTimer { timeout, initial_has_passed: passed }));
+    registry.install(&mut logic, stage_id, Box::new(CompletionTimer { timeout }));
     logic
   }
 }

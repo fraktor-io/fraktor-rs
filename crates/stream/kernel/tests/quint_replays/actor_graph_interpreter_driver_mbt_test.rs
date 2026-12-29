@@ -44,25 +44,23 @@ use fraktor_actor_kernel::kernel::{
   message::{Envelope, Message},
 };
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
-  kernel::{
-    attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
-    boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
-    error::{AbruptTerminationError, StreamError},
-    fusing::{ActorGraphInterpreter, GraphInterpreterShell},
-    graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage},
-    interpreter::{Connection, ConnectionSnapshotState, GraphInterpreter},
-    materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer, StreamSnapshot},
-    shape::{InletId, OutletId},
-    stage::{
-      callback::AsyncCallback, CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler,
-      StageContext, StageLogic,
-    },
-    stage_actor::StreamSupervisor,
-    supervision::SupervisionDecider,
-    traversal::NotUsed,
+  attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
+  boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
+  error::{AbruptTerminationError, StreamError},
+  fusing::{ActorGraphInterpreter, GraphInterpreterShell},
+  graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage},
+  interpreter::{Connection, ConnectionSnapshotState, GraphInterpreter},
+  materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer, StreamSnapshot},
+  shape::{InletId, OutletId},
+  stage::{
+    callback::AsyncCallback, CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler,
+    StageContext, StageLogic,
   },
+  stage_actor::StreamSupervisor,
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State as ReplayedState, Step};

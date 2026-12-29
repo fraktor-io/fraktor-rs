@@ -23,13 +23,11 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
-  kernel::{
-    attributes::Attributes,
-    operators::FlowStage,
-    stage::{CreateContext, MaterializationEnv},
-  },
+  attributes::Attributes,
+  operators::FlowStage,
+  stage::{CreateContext, MaterializationEnv},
 };
 use fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe;
 use fraktor_stream_testkit::testkit::TestPromise;

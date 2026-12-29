@@ -32,32 +32,30 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    attributes::{Attribute, Attributes, NestedMaterializationCancellationPolicy},
-    dsl::{Flow, Sink, Source},
-    error::{AbruptStageTerminationError, NeverMaterializedError, StreamError},
-    flow_control::{
-      monitor::{WatchTerminationFlow, WatchTerminationFuture},
-      queue::{QueueSinkStage, SinkQueueWithCancel},
-      KillSwitch, KillSwitches,
-    },
-    graph_ops::{
-      junction::{Broadcast, Concat},
-      GraphFlow, GraphFragment,
-    },
-    materializer::StreamMaterializer,
-    operators::{
-      basic_sources_sinks::{HeadOptionSink, HeadSink, SinkValue, TakeLastSink},
-      recover::RecoverSource,
-      AccumulateStage, FlowStage, MapStage, SinkStage, SourceStage, TypedFlowStage,
-    },
-    shape::{FlowShape, InletId, OutletId},
-    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    substream::prefix_and_tail::FlatMapPrefixStage,
-    traversal::{Keep, NotUsed},
+  attributes::{Attribute, Attributes, NestedMaterializationCancellationPolicy},
+  dsl::{Flow, Sink, Source},
+  error::{AbruptStageTerminationError, NeverMaterializedError, StreamError},
+  flow_control::{
+    monitor::{WatchTerminationFlow, WatchTerminationFuture},
+    queue::{QueueSinkStage, SinkQueueWithCancel},
+    KillSwitch, KillSwitches,
   },
+  graph_ops::{
+    junction::{Broadcast, Concat},
+    GraphFlow, GraphFragment,
+  },
+  materializer::StreamMaterializer,
+  operators::{
+    basic_sources_sinks::{HeadOptionSink, HeadSink, SinkValue, TakeLastSink},
+    recover::RecoverSource,
+    AccumulateStage, FlowStage, MapStage, SinkStage, SourceStage, TypedFlowStage,
+  },
+  shape::{FlowShape, InletId, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  substream::prefix_and_tail::FlatMapPrefixStage,
+  traversal::{Keep, NotUsed},
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher, TestSink, TestSubscriber};
 

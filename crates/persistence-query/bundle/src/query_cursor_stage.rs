@@ -27,17 +27,15 @@ use core::{
 
 use fraktor_persistence_domain::QueryCursor;
 use fraktor_persistence_port::{read_journal::ReadJournalError, PortFuture};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    dsl::Source,
-    error::StreamError,
-    graph_ops::{GraphFragment, GraphStage},
-    shape::{Outlet, OutletId},
-    stage::{callback::AsyncCallback, CreateContext, OutHandler, StageContext, StageLogic},
-    sync::{Arc, LockCell},
-    traversal::NotUsed,
-  },
+  dsl::Source,
+  error::StreamError,
+  graph_ops::{GraphFragment, GraphStage},
+  shape::{Outlet, OutletId},
+  stage::{callback::AsyncCallback, CreateContext, OutHandler, StageContext, StageLogic},
+  sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 use crate::{page_call::PageCall, resume::Resume, ReadJournalSettings};

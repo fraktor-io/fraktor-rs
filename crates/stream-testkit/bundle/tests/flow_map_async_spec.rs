@@ -33,10 +33,11 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::{map_async::MapAsyncStage, StageFuture},
   async_time::StageTimerRegistry,
-  kernel::{error::StreamError, supervision::SupervisionDecider},
+  error::StreamError,
+  supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
 use fraktor_stream_testkit::testkit::{DispatchedFuture, TestPromise};

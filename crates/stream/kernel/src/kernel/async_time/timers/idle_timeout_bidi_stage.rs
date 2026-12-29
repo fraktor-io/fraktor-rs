@@ -23,8 +23,8 @@ use core::{marker::PhantomData, time::Duration};
 use fraktor_stream_domain::async_time::{IdleDeadline, TimeoutCheckInterval};
 
 use super::{StreamTimeoutError, StreamTimeoutKind};
-use crate::async_time::{protocol_failure, SharedClock, StageTimers, TimerHandler, TimerKey};
 use crate::kernel::{
+  async_time::{protocol_failure, SharedClock, StageTimers, TimerHandler, TimerKey},
   attributes::Attributes,
   error::StreamError,
   graph_ops::GraphStage,

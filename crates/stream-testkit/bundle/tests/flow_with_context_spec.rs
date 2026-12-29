@@ -20,13 +20,11 @@ extern crate fraktor_actor;
 
 use std::{any::Any, time::Duration};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{FlowWithContext, SourceWithContext},
-  kernel::{
-    dsl::{Flow, Source},
-    error::StreamError,
-    traversal::Keep,
-  },
+  dsl::{Flow, Source},
+  error::StreamError,
+  traversal::Keep,
 };
 use fraktor_stream_testkit::testkit::{async_time::AsyncTimeProbe, TestSink};
 

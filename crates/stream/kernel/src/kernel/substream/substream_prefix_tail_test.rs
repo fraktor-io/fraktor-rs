@@ -42,19 +42,17 @@ use super::{
   prefix_and_tail::{FlatMapPrefixStage, PrefixAndTailStage},
   source::SubSource,
 };
-use crate::{
+use crate::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry},
-  kernel::{
-    attributes::{Attributes, CancellationStrategyAttribute, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
-    dsl::Flow,
-    error::{NeverMaterializedError, NoMoreElementsNeededError, StreamError},
-    interpreter::{Connection, GraphInterpreter},
-    operators::{FlowStage, SourceStage},
-    shape::{InletId, OutletId},
-    stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    stage_actor::StreamSupervisor,
-    tests::QueueBoundary,
-  },
+  attributes::{Attributes, CancellationStrategyAttribute, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+  dsl::Flow,
+  error::{NeverMaterializedError, NoMoreElementsNeededError, StreamError},
+  interpreter::{Connection, GraphInterpreter},
+  operators::{FlowStage, SourceStage},
+  shape::{InletId, OutletId},
+  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
+  tests::QueueBoundary,
 };
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);

@@ -16,16 +16,14 @@
 
 //! One flow stage between a source and a sink that a test drives.
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
-  kernel::{
-    attributes::Attributes,
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    operators::TypedFlowStage,
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-  },
+  attributes::Attributes,
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  operators::TypedFlowStage,
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 use std::{
   marker::PhantomData,

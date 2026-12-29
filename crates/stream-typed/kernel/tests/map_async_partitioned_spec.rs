@@ -24,24 +24,22 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::map_async_partitioned::{
     MapAsyncPartitionedStage,
     PartitionOrder::{self, Ordered, Unordered},
   },
   async_time::{FlowWithContext, SourceWithContext},
-  kernel::{
-    attributes::Attributes,
-    dsl::Flow,
-    error::StreamError,
-    flow_control::{KillSwitch, KillSwitches},
-    graph_ops::{junction::Concat, GraphDsl, TypedFlow},
-    io::IllegalArgumentError,
-    operators::FlowStage,
-    shape::{InletId, OutletId},
-    stage::{CreateContext, MaterializationEnv},
-    supervision::SupervisionDecider,
-  },
+  attributes::Attributes,
+  dsl::Flow,
+  error::StreamError,
+  flow_control::{KillSwitch, KillSwitches},
+  graph_ops::{junction::Concat, GraphDsl, TypedFlow},
+  io::IllegalArgumentError,
+  operators::FlowStage,
+  shape::{InletId, OutletId},
+  stage::{CreateContext, MaterializationEnv},
+  supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe;
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;

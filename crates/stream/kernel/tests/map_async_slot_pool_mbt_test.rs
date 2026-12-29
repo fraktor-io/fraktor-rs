@@ -36,14 +36,12 @@ use std::{
   thread,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
-  kernel::{
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
-  },
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{

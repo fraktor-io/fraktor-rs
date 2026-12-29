@@ -16,10 +16,7 @@
 
 //! Builder of the operators between the two ends of an [`AsyncTimeProbe`](super::AsyncTimeProbe).
 
-use fraktor_stream_kernel::{
-  async_time::StageTimerRegistry,
-  kernel::{interpreter::Connection, stage::StageLogic},
-};
+use fraktor_stream_kernel::kernel::{async_time::StageTimerRegistry, interpreter::Connection, stage::StageLogic};
 
 /// Wires timed operators into a linear chain: stage `0` is the upstream probe, and each
 /// added operator reads the previous connection and writes a new one.

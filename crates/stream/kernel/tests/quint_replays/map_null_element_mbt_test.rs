@@ -17,12 +17,9 @@
 //! Replays `specs/interface/map_null_element_contract.qnt` on `MapStage::new_optional`, whose
 //! `None` stands for Pekko's `null`, in a live graph interpreter.
 
-use fraktor_stream_kernel::{
-  async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes, dsl::Flow, graph_ops::GraphFlow, operators::MapStage, supervision::SupervisionDecider,
-    traversal::NotUsed,
-  },
+use fraktor_stream_kernel::kernel::{
+  async_time::FlowWithContext, attributes::Attributes, dsl::Flow, graph_ops::GraphFlow, operators::MapStage,
+  supervision::SupervisionDecider, traversal::NotUsed,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};

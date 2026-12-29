@@ -30,8 +30,8 @@ use core::time::Duration;
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::artery_handshake_stage::{on_termination_hint, TerminationHintAction};
-use fraktor_stream_kernel::async_time::{StageTimers, TimerHandler, TimerKey};
 use fraktor_stream_kernel::kernel::{
+  async_time::{StageTimers, TimerHandler, TimerKey},
   error::StreamError,
   operators::{FlowStage, TypedFlowStage},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},

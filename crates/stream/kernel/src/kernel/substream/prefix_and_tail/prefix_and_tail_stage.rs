@@ -22,18 +22,16 @@ use core::{marker::PhantomData, mem, time::Duration};
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 use fraktor_stream_domain::substream::TimeoutLength;
 
-use crate::{
+use crate::kernel::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
-    error::StreamError,
-    operators::SharedCore,
-    shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
-    substream::{
-      source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
-      substream_outlet::pull_in,
-    },
+  attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+  error::StreamError,
+  operators::SharedCore,
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  substream::{
+    source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
+    substream_outlet::pull_in,
   },
 };
 

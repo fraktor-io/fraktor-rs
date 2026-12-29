@@ -61,22 +61,20 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes,
-    dsl::Flow,
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    operators::{
-      windowing::{GroupedAdjacentByWeightedStage, GroupedWeightedStage, IntersperseStage, SlidingStage},
-      FlowStage,
-    },
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    supervision::SupervisionDecider,
-    traversal::NotUsed,
+  attributes::Attributes,
+  dsl::Flow,
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  operators::{
+    windowing::{GroupedAdjacentByWeightedStage, GroupedWeightedStage, IntersperseStage, SlidingStage},
+    FlowStage,
   },
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use quint_replays::flow_between;
 use serde::Deserialize;

@@ -22,14 +22,12 @@ extern crate fraktor_actor;
 
 use std::{error::Error, fmt, panic::panic_any};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes,
-    dsl::{Flow, Source},
-    supervision::SupervisionDecider,
-    traversal::NotUsed,
-  },
+  attributes::Attributes,
+  dsl::{Flow, Source},
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::TestSink;
 

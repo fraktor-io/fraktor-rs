@@ -46,7 +46,7 @@ use fraktor_remote_kernel::kernel::{
   serialization::ArteryMessageSerializer,
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort};
-use fraktor_stream_kernel::{async_time::ManualClock, kernel::operators::TypedFlowStage};
+use fraktor_stream_kernel::kernel::{async_time::ManualClock, operators::TypedFlowStage};
 use std::time::Duration;
 use std::{
   borrow::Cow,

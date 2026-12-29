@@ -29,15 +29,13 @@ use fraktor_remote_domain::{
   artery_control_stage::{delivery_expired, route_unsequenced, UnsequencedRoute},
   system_message::{DeliveryWindow, ReplyKind},
 };
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{SharedClock, StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    error::StreamError,
-    operators::{FlowStage, TypedFlowStage},
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    traversal::NotUsed,
-  },
+  error::StreamError,
+  operators::{FlowStage, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 use super::{

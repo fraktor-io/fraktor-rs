@@ -34,26 +34,24 @@ use std::{any::type_name, error::Error, fmt, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup};
 use fraktor_stream_domain::supervision::SupervisionDirective;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::{
     map_async::MapAsyncStage,
     map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
     map_async_unordered::MapAsyncUnorderedStage,
   },
-  kernel::{
-    attributes::Attributes,
-    boundary::{Subscriber, Subscription},
-    dsl::{Sink, Source},
-    error::StreamError,
-    graph_ops::{GraphDsl, GraphStage, TypedFlow},
-    interpreter::GraphInterpreter,
-    materializer::{MaterializerSettings, StreamMaterializer},
-    operators::{DoOnFirstStage, FlowStage, TypedFlowStage},
-    shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-    supervision::SupervisionDecider,
-    traversal::NotUsed,
-  },
+  attributes::Attributes,
+  boundary::{Subscriber, Subscription},
+  dsl::{Sink, Source},
+  error::StreamError,
+  graph_ops::{GraphDsl, GraphStage, TypedFlow},
+  interpreter::GraphInterpreter,
+  materializer::{MaterializerSettings, StreamMaterializer},
+  operators::{DoOnFirstStage, FlowStage, TypedFlowStage},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use support::{CapturedLog, LogProbe, TestSystem};
 

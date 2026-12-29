@@ -22,15 +22,13 @@ extern crate fraktor_actor;
 use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::throttle::{RateExceededError, ThrottleMode, ThrottleStage},
-  kernel::{
-    attributes::Attributes,
-    error::StreamError,
-    io::{ByteReader, ByteStringParserStage, IllegalStateError, NextParseStep, ParseError, ParseResult, ParseStep},
-    operators::FlowStage,
-    stage::{CreateContext, MaterializationEnv},
-  },
+  attributes::Attributes,
+  error::StreamError,
+  io::{ByteReader, ByteStringParserStage, IllegalStateError, NextParseStep, ParseError, ParseResult, ParseStep},
+  operators::FlowStage,
+  stage::{CreateContext, MaterializationEnv},
 };
 use fraktor_stream_testkit::testkit::{
   async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal},

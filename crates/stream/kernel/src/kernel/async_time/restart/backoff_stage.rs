@@ -20,23 +20,21 @@
 use alloc::{boxed::Box, format, vec::Vec};
 
 use super::{BackoffCore, BackoffLog, RestartSettings};
-use crate::{
+use crate::kernel::{
   async_time::{protocol_failure, TimerHandler, TimerKey},
-  kernel::{
-    attributes::Attributes,
-    dsl::RunnableGraph,
-    error::StreamError,
-    graph_ops::GraphStage,
-    operators::SharedCore,
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    substream::{
-      sink::{SubSink, SubSinkInlet, SubSinkInletHandler},
-      source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
-    },
-    sync::Arc,
-    traversal::NotUsed,
+  attributes::Attributes,
+  dsl::RunnableGraph,
+  error::StreamError,
+  graph_ops::GraphStage,
+  operators::SharedCore,
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  substream::{
+    sink::{SubSink, SubSinkInlet, SubSinkInletHandler},
+    source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
   },
+  sync::Arc,
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);

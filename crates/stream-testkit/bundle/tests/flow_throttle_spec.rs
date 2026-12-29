@@ -24,7 +24,7 @@ extern crate fraktor_actor;
 
 use std::{collections::BTreeMap, ops::RangeInclusive, time::Duration};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{
     throttle::{
       RateExceededError, ThrottleMode,
@@ -33,7 +33,9 @@ use fraktor_stream_kernel::{
     },
     StageTimerRegistry,
   },
-  kernel::{error::StreamError, stage::StageLogic, supervision::SupervisionDecider},
+  error::StreamError,
+  stage::StageLogic,
+  supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
 

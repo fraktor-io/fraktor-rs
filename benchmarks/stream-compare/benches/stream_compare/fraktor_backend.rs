@@ -14,23 +14,21 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
 use fraktor_actor_port::DispatcherExecutorFactory;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
   async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes,
-    dsl::{Flow, RunnableGraph, Sink, Source},
-    error::StreamError,
-    flow_control::queue::{BoundedQueueStage, BoundedSourceQueue, QueueOfferResult},
-    graph_ops::{GraphFlow, GraphFragment, GraphStage},
-    materializer::{StreamMaterializer, SystemMaterializer},
-    operators::{
-      recover::RecoverSource, sink::SinkCompletion, AccumulateStage, BatchStage, FlowStage, SourceStage, TypedFlowStage,
-    },
-    shape::Outlet,
-    stage::{CreateContext, StageLogic},
-    traversal::{Keep, NotUsed},
+  attributes::Attributes,
+  dsl::{Flow, RunnableGraph, Sink, Source},
+  error::StreamError,
+  flow_control::queue::{BoundedQueueStage, BoundedSourceQueue, QueueOfferResult},
+  graph_ops::{GraphFlow, GraphFragment, GraphStage},
+  materializer::{StreamMaterializer, SystemMaterializer},
+  operators::{
+    recover::RecoverSource, sink::SinkCompletion, AccumulateStage, BatchStage, FlowStage, SourceStage, TypedFlowStage,
   },
+  shape::Outlet,
+  stage::{CreateContext, StageLogic},
+  traversal::{Keep, NotUsed},
 };
 use tokio::runtime::Handle;
 

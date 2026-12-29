@@ -30,10 +30,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::{
-  async_time::FlowWithContext,
-  kernel::{dsl::Flow, traversal::NotUsed},
-};
+use fraktor_stream_kernel::kernel::{async_time::FlowWithContext, dsl::Flow, traversal::NotUsed};
 use fraktor_stream_testkit::testkit::TestSubscriber;
 
 use super::stream_test_kit_spec::dilated;

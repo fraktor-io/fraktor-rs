@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Unit tests of the slot pool of `MapAsyncUnorderedStage`.
+//! Unit tests of the slot pool of `MapAsyncStage`.
 
 extern crate std;
 
@@ -38,18 +38,16 @@ use fraktor_testkit_itf::replay::ReplayMode;
 use quint_connect::runner::run_test;
 
 use super::{
-  Completion, MapAsyncUnorderedStage, SlotLease, SomeFuture, UnorderedCore, UnorderedState, INITIAL_POOL_CAP,
+  BufferRoom, MapAsyncStage, OrderedBuffer, OrderedCore, SlotLease, SomeFuture, Started, WakeAction, INITIAL_POOL_CAP,
 };
-use crate::{
+use crate::kernel::{
   async_map::{
     slot_lease_mbt_test::{live_run, outcome, replay_cached, slot_leases, Futures, LeasingStage},
     StageFuture,
   },
-  kernel::{
-    error::StreamError,
-    stage::{StageContext, StageLogic, WakeGate},
-    sync::Arc,
-  },
+  error::StreamError,
+  stage::{StageContext, StageLogic, WakeGate},
+  sync::Arc,
 };
 
 fn pending() -> StageFuture<Option<i32>> {
@@ -61,7 +59,7 @@ fn parallelism(value: i32) -> MapAsyncParallelism {
 }
 
 /// Leases a slot as `start` does.
-fn lease(pool: &mut UnorderedState<i32>) -> SlotLease {
+fn lease(pool: &mut OrderedBuffer<i32>) -> SlotLease {
   match pool.acquire_free() {
     | Ok(lease) => lease,
     | Err(index) => {
@@ -72,73 +70,67 @@ fn lease(pool: &mut UnorderedState<i32>) -> SlotLease {
   }
 }
 
-fn run(pool: &mut UnorderedState<i32>) -> SlotLease {
+fn run(pool: &mut OrderedBuffer<i32>) -> SlotLease {
   let lease = lease(pool);
-  assert!(pool.store_running(&lease, pending()).is_none());
+  assert!(pool.commit_active(lease.index, Started::Running(pending())).is_ok());
   lease
 }
 
-/// Ends the running future of `lease` with `result` as a wake does.
-fn finish(
-  pool: &mut UnorderedState<i32>,
-  lease: &SlotLease,
-  result: Result<Option<i32>, StreamError>,
-  out_available: bool,
-) -> Completion<i32> {
+/// Ends the running future of `lease` as a wake does.
+fn finish(pool: &mut OrderedBuffer<i32>, lease: &SlotLease, element: i32) -> WakeAction<i32> {
   assert!(pool.take_running(lease.index).is_ok());
-  pool.complete(lease, result, out_available)
+  let (left_over, action) = pool.complete(lease, Ok(Some(element)), true);
+  assert!(left_over.is_none());
+  action
 }
 
 #[test]
 fn a_huge_parallelism_makes_only_the_slots_in_use() {
-  let mut pool = UnorderedState::new(parallelism(i32::MAX));
+  let mut pool = OrderedBuffer::new(parallelism(i32::MAX));
   assert!(pool.slots.is_empty());
   assert!(pool.slots.capacity() <= INITIAL_POOL_CAP);
   for element in 0..1_000 {
     let lease = run(&mut pool);
     assert_eq!((lease.index, lease.generation), (0, element + 1));
-    assert!(matches!(finish(&mut pool, &lease, Ok(Some(7)), true), Completion::Emit(7)));
+    assert!(matches!(finish(&mut pool, &lease, 7), WakeAction::Emit(7)));
   }
-  assert_eq!((pool.slots.len(), pool.in_flight, pool.budget.held()), (1, 0, 0));
+  assert_eq!(pool.slots.len(), 1);
 }
 
 #[test]
 fn an_earlier_element_does_not_touch_the_next_one_in_its_slot() {
-  let mut pool = UnorderedState::new(parallelism(1));
+  let mut pool = OrderedBuffer::new(parallelism(1));
   let earlier = run(&mut pool);
-  assert!(matches!(finish(&mut pool, &earlier, Ok(Some(1)), true), Completion::Emit(1)));
+  assert!(matches!(finish(&mut pool, &earlier, 1), WakeAction::Emit(1)));
   let next = run(&mut pool);
   assert_eq!(next.index, earlier.index);
-  assert!(pool.store_running(&earlier, pending()).is_some(), "the caller drops the future");
-  assert!(matches!(pool.complete(&earlier, Ok(Some(1)), true), Completion::Stale(Ok(Some(1)))));
-  assert_eq!((pool.in_flight, pool.budget.held()), (1, 1));
+  assert!(pool.active_mut(earlier.index, earlier.generation).is_none());
+  let (left_over, action) = pool.complete(&earlier, Ok(Some(1)), true);
+  assert!(matches!(left_over, Some(Ok(Some(1)))), "the caller drops the result");
+  assert!(matches!(action, WakeAction::Pull(BufferRoom { empty: false, has_room: false })));
   assert!(pool.take_running(next.index).is_ok(), "the next future still runs");
 }
 
 #[test]
-fn a_later_element_leaves_first_and_frees_its_slot() {
-  let mut pool = UnorderedState::new(parallelism(2));
+fn a_wake_of_a_slot_without_a_running_future_gives_its_gate() {
+  let mut pool = OrderedBuffer::new(parallelism(2));
   assert!(matches!(pool.take_running(0), Err(None)), "no such slot");
   let first = run(&mut pool);
   let second = run(&mut pool);
-  assert!(matches!(finish(&mut pool, &second, Ok(Some(2)), true), Completion::Emit(2)));
-  assert!(matches!(pool.take_running(second.index), Err(Some(_))), "a free slot");
-  let third = run(&mut pool);
-  assert_eq!((third.index, pool.slots.len()), (second.index, 2));
-  assert!(matches!(finish(&mut pool, &first, Ok(None), true), Completion::Skipped { todo_is_zero: false }));
-  let failure = Err(StreamError::from_message("boom"));
-  assert!(matches!(finish(&mut pool, &third, failure, true), Completion::Failed { todo_is_zero: true, .. }));
+  assert!(matches!(finish(&mut pool, &second, 2), WakeAction::Pull(_)));
+  assert!(matches!(pool.take_running(second.index), Err(Some(_))), "a result behind an earlier element");
+  assert!(matches!(finish(&mut pool, &first, 1), WakeAction::Emit(1)));
+  assert!(matches!(pool.take_running(first.index), Err(Some(_))), "a free slot");
 }
 
 #[test]
-fn a_result_without_demand_frees_its_slot_and_keeps_its_place() {
-  let mut pool = UnorderedState::new(parallelism(2));
-  for element in 1..=2 {
-    let lease = run(&mut pool);
-    assert_eq!(lease.index, 0);
-    assert!(matches!(finish(&mut pool, &lease, Ok(Some(element)), false), Completion::Buffered));
-  }
-  assert_eq!((pool.in_flight, pool.buffer.len(), pool.budget.has_room()), (0, 2, false));
+fn a_full_buffer_gives_the_element_back_and_frees_its_slot() {
+  let mut pool = OrderedBuffer::new(parallelism(1));
+  run(&mut pool);
+  let refused = lease(&mut pool);
+  let back = pool.commit_active(refused.index, Started::Completed(Ok(Some(9))));
+  assert!(matches!(back, Err(Started::Completed(Ok(Some(9))))));
+  assert_eq!((pool.order.len(), pool.free_slots.as_slice()), (1, [refused.index].as_slice()));
 }
 
 /// Notes its address in every poll and is ready in the second one.
@@ -181,20 +173,20 @@ fn some_future_passes_a_failure_on_and_adds_nothing_to_the_size() {
   assert_eq!(size_of::<SomeFuture<Inner>>(), size_of::<Inner>());
 }
 
-impl LeasingStage for Arc<UnorderedCore<i64>> {
+impl LeasingStage for Arc<OrderedCore<i64>> {
   fn tenancies(&self) -> Vec<SlotTenancy> {
-    self.state.with(|pool| pool.slots.iter().map(|slot| slot.tenancy).collect())
+    self.buffer.with(|pool| pool.slots.iter().map(|slot| slot.tenancy).collect())
   }
 
   fn settle(&self, cx: &mut StageContext<'_>, index: usize, generation: u64, element: i64) -> Result<(), StreamError> {
     let lease = SlotLease { index, generation, waker: Waker::noop().clone(), gate: WakeGate::new() };
-    self.complete_slot(cx, &lease, Ok(Some(element)))
+    self.on_completed(cx, &lease, Ok(Some(element)))
   }
 }
 
 /// The stage with two slots, wired as in a graph.
 fn leasing_stage(futures: Futures) -> (StageLogic, Box<dyn LeasingStage>) {
-  let stage = MapAsyncUnorderedStage::new(2, move |id| Ok(futures.of(id))).expect("a valid parallelism");
+  let stage = MapAsyncStage::new(2, move |id| Ok(futures.of(id))).expect("a valid parallelism");
   let core = stage.core(stage.decider.clone(), stage.failure_log.clone());
   (stage.wire(core.clone(), 0, 1), Box::new(core))
 }
@@ -210,33 +202,33 @@ fn replay(run: &str, mode: ReplayMode) -> Result<(usize, Vec<i64>), String> {
 }
 
 fn assert_a_stale_lease_is_refused(mode: ReplayMode) {
-  assert_eq!(replay("aStaleLeaseIsRefusedWithoutOrderTest", mode), Ok((10, vec![2, 3])));
+  assert_eq!(replay("aStaleLeaseIsRefusedInOrderTest", mode), Ok((9, vec![1, 2])));
 }
 
 /// The spec lets the first result end the second element, and the stage does not.
 fn assert_an_admitted_stale_lease_is_caught(mode: ReplayMode) {
   let divergence = r#"step 5 SettleLate.elements.2.phase: expected {"tag":"Emitted"}, got {"tag":"Running"}"#;
-  assert_eq!(replay("mutantStaleLeaseIsAdmittedWithoutOrderTest", mode), Err(divergence.to_string()));
+  assert_eq!(replay("mutantStaleLeaseIsAdmittedInOrderTest", mode), Err(divergence.to_string()));
 }
 
 #[test]
-fn unordered_slot_lease_follows_the_cached_run() {
+fn ordered_slot_lease_follows_the_cached_run() {
   assert_a_stale_lease_is_refused(ReplayMode::Cache);
 }
 
 #[test]
-fn unordered_slot_lease_rejects_the_cached_mutant() {
+fn ordered_slot_lease_rejects_the_cached_mutant() {
   assert_an_admitted_stale_lease_is_caught(ReplayMode::Cache);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
-fn unordered_slot_lease_follows_the_run() {
+fn ordered_slot_lease_follows_the_run() {
   assert_a_stale_lease_is_refused(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
-fn unordered_slot_lease_rejects_the_mutant() {
+fn ordered_slot_lease_rejects_the_mutant() {
   assert_an_admitted_stale_lease_is_caught(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
 }

@@ -33,18 +33,15 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::ActorSystem, scheduler::ScheduleError, setup::ActorSystemSetup,
 };
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    attributes::{Attributes, SyncProcessingLimitAttribute},
-    error::StreamError,
-    interpreter::GraphInterpreter,
-    materializer::StreamMaterializer,
-    shape::{InletId, OutletId},
-    stage::callback::AsyncCallback,
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
-    stage_actor::StreamSupervisor,
-  },
+  attributes::{Attributes, SyncProcessingLimitAttribute},
+  error::StreamError,
+  interpreter::GraphInterpreter,
+  materializer::StreamMaterializer,
+  shape::{InletId, OutletId},
+  stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+  stage_actor::StreamSupervisor,
 };
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe};
 

@@ -25,17 +25,15 @@ use core::fmt;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 
 use super::StreamMaterializer;
-use crate::{
+use crate::kernel::{
   async_time::StageTimerRegistry,
-  kernel::{
-    attributes::Attributes,
-    error::StreamError,
-    fusing::{ActorShared, GraphInterpreterShell},
-    graph_ops::ClosedGraph,
-    interpreter::GraphInterpreter,
-    stage_actor::StreamSupervisor,
-    sync::Arc,
-  },
+  attributes::Attributes,
+  error::StreamError,
+  fusing::{ActorShared, GraphInterpreterShell},
+  graph_ops::ClosedGraph,
+  interpreter::GraphInterpreter,
+  stage_actor::StreamSupervisor,
+  sync::Arc,
 };
 
 pub(crate) type RegisterShellFn = Arc<dyn Fn(GraphInterpreterShell) -> ActorRef + Send + Sync>;

@@ -26,12 +26,12 @@ extern crate fraktor_actor;
 use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{
     throttle::{ThrottleMode::Shaping, ThrottleStage},
     ManualClock, SharedClock, StageTimerRegistry,
   },
-  kernel::error::StreamError,
+  error::StreamError,
 };
 use fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe;
 

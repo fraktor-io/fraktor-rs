@@ -39,9 +39,8 @@ use fraktor_remote_kernel::kernel::{
   handshake::AssociationState,
   serialization::artery::{ActorSystemTerminating, Flush, Quarantined},
 };
-use fraktor_stream_kernel::{
-  async_time::StageTimerRegistry,
-  kernel::{materializer::StreamMaterializer, stage_actor::StreamSupervisor},
+use fraktor_stream_kernel::kernel::{
+  async_time::StageTimerRegistry, materializer::StreamMaterializer, stage_actor::StreamSupervisor,
 };
 use std::{
   thread,

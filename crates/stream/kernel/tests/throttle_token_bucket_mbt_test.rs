@@ -35,18 +35,16 @@ use std::{
 };
 
 use fraktor_actor_port::Clock;
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{
     throttle::{ThrottleMode, ThrottleStage},
     SharedClock, StageTimerRegistry,
   },
-  kernel::{
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
-    supervision::SupervisionDecider,
-  },
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
 };
 use serde::Deserialize;
 

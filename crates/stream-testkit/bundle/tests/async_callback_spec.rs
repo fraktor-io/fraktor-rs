@@ -28,19 +28,17 @@ use std::{
   thread,
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::StageTimerRegistry,
-  kernel::{
-    attributes::Attributes,
-    error::{StreamDetachedError, StreamError},
-    operators::SourceStage,
-    shape::{InletId, OutletId},
-    stage::{
-      callback::{AsyncCallback, AsyncFeedback},
-      CreateContext, InHandler, OutHandler, StageContext, StageLogic,
-    },
-    traversal::NotUsed,
+  attributes::Attributes,
+  error::{StreamDetachedError, StreamError},
+  operators::SourceStage,
+  shape::{InletId, OutletId},
+  stage::{
+    callback::{AsyncCallback, AsyncFeedback},
+    CreateContext, InHandler, OutHandler, StageContext, StageLogic,
   },
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;

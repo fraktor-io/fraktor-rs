@@ -23,12 +23,10 @@ use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_stream_domain::async_time::{BackoffDelay, RestartConditions, RestartWindow, WrappedStreamEnd};
 
 use super::{BackoffLog, RestartSettings};
-use crate::{
+use crate::kernel::{
   async_time::{JitterDraw, SharedClock, StageTimers, TimerKey},
-  kernel::{
-    error::{NoMoreElementsNeededError, StreamError},
-    substream::{sink::SubSinkInlet, source::SubSourceOutlet},
-  },
+  error::{NoMoreElementsNeededError, StreamError},
+  substream::{sink::SubSinkInlet, source::SubSourceOutlet},
 };
 
 /// The ports towards the wrapped stream that runs now, and what decides about the next one.

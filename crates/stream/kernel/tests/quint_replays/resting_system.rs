@@ -36,9 +36,8 @@ use fraktor_actor_port::{
   scheduler::{SchedulerTick, TickOutcome},
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
-use fraktor_stream_kernel::{
-  async_time::ManualClock,
-  kernel::{materializer::StreamMaterializer, stage_actor::StreamSupervisor},
+use fraktor_stream_kernel::kernel::{
+  async_time::ManualClock, materializer::StreamMaterializer, stage_actor::StreamSupervisor,
 };
 
 use super::{drive::drive_until, started_supervisor::await_supervisor};

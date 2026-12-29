@@ -47,8 +47,8 @@ use crate::kernel::{
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  tests::QueueBoundary,
 };
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem,
@@ -132,7 +132,7 @@ impl InHandler for SinkIn {
 /// Runs `Source(1 to 5) ~> stage ~> Sink.seq` inside `EventFilter.error(start).intercept` and
 /// returns the elements and the `Error` events whose message starts with `prefix`.
 fn run_logged(prefix: &str, build: impl FnOnce(LogPublisher) -> StageLogic) -> (Vec<i32>, usize) {
-  let mut system = ActorSystem::new("MapAsyncLogging", Arc::new(ChannelBoundary::new()));
+  let mut system = ActorSystem::new("MapAsyncLogging", Arc::new(QueueBoundary::new()));
   let errors: Errors = Arc::default();
   let keep = errors.clone();
   let listener = system.actor_of(Props::new(move || ErrorListener(keep.clone())));

@@ -27,7 +27,7 @@ use fraktor_remote_domain::artery_codec_stage::{
   forgets_banned_recipients, on_decoded_recipient, on_retried_recipient, RecipientRetryAction,
   RECIPIENT_RETRY_INTERVAL_MILLIS,
 };
-use fraktor_stream_kernel::async_time::{StageTimers, TimerKey};
+use fraktor_stream_kernel::kernel::async_time::{StageTimers, TimerKey};
 
 use crate::kernel::{
   envelope::{HeaderRef, LaneEnvelope, PooledFrame},

@@ -26,20 +26,18 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::framing::{FrameLength, StreamId};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::restart::{RestartFlow, RestartSettings},
-  kernel::{
-    attributes::Attributes,
-    dsl::{Flow, Sink, Source},
-    error::StreamError,
-    flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
-    operators::{
-      recover::{RecoverSource, RecoverWithStage},
-      sink::SinkCompletion,
-      MapStage,
-    },
-    traversal::{Keep, NotUsed},
+  attributes::Attributes,
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
+  flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
+  operators::{
+    recover::{RecoverSource, RecoverWithStage},
+    sink::SinkCompletion,
+    MapStage,
   },
+  traversal::{Keep, NotUsed},
 };
 
 use super::{OutboundStopError, TransportShutdownError};

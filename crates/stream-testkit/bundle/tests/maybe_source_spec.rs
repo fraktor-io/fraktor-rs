@@ -20,20 +20,18 @@ extern crate fraktor_actor;
 
 use std::time::Duration;
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    boundary::Publisher,
-    dsl::{Flow, Sink, Source},
-    error::{AbruptStageTerminationError, StreamError},
-    flow_control::{KillSwitch, KillSwitches},
-    graph_ops::GraphFlow,
-    operators::{
-      basic_sources_sinks::{MaybePromise, SinkValue},
-      AccumulateStage,
-    },
-    traversal::{Keep, NotUsed},
+  boundary::Publisher,
+  dsl::{Flow, Sink, Source},
+  error::{AbruptStageTerminationError, StreamError},
+  flow_control::{KillSwitch, KillSwitches},
+  graph_ops::GraphFlow,
+  operators::{
+    basic_sources_sinks::{MaybePromise, SinkValue},
+    AccumulateStage,
   },
+  traversal::{Keep, NotUsed},
 };
 use fraktor_stream_testkit::testkit::TestSubscriber;
 

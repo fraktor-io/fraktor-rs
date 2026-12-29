@@ -19,15 +19,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes,
-    dsl::{Flow, Sink, Source},
-    graph_ops::GraphFragment,
-    shape::{Inlet, Outlet},
-    supervision::SupervisionDecider,
-  },
+  attributes::Attributes,
+  dsl::{Flow, Sink, Source},
+  graph_ops::GraphFragment,
+  shape::{Inlet, Outlet},
+  supervision::SupervisionDecider,
 };
 use fraktor_testkit_itf::replay::StepView;
 use serde::{Deserialize, Serialize};

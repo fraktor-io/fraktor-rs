@@ -23,17 +23,15 @@ use fraktor_actor_port::Clock;
 use portable_atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::GraphInterpreterShell;
-use crate::{
+use crate::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
-  kernel::{
-    error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    shape::{InletId, OutletId},
-    stage::{callback::AsyncCallback, AsyncInput, InHandler, OutHandler, StageContext, StageLogic},
-    stage_actor::{StageActorReceive, StreamSupervisor},
-    sync::Arc,
-    tests::QueueBoundary,
-  },
+  error::StreamError,
+  interpreter::{Connection, GraphInterpreter},
+  shape::{InletId, OutletId},
+  stage::{callback::AsyncCallback, AsyncInput, InHandler, OutHandler, StageContext, StageLogic},
+  stage_actor::{StageActorReceive, StreamSupervisor},
+  sync::Arc,
+  tests::QueueBoundary,
 };
 
 const BUDGET: usize = 4;

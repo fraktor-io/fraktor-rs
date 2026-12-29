@@ -25,21 +25,19 @@ mod flow_split_when_spec;
 
 use std::{sync::Arc, thread::sleep, time::Duration};
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_map::map_async::MapAsyncStage,
-  kernel::{
-    attributes::{Attributes, StreamAttributes, SubscriptionTimeoutMode},
-    boundary::{Publisher, Subscription},
-    dsl::{Flow, Sink, Source},
-    error::StreamError,
-    graph_ops::GraphFragment,
-    materializer::StreamMaterializer,
-    operators::{basic_sources_sinks::SinkValue, windowing::GroupedWeightedStage, FlowStage},
-    shape::{FlowShape, Inlet, Outlet},
-    substream::{prefix_and_tail::PrefixAndTailStage, source::SubSource, SplitStage},
-    supervision::SupervisionDecider,
-    traversal::NotUsed,
-  },
+  attributes::{Attributes, StreamAttributes, SubscriptionTimeoutMode},
+  boundary::{Publisher, Subscription},
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
+  graph_ops::GraphFragment,
+  materializer::StreamMaterializer,
+  operators::{basic_sources_sinks::SinkValue, windowing::GroupedWeightedStage, FlowStage},
+  shape::{FlowShape, Inlet, Outlet},
+  substream::{prefix_and_tail::PrefixAndTailStage, source::SubSource, SplitStage},
+  supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{PublisherEvent, TestPublisher, TestSubscriber};
 

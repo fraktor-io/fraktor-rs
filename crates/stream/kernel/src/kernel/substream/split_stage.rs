@@ -26,18 +26,16 @@ use super::{
   substream_outlet::pull_in,
   SplitDecision,
 };
-use crate::{
+use crate::kernel::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
-  kernel::{
-    attributes::{Attributes, SubscriptionTimeoutAttribute},
-    error::{NoMoreElementsNeededError, StreamError},
-    operators::{FlowStage, SharedCore, TypedFlowStage},
-    shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    supervision::SupervisionDecider,
-    sync::Arc,
-    traversal::NotUsed,
-  },
+  attributes::{Attributes, SubscriptionTimeoutAttribute},
+  error::{NoMoreElementsNeededError, StreamError},
+  operators::{FlowStage, SharedCore, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
+  sync::Arc,
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);

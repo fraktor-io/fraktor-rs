@@ -26,10 +26,10 @@ use core::{
 
 use fraktor_stream_domain::{lifecycle::IteratorCompletion, supervision::SupervisionDirective};
 
-use crate::async_map::StageFuture;
-use crate::kernel::operators::{lazy_future_unfold::FutureSource, SourceStage};
 use crate::kernel::{
+  async_map::StageFuture,
   error::StreamError,
+  operators::{lazy_future_unfold::FutureSource, SourceStage},
   shape::OutletId,
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,

@@ -28,21 +28,19 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_stream_domain::supervision::SupervisionDirective;
 
-use crate::{
+use crate::kernel::{
   async_map::StageFuture,
-  kernel::{
-    attributes::{Attributes, DispatcherAttribute},
-    dsl::Source,
-    error::StreamError,
-    graph_ops::{GraphFragment, GraphStage},
-    operators::SourceStage,
-    shape::{Outlet, OutletId},
-    stage::{CreateContext, OutHandler, StageContext, StageLogic, WakeGate},
-    stage_actor::StreamSupervisor,
-    supervision::SupervisionDecider,
-    sync::{Arc, LockCell},
-    traversal::NotUsed,
-  },
+  attributes::{Attributes, DispatcherAttribute},
+  dsl::Source,
+  error::StreamError,
+  graph_ops::{GraphFragment, GraphStage},
+  operators::SourceStage,
+  shape::{Outlet, OutletId},
+  stage::{CreateContext, OutHandler, StageContext, StageLogic, WakeGate},
+  stage_actor::StreamSupervisor,
+  supervision::SupervisionDecider,
+  sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 const OUT: OutletId = OutletId::new(0);

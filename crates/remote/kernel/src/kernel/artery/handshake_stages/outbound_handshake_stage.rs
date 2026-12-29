@@ -23,14 +23,12 @@ use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_domain::handshake::HandshakePhase;
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::{StageTimers, TimerHandler, TimerKey as StageKey},
-  kernel::{
-    error::StreamError,
-    operators::{FlowStage, TypedFlowStage},
-    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-    traversal::NotUsed,
-  },
+  error::StreamError,
+  operators::{FlowStage, TypedFlowStage},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 use super::{

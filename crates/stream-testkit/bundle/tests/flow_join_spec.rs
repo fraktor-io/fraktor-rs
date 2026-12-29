@@ -25,22 +25,20 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_stream_kernel::{
+use fraktor_stream_kernel::kernel::{
   async_time::FlowWithContext,
-  kernel::{
-    attributes::Attributes,
-    dsl::{Flow, Sink, Source},
-    graph_ops::{
-      junction::{Broadcast, Concat, Interleave, Merge},
-      zip_unzip::Zip,
-      GraphDsl, GraphFlow, GraphFragment,
-    },
-    materializer::StreamMaterializer,
-    operators::{BufferStage, OverflowStrategy},
-    shape::FlowShape,
-    stage::MaterializationEnv,
-    traversal::NotUsed,
+  attributes::Attributes,
+  dsl::{Flow, Sink, Source},
+  graph_ops::{
+    junction::{Broadcast, Concat, Interleave, Merge},
+    zip_unzip::Zip,
+    GraphDsl, GraphFlow, GraphFragment,
   },
+  materializer::StreamMaterializer,
+  operators::{BufferStage, OverflowStrategy},
+  shape::FlowShape,
+  stage::MaterializationEnv,
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe, GraphVecSource};

@@ -16,9 +16,9 @@
 
 //! Per-materialization environment passed to stage creation (`Materializer`).
 
-use crate::{
-  async_time::StageTimerRegistry,
-  kernel::{attributes::Attributes, materializer::StreamMaterializer, stage_actor::StreamSupervisor},
+use crate::kernel::{
+  async_time::StageTimerRegistry, attributes::Attributes, materializer::StreamMaterializer,
+  stage_actor::StreamSupervisor,
 };
 
 /// Resources belonging to one materialization, kept out of reusable blueprints.
