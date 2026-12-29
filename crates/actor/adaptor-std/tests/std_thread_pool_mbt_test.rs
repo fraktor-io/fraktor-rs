@@ -357,10 +357,32 @@ impl Replay {
     Ok(())
   }
 
+  /// Two tasks come one after the other. Returns whether the threads came to rest.
+  ///
+  /// When the two would race, the first one gets its thread before the second one
+  /// comes. So the real pool has one outcome, whatever the model holds.
+  fn burst(&mut self) -> Result<bool> {
+    let races = self.next_task_races();
+    self.submit()?;
+    if races && !self.settle() {
+      return Ok(false);
+    }
+    self.submit()?;
+    Ok(self.settle())
+  }
+
+  /// Whether the next task starts the first thread of a pool without a core. That
+  /// thread takes the task out of the limited queue, so a task right behind it finds
+  /// the queue full or empty. `replayBurst` rules this out by the threads that the
+  /// model counts, and a broken model may count one that has ended.
+  fn next_task_races(&self) -> bool {
+    self.setup.queue_cap.is_some() && self.setup.core == 0 && self.expected_live == 0
+  }
+
   /// The running task that the step picks submits the next one.
   fn submit_from(&mut self, step: &dyn StepView) -> Result {
     let next = self.next_task()?;
-    self.order(step, Order::Submit(next))?;
+    self.order(pick(step, "t")?, Order::Submit(next))?;
     self.record_submit();
     Ok(())
   }
@@ -370,10 +392,10 @@ impl Replay {
     Ok(i64::try_from(self.submitted)?)
   }
 
-  fn release(&mut self, step: &dyn StepView, order: Order) -> Result {
+  fn release(&mut self, task: i64, order: Order) -> Result {
     self.released += 1;
     let is_panic = matches!(order, Order::Panic);
-    self.order(step, order)?;
+    self.order(task, order)?;
     if is_panic {
       self.record_panic();
     } else {
@@ -382,8 +404,7 @@ impl Replay {
     Ok(())
   }
 
-  fn order(&self, step: &dyn StepView, order: Order) -> Result {
-    let task: i64 = pick(step, "t")?;
+  fn order(&self, task: i64, order: Order) -> Result {
     let gate = self.gates.get(&task).ok_or_else(|| io::Error::other(format!("the task {task} does not run")))?;
     Ok(gate.send(order)?)
   }
@@ -461,17 +482,14 @@ impl Replay {
     }
     match step.action_taken() {
       | "replaySubmit" => self.submit()?,
-      | "replayBurst" => {
-        self.submit()?;
-        self.submit()?;
-      },
+      | "replayBurst" => return self.burst(),
       | "replayReenter" => self.submit_from(step)?,
       | "replayRepeat" => {
         self.submit_from(step)?;
-        self.release(step, Order::Return)?;
+        self.release(pick(step, "t")?, Order::Return)?;
       },
-      | "replayFinish" => self.release(step, Order::Return)?,
-      | "replayPanic" => self.release(step, Order::Panic)?,
+      | "replayFinish" => self.release(pick(step, "t")?, Order::Return)?,
+      | "replayPanic" => self.release(pick(step, "t")?, Order::Panic)?,
       | "replayStay" => thread::sleep(dilated(SHORT * 5)),
       | "replayClose" => {
         self.pool()?.shutdown();
@@ -529,6 +547,15 @@ impl Divergence {
       (!model.full && real.full, "a pool without a vacant thread is not full"),
     ];
     differences.into_iter().find_map(|(holds, name)| holds.then_some(name)).unwrap_or("not listed")
+  }
+
+  /// The row of `MUTANTS` that lists this divergence.
+  fn row(&self) -> usize {
+    let difference = self.difference();
+    let row = MUTANTS.iter().position(|(mode, listed, inputs)| {
+      *mode == self.mode && *listed == difference && inputs.split(' ').any(|input| input == self.input)
+    });
+    row.unwrap_or_else(|| panic!("{difference}, which is not listed: {self:#?}"))
   }
 }
 
@@ -765,16 +792,39 @@ const MUTANTS: &[(&str, &str, &str)] = &[
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_thread_pool_rejects_each_mutant() {
-  let mut seen = BTreeSet::new();
-  for found in replay("startBroken", 3000).found {
-    let difference = found.difference();
-    let row = MUTANTS.iter().position(|(mode, listed, inputs)| {
-      *mode == found.mode && *listed == difference && inputs.split(' ').any(|input| input == found.input)
-    });
-    seen.insert(row.unwrap_or_else(|| panic!("{difference}, which is not listed: {found:#?}")));
-  }
+  let seen: BTreeSet<usize> = replay("startBroken", 3000).found.iter().map(Divergence::row).collect();
   for (row, (mode, difference, _)) in MUTANTS.iter().enumerate() {
     let comes_first = row == 0 || MUTANTS[row - 1].0 != *mode;
     assert!(!comes_first || seen.contains(&row), "{mode}: no walk shows that {difference}");
+  }
+}
+
+/// After the panic of the only thread, `PanicCountsTwice` has no thread and still
+/// counts one. So it lets a burst through that `replayBurst` rules out, and the real
+/// pool starts a thread for the first task of it.
+#[test]
+fn a_burst_on_a_miscounted_pool_has_one_outcome() {
+  let setup = Setup { core: 0, max_pool: 2, queue_cap: NonZeroUsize::new(1), core_timeout: false, times_out: true };
+  let after = |running| Observed {
+    running: BTreeSet::from([running]),
+    taken: 3,
+    panicked: BTreeSet::from([1]),
+    threads: BTreeSet::from([1, 3]),
+    ended: 1,
+    full: true,
+    ..Observed::default()
+  };
+  for round in 0..200 {
+    let mut replay = Replay::new(setup);
+    replay.submit().expect("the pool takes the first task");
+    assert!(replay.settle(), "the first task did not run: {:?}", replay.observed);
+    replay.release(1, Order::Panic).expect("the first task runs");
+    assert!(replay.settle(), "the first thread did not end: {:?}", replay.observed);
+    assert!(replay.burst().expect("the pool takes two tasks"), "the burst did not end: {:?}", replay.observed);
+
+    let (mode, input) = ("PanicCountsTwice".to_owned(), "Burst".to_owned());
+    let found = Divergence { mode, input, model: after(3), real: replay.observed.clone() };
+    assert_eq!(MUTANTS[found.row()].1, "a different task runs", "round {round}");
+    assert_eq!(found.real, after(2), "round {round}");
   }
 }
