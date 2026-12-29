@@ -155,6 +155,12 @@ structure journal.replay_session.ReplaySession where
 structure journal.response_order.ResponseOrder where
   delivered : Std.U64
 
+/-- [fraktor_persistence_domain::offset_sequence::OffsetSequence]
+    Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 28:0-30:1
+    Visibility: public -/
+structure offset_sequence.OffsetSequence where
+  last : Std.U64
+
 /-- [fraktor_persistence_domain::persistence_id_scan::PersistenceIdScan]
     Source: 'crates/persistence/domain/src/persistence_id_scan.rs', lines 22:0-31:1
     Visibility: public -/

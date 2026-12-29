@@ -77,3 +77,10 @@ import PersistenceKernelDomain
 #print axioms PersistenceKernelDomain.Proofs.time_uuid_order_spec
 #print axioms PersistenceKernelDomain.Proofs.time_uuid_order_antisymmetric
 #print axioms PersistenceKernelDomain.Proofs.time_uuid_order_transitive
+#print axioms PersistenceKernelDomain.Proofs.offset_reserve_spec
+#print axioms PersistenceKernelDomain.Proofs.offset_recover_spec
+#print axioms PersistenceKernelDomain.Proofs.offset_never_given_out_again
+#print axioms PersistenceKernelDomain.Proofs.offset_visible_iff
+#print axioms PersistenceKernelDomain.Proofs.offset_visible_grows_when_writes_end
+#print axioms PersistenceKernelDomain.Proofs.offset_visible_keeps_when_a_write_begins
+#print axioms PersistenceKernelDomain.Proofs.offset_visible_without_open_writes

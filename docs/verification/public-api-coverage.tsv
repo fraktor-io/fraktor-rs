@@ -807,6 +807,11 @@ pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, pro
 pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::OffsetSequence::last(self) -> u64	stored-value
+pub const fn fraktor_persistence_domain::OffsetSequence::new(last: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::OffsetSequence::recover(self, stored: u64) -> Self	persistence-global-offsets
+pub const fn fraktor_persistence_domain::OffsetSequence::reserve(self, count: u64) -> Option<(u64, Self)>	persistence-global-offsets
+pub const fn fraktor_persistence_domain::OffsetSequence::visible(self, lowest_open: Option<u64>) -> u64	persistence-global-offsets
 pub const fn fraktor_persistence_domain::PersistenceIdScan::after_page(rows: usize, fresh: usize, wrapped: bool, passed: bool) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_domain::PersistenceIdScan::keeps(rows: usize, limit: usize, delivered: bool) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
@@ -2382,6 +2387,7 @@ pub const fraktor_persistence::config::PluginConfigResolver::SNAPSHOT_STORE_FALL
 pub const fraktor_persistence::config::PluginConfigResolver::STATE_FALLBACK_PATH: &str	persistence-hocon-config
 pub const fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize	persistence-adaptor-std-storage
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_domain::OffsetSequence::START: Self	persistence-global-offsets
 pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
 pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
@@ -12753,6 +12759,7 @@ pub struct fraktor_persistence_adaptor_tokio::TokioPluginExecutor	persistence-ad
 pub struct fraktor_persistence_adaptor_tokio::TokioPortFuture<F: Future>	persistence-adaptor-tokio-executor
 pub struct fraktor_persistence_adaptor_tokio::TokioSnapshotStore<S>	persistence-adaptor-tokio-plugin
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
+pub struct fraktor_persistence_domain::OffsetSequence	persistence-global-offsets
 pub struct fraktor_persistence_domain::TimeUuid	persistence-query-cursor
 pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value

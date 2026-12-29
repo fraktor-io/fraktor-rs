@@ -28,6 +28,7 @@ mod durable_state_revision;
 pub mod effector;
 pub mod event_sourcing;
 pub mod journal;
+mod offset_sequence;
 mod persistence_id_name;
 mod persistence_id_scan;
 pub mod plugin_drain;
@@ -36,6 +37,7 @@ pub mod slice;
 mod time_uuid;
 
 pub use durable_state_revision::DurableStateRevision;
+pub use offset_sequence::OffsetSequence;
 pub use persistence_id_name::is_persistence_id;
 pub use persistence_id_scan::PersistenceIdScan;
 pub use query_cursor::QueryCursor;
