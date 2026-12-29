@@ -20,7 +20,7 @@ use core::{error::Error, fmt};
 
 /// Why a [`FrequencyList`](super::FrequencyList) refused a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FrequencyListError {
+pub(crate) enum FrequencyListError {
   /// The list was created without a clock, so it keeps no overall recency.
   /// Pekko throws `UnsupportedOperationException`
   /// (`FrequencyList.scala:172,177,182,188`).

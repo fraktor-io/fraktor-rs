@@ -72,7 +72,7 @@ mod tests;
 /// values takes `O(k log n)` instead of Pekko's `O(k)`. Under dynamic aging,
 /// finding the target bucket walks the buckets forward in constant time per
 /// step, as Pekko does.
-pub struct FrequencyList<A> {
+pub(crate) struct FrequencyList<A> {
   buckets: FrequencyBuckets<A>,
   nodes: BTreeMap<A, Node>,
   overall: Option<OverallRecency<A>>,
@@ -422,13 +422,13 @@ impl<A> FrequencyBuckets<A> {
 
 impl<A: Ord + Clone> FrequencyList<A> {
   /// Creates an empty list without overall recency.
-  pub fn empty(dynamic_aging: bool) -> Self {
+  pub(crate) fn empty(dynamic_aging: bool) -> Self {
     Self::new(dynamic_aging, None)
   }
 
   /// Creates an empty list. With a clock, the list also keeps the overall
   /// recency across all values.
-  pub fn new(dynamic_aging: bool, clock: Option<Arc<dyn Clock>>) -> Self {
+  pub(crate) fn new(dynamic_aging: bool, clock: Option<Arc<dyn Clock>>) -> Self {
     Self {
       buckets: FrequencyBuckets::new(),
       nodes: BTreeMap::new(),
@@ -438,23 +438,23 @@ impl<A: Ord + Clone> FrequencyList<A> {
   }
 
   /// Returns the number of values in the list.
-  pub fn len(&self) -> usize {
+  pub(crate) fn len(&self) -> usize {
     self.nodes.len()
   }
 
   /// Returns whether the list holds no values.
-  pub fn is_empty(&self) -> bool {
+  pub(crate) fn is_empty(&self) -> bool {
     self.nodes.is_empty()
   }
 
   /// Returns whether the list holds the given value.
-  pub fn contains(&self, value: &A) -> bool {
+  pub(crate) fn contains(&self, value: &A) -> bool {
     self.nodes.contains_key(value)
   }
 
   /// Iterates the values from the least to the most frequently updated. Values
   /// with the same frequency come in the order they were last updated.
-  pub fn least_to_most_frequent(&self) -> impl Iterator<Item = &A> {
+  pub(crate) fn least_to_most_frequent(&self) -> impl Iterator<Item = &A> {
     self
       .forward_sequence()
       .flat_map(|bucket| self.buckets.values_of(bucket).into_iter().flat_map(|values| values.values()))
@@ -462,7 +462,7 @@ impl<A: Ord + Clone> FrequencyList<A> {
 
   /// Iterates the values from the most to the least frequently updated. Values
   /// with the same frequency come in the reverse of their last-updated order.
-  pub fn most_to_least_frequent(&self) -> impl Iterator<Item = &A> {
+  pub(crate) fn most_to_least_frequent(&self) -> impl Iterator<Item = &A> {
     self
       .backward_sequence()
       .flat_map(|bucket| self.buckets.values_of(bucket).into_iter().flat_map(|values| values.values().rev()))
@@ -471,21 +471,21 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// Iterates the values from the least to the most recently updated.
   ///
   /// The iterator is empty when the list was created without a clock.
-  pub fn overall_least_to_most_recent(&self) -> impl Iterator<Item = &A> {
+  pub(crate) fn overall_least_to_most_recent(&self) -> impl Iterator<Item = &A> {
     self.overall.iter().flat_map(|overall| overall.by_recency.values().map(|stamped| &stamped.value))
   }
 
   /// Iterates the values from the most to the least recently updated.
   ///
   /// The iterator is empty when the list was created without a clock.
-  pub fn overall_most_to_least_recent(&self) -> impl Iterator<Item = &A> {
+  pub(crate) fn overall_most_to_least_recent(&self) -> impl Iterator<Item = &A> {
     self.overall.iter().flat_map(|overall| overall.by_recency.values().rev().map(|stamped| &stamped.value))
   }
 
   /// Raises the frequency of the value, or adds it at frequency one. When the
   /// list already holds an equal value, it keeps the value it holds and only
   /// moves it, as Pekko keeps the existing node.
-  pub fn update(&mut self, value: A) -> &mut Self {
+  pub(crate) fn update(&mut self, value: A) -> &mut Self {
     match self.nodes.entry(value) {
       | Entry::Occupied(mut entry) => {
         let held_key = entry.key().clone();
@@ -509,7 +509,7 @@ impl<A: Ord + Clone> FrequencyList<A> {
   }
 
   /// Removes the value if the list holds it.
-  pub fn remove(&mut self, value: A) -> &mut Self {
+  pub(crate) fn remove(&mut self, value: A) -> &mut Self {
     if let Some(node) = self.nodes.get(&value).copied() {
       self.remove_node(&value, node);
     }
@@ -519,7 +519,7 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// Removes up to `n` of the least frequent values and returns them from the
   /// least frequent on. Under dynamic aging, each removal records the removed
   /// value's frequency as the new age.
-  pub fn remove_least_frequent(&mut self, n: usize) -> Vec<A> {
+  pub(crate) fn remove_least_frequent(&mut self, n: usize) -> Vec<A> {
     let victims = self.forward_values(n, None);
     victims.into_iter().map(|value| self.remove_least_frequent_node(value)).collect()
   }
@@ -531,21 +531,21 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// skipped raises the age, and removing the skipped value later lowers it.
   /// Values updated after that can sit behind values with a higher priority,
   /// as in Pekko (see the type's documentation).
-  pub fn remove_least_frequent_skipping(&mut self, n: usize, skip: &A) -> Vec<A> {
+  pub(crate) fn remove_least_frequent_skipping(&mut self, n: usize, skip: &A) -> Vec<A> {
     let victims = self.forward_values(n, Some(skip));
     victims.into_iter().map(|value| self.remove_least_frequent_node(value)).collect()
   }
 
   /// Removes up to `n` of the most frequent values and returns them from the
   /// most frequent on.
-  pub fn remove_most_frequent(&mut self, n: usize) -> Vec<A> {
+  pub(crate) fn remove_most_frequent(&mut self, n: usize) -> Vec<A> {
     let victims = self.backward_values(n, None);
     self.remove_values(victims)
   }
 
   /// Skips the values equal to `skip`, then removes up to `n` of the next most
   /// frequent values and returns them from the most frequent on.
-  pub fn remove_most_frequent_skipping(&mut self, n: usize, skip: &A) -> Vec<A> {
+  pub(crate) fn remove_most_frequent_skipping(&mut self, n: usize, skip: &A) -> Vec<A> {
     let victims = self.backward_values(n, Some(skip));
     self.remove_values(victims)
   }
@@ -558,7 +558,7 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// Returns [`FrequencyListError::OverallRecencyNotEnabled`] if the list was
   /// created without a clock, as Pekko throws when overall recency is not
   /// enabled.
-  pub fn remove_overall_least_recent(&mut self, n: usize) -> Result<Vec<A>, FrequencyListError> {
+  pub(crate) fn remove_overall_least_recent(&mut self, n: usize) -> Result<Vec<A>, FrequencyListError> {
     let victims: Vec<A> = self.overall()?.by_recency.values().take(n).map(|stamped| stamped.value.clone()).collect();
     Ok(self.remove_values(victims))
   }
@@ -571,7 +571,7 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// Returns [`FrequencyListError::OverallRecencyNotEnabled`] if the list was
   /// created without a clock, as Pekko throws when overall recency is not
   /// enabled.
-  pub fn remove_overall_most_recent(&mut self, n: usize) -> Result<Vec<A>, FrequencyListError> {
+  pub(crate) fn remove_overall_most_recent(&mut self, n: usize) -> Result<Vec<A>, FrequencyListError> {
     let victims: Vec<A> =
       self.overall()?.by_recency.values().rev().take(n).map(|stamped| stamped.value.clone()).collect();
     Ok(self.remove_values(victims))
@@ -587,7 +587,10 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// Returns [`FrequencyListError::OverallRecencyNotEnabled`] if the list was
   /// created without a clock, as Pekko throws when overall recency is not
   /// enabled.
-  pub fn remove_overall_least_recent_outside(&mut self, duration: Duration) -> Result<Vec<A>, FrequencyListError> {
+  pub(crate) fn remove_overall_least_recent_outside(
+    &mut self,
+    duration: Duration,
+  ) -> Result<Vec<A>, FrequencyListError> {
     let overall = self.overall()?;
     let Some(earliest_kept) = overall.clock.monotonic().checked_sub(duration) else {
       return Ok(Vec::new());
@@ -610,7 +613,7 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// Returns [`FrequencyListError::OverallRecencyNotEnabled`] if the list was
   /// created without a clock, as Pekko throws when overall recency is not
   /// enabled.
-  pub fn remove_overall_most_recent_within(&mut self, duration: Duration) -> Result<Vec<A>, FrequencyListError> {
+  pub(crate) fn remove_overall_most_recent_within(&mut self, duration: Duration) -> Result<Vec<A>, FrequencyListError> {
     let overall = self.overall()?;
     let latest_kept = overall.clock.monotonic().checked_sub(duration);
     let victims: Vec<A> = overall

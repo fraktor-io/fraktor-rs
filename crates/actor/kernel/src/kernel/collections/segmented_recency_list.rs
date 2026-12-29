@@ -17,8 +17,14 @@
 //! A recency list split into segments, for segmented least recently used
 //! eviction.
 
+#[cfg(test)]
+mod list_property_test;
+#[cfg(test)]
+mod list_spec_test;
 mod segmented_recency_list_error;
+#[cfg(test)]
+mod segmented_recency_list_mbt_test;
 mod segmented_recency_list_value;
 
-pub use segmented_recency_list_error::SegmentedRecencyListError;
-pub use segmented_recency_list_value::SegmentedRecencyList;
+pub(crate) use segmented_recency_list_error::SegmentedRecencyListError;
+pub(crate) use segmented_recency_list_value::SegmentedRecencyList;

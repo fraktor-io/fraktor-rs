@@ -2,7 +2,7 @@
 
 [English](issue-1203-kernel-module-visibility.md) | 日本語
 
-[#1203](https://github.com/fraktor-io/fraktor-rs/issues/1203) は、起票時点で他クレートの製品コードから使われていなかった `pub` の kernel モジュール 29 個を挙げ、それぞれに 1 つの決定を求めている。このページはその決定を記録する。起票後に使われ始めたモジュールがあるため、利用箇所は `c38fcf2ff4` で数え直した。
+[#1203](https://github.com/fraktor-io/fraktor-rs/issues/1203) は、起票時点で他クレートの製品コードから使われていなかった `pub` の kernel モジュール 29 個を挙げ、それぞれに 1 つの決定を求めている。このページはその決定を記録する。起票後に使われ始めたモジュールがあるため、利用箇所は `c38fcf2ff4` で数え直した。`collections` の利用箇所は `0bd764f5e8` でもう一度数えた。
 
 次のどれかに当てはまるモジュールは公開とし、それ以外は内部とする。
 
@@ -54,13 +54,31 @@ Pekko のファイルは `actor/src/main/scala/org/apache/pekko/util/` にある
 | `wildcard_index` | 公開 | `fraktor-remote-kernel` が使う（`large_message/large_message_router.rs:29`）。`WildcardIndexError` は `DeployError::Index` と `LargeMessageError::InvalidDestination` に現れる。 |
 | `double_linked_list` | 内部（変更済み） | `@InternalApi private[pekko]`（`DoubleLinkedList.scala:22-27`）。 |
 | `immutable_int_map` | 内部（変更済み） | `@InternalApi private[pekko]`（`ImmutableIntMap.scala:24-36`）。 |
-| `recency_list` | 内部（未変更） | `@InternalApi`（`RecencyList.scala:40-46`）。 |
-| `frequency_list` | 内部（未変更） | 内部 API（`FrequencyList.scala:54`）。 |
-| `segmented_recency_list` | 内部（未変更） | 内部 API（`SegmentedRecencyList.scala:44`）。 |
+| `recency_list` | 内部（変更済み） | `@InternalApi private[pekko]`（`RecencyList.scala:25-26,46-47`）。 |
+| `frequency_list` | 内部（変更済み） | `@InternalApi private[pekko]`（`FrequencyList.scala:25-26,63-64`）。 |
+| `segmented_recency_list` | 内部（変更済み） | `@InternalApi private[pekko]`（`SegmentedRecencyList.scala:25-26,50-51`）。 |
 | `index` | 公開 | Pekko の公開クラス（`Index.scala:27,205`）。 |
-| `message_buffer` | 公開 | Pekko の公開クラス（`MessageBuffer.scala:24`）。 |
+| `message_buffer` | 公開 | Pekko の公開クラス（`MessageBuffer.scala:24,184`）。 |
 | `bounded_blocking_queue` | 公開 | Pekko の公開クラス（`BoundedBlockingQueue.scala:27`）。 |
 
-`recency_list`、`frequency_list`、`segmented_recency_list` はまだ変更していない。これらの再生は凍結された `fixture` 登録である。再生をクレート内へ移すと `test` が変わるため、`xtask mbt-replay-policy` が同じ変更での `quint-connect` への移行を求める。`interface` の仕様も、その変更で `0.2.x` 形式の `boundary` に書き直す。
+### actor kernel の外からの利用
 
-内部にしたモジュールは、kernel の製品コードからまだ呼ばれていない。Pekko のユーティリティの移植として残し、`#[expect(dead_code, reason = "...")]` を付けた。不要になった時点でビルドが失敗するので、外し忘れない。
+他クレートの製品コードで `collections` を使うのは、`fraktor-remote-kernel` の次の 3 ファイルである。例、fuzz ワークスペース、CodSpeed ワークスペースは `collections` を使わない。
+
+| 利用箇所 | 使う項目 |
+| --- | --- |
+| `crates/remote/kernel/src/kernel/compress/hit_counter.rs:22` | `frequency_sketch::{FastFrequencySketch, FastFrequencySketchSettings}` |
+| `crates/remote/kernel/src/kernel/large_message/large_message_router.rs:29` | `wildcard_index::WildcardIndex` |
+| `crates/remote/kernel/src/kernel/large_message/large_message_error.rs:21` | `wildcard_index::WildcardIndexError` |
+
+このため `collections`、`frequency_sketch`、`wildcard_index` は `pub` のままとし、こうした利用箇所がないサブモジュールだけを内部にした。`fraktor-remote-kernel` の変更は要らない。
+
+### `frequency_sketch` の項目
+
+`FastFrequencySketch` と `FastFrequencySketchSettings` は公開とする。これらの公開シグネチャに現れる `StringHashCode`、`FrequencySketchHasher`、`FrequencySketchError` も公開とする。`FrequencySketch`、`FrequencySketchSettings`、`StringHasher` は内部とする。使うのは試験だけで、Pekko もスケッチを `@InternalApi private[pekko]` とする（`FrequencySketch.scala:44-45,129-130`）。この 3 つはまだ変更していない。試験の 1 つがグローバルアロケーターを差し替えるため、専用の試験バイナリが要り、そのままではクレート内へ移せない。
+
+### 内部にしたモジュールの契約
+
+`recency_list`、`frequency_list`、`segmented_recency_list` の仕様は、`0.2.x` 形式の `boundary` 仕様である。再生は `quint-connect` でクレート内から動かし、否定対照は仕様の中の run として持つ。
+
+内部にしたモジュールは、kernel の製品コードからまだ呼ばれていない。Pekko のユーティリティの移植として残し、`#[expect(dead_code, unused_imports, reason = "...")]` を付けた。不要になった時点でビルドが失敗するので、外し忘れない。

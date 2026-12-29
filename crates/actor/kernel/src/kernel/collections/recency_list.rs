@@ -16,6 +16,10 @@
 
 //! A list that orders values by how recently they were updated.
 
+#[cfg(test)]
+mod list_spec_test;
+#[cfg(test)]
+mod recency_list_mbt_test;
 mod recency_list_value;
 
-pub use recency_list_value::RecencyList;
+pub(crate) use recency_list_value::RecencyList;

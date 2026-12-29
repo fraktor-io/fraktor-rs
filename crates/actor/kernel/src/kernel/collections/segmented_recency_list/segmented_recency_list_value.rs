@@ -49,7 +49,7 @@ mod tests;
 /// therefore need `Ord` instead of a hash. Each placement, lookup and removal
 /// takes logarithmic time, so an operation that demotes or removes `k` values
 /// takes `O(k log n)` instead of Pekko's `O(k)`.
-pub struct SegmentedRecencyList<A> {
+pub(crate) struct SegmentedRecencyList<A> {
   limits: SegmentLimits,
   segments: Vec<BTreeMap<u64, A>>,
   nodes: BTreeMap<A, Node>,
@@ -114,7 +114,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// # Errors
   ///
   /// Returns [`SegmentedRecencyListError::NoSegment`] if `limits` is empty.
-  pub fn empty(limits: &[usize]) -> Result<Self, SegmentedRecencyListError> {
+  pub(crate) fn empty(limits: &[usize]) -> Result<Self, SegmentedRecencyListError> {
     Self::new(limits, None)
   }
 
@@ -124,7 +124,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// # Errors
   ///
   /// Returns [`SegmentedRecencyListError::NoSegment`] if `limits` is empty.
-  pub fn new(limits: &[usize], clock: Option<Arc<dyn Clock>>) -> Result<Self, SegmentedRecencyListError> {
+  pub(crate) fn new(limits: &[usize], clock: Option<Arc<dyn Clock>>) -> Result<Self, SegmentedRecencyListError> {
     let limits = SegmentLimits::new(limits)?;
     Ok(Self {
       segments: (0..limits.segment_count()).map(|_| BTreeMap::new()).collect(),
@@ -136,12 +136,12 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   }
 
   /// Returns the number of values in all segments.
-  pub fn len(&self) -> usize {
+  pub(crate) fn len(&self) -> usize {
     self.nodes.len()
   }
 
   /// Returns whether the list holds no values.
-  pub fn is_empty(&self) -> bool {
+  pub(crate) fn is_empty(&self) -> bool {
     self.nodes.is_empty()
   }
 
@@ -150,12 +150,12 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// # Panics
   ///
   /// Panics if `level` is not a segment of this list.
-  pub fn len_of(&self, level: usize) -> usize {
+  pub(crate) fn len_of(&self, level: usize) -> usize {
     self.segments[level].len()
   }
 
   /// Returns whether the list holds the given value.
-  pub fn contains(&self, value: &A) -> bool {
+  pub(crate) fn contains(&self, value: &A) -> bool {
     self.nodes.contains_key(value)
   }
 
@@ -165,7 +165,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// # Panics
   ///
   /// Panics if `level` is not a segment of this list.
-  pub fn least_to_most_recent_of(&self, level: usize) -> impl Iterator<Item = &A> {
+  pub(crate) fn least_to_most_recent_of(&self, level: usize) -> impl Iterator<Item = &A> {
     self.segments[level].values()
   }
 
@@ -174,7 +174,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   ///
   /// When the list already holds an equal value, it keeps the value it holds
   /// and only moves it, as Pekko keeps the existing node.
-  pub fn update(&mut self, value: A) -> &mut Self {
+  pub(crate) fn update(&mut self, value: A) -> &mut Self {
     match self.nodes.get(&value).copied() {
       | Some(node) => self.promote(&value, node),
       | None => self.insert(value),
@@ -188,7 +188,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// The protected segments first demote what they hold over their own
   /// limits, from the highest level down, so the removed values all come from
   /// the probationary segment.
-  pub fn remove_least_recent_over_limit(&mut self) -> Vec<A> {
+  pub(crate) fn remove_least_recent_over_limit(&mut self) -> Vec<A> {
     if self.len() <= self.limits.total() {
       return Vec::new();
     }
@@ -210,7 +210,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// Returns [`SegmentedRecencyListError::OverallRecencyNotEnabled`] if the
   /// list was created without a clock, as Pekko throws when overall recency is
   /// not enabled.
-  pub fn remove_overall_least_recent_outside(
+  pub(crate) fn remove_overall_least_recent_outside(
     &mut self,
     duration: Duration,
   ) -> Result<Vec<A>, SegmentedRecencyListError> {
@@ -239,7 +239,7 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// Returns [`SegmentedRecencyListError::NoSegment`] if `limits` is empty, and
   /// [`SegmentedRecencyListError::SegmentCountChanged`] if it does not have one
   /// limit per segment. The list then keeps its limits.
-  pub fn update_limits(&mut self, limits: &[usize]) -> Result<(), SegmentedRecencyListError> {
+  pub(crate) fn update_limits(&mut self, limits: &[usize]) -> Result<(), SegmentedRecencyListError> {
     let limits = SegmentLimits::new(limits)?;
     if limits.segment_count() != self.segments.len() {
       return Err(SegmentedRecencyListError::SegmentCountChanged {

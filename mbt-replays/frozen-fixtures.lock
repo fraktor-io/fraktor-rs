@@ -292,8 +292,6 @@ mbt-replays/fatal-delivery.json
 mbt-replays/forward-trace-reverse-draft-allowed.json
 mbt-replays/forward-trace-unpinned-ref-allowed.json
 mbt-replays/forward-trace.json
-mbt-replays/frequency-list-mutants.json
-mbt-replays/frequency-list.json
 mbt-replays/gha-expr-negative.json
 mbt-replays/gha-expr.json
 mbt-replays/heavy-dispatch-failed-rerun.json
@@ -457,8 +455,6 @@ mbt-replays/quint-shards-balance.json
 mbt-replays/quint-shards-leaves-out-when-all.json
 mbt-replays/quint-shards-publishes-without-every.json
 mbt-replays/quint-shards.json
-mbt-replays/recency-list-mutants.json
-mbt-replays/recency-list.json
 mbt-replays/remote-compression-mutants.json
 mbt-replays/remote-compression.json
 mbt-replays/remote-control-junction-mutants.json
@@ -524,8 +520,6 @@ mbt-replays/scope-select-docs-ignored.json
 mbt-replays/scope-select-empty-as-docs.json
 mbt-replays/scope-select-rust-ignored.json
 mbt-replays/scope-select.json
-mbt-replays/segmented-recency-list-mutants.json
-mbt-replays/segmented-recency-list.json
 mbt-replays/serialization-extension-creation-mutants.json
 mbt-replays/serialization-extension-creation.json
 mbt-replays/shutdown-handler-setup-controls.json

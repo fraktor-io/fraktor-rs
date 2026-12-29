@@ -44,7 +44,7 @@ mod tests;
 /// reads the kernel's monotonic [`Clock`] port and subtracts the window from
 /// that [`Duration`] itself. A window that reaches before the clock's epoch
 /// covers every update.
-pub struct RecencyList<A> {
+pub(crate) struct RecencyList<A> {
   clock: Arc<dyn Clock>,
   next_sequence: u64,
   sequence_of: BTreeMap<A, u64>,
@@ -58,22 +58,22 @@ struct Entry<A> {
 
 impl<A: Ord + Clone> RecencyList<A> {
   /// Creates an empty list that stamps updates with the given clock.
-  pub fn new(clock: Arc<dyn Clock>) -> Self {
+  pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
     Self { clock, next_sequence: 0, sequence_of: BTreeMap::new(), by_recency: BTreeMap::new() }
   }
 
   /// Returns the number of values in the list.
-  pub fn len(&self) -> usize {
+  pub(crate) fn len(&self) -> usize {
     self.sequence_of.len()
   }
 
   /// Returns whether the list holds no values.
-  pub fn is_empty(&self) -> bool {
+  pub(crate) fn is_empty(&self) -> bool {
     self.sequence_of.is_empty()
   }
 
   /// Returns whether the list holds the given value.
-  pub fn contains(&self, value: &A) -> bool {
+  pub(crate) fn contains(&self, value: &A) -> bool {
     self.sequence_of.contains_key(value)
   }
 
@@ -82,7 +82,7 @@ impl<A: Ord + Clone> RecencyList<A> {
   ///
   /// When the list already holds an equal value, it keeps the value it holds
   /// and only moves it, as Pekko keeps the existing node.
-  pub fn update(&mut self, value: A) -> &mut Self {
+  pub(crate) fn update(&mut self, value: A) -> &mut Self {
     let timestamp = self.clock.monotonic();
     let sequence = self.next_sequence;
     self.next_sequence += 1;
@@ -95,7 +95,7 @@ impl<A: Ord + Clone> RecencyList<A> {
   }
 
   /// Removes the value if the list holds it.
-  pub fn remove(&mut self, value: &A) -> &mut Self {
+  pub(crate) fn remove(&mut self, value: &A) -> &mut Self {
     if let Some(sequence) = self.sequence_of.remove(value) {
       self.by_recency.remove(&sequence);
     }
@@ -103,37 +103,37 @@ impl<A: Ord + Clone> RecencyList<A> {
   }
 
   /// Iterates the values from the least to the most recently updated.
-  pub fn least_to_most_recent(&self) -> impl Iterator<Item = &A> {
+  pub(crate) fn least_to_most_recent(&self) -> impl Iterator<Item = &A> {
     self.by_recency.values().map(|entry| &entry.value)
   }
 
   /// Iterates the values from the most to the least recently updated.
-  pub fn most_to_least_recent(&self) -> impl Iterator<Item = &A> {
+  pub(crate) fn most_to_least_recent(&self) -> impl Iterator<Item = &A> {
     self.by_recency.values().rev().map(|entry| &entry.value)
   }
 
   /// Removes up to `n` of the least recent values and returns them from the
   /// least recent on.
-  pub fn remove_least_recent(&mut self, n: usize) -> Vec<A> {
+  pub(crate) fn remove_least_recent(&mut self, n: usize) -> Vec<A> {
     self.remove_least_recent_skipping(n, 0)
   }
 
   /// Skips the `skip` least recent values, then removes up to `n` of the next
   /// ones and returns them from the least recent on.
-  pub fn remove_least_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A> {
+  pub(crate) fn remove_least_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A> {
     let sequences: Vec<u64> = self.by_recency.keys().skip(skip).take(n).copied().collect();
     self.remove_sequences(sequences)
   }
 
   /// Removes up to `n` of the most recent values and returns them from the
   /// most recent on.
-  pub fn remove_most_recent(&mut self, n: usize) -> Vec<A> {
+  pub(crate) fn remove_most_recent(&mut self, n: usize) -> Vec<A> {
     self.remove_most_recent_skipping(n, 0)
   }
 
   /// Skips the `skip` most recent values, then removes up to `n` of the next
   /// ones and returns them from the most recent on.
-  pub fn remove_most_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A> {
+  pub(crate) fn remove_most_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A> {
     let sequences: Vec<u64> = self.by_recency.keys().rev().skip(skip).take(n).copied().collect();
     self.remove_sequences(sequences)
   }
@@ -141,7 +141,7 @@ impl<A: Ord + Clone> RecencyList<A> {
   /// Removes the values last updated earlier than `duration` before now and
   /// returns them from the least recent on. A value updated exactly
   /// `duration` before now stays.
-  pub fn remove_least_recent_outside(&mut self, duration: Duration) -> Vec<A> {
+  pub(crate) fn remove_least_recent_outside(&mut self, duration: Duration) -> Vec<A> {
     let Some(earliest_kept) = self.clock.monotonic().checked_sub(duration) else {
       return Vec::new();
     };
@@ -157,7 +157,7 @@ impl<A: Ord + Clone> RecencyList<A> {
   /// Removes the values last updated later than `duration` before now and
   /// returns them from the most recent on. A value updated exactly `duration`
   /// before now stays.
-  pub fn remove_most_recent_within(&mut self, duration: Duration) -> Vec<A> {
+  pub(crate) fn remove_most_recent_within(&mut self, duration: Duration) -> Vec<A> {
     let latest_kept = self.clock.monotonic().checked_sub(duration);
     let sequences: Vec<u64> = self
       .by_recency

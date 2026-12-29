@@ -69,7 +69,6 @@ check_module!(
   IndexOutOfBoundsError,
   MarkNotSupportedError,
 );
-check_module!(collections::frequency_list, FrequencyList<u8>);
 check_module!(
   collections::frequency_sketch,
   FrequencySketch<str>,
@@ -81,8 +80,6 @@ check_module!(
 );
 check_module!(collections::message_buffer, MessageBuffer<u8, u16>, MessageBufferMap<u32, u8, u16>);
 check_module!(timing::pretty_duration, PrettyDurationInput);
-check_module!(collections::recency_list, RecencyList<u8>);
-check_module!(collections::segmented_recency_list, SegmentedRecencyList<u8>);
 
 #[test]
 fn frequency_sketch_hasher() {

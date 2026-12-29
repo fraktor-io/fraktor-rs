@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/segmented_recency_list_boundary.qnt",
+  "main": "segmented_recency_list_boundary",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 60
+}

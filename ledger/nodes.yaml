@@ -4025,8 +4025,8 @@ nodes:
     passing: 3
     excluded: []
   rust:
-    crate: fraktor-actor
-    test_file: crates/actor/bundle/tests/frequency_list_spec.rs
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/collections/frequency_list/list_spec_test.rs
   goal: G0issue128
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/FrequencySketchSpec.scala
@@ -5922,8 +5922,8 @@ nodes:
     passing: 1
     excluded: []
   rust:
-    crate: fraktor-actor
-    test_file: crates/actor/bundle/tests/recency_list_spec.rs
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/collections/recency_list/list_spec_test.rs
   goal: G0issue124
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/ReflectSpec.scala
@@ -6456,8 +6456,8 @@ nodes:
     passing: 4
     excluded: []
   rust:
-    crate: fraktor-actor
-    test_file: crates/actor/bundle/tests/segmented_recency_list_spec.rs
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/collections/segmented_recency_list/list_spec_test.rs
   goal: G0issue126
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala

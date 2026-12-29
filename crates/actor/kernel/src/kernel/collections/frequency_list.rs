@@ -17,7 +17,13 @@
 //! A list that orders values by how often they were updated.
 
 mod frequency_list_error;
+#[cfg(test)]
+mod frequency_list_mbt_test;
 mod frequency_list_value;
+#[cfg(test)]
+mod list_property_test;
+#[cfg(test)]
+mod list_spec_test;
 
-pub use frequency_list_error::FrequencyListError;
-pub use frequency_list_value::FrequencyList;
+pub(crate) use frequency_list_error::FrequencyListError;
+pub(crate) use frequency_list_value::FrequencyList;
