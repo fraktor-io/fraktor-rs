@@ -2917,10 +2917,10 @@ nodes:
     module: actor-tests
     class: ConsistentHashSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'ConsistentHashSpec.scala:37-81 has seven cases.'
   needs:
     testkit: []
     premise_flags: []
@@ -2928,14 +2928,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/consistent_hash_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/routing/ConsistentHashingRouterSpec.scala
   name: actor-tests:ConsistentHashingRouterSpec
   kind: test

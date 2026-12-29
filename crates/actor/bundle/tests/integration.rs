@@ -124,6 +124,7 @@ mod circuit_breaker_test;
 mod configured_local_routing_spec;
 mod consistency_spec;
 mod consistent_hash_property_test;
+mod consistent_hash_spec;
 mod consistent_hashing_router_spec;
 mod context_stash_test;
 mod control_aware_dispatcher_spec;
