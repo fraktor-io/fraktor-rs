@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_remote_kernel::kernel::{
   control::{ControlPayload, ProtoWriter},
-  serialization::remote_deployment::{DaemonMsgCreate, RemoteDeploymentAllowList},
+  serialization::remote_deployment::{Config, DaemonMsgCreate, RemoteDeploymentAllowList},
 };
 
 use crate::{create_data, factories, path_data, Node, WireProps};
@@ -657,4 +657,37 @@ fn daemon_msg_create_config_with_a_text_that_is_no_substitution_is_refused() {
   section.settings.insert(String::from("a"), DeploymentValue::List(vec![merge]));
   let error = write(&node, &section).expect_err("a merge in a list");
   assert!(error.to_string().contains("key [a]: a list holds a merge"), "{error}");
+}
+
+/// `Config.equals` of config 1.4.9, which `MiscMessageSerializerSpec.scala:205` calls: a number counts by its value.
+/// The answers are those of the published jar.
+#[test]
+fn daemon_msg_create_config_compares_numbers_by_value() {
+  let node = node();
+  let read = |hocon: &str| {
+    let read = node.serialization.deserialize(hocon.as_bytes(), MISC, "CF").expect("a Config");
+    read.downcast_ref::<Config>().expect("a Config").clone()
+  };
+  for (left, right, equal) in [
+    ("a = 2.0", "a = 2", true),
+    ("a = 1.50", "a = 1.5", true),
+    ("a = 007", "a = 7", true),
+    ("a = 0.0", "a = -0.0", true),
+    ("a = [{b = 1.0}]", "a = [{b = 1}]", true),
+    ("a = 9223372036854775808", "a = \"9223372036854775808\"", true),
+    ("a = 9007199254740993", "a = 9007199254740992.0", false),
+    ("a = 2", "a = \"2\"", false),
+    ("a = true", "a = \"true\"", false),
+    ("a = null", "a = \"null\"", false),
+    ("a = null", "", false),
+    ("a = {}", "", false),
+  ] {
+    assert_eq!(read(left) == read(right), equal, "{left} == {right}");
+  }
+
+  // One that cannot be written compares as it is.
+  let malformed = |text: &str| Config::new([(String::from("a"), DeploymentValue::Number(String::from(text)))].into());
+  assert_eq!(malformed("x"), malformed("x"));
+  assert_ne!(malformed("x"), malformed("y"));
+  assert_ne!(malformed("x"), malformed("1"));
 }
