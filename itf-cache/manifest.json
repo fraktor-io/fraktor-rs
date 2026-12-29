@@ -17232,6 +17232,34 @@
       "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
       "itf_json_hash": "51eac4056d5572f505af7276fb217b3f0de7b9e124c3ffc101cd5081bd722f7c"
     },
+    "include_budget_boundary/init": {
+      "spec": "crates/config/domain/specs/boundary/include_budget_boundary.qnt",
+      "trace": "itf-cache/traces/include_budget_boundary/init.itf.json",
+      "kind": "run",
+      "main": "include_budget_boundary",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "16fd8a8e632e3f0f291b16f3402c989929132da4613b086cca9534c7f2566bd0",
+      "itf_json_hash": "e1cd2bb88f70496610c55bdc1832171aeffd270257bc4327ef689349a3008922"
+    },
+    "include_budget_boundary/mutantStep": {
+      "spec": "crates/config/domain/specs/boundary/include_budget_boundary.qnt",
+      "trace": "itf-cache/traces/include_budget_boundary/mutantStep.itf.json",
+      "kind": "run",
+      "main": "include_budget_boundary",
+      "init": "init",
+      "step": "mutantStep",
+      "seed": "0x2879",
+      "max_samples": 8,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "16fd8a8e632e3f0f291b16f3402c989929132da4613b086cca9534c7f2566bd0",
+      "itf_json_hash": "2c48ce09379a8b46b9ec113c03d3ca0c75c4e5f083e6fd5b73e7f2533346608a"
+    },
     "index_reentry_impl/index_mbt_clear-leaves-entries": {
       "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",
       "trace": "itf-cache/traces/index_reentry_impl/index_mbt_clear-leaves-entries.itf.json",

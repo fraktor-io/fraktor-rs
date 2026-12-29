@@ -5,6 +5,10 @@ upstream:
   name: lightbend-config
   tag: v1.4.9
   license: Apache-2.0
+quint:
+  specs:
+    - spec: crates/config/domain/specs/boundary/include_budget_boundary.qnt
+      model_internal: [init, record, enter, leave, consume, step, mutantEnter, mutantLeave, mutantConsume, mutantStep]
 scenarios:
   SCN-CINC-001:
     quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
@@ -22,12 +26,20 @@ scenarios:
     lean_theorems: [fraktor_config_domain.opt_in_accepts_valid]
     upstream_sources: []
   SCN-CINC-004:
-    quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
+    quint_runs: [depthLimitTest]
+    quint_invariants: [invariant]
+    mbt_replays: [mbt-replays/config-include-budget.json]
     rust_tests: [crates/config/domain/tests/config_include_test.rs::include_depth_stops_at_its_maximum_and_comes_back_when_a_document_closes]
     lean_theorems: [fraktor_config_domain.include_enter_iff, fraktor_config_domain.include_leave_iff, fraktor_config_domain.include_depth_le_max, fraktor_config_domain.include_enter_leave_id]
     upstream_sources: []
   SCN-CINC-005:
-    quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
+    quint_runs: [cumulativeBytesTest]
+    quint_invariants: [invariant]
+    mbt_replays: [mbt-replays/config-include-budget.json]
     rust_tests: [crates/config/domain/tests/config_include_test.rs::included_bytes_add_up_over_all_documents_and_stop_at_their_maximum, crates/config/domain/tests/config_include_test.rs::the_largest_numbers_do_not_wrap_around]
     lean_theorems: [fraktor_config_domain.include_consume_iff, fraktor_config_domain.include_bytes_le_max]
     upstream_sources: []
+negative_control_runs:
+  - run: mutantsBreakContractTest
+    breaks: [invariant]
+    ears: [EARS-CINC-005, EARS-CINC-006, EARS-CINC-007]

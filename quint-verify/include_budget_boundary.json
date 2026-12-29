@@ -1,0 +1,9 @@
+{
+  "spec": "crates/config/domain/specs/boundary/include_budget_boundary.qnt",
+  "main": "include_budget_boundary",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 90
+}

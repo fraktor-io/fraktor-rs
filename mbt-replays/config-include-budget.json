@@ -1,0 +1,19 @@
+{
+  "spec": "crates/config/domain/specs/boundary/include_budget_boundary.qnt",
+  "source": "crates/config/kernel/tests/quint_replays/include_budget_mbt_test.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-config-domain",
+  "target_files": [
+    "crates/config/domain/src/include/include_budget.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "config-include-budget-mutants"
+  ],
+  "package": "fraktor-config-kernel",
+  "target": "quint_replays",
+  "test": "include_budget_mbt_test::include_budget_matches_quint",
+  "job": "quint",
+  "step": "Config kernel MBT"
+}
