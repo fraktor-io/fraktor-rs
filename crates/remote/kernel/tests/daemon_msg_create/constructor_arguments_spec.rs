@@ -222,8 +222,13 @@ fn daemon_msg_create_with_the_pool_of_a_section() {
     within: DeploySetting::Given(Duration::from_millis(1500)),
     ..DeploymentSection::empty()
   };
-  let router =
-    DeployedRouter::Pool { kind: PoolKind::Random, nr_of_instances: 3, resizer: None, use_pool_dispatcher: false };
+  let router = DeployedRouter::Pool {
+    kind: PoolKind::Random,
+    nr_of_instances: 3,
+    resizer: None,
+    use_pool_dispatcher: false,
+    routee_placement: None,
+  };
   let deploy = Deploy { section, router, ..Deploy::default() };
   let supervisor = node.system.dead_letters();
   let read = node.round_trip(&DaemonMsgCreate::new(props(&node, MY_ACTOR, vec![]), deploy.clone(), "foo", supervisor));

@@ -407,6 +407,7 @@ fn be_overridable_in_explicit_deployment_read_from_a_section() {
       nr_of_instances: 12,
       resizer: None,
       use_pool_dispatcher: false,
+      routee_placement: None,
     },
     ..Deploy::default()
   };

@@ -22,15 +22,19 @@
 
 extern crate fraktor_remote_testkit;
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, ptr, time::Duration};
 
 use fraktor_actor_domain::actor::{Address, DeploySetting};
 use fraktor_actor_kernel::kernel::{
   actor::deploy::{
     CustomRouterRegistry, Deploy, DeployError, DeployedRouter, Deployer, DeploymentSection, DeploymentValue,
-    NumberOfInstances, RouterSelection,
+    NumberOfInstances, OptimalSizeExploringResizerSection, RouterSelection,
   },
-  routing::router_config::{PoolKind, RouterConfig},
+  actor::Props,
+  routing::{
+    router_config::{PoolKind, RouterConfig},
+    DefaultOptimalSizeExploringResizer,
+  },
 };
 use fraktor_remote_kernel::kernel::{
   remote_deployer::{RemoteDeployer, RemoteScope},
@@ -99,11 +103,47 @@ fn be_able_to_parse_deployment_with_specified_remote_nodes() {
 fn target_nodes_wrap_a_pool_and_keep_their_order_and_repeats() {
   let nodes = texts(&[GROMIT, WALLACE, GROMIT]);
   let deployment = deployed(section(RouterSelection::RandomPool, &[("target.nodes", nodes)]));
-  let DeployedRouter::PoolConfig(pool) = &deployment.router else { panic!("a pool: {:?}", deployment.router) };
-  let remote = RemoteRouterConfig::from_pool(pool).expect("a remote pool");
+  let DeployedRouter::PoolConfig(pool) = deployment.router.in_code() else { panic!("a pool: {:?}", deployment.router) };
+  let remote = RemoteRouterConfig::from_pool(&pool).expect("a remote pool");
   assert_eq!(remote.local(), &RouterConfig::new(PoolKind::Random, 3));
   assert_eq!(remote.nodes(), [on("gromit"), on("wallace"), on("gromit")]);
   assert_eq!(deployment.scope, DeploySetting::NotGiven);
+}
+
+/// A pool with target nodes keeps what a pool of a section does with an exploring resizer: each router that the section
+/// heads explores on its own, and begins at the first node.
+#[test]
+fn an_exploring_resizer_is_fresh_for_each_layering_of_a_pool_with_target_nodes() {
+  let exploring = OptimalSizeExploringResizerSection { enabled: true.into(), ..Default::default() };
+  let written = DeploymentSection {
+    optimal_size_exploring_resizer: exploring.into(),
+    ..section(RouterSelection::RoundRobinPool, &[("target.nodes", texts(&[WALLACE, GROMIT]))])
+  };
+  let deployer = RemoteDeployer::from_sections([("/service/*".to_owned(), written)], &CustomRouterRegistry::new());
+  let deployer = deployer.expect("a valid section");
+  let layered = |path: &str| {
+    let deploy = deployer.lookup_path(path).expect("the wildcard names the path");
+    let props = Props::empty().with_deploy(deploy).expect("the routers layer");
+    assert_eq!(props.deploy().router, deploy.router, "the pool reads back equal");
+    props
+  };
+  let (first, second) = (layered("/service/a"), layered("/service/b"));
+  let shared = first.clone();
+
+  let pool = |props: &Props| props.router().expect("a pool").clone();
+  let resizer = |props: &Props| {
+    let pool = pool(props);
+    let resizer = pool.resizer().and_then(|resizer| resizer.downcast_ref::<DefaultOptimalSizeExploringResizer>());
+    ptr::from_ref(resizer.expect("an exploring resizer"))
+  };
+  assert!(!ptr::eq(resizer(&first), resizer(&second)), "each layering explores on its own");
+  assert!(ptr::eq(resizer(&first), resizer(&shared)), "one recipe shares its pool");
+  for props in [&first, &second] {
+    let pool = pool(props);
+    assert_eq!(RemoteRouterConfig::from_pool(&pool).expect("a remote pool").nodes(), [on("wallace"), on("gromit")]);
+    let (name, _) = pool.routee_placement().expect("a remote pool").next_routee_deploy(DeployedRouter::NoRouter);
+    assert_eq!(name, "c1");
+  }
 }
 
 /// `RemoteDeployer.scala:42`.

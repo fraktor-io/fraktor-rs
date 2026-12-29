@@ -255,6 +255,7 @@ fn config_pool(resizer: Option<super::DefaultResizer>) -> Deploy {
       nr_of_instances: 4,
       resizer: resizer.map(super::DeployedResizer::Default),
       use_pool_dispatcher: true,
+      routee_placement: None,
     },
     ..deploy_value("/config")
   }

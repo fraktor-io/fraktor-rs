@@ -68,6 +68,9 @@ pub enum DeployedRouter {
     /// Whether the pool uses the pool dispatcher. Balancing pools
     /// never do: the original's constructor does not read it.
     use_pool_dispatcher: bool,
+    /// Where the routees are deployed, when a provider decides that. A
+    /// deployer of the provider sets it; the section itself has none.
+    routee_placement: Option<Arc<dyn PoolRouteePlacement>>,
   },
   /// A group read from a section. Mirrors the `Group` implementations.
   Group {
@@ -109,8 +112,9 @@ impl DeployedRouter {
   #[must_use]
   pub fn in_code(&self) -> DeployedRouter {
     match self {
-      | Self::Pool { kind, nr_of_instances, resizer, use_pool_dispatcher } => {
-        let pool = section_pool(kind, *nr_of_instances, *use_pool_dispatcher);
+      | Self::Pool { kind, nr_of_instances, resizer, use_pool_dispatcher, routee_placement } => {
+        let pool =
+          section_pool(kind, *nr_of_instances, *use_pool_dispatcher).with_routee_placement(routee_placement.clone());
         Self::PoolConfig(match resizer {
           | None => pool,
           | Some(DeployedResizer::Default(resizer)) => pool.with_resizer(resizer.clone()),
@@ -119,6 +123,20 @@ impl DeployedRouter {
       },
       | Self::Group { kind, paths } => Self::GroupConfig(GroupRouterConfig::new(*kind, paths.clone())),
       | other => other.clone(),
+    }
+  }
+
+  /// Returns this router with its routees deployed as `placement` says. A pool read from a section stays in
+  /// that shape, so that [`in_code`](Self::in_code) still takes a fresh exploring resizer. A router that is no pool
+  /// has no placement and stays as it is.
+  #[must_use]
+  pub fn with_routee_placement(self, placement: Option<Arc<dyn PoolRouteePlacement>>) -> DeployedRouter {
+    match self {
+      | Self::Pool { kind, nr_of_instances, resizer, use_pool_dispatcher, .. } => {
+        Self::Pool { kind, nr_of_instances, resizer, use_pool_dispatcher, routee_placement: placement }
+      },
+      | Self::PoolConfig(pool) => Self::PoolConfig(pool.with_routee_placement(placement)),
+      | other => other,
     }
   }
 
@@ -184,6 +202,7 @@ impl DeployedRouter {
 
   fn routee_placement(&self) -> Option<&Arc<dyn PoolRouteePlacement>> {
     match self {
+      | Self::Pool { routee_placement, .. } => routee_placement.as_ref(),
       | Self::PoolConfig(pool) => pool.routee_placement(),
       | _ => None,
     }
@@ -201,8 +220,9 @@ impl DeployedRouter {
   /// This pool in the code shape, for comparing the two shapes.
   fn pool_view(&self) -> Option<Cow<'_, RouterConfig>> {
     match self {
-      | Self::Pool { kind, nr_of_instances, resizer, use_pool_dispatcher } => {
-        let pool = section_pool(kind, *nr_of_instances, *use_pool_dispatcher);
+      | Self::Pool { kind, nr_of_instances, resizer, use_pool_dispatcher, routee_placement } => {
+        let pool =
+          section_pool(kind, *nr_of_instances, *use_pool_dispatcher).with_routee_placement(routee_placement.clone());
         Some(Cow::Owned(match resizer {
           | None => pool,
           | Some(DeployedResizer::Default(resizer)) => pool.with_resizer(resizer.clone()),

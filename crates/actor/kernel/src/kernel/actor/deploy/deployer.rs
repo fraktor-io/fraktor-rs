@@ -344,7 +344,13 @@ fn interpret(
   routers: &CustomRouterRegistry,
 ) -> Result<DeployedRouter, DeployError> {
   let pool = |kind: PoolKind, resizer: Option<DeployedResizer>, use_pool_dispatcher: bool| {
-    Ok(DeployedRouter::Pool { kind, nr_of_instances: read_count(section)?, resizer, use_pool_dispatcher })
+    Ok(DeployedRouter::Pool {
+      kind,
+      nr_of_instances: read_count(section)?,
+      resizer,
+      use_pool_dispatcher,
+      routee_placement: None,
+    })
   };
   match section.read_router() {
     | RouterSelection::FromCode => Ok(DeployedRouter::NoRouter),
