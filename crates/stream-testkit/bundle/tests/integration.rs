@@ -93,6 +93,7 @@ mod restart_streams;
 mod retry_flow_spec;
 mod reverse_arrow_spec;
 mod runnable_graph_spec;
+mod scaladsl_pub_sub;
 mod scaladsl_window;
 mod script_runner_test;
 mod side_sink;
