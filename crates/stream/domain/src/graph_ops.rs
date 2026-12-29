@@ -27,6 +27,7 @@ mod graph_wiring_error;
 mod interleave_config_error;
 mod interleave_cursor;
 mod mat_owner_check;
+pub mod merge_preferred;
 mod or_else_input;
 mod partition_downstreams;
 mod partition_target;
