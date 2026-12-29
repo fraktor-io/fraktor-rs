@@ -30,15 +30,15 @@ use fraktor_stream_testkit::testkit::TestSubscriber;
 use super::stream_system::StreamSystem;
 
 #[derive(Debug)]
-struct RuntimeException;
+struct RuntimeError;
 
-impl fmt::Display for RuntimeException {
+impl fmt::Display for RuntimeError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("RuntimeException")
   }
 }
 
-impl Error for RuntimeException {}
+impl Error for RuntimeError {}
 
 /// `expectSubscriptionAndError()`, which signals a demand of one before it waits for the error
 /// (`StreamTestKit.scala:636-652`).
@@ -51,7 +51,7 @@ fn expect_subscription_and_error(subscriber: &TestSubscriber<i32>) -> StreamErro
 #[test]
 fn emit_error_immediately() {
   let mat = StreamSystem::start();
-  let ex = StreamError::from_error(RuntimeException);
+  let ex = StreamError::from_error(RuntimeError);
   let p = Source::failed(ex.clone()).run_with(&Sink::as_publisher(false), &mat).expect("the stream runs");
   let c = TestSubscriber::<i32>::manual_probe();
   p.subscribe(c.clone()).expect("subscribe");
