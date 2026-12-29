@@ -1,0 +1,18 @@
+{
+  "issue": 3599,
+  "behavior": "Source.lazySource completes downstream together with the source that it created, without another pull (LazySource.scala:77, GraphStage.scala:2128)",
+  "spec": "crates/stream/kernel/specs/interface/lazy_source_contract.qnt",
+  "module": "lazy_source_contract",
+  "run": "completesWithTheLastElementTest",
+  "replay": "stream-lazy-source",
+  "evidence": {
+    "operation": "Ask a lazy source on a stream actor for two elements, one at a time, while the created source completes with the second one",
+    "observation": "The receiver has both elements and the completion after its second request, and does not ask again",
+    "pending": {
+      "quint": "Locally, quint test passes the 10 runs and 2,000 random traces do not violate the invariant; no CI run is recorded yet",
+      "reach": "Locally, the positive replay passes live and from the cached traces, on the thread of the test and on the thread pools; no CI run is recorded yet",
+      "rust": "Locally, the negative control BugCompletesAtTheNextPull (stream-lazy-source-mutants) differs at step 4 InnerGivesTheLast.phase; no CI run is recorded yet",
+      "before_fix": "The factory of the old LazySource returned a polling closure, so the replay does not compile against it. The three completion tests of lazy_source_test.rs ran on it and timed out waiting for OnComplete"
+    }
+  }
+}

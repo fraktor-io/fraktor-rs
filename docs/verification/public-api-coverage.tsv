@@ -8315,7 +8315,7 @@ pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWi
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink::new(future: impl Fn() -> StageFuture<EagerInnerSink<T, M>> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::FutureSource::new<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: Future<Output = Result<T, StreamError>> + Send + 'static	stream-future-source
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::FutureSource::new_optional<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: Future<Output = Result<Option<T>, StreamError>> + Send + 'static	stream-future-source
-pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource::new(factory: impl Fn() -> Result<(LazyInnerSource<T>, M), StreamError> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
+pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource::new(factory: impl Fn() -> Result<Source<T, M>, StreamError> + Send + Sync + 'static) -> Self	stream-lazy-source
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync::into_source(self) -> Source<T> where R: Send + 'static, T: Send + 'static	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync::new(create: impl Fn() -> StageFuture<R> + Send + Sync + 'static, read: impl Fn(&R) -> StageFuture<Option<T>> + Send + Sync + 'static, close: impl Fn(R) -> StageFuture<()> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_graph<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = Result<T, StreamError>> + Send + 'static	stream-blueprint-reuse
@@ -14193,7 +14193,7 @@ pub struct fraktor_stream_kernel::kernel::operators::flatten::FlattenStage<T>	st
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWithBoundaryStage<In, Agg, Out>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink<T, M>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::FutureSource<T>	stream-future-source
-pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource<T, M>	stream-lazy-future-unfold
+pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource<T, M>	stream-lazy-source
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync<R, T>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverSource<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::recover::RecoverStage<T>	stream-supervision-recovery
@@ -14614,7 +14614,6 @@ pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::In	stream-bid
 pub type fraktor_stream_kernel::kernel::operators::TypedFlowStage::Out	stream-bidi-identity
 pub type fraktor_stream_kernel::kernel::operators::flatten::FlattenSubSource<T> = Box<dyn FnOnce(SubSink<T>) -> Result<(), StreamError> + Send>	stream-substream-flatten-concat
 pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerInnerSink<T, M> = Box<dyn FnOnce(SubSource<T>) -> M + Send>	stream-lazy-future-unfold
-pub type fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazyInnerSource<T> = Box<dyn FnMut(&mut Context<'_>) -> Poll<Result<Option<T>, StreamError>> + Send>	stream-lazy-future-unfold
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Arc<T> = sync::Arc<T>	gap-stream-runtime
 pub type fraktor_stream_kernel::kernel::sync::Weak<T> = portable_atomic_util::Weak<T>	gap-stream-runtime

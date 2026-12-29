@@ -17,107 +17,100 @@
 //! `Source.lazySource` (`LazySource.scala:31-101`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
-use core::task::{Context, Poll, Waker};
 
 use crate::kernel::{
+  attributes::Attributes,
+  dsl::{Sink, Source},
   error::{NeverMaterializedError, StreamError},
   operators::{basic_sources_sinks::SinkValue, SourceStage},
   shape::OutletId,
-  stage::{CreateContext, OutHandler, StageContext, StageLogic, WakeGate},
-  sync::{Arc, LockCell},
+  stage::{CreateContext, OutHandler, StageContext, StageLogic},
+  substream::sink::{SubSink, SubSinkInlet, SubSinkInletHandler},
+  sync::Arc,
 };
 
 const OUT: OutletId = OutletId::new(0);
 
-/// The source a [`LazySource`] factory creates: each poll pulls one element, and `Ok(None)`
-/// completes it. Dropping it cancels it.
-pub type LazyInnerSource<T> = Box<dyn FnMut(&mut Context<'_>) -> Poll<Result<Option<T>, StreamError>> + Send>;
+type LazyFactory<T, M> = dyn Fn() -> Result<Source<T, M>, StreamError> + Send + Sync;
 
-type LazyFactory<T, M> = Arc<dyn Fn() -> Result<(LazyInnerSource<T>, M), StreamError> + Send + Sync>;
-
-/// A source that calls its factory on the first downstream pull and then emits the elements of
-/// the source the factory created. Its materialized value completes with the inner materialized
-/// value, or fails with [`NeverMaterializedError`] when downstream cancels first.
+/// A source that calls its factory on the first downstream pull and runs the [`Source`] that the
+/// factory creates in the same island, one element for each pull.
+///
+/// It completes or fails together with the created source, without another pull. Its materialized
+/// value completes with the one of the created source. It fails with the error of the factory or of
+/// the materialization, or with [`NeverMaterializedError`] when downstream cancels first.
 pub struct LazySource<T, M> {
-  factory: LazyFactory<T, M>,
+  factory: Arc<LazyFactory<T, M>>,
 }
 
 impl<T, M> LazySource<T, M> {
   /// Creates a lazy source around `factory`.
   #[must_use]
-  pub fn new(factory: impl Fn() -> Result<(LazyInnerSource<T>, M), StreamError> + Send + Sync + 'static) -> Self {
-    Self { factory: Arc::new(factory) }
+  pub fn new(factory: impl Fn() -> Result<Source<T, M>, StreamError> + Send + Sync + 'static) -> Self {
+    let factory: Box<LazyFactory<T, M>> = Box::new(factory);
+    Self { factory: Arc::from(factory) }
   }
 }
 
-struct Inner<T> {
-  source: Option<LazyInnerSource<T>>,
-  wake: Option<(Waker, WakeGate)>,
-}
+/// Passes on what the created source gives (`LazySource.scala:77`). Its end ends the stage, as the
+/// default handlers do (`GraphStage.scala:2128,2134`).
+struct Elements;
 
-struct LazyCore<T> {
-  inner: LockCell<Inner<T>>,
-}
-
-impl<T: Send + 'static> LazyCore<T> {
-  /// Pulls the inner source while downstream waits (`subSink.pull()` and its handler).
-  fn pull_inner(&self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if !cx.is_available_out(OUT) {
-      return Ok(());
-    }
-    let Some((mut source, waker)) = self.inner.with(|inner| {
-      let (waker, gate) = inner.wake.as_ref()?;
-      gate.reopen();
-      Some((inner.source.take()?, waker.clone()))
-    }) else {
-      return Ok(());
-    };
-    match source(&mut Context::from_waker(&waker)) {
-      | Poll::Pending => {},
-      | Poll::Ready(Ok(Some(element))) => cx.push(OUT, element).map_err(StreamError::from_protocol)?,
-      | Poll::Ready(Ok(None)) => {
-        cx.complete_stage();
-        return Ok(());
-      },
-      | Poll::Ready(Err(error)) => {
-        cx.fail_stage(error);
-        return Ok(());
-      },
-    }
-    drop(self.inner.with(|inner| inner.source.replace(source)));
-    Ok(())
+impl<T: Send + 'static> SubSinkInletHandler<T> for Elements {
+  fn on_push(&mut self, cx: &mut StageContext<'_>, inlet: &SubSinkInlet<T>) -> Result<(), StreamError> {
+    cx.push(OUT, inlet.grab()?).map_err(StreamError::from_protocol)
   }
 }
 
 struct LazyOut<T, M> {
-  factory: LazyFactory<T, M>,
+  factory: Arc<LazyFactory<T, M>>,
+  attributes: Attributes,
   promise: SinkValue<M>,
-  core: Arc<LazyCore<T>>,
-  triggered: bool,
+  /// The inlet behind the created source, from the first pull on.
+  inner: Option<SubSinkInlet<T>>,
+}
+
+impl<T: Send + 'static, M: Send + 'static> LazyOut<T, M> {
+  /// Runs `source` in the island of this stage (`LazySource.scala:80`).
+  fn materialize(&self, cx: &StageContext<'_>, source: Source<T, M>, sink: SubSink<T>) -> Result<M, StreamError> {
+    let host = cx
+      .sub_fusing_materializer()
+      .ok_or_else(|| StreamError::from_message("lazySource needs a materializer that runs its island"))?;
+    let graph = source.to(Sink::from_stage(sink)).under(&self.attributes).closed()?;
+    StreamError::catching(|| host.materialize_graph(&graph)).and_then(|value| value)
+  }
+
+  /// The first pull (`LazySource.scala:53-88`).
+  fn create(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let source = StreamError::catching(|| (self.factory)())
+      .and_then(|source| source)
+      .inspect_err(|error| self.promise.complete(Err(error.clone())))?;
+    let inner = SubSinkInlet::new(cx, "LazySource", Elements);
+    inner.pull()?;
+    self.inner = Some(inner.clone());
+    let materialized = self.materialize(cx, source, inner.sink());
+    if let Err(error) = &materialized {
+      inner.cancel(None);
+      cx.fail_stage(error.clone());
+    }
+    self.promise.complete(materialized);
+    Ok(())
+  }
 }
 
 impl<T: Send + 'static, M: Send + 'static> OutHandler for LazyOut<T, M> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if !self.triggered {
-      self.triggered = true;
-      let (source, materialized) = match (self.factory)() {
-        | Ok(created) => created,
-        | Err(error) => {
-          self.promise.complete(Err(error.clone()));
-          return Err(error);
-        },
-      };
-      drop(self.core.inner.with(|inner| inner.source.replace(source)));
-      self.promise.complete(Ok(materialized));
+    match &self.inner {
+      | Some(inner) => inner.pull(),
+      | None => self.create(cx),
     }
-    self.core.pull_inner(cx)
   }
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    if !self.triggered {
-      self.promise.complete(Err(StreamError::from_error(NeverMaterializedError::new(cause))));
+    match &self.inner {
+      | Some(inner) => inner.cancel(cause),
+      | None => self.promise.complete(Err(StreamError::from_error(NeverMaterializedError::new(cause)))),
     }
-    drop(self.core.inner.with(|inner| inner.source.take()));
     cx.complete_stage();
     Ok(())
   }
@@ -129,22 +122,16 @@ impl<T: Send + 'static, M: Send + 'static> SourceStage for LazySource<T, M> {
   fn create_logic_and_materialized_value(
     &self,
     out_conn: usize,
-    _cx: &CreateContext<'_>,
+    cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), vec![out_conn]);
     logic.set_label("LazySource");
+    logic.set_attributes(cx.inherited());
     let promise = SinkValue::new();
-    let core = Arc::new(LazyCore { inner: LockCell::new(Inner { source: None, wake: None }) });
-    let woken = core.clone();
-    let callback = logic.async_callback(move |cx, ()| woken.pull_inner(cx));
-    let wake = Some(callback.waker(()));
-    core.inner.with(|inner| inner.wake = wake);
     let stopped = promise.clone();
     logic.set_post_stop(move || stopped.abort("LazySource"));
-    logic.set_out_handler(
-      0,
-      Box::new(LazyOut { factory: self.factory.clone(), promise: promise.clone(), core, triggered: false }),
-    );
+    let (factory, attributes) = (self.factory.clone(), cx.inherited().clone());
+    logic.set_out_handler(0, Box::new(LazyOut { factory, attributes, promise: promise.clone(), inner: None }));
     Ok((logic, promise))
   }
 }
