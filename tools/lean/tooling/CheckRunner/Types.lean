@@ -131,14 +131,12 @@ inductive presence.Presence where
 | Duplicate : presence.Presence
 
 /-- [check_domain::obligation::Obligation]
-    Source: 'check-domain/src/obligation.rs', lines 3:0-28:1
+    Source: 'check-domain/src/obligation.rs', lines 3:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive obligation.Obligation where
 | Inventory : obligation.Obligation
 | Nextest : obligation.Obligation
-| Port : obligation.Obligation
-| Tracing : obligation.Obligation
 | Draft : obligation.Obligation
 | Workflow : obligation.Obligation
 | Shards : obligation.Obligation

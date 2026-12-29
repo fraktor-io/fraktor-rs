@@ -97,6 +97,7 @@ fn snapshot(v: &Value) -> Snapshot {
     | Some("SKIPPED_MAIN") => {
       for name in [
         "Run CI / check-tests",
+        "Run CI / check-loom",
         "Run CI / check-lints",
         "Run CI / check-tools",
         "Run CI / check-tests-workspace",
@@ -1024,6 +1025,7 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("check-tests-ws", "Run CI / check-tests-workspace", "Main PR CI"),
       ("itf-mbt", "Run CI / itf-mbt", "Main PR CI"),
       ("itf-cache", "Run CI / itf-cache-verify", "Main PR CI"),
+      ("check-loom", "Run CI / check-loom", "Main PR CI"),
       ("check-lints", "Run CI / check-lints", "Main PR CI"),
       ("check-tools", "Run CI / check-tools", "Main PR CI"),
       ("mg-pre", "Run CI / merge-group-preflight", "Main PR CI"),
@@ -1341,9 +1343,16 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
     }
     s.checks.remove("check");
     insert_check(s, "Run CI / docs-check", "SUCCESS");
-    for name in
-      ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / check-tools", ITF, CACHE, QUINT]
-    {
+    for name in [
+      "Run CI / check",
+      "Run CI / check-tests",
+      "Run CI / check-loom",
+      "Run CI / check-lints",
+      "Run CI / check-tools",
+      ITF,
+      CACHE,
+      QUINT,
+    ] {
       insert_check(s, name, "SKIPPED");
     }
   };
@@ -1355,7 +1364,13 @@ fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
 
 #[test]
 fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code() {
-  for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / itf-cache-verify"] {
+  for name in [
+    "Run CI / check",
+    "Run CI / check-tests",
+    "Run CI / check-loom",
+    "Run CI / check-lints",
+    "Run CI / itf-cache-verify",
+  ] {
     let mut draft = clean();
     let mut c = job(name, "Main PR CI");
     c["conclusion"] = json!("SKIPPED");

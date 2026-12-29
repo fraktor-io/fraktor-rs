@@ -120,8 +120,10 @@ jobs:
     # every other job that takes a self-hosted runner, so Drafts leave those
     # runners to the merge queue; marking the PR ready runs them (#640).
     # merge_group runs merge-group-preflight and merge-group-tests instead (#2070).
-    needs: [pr-ci-jobs, check-tests-workspace]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.check-tests-workspace.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Aggregates the shards of check-tests-workspace and runs no product test itself. A shard or
+    # check-loom that fails, is cancelled or is skipped skips this job, and then `check` fails.
+    needs: [pr-ci-jobs, check-tests-workspace, check-loom]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.check-tests-workspace.result == 'success' && needs.check-loom.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs and the hourly run on main on `fraktor-pr` (#2043, #1217),
     # and fork PRs / workflow_dispatch stay on GitHub's `ubuntu-latest`.
@@ -243,6 +245,13 @@ jobs:
         run: makers ci-check-workflows-download
       - name: install-nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
+      # The selection lists of the feature tests that shard 1 ran; `MBT replays are selected` fails
+      # without them.
+      - name: Download feature test selection lists
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: check-tests-feature-lists
+          path: ${{ runner.temp }}/mbt-test-lists
       - name: Download workspace nextest shard reports
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -254,22 +263,8 @@ jobs:
       - name: check-run
         id: Nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards --inventory "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json" "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json"
-      - name: cargo test (port contracts with tokio)
-        id: Port
-        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (port contracts with tokio)" -- cargo test --locked -p fraktor-actor --features tokio --test port_contract
-      # The tracing logger is built only with the bundle's `tracing` feature (#1219).
-      - name: cargo test (tracing logger)
-        id: Tracing
-        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
-      # The bundle's entry points are built only with its `client` and `gateway` features (#2065).
-      - name: cargo test (edge client and gateway)
-        id: Edge
-        run: cargo test --locked -p fraktor-edge --features client,gateway
-      # Loom concurrency tests for bounded mailbox wait and shutdown wake (#1264, #1915).
-      - name: kernel loom tests (#1915)
-        run: RUSTFLAGS="--cfg loom" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
-      # Keep the registry's logical job "check" for workspace.json and the product feature
-      # selections; tool replays are verified in check-tools (#922, #2075).
+      # Keep the registry's logical job "check" for workspace.json and the feature selections of
+      # shard 1; tool replays are verified in check-tools (#922, #2075).
       - name: MBT replays are selected
         id: Replays
         if: ${{ !cancelled() }}
@@ -351,6 +346,29 @@ jobs:
       - name: Write workspace Cargo inventory (shard 1)
         if: ${{ matrix.shard == 1 }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --write-record "$RUNNER_TEMP/cargo-inventory.json"
+      # The suites below need features that the workspace build does not enable.
+      - name: cargo test (port contracts with tokio)
+        id: Port
+        if: ${{ matrix.shard == 1 }}
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (port contracts with tokio)" -- cargo test --locked -p fraktor-actor --features tokio --test port_contract
+      # The tracing logger is built only with the bundle's `tracing` feature (#1219).
+      - name: cargo test (tracing logger)
+        id: Tracing
+        if: ${{ matrix.shard == 1 }}
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+      # The bundle's entry points are built only with its `client` and `gateway` features (#2065).
+      - name: cargo test (edge client and gateway)
+        id: Edge
+        if: ${{ matrix.shard == 1 }}
+        run: cargo test --locked -p fraktor-edge --features client,gateway
+      - name: Upload feature test selection lists
+        if: ${{ matrix.shard == 1 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: check-tests-feature-lists
+          path: ${{ runner.temp }}/mbt-test-lists
+          if-no-files-found: error
+          retention-days: 1
       - name: Upload shard 1 report and Cargo inventory
         if: ${{ matrix.shard == 1 }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -369,6 +387,40 @@ jobs:
           path: ${{ runner.temp }}/shard-2.json
           if-no-files-found: error
           retention-days: 1
+
+  # The loom models of the kernel (#1264, #1915). They read no output of the workspace build, so they
+  # run beside check-tests-workspace, and check-tests requires this job to succeed.
+  check-loom:
+    needs: [pr-ci-jobs, schedule-gate]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      # Only the Cargo registry, as in check-tools. The steps come before cargo-build-jobs because
+      # rust-cache hashes every CARGO_* variable into its key.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: check-loom
+          cache-targets: false
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          workspaces: tools/kernel-loom-tests
+      - uses: ./.github/actions/cargo-build-jobs
+      - name: kernel loom tests (#1915)
+        run: RUSTFLAGS="--cfg loom" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
 
   check-lints:
     # A pull_request that changes only Markdown runs docs-check instead

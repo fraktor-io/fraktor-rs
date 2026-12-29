@@ -3,7 +3,10 @@
 use std::collections::BTreeSet;
 
 use serde_json::{json, Map, Value};
-use workflows_domain::{contract::LIGHT_RUNNER, job_with_continue_on_error, Job, LINTS, SELECT, TESTS};
+use workflows_domain::{
+  contract::{LIGHT_RUNNER, TOOLS_SHARD_IF},
+  job_with_continue_on_error, Job, LINTS, SELECT, TESTS,
+};
 use xtask_domain::audit::{CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST_LINUX_STEP, KERNEL_NO_STD_STEP};
 
 use super::{
@@ -53,8 +56,98 @@ fn check_tests_shard_steps(steps: &[Value]) -> bool {
       && step.get("if").is_none()
       && step["run"].as_str() == Some(expected_nextest.as_str())
   });
+  let lists_idx = steps.iter().position(|step| {
+    step.get("if").is_none()
+      && step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@"))
+      && step["with"] == json!({"name": FEATURE_LISTS, "path": FEATURE_LISTS_PATH})
+  });
   matches!((download_idx, inventory_idx, nextest_idx), (Some(d), Some(i), Some(n)) if d < i && i < n)
+    && matches!((lists_idx, position_of(steps, "Replays")), (Some(l), Some(r)) if l < r)
 }
+
+fn position_of(steps: &[Value], id: &str) -> Option<usize> {
+  steps.iter().position(|step| step["id"] == id)
+}
+
+/// The artifact with the MBT selection lists of the feature tests, and the directory that both
+/// `mbt_test_selection.py run` on shard 1 and `mbt_test_selection.py check` in `check-tests` use.
+const FEATURE_LISTS: &str = "check-tests-feature-lists";
+const FEATURE_LISTS_PATH: &str = "${{ runner.temp }}/mbt-test-lists";
+
+/// The feature test steps of shard 1 of `check-tests-workspace`, as id, name and command.
+const FEATURE_TESTS: [(&str, &str, &str); 3] = [
+  (
+    "Port",
+    "cargo test (port contracts with tokio)",
+    "python3 scripts/mbt_test_selection.py --job check run --step \"cargo test (port contracts with tokio)\" -- cargo test \
+     --locked -p fraktor-actor --features tokio --test port_contract",
+  ),
+  (
+    "Tracing",
+    "cargo test (tracing logger)",
+    "python3 scripts/mbt_test_selection.py --job check run --step \"cargo test (tracing logger)\" -- cargo test --locked \
+     -p fraktor-actor -p fraktor-actor-adaptor-std --features tracing --lib --test slf4j_logger_spec --test \
+     tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test \
+     --test tracing_logger_test",
+  ),
+  (
+    "Edge",
+    "cargo test (edge client and gateway)",
+    "cargo test --locked -p fraktor-edge --features client,gateway",
+  ),
+];
+
+/// Shard 1 runs every feature test after its half of the workspace tests and then uploads the
+/// selection lists. Each step equals the reviewed mapping, so no extra key can hide a failure.
+fn feature_tests_on_shard_1(steps: &[Value], partition_idx: Option<usize>) -> bool {
+  let shard_1 = TOOLS_SHARD_IF[0];
+  let mut previous = partition_idx;
+  for (id, name, run) in FEATURE_TESTS {
+    let at = steps.iter().position(|step| *step == json!({"id": id, "name": name, "if": shard_1, "run": run}));
+    if at.is_none() || at <= previous {
+      eprintln!("expected reviewed step: {name}");
+      return false;
+    }
+    previous = at;
+  }
+  let upload = steps.iter().position(|step| {
+    step["if"] == shard_1
+      && step["uses"].as_str().is_some_and(|u| u.starts_with("actions/upload-artifact@"))
+      && step["with"]
+        == json!({
+          "name": FEATURE_LISTS, "path": FEATURE_LISTS_PATH, "if-no-files-found": "error", "retention-days": 1
+        })
+  });
+  previous.is_some() && upload > previous
+}
+
+/// `check-loom` runs beside `check-tests-workspace`; `check-tests` requires its success.
+pub(super) fn check_loom_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  let reviewed = json!({
+    "name": "kernel loom tests (#1915)",
+    "run": "RUSTFLAGS=\"--cfg loom\" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1",
+  });
+  if steps.last() != Some(&reviewed) {
+    eprintln!("expected reviewed step: kernel loom tests (#1915)");
+    return false;
+  }
+  let keys: BTreeSet<_> = job.as_object().into_iter().flatten().map(|(key, _)| key.as_str()).collect();
+  keys == BTreeSet::from(["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
+    && job["needs"] == json!(["pr-ci-jobs", "schedule-gate"])
+    && job["if"] == SELECT
+    && job["permissions"] == json!({"contents":"read"})
+    && steps.iter().all(|step| step.get("continue-on-error").is_none())
+    && job_uses_cargo_build_jobs("check-loom", job, None, None)
+}
+
+/// `check-tests` aggregates only when both shards of `check-tests-workspace` and `check-loom`
+/// succeeded. Otherwise it is skipped, and `check` accepts no result but success from it.
+const CHECK_TESTS_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && \
+                              needs.check-tests-workspace.result == 'success' && needs.check-loom.result == \
+                              'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
+                              inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && \
+                              !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}";
 
 pub(super) fn check_tests_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
@@ -63,17 +156,6 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
   let no_hidden_continue = steps.iter().all(|step| {
     step.get("continue-on-error").is_none() || step["name"].as_str() == Some("Report candidate MBT replay selection")
   });
-  let loom_ok = steps.iter().any(|step| {
-    step["name"].as_str() == Some("kernel loom tests (#1915)")
-      && step["run"].as_str().is_some_and(|run| {
-        run == "RUSTFLAGS=\"--cfg loom\" cargo test --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1"
-          && !has_inline_cargo_jobs_override(run)
-      })
-  });
-  if !loom_ok {
-    eprintln!("expected reviewed step: kernel loom tests (#1915)");
-    return false;
-  }
   if !job_uses_cargo_build_jobs("check-tests", job, None, None) {
     return false;
   }
@@ -86,14 +168,8 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     eprintln!("expected reviewed step: MBT replays are selected (--scope product)");
     return false;
   }
-  job["needs"] == json!(["pr-ci-jobs", "check-tests-workspace"])
-    && job["if"].as_str().is_some_and(|cond| {
-      cond.contains("!cancelled()")
-        && cond.contains("github.event_name != 'merge_group'")
-        && cond.contains("needs.check-tests-workspace.result == 'success'")
-        && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
-        && cond.contains("!(github.event_name == 'pull_request' && github.event.pull_request.draft)")
-    })
+  job["needs"] == json!(["pr-ci-jobs", "check-tests-workspace", "check-loom"])
+    && job["if"] == CHECK_TESTS_IF
     && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
     && job["timeout-minutes"] == 54
     && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
@@ -441,6 +517,7 @@ pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
     && job["strategy"]["matrix"]["shard"] == json!([1, 2])
     && no_continue
     && steps_ordered
+    && feature_tests_on_shard_1(steps, partition_idx)
     && job_uses_cargo_build_jobs("check-tests-workspace", job, None, None)
 }
 

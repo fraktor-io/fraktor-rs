@@ -866,6 +866,7 @@ DOCS_SKIPPED_JOBS = (
     "check",
     "check-tests",
     "check-tests-workspace",
+    "check-loom",
     "check-lints",
     "check-tools",
     "fast-gates",
@@ -1001,6 +1002,25 @@ class CiWorkflowWiringTests(unittest.TestCase):
             for job in (*DOCS_SKIPPED_JOBS, *ci_heavy_jobs):
                 self.assertFalse(self._runs(job, context), (event, job))
             self.assertFalse(self._runs("quint", {**context, "needs.quint-parts.result": "skipped"}), event)
+
+    def test_check_tests_runs_only_after_both_test_jobs_succeeded(self) -> None:
+        # GitHub reports a skipped need as neither failed nor successful, so only `success` counts.
+        all_true = {job: "true" for job in mod.HEAVY_JOBS}
+        jobs = ("check-tests-workspace", "check-loom")
+        for event, outputs, jobs_in in (("pull_request", all_true, None), ("workflow_dispatch", None, "check")):
+            results = {f"needs.{job}.result": "success" for job in jobs}
+            context = {**_context(event, outputs, jobs_in, "false" if outputs else None), **results}
+            self.assertTrue(self._runs("check-tests", context), event)
+            for job in jobs:
+                self.assertIn(job, self.jobs["check-tests"]["needs"])
+                self.assertTrue(self._runs(job, context), (event, job))
+                for result in ("failure", "cancelled", "skipped", None):
+                    stopped = {**context, f"needs.{job}.result": result}
+                    self.assertFalse(self._runs("check-tests", stopped), (event, job, result))
+
+    def test_loom_and_the_workspace_shards_have_one_condition(self) -> None:
+        self.assertEqual(self.jobs["check-loom"]["if"], self.jobs["check-tests-workspace"]["if"])
+        self.assertEqual(self.jobs["check-loom"]["needs"], self.jobs["check-tests-workspace"]["needs"])
 
     def test_quint_runs_when_quint_parts_succeeded_even_after_a_skipped_selector(self) -> None:
         # #2477: pr-ci-jobs is skipped on push and workflow_dispatch, so success() is false there.

@@ -11,8 +11,9 @@
 //! and `test` target of every member of the remaining workspaces counts (except `[lib] test =
 //! false`, which Cargo cannot run as a unit test target).
 //!
-//! Only the steps of required jobs (`check-tests`/`check`, `check-lints`, `no-std-reentry`,
-//! `kernel-no-std`) that read as a plain script count. Such a step has only `name`, `id` and `run`,
+//! Only the steps of required jobs (`check-tests`/`check`, `check-loom`, `check-lints`,
+//! `check-tools`, `no-std-reentry`, `kernel-no-std`) that read as a plain script count. Such a
+//! step has only `name`, `id` and `run`,
 //! (and `if` in the forms of `allowed_ifs`), and the workflow and job set only the environment
 //! names in `ENV`. Every line of its script,
 //! after joining `\` continuations, is a comment, `set -e`/`set -eo pipefail`/`set -euo pipefail`,
@@ -76,7 +77,7 @@ const PREFIXES: &[(&str, &str, &str)] = &[
 ];
 const SETS: &[&str] = &["set -e", "set -eo pipefail", "set -euo pipefail"];
 const CHECK_JOBS: [&str; 2] = ["check-tests", "check"];
-const EXTRA_CARGO_JOBS: [&str; 4] = ["check-lints", "check-tools", "no-std-reentry", "kernel-no-std"];
+const EXTRA_CARGO_JOBS: [&str; 5] = ["check-loom", "check-lints", "check-tools", "no-std-reentry", "kernel-no-std"];
 const EMBEDDED_LINK_TARGETS: &[(&str, &str, &str, &str)] =
   &[("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "bin", "embedded-link-check")];
 const EXECUTION_HOST_LINK_TARGETS: &[(&str, &str, &str, &str)] = &[

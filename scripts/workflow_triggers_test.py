@@ -1625,7 +1625,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 "schedule-gate": {"result": "skipped", "outputs": {"defer": ""}},
             },
         }
-        for job_id in ("windows", "id-allocator", "execution-host-link-check", "check-tests-workspace"):
+        for job_id in ("windows", "id-allocator", "execution-host-link-check", "check-tests-workspace", "check-loom"):
             self.assertTrue(eval_if(self.ci["jobs"][job_id]["if"], daily_ctx), job_id)
         # 3-hour scheduled runs fail closed when schedule-gate fails (result == 'failure', defer == '').
         failed_ci_ctx = {
@@ -1636,7 +1636,14 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 "schedule-gate": {"result": "failure", "outputs": {"defer": ""}},
             },
         }
-        for job_id in ("check-tests-workspace", "check-lints", "check-tools", "fast-gates", "quint-parts"):
+        for job_id in (
+            "check-tests-workspace",
+            "check-loom",
+            "check-lints",
+            "check-tools",
+            "fast-gates",
+            "quint-parts",
+        ):
             self.assertFalse(eval_if(self.ci["jobs"][job_id]["if"], failed_ci_ctx), job_id)
         quint_hourly_if = load("quint-verify.yml")["jobs"]["quint-verify-hourly"]["if"]
         for cron in ("37 */3 * * 0-5", "37 0,3,6,9,12,15,21 * * 6"):
@@ -1766,7 +1773,15 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
 
     def test_pr_hosted_platform_checks_mode_toggle_scopes_only_to_four_jobs_on_pull_request(self):
         hosted_jobs = ("execution-host-link-check", "windows", "wasm-browser-runtime", "id-allocator")
-        core_jobs = ("check", "check-tests", "check-lints", "fast-gates", "kernel-no-std", "no-std-reentry")
+        core_jobs = (
+            "check",
+            "check-tests",
+            "check-loom",
+            "check-lints",
+            "fast-gates",
+            "kernel-no-std",
+            "no-std-reentry",
+        )
         jobs = self.ci["jobs"]
 
         def job_runs(
@@ -1794,6 +1809,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                     "no-std-reentry": {"result": "success"},
                     "schedule-gate": {"result": "success", "outputs": {"defer": "false"}},
                     "check-tests-workspace": {"result": "success"},
+                    "check-loom": {"result": "success"},
                 },
                 "vars": {} if mode is None else {"PR_CI_HOSTED_PLATFORM_CHECKS_MODE": mode},
             }

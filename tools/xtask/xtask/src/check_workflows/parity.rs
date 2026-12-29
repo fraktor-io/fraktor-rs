@@ -172,6 +172,9 @@ fn matches_call(expected: &str, call: &str) -> bool {
     && cmd.split_whitespace().zip(args.split_whitespace()).all(|(a, b)| a == b || a.contains('$'))
 }
 
+/// The jobs of ci.yml that `check` aggregates.
+const CHECK_JOBS: &[&str] = &["check-tests", "check-tests-workspace", "check-loom", "check-lints", "check-tools"];
+
 pub(super) fn parity(ci: &Value) -> Check {
   let (selected, local) = thread::scope(|scope| {
     let selected =
@@ -187,14 +190,14 @@ pub(super) fn parity(ci: &Value) -> Check {
     return Err("local job selector differs from workflow inventory".into());
   }
   let log = local?;
-  for name in LOCAL.iter().chain(SELECTED).chain(["check-tests", "check-lints", "check-tools"].iter()) {
+  for name in LOCAL.iter().chain(SELECTED).chain(CHECK_JOBS) {
     let job = &ci["jobs"][*name];
     for step in job["steps"].as_array().into_iter().flatten() {
       let Some(run) = step["run"].as_str() else { continue };
       // Only the exact B2 steps already matched against the reviewed contract are CI-only.
       const CI_ONLY_XTASK_SUBCOMMANDS: &[&str] =
         &["install-nextest", "check-inventory", "check-run", "check-workflows", "check-verify"];
-      if matches!(*name, "check-tests" | "check-lints" | "check-tools" | "check" | "kernel-no-std")
+      if (CHECK_JOBS.contains(name) || matches!(*name, "check" | "kernel-no-std"))
         && ci["jobs"].get("check-tests").is_some()
         && run
           .strip_prefix("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- ")

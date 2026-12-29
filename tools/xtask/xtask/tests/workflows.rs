@@ -204,13 +204,20 @@ const SYN_CHECK_TESTS: &str =
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
                                cargo test --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
+const KERNEL_LOOM: &str = "      - name: kernel loom tests (#1915)\n        run: RUSTFLAGS=\"--cfg loom\" cargo test --locked \
+                           --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1\n";
+const PORT_TEST: &str =
+  "      - name: cargo test (port contracts with tokio)\n        id: Port\n        if: ${{ matrix.shard == 1 }}\n        run: \
+   python3 scripts/mbt_test_selection.py --job check run --step \"cargo test (port contracts with tokio)\" -- cargo test \
+   --locked -p fraktor-actor --features tokio --test port_contract\n";
+
 /// Shared steps have the same digest after removing the split job's `id` and shard condition.
 #[test]
 fn single_layout_digests_match_the_split_steps() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   let ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(repo.join(".github/workflows/ci.yml")).unwrap()).unwrap();
   let mut split = vec![];
-  for job in ["check-tests", "check-lints", "check-tools"] {
+  for job in ["check-tests", "check-tests-workspace", "check-lints", "check-tools"] {
     for step in ci["jobs"][job]["steps"].as_array().unwrap() {
       let mut step = step.clone();
       if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
@@ -218,7 +225,9 @@ fn single_layout_digests_match_the_split_steps() {
       }
       let label = step["name"].as_str().or(step["uses"].as_str()).unwrap().to_owned();
       step.as_object_mut().unwrap().remove("id");
-      if job == "check-tools" && step["if"].as_str().is_some_and(|cond| TOOLS_SHARD_IF.contains(&cond)) {
+      if matches!(job, "check-tests-workspace" | "check-tools")
+        && step["if"].as_str().is_some_and(|cond| TOOLS_SHARD_IF.contains(&cond))
+      {
         step.as_object_mut().unwrap().remove("if");
       }
       split.push((label, format!("{:x}", Sha256::digest(step.to_string()))));
@@ -690,18 +699,16 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
   let (ok, stdout, stderr) = run_with(
     &loom_files,
     serde_json::json!({"check-tests": {"steps": [
-      {"name": "Workflow replays", "run": base_run},
-      {"name": "kernel loom tests", "run": loom_cmd}
-    ]}}),
+      {"name": "Workflow replays", "run": base_run}
+    ]}, "check-loom": {"steps": [{"name": "kernel loom tests", "run": loom_cmd}]}}),
   );
   assert!(ok, "{stdout}\n{stderr}");
   for bad_cmd in [loom_cmd.replace("--test-threads=1", "--ignored"), loom_cmd.replace("\"--cfg loom\"", "--cfg=skip")] {
     let (ok, stdout, stderr) = run_with(
       &loom_files,
       serde_json::json!({"check-tests": {"steps": [
-        {"name": "Workflow replays", "run": base_run},
-        {"name": "kernel loom tests", "run": bad_cmd}
-      ]}}),
+        {"name": "Workflow replays", "run": base_run}
+      ]}, "check-loom": {"steps": [{"name": "kernel loom tests", "run": bad_cmd}]}}),
     );
     assert!(!ok, "{stdout}");
     assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in(
@@ -1328,6 +1335,61 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "      - name: Download workspace nextest shard reports\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          pattern: check-tests-shard-*\n          path: ${{ runner.temp }}/check-tests-shards\n      - name: check-inventory\n        id: Inventory\n        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --verify-record \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json\"",
       "      - name: check-inventory\n        id: Inventory\n        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory --verify-record \"$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/cargo-inventory.json\"\n      - name: Download workspace nextest shard reports\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          pattern: check-tests-shard-*\n          path: ${{ runner.temp }}/check-tests-shards",
+      "layout=false",
+    ),
+    // A failed, cancelled or skipped check-loom must never leave check-tests green.
+    (ci, " && needs.check-loom.result == 'success'", "", "layout=false"),
+    (ci, "needs.check-loom.result == 'success'", "needs.check-loom.result != 'failure'", "layout=false"),
+    (
+      ci,
+      "needs: [pr-ci-jobs, check-tests-workspace, check-loom]",
+      "needs: [pr-ci-jobs, check-tests-workspace]",
+      "layout=false",
+    ),
+    (ci, KERNEL_LOOM, "", "expected reviewed step: kernel loom tests (#1915)"),
+    (
+      ci,
+      KERNEL_LOOM,
+      &*format!("{KERNEL_LOOM}        continue-on-error: true\n"),
+      "expected reviewed step: kernel loom tests (#1915)",
+    ),
+    (ci, "  check-loom:\n", "  check-loom:\n    env: { RUSTFLAGS: --cap-lints=allow }\n", "layout=false"),
+    (
+      ci,
+      "  check-loom:\n    needs: [pr-ci-jobs, schedule-gate]\n",
+      "  check-loom:\n    needs: [pr-ci-jobs]\n",
+      "layout=false",
+    ),
+    // The feature tests of shard 1 and the lists that prove what they selected.
+    (ci, PORT_TEST, "", "expected reviewed step: cargo test (port contracts with tokio)"),
+    (
+      ci,
+      PORT_TEST,
+      &*format!("{PORT_TEST}        continue-on-error: true\n"),
+      "layout=false",
+    ),
+    (
+      ci,
+      "        id: Tracing\n        if: ${{ matrix.shard == 1 }}\n",
+      "        id: Tracing\n        if: ${{ matrix.shard == 3 }}\n",
+      "expected reviewed step: cargo test (tracing logger)",
+    ),
+    (
+      ci,
+      "run: cargo test --locked -p fraktor-edge --features client,gateway",
+      "run: cargo test --locked -p fraktor-edge --features client",
+      "expected reviewed step: cargo test (edge client and gateway)",
+    ),
+    (
+      ci,
+      "          name: check-tests-feature-lists\n          path: ${{ runner.temp }}/mbt-test-lists\n          if-no-files-found: error\n",
+      "          name: check-tests-feature-lists\n          path: ${{ runner.temp }}/mbt-test-lists\n          if-no-files-found: ignore\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "          name: check-tests-feature-lists\n          path: ${{ runner.temp }}/mbt-test-lists\n      - name: Download workspace",
+      "          name: check-tests-feature-lists\n          path: ${{ runner.temp }}/other\n      - name: Download workspace",
       "layout=false",
     ),
     (ci, " -p xtask --test workflows", "", "layout=false"),
