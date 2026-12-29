@@ -5621,10 +5621,10 @@ nodes:
     module: actor-tests
     class: MailboxConfigSpec
     test_cases_approx: 11
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "The eight MailboxSpec cases run for each single-consumer kind in crates/actor/kernel/src/kernel/executor/dispatcher_mailbox_test.rs and count once each. Both dispatcher ping-pong cases pass. One case remains unported: CustomMailboxSpec 'support custom mailboxType' (MailboxConfigSpec.scala:237-269). Its mailbox type throws when it gets no owner. MailboxType.create takes the owner and the system (Mailbox.scala:668-670), and Dispatcher.createMailbox passes both (Dispatcher.scala:123-124), but MessageQueueFactory::create_queue takes neither. Adding them changes every implementation of the trait, one of them in crates/actor-typed-testkit, which #3550 moves, so the case waits for a pull request of its own after #3550."
+    reason: "The eight MailboxSpec cases run for each single-consumer kind in crates/actor/kernel/src/kernel/executor/dispatcher_mailbox_test.rs and count once each. Both dispatcher ping-pong cases pass. CustomMailboxSpec passes since a mailbox type gets the owner and the system (#3553)."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'expect-terminated', 'event-filter', 'within', 'await-cond']
     premise_flags: []
@@ -5633,8 +5633,8 @@ nodes:
     coverage: approx
   cases:
     total: 11
-    ported: 10
-    passing: 10
+    ported: 11
+    passing: 11
     excluded: []
   rust:
     crate: fraktor-actor
@@ -5669,6 +5669,7 @@ nodes:
       file: crates/actor/kernel/src/kernel/executor/dispatcher_mailbox_test.rs
       test: bounded_concurrent_positive_timeout
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxTaskSubmissionSpec.scala
   name: actor-tests:MailboxTaskSubmissionSpec
   # v2.0.0 追加（#556）。
