@@ -3,6 +3,7 @@ import StreamDomain.Funs
 import StreamDomain.Proofs
 import StreamDomain.PreviousElement
 import StreamDomain.RingBufferReaders
+import StreamDomain.EmitQueue
 import StreamDomain.StagePanic
 import StreamDomain.TimeoutLength
 import StreamDomain.TimerNumbers
