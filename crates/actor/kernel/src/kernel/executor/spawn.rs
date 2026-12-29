@@ -49,7 +49,10 @@ use crate::kernel::{
     supervision::SupervisorStrategy,
     Props,
   },
-  dispatch::{mailbox::Mailbox, SystemMessage},
+  dispatch::{
+    mailbox::{Mailbox, ResumeGatherGuard},
+    SystemMessage,
+  },
   execution_host::{catch_unwind, resume_panic, settle_unwind},
   sync::Arc,
 };
@@ -511,9 +514,7 @@ impl SharedTables {
       #[cfg(feature = "test-support")]
       &strategy,
     );
-    if !origin.is_deferred() {
-      self.queue_create(&mailbox, Some(&parent), &self_ref);
-    }
+    let _start_guard = self.queue_create(&mailbox, Some(&parent), &self_ref, origin);
     let refused = self.inner.with(|_| {
       if self.is_terminated() || self.is_system_guardian_down() {
         return true;
@@ -582,11 +583,23 @@ impl SharedTables {
   }
 
   /// Queues `Create` for an actor that starts at once (`dungeon/Dispatch.scala:78-115`).
-  /// Nobody else knows it, unless its queue has handed out its reference. Its mailbox
-  /// takes no run before this, so `Create` still comes first.
-  fn queue_create(&self, mailbox: &Mailbox<ActorCell>, parent: Option<&ActorRef>, self_ref: &ActorRef) {
+  /// A queue factory can publish the owner. Other threads must wait until the
+  /// starting thread runs the messages it gathered (`CallingThreadDispatcher.scala:117-132,232-246`).
+  #[must_use = "keep the calling-thread guard through start_installed_actor"]
+  fn queue_create<'a>(
+    &self,
+    mailbox: &'a Mailbox<ActorCell>,
+    parent: Option<&ActorRef>,
+    self_ref: &ActorRef,
+    origin: SpawnOrigin,
+  ) -> Option<ResumeGatherGuard<'a>> {
+    if origin.is_deferred() {
+      return None;
+    }
+    let mut start_guard = None;
     settle_unwind(
       || {
+        start_guard = mailbox.hold_calling_start();
         if !mailbox.point() {
           mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
         }
@@ -594,6 +607,7 @@ impl SharedTables {
       },
       || mailbox.close_after_failed_creation(),
     );
+    start_guard
   }
 
   /// Sends `parent` the `Supervise` of a child that waits for nothing from it.
@@ -652,10 +666,8 @@ impl SharedTables {
       #[cfg(feature = "test-support")]
       &strategy,
     );
-    if !deferred {
-      self.queue_create(&actor.mailbox, actor.parent.as_ref(), &actor.self_ref);
-    }
     let (self_ref, mailbox) = (actor.self_ref.clone(), Arc::clone(&actor.mailbox));
+    let _start_guard = self.queue_create(&mailbox, actor.parent.as_ref(), &self_ref, origin);
     let filed_after_start = (!deferred && actor.kind == ActorRefKind::RouterHead)
       .then(|| (actor.parent.clone(), Arc::clone(actor.parent_hub())));
     let node = if filed_after_start.is_some() {
@@ -703,7 +715,7 @@ impl SharedTables {
     let (mailbox, node) =
       self.attach_cell_and_node(&self_ref, Some(parent.clone()), &parent, props, mailbox, None, 0, false, &strategy);
     drop(mailbox.attach_handle(handle));
-    self.queue_create(&mailbox, Some(&parent), &self_ref);
+    let _start_guard = self.queue_create(&mailbox, Some(&parent), &self_ref, SpawnOrigin::Inherited);
     let refused = self.inner.with(|s| {
       if self.is_terminated() {
         return true;
