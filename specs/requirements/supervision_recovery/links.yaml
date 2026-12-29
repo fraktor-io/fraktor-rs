@@ -94,6 +94,7 @@ scenarios:
     - crates/stream/kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
     - crates/stream-testkit/bundle/tests/flow_recover_with_spec.rs::terminate_with_exception_after_set_number_of_retries
     - crates/stream-testkit/bundle/tests/flow_recover_with_spec.rs::exhaust_retries_with_failed_source_and_then_fail
+    - crates/stream-testkit/bundle/tests/flow_recover_with_spec.rs::recover_with_failed_source_then_java_stream_source
     - crates/stream-testkit/bundle/tests/flow_map_error_spec.rs::map_error_when_there_is_a_handler
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:327-352
@@ -207,8 +208,8 @@ source_cases:
   - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with a java stream source
-  gaps:
-  - GAP-SSR-002
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with single source
   scenarios:
@@ -331,8 +332,8 @@ source_cases:
   - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with failed source then java stream source
-  gaps:
-  - GAP-SSR-002
+  scenarios:
+  - SCN-SSR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
   case: recover with failed source then empty source
   scenarios:
@@ -433,7 +434,4 @@ source_cases:
   case: not cause subsequent stages to be failed if throws (same as wireTap(Sink))
   scenarios:
   - SCN-SSR-002
-gaps:
-- id: GAP-SSR-002
-  issue: '#73'
-  reason: JVM-specific cases using Source.fromJavaStream (FlowRecoverWithSpec:120) are tracked with owner exclusion approval
+gaps: []

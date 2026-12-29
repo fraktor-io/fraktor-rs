@@ -33685,10 +33685,10 @@ nodes:
     module: stream-tests
     class: FlowRecoverWithSpec
     test_cases_approx: 42
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "42 件中 40 件を flow_recover_with_spec.rs へ移植・緑化。残り 2 件（recover with a java stream source、recover with failed source then java stream source）は Source.fromJavaStream に依存し、specs/requirements/supervision_recovery/links.yaml の GAP-SSR-002 として追跡。"
+    reason: "All 42 cases pass in flow_recover_with_spec.rs. The two Source.fromJavaStream cases (FlowRecoverWithSpec.scala:118-125, 582-599) run on RecoverSource::from_iterator: RecoverWith emits a java stream like an iterator, without counting an attempt (Ops.scala:2398-2405)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -33697,8 +33697,8 @@ nodes:
     coverage: approx
   cases:
     total: 42
-    ported: 40
-    passing: 40
+    ported: 42
+    passing: 42
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -33708,6 +33708,7 @@ nodes:
       kind: auxiliary
       reason: "Source.future の対応（#1893）で足した、原典に無い補助試験。RecoverSource::future を最初の Source として使う経路（GraphStages.scala:406-433）を確かめる。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
   name: stream-tests:FlowReduceSpec
   kind: test
@@ -33794,10 +33795,10 @@ nodes:
     module: stream-tests
     class: FlowSectionSpec
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "4 of 5 cases run on stream actors (FlowSectionSpec.scala:35, 43, 53, 78). Line 69 (include name in toString) is pending upstream and stays open until the owner decides on an exclusion."
+    reason: "4 of 5 cases run on stream actors (FlowSectionSpec.scala:35, 43, 53, 78). Line 69 (include name in toString) is pending upstream and is recorded under cases.excluded with owner approval (2026-12-29)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'test-probe', 'receive-n']
     premise_flags: []
@@ -33808,7 +33809,11 @@ nodes:
     total: 5
     ported: 4
     passing: 4
-    excluded: []
+    excluded:
+    - name: include name in toString
+      reason: 'FlowSectionSpec.scala:69-76. The upstream Pekko v2.0.0 body starts with pending (:70), so it asserts nothing.'
+      approved_by: 'owner (2026-12-29)'
+      approved_at: 2026-12-29
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/flow_section_spec.rs
@@ -33817,6 +33822,7 @@ nodes:
       kind: auxiliary
       reason: "Checks the attributes that nested sections of a TraversalBuilder inherit (#1888). FlowSectionSpec has no case for it."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
   name: stream-tests:FlowSlidingSpec
   kind: test
@@ -37093,7 +37099,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "19 件中 16 件を移植（#1891）。コンパイルできない矢印のうち L66-82 の 2 件は、残りの配線を実行し、矢印は GraphDsl::to の rustdoc の compile_fail の例で示す。L84-86 は実行する部分が無く、同じ所の compile_fail の例だけで示すので数えない。残り 2 件（L191-204、L220-235）は、失敗した配線の後もビルダーを使い続けられることを観測する。GraphBuildStatus::after_step（fraktor-stream-domain）が失敗でビルダーを Rejected にするため、通らない。"
+    reason: "16 of 19 cases are ported (#1891). The arrows of :66-82 that must not compile are compile_fail examples of GraphDsl::to, and the rest of those two cases runs. :84-86 has nothing to run: the same compile_fail examples show it, and it is recorded under cases.excluded with owner approval (2026-12-29). :191-204 and :220-235 need a production fix: Pekko leaves the builder usable after a failed wiring (Graph.scala:1711-1723) and reports a full fan-in only at the next arrow (Graph.scala:1913-1919, 1973-1975), but GraphBuildStatus::after_step rejects the builder for good."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -37104,7 +37110,11 @@ nodes:
     total: 19
     ported: 16
     passing: 16
-    excluded: []
+    excluded:
+    - name: not work from Source
+      reason: 'ReverseArrowSpec.scala:84-86. The case only checks that "source <~ source" does not compile. Substitute: compile_fail doctest on GraphDsl::to (graph_dsl.rs), which passes a Source where an Inlet is required.'
+      approved_by: 'owner (2026-12-29)'
+      approved_at: 2026-12-29
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/reverse_arrow_spec.rs

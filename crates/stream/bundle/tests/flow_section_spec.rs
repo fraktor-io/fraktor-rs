@@ -16,7 +16,8 @@
 
 //! Port of `stream-tests/.../scaladsl/FlowSectionSpec.scala` (#1888).
 //!
-//! "include name in toString" (`:69-76`) is not ported: it is `pending` upstream.
+//! "include name in toString" (`:69-76`) is not ported: it is `pending` upstream, and the ledger
+//! excludes it.
 
 use std::{
   sync::mpsc::{channel, Receiver, Sender},

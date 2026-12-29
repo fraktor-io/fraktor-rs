@@ -330,8 +330,8 @@ gaps:
   issue: '#34'
   description: >-
     FlowSectionSpec.scala:69-76 is pending in Pekko v2.0.0, so it asserts nothing upstream and has no Quint
-    run to trace to. nested_sections_isolate_dispatcher_and_name_scopes verifies the attribute name. The
-    string representation of a composed Flow is unverified.
+    run to trace to. The ledger excludes the case. nested_sections_isolate_dispatcher_and_name_scopes verifies
+    the attribute name. The string representation of a composed Flow is unverified.
 - id: GAP-SAR-003
   issue: '#679'
   description: >-
