@@ -16,7 +16,7 @@
 
 //! The typed value of one `pekko.actor.deployment` section.
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 use core::{mem, time::Duration};
 
 use fraktor_actor_domain::actor::DeploySetting;
@@ -27,6 +27,7 @@ use super::{
   optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection, resizer_section::ResizerSection,
   router_selection::RouterSelection, setting_tree::SettingTree, typed_setting::TypedSetting,
 };
+use crate::kernel::actor::error::ConfigurationError;
 
 #[cfg(test)]
 #[path = "deployment_section_test.rs"]
@@ -328,9 +329,20 @@ impl DeploymentSection {
 
   /// The `mailbox` of the section's `pool-dispatcher`, which stands in [`settings`](Self::settings).
   ///
-  /// Mirrors `config.getString("mailbox")` of `BalancingDispatcherConfigurator` (`Dispatchers.scala:342-343`).
-  pub(crate) fn read_pool_dispatcher_mailbox(&self) -> Option<&str> {
-    self.settings.get("pool-dispatcher.mailbox").and_then(|value| value.as_text().ok().flatten())
+  /// `hasPath` skips absent and null values. `getString` rejects lists and objects (`Dispatchers.scala:342-343`).
+  pub(crate) fn read_pool_dispatcher_mailbox(&self) -> Result<Option<&str>, ConfigurationError> {
+    let wrong_type =
+      || ConfigurationError::new(String::from("wrong type for pool-dispatcher.mailbox: expected a string"));
+    match self.settings.get("pool-dispatcher.mailbox") {
+      // A merged nonempty object has only its children's paths in `settings`.
+      | None if self.settings.keys().any(|path| path.starts_with("pool-dispatcher.mailbox.")) => Err(wrong_type()),
+      | None | Some(DeploymentValue::Null) => Ok(None),
+      | Some(value) => match value.as_text() {
+        | Ok(Some(name)) => Ok(Some(name)),
+        | Ok(None) => Err(wrong_type()),
+        | Err(error) => Err(ConfigurationError::new(format!("pool-dispatcher.mailbox: {error}"))),
+      },
+    }
   }
 }
 

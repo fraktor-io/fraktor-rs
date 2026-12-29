@@ -29,7 +29,7 @@ use super::{
   router_selection::RouterSelection, Deploy,
 };
 use crate::kernel::actor::actor_path::ActorPath;
-use crate::kernel::actor::error::InvalidActorNameError;
+use crate::kernel::actor::error::{ConfigurationError, InvalidActorNameError};
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::collections::wildcard_index::WildcardIndex;
 use crate::kernel::routing::router_config::PoolKind;
@@ -221,8 +221,8 @@ impl Deployer {
 
   /// Returns the `mailbox` that the deployment `pool-dispatcher` section for
   /// `dispatcher_id` names, when present.
-  pub(crate) fn pool_dispatcher_mailbox(&self, dispatcher_id: &str) -> Option<&str> {
-    self.pool_dispatcher_deploy(dispatcher_id).and_then(|deploy| deploy.section.read_pool_dispatcher_mailbox())
+  pub(crate) fn pool_dispatcher_mailbox(&self, dispatcher_id: &str) -> Result<Option<&str>, ConfigurationError> {
+    self.pool_dispatcher_deploy(dispatcher_id).map_or(Ok(None), |deploy| deploy.section.read_pool_dispatcher_mailbox())
   }
 
   /// Returns the deployment at the exact path named by `dispatcher_id`

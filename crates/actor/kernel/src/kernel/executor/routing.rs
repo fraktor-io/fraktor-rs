@@ -544,7 +544,9 @@ impl SharedTables {
     let path = name.path().clone();
     let head_dispatcher = router_config.router_dispatcher.as_deref().unwrap_or(DEFAULT_DISPATCHER_ID);
     let routee_props = if matches!(router_config.pool, PoolKind::Balancing) {
-      let dispatcher_id = self.ensure_balancing_pool_dispatcher(&path);
+      let dispatcher_id = self
+        .ensure_balancing_pool_dispatcher(&path)
+        .map_err(|error| ConfigurationError::with_source(Self::router_queue_problem(&path, &props), error))?;
       props.without_router().with_dispatcher(&dispatcher_id)
     } else {
       router_config.enrich_with_pool_dispatcher(props.without_router(), &path)
@@ -709,7 +711,7 @@ impl SharedTables {
   /// present, reading `pekko.actor.deployment.<deployPath>.pool-dispatcher`
   /// (exact path) if configured or falling back to an empty config that
   /// inherits `default-dispatcher` (`Balancing.scala:119-143`).
-  fn ensure_balancing_pool_dispatcher(&self, router_path: &ActorPath) -> String {
+  fn ensure_balancing_pool_dispatcher(&self, router_path: &ActorPath) -> Result<String, ConfigurationError> {
     let raw_deploy_path: String = router_path.elements().iter().skip(1).map(|element| format!("/{element}")).collect();
     let deploy_path = raw_deploy_path.replace(['$', '@', ':'], "_");
     let dispatcher_id = format!("BalancingPool-{deploy_path}");
@@ -717,11 +719,11 @@ impl SharedTables {
     self.inner.with(|s| {
       if matches!(self.lookup_dispatcher_in(s, Some(&dispatcher_id)), DispatcherLookup::Undefined) {
         let settings = self.deployer.pool_dispatcher_settings(&deploy_config_path);
-        let mailbox = self.deployer.pool_dispatcher_mailbox(&deploy_config_path).map(String::from);
+        let mailbox = self.deployer.pool_dispatcher_mailbox(&deploy_config_path)?.map(String::from);
         s.dispatchers.register_balancing_dispatcher(dispatcher_id.clone(), settings, mailbox);
       }
-    });
-    dispatcher_id
+      Ok(dispatcher_id)
+    })
   }
 
   /// Names the first routees of a pool at `head_path`, lets the deployment

@@ -39,6 +39,35 @@ fn section(entries: &[(&str, DeploymentValue)]) -> DeploymentSection {
 }
 
 #[test]
+fn the_pool_mailbox_is_absent_only_for_a_missing_or_null_setting() {
+  let key = "pool-dispatcher.mailbox";
+  let other = section(&[("pool-dispatcher.mailbox-type", DeploymentValue::from("other"))]);
+  assert_eq!(other.read_pool_dispatcher_mailbox(), Ok(None));
+  for (value, name) in [
+    (DeploymentValue::Null, None),
+    (DeploymentValue::from("custom"), Some("custom")),
+    (DeploymentValue::Boolean(true), Some("true")),
+    (DeploymentValue::Number("12".into()), Some("12")),
+  ] {
+    assert_eq!(section(&[(key, value)]).read_pool_dispatcher_mailbox(), Ok(name));
+  }
+}
+
+#[test]
+fn the_pool_mailbox_rejects_lists_and_objects_even_after_a_merge() {
+  let key = "pool-dispatcher.mailbox";
+  for value in [
+    DeploymentValue::List(vec![]),
+    DeploymentValue::Object(BTreeMap::new()),
+    DeploymentValue::Object(settings(&[("name", DeploymentValue::from("custom"))])),
+  ] {
+    let merged = section(&[(key, value)]).with_fallback(DeploymentSection::default());
+    let error = merged.read_pool_dispatcher_mailbox().expect_err("a list or object is not a mailbox name");
+    assert!(error.to_string().contains(key), "{error}");
+  }
+}
+
+#[test]
 fn with_fallback_layers_the_settings_by_the_keys_of_their_paths() {
   let (null, empty) = (DeploymentValue::Null, DeploymentValue::Object(BTreeMap::new()));
   let list = DeploymentValue::List(vec![]);

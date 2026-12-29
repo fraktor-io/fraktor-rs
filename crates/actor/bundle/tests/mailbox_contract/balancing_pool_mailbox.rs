@@ -70,18 +70,24 @@ enum Key {
 #[serde(tag = "tag")]
 enum Mailbox {
   NotGiven,
+  ExplicitNull,
   Doubling,
   SingleConsumer,
   Unknown,
+  ListValue,
+  ObjectValue,
 }
 
 impl Mailbox {
-  const fn id(self) -> Option<&'static str> {
+  fn value(self) -> Option<DeploymentValue> {
     match self {
       | Self::NotGiven => None,
-      | Self::Doubling => Some(DOUBLING),
-      | Self::SingleConsumer => Some(SINGLE_CONSUMER),
-      | Self::Unknown => Some("a-mailbox-that-nobody-configured"),
+      | Self::ExplicitNull => Some(DeploymentValue::Null),
+      | Self::Doubling => Some(DOUBLING.into()),
+      | Self::SingleConsumer => Some(SINGLE_CONSUMER.into()),
+      | Self::Unknown => Some("a-mailbox-that-nobody-configured".into()),
+      | Self::ListValue => Some(DeploymentValue::List(vec![DOUBLING.into()])),
+      | Self::ObjectValue => Some(DeploymentValue::Object([("name".into(), DOUBLING.into())].into())),
     }
   }
 }
@@ -107,12 +113,12 @@ impl Section {
       | Place::Exact => format!("/{parent}/pool"),
       | Place::Wildcard => format!("/{parent}/*"),
     };
-    let named = self.mailbox.id().map(|id| (String::from("pool-dispatcher.mailbox"), DeploymentValue::Text(id.into())));
+    let mailbox = self.mailbox.value().map(|value| (String::from("pool-dispatcher.mailbox"), value));
     let section = DeploymentSection {
       router: RouterSelection::BalancingPool.into(),
       nr_of_instances: NumberOfInstances::Value(self.instances).into(),
       pool_dispatcher_given: true,
-      settings: named.into_iter().collect(),
+      settings: mailbox.into_iter().collect(),
       ..DeploymentSection::empty()
     };
     (path, section)
@@ -124,6 +130,7 @@ impl Section {
 enum Reason {
   NotConfigured,
   Incompatible,
+  WrongType,
 }
 
 impl Reason {
@@ -133,9 +140,14 @@ impl Reason {
       .map(ToString::to_string)
       .collect();
     let says = |text: &str| chain.iter().any(|error| error.contains(text));
-    match (says("Mailbox Type [a-mailbox-that-nobody-configured] not configured"), says("MultipleConsumer")) {
-      | (true, false) => Self::NotConfigured,
-      | (false, true) => Self::Incompatible,
+    match (
+      says("Mailbox Type [a-mailbox-that-nobody-configured] not configured"),
+      says("MultipleConsumer"),
+      says("wrong type for pool-dispatcher.mailbox"),
+    ) {
+      | (true, false, false) => Self::NotConfigured,
+      | (false, true, false) => Self::Incompatible,
+      | (false, false, true) => Self::WrongType,
       | _ => panic!("the pool is refused for another reason: {chain:?}"),
     }
   }
@@ -375,7 +387,8 @@ impl Stage for TwoPools {
       | "mutantQueuePerRoutee"
       | "mutantWildcardNamesTheMailbox"
       | "mutantSingleConsumerIsShared"
-      | "mutantUnknownCountsAsNone" => (picks.value("key"), self.create(picks.value("key"))?),
+      | "mutantUnknownCountsAsNone"
+      | "mutantWrongTypeCountsAsNone" => (picks.value("key"), self.create(picks.value("key"))?),
       | other => panic!("no actor performs `{other}`"),
     };
     let (queues, answers) = {
@@ -454,6 +467,12 @@ fn assert_differs_from_each_broken_pool(mode: ReplayMode) {
         step: "mutantStepUnknownCountsAsNone",
         count: 60,
         caught: &[("mutantUnknownCountsAsNone", &["pool"])],
+      },
+      Broken {
+        init: "init",
+        step: "mutantStepWrongTypeCountsAsNone",
+        count: 60,
+        caught: &[("mutantWrongTypeCountsAsNone", &["pool"])],
       },
     ],
     |walks| replay(walks, mode),
