@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_domain::graph_ops::FanInUpstreams;
+use fraktor_stream_domain::graph_ops::{FanInUpstreams, PortName};
 
 use super::JunctionConfigError;
 use crate::kernel::{
@@ -142,6 +142,10 @@ impl<T: Send + 'static> GraphStage for Merge<T> {
 
   fn outlet_count(&self) -> usize {
     1
+  }
+
+  fn inlet_name(&self, port: usize) -> PortName {
+    PortName::numbered("Merge", "in", port)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

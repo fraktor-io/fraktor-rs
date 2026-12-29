@@ -20,7 +20,6 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_domain::graph_ops::GraphWiringError;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{
@@ -179,5 +178,6 @@ fn build_partial_rejects_an_exposed_port_that_is_also_wired() {
   let sink = b.add(SinkStage { received });
   b.connect(source, sink).unwrap();
   let root = b.not_used();
-  assert_eq!(b.build_partial(source, root).err(), Some(GraphWiringError::AlreadyWired));
+  let error = b.build_partial(source, root).err().unwrap();
+  assert_eq!(error.to_string(), "[Source.out] is already connected");
 }

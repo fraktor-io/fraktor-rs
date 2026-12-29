@@ -19,6 +19,8 @@
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
+use fraktor_stream_domain::graph_ops::PortName;
+
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -54,6 +56,10 @@ impl<S: SinkStage, In: 'static> GraphStage for SinkStageGraph<S, In> {
 
   fn outlet_count(&self) -> usize {
     0
+  }
+
+  fn inlet_name(&self, _port: usize) -> PortName {
+    PortName::of_stage::<S>("in", 0, 1)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

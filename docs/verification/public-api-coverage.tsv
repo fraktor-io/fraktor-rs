@@ -2073,10 +2073,7 @@ pub const fn fraktor_stream_domain::graph_ops::FanInUpstreams::should_complete(s
 pub const fn fraktor_stream_domain::graph_ops::FanInUpstreams::upstreams_closed(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::FreePortSearch::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::FreePortSearch::offer(self, index: usize, slot: PortSlot) -> Self	gap-stream-domain
-pub const fn fraktor_stream_domain::graph_ops::FreePortSearch::result(self) -> Result<usize, GraphWiringError>	gap-stream-domain
-pub const fn fraktor_stream_domain::graph_ops::GraphBuildStatus::after_step(self, ok: bool) -> Self	gap-stream-domain
-pub const fn fraktor_stream_domain::graph_ops::GraphBuildStatus::ensure_building(self) -> Result<(), GraphWiringError>	gap-stream-domain
-pub const fn fraktor_stream_domain::graph_ops::GraphBuildStatus::finalize(self, all_settled: bool) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::FreePortSearch::result(self) -> Option<usize>	stream-graph-port-wiring
 pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::new(input_ports: u32, segment_size: u32) -> Result<Self, InterleaveConfigError>	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::on_push(self) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::InterleaveCursor::on_upstream_finish(self) -> Self	gap-stream-domain
@@ -2091,10 +2088,15 @@ pub const fn fraktor_stream_domain::graph_ops::PartitionDownstreams::new(output_
 pub const fn fraktor_stream_domain::graph_ops::PartitionDownstreams::on_downstream_finish(self, eager_cancel: bool) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::PartitionTarget::classify(index: i64, output_ports: i64) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::PortBounds::check(stage: usize, port: usize, stage_count: usize, port_count: usize) -> Result<(), GraphWiringError>	stream-actor-ref-backpressure-source
+pub const fn fraktor_stream_domain::graph_ops::PortName::among(owner: &'static str, port: &'static str, index: usize, count: usize) -> Self	stream-graph-port-wiring
+pub const fn fraktor_stream_domain::graph_ops::PortName::new(owner: &'static str, port: &'static str) -> Self	stream-graph-port-wiring
+pub const fn fraktor_stream_domain::graph_ops::PortName::numbered(owner: &'static str, port: &'static str, index: usize) -> Self	stream-graph-port-wiring
+pub const fn fraktor_stream_domain::graph_ops::PortName::owner(self) -> &'static str	stream-graph-port-wiring
+pub const fn fraktor_stream_domain::graph_ops::PortSlot::connect(from: (Self, PortName), to: (Self, PortName)) -> (Self, Self, Result<(), GraphWiringError>)	stream-graph-port-wiring
 pub const fn fraktor_stream_domain::graph_ops::PortSlot::expose(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::PortSlot::is_settled(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::PortSlot::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_domain::graph_ops::PortSlot::wire(self) -> Result<Self, GraphWiringError>	gap-stream-domain
+pub const fn fraktor_stream_domain::graph_ops::PortSlot::wire(self, name: PortName) -> Result<Self, GraphWiringError>	stream-graph-port-wiring
 pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::add_available(total: u64, available: bool, priority: u64) -> u64	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::offer(self, available: bool, priority: u64) -> PriorityPick	gap-stream-domain
 pub const fn fraktor_stream_domain::graph_ops::PriorityDraw::start(random: u64, total: u64) -> Option<Self>	gap-stream-domain
@@ -2327,7 +2329,6 @@ pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::shell
 pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::with_input_buffer_max(mut self, input_buffer_max: u32) -> Self	stream-sub-fusing-boundary
 pub const fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Detacher::new() -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::status(&self) -> GraphBuildStatus	stream-graph-build-status
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::cross_island_edge_count(&self) -> usize	stream-graph-dsl-async-islands
 pub const fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::attributes(&self) -> &Attributes	stream-blueprint-reuse
@@ -3381,7 +3382,6 @@ pub enum fraktor_stream_domain::file_io::DispatcherSelection	data-value
 pub enum fraktor_stream_domain::framing::LengthFieldDecision	data-value
 pub enum fraktor_stream_domain::framing::OuterByteClass	data-value
 pub enum fraktor_stream_domain::graph_ops::BidiTermination	stream-bidi-termination-decision
-pub enum fraktor_stream_domain::graph_ops::GraphBuildStatus	stream-graph-build-status
 pub enum fraktor_stream_domain::graph_ops::GraphWiringError	gap-stream-domain
 pub enum fraktor_stream_domain::graph_ops::InterleaveConfigError	gap-stream-domain
 pub enum fraktor_stream_domain::graph_ops::OrElseInput	stream-or-else-input-decision
@@ -7681,6 +7681,7 @@ pub fn fraktor_stream_domain::boundary::InputBufferBudget::on_dequeue(self) -> O
 pub fn fraktor_stream_domain::boundary::InputBufferBudget::on_next(self) -> Option<Self>	gap-stream-domain
 pub fn fraktor_stream_domain::boundary::InputBufferConfig::validate(initial: u32, max: u32) -> Result<Self, InputBufferError>	gap-stream-domain
 pub fn fraktor_stream_domain::compression::Crc32::update(self, bytes: &[u8]) -> Self	stream-compression-crc32
+pub fn fraktor_stream_domain::graph_ops::PortName::of_stage<S: ?Sized>(port: &'static str, index: usize, count: usize) -> Self	stream-graph-dsl-topology
 pub fn fraktor_stream_domain::port::PortChaseState::cancel_in_with_chase(self) -> PortChaseTransition	gap-stream-domain
 pub fn fraktor_stream_domain::port::PortChaseState::complete_out_with_chase(self) -> PortChaseTransition	gap-stream-domain
 pub fn fraktor_stream_domain::port::PortChaseState::fail_out_with_chase(self) -> PortChaseTransition	gap-stream-domain
@@ -8218,7 +8219,9 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::with_attributes(
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::create_logic_and_materialized_value(&self, in_connections: Vec<usize>, out_connections: Vec<usize>, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::initial_attributes(&self) -> Attributes	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::inlet_count(&self) -> usize	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::inlet_name(&self, port: usize) -> PortName	stream-graph-dsl-topology
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::outlet_count(&self) -> usize	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::outlet_name(&self, port: usize) -> PortName	stream-graph-dsl-topology
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::shape(&self, stage: usize) -> Self::Shape	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::execute(&mut self, max_rounds: usize, event_limit: usize) -> usize	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::finish(&mut self)	stream-graph-dsl-async-islands
@@ -8242,6 +8245,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::to_fan_in(self, juncti
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::via<O>(self, flow: &FlowShape<T, O>) -> Result<PortOps<'a, O>, GraphWiringError>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::PortOps::with_attributes(self, _attributes: Attributes) -> Result<Self, GraphWiringError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from(self, outlet: Outlet<T>) -> Result<(), GraphWiringError>	stream-graph-dsl-topology
+pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from_fan_in(self, fan_in: &UniformFanInShape<T>) -> Result<Self, GraphWiringError>	stream-graph-dsl-topology
 pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from_fan_out(self, fan_out: &UniformFanOutShape<T>) -> Result<Outlet<T>, GraphWiringError>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::ReversePortOps::from_flow<I>(self, flow: &FlowShape<I, T>) -> Result<ReversePortOps<'a, I>, GraphWiringError>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::StageRef::as_arc(&self) -> Arc<G>	stream-blueprint-reuse
@@ -12224,13 +12228,10 @@ pub fraktor_stream_domain::graph_ops::ConcatCursor::active: u32	gap-stream-domai
 pub fraktor_stream_domain::graph_ops::ConcatCursor::input_ports: u32	gap-stream-domain
 pub fraktor_stream_domain::graph_ops::FanInUpstreams::eager_complete: bool	gap-stream-domain
 pub fraktor_stream_domain::graph_ops::FanInUpstreams::running: u32	gap-stream-domain
-pub fraktor_stream_domain::graph_ops::GraphBuildStatus::Building	stream-graph-build-status
-pub fraktor_stream_domain::graph_ops::GraphBuildStatus::Built	stream-graph-build-status
-pub fraktor_stream_domain::graph_ops::GraphBuildStatus::Rejected	stream-graph-build-status
-pub fraktor_stream_domain::graph_ops::GraphWiringError::AlreadyWired	gap-stream-domain
-pub fraktor_stream_domain::graph_ops::GraphWiringError::BuilderRejected	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::GraphWiringError::AlreadyWired(PortName)	stream-graph-dsl-topology
 pub fraktor_stream_domain::graph_ops::GraphWiringError::ForeignMatValue	stream-actor-ref-backpressure-source
-pub fraktor_stream_domain::graph_ops::GraphWiringError::NoFreePort	gap-stream-domain
+pub fraktor_stream_domain::graph_ops::GraphWiringError::NoFreeInlet(&'static str)	stream-graph-dsl-topology
+pub fraktor_stream_domain::graph_ops::GraphWiringError::NoFreeOutlet(&'static str)	stream-graph-dsl-topology
 pub fraktor_stream_domain::graph_ops::GraphWiringError::PortOpsAttributes	gap-stream-domain
 pub fraktor_stream_domain::graph_ops::GraphWiringError::UnknownPort	stream-actor-ref-backpressure-source
 pub fraktor_stream_domain::graph_ops::GraphWiringError::UnwiredPort	gap-stream-domain
@@ -14281,6 +14282,7 @@ pub struct fraktor_stream_domain::graph_ops::InterleaveCursor	gap-stream-domain
 pub struct fraktor_stream_domain::graph_ops::MatOwnerCheck	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_domain::graph_ops::PartitionDownstreams	gap-stream-domain
 pub struct fraktor_stream_domain::graph_ops::PortBounds	stream-actor-ref-backpressure-source
+pub struct fraktor_stream_domain::graph_ops::PortName	stream-graph-port-wiring
 pub struct fraktor_stream_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_domain::graph_ops::PriorityDraw	gap-stream-domain
 pub struct fraktor_stream_domain::hub::DemandSignal	stream-merge-hub

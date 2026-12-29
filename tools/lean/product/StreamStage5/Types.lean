@@ -84,27 +84,28 @@ structure graph_ops.port_slot.PortSlot where
   wired : Bool
   exposed : Bool
 
+/-- [fraktor_stream_domain::graph_ops::port_name::PortName]
+    Source: 'crates/stream/domain/src/graph_ops/port_name.rs', lines 27:0-31:1
+    Visibility: public -/
+structure graph_ops.port_name.PortName where
+  owner : Str
+  port : Str
+  index : Option Std.Usize
+
 /-- [fraktor_stream_domain::graph_ops::graph_wiring_error::GraphWiringError]
-    Source: 'crates/stream/domain/src/graph_ops/graph_wiring_error.rs', lines 21:0-36:1
+    Source: 'crates/stream/domain/src/graph_ops/graph_wiring_error.rs', lines 25:0-40:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.graph_wiring_error.GraphWiringError where
-| AlreadyWired : graph_ops.graph_wiring_error.GraphWiringError
-| NoFreePort : graph_ops.graph_wiring_error.GraphWiringError
+| AlreadyWired :
+  graph_ops.port_name.PortName →
+  graph_ops.graph_wiring_error.GraphWiringError
+| NoFreeInlet : Str → graph_ops.graph_wiring_error.GraphWiringError
+| NoFreeOutlet : Str → graph_ops.graph_wiring_error.GraphWiringError
 | UnwiredPort : graph_ops.graph_wiring_error.GraphWiringError
 | PortOpsAttributes : graph_ops.graph_wiring_error.GraphWiringError
-| BuilderRejected : graph_ops.graph_wiring_error.GraphWiringError
 | UnknownPort : graph_ops.graph_wiring_error.GraphWiringError
 | ForeignMatValue : graph_ops.graph_wiring_error.GraphWiringError
-
-/-- [fraktor_stream_domain::graph_ops::graph_build_status::GraphBuildStatus]
-    Source: 'crates/stream/domain/src/graph_ops/graph_build_status.rs', lines 23:0-30:1
-    Visibility: public -/
-@[discriminant isize]
-inductive graph_ops.graph_build_status.GraphBuildStatus where
-| Building : graph_ops.graph_build_status.GraphBuildStatus
-| Built : graph_ops.graph_build_status.GraphBuildStatus
-| Rejected : graph_ops.graph_build_status.GraphBuildStatus
 
 /-- [fraktor_stream_domain::graph_ops::interleave_config_error::InterleaveConfigError]
     Source: 'crates/stream/domain/src/graph_ops/interleave_config_error.rs', lines 21:0-26:1

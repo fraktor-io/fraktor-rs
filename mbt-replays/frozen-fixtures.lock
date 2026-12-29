@@ -652,8 +652,6 @@ mbt-replays/stream-future-source-mutant.json
 mbt-replays/stream-future-source.json
 mbt-replays/stream-graph-dsl-async-islands-mutants.json
 mbt-replays/stream-graph-dsl-async-islands.json
-mbt-replays/stream-graph-dsl-topology-mutants.json
-mbt-replays/stream-graph-dsl-topology.json
 mbt-replays/stream-graph-interpreter-mutants.json
 mbt-replays/stream-graph-interpreter-spec-kit-cancel-downstream-label.json
 mbt-replays/stream-graph-interpreter-spec-kit-complete-as-error.json

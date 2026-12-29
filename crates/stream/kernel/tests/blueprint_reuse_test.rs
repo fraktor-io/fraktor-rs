@@ -50,11 +50,11 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
   error::StreamError,
   flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
-  graph_ops::{junction::Broadcast, GraphDsl, GraphStage, PartialGraph, StageRef, TypedFlow},
+  graph_ops::{junction::Broadcast, GraphDsl, GraphFragment, GraphStage, PartialGraph, StageRef, TypedFlow},
   interpreter::{Connection, GraphInterpreter},
   materializer::StreamMaterializer,
   operators::{expand::ExpandStage, recover::RecoverSource, FlowStage, MapStage, OverflowStrategy, SourceStage},
-  shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
+  shape::{FlowShape, Inlet, InletId, Outlet, OutletId, UniformFanInShape, UniformFanOutShape},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   traversal::{Keep, NotUsed},
@@ -393,6 +393,25 @@ fn graph_dsl_rejects_open_port_mismatch_unknown_port_and_foreign_mat() {
   let map = b.add(TypedFlow::new(MapStage::new(|x: i32| x)));
   let bogus_inlet = Inlet::<i32>::new(99, 0);
   assert_eq!(b.connect(map.outlet(), bogus_inlet).err(), Some(GraphWiringError::UnknownPort));
+
+  // Every arrow at an unknown port fails and leaves the builder usable
+  let bogus_outlet = Outlet::<i32>::new(map.outlet().stage(), 1);
+  assert_eq!(b.connect(bogus_outlet, map.inlet()).err(), Some(GraphWiringError::UnknownPort));
+  let fan_in = UniformFanInShape::new(vec![bogus_inlet], map.outlet());
+  assert_eq!(b.connect_to_fan_in(map.outlet(), &fan_in).err(), Some(GraphWiringError::UnknownPort));
+  let fan_out = UniformFanOutShape::new(map.inlet(), vec![bogus_outlet]);
+  assert_eq!(b.connect_from_fan_out(&fan_out, map.inlet()).err(), Some(GraphWiringError::UnknownPort));
+  // A fragment that failed to build does not touch the builder that it is added to
+  let failed = GraphFragment::<Inlet<i32>, NotUsed>::new(|b| {
+    let map = b.add(TypedFlow::new(MapStage::new(|x: i32| x)));
+    Ok((map.inlet(), b.not_used()))
+  });
+  assert_eq!(failed.add_to(&mut b).err(), Some(GraphWiringError::UnwiredPort));
+  assert_eq!(b.stage_count(), 1);
+  b.connect(map.outlet(), map.inlet()).unwrap();
+  // The outlet is wired now, and Pekko looks at it first (`Graph.scala:1718-1721`)
+  assert_eq!(b.connect(map.outlet(), bogus_inlet).unwrap_err().to_string(), "[Map.out] is already connected");
+  b.build_closed().unwrap();
 
   // Foreign Mat value rejected by map, combine, discard, build
   let mut b1 = GraphDsl::new();

@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::{marker::PhantomData, mem};
 
-use fraktor_stream_domain::graph_ops::WireTapBranch;
+use fraktor_stream_domain::graph_ops::{PortName, WireTapBranch};
 
 use crate::kernel::{
   error::StreamError,
@@ -130,6 +130,10 @@ impl<T: Clone + Send + 'static> GraphStage for WireTap<T> {
 
   fn outlet_count(&self) -> usize {
     2
+  }
+
+  fn outlet_name(&self, port: usize) -> PortName {
+    PortName::new("WireTap", if port == 0 { "outMain" } else { "outTap" })
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

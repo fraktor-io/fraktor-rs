@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_domain::graph_ops::BalanceDemand;
+use fraktor_stream_domain::graph_ops::{BalanceDemand, PortName};
 
 use super::JunctionConfigError;
 use crate::kernel::{
@@ -169,6 +169,10 @@ impl<T: Send + 'static> GraphStage for Balance<T> {
 
   fn outlet_count(&self) -> usize {
     self.output_ports
+  }
+
+  fn outlet_name(&self, port: usize) -> PortName {
+    PortName::numbered("Balance", "out", port)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

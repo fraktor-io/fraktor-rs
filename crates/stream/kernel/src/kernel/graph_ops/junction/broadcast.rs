@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_domain::graph_ops::{BroadcastCancelPolicy, BroadcastDemand};
+use fraktor_stream_domain::graph_ops::{BroadcastCancelPolicy, BroadcastDemand, PortName};
 
 use super::JunctionConfigError;
 use crate::kernel::{
@@ -172,6 +172,10 @@ impl<T: Clone + Send + 'static> GraphStage for Broadcast<T> {
 
   fn outlet_count(&self) -> usize {
     self.output_ports
+  }
+
+  fn outlet_name(&self, port: usize) -> PortName {
+    PortName::numbered("Broadcast", "out", port)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

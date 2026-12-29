@@ -132,8 +132,7 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError`] if `builder` was already rejected or this fragment failed to
-  /// build.
+  /// Returns the [`GraphWiringError`] with which this fragment failed to build. `builder` stays as it was.
   pub fn add_to(&self, builder: &mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError> {
     self.add_with_attributes(builder, &Attributes::none())
   }
@@ -142,22 +141,15 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError`] if `builder` was already rejected or this fragment failed to
-  /// build.
+  /// Returns the [`GraphWiringError`] with which this fragment failed to build. `builder` stays as it was.
   pub fn add_with_attributes(
     &self,
     builder: &mut GraphDsl,
     inherited: &Attributes,
   ) -> Result<(S, Mat<M>), GraphWiringError> {
-    builder.status().ensure_building()?;
     let combined = inherited.and(&self.attributes);
-    match &self.partial {
-      | Ok(partial) => Ok(builder.add_partial_with_attributes(partial, &combined)),
-      | Err(err) => {
-        builder.reject();
-        Err(*err)
-      },
-    }
+    let partial = self.partial.as_ref().map_err(|error| *error)?;
+    Ok(builder.add_partial_with_attributes(partial, &combined))
   }
 
   /// Returns the attributes declared on this fragment.

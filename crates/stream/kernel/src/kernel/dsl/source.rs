@@ -21,6 +21,7 @@ use alloc::{string::String, vec::Vec};
 use core::{fmt, iter};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
+use fraktor_stream_domain::graph_ops::PortName;
 
 use super::{
   setup_stage::{SetupStage, SETUP},
@@ -66,7 +67,7 @@ impl<Out: Send + 'static> Source<Out> {
   /// other attributes or another materialized value.
   #[must_use]
   pub fn empty() -> Self {
-    let source = Self::from_stage("emptySource", RecoverSource::<Out>::empty());
+    let source = Self::from_elements("emptySource", "EmptySource", RecoverSource::empty());
     Self { graph: source.graph.into_empty_source() }
   }
 
@@ -77,7 +78,7 @@ impl<Out: Send + 'static> Source<Out> {
   where
     Out: Clone + Sync,
   {
-    Self::from_stage("singleSource", RecoverSource::single(element))
+    Self::from_elements("singleSource", "single", RecoverSource::single(element))
   }
 
   /// Emits each element of `elements` in order upon demand and then completes (`Source.apply`,
@@ -90,7 +91,7 @@ impl<Out: Send + 'static> Source<Out> {
     if elements.is_empty() {
       return Self::empty();
     }
-    Self::from_stage("iterableSource", RecoverSource::from_vec(elements))
+    Self::from_elements("iterableSource", "IterableSource", RecoverSource::from_vec(elements))
   }
 
   /// Emits `elements` and then fails with `error`.
@@ -109,13 +110,19 @@ impl<Out: Send + 'static> Source<Out> {
         element.map(Ok).or_else(|| error.take().map(Err))
       })
     });
-    Self::from_stage("iterableSource", source)
+    Self::from_elements("iterableSource", "IterableSource", source)
   }
 
   /// Fails immediately with `error` (`Source.failed`, `Source.scala:602`).
   #[must_use]
   pub fn failed(error: StreamError) -> Self {
-    Self::from_stage("failedSource", RecoverSource::<Out>::failed(error))
+    Self::from_elements("failedSource", "FailedSource", RecoverSource::failed(error))
+  }
+
+  /// Wraps `elements` as the Pekko stage whose outlet is `<owner>.out`.
+  fn from_elements(label: &'static str, owner: &'static str, elements: RecoverSource<Out>) -> Self {
+    let stage = SourceStageGraph::new(label, PortName::new(owner, "out"), elements);
+    Self { graph: GraphFragment::from_stage(stage) }
   }
 
   /// Adapts an existing [`Publisher`] into a `Source` (`Source.fromPublisher`, `Source.scala:287`).
@@ -124,7 +131,11 @@ impl<Out: Send + 'static> Source<Out> {
   #[must_use]
   pub fn from_publisher(publisher: Arc<dyn Publisher<Out>>) -> Self {
     let module = SourceModule::new(move |_| Ok((publisher.clone(), NotUsed)));
-    Self { graph: GraphFragment::new(move |builder| Ok(builder.add_source_module(module))) }
+    Self {
+      graph: GraphFragment::new(move |builder| {
+        Ok(builder.add_source_module(PortName::new("PublisherSource", "out"), module))
+      }),
+    }
   }
 }
 
@@ -155,8 +166,9 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     self.graph
   }
 
-  pub(crate) fn from_stage(label: &'static str, stage: impl SourceStage<Mat = Mat>) -> Self {
-    Self { graph: GraphFragment::from_stage(SourceStageGraph::new(label, stage)) }
+  pub(crate) fn from_stage<S: SourceStage<Mat = Mat>>(label: &'static str, stage: S) -> Self {
+    let outlet = PortName::of_stage::<S>("out", 0, 1);
+    Self { graph: GraphFragment::from_stage(SourceStageGraph::new(label, outlet, stage)) }
   }
 
   /// Defers source construction until the stream starts, exposing the materializer and the

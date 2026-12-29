@@ -23,6 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{
   logging::{LogClass, LogPublisher},
   scheduler::{FnSchedulerTask, SchedulerTask},
 };
+use fraktor_stream_domain::graph_ops::PortName;
 
 use super::{
   setup_stage::{SetupStage, SETUP},
@@ -71,13 +72,16 @@ impl<In: Send + 'static> Sink<In, Arc<VirtualPublisher<In>>> {
   #[must_use]
   pub fn as_publisher(fanout: bool) -> Self {
     assert!(!fanout, "use FanoutPublisherBridge for multi-subscriber fanout");
-    Self::from_module(SinkModule::new(|cx| {
-      let publisher = Arc::new(VirtualPublisher::new());
-      schedule_subscription_timeout(&publisher, cx)?;
-      let registered = publisher.clone();
-      let take: TakePublisher<In> = Box::new(move |upstream| registered.register_publisher(upstream));
-      Ok((take, publisher))
-    }))
+    Self::from_module(
+      "PublisherSink",
+      SinkModule::new(|cx| {
+        let publisher = Arc::new(VirtualPublisher::new());
+        schedule_subscription_timeout(&publisher, cx)?;
+        let registered = publisher.clone();
+        let take: TakePublisher<In> = Box::new(move |upstream| registered.register_publisher(upstream));
+        Ok((take, publisher))
+      }),
+    )
   }
 }
 
@@ -132,15 +136,19 @@ impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Mat> {
   /// (`SinkModule.create`, `Sinks.scala:51-81`).
   #[must_use]
   pub fn from_subscriber_factory(create: impl Fn() -> (Arc<dyn Subscriber<In>>, Mat) + Send + Sync + 'static) -> Self {
-    Self::from_module(SinkModule::new(move |_cx| {
-      let (subscriber, mat) = create();
-      let take: TakePublisher<In> = Box::new(move |upstream| upstream.subscribe(subscriber));
-      Ok((take, mat))
-    }))
+    Self::from_module(
+      "SubscriberSink",
+      SinkModule::new(move |_cx| {
+        let (subscriber, mat) = create();
+        let take: TakePublisher<In> = Box::new(move |upstream| upstream.subscribe(subscriber));
+        Ok((take, mat))
+      }),
+    )
   }
 
-  fn from_module(module: SinkModule) -> Self {
-    Self { graph: GraphFragment::new(move |builder| Ok(builder.add_sink_module(module))) }
+  fn from_module(owner: &'static str, module: SinkModule) -> Self {
+    let inlet = PortName::new(owner, "in");
+    Self { graph: GraphFragment::new(move |builder| Ok(builder.add_sink_module(inlet, module))) }
   }
 
   pub(crate) fn from_stage(stage: impl SinkStage<Mat = Mat>) -> Self {

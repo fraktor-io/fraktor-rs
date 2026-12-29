@@ -21,6 +21,8 @@ use alloc::{string::String, vec::Vec};
 use core::{fmt, marker::PhantomData};
 
 use super::{kill_switch_handler::build_bidi_kill_switch_logic, TerminationSignal, UniqueKillSwitch};
+use fraktor_stream_domain::graph_ops::PortName;
+
 use crate::kernel::{
   error::StreamError,
   graph_ops::GraphStage,
@@ -70,6 +72,14 @@ impl<T1: Send + 'static, T2: Send + 'static> GraphStage for UniqueKillSwitchBidi
 
   fn outlet_count(&self) -> usize {
     2
+  }
+
+  fn inlet_name(&self, port: usize) -> PortName {
+    PortName::numbered("KillSwitchBidi", "in", port + 1)
+  }
+
+  fn outlet_name(&self, port: usize) -> PortName {
+    PortName::numbered("KillSwitchBidi", "out", port + 1)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

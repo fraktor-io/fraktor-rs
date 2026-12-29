@@ -26,6 +26,8 @@ use fraktor_stream_domain::{
 };
 
 use super::{JunctionConfigError, PartitionOutOfBoundsError};
+use fraktor_stream_domain::graph_ops::PortName;
+
 use crate::kernel::{
   attributes::SupervisionStrategyAttribute,
   error::StreamError,
@@ -234,6 +236,10 @@ impl<T: Send + 'static> GraphStage for Partition<T> {
 
   fn outlet_count(&self) -> usize {
     self.output_ports
+  }
+
+  fn outlet_name(&self, port: usize) -> PortName {
+    PortName::numbered("Partition", "out", port)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

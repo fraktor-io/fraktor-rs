@@ -183,6 +183,39 @@ fn work_towards_source() {
   execute(b, observed);
 }
 
+/// `ReverseArrowSpec.scala:191-204`. The merge is wired to `s` by the first arrow of the two that fail.
+#[test]
+fn fail_towards_already_full_uniform_fan_in_shape() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let f = b.add(Merge::new(2, false).unwrap());
+  let src = add_source(&mut b, &source());
+  let empty = add_source(&mut b, &Source::from_vec(Vec::new()));
+  b.from(empty).to_fan_in(&f).unwrap();
+  b.from(src).to_fan_in(&f).unwrap();
+  let error = b.to(s).from_fan_in(&f).unwrap().from(src).unwrap_err();
+  assert!(error.to_string().contains("no more inlets free"), "{error}");
+  assert_eq!(error.to_string(), "no more inlets free on UniformFanInShape(Merge)");
+  execute(b, observed);
+}
+
+/// `ReverseArrowSpec.scala:220-235`.
+#[test]
+fn fail_towards_already_full_uniform_fan_out_shape() {
+  let mut b = GraphDsl::new();
+  let (s, observed) = b.add_mat(GraphSeqSink::new());
+  let f = b.add(Broadcast::new(2, false).unwrap());
+  let (sink2, completion) = Sink::ignore().graph().add_to(&mut b).unwrap();
+  b.discard(completion).unwrap();
+  let src = add_source(&mut b, &source());
+  b.from(src).to(f.inlet()).unwrap();
+  b.to(sink2).from_fan_out(&f).unwrap();
+  b.to(s).from_fan_out(&f).unwrap();
+  let error = b.to(f.inlet()).from(src).unwrap_err();
+  assert!(error.to_string().contains("[IterableSource.out] is already connected"), "{error}");
+  execute(b, observed);
+}
+
 /// `ReverseArrowSpec.scala:237-246`.
 #[test]
 fn work_across_a_flow() {
@@ -268,5 +301,5 @@ fn reject_automatic_wiring_when_every_output_is_already_connected() {
     b.to(*target).from_fan_out(&stage).unwrap();
   }
   let error = b.to(targets[2]).from_fan_out(&stage).unwrap_err();
-  assert_eq!(format!("{error:?}"), "NoFreePort");
+  assert_eq!(error.to_string(), "no more outlets free on UniformFanOutShape(Broadcast)");
 }

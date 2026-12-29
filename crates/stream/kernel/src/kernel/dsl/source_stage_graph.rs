@@ -19,6 +19,8 @@
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
+use fraktor_stream_domain::graph_ops::PortName;
+
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -31,13 +33,14 @@ use crate::kernel::{
 /// Gives the outlet of `stage` the element type `Out`.
 pub(crate) struct SourceStageGraph<S, Out> {
   label: &'static str,
+  outlet: PortName,
   stage: S,
   _element: PhantomData<fn() -> Out>,
 }
 
 impl<S, Out> SourceStageGraph<S, Out> {
-  pub(crate) const fn new(label: &'static str, stage: S) -> Self {
-    Self { label, stage, _element: PhantomData }
+  pub(crate) const fn new(label: &'static str, outlet: PortName, stage: S) -> Self {
+    Self { label, outlet, stage, _element: PhantomData }
   }
 }
 
@@ -55,6 +58,10 @@ impl<S: SourceStage, Out: 'static> GraphStage for SourceStageGraph<S, Out> {
 
   fn outlet_count(&self) -> usize {
     1
+  }
+
+  fn outlet_name(&self, _port: usize) -> PortName {
+    self.outlet
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

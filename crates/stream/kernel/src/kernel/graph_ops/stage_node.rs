@@ -16,41 +16,48 @@
 
 //! Ports of one stage of a [`GraphDsl`](super::GraphDsl).
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
-use fraktor_stream_domain::graph_ops::{MatOwnerCheck, PortSlot};
+use fraktor_stream_domain::graph_ops::{MatOwnerCheck, PortName, PortSlot};
 
-/// The wiring state of the ports of a stage, and the slots of its first inlet and first outlet in the
+/// The wiring state and the names of the ports of a stage, and the slots of its first inlet and first outlet in the
 /// traversal of the builder.
 #[derive(Clone)]
 pub(crate) struct StageNode {
-  inlets: Vec<PortSlot>,
-  outlets: Vec<PortSlot>,
+  inlets: Vec<(PortSlot, PortName)>,
+  outlets: Vec<(PortSlot, PortName)>,
   first_in_slot: usize,
   first_out_slot: usize,
 }
 
 impl StageNode {
-  pub(crate) fn new(inlets: usize, outlets: usize, first_in_slot: usize, first_out_slot: usize) -> Self {
+  pub(crate) fn new(
+    inlets: impl IntoIterator<Item = PortName>,
+    outlets: impl IntoIterator<Item = PortName>,
+    first_in_slot: usize,
+    first_out_slot: usize,
+  ) -> Self {
     Self {
-      inlets: vec![PortSlot::new(); inlets],
-      outlets: vec![PortSlot::new(); outlets],
+      inlets: inlets.into_iter().map(|name| (PortSlot::new(), name)).collect(),
+      outlets: outlets.into_iter().map(|name| (PortSlot::new(), name)).collect(),
       first_in_slot,
       first_out_slot,
     }
   }
 
   /// The same stage embedded behind `in_slots` inlets and `out_slots` outlets, with its open ports
-  /// hidden, or `None` when a slot overflows.
-  pub(crate) fn embedded(&self, in_slots: usize, out_slots: usize) -> Option<Self> {
-    let conceal =
-      |slots: &[PortSlot]| slots.iter().map(|slot| PortSlot { wired: slot.wired, exposed: false }).collect();
-    Some(Self {
+  /// hidden.
+  pub(crate) fn embedded(&self, in_slots: usize, out_slots: usize) -> Self {
+    let conceal = |ports: &[(PortSlot, PortName)]| {
+      ports.iter().map(|(slot, name)| (PortSlot { wired: slot.wired, exposed: false }, *name)).collect()
+    };
+    let shift = |slot, slots| MatOwnerCheck::reindex(slot, slots).expect("the ports of a builder fit in memory");
+    Self {
       inlets: conceal(&self.inlets),
       outlets: conceal(&self.outlets),
-      first_in_slot: MatOwnerCheck::reindex(self.first_in_slot, in_slots)?,
-      first_out_slot: MatOwnerCheck::reindex(self.first_out_slot, out_slots)?,
-    })
+      first_in_slot: shift(self.first_in_slot, in_slots),
+      first_out_slot: shift(self.first_out_slot, out_slots),
+    }
   }
 
   pub(crate) const fn in_slot(&self, port: usize) -> usize {
@@ -61,20 +68,22 @@ impl StageNode {
     self.first_out_slot + port
   }
 
-  pub(crate) fn inlet_slot(&self, port: usize) -> PortSlot {
+  /// The inlet and its name.
+  pub(crate) fn inlet(&self, port: usize) -> (PortSlot, PortName) {
     self.inlets[port]
   }
 
-  pub(crate) fn outlet_slot(&self, port: usize) -> PortSlot {
+  /// The outlet and its name.
+  pub(crate) fn outlet(&self, port: usize) -> (PortSlot, PortName) {
     self.outlets[port]
   }
 
   pub(crate) fn set_inlet_slot(&mut self, port: usize, slot: PortSlot) {
-    self.inlets[port] = slot;
+    self.inlets[port].0 = slot;
   }
 
   pub(crate) fn set_outlet_slot(&mut self, port: usize, slot: PortSlot) {
-    self.outlets[port] = slot;
+    self.outlets[port].0 = slot;
   }
 
   pub(crate) fn inlet_count(&self) -> usize {
@@ -86,6 +95,6 @@ impl StageNode {
   }
 
   pub(crate) fn all_settled(&self) -> bool {
-    self.inlets.iter().chain(self.outlets.iter()).all(|slot| slot.is_settled())
+    self.inlets.iter().chain(self.outlets.iter()).all(|(slot, _)| slot.is_settled())
   }
 }

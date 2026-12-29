@@ -1,0 +1,18 @@
+{
+  "issue": 3588,
+  "behavior": "An arrow that a GraphDSL builder refuses changes no port and names the port or the junction, and the builder goes on after it and builds its graph (Graph.scala:1711-1723,1829-1843,1913-1919)",
+  "spec": "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt",
+  "module": "graph_dsl_topology_contract",
+  "run": "wiringGoesOnAfterEveryRefusalTest",
+  "replay": "stream-graph-dsl-topology",
+  "evidence": {
+    "operation": "On one builder with a merge, a broadcast, two sources and two sinks, take a second arrow at a wired outlet, at a wired inlet, into a full merge and out of a full broadcast, set attributes behind a port, wire the remaining ports in between, and build the closed graph",
+    "observation": "Each refusal has the message with the name of its port or junction and leaves the open ports as they were. Every arrow between two open ports is wired, and the graph is built",
+    "pending": {
+      "quint": "Locally, quint test passes 13 runs, and the five mutant runs break the invariant; no CI run is recorded yet",
+      "reach": "Locally, graph_dsl_topology_runs_replay passes on cached and live traces; no CI run is recorded yet",
+      "rust": "Locally, graph_dsl_topology_rejects_broken_modes names the step, the action and the field that differ, for the five mutants and for a builder that stays refused; no CI run is recorded yet",
+      "before_fix": "Locally, a build after an arrow into a full merge fails with BuilderRejected on the sources before the fix. In the replay, a builder that stays refused stops at `step 3 Connect.outcome: expected InletTaken(MergeIn0), got OutletTaken(FirstSource)`; no CI run is recorded"
+    }
+  }
+}

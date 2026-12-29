@@ -38279,7 +38279,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "16 of 19 cases are ported (#1891). The arrows of :66-82 that must not compile are compile_fail examples of GraphDsl::to, and the rest of those two cases runs. :84-86 has nothing to run: the same compile_fail examples show it, and it is recorded under cases.excluded with owner approval (2026-12-29). :191-204 and :220-235 need a production fix: Pekko leaves the builder usable after a failed wiring (Graph.scala:1711-1723) and reports a full fan-in only at the next arrow (Graph.scala:1913-1919, 1973-1975), but GraphBuildStatus::after_step rejects the builder for good."
+    reason: "18 of 19 cases are ported (#1891, #3588). The arrows of :66-82 that must not compile are compile_fail examples of GraphDsl::to, and the rest of those two cases runs. :84-86 has nothing to run: the same compile_fail examples show it, and it is recorded under cases.excluded with owner approval (2026-12-29). :191-204 and :220-235 go on with the builder after a failed wiring and check the build and the run in the order of the original."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -38288,8 +38288,8 @@ nodes:
     coverage: approx
   cases:
     total: 19
-    ported: 16
-    passing: 16
+    ported: 18
+    passing: 18
     excluded:
     - name: not work from Source
       reason: 'ReverseArrowSpec.scala:84-86. The case only checks that "source <~ source" does not compile. Substitute: compile_fail doctest on GraphDsl::to (graph_dsl.rs), which passes a Source where an Inlet is required.'
