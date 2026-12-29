@@ -11,6 +11,9 @@
 // The entries that a sweep looks at are in a set that is ordered by the deadline alone, and a set keeps the
 // element that it has when an equal one is added. So of two keys with one deadline only the first is swept.
 //
+// Name each intermediate state before passing it on. Otherwise Apalache inlines the whole preceding
+// sequence at every field read, even in the negative controls.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/io/SimpleDnsCache.scala:35-141
 // spec: actor-tests/src/test/scala/org/apache/pekko/io/SimpleDnsCacheSpec.scala:30-74
@@ -113,18 +116,21 @@ module simple_dns_cache_contract {
       s.firstSrv.deadlines.contains(until),
       s.secondIp.deadlines.contains(until),
     })
-    asked({
+    pure val updated = {
       ...s,
       puts: s.puts + 1,
       firstIp: if (key == FirstIp) putSlot(s.firstIp, s.puts + 1, until, index) else s.firstIp,
       firstSrv: if (key == FirstSrv) putSlot(s.firstSrv, s.puts + 1, until, index) else s.firstSrv,
       secondIp: if (key == SecondIp) putSlot(s.secondIp, s.puts + 1, until, index) else s.secondIp,
-    })
+    }
+    asked(updated)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/SimpleDnsCacheSpec.scala:63-66
-  pure def withClock(s: State, time: int): State =
-    asked({ ...s, now: time, latest: if (time > s.latest) time else s.latest })
+  pure def withClock(s: State, time: int): State = {
+    pure val moved = { ...s, now: time, latest: if (time > s.latest) time else s.latest }
+    asked(moved)
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SimpleDnsCache.scala:111-117
   pure def sweepSlot(slot: Slot, now: int): Slot = {
@@ -141,16 +147,24 @@ module simple_dns_cache_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/io/SimpleDnsCache.scala:107-119
-  pure def swept(s: State): State = asked({
-    ...s,
-    firstIp: sweepSlot(s.firstIp, s.now),
-    firstSrv: sweepSlot(s.firstSrv, s.now),
-    secondIp: sweepSlot(s.secondIp, s.now),
-  })
+  pure def swept(s: State): State = {
+    pure val cleaned = {
+      ...s,
+      firstIp: sweepSlot(s.firstIp, s.now),
+      firstSrv: sweepSlot(s.firstSrv, s.now),
+      secondIp: sweepSlot(s.secondIp, s.now),
+    }
+    asked(cleaned)
+  }
 
   // fraktor-added: two keys with one deadline, a sweep at the deadline, and the clock set back.
-  pure def withEqualDeadlinesSwept(s: State): State =
-    s.withPut(FirstIp, Ttl(1)).withPut(SecondIp, Ttl(1)).withClock(1).swept().withClock(0)
+  pure def withEqualDeadlinesSwept(s: State): State = {
+    pure val first = s.withPut(FirstIp, Ttl(1))
+    pure val both = first.withPut(SecondIp, Ttl(1))
+    pure val due = both.withClock(1)
+    pure val cleaned = due.swept()
+    cleaned.withClock(0)
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/SimpleDnsCacheSpec.scala:43-47
   pure def validHit(answer: Answer, written: Entry, now: int): bool = match answer {
@@ -191,21 +205,27 @@ module simple_dns_cache_contract {
 
   // fraktor-added: negative control, an entry is still answered at its deadline.
   action mutantHitAtDeadline: bool = {
-    pure val due = initial.withPut(FirstIp, Ttl(2)).withClock(2)
+    pure val first = initial.withPut(FirstIp, Ttl(2))
+    pure val due = first.withClock(2)
     state' = { ...due, shown: { ...due.shown, firstIp: Hit(1) } }
   }
 
   // fraktor-added: negative control, a sweep removes the key of an old deadline and not only an expired entry.
   action mutantSweepLiveEntry: bool = {
-    pure val renewed = initial.withPut(FirstIp, Ttl(1)).withPut(FirstIp, Ttl(2)).withClock(1).swept()
-    state' = asked({ ...renewed, firstIp: { ...renewed.firstIp, cached: Empty } })
+    pure val first = initial.withPut(FirstIp, Ttl(1))
+    pure val renewed = first.withPut(FirstIp, Ttl(2))
+    pure val due = renewed.withClock(1)
+    pure val cleaned = due.swept()
+    pure val lost = { ...cleaned, firstIp: { ...cleaned.firstIp, cached: Empty } }
+    state' = asked(lost)
   }
 
   // fraktor-added: negative control, `Never` leaves the entry that was there.
   action mutantNeverKeepsEntry: bool = {
     pure val kept = initial.withPut(FirstIp, Forever)
     pure val replaced = kept.withPut(FirstIp, Never)
-    state' = asked({ ...replaced, firstIp: { ...replaced.firstIp, cached: kept.firstIp.cached } })
+    pure val stale = { ...replaced, firstIp: { ...replaced.firstIp, cached: kept.firstIp.cached } }
+    state' = asked(stale)
   }
 
   // fraktor-added: negative control, a request type is not part of the key.
@@ -217,17 +237,19 @@ module simple_dns_cache_contract {
   // fraktor-added: negative control, the index has every key of a deadline.
   action mutantSweepEveryKeyOfDeadline: bool = {
     pure val after = withEqualDeadlinesSwept(initial)
-    state' = asked({ ...after, secondIp: { ...after.secondIp, cached: Empty } })
+    pure val lost = { ...after, secondIp: { ...after.secondIp, cached: Empty } }
+    state' = asked(lost)
   }
 
   // fraktor-added: negative control, the index has the last key of a deadline in place of the first.
   action mutantIndexKeepsLastKey: bool = {
     pure val after = withEqualDeadlinesSwept(initial)
-    state' = asked({
+    pure val swapped = {
       ...after,
       firstIp: { ...after.firstIp, cached: after.firstIp.written },
       secondIp: { ...after.secondIp, cached: Empty },
-    })
+    }
+    state' = asked(swapped)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/io/SimpleDnsCacheSpec.scala:43-47
