@@ -39,8 +39,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::work_in_the_happy_case
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::keep_working_even_if_one_of_the_producers_fail
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::work_in_the_happy_case
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::keep_working_even_if_one_of_the_producers_fail
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-298
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
@@ -64,9 +64,9 @@ scenarios:
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::cancel_new_producers_when_max_total_buffer_size_is_exceeded
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::complete_after_draining_control_is_invoked_and_all_connected_producers_complete
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::immediately_cancel_new_producers_while_draining
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::cancel_new_producers_when_max_total_buffer_size_is_exceeded
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::complete_after_draining_control_is_invoked_and_all_connected_producers_complete
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::immediately_cancel_new_producers_while_draining
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:302
@@ -86,8 +86,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::notify_existing_producers_if_consumer_cancels_after_a_few_elements
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::notify_new_producers_if_consumer_cancels_before_first_producer
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::notify_existing_producers_if_consumer_cancels_after_a_few_elements
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::notify_new_producers_if_consumer_cancels_before_first_producer
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
   SCN-SHB-011:
@@ -105,8 +105,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::respect_buffer_size
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::allow_already_admitted_producers_to_continue_when_buffer_is_full
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::respect_buffer_size
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::allow_already_admitted_producers_to_continue_when_buffer_is_full
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:201-217
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
@@ -201,8 +201,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::route_evenly
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::drop_elements_with_negative_index
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::route_evenly
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::drop_elements_with_negative_index
     - crates/stream/kernel/tests/fan_out_hub_actor_test.rs::many_consumers_on_threads_get_the_elements_that_are_sent_to_them
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1339-1368
@@ -243,8 +243,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::properly_signal_error_to_consumers
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::properly_signal_error_to_consumers_arriving_after_producer_finished
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::properly_signal_error_to_consumers
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::properly_signal_error_to_consumers_arriving_after_producer_finished
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
   SCN-SHB-010:
@@ -264,8 +264,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::properly_signal_completion_to_consumers_arriving_after_producer_finished
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::remember_completion_for_materialisations_after_completion
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::properly_signal_completion_to_consumers_arriving_after_producer_finished
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::remember_completion_for_materialisations_after_completion
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1521-1531
@@ -304,7 +304,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::work_in_the_happy_case_with_two_streams
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::work_in_the_happy_case_with_two_streams
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1332-1337
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
@@ -378,7 +378,7 @@ scenarios:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/broadcast_hub_mbt_test.rs::broadcast_hub_replays_the_runs
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::notify_consumers_when_hub_materializer_is_shut_down
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::notify_consumers_when_hub_materializer_is_shut_down
     - crates/stream/kernel/tests/merge_hub_actor_test.rs::producers_are_cancelled_when_the_actor_of_their_hub_stops
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
@@ -473,7 +473,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-merge-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/merge_hub_mbt_test.rs::merge_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/merge_hub_spec.rs::immediately_complete_if_no_producers_are_registered
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::immediately_complete_if_no_producers_are_registered
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
   SCN-SHB-022:
@@ -510,7 +510,7 @@ scenarios:
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::be_able_to_use_as_fastest_consumer_router
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::be_able_to_use_as_fastest_consumer_router
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1088-1115
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1311-1330
@@ -532,8 +532,8 @@ scenarios:
     mbt_replays: [mbt-replays/stream-partition-hub.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/partition_hub_mbt_test.rs::partition_hub_replays_the_runs
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::backpressure
-    - crates/stream-testkit/bundle/tests/partition_hub_spec.rs::ensure_that_from_two_different_speed_consumers_the_slower_controls_the_rate
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::backpressure
+    - crates/stream-testkit/bundle/tests/hub_spec.rs::ensure_that_from_two_different_speed_consumers_the_slower_controls_the_rate
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1429
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1479-1487
