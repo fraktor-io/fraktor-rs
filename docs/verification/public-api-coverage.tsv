@@ -3803,6 +3803,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::Schedul
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings::with_shutdown_timeout(mut self, shutdown_timeout: Duration) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings::with_ticks_per_wheel(mut self, ticks_per_wheel: u32) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::Settings::name(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::Settings::new(name: String, setup: ActorSystemSetup, user_name: Option<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::Settings::setup(&self) -> &ActorSystemSetup	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::scheduler_check_max_delay(tick_duration: Duration, delay: Duration) -> Result<(), String>	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_actor_termination_task(&self, phase: &str, task_name: &str, actor: &ActorRef, stop_message: Option<Message>) -> Result<(), CoordinatedShutdownError>	gap-actor-executor
@@ -5150,6 +5151,7 @@ pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::is_terminated(
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::name(&self) -> &str	stored-value
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::path(&self) -> &ActorPath	stored-value
 pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::receptionist(&self) -> ActorRef<ReceptionistCommand>	typed-receptionist
+pub fn fraktor_actor_typed_kernel::actor_system::ActorSystemView::settings(&self) -> Settings	typed-system-view
 pub fn fraktor_actor_typed_kernel::actor_system::Settings::classic_settings(&self) -> &ClassicSettings	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_system::Settings::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed_kernel::actor_system::Settings::new(classic_settings: ClassicSettings) -> Self	gap-typed-runtime
@@ -8816,8 +8818,10 @@ pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::print_tree(&se
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::receptionist(&self) -> ActorRef<ReceptionistCommand>	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::receptionist_inbox(&self) -> &TestInbox<ReceptionistCommand>	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::root_path(&self) -> &RootActorPath	typed-system-test-harness
+pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::settings(&self) -> Settings	typed-system-view
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::terminate(&self)	typed-stub-system-lifecycle
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::with_protocol(name: &str, protocol: ActorProtocol) -> Self	typed-system-test-harness
+pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::with_setup(name: &str, setup: ActorSystemSetup) -> Self	typed-stub-system-lifecycle
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_inbox<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &TestInbox<U>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_inbox_named<U: Send + 'static>(&mut self, name: &str) -> &TestInbox<U>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::child_test_kit<U: Send + 'static>(&mut self, child: &ActorRef<U>) -> &mut BehaviorTestKit<U>	gap-testkit-state
@@ -8843,6 +8847,7 @@ pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::self_inbox(&se
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::signal(&mut self, signal: &Signal)	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::try_run(&mut self, message: T) -> Result<(), ActorError>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::try_signal(&mut self, signal: &Signal) -> Result<(), ActorError>	gap-testkit-state
+pub fn fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit::with_setup(initial_behavior: Behavior<T>, name: &str, setup: ActorSystemSetup) -> Self	typed-stub-system-lifecycle
 pub fn fraktor_testkit_typed::behavior_test_kit::CapturedLogEvent::cause(&self) -> Option<&FailureCause>	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::CapturedLogEvent::level(&self) -> LogLevel	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::CapturedLogEvent::marker(&self) -> Option<&str>	gap-testkit-state

@@ -54,7 +54,13 @@ pub struct Settings {
 }
 
 impl Settings {
-  pub(crate) fn new(name: String, setup: ActorSystemSetup, user_name: Option<String>) -> Self {
+  /// Creates the settings of the system `name` with `setup`, whose text shows
+  /// `<username>` in place of `user_name`.
+  ///
+  /// Mirrors `new ActorSystem.Settings(classLoader, cfg, name, setup)`
+  /// (line 387 of the same file). A test kit whose system is a stub makes its
+  /// settings with it, as `ActorSystemStub.scala:62-69` does.
+  pub fn new(name: String, setup: ActorSystemSetup, user_name: Option<String>) -> Self {
     // An empty name would put the marker between every character.
     let user_name = user_name.filter(|user_name| !user_name.is_empty());
     Self { name, setup, user_name }
