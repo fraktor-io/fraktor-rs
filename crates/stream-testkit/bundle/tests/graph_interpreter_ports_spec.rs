@@ -15,263 +15,834 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../impl/fusing/GraphInterpreterPortsSpec.scala` (#1886).
+//!
+//! Every case runs with `chasing = false` and `chasing = true`, as the loop at `GraphInterpreterPortsSpec.scala:27`
+//! does. As in `PortTestSetup` (`GraphInterpreterSpecKit.scala:433-517`), chasing puts a stage that forwards every
+//! signal between the two probes, and the chase limit is the default in both modes.
+//!
+//! The probes keep their stages going after the port has closed. Pekko lets a test use the ports of a stage that has
+//! ended; here such a stage has no context any more, and without it the calls that Pekko rejects could not be made.
 
 extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
-  error::StreamError,
+  error::{NoMoreElementsNeededError, StreamError},
   interpreter::Connection,
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{InHandler, InOutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
-fn port_setup(chasing: bool) -> GraphInterpreterSpecKit {
-  let events = Arc::new(Mutex::new(Vec::new()));
-  let out = GraphInterpreterSpecKit::upstream_probe("out", 0, events.clone());
-  let in_probe = GraphInterpreterSpecKit::downstream_probe::<i32>("in", 0, events.clone());
-  let mut kit = GraphInterpreterSpecKit::uninitialized(
-    vec![out, in_probe],
-    vec![Connection::new(Some((0, 0)), Some((1, 0)))],
-    events,
-  )
-  .with_chase_limit(if chasing { 16 } else { 0 });
-  kit.init();
-  kit
+use Call::{Grab, Pull, Push};
+use Flag::{InAvailable, InClosed, InPulled, OutAvailable, OutClosed};
+
+const IN: InletId = InletId::new(0);
+const OUT: OutletId = OutletId::new(0);
+const UPSTREAM: usize = 0;
+
+/// What `isAvailable`, `isClosed` and `hasBeenPulled` of the two ports answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Flag {
+  OutAvailable,
+  OutClosed,
+  InAvailable,
+  InPulled,
+  InClosed,
 }
 
-#[test]
-fn properly_transition_on_push_and_pull_both_chasing_modes() {
-  for chasing in [false, true] {
-    let mut kit = port_setup(chasing);
-    assert!(kit.last_events().is_empty());
-    let push_err = kit.interpreter_mut().with_stage_context(0, |cx| cx.push(OutletId::new(0), 0_i32)).unwrap();
-    assert!(push_err.is_err() && format!("{push_err:?}").contains("CannotPushWithoutPull"));
-    assert!(kit.interpreter_mut().with_stage_context(1, |cx| cx.grab::<i32>(InletId::new(0))).unwrap().is_err());
+/// A call that the port protocol may reject.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Call {
+  Pull,
+  Push,
+  Grab,
+}
 
-    kit.interpreter_mut().with_stage_context(1, |cx| cx.pull(InletId::new(0))).unwrap().unwrap();
-    assert!(kit.interpreter_mut().with_stage_context(1, |cx| cx.has_been_pulled(InletId::new(0))).unwrap());
-    let pull_err = kit.interpreter_mut().with_stage_context(1, |cx| cx.pull(InletId::new(0))).unwrap();
-    assert!(pull_err.is_err() && format!("{pull_err:?}").contains("CannotPullTwice"));
+/// How the upstream ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+  Complete,
+  Fail,
+}
 
-    kit.step_all();
-    assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("out"))]);
-    assert!(kit.interpreter_mut().with_stage_context(0, |cx| cx.is_available_out(OutletId::new(0))).unwrap());
-
-    kit.interpreter_mut().with_stage_context(0, |cx| cx.push(OutletId::new(0), 0_i32)).unwrap().unwrap();
-    assert!(!kit.interpreter_mut().with_stage_context(0, |cx| cx.is_available_out(OutletId::new(0))).unwrap());
-    kit.step_all();
-    assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("in"), String::from("0"))]);
+impl End {
+  /// What the downstream sees of this end.
+  fn event(self) -> InterpreterTestEvent {
+    match self {
+      | Self::Complete => InterpreterTestEvent::OnComplete("in".into()),
+      | Self::Fail => InterpreterTestEvent::OnError("in".into(), "test".into()),
+    }
   }
 }
 
-#[test]
-fn drop_ungrabbed_element_on_pull_both_chasing_modes() {
-  for chasing in [false, true] {
-    let mut kit = port_setup(chasing);
-    kit.interpreter_mut().with_stage_context(1, |cx| cx.pull(InletId::new(0))).unwrap().unwrap();
-    kit.step();
-    kit.clear_events();
-    kit.interpreter_mut().with_stage_context(0, |cx| cx.push(OutletId::new(0), 5_i32)).unwrap().unwrap();
-    kit.step();
-    assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("in"), String::from("5"))]);
-    kit.interpreter_mut().with_stage_context(1, |cx| cx.pull(InletId::new(0))).unwrap().unwrap();
-    assert!(kit.interpreter_mut().with_stage_context(1, |cx| cx.grab::<i32>(InletId::new(0))).unwrap().is_err());
-  }
+/// The marker of an element that arrived and is still in the port.
+const UNGRABBED: &str = "ungrabbed";
+
+fn on_next(element: &str) -> InterpreterTestEvent {
+  InterpreterTestEvent::OnNext("in".into(), element.into())
 }
 
-#[test]
-fn propagate_complete_fail_and_cancel_in_both_chasing_modes() {
-  for chasing in [false, true] {
-    // Complete while downstream active
-    let mut kit = port_setup(chasing);
-    kit.complete_upstream(0, 16);
-    assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnComplete(String::from("in"))]);
-    assert!(kit.interpreter().is_completed());
-
-    // Fail after pending push delivers element before error
-    let mut kit2 = port_setup(chasing);
-    kit2.request_downstream(1, 16);
-    kit2.clear_events();
-    kit2.interpreter_mut().with_stage_context(0, |cx| {
-      cx.push(OutletId::new(0), 9_i32).unwrap();
-      cx.fail(OutletId::new(0), StreamError::from_message("boom"));
-    });
-    kit2.step_all();
-    assert_eq!(
-      kit2.last_events(),
-      vec![
-        InterpreterTestEvent::OnNext(String::from("in"), String::from("9")),
-        InterpreterTestEvent::OnError(String::from("in"), String::from("boom")),
-      ]
-    );
-
-    // Cancel after pending push suppresses onPush and delivers Cancel
-    let mut kit3 = port_setup(chasing);
-    kit3.request_downstream(1, 16);
-    kit3.clear_events();
-    kit3.interpreter_mut().with_stage_context(0, |cx| cx.push(OutletId::new(0), 10_i32).unwrap());
-    kit3.interpreter_mut().with_stage_context(1, |cx| cx.cancel(InletId::new(0), None));
-    kit3.step_all();
-    assert_eq!(kit3.last_events(), vec![InterpreterTestEvent::Cancel(String::from("out"), None)]);
-  }
+fn request_one() -> InterpreterTestEvent {
+  InterpreterTestEvent::RequestOne("out".into())
 }
 
-/// Records signals like `DownstreamPortProbe`, which leaves the element on its inlet.
+/// `Cancel(out, SubscriptionWithCancelException.NoMoreElementsNeeded)`.
+fn cancelled() -> InterpreterTestEvent {
+  InterpreterTestEvent::Cancel("out".into(), Some(NoMoreElementsNeededError.to_string()))
+}
+
+/// `DownstreamPortProbe`, which leaves the element in the port (`GraphInterpreterSpecKit.scala:469-493`).
 struct UngrabbedIn(Arc<Mutex<Vec<InterpreterTestEvent>>>);
+
+impl UngrabbedIn {
+  fn probe(connection: usize, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic {
+    let mut logic = StageLogic::new(vec![connection], vec![]);
+    logic.set_in_handler(0, Box::new(Self(events)));
+    logic
+  }
+
+  fn record(&self, event: InterpreterTestEvent) {
+    self.0.lock().unwrap().push(event);
+  }
+}
 
 impl InHandler for UngrabbedIn {
   fn on_push(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.lock().unwrap().push(InterpreterTestEvent::OnNext(String::from("in"), String::from("ungrabbed")));
+    self.record(on_next(UNGRABBED));
     Ok(())
   }
 
   fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.lock().unwrap().push(InterpreterTestEvent::OnComplete(String::from("in")));
+    self.record(End::Complete.event());
     Ok(())
   }
 
   fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self.0.lock().unwrap().push(InterpreterTestEvent::OnError(String::from("in"), error.to_string()));
+    self.record(InterpreterTestEvent::OnError("in".into(), error.to_string()));
     Ok(())
   }
 }
 
-fn pulled_port(chasing: bool) -> GraphInterpreterSpecKit {
-  let events = Arc::new(Mutex::new(Vec::new()));
-  let out = GraphInterpreterSpecKit::upstream_probe("out", 0, events.clone());
-  let mut downstream = StageLogic::new(vec![0], vec![]);
-  downstream.set_in_handler(0, Box::new(UngrabbedIn(events.clone())));
-  let mut kit = GraphInterpreterSpecKit::uninitialized(
-    vec![out, downstream],
-    vec![Connection::new(Some((0, 0)), Some((1, 0)))],
-    events,
-  )
-  .with_chase_limit(if chasing { 16 } else { 0 });
-  kit.init();
-  kit.request_downstream(1, 16);
-  kit.clear_events();
-  kit
-}
+/// `EventPropagateStage` (`GraphInterpreterSpecKit.scala:437-455`).
+struct EventPropagate;
 
-fn push(kit: &mut GraphInterpreterSpecKit, element: i32) -> Result<(), String> {
-  kit
-    .interpreter_mut()
-    .with_stage_context(0, |cx| cx.push(OutletId::new(0), element))
-    .expect("the upstream runs")
-    .map_err(|error| format!("{error:?}"))
-}
-
-/// Cancels the inlet and returns what the downstream can still grab in the same call.
-fn cancel_then_grab(kit: &mut GraphInterpreterSpecKit) -> Option<i32> {
-  kit
-    .interpreter_mut()
-    .with_stage_context(1, |cx| {
-      cx.cancel(InletId::new(0), None);
-      assert!(cx.is_closed_in(InletId::new(0)));
-      let available = cx.is_available_in(InletId::new(0));
-      let element = cx.grab::<i32>(InletId::new(0)).ok();
-      assert_eq!(available, element.is_some());
-      assert!(!cx.is_available_in(InletId::new(0)));
-      assert!(!cx.has_been_pulled(InletId::new(0)));
-      assert!(cx.pull(InletId::new(0)).is_err());
-      assert!(cx.grab::<i32>(InletId::new(0)).is_err());
-      element
-    })
-    .expect("the downstream runs")
-}
-
-/// Both ends are closed and nothing is left. A stage without an open port has ended, so it gets no
-/// context to pull, push or grab with. Pekko lets the test try and throws instead.
-fn assert_released(kit: &mut GraphInterpreterSpecKit, chasing: bool) {
-  let port = kit.interpreter().port_state(0);
-  assert!(port.in_closed && port.out_closed, "chasing = {chasing}");
-  assert!(!kit.interpreter().connection(0).has_any_payload(), "chasing = {chasing}");
-  for stage in [0, 1] {
-    assert!(kit.interpreter_mut().with_stage_context(stage, |_| ()).is_none(), "stage {stage}, chasing = {chasing}");
+impl InOutHandler for EventPropagate {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab::<i32>(IN)?;
+    cx.push(OUT, element).map_err(StreamError::from_protocol)
   }
+
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(IN).map_err(StreamError::from_protocol)
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.complete(OUT);
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    cx.fail(OUT, error);
+    Ok(())
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    cx.cancel(IN, cause);
+    Ok(())
+  }
+}
+
+/// `PortTestSetup`.
+struct Ports {
+  kit: GraphInterpreterSpecKit,
+  chasing: bool,
+  downstream: usize,
+}
+
+impl Ports {
+  fn new(chasing: bool) -> Self {
+    Self::with_probes(chasing, true, UngrabbedIn::probe)
+  }
+
+  /// The same graph with a probe that grabs, so that the event has the element itself.
+  fn grabbing(chasing: bool) -> Self {
+    Self::with_probes(chasing, true, |connection, events| {
+      GraphInterpreterSpecKit::downstream_probe::<i32>("in", connection, events)
+    })
+  }
+
+  fn with_probes(
+    chasing: bool,
+    keep_going: bool,
+    probe: impl FnOnce(usize, Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic,
+  ) -> Self {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let mut stages = vec![GraphInterpreterSpecKit::upstream_probe("out", 0, events.clone())];
+    if chasing {
+      let mut propagate = StageLogic::new(vec![0], vec![1]);
+      propagate.set_in_out_handler(Box::new(EventPropagate));
+      stages.push(propagate);
+    }
+    let downstream = stages.len();
+    stages.push(probe(downstream - 1, events.clone()));
+    if keep_going {
+      for stage in [UPSTREAM, downstream] {
+        stages[stage].set_pre_start(|cx| {
+          cx.set_keep_going(true);
+          Ok(())
+        });
+      }
+    }
+    let connections = (0..downstream).map(|id| Connection::new(Some((id, 0)), Some((id + 1, 0)))).collect();
+    Self { kit: GraphInterpreterSpecKit::new(stages, connections, events), chasing, downstream }
+  }
+
+  /// A port whose demand has reached the upstream: `in.pull(); stepAll(); clearEvents()`.
+  fn pulled(chasing: bool) -> Self {
+    let mut ports = Self::new(chasing);
+    ports.pull();
+    ports.step_all();
+    ports.kit.clear_events();
+    ports
+  }
+
+  fn on_stage<R>(&mut self, stage: usize, action: impl FnOnce(&mut StageContext<'_>) -> R) -> R {
+    self.kit.interpreter_mut().with_stage_context(stage, action).expect("the probe keeps its stage going")
+  }
+
+  /// Whether the port accepted the call.
+  fn accepts(&mut self, call: Call) -> bool {
+    match call {
+      | Pull => self.on_stage(self.downstream, |cx| cx.pull(IN)).is_ok(),
+      | Push => self.on_stage(UPSTREAM, |cx| cx.push(OUT, 0_i32)).is_ok(),
+      | Grab => self.on_stage(self.downstream, |cx| cx.grab::<i32>(IN)).is_ok(),
+    }
+  }
+
+  #[track_caller]
+  fn pull(&mut self) {
+    assert!(self.accepts(Pull), "the pull was rejected, chasing = {}", self.chasing);
+  }
+
+  /// `out.push(0)`.
+  #[track_caller]
+  fn push(&mut self) {
+    assert!(self.accepts(Push), "the push was rejected, chasing = {}", self.chasing);
+  }
+
+  /// `in.grab() should ===(0)`.
+  #[track_caller]
+  fn grab(&mut self) {
+    let element = self.on_stage(self.downstream, |cx| cx.grab::<i32>(IN)).ok();
+    assert_eq!(element, Some(0), "chasing = {}", self.chasing);
+  }
+
+  fn cancel(&mut self) {
+    self.on_stage(self.downstream, |cx| cx.cancel(IN, Some(StreamError::from_error(NoMoreElementsNeededError))));
+  }
+
+  fn end(&mut self, end: End) {
+    self.on_stage(UPSTREAM, |cx| match end {
+      | End::Complete => cx.complete(OUT),
+      | End::Fail => cx.fail(OUT, StreamError::from_message("test")),
+    });
+  }
+
+  /// One event without the stage in between and two with it (`GraphInterpreterSpecKit.scala:458`).
+  fn step(&mut self) {
+    self.kit.interpreter_mut().execute(if self.chasing { 2 } else { 1 });
+  }
+
+  fn step_all(&mut self) {
+    self.kit.step_all();
+  }
+
+  /// `lastEvents() should be(Set(expected))`.
+  #[track_caller]
+  fn expect_events(&mut self, expected: &[InterpreterTestEvent]) {
+    assert_eq!(self.kit.last_events(), expected, "chasing = {}", self.chasing);
+  }
+
+  /// Exactly the flags in `expected` hold.
+  #[track_caller]
+  fn expect_flags(&mut self, expected: &[Flag]) {
+    let (out_available, out_closed) = self.on_stage(UPSTREAM, |cx| (cx.is_available_out(OUT), cx.is_closed_out(OUT)));
+    let (in_available, in_pulled, in_closed) =
+      self.on_stage(self.downstream, |cx| (cx.is_available_in(IN), cx.has_been_pulled(IN), cx.is_closed_in(IN)));
+    let actual: Vec<Flag> = [
+      (OutAvailable, out_available),
+      (OutClosed, out_closed),
+      (InAvailable, in_available),
+      (InPulled, in_pulled),
+      (InClosed, in_closed),
+    ]
+    .into_iter()
+    .filter_map(|(flag, holds)| holds.then_some(flag))
+    .collect();
+    assert_eq!(actual, expected, "chasing = {}", self.chasing);
+  }
+
+  /// `an[IllegalArgumentException] should be thrownBy` for each of `calls`.
+  #[track_caller]
+  fn expect_rejected(&mut self, calls: &[Call]) {
+    for &call in calls {
+      assert!(!self.accepts(call), "{call:?} was accepted, chasing = {}", self.chasing);
+    }
+  }
+
+  /// Both ends are closed, nothing is left, and every call is rejected.
+  #[track_caller]
+  fn expect_closed(&mut self) {
+    self.expect_flags(&[OutClosed, InClosed]);
+    self.expect_rejected(&[Pull, Push, Grab]);
+  }
+
+  /// "This should have no effect now".
+  #[track_caller]
+  fn expect_no_effect(&mut self, call: impl FnOnce(&mut Self)) {
+    call(self);
+    self.step_all();
+    self.expect_events(&[]);
+    self.expect_closed();
+  }
+
+  fn complete(&mut self) {
+    self.end(End::Complete);
+  }
+}
+
+fn in_both_modes(case: impl Fn(bool)) {
+  for chasing in [false, true] {
+    case(chasing);
+  }
+}
+
+/// `GraphInterpreterPortsSpec.scala:29-96`.
+#[test]
+fn properly_transition_on_push_and_pull_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::new(chasing);
+    ports.expect_events(&[]);
+    ports.expect_flags(&[]);
+    ports.expect_rejected(&[Push, Grab]);
+
+    ports.pull();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[InPulled]);
+    ports.expect_rejected(&[Pull, Push, Grab]);
+
+    ports.step_all();
+    ports.expect_events(&[request_one()]);
+    ports.expect_flags(&[OutAvailable, InPulled]);
+    ports.expect_rejected(&[Pull, Grab]);
+
+    ports.push();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[InPulled]);
+    ports.expect_rejected(&[Pull, Push, Grab]);
+
+    ports.step_all();
+    ports.expect_events(&[on_next(UNGRABBED)]);
+    ports.expect_flags(&[InAvailable]);
+    ports.expect_rejected(&[Push]);
+
+    ports.grab();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[]);
+    ports.expect_rejected(&[Push, Grab]);
+  });
+}
+
+/// `GraphInterpreterPortsSpec.scala:98-110`.
+#[test]
+fn drop_ungrabbed_element_on_pull_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::new(chasing);
+    ports.pull();
+    ports.step();
+    ports.kit.clear_events();
+    ports.push();
+    ports.step();
+    ports.expect_events(&[on_next(UNGRABBED)]);
+
+    ports.pull();
+    ports.expect_rejected(&[Grab]);
+
+    expect_the_element_itself(chasing);
+  });
+}
+
+/// The probe that does not grab cannot see the element, so another one checks `OnNext(in, 0)`.
+#[track_caller]
+fn expect_the_element_itself(chasing: bool) {
+  let mut ports = Ports::grabbing(chasing);
+  ports.pull();
+  ports.step_all();
+  ports.expect_events(&[request_one()]);
+  ports.push();
+  ports.step_all();
+  ports.expect_events(&[on_next("0")]);
+}
+
+fn propagate_end_while_downstream_is_active(chasing: bool, end: End) {
+  let mut ports = Ports::new(chasing);
+  ports.expect_events(&[]);
+  ports.expect_flags(&[]);
+
+  ports.end(end);
+  ports.expect_events(&[]);
+  ports.expect_flags(&[OutClosed]);
+  ports.expect_rejected(&[Push]);
+
+  ports.step_all();
+  ports.expect_events(&[end.event()]);
+  ports.expect_closed();
+  ports.expect_no_effect(Ports::cancel);
+  ports.expect_no_effect(Ports::complete);
+}
+
+fn propagate_end_while_upstream_is_active(chasing: bool, end: End) {
+  let mut ports = Ports::new(chasing);
+  ports.pull();
+  ports.step_all();
+  ports.expect_events(&[request_one()]);
+  ports.expect_flags(&[OutAvailable, InPulled]);
+
+  ports.end(end);
+  ports.expect_events(&[]);
+  ports.expect_flags(&[OutClosed, InPulled]);
+  ports.expect_rejected(&[Push]);
+
+  ports.step_all();
+  ports.expect_events(&[end.event()]);
+  ports.expect_closed();
+  ports.expect_no_effect(Ports::cancel);
+  ports.expect_no_effect(Ports::complete);
+}
+
+fn propagate_end_while_pull_is_in_flight(chasing: bool, end: End) {
+  let mut ports = Ports::new(chasing);
+  ports.pull();
+  ports.expect_events(&[]);
+  ports.expect_flags(&[InPulled]);
+
+  ports.end(end);
+  ports.expect_events(&[]);
+  ports.expect_flags(&[OutClosed, InPulled]);
+  ports.expect_rejected(&[Push]);
+
+  ports.step_all();
+  ports.expect_events(&[end.event()]);
+  ports.expect_closed();
+  ports.expect_no_effect(Ports::cancel);
+  ports.expect_no_effect(Ports::complete);
+}
+
+fn propagate_end_while_push_is_in_flight(chasing: bool, end: End) {
+  let mut ports = Ports::pulled(chasing);
+  ports.push();
+  ports.expect_events(&[]);
+  ports.expect_flags(&[InPulled]);
+
+  ports.end(end);
+  ports.expect_events(&[]);
+  ports.expect_flags(&[OutClosed, InPulled]);
+  ports.expect_rejected(&[Push]);
+
+  ports.step();
+  ports.expect_events(&[on_next(UNGRABBED)]);
+  ports.expect_flags(&[OutClosed, InAvailable]);
+  ports.expect_rejected(&[Push]);
+  ports.grab();
+  ports.expect_rejected(&[Grab]);
+
+  ports.step();
+  ports.expect_events(&[end.event()]);
+  ports.expect_closed();
+  ports.expect_no_effect(Ports::complete);
+}
+
+fn propagate_end_and_keep_ungrabbed_element(chasing: bool, end: End) {
+  let mut ports = Ports::pulled(chasing);
+  ports.push();
+  ports.end(end);
+  ports.step();
+  ports.expect_events(&[on_next(UNGRABBED)]);
+  ports.step();
+  ports.expect_events(&[end.event()]);
+  ports.expect_flags(&[OutClosed, InAvailable, InClosed]);
+  ports.grab();
+}
+
+fn ignore_pull_while_ending(chasing: bool, end: End) {
+  let mut ports = Ports::new(chasing);
+  ports.end(end);
+  ports.pull();
+  // The pull is not enqueued, but the state already reports it.
+  ports.expect_flags(&[OutClosed, InPulled]);
+
+  ports.step_all();
+  ports.expect_events(&[end.event()]);
+  ports.expect_closed();
+}
+
+fn ignore_end_after_cancel(chasing: bool, end: End) {
+  let mut ports = Ports::new(chasing);
+  ports.cancel();
+  ports.end(end);
+  ports.step_all();
+  ports.expect_events(&[]);
+  ports.expect_closed();
+}
+
+fn ignore_cancel_after_end(chasing: bool, end: End) {
+  let mut ports = Ports::new(chasing);
+  ports.end(end);
+  ports.cancel();
+  ports.step_all();
+  ports.expect_events(&[]);
+  ports.expect_closed();
+}
+
+fn ignore_end_if_cancelled_while_in_flight(chasing: bool, end: End) {
+  let mut ports = Ports::pulled(chasing);
+  ports.push();
+  ports.end(end);
+  ports.cancel();
+  ports.step_all();
+  ports.expect_events(&[]);
+  ports.expect_closed();
+}
+
+fn ignore_end_if_cancelled_after_on_push(chasing: bool, end: End) {
+  let mut ports = Ports::pulled(chasing);
+  ports.push();
+  ports.end(end);
+  ports.step();
+  ports.expect_events(&[on_next(UNGRABBED)]);
+  ports.expect_flags(&[OutClosed, InAvailable]);
+  ports.expect_rejected(&[Push]);
+  ports.grab();
+
+  ports.cancel();
+  ports.step_all();
+  ports.expect_events(&[]);
+  ports.expect_closed();
+}
+
+/// `GraphInterpreterPortsSpec.scala:112-167`.
+#[test]
+fn propagate_complete_while_downstream_is_active_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_while_downstream_is_active(chasing, End::Complete));
+}
+
+/// `GraphInterpreterPortsSpec.scala:169-228`.
+#[test]
+fn propagate_complete_while_upstream_is_active_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_while_upstream_is_active(chasing, End::Complete));
+}
+
+/// `GraphInterpreterPortsSpec.scala:230-287`.
+#[test]
+fn propagate_complete_while_pull_is_in_flight_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_while_pull_is_in_flight(chasing, End::Complete));
+}
+
+/// `GraphInterpreterPortsSpec.scala:289-349`.
+#[test]
+fn propagate_complete_while_push_is_in_flight_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_while_push_is_in_flight(chasing, End::Complete));
+}
+
+/// `GraphInterpreterPortsSpec.scala:351-371`.
+#[test]
+fn propagate_complete_while_push_is_in_flight_and_keep_ungrabbed_element_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_and_keep_ungrabbed_element(chasing, End::Complete));
+}
+
+/// `GraphInterpreterPortsSpec.scala:373-398`.
+#[test]
+fn propagate_complete_while_push_is_in_flight_and_pulled_after_the_push_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::pulled(chasing);
+    ports.push();
+    ports.complete();
+    ports.step();
+    ports.expect_events(&[on_next(UNGRABBED)]);
+    ports.grab();
+
+    ports.pull();
+    ports.step_all();
+    ports.expect_events(&[End::Complete.event()]);
+    ports.expect_closed();
+  });
+}
+
+/// `GraphInterpreterPortsSpec.scala:400-417`.
+#[test]
+fn ignore_pull_while_completing_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_pull_while_ending(chasing, End::Complete));
+}
+
+/// Runs the pending cancellation, which nothing can change any more.
+#[track_caller]
+fn expect_the_cancellation_arrives(ports: &mut Ports) {
+  ports.step_all();
+  ports.expect_events(&[cancelled()]);
+  ports.expect_closed();
+  ports.expect_no_effect(Ports::complete);
+  ports.expect_no_effect(Ports::cancel);
+}
+
+/// `GraphInterpreterPortsSpec.scala:419-475`.
+#[test]
+fn propagate_cancel_while_downstream_is_active_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::new(chasing);
+    ports.expect_events(&[]);
+    ports.expect_flags(&[]);
+
+    ports.cancel();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[InClosed]);
+    ports.expect_rejected(&[Pull, Grab]);
+    expect_the_cancellation_arrives(&mut ports);
+  });
+}
+
+/// `GraphInterpreterPortsSpec.scala:477-537`.
+#[test]
+fn propagate_cancel_while_upstream_is_active_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::new(chasing);
+    ports.pull();
+    ports.step_all();
+    ports.expect_events(&[request_one()]);
+    ports.expect_flags(&[OutAvailable, InPulled]);
+
+    ports.cancel();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[OutAvailable, InClosed]);
+    ports.expect_rejected(&[Pull, Grab]);
+    expect_the_cancellation_arrives(&mut ports);
+  });
+}
+
+/// `GraphInterpreterPortsSpec.scala:539-597`.
+#[test]
+fn propagate_cancel_while_pull_is_in_flight_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::new(chasing);
+    ports.pull();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[InPulled]);
+
+    ports.cancel();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[InClosed]);
+    ports.expect_rejected(&[Push, Grab]);
+    expect_the_cancellation_arrives(&mut ports);
+  });
+}
+
+/// `GraphInterpreterPortsSpec.scala:599-660`.
+#[test]
+fn propagate_cancel_while_push_is_in_flight_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::pulled(chasing);
+    ports.push();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[InPulled]);
+
+    ports.cancel();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[InClosed]);
+    ports.expect_rejected(&[Pull]);
+    expect_the_cancellation_arrives(&mut ports);
+  });
 }
 
 /// `GraphInterpreterPortsSpec.scala:662-683`.
 #[test]
 fn ignore_push_while_cancelling_both_chasing_modes() {
-  for chasing in [false, true] {
-    let mut kit = pulled_port(chasing);
+  in_both_modes(|chasing| {
+    let mut ports = Ports::pulled(chasing);
+    ports.cancel();
+    ports.push();
+    // Without the stage in between the push is not enqueued, but it has used up the demand of the outlet.
+    ports.expect_flags(&[InClosed]);
 
-    assert_eq!(cancel_then_grab(&mut kit), None);
-    assert_eq!(push(&mut kit, 0), Ok(()));
-    // The push is not enqueued, but it has used up the demand of the outlet.
-    let available = kit.interpreter_mut().with_stage_context(0, |cx| cx.is_available_out(OutletId::new(0)));
-    assert_eq!(available, Some(false), "chasing = {chasing}");
-    assert_eq!(push(&mut kit, 0), Err(String::from("CannotPushWithoutPull")), "chasing = {chasing}");
-
-    kit.step_all();
-    assert_eq!(kit.last_events(), vec![InterpreterTestEvent::Cancel(String::from("out"), None)]);
-    assert_released(&mut kit, chasing);
-  }
+    ports.step_all();
+    ports.expect_events(&[cancelled()]);
+    ports.expect_closed();
+  });
 }
 
 /// `GraphInterpreterPortsSpec.scala:685-715`.
 #[test]
 fn clear_ungrabbed_element_even_when_cancelled_both_chasing_modes() {
-  for chasing in [false, true] {
-    let mut kit = pulled_port(chasing);
-    assert_eq!(push(&mut kit, 0), Ok(()));
-    kit.step_all();
-    assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("in"), String::from("ungrabbed"))]);
+  in_both_modes(|chasing| {
+    let mut ports = Ports::pulled(chasing);
+    ports.push();
+    ports.step_all();
+    ports.expect_events(&[on_next(UNGRABBED)]);
 
-    assert_eq!(cancel_then_grab(&mut kit), None, "chasing = {chasing}");
-    assert_eq!(kit.last_events(), vec![]);
-    let outlet = kit
-      .interpreter_mut()
-      .with_stage_context(0, |cx| (cx.is_available_out(OutletId::new(0)), cx.is_closed_out(OutletId::new(0))));
-    assert_eq!(outlet, Some((false, false)), "chasing = {chasing}");
+    ports.cancel();
+    ports.expect_events(&[]);
+    ports.expect_flags(&[InClosed]);
+    ports.expect_rejected(&[Pull, Grab]);
 
-    kit.step_all();
-    assert_eq!(kit.last_events(), vec![InterpreterTestEvent::Cancel(String::from("out"), None)]);
-    assert_released(&mut kit, chasing);
-  }
+    ports.step_all();
+    ports.expect_events(&[cancelled()]);
+    ports.expect_closed();
+
+    expect_the_element_itself(chasing);
+  });
 }
 
-/// `GraphInterpreterPortsSpec.scala:753-774` and `:1145-1166`.
+/// `GraphInterpreterPortsSpec.scala:717-733`.
 #[test]
-fn ignore_the_end_of_a_pushed_element_if_cancelled_while_in_flight_both_chasing_modes() {
-  for (chasing, fails) in [(false, false), (true, false), (false, true), (true, true)] {
-    let mut kit = pulled_port(chasing);
-    assert_eq!(push(&mut kit, 0), Ok(()));
-    end_upstream(&mut kit, fails);
-    assert_eq!(cancel_then_grab(&mut kit), None, "chasing = {chasing}, fails = {fails}");
-    kit.step_all();
-    assert!(kit.last_events().is_empty(), "chasing = {chasing}, fails = {fails}");
-    assert!(!kit.interpreter().connection(0).has_any_payload(), "chasing = {chasing}, fails = {fails}");
-  }
+fn ignore_any_completion_if_they_are_concurrent_cancel_first_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_end_after_cancel(chasing, End::Complete));
 }
 
-fn end_upstream(kit: &mut GraphInterpreterSpecKit, fails: bool) {
-  kit
-    .interpreter_mut()
-    .with_stage_context(0, |cx| match fails {
-      | true => cx.fail(OutletId::new(0), StreamError::from_message("test")),
-      | false => cx.complete(OutletId::new(0)),
-    })
-    .expect("the upstream runs");
+/// `GraphInterpreterPortsSpec.scala:735-751`.
+#[test]
+fn ignore_any_completion_if_they_are_concurrent_complete_first_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_cancel_after_end(chasing, End::Complete));
+}
+
+/// `GraphInterpreterPortsSpec.scala:753-774`.
+#[test]
+fn ignore_completion_from_a_push_complete_if_cancelled_while_in_flight_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_end_if_cancelled_while_in_flight(chasing, End::Complete));
+}
+
+/// `GraphInterpreterPortsSpec.scala:776-808`.
+#[test]
+fn ignore_completion_from_a_push_complete_if_cancelled_after_on_push_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_end_if_cancelled_after_on_push(chasing, End::Complete));
+}
+
+/// `GraphInterpreterPortsSpec.scala:810-816`.
+#[test]
+fn not_allow_to_grab_element_before_it_arrives_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::pulled(chasing);
+    ports.push();
+    ports.expect_rejected(&[Grab]);
+  });
+}
+
+/// `GraphInterpreterPortsSpec.scala:818-828`.
+#[test]
+fn not_allow_to_grab_element_if_already_cancelled_both_chasing_modes() {
+  in_both_modes(|chasing| {
+    let mut ports = Ports::pulled(chasing);
+    ports.push();
+    ports.cancel();
+    ports.step_all();
+    ports.expect_rejected(&[Grab]);
+  });
+}
+
+/// `GraphInterpreterPortsSpec.scala:830-885`.
+#[test]
+fn propagate_failure_while_downstream_is_active_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_while_downstream_is_active(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:887-946`.
+#[test]
+fn propagate_failure_while_upstream_is_active_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_while_upstream_is_active(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:948-1005`.
+#[test]
+fn propagate_failure_while_pull_is_in_flight_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_while_pull_is_in_flight(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:1007-1067`.
+#[test]
+fn propagate_failure_while_push_is_in_flight_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_while_push_is_in_flight(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:1069-1089`.
+#[test]
+fn propagate_failure_while_push_is_in_flight_and_keep_ungrabbed_element_both_chasing_modes() {
+  in_both_modes(|chasing| propagate_end_and_keep_ungrabbed_element(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:1091-1107`.
+#[test]
+fn ignore_pull_while_failing_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_pull_while_ending(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:1109-1125`.
+#[test]
+fn ignore_any_failure_completion_if_they_are_concurrent_cancel_first_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_end_after_cancel(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:1127-1143`.
+#[test]
+fn ignore_any_failure_completion_if_they_are_concurrent_complete_first_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_cancel_after_end(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:1145-1166`.
+#[test]
+fn ignore_failure_from_a_push_then_fail_if_cancelled_while_in_flight_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_end_if_cancelled_while_in_flight(chasing, End::Fail));
+}
+
+/// `GraphInterpreterPortsSpec.scala:1168-1200`.
+#[test]
+fn ignore_failure_from_a_push_then_fail_if_cancelled_after_on_push_both_chasing_modes() {
+  in_both_modes(|chasing| ignore_end_if_cancelled_after_on_push(chasing, End::Fail));
 }
 
 /// `GraphInterpreter.scala:920-935` replaces the slot only while the outlet is open, so
 /// `GraphStage.scala:832-852` still finds the element. No upstream case covers this order.
 #[test]
 fn keep_ungrabbed_element_when_cancelled_after_the_upstream_ended_both_chasing_modes() {
-  for (chasing, fails) in [(false, false), (true, false), (false, true), (true, true)] {
-    let mut kit = pulled_port(chasing);
-    assert_eq!(push(&mut kit, 7), Ok(()));
-    end_upstream(&mut kit, fails);
-    kit.step();
-    assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnNext(String::from("in"), String::from("ungrabbed"))]);
+  for (chasing, end) in [(false, End::Complete), (true, End::Complete), (false, End::Fail), (true, End::Fail)] {
+    let mut ports = Ports::pulled(chasing);
+    ports.push();
+    ports.end(end);
+    ports.step();
+    ports.expect_events(&[on_next(UNGRABBED)]);
 
-    assert_eq!(cancel_then_grab(&mut kit), Some(7), "chasing = {chasing}, fails = {fails}");
-    kit.step_all();
-    assert!(kit.last_events().is_empty(), "chasing = {chasing}, fails = {fails}");
+    ports.cancel();
+    ports.expect_flags(&[OutClosed, InAvailable, InClosed]);
+    ports.grab();
+    ports.expect_rejected(&[Pull, Grab]);
+    ports.step_all();
+    ports.expect_events(&[]);
+  }
+}
+
+/// `GraphInterpreter.scala:813-816` keeps an element that has arrived when the stages of both ends have stopped. The
+/// probes of this test end with their port, unlike those of the ported cases.
+#[test]
+fn keep_ungrabbed_element_after_both_stages_ended_both_chasing_modes() {
+  for (chasing, end) in [(false, End::Complete), (true, End::Complete), (false, End::Fail), (true, End::Fail)] {
+    let mut ports = Ports::with_probes(chasing, false, UngrabbedIn::probe);
+    ports.pull();
+    ports.step_all();
+    ports.push();
+    ports.end(end);
+    ports.step_all();
+    ports.expect_events(&[request_one(), on_next(UNGRABBED), end.event()]);
+
+    let interpreter = ports.kit.interpreter();
+    assert!(interpreter.is_completed(), "chasing = {chasing}, {end:?}");
+    assert!(interpreter.connection(ports.downstream - 1).has_available_element(), "chasing = {chasing}, {end:?}");
   }
 }
