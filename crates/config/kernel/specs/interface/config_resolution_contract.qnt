@@ -42,6 +42,8 @@
 //   of `a` and of no other field. `HOCON.md:197-205,398-399`: a field on the way there, `b.x.z = 3, b = ${a}`, still
 //   merges with its own layers, and `b = {x.z = 3} ${a}` with the object before the reference. The published jar gives
 //   the same values for every document of `runStacks`.
+// - `HOCON.md:398-399,719-736,745-748`: in `a = {k += 2} ${a}`, the second object wins for the list `k`. Its
+//   `a.k += 1` reads only the earlier definition of `a`. The first object's append is not a layer of that definition.
 // - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
 //   reference to the field that is being evaluated reads the layers below the current
 //   one, also when it is reached through another field. With nothing below, an optional
@@ -78,7 +80,8 @@ module config_resolution {
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
   var layers: List[str]
   // The elements of `x` and `y` once the document is resolved. For `runEntry`, those of `a.l` and `b.l`. For
-  // `runStacks`, `xs` has the elements that the path reads.
+  // `runStacks`, `xs` has the elements that the path reads. For `runConflictingAppend`, `layers` builds the earlier
+  // `a.k`, `ys` holds the competing append in the first object, and `xs` is what `0 = ${a.k}` reads.
   var xs: List[int]
   var ys: List[int]
 
@@ -386,6 +389,9 @@ module config_resolution {
 
   // Mutant 19: a self-reference does not end its own merge stack, which adds its lower layers once more.
   action initExhaustionIgnored = initWith("exhaustionIgnored", "edit")
+
+  // Mutant 20: the append in the completed value reads the other object's append as its own lower layer.
+  action initAppendReadsSibling = initWith("appendReadsSibling", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -977,6 +983,38 @@ module config_resolution {
   // The self-reference has read the lower layers of its field, so they are merged once.
   val ownStackIsReadOnce: bool = phase == "stacks" implies xs == [1]
 
+  // `0 = ${a.k}, a.k += 1, a = {k += 2} ${a}` (HOCON.md:398-399,719-736,745-748).
+  action runConflictingAppend = {
+    val earlier = stackOf(layers, rule)
+    val sibling = [earlier.place]
+    all {
+      phase == "edit",
+      layers == ["append"],
+      phase' = "conflictingAppend",
+      xs' = if (rule == "appendReadsSibling") sibling.concat(earlier.elements) else earlier.elements,
+      ys' = sibling,
+      rule' = rule,
+      kind' = kind,
+      target' = target,
+      fbKind' = fbKind,
+      budgetLimit' = budgetLimit,
+      errKind' = errKind,
+      resolvedKeys' = resolvedKeys,
+      stepsUsed' = stepsUsed,
+      reference' = reference,
+      layers' = layers,
+    }
+  }
+
+  action stepConflictingAppend = any {
+    all { layers == [], addLayer("append") },
+    runConflictingAppend,
+    idle,
+  }
+
+  // The self-reference supplies the whole list. The concatenation cannot extend it from below.
+  val completedAppendIsIsolated: bool = phase == "conflictingAppend" implies xs == [1]
+
   // What stands in a referenced list or object reads the final value of a field, also when that closes a cycle.
   val elementsReadFinal: bool = (phase == "list" and reference.get("name") != "own") implies and {
     reference.get("outcome") != "lower",
@@ -1100,7 +1138,7 @@ module config_resolution {
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
       and partialKeepsReference and childReadsFinal and elementsReadFinal and ownListLooksBack
       and pathReadsFinal and pathKeepsLookBack and entryAddsItsElementOnce and entryKeepsBelow
-      and otherStacksKeepTheirLayers and ownStackIsReadOnce
+      and otherStacksKeepTheirLayers and ownStackIsReadOnce and completedAppendIsIsolated
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
 
   run referencedObjectReadsLaterChildTest =
@@ -1246,6 +1284,14 @@ module config_resolution {
   run bugExhaustionIgnoredTest =
     initExhaustionIgnored.then(setFallbackLit("a")).then(runStacks("itself", "0", "req"))
       .expect(not(ownStackIsReadOnce) and otherStacksKeepTheirLayers and xs == [1, 1])
+
+  run completedAppendIsIsolatedTest =
+    init.then(addLayer("append")).then(runConflictingAppend)
+      .expect(xs == [1] and ys == [2] and invariant)
+
+  run bugAppendReadsSiblingTest =
+    initAppendReadsSibling.then(addLayer("append")).then(runConflictingAppend)
+      .expect(not(completedAppendIsIsolated) and xs == [2, 1])
 
   run resolvedChainTest =
     init
@@ -1513,7 +1559,7 @@ module config_resolution_induction {
 
   action init = any { model::init, anyDocument }
   action step = any { model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry,
-    model::runAnyStacks }
+    model::runAnyStacks, model::runConflictingAppend }
 
   // Every state that is still being edited is one that `anyDocument` can choose.
   val editsStayDocuments: bool = model::phase == "edit" implies and {
