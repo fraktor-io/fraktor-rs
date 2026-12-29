@@ -204,8 +204,9 @@ pub(crate) fn start_recovery_timer<S, E, M: 'static>(
 /// Encodes `events` into a `PersistentRepr` sequence while applying `apply_event` and evaluating
 /// `tagger` and `should_snapshot` (`Running.scala:544-585,593-657`).
 ///
-/// Works on a copy and gives the updated state back, so the state of the cell stays as it was
-/// when a callback fails (`Running.scala:548,634`).
+/// Works on a copy and gives the updated state back, so the state of the cell and its sequence number
+/// stay as they were when a callback fails (`Running.scala:548,634`). Only the number that the handlers
+/// read moves with each event.
 pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   events: &[E],
@@ -219,6 +220,7 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
   let mut reprs = Vec::with_capacity(events.len());
   for event in events {
     seq_nr = seq_nr.saturating_add(1);
+    cell.set_current_seq_nr(seq_nr);
     if snapshot_sees == PredicateState::BeforeEvent && should_snapshot == SnapshotAfterPersist::NoSnapshot {
       should_snapshot = cell.setup.should_snapshot(&state, event, seq_nr);
     }
@@ -226,7 +228,7 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
     // adapted or persisted (`Running.scala:541-550,629-636`).
     // Only a batch asks for the manifest before it applies the event (`Running.scala:548-550,620`).
     let manifest_first = (snapshot_sees == PredicateState::BeforeEvent).then(|| config.adapter.manifest(event));
-    state = (config.apply_event)(state, event);
+    state = (config.apply_event)(state, event, seq_nr);
     let payload = config.adapter.adapt_to_journal(event);
     let tags = (config.tagger)(&state, event);
     let manifest = manifest_first.unwrap_or_else(|| config.adapter.manifest(event));

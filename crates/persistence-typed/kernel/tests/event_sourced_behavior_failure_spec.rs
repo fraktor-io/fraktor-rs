@@ -86,7 +86,7 @@ fn failing_persistent_actor_with(
       state + event
     },
   )
-  .receive_signal(move |_, signal| {
+  .receive_signal(move |_, signal, _| {
     if additional(signal)? {
       return Ok(true);
     }

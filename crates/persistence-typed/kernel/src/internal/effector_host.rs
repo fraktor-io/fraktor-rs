@@ -331,18 +331,18 @@ where
     };
     for event in events {
       self.cell.record_replayed_event(repr.sequence_nr);
-      if let Err(cause) = self.fold_replayed_event(&event) {
+      if let Err(cause) = self.fold_replayed_event(&event, repr.sequence_nr) {
         return self.fail_event_recovery(ctx, cause);
       }
     }
     Ok(Behaviors::same())
   }
 
-  fn fold_replayed_event(&self, event: &E) -> Result<(), ActorError> {
+  fn fold_replayed_event(&self, event: &E, sequence_nr: u64) -> Result<(), ActorError> {
     let mut state = self.cell.take_for_replay();
     let config = &self.cell.setup.config;
     let caught = execution_host().catch(&mut || {
-      state = state.take().map(|current| (config.apply_event)(current, event));
+      state = state.take().map(|current| (config.apply_event)(current, event, sequence_nr));
     });
     if let Err(payload) = caught {
       // Unwinding consumed the previous state. Rebuild a signal state without letting a
@@ -395,6 +395,9 @@ where
     if self.cell.setup.config.persistence.retention.snapshot_after_recovery(events_replayed) {
       self.cell.set_current(first);
       self.cell.enter_storing_snapshot(SnapshotAfterPersist::SnapshotWithoutRetention, Vec::new(), None);
+      // No `HandlingCommands` has set the number yet, so the signals before the first command read the
+      // initial one (`Running.scala:256`, `ReplayingEvents.scala:324-327`).
+      self.cell.set_current_seq_nr(0);
       if let Err(cause) = save_snapshot(&self.cell) {
         return self.fail(ctx, cause, true);
       }
@@ -815,6 +818,7 @@ where
       }
       let current = next;
       self.cell.set_current(current.clone());
+      self.cell.settle_seq_nr();
       next = if let Some(unstash) = self.cell.next_unstash() {
         EffectorScope::with_current(ctx, &current, |ctx| {
           unstash.handle_next(ctx, &current)?.canonicalize(&current, ctx)?.start(ctx)
@@ -931,6 +935,7 @@ where
     }
     if self.cell.is_recovering() || self.cell.has_unfinished() {
       self.cell.mark_poison_pill();
+      self.cell.settle_seq_nr();
       return Behaviors::same();
     }
     Behaviors::stopped()

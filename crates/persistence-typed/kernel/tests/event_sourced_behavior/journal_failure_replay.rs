@@ -104,7 +104,7 @@ impl Supervised {
       |_: &u64, (): &()| Effect::persist("1".to_owned()),
       |state, _: &String| state + 1,
     )
-    .receive_signal(move |_, signal| {
+    .receive_signal(move |_, signal, _| {
       let count = match signal {
         | EffectorSignal::Persistence(EventSourcedSignal::RecoveryCompleted) => &signals.recovered,
         | EffectorSignal::Actor(Signal::PreRestart) => &signals.restarted,

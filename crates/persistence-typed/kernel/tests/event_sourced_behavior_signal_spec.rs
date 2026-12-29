@@ -159,7 +159,7 @@ fn signal_tracking_behavior(signal_probe: ActorRef<String>) -> Behavior<Command>
     |value: u64, event: &Incremented| value + event.delta,
   )
   .event_adapter(JsonAdapter)
-  .receive_signal(move |_, signal| {
+  .receive_signal(move |_, signal, _| {
     let EffectorSignal::Persistence(signal) = signal else { return Ok(false) };
     signal_probe.tell(match signal {
       | EventSourcedSignal::RecoveryCompleted => "RecoveryCompleted".to_owned(),

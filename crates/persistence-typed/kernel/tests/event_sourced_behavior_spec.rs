@@ -300,7 +300,7 @@ fn recovery_and_retention_deliver_signals_before_the_continuation() {
   .with_journal_plugin_id(PersistencePluginId::new("held").unwrap())
   .with_snapshot_plugin_id(PersistencePluginId::new("pekko.persistence.no-snapshot-store").unwrap())
   .with_retention(RetentionCriteria::snapshot_every(1, 2, false).unwrap())
-  .receive_signal(move |s, signal| {
+  .receive_signal(move |s, signal, _| {
     match signal {
       | EffectorSignal::Persistence(EventSourcedSignal::RecoveryCompleted) => signals.tell(format!("recovered {s}")),
       | EffectorSignal::Persistence(EventSourcedSignal::SnapshotFailed { .. }) => {

@@ -116,7 +116,7 @@ fn text(bundle: &PersistenceTypedBundle, id: &str, replies: &ActorRef<String>) -
     |state: String, event: &String| state + event,
   )
   .snapshot_when(|_, event, _| event == "!")
-  .receive_signal(move |_, signal| {
+  .receive_signal(move |_, signal, _| {
     let saved = matches!(signal, EffectorSignal::Persistence(EventSourcedSignal::SnapshotCompleted(_)));
     if saved {
       on_signal.tell(SNAPSHOT_SAVED.to_owned());

@@ -56458,6 +56458,136 @@
       "mbt": true,
       "qnt_closure_hash": "35618e525918392b5e1b046934634473ab2f6f490bf8e0279c745d8b66a3ef72",
       "itf_json_hash": "00abf1e70c1c3f9e16daddc19612e325617ddf09bef282c54329d2111e3a7d59"
+    },
+    "event_sourced_behavior_sequence_number_contract/handlersTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/handlersTest.itf.json",
+      "kind": "test",
+      "test": "handlersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "8cc2a59081891d299aeed96efecb3fd7f7d6fc0f8b6010562105eae4e4ec4654"
+    },
+    "event_sourced_behavior_sequence_number_contract/recoverySnapshotTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/recoverySnapshotTest.itf.json",
+      "kind": "test",
+      "test": "recoverySnapshotTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "febfa361d45c9453ba55852c85fc1cc227a7fd490931ed50b8b76b552cc5edc7"
+    },
+    "event_sourced_behavior_sequence_number_contract/signalTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/signalTest.itf.json",
+      "kind": "test",
+      "test": "signalTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "86e21887367588fe2dceb74d0f754f65eb2e2e87f02924212f2a2dfc6987b5b4"
+    },
+    "event_sourced_behavior_sequence_number_contract/snapshotSignalTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/snapshotSignalTest.itf.json",
+      "kind": "test",
+      "test": "snapshotSignalTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "046b160b6fd4141a45d74bdc5797537f8c319edad9954ac51fe2e90291e76a29"
+    },
+    "event_sourced_behavior_sequence_number_contract/snapshotTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/snapshotTest.itf.json",
+      "kind": "test",
+      "test": "snapshotTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "152f61dbdb8ca1a70903a83ed091979b444091c01ee14758e294472bee8c0ad0"
+    },
+    "event_sourced_behavior_sequence_number_contract/throwTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/throwTest.itf.json",
+      "kind": "test",
+      "test": "throwTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "d8118341abb7c210a4c448b46dc5fa28fda9b5e3667dddb88aa2df3d5d651126"
+    },
+    "event_sourced_behavior_sequence_number_contract/unstashTest": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/unstashTest.itf.json",
+      "kind": "test",
+      "test": "unstashTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "cec032e1b9a02714fd20aad109f86d751fed2dae233e86e440571bcd4603f3ca"
+    },
+    "event_sourced_behavior_sequence_number_contract/mutant/BugBatchSharesTheLastNumber": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/mutant/BugBatchSharesTheLastNumber.itf.json",
+      "kind": "test",
+      "test": "handlersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "4594d773035f0ddc1b0ae7f0e957f9c97e594aa48a1cb4f9d811cb569a50b17e"
+    },
+    "event_sourced_behavior_sequence_number_contract/mutant/BugEventSeesTheOldNumber": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/mutant/BugEventSeesTheOldNumber.itf.json",
+      "kind": "test",
+      "test": "handlersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "4098d0d0977a9b83a64d9a61e00e709816868597e6c6a4ae97e812dbb3424296"
+    },
+    "event_sourced_behavior_sequence_number_contract/mutant/BugRecoveryCompletedSeesTheSnapshot": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/mutant/BugRecoveryCompletedSeesTheSnapshot.itf.json",
+      "kind": "test",
+      "test": "handlersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "deaff958ebd8e4039438d97b9bdfdfd98183d055aa4d755be3937da9a92a0436"
+    },
+    "event_sourced_behavior_sequence_number_contract/mutant/BugRecoverySnapshotSeesTheNumber": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/mutant/BugRecoverySnapshotSeesTheNumber.itf.json",
+      "kind": "test",
+      "test": "recoverySnapshotTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "37e36435f698fc82241ab59de5a42337c43c2ba212bb6e2c1e67275b1dbd37b9"
+    },
+    "event_sourced_behavior_sequence_number_contract/mutant/BugSignalBeforeTheReplaySeesZero": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/mutant/BugSignalBeforeTheReplaySeesZero.itf.json",
+      "kind": "test",
+      "test": "signalTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "b6b7f9926de23640ef721f04ddcc67ebc3584adde54bd9c3ccf20ca03c71f608"
+    },
+    "event_sourced_behavior_sequence_number_contract/mutant/BugThrowTakesTheNumberBack": {
+      "spec": "crates/persistence-typed/kernel/specs/interface/event_sourced_behavior_sequence_number_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_sequence_number_contract/mutant/BugThrowTakesTheNumberBack.itf.json",
+      "kind": "test",
+      "test": "throwTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "d0de2fd811120fbea43b509f0ad6fcb124e44326953619af162747be3436f7c3",
+      "itf_json_hash": "2ae1340e8a37bc132a021180fa9e72466d894f3e05f96641ebdb8b3268851892"
     }
   }
 }

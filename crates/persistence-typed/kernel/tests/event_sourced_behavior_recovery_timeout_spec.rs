@@ -56,7 +56,7 @@ fn test_behavior(persistence_id: &str, probe: &ActorRef<Seen>) -> Behavior<Strin
     },
     |state: String, event: &String| state + event,
   )
-  .receive_signal(move |_, signal| {
+  .receive_signal(move |_, signal, _| {
     let EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(cause)) = signal else { return Ok(false) };
     failed.tell(Seen::RecoveryFailed(cause.clone()));
     Ok(true)

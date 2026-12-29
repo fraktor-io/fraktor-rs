@@ -102,7 +102,11 @@ where
     &self.config.persistence.persistence_id
   }
 
-  /// The sequence number visible in a command handler.
+  /// The sequence number of the last event, as a command handler and its side effects read it.
+  ///
+  /// It moves to each event before the event handler runs, and the signal handler and the event handler
+  /// get it as an argument: see [`receive_signal`](Self::receive_signal) and
+  /// [`EventSourcedEffectorConfig::new_with_sequence_number`].
   #[must_use]
   pub fn last_sequence_number(handle: &EventSourcedEffector<S, E, M>) -> u64 {
     handle.last_sequence_nr()
@@ -120,12 +124,15 @@ where
       if fail { StashOverflowStrategy::Fail } else { StashOverflowStrategy::Discard };
     self
   }
-  /// Observe actor and persistence signals with the current state.
+  /// Observe actor and persistence signals with the current state. The last argument of `value` is the
+  /// [`last_sequence_number`](Self::last_sequence_number). It is `None` before the replay of the events
+  /// starts, where Pekko throws because the state is no `WithSeqNrAccessible`
+  /// (`EventSourcedBehavior.scala:116-128`, `ReplayingEvents.scala:91`, `Running.scala:260,740,905`).
   pub fn receive_signal(
     mut self,
-    value: impl Fn(&S, &EffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static,
+    value: impl Fn(&S, &EffectorSignal, Option<u64>) -> Result<bool, ActorError> + Send + Sync + 'static,
   ) -> Self {
-    self.config = self.config.with_signal_handler(value);
+    self.config.signal_handler = Some(Arc::new(value));
     self
   }
   /// Select the journal plugin.

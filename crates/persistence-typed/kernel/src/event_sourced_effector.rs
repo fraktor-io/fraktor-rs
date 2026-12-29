@@ -137,11 +137,14 @@ where
     Ok(read(&state))
   }
 
-  /// Returns the highest sequence number recovered or persisted by this incarnation
+  /// Returns the sequence number of the last event that an event handler of this incarnation got
   /// (`Running.WithSeqNrAccessible`).
+  ///
+  /// When an event handler fails under a resuming supervisor, the number stays at the refused event
+  /// until the next command ends or runs its side effects (`Running.scala:256-262,541-589`).
   #[must_use]
   pub fn last_sequence_nr(&self) -> u64 {
-    self.cell.upgrade().map_or(0, |cell| cell.seq_nr())
+    self.cell.upgrade().and_then(|cell| cell.current_seq_nr()).unwrap_or(0)
   }
 
   /// Persists `event`, updates the aggregate state via `apply_event`, and runs `on_persisted`
@@ -191,6 +194,13 @@ where
     self.write(ctx, events, PredicateState::BeforeEvent, Box::new(on_persisted))
   }
 
+  /// Gives the side effects of a command the number of the state (`Running.scala:1009-1010`).
+  pub(crate) fn settle_sequence_nr(&self) {
+    if let Some(cell) = self.cell.upgrade() {
+      cell.settle_seq_nr();
+    }
+  }
+
   fn write(
     &self,
     ctx: &mut dyn ActorContext<M>,
@@ -201,6 +211,7 @@ where
     let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
     cell.ensure_ready()?;
     if events.is_empty() {
+      cell.settle_seq_nr();
       return on_persisted(ctx, events);
     }
     let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees)?;
