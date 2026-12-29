@@ -9722,10 +9722,10 @@ nodes:
     module: actor-typed-tests
     class: GracefulStopDocSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Both cases (GracefulStopDocSpec.scala L145, L164) pass in graceful_stop_doc_spec.rs. The ports also assert the PostStop log messages of the master and its workers.'
   needs:
     testkit: ['actor-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep']
@@ -9733,14 +9733,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/graceful_stop_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/GracefulStopDocTest.java
   name: actor-typed-tests:GracefulStopDocTest
   kind: test
