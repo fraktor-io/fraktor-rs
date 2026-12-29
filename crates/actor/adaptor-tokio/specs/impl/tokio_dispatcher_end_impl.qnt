@@ -16,7 +16,8 @@
 // it, the queue closes and its tasks are dropped.
 //
 // Each action is something that happens to the executor, and `rested` is what its
-// workers do about it until they all wait.
+// workers do about it until they all wait. Bind each intermediate state so that
+// Apalache does not inline the preceding updates at every field read.
 //
 // Rust-specific transitions:
 //   (1) in-flight / deferred : a task that still runs while the threads retire
@@ -98,8 +99,10 @@ module tokio_dispatcher_end_impl {
 
   // fraktor-added: the last worker leaves (`QueueRescue::leave`).
   pure def lastLeft(s: State): State =
-    if (s.rescue != Reserved and (not(s.closed) or s.waiting > 0) and s.threads)
-      fed({ ...s, rescue: Reserved, workers: 1 })
+    if (s.rescue != Reserved and (not(s.closed) or s.waiting > 0) and s.threads) {
+      pure val rescued = { ...s, rescue: Reserved, workers: 1 }
+      fed(rescued)
+    }
     else
       { ...s, workers: 0, closed: true, waiting: 0,
         rescue: if (not(s.closed) or s.waiting > 0) Reserved else s.rescue,
@@ -113,8 +116,12 @@ module tokio_dispatcher_end_impl {
     else if (s.workers > 0) lastLeft(s)
     else s
 
-  // fraktor-added: a rescue thread of a closed queue without a task leaves at once.
-  pure def rested(s: State): State = idleLeft(idleLeft(fed(s)))
+  // fraktor-added: one departure pass suffices. A rescue thread either has an open
+  // queue or has already taken the first waiting task in `lastLeft`.
+  pure def rested(s: State): State = {
+    pure val busy = fed(s)
+    idleLeft(busy)
+  }
 
   // fraktor-added: the runtime starts no worker of an executor before `endRuntime`, or the workers are threads.
   action start: bool = {
@@ -136,19 +143,28 @@ module tokio_dispatcher_end_impl {
     state.seen.taken + state.seen.refused < MAX_TASKS,
     state' =
       if (state.closed) { ...state, seen: contract::refuse(state.seen, true) }
-      else rested({ ...state, waiting: state.waiting + 1, seen: contract::take(state.seen, false) }),
+      else {
+        val queued = { ...state, waiting: state.waiting + 1, seen: contract::take(state.seen, false) }
+        rested(queued)
+      },
   }
 
   // fraktor-added: the task that runs longest ends.
   action finish: bool = all {
     state.running > 0,
-    state' = rested({ ...state, running: state.running - 1 }),
+    state' = {
+      val finished = { ...state, running: state.running - 1 }
+      rested(finished)
+    },
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:135-139
   action close: bool = all {
     not(state.closed),
-    state' = rested({ ...state, closed: true, closedFirst: not(state.ended) }),
+    state' = {
+      val shut = { ...state, closed: true, closedFirst: not(state.ended) }
+      rested(shut)
+    },
   }
 
   // The threads of a closed queue go on until it is empty (`QueueRescue::retire`).
@@ -157,9 +173,12 @@ module tokio_dispatcher_end_impl {
     not(state.ended),
     state' = {
       val over = { ...state, ended: true }
-      if (state.host == RuntimeTasks) rested(lastLeft(over))
+      if (state.host == RuntimeTasks) lastLeft(over)
       else if (state.closed) over
-      else rested({ ...over, rescue: Retiring })
+      else {
+        val retiring = { ...over, rescue: Retiring }
+        rested(retiring)
+      }
     },
   }
 
