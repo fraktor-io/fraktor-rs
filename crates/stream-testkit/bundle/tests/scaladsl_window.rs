@@ -38,13 +38,13 @@ use fraktor_stream_testkit::testkit::TestSubscriber;
 
 use super::stream_test_kit_spec::dilated;
 
-type UnitContextFlow = FlowWithContext<i32, i32, ()>;
+pub(crate) type UnitContextFlow = FlowWithContext<i32, i32, ()>;
 
 /// `Flow[Int]` with the operator that `append` adds.
 ///
 /// `takeWithin`, `dropWithin` and `dropWhile` are operators of `FlowWithContext` only, so each element
 /// carries an empty context through the operator (as in `flow_join_spec.rs`).
-fn with_operator(append: impl FnOnce(UnitContextFlow) -> UnitContextFlow) -> Flow<i32, i32, NotUsed> {
+pub(crate) fn with_operator(append: impl FnOnce(UnitContextFlow) -> UnitContextFlow) -> Flow<i32, i32, NotUsed> {
   let flow = append(FlowWithContext::as_source_with_context(|_: &i32| ()));
   flow.as_flow().via(Flow::from_function(|(element, ())| element))
 }
@@ -52,7 +52,7 @@ fn with_operator(append: impl FnOnce(UnitContextFlow) -> UnitContextFlow) -> Flo
 /// `expectNoMessage(duration)`: nothing arrives for the dilated `duration`.
 ///
 /// `TestSubscriber::expect_no_message` looks only at what has already arrived.
-fn expect_no_message_for<T: Send + 'static>(probe: &TestSubscriber<T>, duration: Duration) {
+pub(crate) fn expect_no_message_for<T: Send + 'static>(probe: &TestSubscriber<T>, duration: Duration) {
   sleep(dilated(duration));
   probe.expect_no_message();
 }
