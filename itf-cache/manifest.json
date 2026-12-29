@@ -11912,6 +11912,58 @@
       "qnt_closure_hash": "1e57cc1362874fb026d33d8b3015754f72efc98960b6e6242e40dab29ca9fc53",
       "itf_json_hash": "ad70b120996ab5e174c5615d6e1a008bf0732512a7f5353e8508f9f626958411"
     },
+    "event_storage_tag_query_contract/mutantDeleteStep": {
+      "spec": "crates/persistence/testkit/specs/interface/event_storage_tag_query_contract.qnt",
+      "trace": "itf-cache/traces/event_storage_tag_query_contract/mutantDeleteStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDeleteStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "6c21128de863895e0cf982e8ebe69604247190e6decf0fc7d76259633080b2dc",
+      "itf_json_hash": "67bee1834ab5bc4a1d78697d58ffd9123cffe8de77d76155d9df224d1d8b07a9"
+    },
+    "event_storage_tag_query_contract/mutantFollowStep": {
+      "spec": "crates/persistence/testkit/specs/interface/event_storage_tag_query_contract.qnt",
+      "trace": "itf-cache/traces/event_storage_tag_query_contract/mutantFollowStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantFollowStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "6c21128de863895e0cf982e8ebe69604247190e6decf0fc7d76259633080b2dc",
+      "itf_json_hash": "c8173192bbf789da8cc717447d16242275ca01cdcb4690e60fca12f15e822fbc"
+    },
+    "event_storage_tag_query_contract/mutantRejectStep": {
+      "spec": "crates/persistence/testkit/specs/interface/event_storage_tag_query_contract.qnt",
+      "trace": "itf-cache/traces/event_storage_tag_query_contract/mutantRejectStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantRejectStep",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "6c21128de863895e0cf982e8ebe69604247190e6decf0fc7d76259633080b2dc",
+      "itf_json_hash": "9df327167fa630774b1a56c958d39c2197e607257e6dafddb67111c780c7c2f8"
+    },
+    "event_storage_tag_query_contract/step": {
+      "spec": "crates/persistence/testkit/specs/interface/event_storage_tag_query_contract.qnt",
+      "trace": "itf-cache/traces/event_storage_tag_query_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 30,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "6c21128de863895e0cf982e8ebe69604247190e6decf0fc7d76259633080b2dc",
+      "itf_json_hash": "d514b1425d319748729ab0d236274c7f36f9ebba6827c1784bc021e800eecceb"
+    },
     "event_stream_init_impl/event_stream_init_stepBugCheckStoreSplit": {
       "spec": "crates/actor/kernel/specs/impl/event_stream_init_impl.qnt",
       "trace": "itf-cache/traces/event_stream_init_impl/event_stream_init_stepBugCheckStoreSplit.itf.json",
