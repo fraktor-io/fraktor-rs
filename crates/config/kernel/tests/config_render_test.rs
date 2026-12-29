@@ -223,9 +223,24 @@ fn only_a_file_origin_has_a_filename() {
   assert_eq!((named.filename(), named.with_line(4).filename(), named.url(), file.url()), (None, None, None, None));
   assert_eq!((file.to_string().as_str(), named.to_string().as_str()), ("conf/a", "b"));
   assert_eq!((file.with_line(3).to_string().as_str(), named.with_line(4).to_string().as_str()), ("conf/a: 3", "b: 4"));
-  for (url, filename) in [("file:/x", Some("/x")), ("file:///x/y", Some("/x/y")), ("https://h/x", None)] {
+  for (url, filename) in [
+    ("", None),
+    ("file", None),
+    ("FILE:/x", None),
+    ("https://h/x", None),
+    ("file:", Some("")),
+    ("file:relative", Some("relative")),
+    ("file:/x", Some("/x")),
+    ("file://", None),
+    ("file://host", None),
+    ("file://host/", Some("/")),
+    ("file:///x/y", Some("/x/y")),
+    ("file://例/設定/a", Some("/設定/a")),
+    ("file:////a", Some("//a")),
+  ] {
     let origin = Origin::from_url(url);
     assert_eq!((origin.filename(), origin.url(), origin.description()), (filename, Some(url), url));
+    assert_eq!(Origin::from_resource("app.conf", Some(url)).filename(), filename, "{url:?}");
   }
 }
 

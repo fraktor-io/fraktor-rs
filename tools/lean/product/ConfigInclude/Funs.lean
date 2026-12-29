@@ -1372,4 +1372,58 @@ def include.url_rule.UrlRule.judge
         else ok include.url_verdict.UrlVerdict.Refused
     else include.url_rule.UrlRule.judge_known input protocol colon fragment
 
+/-- [fraktor_config_domain::include::url_rule::{fraktor_config_domain::include::url_rule::UrlRule}::has_file_scheme]:
+    Source: 'crates/config/domain/src/include/url_rule.rs', lines 118:2-120:3 -/
+def include.url_rule.UrlRule.has_file_scheme
+  (input : Slice Std.U8) : Result Bool := do
+  let i := Slice.len input
+  if i >= 5#usize
+  then
+    let i1 ← Slice.index_usize input 0#usize
+    if i1 = 102#u8
+    then
+      let i2 ← Slice.index_usize input 1#usize
+      if i2 = 105#u8
+      then
+        let i3 ← Slice.index_usize input 2#usize
+        if i3 = 108#u8
+        then
+          let i4 ← Slice.index_usize input 3#usize
+          if i4 = 101#u8
+          then let i5 ← Slice.index_usize input 4#usize
+               ok (i5 = 58#u8)
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [fraktor_config_domain::include::url_rule::{fraktor_config_domain::include::url_rule::UrlRule}::file_path_start]:
+    Source: 'crates/config/domain/src/include/url_rule.rs', lines 103:2-116:3
+    Visibility: public -/
+def include.url_rule.UrlRule.file_path_start
+  (input : Slice Std.U8) : Result (Option Std.Usize) := do
+  let b ← include.url_rule.UrlRule.has_file_scheme input
+  if b
+  then
+    let i := Slice.len input
+    if i < 7#usize
+    then ok (some 5#usize)
+    else
+      let i1 ← Slice.index_usize input 5#usize
+      if i1 != 47#u8
+      then ok (some 5#usize)
+      else
+        let i2 ← Slice.index_usize input 6#usize
+        if i2 != 47#u8
+        then ok (some 5#usize)
+        else
+          let i3 := Slice.len input
+          let slash ← include.byte_scan.ByteScan.find input 7#usize i3 47#u8
+          let i4 := Slice.len input
+          if slash = i4
+          then ok none
+          else ok (some slash)
+  else ok none
+
 end fraktor_config_domain
