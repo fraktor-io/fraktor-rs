@@ -62,7 +62,11 @@ type Keep<'a> = dyn FnMut(&[&str], &dyn TypedSetting, bool) -> bool + 'a;
 /// (`Deployer.scala:288-291`).
 /// The port has no configuration file, so a `default` section supplied by a
 /// user cannot be layered over the others; the `Deployer` skips that key.
-#[derive(Clone, PartialEq, Debug)]
+///
+/// Two sections are equal when the configurations that they stand for are, as `Deploy.equals` compares them
+/// (`Deployer.scala:146-156`). A field and the value in [`settings`](Self::settings) that it was read from are one
+/// key, and numbers count by their value: `nr-of-instances = 2.0` equals `nr-of-instances = 2`.
+#[derive(Clone, Debug)]
 pub struct DeploymentSection {
   /// The `router` of the section.
   pub router: DeploySetting<RouterSelection>,
@@ -139,6 +143,14 @@ impl Default for DeploymentSection {
       tail_chopping_interval: DeploySetting::Given(TAIL_CHOPPING_INTERVAL),
       settings: BTreeMap::new(),
     }
+  }
+}
+
+impl PartialEq for DeploymentSection {
+  fn eq(&self, other: &Self) -> bool {
+    self.pool_dispatcher == other.pool_dispatcher
+      && self.has_pool_dispatcher() == other.has_pool_dispatcher()
+      && self.configuration() == other.configuration()
   }
 }
 
@@ -244,6 +256,18 @@ impl DeploymentSection {
     });
     self.settings = settings.into_settings();
     self
+  }
+
+  /// The configuration of this section: its settings, and each field that they do not hold as it was written. Only
+  /// the settings of [`pool_dispatcher`](Self::pool_dispatcher) are missing, which have no form as a setting.
+  fn configuration(&self) -> SettingTree {
+    let mut section = self.clone().without_replaced_substitutions();
+    let mut configuration = SettingTree::from_settings(mem::take(&mut section.settings));
+    section.retain_fields(&mut |path, value, _| {
+      configuration.adopt(path, value);
+      true
+    });
+    configuration
   }
 
   /// Unsets each field that is given and that `keep` refuses. `keep` takes the path of the field, its value, and

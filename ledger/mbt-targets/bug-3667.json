@@ -1,0 +1,18 @@
+{
+  "issue": 3667,
+  "behavior": "Two deployments are equal when their configurations are. A number counts by its value, so `1.50` equals `1.5` and `nr-of-instances = 2.0` equals `nr-of-instances = 2`, also in a list and in an object. The number `2` does not equal the text \"2\"",
+  "spec": "crates/actor/kernel/specs/interface/deploy_equality_contract.qnt",
+  "module": "deploy_equality_contract",
+  "run": "aTrailingZeroChangesNothingTest",
+  "replay": "deploy-equality",
+  "evidence": {
+    "operation": "Build two `Deploy`s whose sections hold the same number with different characters, once in the field `nr_of_instances` with the value that it was read from, and once in `settings` alone, in a list and in an object. Then compare them with `==` in both directions",
+    "observation": "The deployments are equal when each value of one section is the same number, text, boolean or null as the value under the same key of the other, whatever the characters of a number are",
+    "pending": {
+      "quint": "Locally, quint test passes the 7 runs, three of which break one rule each, and the invariant holds in 3,000 random walks; no CI run is recorded yet",
+      "reach": "Locally, deploy_equality_matches_cached_walks passes on the 40 cached walks; no CI run is recorded yet",
+      "rust": "Locally, deploy_equality_rejects_cached_mutants stops at each of the three mutants on `equal`; no CI run is recorded yet",
+      "before_fix": "Locally, with the product code before the fix, deploy_equality_matches_cached_walks fails: after compareRespelled, `equal` is true in the model and false in the system; no CI run is recorded"
+    }
+  }
+}

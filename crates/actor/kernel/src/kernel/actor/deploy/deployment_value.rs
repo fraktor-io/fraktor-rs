@@ -19,15 +19,20 @@
 use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
 use core::time::Duration;
 
-use fraktor_actor_domain::actor::MergeShape;
+use fraktor_actor_domain::actor::{
+  number_setting::{NumberEquality, NumberSpelling, NumberValue},
+  MergeShape,
+};
 
 use super::deployment_value_error::DeploymentValueError;
 
 /// The value of a key in [`DeploymentSection::settings`](super::DeploymentSection::settings), with the type
 /// that it has in the configuration.
 ///
-/// Mirrors what `Config.getValue` answers for a key of `Deploy.config` (`Deployer.scala:70`).
-#[derive(Clone, PartialEq, Debug)]
+/// Mirrors what `Config.getValue` answers for a key of `Deploy.config` (`Deployer.scala:70`). Two of them are equal
+/// as two `ConfigValue`s are: numbers by their value, so `1.50` equals `1.5`, and the number `2` does not equal the
+/// text `2`.
+#[derive(Clone, Debug)]
 pub enum DeploymentValue {
   /// `null`, which hides the value of a fallback.
   Null,
@@ -179,10 +184,53 @@ impl DeploymentValue {
     }
   }
 
+  /// The number that this scalar is. A configuration reads some spellings as a text, such as an integer beyond 64
+  /// bits.
+  fn number(&self) -> Option<NumberValue> {
+    let Self::Number(spelling) = self else {
+      return None;
+    };
+    match NumberSpelling::scan(spelling.as_bytes()) {
+      | NumberSpelling::Integer => spelling.parse().ok().map(NumberValue::Integer),
+      | NumberSpelling::Decimal => spelling.parse().ok().map(|double: f64| NumberValue::Double(double.to_bits())),
+      | NumberSpelling::Text => None,
+    }
+  }
+
   fn into_layers(self) -> Vec<Self> {
     match self {
       | Self::DelayedMerge(layers) => layers,
       | value => vec![value],
+    }
+  }
+}
+
+impl PartialEq for DeploymentValue {
+  fn eq(&self, other: &Self) -> bool {
+    match (self, other) {
+      | (Self::Number(left) | Self::Text(left), Self::Number(right) | Self::Text(right)) => {
+        match NumberEquality::decide(self.number(), other.number()) {
+          | NumberEquality::Equal => true,
+          | NumberEquality::Different => false,
+          | NumberEquality::ByText => left == right,
+        }
+      },
+      | (Self::Null, Self::Null) => true,
+      | (Self::Boolean(left), Self::Boolean(right)) => left == right,
+      | (Self::List(left), Self::List(right)) | (Self::DelayedMerge(left), Self::DelayedMerge(right)) => left == right,
+      | (Self::Object(left), Self::Object(right)) => left == right,
+      | (Self::Substitution(left), Self::Substitution(right)) => left == right,
+      | (
+        Self::Null
+        | Self::Boolean(_)
+        | Self::Number(_)
+        | Self::Text(_)
+        | Self::List(_)
+        | Self::Object(_)
+        | Self::Substitution(_)
+        | Self::DelayedMerge(_),
+        _,
+      ) => false,
     }
   }
 }

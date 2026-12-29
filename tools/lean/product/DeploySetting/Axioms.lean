@@ -3,6 +3,7 @@ import DeploySetting.ShadowingProofs
 import DeploySetting.MergeProofs
 import DeploySetting.RetentionProofs
 import DeploySetting.MailboxProofs
+import DeploySetting.NumberProofs
 
 #print axioms DeploySetting.Proofs.with_fallback_refines
 #print axioms DeploySetting.Proofs.given_setting_wins
@@ -40,3 +41,16 @@ import DeploySetting.MailboxProofs
 #print axioms DeploySetting.RetentionProofs.refutes_mutant_always_replaced
 #print axioms DeploySetting.MailboxProofs.classify_refines
 #print axioms DeploySetting.MailboxProofs.refutes_mutant_wrong_type_counts_as_none
+#print axioms DeploySetting.NumberProofs.units_strict_mono
+#print axioms DeploySetting.NumberProofs.whole_magnitude_spec
+#print axioms DeploySetting.NumberProofs.whole_spec
+#print axioms DeploySetting.NumberProofs.is_same_refines
+#print axioms DeploySetting.NumberProofs.same_symm
+#print axioms DeploySetting.NumberProofs.same_trans
+#print axioms DeploySetting.NumberProofs.same_refl_iff
+#print axioms DeploySetting.NumberProofs.decide_refines
+#print axioms DeploySetting.NumberProofs.decides_unique
+#print axioms DeploySetting.NumberProofs.scan_refines
+#print axioms DeploySetting.NumberProofs.refutes_mutant_spelling_counts
+#print axioms DeploySetting.NumberProofs.refutes_mutant_quotes_do_not_count
+#print axioms DeploySetting.NumberProofs.refutes_mutant_integers_as_doubles

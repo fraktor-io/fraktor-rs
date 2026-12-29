@@ -2571,6 +2571,329 @@ def actor.merge_shape.MergeShape.hides_fallback
       | actor.merge_shape.MergeShape.Substitution => ok false
       | actor.merge_shape.MergeShape.DelayedMerge => ok false
 
+/-- [fraktor_actor_domain::actor::number_setting::number_equality::{impl core::clone::Clone for fraktor_actor_domain::actor::number_setting::number_equality::NumberEquality}::clone]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_equality.rs', lines 29:9-29:14
+    Visibility: public -/
+def
+  actor.number_setting.number_equality.NumberEquality.Insts.CoreCloneClone.clone
+  (self : actor.number_setting.number_equality.NumberEquality) :
+  Result actor.number_setting.number_equality.NumberEquality
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor::number_setting::number_equality::{impl core::clone::Clone for fraktor_actor_domain::actor::number_setting::number_equality::NumberEquality}]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_equality.rs', lines 29:9-29:14 -/
+@[reducible]
+def actor.number_setting.number_equality.NumberEquality.Insts.CoreCloneClone :
+  core.clone.Clone actor.number_setting.number_equality.NumberEquality := {
+  clone :=
+    actor.number_setting.number_equality.NumberEquality.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::number_setting::number_equality::{impl core::marker::Copy for fraktor_actor_domain::actor::number_setting::number_equality::NumberEquality}]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_equality.rs', lines 29:16-29:20 -/
+@[reducible]
+def actor.number_setting.number_equality.NumberEquality.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.number_setting.number_equality.NumberEquality := {
+  cloneInst :=
+    actor.number_setting.number_equality.NumberEquality.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::ONE]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 43:2-43:24 -/
+@[global_simps, irreducible]
+def actor.number_setting.number_value.NumberValue.ONE : Std.U64 := 1023#u64
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::TOO_LARGE]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 47:2-47:40 -/
+@[global_simps, irreducible]
+def actor.number_setting.number_value.NumberValue.TOO_LARGE : Result Std.U64 :=
+  actor.number_setting.number_value.NumberValue.ONE + 63#u64
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::NO_FRACTION]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 45:2-45:42 -/
+@[global_simps, irreducible]
+def actor.number_setting.number_value.NumberValue.NO_FRACTION
+  : Result Std.U64 :=
+  actor.number_setting.number_value.NumberValue.ONE + 52#u64
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::EXPONENT]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 41:2-41:32 -/
+@[global_simps, irreducible]
+def actor.number_setting.number_value.NumberValue.EXPONENT : Result Std.U64 :=
+  1#u64 <<< 52#i32
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::SIGN]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 39:2-39:28 -/
+@[global_simps, irreducible]
+def actor.number_setting.number_value.NumberValue.SIGN : Result Std.U64 :=
+  1#u64 <<< 63#i32
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::whole_magnitude]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 81:2-102:3 -/
+def actor.number_setting.number_value.NumberValue.whole_magnitude
+  (magnitude : Std.U64) : Result (Option Std.U64) := do
+  let i ← actor.number_setting.number_value.NumberValue.EXPONENT
+  let exponent ← magnitude / i
+  let fraction ← magnitude % i
+  let significand ← i + fraction
+  if magnitude = 0#u64
+  then ok (some 0#u64)
+  else
+    if exponent < actor.number_setting.number_value.NumberValue.ONE
+    then ok none
+    else
+      let i1 ← actor.number_setting.number_value.NumberValue.NO_FRACTION
+      if exponent < i1
+      then
+        let i2 ← i1 - exponent
+        let one ← 1#u64 <<< i2
+        let i3 ← significand % one
+        if i3 = 0#u64
+        then let i4 ← significand / one
+             ok (some i4)
+        else ok none
+      else
+        let i2 ← actor.number_setting.number_value.NumberValue.TOO_LARGE
+        if exponent < i2
+        then
+          let i3 ← exponent - i1
+          let i4 ← significand <<< i3
+          ok (some i4)
+        else
+          if exponent = i2
+          then
+            if fraction = 0#u64
+            then
+              let i3 ← actor.number_setting.number_value.NumberValue.SIGN
+              ok (some i3)
+            else ok none
+          else ok none
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::whole]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 66:2-78:3 -/
+def actor.number_setting.number_value.NumberValue.whole
+  (self : actor.number_setting.number_value.NumberValue) :
+  Result (Option Std.I64)
+  := do
+  match self with
+  | actor.number_setting.number_value.NumberValue.Integer number =>
+    ok (some number)
+  | actor.number_setting.number_value.NumberValue.Double bits =>
+    let i ← actor.number_setting.number_value.NumberValue.SIGN
+    let magnitude ← bits % i
+    let o ←
+      actor.number_setting.number_value.NumberValue.whole_magnitude magnitude
+    match o with
+    | none => ok none
+    | some whole =>
+      if whole < i
+      then
+        if bits >= i
+        then
+          let i1 ← lift (UScalar.hcast .I64 whole)
+          let i2 ← -. i1
+          ok (some i2)
+        else let i1 ← lift (UScalar.hcast .I64 whole)
+             ok (some i1)
+      else
+        if bits >= i
+        then ok (some core.num.I64.MIN)
+        else ok (some core.num.I64.MAX)
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::INFINITE]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 49:2-49:35 -/
+@[global_simps, irreducible]
+def actor.number_setting.number_value.NumberValue.INFINITE : Result Std.U64 :=
+  2047#u64 <<< 52#i32
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::is_same]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 53:2-62:3
+    Visibility: public -/
+def actor.number_setting.number_value.NumberValue.is_same
+  (self : actor.number_setting.number_value.NumberValue)
+  (other : actor.number_setting.number_value.NumberValue) :
+  Result Bool
+  := do
+  let o ← actor.number_setting.number_value.NumberValue.whole self
+  let o1 ← actor.number_setting.number_value.NumberValue.whole other
+  match o with
+  | none =>
+    match o1 with
+    | none =>
+      match self with
+      | actor.number_setting.number_value.NumberValue.Integer _ => ok false
+      | actor.number_setting.number_value.NumberValue.Double left =>
+        match other with
+        | actor.number_setting.number_value.NumberValue.Integer _ => ok false
+        | actor.number_setting.number_value.NumberValue.Double right =>
+          if left = right
+          then
+            let i ← actor.number_setting.number_value.NumberValue.SIGN
+            let i1 ← left % i
+            let i2 ← actor.number_setting.number_value.NumberValue.INFINITE
+            ok (i1 <= i2)
+          else ok false
+    | some _ => ok false
+  | some left =>
+    match o1 with
+    | none => ok false
+    | some right => ok (left = right)
+
+/-- [fraktor_actor_domain::actor::number_setting::number_equality::{fraktor_actor_domain::actor::number_setting::number_equality::NumberEquality}::decide]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_equality.rs', lines 43:2-49:3
+    Visibility: public -/
+def actor.number_setting.number_equality.NumberEquality.decide
+  (left : Option actor.number_setting.number_value.NumberValue)
+  (right : Option actor.number_setting.number_value.NumberValue) :
+  Result actor.number_setting.number_equality.NumberEquality
+  := do
+  match left with
+  | none =>
+    match right with
+    | none => ok actor.number_setting.number_equality.NumberEquality.ByText
+    | some _ =>
+      ok actor.number_setting.number_equality.NumberEquality.Different
+  | some left1 =>
+    match right with
+    | none => ok actor.number_setting.number_equality.NumberEquality.Different
+    | some right1 =>
+      let b ←
+        actor.number_setting.number_value.NumberValue.is_same left1 right1
+      if b
+      then ok actor.number_setting.number_equality.NumberEquality.Equal
+      else ok actor.number_setting.number_equality.NumberEquality.Different
+
+/-- [fraktor_actor_domain::actor::number_setting::number_spelling::{impl core::clone::Clone for fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling}::clone]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 28:9-28:14
+    Visibility: public -/
+def
+  actor.number_setting.number_spelling.NumberSpelling.Insts.CoreCloneClone.clone
+  (self : actor.number_setting.number_spelling.NumberSpelling) :
+  Result actor.number_setting.number_spelling.NumberSpelling
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor::number_setting::number_spelling::{impl core::clone::Clone for fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling}]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 28:9-28:14 -/
+@[reducible]
+def actor.number_setting.number_spelling.NumberSpelling.Insts.CoreCloneClone :
+  core.clone.Clone actor.number_setting.number_spelling.NumberSpelling := {
+  clone :=
+    actor.number_setting.number_spelling.NumberSpelling.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::number_setting::number_spelling::{impl core::marker::Copy for fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling}]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 28:16-28:20 -/
+@[reducible]
+def actor.number_setting.number_spelling.NumberSpelling.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.number_setting.number_spelling.NumberSpelling := {
+  cloneInst :=
+    actor.number_setting.number_spelling.NumberSpelling.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::actor::number_setting::number_spelling::{fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling}::marks_decimal]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 60:2-62:3 -/
+def actor.number_setting.number_spelling.NumberSpelling.marks_decimal
+  (byte : Std.U8) : Result Bool := do
+  if byte = 46#u8
+  then ok true
+  else if byte = 101#u8
+       then ok true
+       else ok (byte = 69#u8)
+
+/-- [fraktor_actor_domain::actor::number_setting::number_spelling::{fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling}::starts_number]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 56:2-58:3 -/
+def actor.number_setting.number_spelling.NumberSpelling.starts_number
+  (byte : Std.U8) : Result Bool := do
+  if byte = 45#u8
+  then ok true
+  else if byte >= 48#u8
+       then ok (byte <= 57#u8)
+       else ok false
+
+/-- [fraktor_actor_domain::actor::number_setting::number_spelling::{fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling}::scan]: loop body 0:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 47:4-54:3
+    Visibility: public -/
+@[rust_loop_body]
+def actor.number_setting.number_spelling.NumberSpelling.scan_loop.body
+  (spelling : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize
+    actor.number_setting.number_spelling.NumberSpelling)
+  := do
+  let i := Slice.len spelling
+  if index < i
+  then
+    let i1 ← Slice.index_usize spelling index
+    let b ←
+      actor.number_setting.number_spelling.NumberSpelling.marks_decimal i1
+    if b
+    then ok (done actor.number_setting.number_spelling.NumberSpelling.Decimal)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done actor.number_setting.number_spelling.NumberSpelling.Integer)
+
+/-- [fraktor_actor_domain::actor::number_setting::number_spelling::{fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling}::scan]: loop 0:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 47:4-54:3
+    Visibility: public -/
+@[rust_loop]
+def actor.number_setting.number_spelling.NumberSpelling.scan_loop
+  (spelling : Slice Std.U8) (index : Std.Usize) :
+  Result actor.number_setting.number_spelling.NumberSpelling
+  := do
+  loop
+    (fun index1 =>
+      actor.number_setting.number_spelling.NumberSpelling.scan_loop.body
+      spelling index1)
+    index
+
+/-- [fraktor_actor_domain::actor::number_setting::number_spelling::{fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling}::scan]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 42:2-54:3
+    Visibility: public -/
+def actor.number_setting.number_spelling.NumberSpelling.scan
+  (spelling : Slice Std.U8) :
+  Result actor.number_setting.number_spelling.NumberSpelling
+  := do
+  let b ← core.slice.Slice.is_empty spelling
+  if b
+  then ok actor.number_setting.number_spelling.NumberSpelling.Text
+  else
+    let i ← Slice.index_usize spelling 0#usize
+    let b1 ←
+      actor.number_setting.number_spelling.NumberSpelling.starts_number i
+    if b1
+    then
+      actor.number_setting.number_spelling.NumberSpelling.scan_loop spelling
+        0#usize
+    else ok actor.number_setting.number_spelling.NumberSpelling.Text
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::{impl core::clone::Clone for fraktor_actor_domain::actor::number_setting::number_value::NumberValue}::clone]:
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 28:9-28:14
+    Visibility: public -/
+def actor.number_setting.number_value.NumberValue.Insts.CoreCloneClone.clone
+  (self : actor.number_setting.number_value.NumberValue) :
+  Result actor.number_setting.number_value.NumberValue
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::actor::number_setting::number_value::{impl core::clone::Clone for fraktor_actor_domain::actor::number_setting::number_value::NumberValue}]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 28:9-28:14 -/
+@[reducible]
+def actor.number_setting.number_value.NumberValue.Insts.CoreCloneClone :
+  core.clone.Clone actor.number_setting.number_value.NumberValue := {
+  clone :=
+    actor.number_setting.number_value.NumberValue.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::actor::number_setting::number_value::{impl core::marker::Copy for fraktor_actor_domain::actor::number_setting::number_value::NumberValue}]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 28:16-28:20 -/
+@[reducible]
+def actor.number_setting.number_value.NumberValue.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.number_setting.number_value.NumberValue := {
+  cloneInst :=
+    actor.number_setting.number_value.NumberValue.Insts.CoreCloneClone
+}
+
 /-- [fraktor_actor_domain::actor::pool_mailbox_setting::{fraktor_actor_domain::actor::pool_mailbox_setting::PoolMailboxSetting<'a>}::classify]:
     Source: 'crates/actor/domain/src/actor/pool_mailbox_setting.rs', lines 53:2-62:3
     Visibility: public -/

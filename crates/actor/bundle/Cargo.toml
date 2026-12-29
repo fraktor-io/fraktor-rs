@@ -315,6 +315,10 @@ name = "default_pinned_dispatcher_mbt_test"
 path = "tests/default_pinned_dispatcher_mbt_test.rs"
 
 [[test]]
+name = "deploy_equality_mbt_test"
+path = "tests/deploy_equality_mbt_test.rs"
+
+[[test]]
 name = "deploy_fallback_mbt_test"
 path = "tests/deploy_fallback_mbt_test.rs"
 

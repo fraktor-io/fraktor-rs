@@ -18,6 +18,7 @@
 
 use alloc::{
   collections::BTreeMap,
+  format,
   string::{String, ToString},
   vec,
 };
@@ -28,7 +29,7 @@ use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
   DeploymentSection, DeploymentValue, DeploymentValueError, NumberOfInstances, OptimalSizeExploringResizerSection,
-  ResizerSection,
+  ResizerSection, RouterSelection,
 };
 
 fn settings(entries: &[(&str, DeploymentValue)]) -> BTreeMap<String, DeploymentValue> {
@@ -37,6 +38,14 @@ fn settings(entries: &[(&str, DeploymentValue)]) -> BTreeMap<String, DeploymentV
 
 fn section(entries: &[(&str, DeploymentValue)]) -> DeploymentSection {
   DeploymentSection { settings: settings(entries), ..DeploymentSection::empty() }
+}
+
+/// Equal sections may hold a key in different ways, so the tests of a merge compare what the result holds: each field,
+/// and each setting with its characters.
+#[track_caller]
+fn assert_held_alike(actual: &DeploymentSection, expected: &DeploymentSection) {
+  assert_eq!(actual, expected);
+  assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
 }
 
 #[test]
@@ -234,7 +243,7 @@ fn with_fallback_hides_a_setting_behind_a_field_at_its_path() {
   assert_eq!((&layered.dispatcher, &layered.resizer), (&preferred.dispatcher, &preferred.resizer));
 
   let layered = preferred.clone().with_fallback(section(&[("resizer", DeploymentValue::Null)]));
-  assert_eq!(layered, preferred);
+  assert_held_alike(&layered, &preferred);
 }
 
 /// A value as written goes with the field that was read from it.
@@ -244,9 +253,9 @@ fn with_fallback_takes_a_field_and_its_value_as_written_from_one_section() {
   let written = settings(&[("nr-of-instances", DeploymentValue::Number("1.5".to_string()))]);
   let fraction = DeploymentSection { nr_of_instances: number(1), settings: written, ..DeploymentSection::empty() };
   let plain = DeploymentSection { nr_of_instances: number(3), ..DeploymentSection::empty() };
-  assert_eq!(plain.clone().with_fallback(fraction.clone()), plain);
-  assert_eq!(fraction.clone().with_fallback(plain), fraction);
-  assert_eq!(DeploymentSection::empty().with_fallback(fraction.clone()), fraction);
+  assert_held_alike(&plain.clone().with_fallback(fraction.clone()), &plain);
+  assert_held_alike(&fraction.clone().with_fallback(plain), &fraction);
+  assert_held_alike(&DeploymentSection::empty().with_fallback(fraction.clone()), &fraction);
 }
 
 /// Observed on config 1.4.9: `within = 5s` below `within = ${b}` renders as `"within":"5s","within":${b}`, and
@@ -278,20 +287,20 @@ fn with_fallback_keeps_a_field_and_the_substitution_at_its_path() {
   ];
   for (preferred, fallback, layered) in cases {
     let result = preferred.clone().with_fallback(fallback.clone());
-    assert_eq!(result, section(&layered), "{preferred:?} over {fallback:?}");
+    assert_held_alike(&result, &section(&layered));
   }
 
   // Only the key that waits leaves the object, and a preferred value that is no object hides the substitution.
   let layered = waits("resizer.enabled").with_fallback(on());
   assert_eq!(layered.settings, settings(&[("resizer.enabled", merge(vec![DeploymentValue::Boolean(true), b()]))]));
   assert_eq!(layered.resizer, Given(ResizerSection { rampup_rate: Given(1e21), ..ResizerSection::empty() }));
-  assert_eq!(within().with_fallback(waits("within")), within());
-  assert_eq!(on().with_fallback(waits("resizer.enabled")), on());
+  assert_held_alike(&within().with_fallback(waits("within")), &within());
+  assert_held_alike(&on().with_fallback(waits("resizer.enabled")), &on());
 
   // The value as it was written stands for the field that was read from it.
   let written = DeploymentSection { settings: settings(&[("within", "5s".into())]), ..within() };
   let layered = waits("within").with_fallback(written);
-  assert_eq!(layered, section(&[("within", merge(vec!["5s".into(), b()]))]));
+  assert_held_alike(&layered, &section(&[("within", merge(vec!["5s".into(), b()]))]));
 }
 
 /// A field that was set after its section was read counts, and the value that it was read from does not.
@@ -305,7 +314,7 @@ fn with_fallback_layers_a_changed_field_instead_of_the_value_it_was_read_from() 
   let eight = || DeploymentValue::from("8000000000ns");
   for stale in ["5s".into(), DeploymentValue::Null, object(&[("a", "x".into())])] {
     let layered = read("within", b()).with_fallback(within(stale));
-    assert_eq!(layered, read("within", merge(vec![eight(), b()])));
+    assert_held_alike(&layered, &read("within", merge(vec![eight(), b()])));
   }
 
   let number = |value, written: &str| DeploymentSection {
@@ -314,7 +323,7 @@ fn with_fallback_layers_a_changed_field_instead_of_the_value_it_was_read_from() 
   };
   for (value, layer) in [(1, "1.5"), (3, "3")] {
     let layered = read("nr-of-instances", b()).with_fallback(number(value, "1.5"));
-    assert_eq!(layered, read("nr-of-instances", merge(vec![DeploymentValue::Number(layer.to_string()), b()])));
+    assert_held_alike(&layered, &read("nr-of-instances", merge(vec![DeploymentValue::Number(layer.to_string()), b()])));
   }
 
   // The keys of an object, on either side of the substitution.
@@ -330,9 +339,9 @@ fn with_fallback_layers_a_changed_field_instead_of_the_value_it_was_read_from() 
   ] {
     let changed = || resizer(path, stale.into());
     let layered = read("resizer", b()).with_fallback(changed());
-    assert_eq!(layered, read("resizer", merge(vec![off(kept.clone()), b()])), "{path} = {stale}");
+    assert_held_alike(&layered, &read("resizer", merge(vec![off(kept.clone()), b()])));
     let layered = changed().with_fallback(read("resizer", b()));
-    assert_eq!(layered, read("resizer", merge(vec![b(), off(kept)])), "{path} = {stale}");
+    assert_held_alike(&layered, &read("resizer", merge(vec![b(), off(kept)])));
   }
 }
 
@@ -362,4 +371,223 @@ fn with_fallback_merges_an_object_that_is_one_setting_by_its_keys() {
   let flat = [("a.c", "x".into()), ("a.\"d.\\\"\\u000a\".e", "y".into()), ("a.f", "z".into())];
   assert_eq!(layered.settings, settings(&flat));
   assert_eq!(layered.with_fallback(section(&[("a", b())])).settings.len(), 1, "the paths are read again");
+}
+
+fn number(spelling: &str) -> DeploymentValue {
+  DeploymentValue::Number(spelling.to_string())
+}
+
+/// `Deploy.equals` compares the `Config` of two deployments (`Deployer.scala:146-156`). The answers are those of
+/// the published config 1.4.9 jar.
+#[test]
+fn sections_are_equal_when_their_numbers_have_the_same_value() {
+  for (left, right, equal) in [
+    ("1.50", "1.5", true),
+    ("2.0", "2", true),
+    ("007", "7", true),
+    ("-007.50", "-7.5", true),
+    ("1.", "1", true),
+    ("-.5", "-0.5", true),
+    ("1e2", "100", true),
+    ("1E+3", "1000.0", true),
+    ("1.5", "1.6", false),
+    ("1", "2", false),
+    // Zero has no sign.
+    ("-0.0", "0", true),
+    ("-0", "0.0", true),
+    ("1e-400", "0", true),
+    ("4.9e-324", "0", false),
+    // Two spellings of one double, and two integers that no double tells apart.
+    ("0.1", "0.10000000000000001", true),
+    ("9007199254740993", "9007199254740992", false),
+    ("9007199254740993", "9007199254740993.0", false),
+    ("9007199254740992", "9007199254740993.0", true),
+    // A double at the end of 64 bits is the last integer.
+    ("9223372036854775807", "9.223372036854775808e18", true),
+    ("9223372036854775806", "9.223372036854775808e18", false),
+    ("9223372036854775807", "1e19", false),
+    ("-9223372036854775808", "-9223372036854775808.0", true),
+    ("-9223372036854775808", "-9.3e18", false),
+    ("1e19", "10000000000000000000.0", true),
+    ("1e19", "1e20", false),
+    // An integer beyond 64 bits is a text.
+    ("9223372036854775808", "9223372036854775807", false),
+    ("9223372036854775808", "9223372036854775808.0", false),
+    ("1e400", "1e500", true),
+    ("1e400", "-1e400", false),
+  ] {
+    let compared = |wrap: &dyn Fn(DeploymentValue) -> DeploymentValue| {
+      let (left, right) = (section(&[("custom", wrap(number(left)))]), section(&[("custom", wrap(number(right)))]));
+      assert_eq!(left == right, right == left, "{left:?} and {right:?}");
+      left == right
+    };
+    assert_eq!(compared(&|value| value), equal, "{left} == {right}");
+    assert_eq!(compared(&|value| DeploymentValue::List(vec![value])), equal, "[{left}] == [{right}]");
+    let nested = |value| DeploymentValue::List(vec![DeploymentValue::Object(settings(&[("b", value)]))]);
+    assert_eq!(compared(&nested), equal, "[{{b: {left}}}] == [{{b: {right}}}]");
+    let merge = |value| DeploymentValue::DelayedMerge(vec![value, DeploymentValue::Substitution("${b}".to_string())]);
+    assert_eq!(compared(&merge), equal, "{left} == {right} below a substitution");
+  }
+}
+
+/// The answers of the config 1.4.9 jar again. A spelling that a configuration reads as a text is that text.
+#[test]
+fn a_number_is_equal_to_no_value_of_another_type() {
+  let list = |items: &[DeploymentValue]| DeploymentValue::List(items.to_vec());
+  let object = |entries: &[(&str, DeploymentValue)]| DeploymentValue::Object(settings(entries));
+  for (left, right, equal) in [
+    (number("2"), "2".into(), false),
+    (number("1e400"), "1e400".into(), false),
+    (number("1"), DeploymentValue::Boolean(true), false),
+    (number("0"), DeploymentValue::Null, false),
+    (number("2"), list(&[number("2")]), false),
+    (number("9223372036854775808"), "9223372036854775808".into(), true),
+    (number(".5"), number("0.5"), false),
+    (number("NaN"), number("NaN"), true),
+    (number("inf"), number("infinity"), false),
+    ("1.50".into(), "1.5".into(), false),
+    (DeploymentValue::Boolean(true), "true".into(), false),
+    (DeploymentValue::Null, "null".into(), false),
+    (DeploymentValue::Null, DeploymentValue::Null, true),
+    (list(&[number("1"), number("2")]), list(&[number("2"), number("1")]), false),
+    (list(&[number("1")]), list(&[number("1"), number("1")]), false),
+    (list(&[number("2")]), list(&["2".into()]), false),
+    (list(&[]), object(&[]), false),
+    (object(&[("b", number("1.0")), ("c", number("2"))]), object(&[("c", number("2.0")), ("b", number("1"))]), true),
+    (object(&[("b", number("1"))]), object(&[("b", number("1")), ("c", number("2"))]), false),
+    (object(&[("b", number("1"))]), object(&[("c", number("1"))]), false),
+  ] {
+    assert_eq!(left == right, equal, "{left:?} == {right:?}");
+    assert_eq!(right == left, equal, "{right:?} == {left:?}");
+    let (left, right) = (section(&[("custom", left)]), section(&[("custom", right)]));
+    assert_eq!(left == right, equal, "{left:?} == {right:?}");
+  }
+}
+
+/// A field and the value that it was read from are one key of the `Config`: `nr-of-instances = 2.0` is
+/// `nr-of-instances = 2`, and neither `2.5` nor the text `"2"` is, although the field reads all of them as two.
+#[test]
+fn a_field_is_equal_to_the_same_number_as_it_was_written() {
+  let b = || DeploymentValue::Substitution("${b}".to_string());
+  let instances = |entries: &[(&str, DeploymentValue)]| DeploymentSection {
+    nr_of_instances: Given(NumberOfInstances::Value(2)),
+    ..section(entries)
+  };
+  let plain = instances(&[]);
+  for (written, equal) in [(number("2.0"), true), (number("2"), true), (number("2.5"), false), ("2".into(), false)] {
+    let read = instances(&[("nr-of-instances", written)]);
+    assert_eq!(read == plain, equal, "{read:?}");
+    assert_eq!(plain == read, equal, "{read:?}");
+    assert_eq!(read, read.clone());
+  }
+  // The field was set after the section was read, so what was written does not count.
+  assert_eq!(instances(&[("nr-of-instances", number("3"))]), plain);
+  assert_eq!(instances(&[("nr-of-instances", b())]), plain);
+  assert_ne!(section(&[("nr-of-instances", b())]), plain);
+  assert_ne!(DeploymentSection::empty(), plain);
+
+  let rate = |rate, entries: &[(&str, DeploymentValue)]| DeploymentSection {
+    resizer: Given(ResizerSection { rampup_rate: Given(rate), ..ResizerSection::empty() }),
+    ..section(entries)
+  };
+  assert_eq!(rate(0.2, &[("resizer.rampup-rate", number("0.20"))]), rate(0.2, &[]));
+  assert_ne!(rate(0.2, &[("resizer.rampup-rate", "0.2".into())]), rate(0.2, &[]));
+  assert_eq!(rate(0.2, &[("resizer.rampup-rate", "nan".into())]), rate(0.2, &[]));
+  assert_ne!(rate(0.2, &[]), rate(0.25, &[]));
+  // A configuration has the text `NaN`, which equals itself.
+  assert_eq!(rate(f64::NAN, &[]), rate(f64::NAN, &[]));
+}
+
+#[test]
+fn nan_fields_keep_the_spelling_of_their_settings() {
+  let resizer = ResizerSection { rampup_rate: Given(f64::NAN), ..ResizerSection::empty() };
+  let exploring = OptimalSizeExploringResizerSection {
+    downsize_ratio: Given(f64::NAN),
+    ..OptimalSizeExploringResizerSection::empty()
+  };
+  for (path, field) in [
+    ("resizer.rampup-rate", DeploymentSection { resizer: Given(resizer), ..DeploymentSection::empty() }),
+    (
+      "optimal-size-exploring-resizer.downsize-ratio",
+      DeploymentSection { optimal_size_exploring_resizer: Given(exploring), ..DeploymentSection::empty() },
+    ),
+  ] {
+    let written = |text: &str| DeploymentSection { settings: settings(&[(path, text.into())]), ..field.clone() };
+    assert_ne!(written("nan"), written("NaN"));
+    assert_eq!(written("nan"), section(&[(path, "nan".into())]));
+    assert_eq!(written("NaN"), field);
+    assert_eq!(written("0.5"), field);
+  }
+}
+
+/// `"foo".bar = 1` and `foo { bar = 1.0 }` are one configuration, and a quoted key that holds the dot is another.
+#[test]
+fn sections_are_equal_when_their_paths_name_the_same_keys() {
+  let object = |entries: &[(&str, DeploymentValue)]| DeploymentValue::Object(settings(entries));
+  let flat = section(&[("foo.bar", number("1"))]);
+  assert_eq!(section(&[(r#""foo".bar"#, number("1.0"))]), flat);
+  assert_eq!(section(&[("foo", object(&[("bar", number("1.0"))]))]), flat);
+  assert_ne!(section(&[(r#""foo.bar""#, number("1"))]), flat);
+  assert_ne!(section(&[("foo", object(&[]))]), DeploymentSection::empty());
+  assert_ne!(section(&[("foo", object(&[]))]), flat);
+}
+
+/// The settings of an executor have no form as a setting, so the comparison looks at their field.
+#[test]
+fn sections_with_different_pool_dispatchers_are_different() {
+  let given = DeploymentSection { pool_dispatcher_given: true, ..DeploymentSection::empty() };
+  let executor = ExecutorSettings { throughput: Some(7), ..ExecutorSettings::empty() };
+  let typed = DeploymentSection { pool_dispatcher: Given(executor), ..DeploymentSection::empty() };
+  assert_ne!(given, DeploymentSection::empty());
+  assert_ne!(typed, DeploymentSection::empty());
+  assert_ne!(typed, given);
+  assert_eq!(typed, typed.clone());
+}
+
+/// Each field is a key of the configuration, so a section that gives one more field is another section.
+#[test]
+fn each_field_of_a_section_counts() {
+  let resizer = |given| DeploymentSection { resizer: Given(given), ..DeploymentSection::empty() };
+  let exploring =
+    |given| DeploymentSection { optimal_size_exploring_resizer: Given(given), ..DeploymentSection::empty() };
+  let (keys, more) = (ResizerSection::empty, OptimalSizeExploringResizerSection::empty);
+  let (half, second) = (|| Given(0.5), || Given(Duration::from_secs(1)));
+  let sections = [
+    DeploymentSection::empty(),
+    DeploymentSection { router: Given(RouterSelection::RoundRobinPool), ..DeploymentSection::empty() },
+    DeploymentSection { nr_of_instances: Given(NumberOfInstances::Value(1)), ..DeploymentSection::empty() },
+    DeploymentSection { within: second(), ..DeploymentSection::empty() },
+    DeploymentSection { virtual_nodes_factor: Given(1), ..DeploymentSection::empty() },
+    DeploymentSection { dispatcher: Given("a".to_string()), ..DeploymentSection::empty() },
+    DeploymentSection { mailbox: Given("a".to_string()), ..DeploymentSection::empty() },
+    DeploymentSection { pool_dispatcher_given: true, ..DeploymentSection::empty() },
+    DeploymentSection { routees_paths: Given(vec!["/a".to_string()]), ..DeploymentSection::empty() },
+    DeploymentSection { tail_chopping_interval: second(), ..DeploymentSection::empty() },
+    resizer(keys()),
+    resizer(ResizerSection { enabled: Given(true), ..keys() }),
+    resizer(ResizerSection { lower_bound: Given(1), ..keys() }),
+    resizer(ResizerSection { upper_bound: Given(1), ..keys() }),
+    resizer(ResizerSection { pressure_threshold: Given(1), ..keys() }),
+    resizer(ResizerSection { rampup_rate: half(), ..keys() }),
+    resizer(ResizerSection { backoff_threshold: half(), ..keys() }),
+    resizer(ResizerSection { backoff_rate: half(), ..keys() }),
+    resizer(ResizerSection { messages_per_resize: Given(1), ..keys() }),
+    exploring(more()),
+    exploring(OptimalSizeExploringResizerSection { enabled: Given(true), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { lower_bound: Given(1), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { upper_bound: Given(1), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { chance_of_ramping_down_when_full: half(), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { action_interval: second(), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { downsize_after_underutilized_for: second(), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { optimization_range: Given(1), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { explore_step_size: half(), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { chance_of_exploration: half(), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { downsize_ratio: half(), ..more() }),
+    exploring(OptimalSizeExploringResizerSection { weight_of_latest_metric: half(), ..more() }),
+  ];
+  for (at, left) in sections.iter().enumerate() {
+    for (other, right) in sections.iter().enumerate() {
+      assert_eq!(left == right, at == other, "{left:?} and {right:?}");
+    }
+  }
 }
