@@ -26,6 +26,16 @@ impl CycleCut {
     };
   }
 
+  /// The mark of two parts of one evaluation together.
+  #[must_use]
+  pub const fn join(self, other: Self) -> Self {
+    let mut joined = self;
+    if let Some(place) = other.lowest {
+      joined.cut(place);
+    }
+    joined
+  }
+
   /// Ends the visit of the field at `place`, the top of the visit stack. Returns whether an omission of it is
   /// final: no field below it that is still being evaluated was read as omitted.
   pub const fn end_visit(&mut self, place: usize) -> bool {

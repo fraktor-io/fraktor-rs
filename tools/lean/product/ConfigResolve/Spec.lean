@@ -3,7 +3,8 @@ import ConfigResolve.Funs
 
 /-! The lookup rules of `crates/config/kernel/specs/interface/config_resolution_contract.qnt`,
 `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`, `lookBack`,
-`selfRefReadsBelow`, `pathReadsFinal` and `pathKeepsLookBack` (HOCON.md:669-694,719-736,790-825,845-853).
+`selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce` and `entryKeepsBelow`
+(HOCON.md:669-694,719-736,745-761,790-825,845-853).
 The innermost layer is first in these lists. A field covers the path if it is a prefix of the path.
 The path contains the field if it is a prefix of the field. Both hold exactly at equality. -/
 
@@ -69,5 +70,11 @@ def reentryStart : List Step → Std.Usize
     those of the field that is being evaluated. -/
 def LeftBehind (start : Std.Usize) (children : List Std.Usize) (place : Std.Usize) : Prop :=
   start ≤ place ∧ ∃ depth ∈ children, place < depth
+
+/-- Whether the innermost list or object around an entry is the value of the field whose layer is at `place`.
+    `containers` has the number of active layers at each list or object on the way to the entry, the innermost first.
+    `a = ${b}` adds the layer of `a` after the object around `a` was entered and before `b` is. -/
+def ValueOf (containers : List Std.Usize) (place : Std.Usize) : Prop :=
+  ∃ depth outer, containers = depth :: outer ∧ place < depth ∧ ∀ around ∈ outer, around ≤ place
 
 end fraktor_config_domain.Visibility

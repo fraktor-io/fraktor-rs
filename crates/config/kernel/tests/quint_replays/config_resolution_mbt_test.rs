@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512) and partial resolves
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513) and partial resolves
 //! (#3178).
 
 use std::{
@@ -46,6 +46,10 @@ const fn list_walks(init: &'static str) -> Walks {
 
 const fn path_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepPaths", samples: LIST_SAMPLES }
+}
+
+const fn entry_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepEntries", samples: LIST_SAMPLES }
 }
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
@@ -916,4 +920,133 @@ fn config_resolution_rejects_path_forgets_field() {
   assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyPath", "itself"));
   assert!(matches!(mismatch.expected.as_str(), "missing" | "unresolved"), "wrong mutant value {mismatch:?}");
   assert_eq!(mismatch.actual, "lower");
+}
+
+/// The entry `l` of the object that is the value of `a` refers to `a.l`. The spec describes each `shape`.
+fn build_entry_hocon(shape: &str, start: &str, mark: &str, has_lower: bool) -> String {
+  let mut doc = String::new();
+  if !start.is_empty() {
+    doc.push_str(&format!("0 = ${{{start}}}\n"));
+  }
+  if has_lower {
+    doc.push_str("a.l = [1]\n");
+  }
+  let object = format!("{{l = ${{{mark}a.l}} [2]}}");
+  doc
+    + &match shape {
+      | "direct" => format!("a = ${{b}}\nb = {object}"),
+      | "hops" => format!("a = ${{b}}\nb = ${{c}}\nc = {object}"),
+      | "object" => format!("a = ${{b}} {{m = 1}}\nb = {object}"),
+      | "own" => format!("a = {object}\na = ${{a}} {{m = 1}}"),
+      | other => panic!("unexpected shape `{other}`"),
+    }
+}
+
+/// Compares the entry of `a` and then the one of `b`. Returns every shape and start with the elements of the entry, or
+/// with "cycle".
+fn replay_entry_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, String, String)>, Mismatch> {
+  let mut seen = BTreeSet::new();
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if action != "runAnyEntry" {
+        continue;
+      }
+      let reference = field_str_map(state, "reference");
+      let (shape, start) = (&reference["name"], &reference["start"]);
+      let mark = if reference["kind"] == "opt" { "?" } else { "" };
+      let document = build_entry_hocon(shape, start, mark, field_str_map(state, "fbKind")["a"] == "lit");
+      let resolved = Config::parse_str(&document).expect("valid document").resolve();
+      let read = |path: &str| match &resolved {
+        | Ok(config) => config.get_int_list(path).map_or_else(
+          |error| format!("{error:?}"),
+          |items| items.iter().map(i32::to_string).collect::<Vec<_>>().join(","),
+        ),
+        | Err(ConfigError::Cycle { .. }) => "cycle".to_owned(),
+        | Err(error) => format!("{error:?}"),
+      };
+      let expect = |field: &str| match reference["outcome"].as_str() {
+        | "value" => elements(field_list(state, field)),
+        | outcome => outcome.to_owned(),
+      };
+      let mut fields = vec![("xs", "a.l")];
+      if shape != "own" {
+        fields.push(("ys", "b.l"));
+      }
+      for (field, path) in fields {
+        let (expected, actual) = (expect(field), read(path));
+        if actual != expected {
+          return Err(Mismatch { trace_index, step_index, action: action.to_owned(), field, expected, actual });
+        }
+      }
+      if !start.is_empty() {
+        let (expected, actual) = (expect("xs"), read("0"));
+        if actual != expected {
+          return Err(Mismatch {
+            trace_index,
+            step_index,
+            action: action.to_owned(),
+            field: "start",
+            expected,
+            actual,
+          });
+        }
+      }
+      seen.insert((shape.clone(), start.clone(), expect("xs")));
+    }
+  }
+  Ok(seen)
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_entries_of_referenced_objects() {
+  let seen = run_mbt(
+    SPEC,
+    entry_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_entries_of_referenced_objects",
+    replay_entry_traces,
+  )
+  .expect("an entry of a referenced object must read the layer below once");
+  for shape in ["direct", "hops", "object", "own"] {
+    for (start, outcomes) in
+      [("", &["1,2", "2", "cycle"][..]), ("a.l", &["1,2", "2", "cycle"]), ("b.l", &["2", "cycle"])]
+    {
+      if (shape, start) == ("own", "b.l") {
+        continue;
+      }
+      for outcome in outcomes {
+        let walk = (shape.to_owned(), start.to_owned(), (*outcome).to_owned());
+        assert!(seen.contains(&walk), "no {walk:?}: {seen:?}");
+      }
+    }
+  }
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_entry_appends_twice() {
+  let mismatch = run_mbt(
+    SPEC,
+    entry_walks("initEntryAppendsTwice"),
+    "config_resolution_mbt_test::config_resolution_rejects_entry_appends_twice",
+    replay_entry_traces,
+  )
+  .expect_err("an entry that reads itself as its lower value must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyEntry", "xs"));
+  assert_eq!(mismatch.expected, format!("{},2", mismatch.actual), "the element is there twice");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_entry_loses_below() {
+  let mismatch = run_mbt(
+    SPEC,
+    entry_walks("initEntryLosesBelow"),
+    "config_resolution_mbt_test::config_resolution_rejects_entry_loses_below",
+    replay_entry_traces,
+  )
+  .expect_err("an entry that loses its lower value must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyEntry", "xs"));
+  assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("2", "1,2"));
 }

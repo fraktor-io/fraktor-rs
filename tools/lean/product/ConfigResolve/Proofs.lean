@@ -3,10 +3,12 @@ import ConfigResolve.Spec
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
-`LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512).
+`LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512;
+`ObjectCarriers`, #3513).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
-`lookBack`, `selfRefReadsBelow`, `pathReadsFinal` and `pathKeepsLookBack` in
+`lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce` and
+`entryKeepsBelow` in
 `crates/config/kernel/specs/interface/config_resolution_contract.qnt`.
 
 Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
@@ -608,6 +610,30 @@ theorem end_visit_keeps_outer_answers (mark : CycleCut) (place outer : Std.Usize
       exact ⟨fun _ lowest h => Nat.le_trans inside (hmark lowest h), fun _ => by simp [cutsFrom]⟩
   exact ⟨final, rest, answer, after, before, hend, hafter, same ▸ hbefore⟩
 
+/-- Two parts of an evaluation that keep a mark each, and join them, answer every end of a visit as one mark does that
+    all their cycles went into. So no part hides a cycle of the other one. -/
+theorem join_answers_as_one_mark (first second : List Std.Usize) (place : Std.Usize) :
+    ∃ left right joined final rest, (do let fresh ← CycleCut.new; cutAll first fresh) = ok left ∧
+      (do let fresh ← CycleCut.new; cutAll second fresh) = ok right ∧ CycleCut.join left right = ok joined ∧
+      CycleCut.end_visit joined place = ok (final, rest) ∧
+      (final = true ↔ ∀ cut ∈ first ++ second, place.val ≤ cut.val) := by
+  obtain ⟨left, hleft, hfirst⟩ := cut_all_spec first ⟨none⟩
+  obtain ⟨right, hright, hsecond⟩ := cut_all_spec second ⟨none⟩
+  have hjoin : ∃ joined, CycleCut.join left right = ok joined ∧
+      ∀ floor : Nat, cutsFrom joined floor ↔ cutsFrom left floor ∧ cutsFrom right floor := by
+    obtain ⟨lowest⟩ := right
+    cases lowest with
+    | none => exact ⟨left, rfl, fun floor => by simp [cutsFrom]⟩
+    | some lowest =>
+      obtain ⟨joined, hcut, hiff⟩ := cut_spec left lowest
+      exact ⟨joined, hcut, fun floor => by rw [hiff]; simp [cutsFrom]⟩
+  obtain ⟨joined, hjoined, hboth⟩ := hjoin
+  obtain ⟨final, rest, hend, hfinal, _⟩ := end_visit_spec joined place
+  refine ⟨left, right, joined, final, rest, by simp [CycleCut.new, hleft], by simp [CycleCut.new, hright], hjoined,
+    hend, ?_⟩
+  rw [hfinal, hboth, hfirst, hsecond, List.forall_mem_append]
+  simp [cutsFrom]
+
 /-- The evaluation of a field is remembered exactly when a later one gives the same: it is a value without
     substitutions, or an omission that no cycle below the field on the visit stack decided. -/
 theorem memoized_iff_settled (outcome : FieldOutcome) (places : List Std.Usize)
@@ -659,7 +685,7 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.lookup_visibility resolve.path_walk resolve.reference_chain Visibility
+open resolve.lookup_visibility resolve.object_carriers resolve.path_walk resolve.reference_chain Visibility
 
 /-- Apply the extracted accumulator from the outermost layer inward. -/
 def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
@@ -912,5 +938,117 @@ theorem path_keeps_look_back (boundary start : Std.Usize) (children : List Std.U
       scalar_tac
     obtain ⟨state, hs, _⟩ := lookup_layers_spec boundary ls
     simp [lookupInWalk, lookupLayers, ih fun l' h => outer l' (List.mem_cons_of_mem _ h), hs, hl, hkept]
+
+/-- A walk owns exactly the layers from its start on, however many children it went on into. -/
+theorem walk_owns_from_its_start (start : Std.Usize) (children : List Std.Usize) (place : Std.Usize) :
+    ∃ w owned, pathWalk start children = ok w ∧ w.owns place = ok owned ∧ (owned = true ↔ start ≤ place) := by
+  suffices h : ∃ w, pathWalk start children = ok w ∧ w.start = start by
+    obtain ⟨w, hw, hs⟩ := h
+    exact ⟨w, decide (start ≤ place), hw, by simp [PathWalk.owns, hs], by simp⟩
+  induction children with
+  | nil => exact ⟨⟨start, start⟩, rfl, rfl⟩
+  | cons depth children ih =>
+    obtain ⟨w, hw, hs⟩ := ih
+    exact ⟨{ w with left := depth }, by simp [pathWalk, hw, PathWalk.enter_child], hs⟩
+
+/-- Apply the extracted transitions from the root of a document inward. -/
+def carriersAt : List Std.Usize → Result ObjectCarriers
+  | [] => ObjectCarriers.new
+  | depth :: outer => do let c ← carriersAt outer; c.enter depth
+
+/-- After any sequence of lists and objects, also one whose depths go up and down, an entry is carried by exactly the
+    layers between the last two of them that look back, are the current one of their field, and are not read from
+    below already. The root of a document is carried by none. -/
+theorem object_carriers_spec (containers : List Std.Usize) (place : Std.Usize)
+    (looksBack isInnermost hasBelow : Bool) :
+    ∃ c carried, carriersAt containers = ok c ∧
+      c.carries_entry place looksBack isInnermost hasBelow = ok carried ∧
+      (carried = true ↔ (∃ depth outer, containers = depth :: outer ∧ place < depth ∧
+        ∀ around, outer.head? = some around → around ≤ place) ∧
+        looksBack = true ∧ isInnermost = true ∧ hasBelow = false) := by
+  have hend : ∀ containers : List Std.Usize, ∃ c, carriersAt containers = ok c ∧
+      c.«end» = containers.head?.getD 0#usize := by
+    intro containers
+    induction containers with
+    | nil => exact ⟨⟨0#usize, 0#usize⟩, rfl, rfl⟩
+    | cons depth outer ih =>
+      obtain ⟨c, hc, _⟩ := ih
+      exact ⟨⟨c.«end», depth⟩, by simp [carriersAt, hc, ObjectCarriers.enter], rfl⟩
+  cases containers with
+  | nil =>
+    refine ⟨⟨0#usize, 0#usize⟩, false, rfl, ?_, by simp⟩
+    have hnone : ¬ place < 0#usize := by scalar_tac
+    simp [ObjectCarriers.carries_entry, hnone]
+  | cons depth outer =>
+    obtain ⟨c, hc, he⟩ := hend outer
+    refine ⟨⟨c.«end», depth⟩, decide (c.«end» ≤ place) && decide (place < depth) && looksBack && isInnermost &&
+      !hasBelow, by simp [carriersAt, hc, ObjectCarriers.enter], ?_, ?_⟩
+    · by_cases h1 : c.«end» ≤ place <;> by_cases h2 : place < depth <;> cases looksBack <;> cases isInnermost <;>
+        cases hasBelow <;> simp [ObjectCarriers.carries_entry, h1, h2]
+    · have hstart : c.«end» ≤ place ↔ ∀ around, outer.head? = some around → around ≤ place := by
+        rw [he]
+        cases outer with
+        | nil => simp
+        | cons around outer => simp
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', hstart]
+      constructor
+      · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
+        exact ⟨⟨depth, outer, rfl, h2, h1⟩, h3, h4, h5⟩
+      · rintro ⟨⟨d, o, heq, h2, h1⟩, h3, h4, h5⟩
+        obtain ⟨rfl, rfl⟩ := List.cons.inj heq
+        exact ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
+
+/-- One way through a document only adds layers. On such a way a current layer that looks back carries the entries of
+    the innermost list or object exactly when that is the value of its field (`entryKeepsBelow`).
+    HOCON.md:669-678: the entry refers to the field being defined. -/
+theorem entry_is_carried_iff_value_of_field (containers : List Std.Usize) (adds : containers.Pairwise (· ≥ ·))
+    (place : Std.Usize) :
+    ∃ c carried, carriersAt containers = ok c ∧ c.carries_entry place true true false = ok carried ∧
+      (carried = true ↔ ValueOf containers place) := by
+  obtain ⟨c, carried, hc, hcarried, hiff⟩ := object_carriers_spec containers place true true false
+  refine ⟨c, carried, hc, hcarried, hiff.trans ?_⟩
+  simp only [and_true]
+  constructor
+  · rintro ⟨depth, outer, rfl, hlt, hhead⟩
+    refine ⟨depth, outer, rfl, hlt, fun around hmem => ?_⟩
+    cases outer with
+    | nil => simp at hmem
+    | cons next outer =>
+      have hnext := hhead next rfl
+      rcases List.mem_cons.mp hmem with rfl | hmem
+      · exact hnext
+      · have hle := (List.pairwise_cons.mp (List.pairwise_cons.mp adds).2).1 around hmem
+        scalar_tac
+  · rintro ⟨depth, outer, rfl, hlt, hall⟩
+    exact ⟨depth, outer, rfl, hlt, fun around h => hall around (List.mem_of_mem_head? h)⟩
+
+/-- A layer that carries the entries of a list or an object carries nothing that is deeper inside, for every way on
+    from there. So what stands below it is read once (`entryAddsItsElementOnce`). -/
+theorem layer_carries_entries_once (inner containers : List Std.Usize) (depth : Std.Usize)
+    (adds : (inner ++ depth :: containers).Pairwise (· ≥ ·)) (deeper : inner ≠ []) (place : Std.Usize)
+    (looksBack isInnermost hasBelow : Bool) (carries : ValueOf (depth :: containers) place) :
+    ∃ c, carriersAt (inner ++ depth :: containers) = ok c ∧
+      c.carries_entry place looksBack isInnermost hasBelow = ok false := by
+  obtain ⟨c, carried, hc, hcarried, hiff⟩ :=
+    object_carriers_spec (inner ++ depth :: containers) place looksBack isInnermost hasBelow
+  refine ⟨c, hc, ?_⟩
+  suffices h : carried = false by rw [hcarried, h]
+  rw [Bool.eq_false_iff]
+  intro h
+  obtain ⟨d, o, heq, hlt, _⟩ := carries
+  obtain ⟨rfl, rfl⟩ := List.cons.inj heq
+  obtain ⟨⟨d', o', heq', _, hhead⟩, _⟩ := hiff.mp h
+  cases inner with
+  | nil => exact deeper rfl
+  | cons first inner =>
+    obtain ⟨rfl, rfl⟩ := List.cons.inj heq'
+    cases inner with
+    | nil =>
+      have := hhead depth rfl
+      scalar_tac
+    | cons next inner =>
+      have hnext := hhead next rfl
+      have hle := (List.pairwise_cons.mp (List.pairwise_cons.mp adds).2).1 depth (by simp)
+      scalar_tac
 
 end fraktor_config_domain

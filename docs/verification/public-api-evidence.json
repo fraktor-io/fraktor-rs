@@ -1077,13 +1077,19 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#path_walk_spec",
       "tools/lean/product/ConfigResolve/Proofs.lean#path_walk_leaves_layers_of_parents",
       "tools/lean/product/ConfigResolve/Proofs.lean#path_reads_final",
-      "tools/lean/product/ConfigResolve/Proofs.lean#path_keeps_look_back"
+      "tools/lean/product/ConfigResolve/Proofs.lean#path_keeps_look_back",
+      "tools/lean/product/ConfigResolve/Proofs.lean#join_answers_as_one_mark",
+      "tools/lean/product/ConfigResolve/Proofs.lean#walk_owns_from_its_start",
+      "tools/lean/product/ConfigResolve/Proofs.lean#object_carriers_spec",
+      "tools/lean/product/ConfigResolve/Proofs.lean#entry_is_carried_iff_value_of_field",
+      "tools/lean/product/ConfigResolve/Proofs.lean#layer_carries_entries_once"
     ],
     "mbt": [
       "config-resolution",
       "config-resolution-object",
       "config-resolution-list",
-      "config-resolution-path"
+      "config-resolution-path",
+      "config-resolution-entry"
     ],
     "quint": [
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#noPartialSuccess",
@@ -1096,7 +1102,9 @@
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#elementsReadFinal",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#ownListLooksBack",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#pathReadsFinal",
-      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#pathKeepsLookBack"
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#pathKeepsLookBack",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#entryAddsItsElementOnce",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#entryKeepsBelow"
     ],
     "scope": "Lazy HOCON substitution resolution with cycle detection, optional omission, and expansion budgets (#1013)."
   },
@@ -1185,9 +1193,14 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#path_walk_spec",
       "tools/lean/product/ConfigResolve/Proofs.lean#path_walk_leaves_layers_of_parents",
       "tools/lean/product/ConfigResolve/Proofs.lean#path_reads_final",
-      "tools/lean/product/ConfigResolve/Proofs.lean#path_keeps_look_back"
+      "tools/lean/product/ConfigResolve/Proofs.lean#path_keeps_look_back",
+      "tools/lean/product/ConfigResolve/Proofs.lean#join_answers_as_one_mark",
+      "tools/lean/product/ConfigResolve/Proofs.lean#walk_owns_from_its_start",
+      "tools/lean/product/ConfigResolve/Proofs.lean#object_carriers_spec",
+      "tools/lean/product/ConfigResolve/Proofs.lean#entry_is_carried_iff_value_of_field",
+      "tools/lean/product/ConfigResolve/Proofs.lean#layer_carries_entries_once"
     ],
-    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128), visibility of merge layers and cached entries (#1015), where a chain of references starts (#3501), and which layers a path leaves behind (#3512)."
+    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128), visibility of merge layers and cached entries (#1015), where a chain of references starts (#3501), which layers a path leaves behind (#3512), and which layers an object is the value of (#3513)."
   },
   "config-units-domain": {
     "lean": [
