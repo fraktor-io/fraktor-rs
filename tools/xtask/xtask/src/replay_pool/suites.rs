@@ -508,6 +508,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "byte_string_serialization_proxy_mbt_test",
       "--test",
+      "simple_dns_cache_mbt_test",
+      "--test",
       "run_failure_types_mbt_test",
       "--test",
       "pipe_to_chain_mbt_test",

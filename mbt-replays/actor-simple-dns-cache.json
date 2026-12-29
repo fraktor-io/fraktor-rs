@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
+  "source": "crates/actor/bundle/tests/simple_dns_cache_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "simple_dns_cache_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "actor-simple-dns-cache-mutants"
+  ],
+  "test": "simple_dns_cache_matches_quint_spec"
+}
