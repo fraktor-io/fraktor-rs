@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/mailbox_type_owner_contract.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_type_owner_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "mailbox_type_owner_mbt_test",
+  "test": "mailbox_type_owner_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

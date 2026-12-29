@@ -520,6 +520,10 @@ name = "run_failure_types_mbt_test"
 path = "tests/run_failure_types_mbt_test.rs"
 
 [[test]]
+name = "mailbox_type_owner_mbt_test"
+path = "tests/mailbox_type_owner_mbt_test.rs"
+
+[[test]]
 name = "module_dispatchers_mbt_test"
 path = "tests/module_dispatchers_mbt_test.rs"
 

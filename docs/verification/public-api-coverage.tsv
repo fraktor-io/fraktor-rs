@@ -178,6 +178,14 @@ pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::suspend
 pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::with_closed(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::with_scheduled(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::without_scheduled(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::entered(self) -> Option<Self>	queue-use-word
+pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::from_raw(word: u32) -> Self	queue-use-word
+pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::is_over(self) -> bool	queue-use-word
+pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::left(self) -> Self	queue-use-word
+pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::new() -> Self	queue-use-word
+pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::raw(self) -> u32	queue-use-word
+pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::released(self) -> Self	queue-use-word
+pub const fn fraktor_actor_domain::dispatch::mailbox::QueueUseWord::uses(self) -> u32	queue-use-word
 pub const fn fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
 pub const fn fraktor_actor_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
 pub const fn fraktor_actor_domain::dispatch::mailbox::SystemStashLevel::can_stash(kind: ClosedSystemMessageKind) -> bool	system-stash-level
@@ -2443,6 +2451,8 @@ pub const fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::CLOSED: u3
 pub const fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::SCHEDULED: u32	mailbox-routing
 pub const fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::SHOULD_NOT_PROCESS: u32	mailbox-routing
 pub const fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord::SUSPEND_UNIT: u32	mailbox-routing
+pub const fraktor_actor_domain::dispatch::mailbox::QueueUseWord::RELEASED: u32	queue-use-word
+pub const fraktor_actor_domain::dispatch::mailbox::QueueUseWord::USE: u32	queue-use-word
 pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u32	waiting-run
 pub const fraktor_actor_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	waiting-run
 pub const fraktor_actor_domain::executor::CallingThreadQueueVisits::NONE: Self	calling-thread-queue-visits
@@ -4690,7 +4700,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::leav
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::number_of_messages(&self) -> usize	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wait_for_room(&self, _spent: &mut Duration) -> bool	message-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueue::wake_waiting_senders(&self)	message-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueueFactory::create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue>	message-queue-factory
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessageQueueFactory::create_queue(&self, owner: Option<&ActorRef>, system: Option<&WeakActorSystem>, locks: &dyn LockFactory) -> Arc<dyn MessageQueue>	message-queue-factory
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::PriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, stable: bool, locks: &dyn LockFactory) -> Self	priority-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::UnboundedQueue::new(locks: &dyn LockFactory) -> Self	unbounded-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory::name(&self) -> &str	stored-value
@@ -12859,6 +12869,7 @@ pub struct fraktor_actor_domain::dispatch::DispatcherLifecycle	dispatcher-lifecy
 pub struct fraktor_actor_domain::dispatch::ModuleDispatcherPolicy	setup-default-dispatchers
 pub struct fraktor_actor_domain::dispatch::UnavailableExecutor	default-executor-fallback
 pub struct fraktor_actor_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
+pub struct fraktor_actor_domain::dispatch::mailbox::QueueUseWord	queue-use-word
 pub struct fraktor_actor_domain::dispatch::mailbox::WaitingRunWord	waiting-run
 pub struct fraktor_actor_domain::dns::CacheDeadline	simple-dns-cache
 pub struct fraktor_actor_domain::event::EventFilterDecision	dead-letter-warning-subscription
