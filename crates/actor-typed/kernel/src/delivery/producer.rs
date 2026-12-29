@@ -19,7 +19,7 @@
 use alloc::collections::VecDeque;
 
 use fraktor_actor_kernel::kernel::actor::{scheduler::ScheduleError, supervision::ActorError};
-use fraktor_actor_typed_domain::{DeliveryDemand, DeliveryWindow};
+use fraktor_actor_typed_domain::{DeliveryDemand, DeliveryWindow, DurableQueueProgress};
 
 use super::{
   enforce_local, serialization, ChunkedMessage, ConsumerCommand, ConsumerController, DeliveryStateError,
@@ -69,7 +69,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       connection,
       producer,
       consumer,
-      demand: DeliveryDemand::INITIAL,
+      demand: DurableQueueProgress::EMPTY.demand(true),
       first_seq_nr: 1,
       registration_id: 0,
       holding_for_replacement: false,

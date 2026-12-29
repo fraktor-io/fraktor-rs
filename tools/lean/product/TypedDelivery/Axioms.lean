@@ -1,4 +1,4 @@
-import TypedDelivery.Proofs
+import TypedDelivery.DurableQueue
 
 #print axioms TypedDelivery.Proofs.first_delivery_opens_window
 #print axioms TypedDelivery.Proofs.first_confirmation_preserves_limit
@@ -42,3 +42,13 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.send_chunk_asks_after_last
 #print axioms TypedDelivery.Proofs.collecting_renews_iff_half_window
 #print axioms TypedDelivery.Proofs.collection_iff
+#print axioms TypedDelivery.Proofs.saturating_add_val
+#print axioms TypedDelivery.Proofs.saturating_sub_val
+#print axioms TypedDelivery.DurableQueue.store_goes_on_behind
+#print axioms TypedDelivery.DurableQueue.confirm_takes_the_maximum
+#print axioms TypedDelivery.DurableQueue.removed_iff_reached
+#print axioms TypedDelivery.DurableQueue.cleanup_leaves_complete_messages
+#print axioms TypedDelivery.DurableQueue.cleanup_keeps_every_complete_message
+#print axioms TypedDelivery.DurableQueue.restart_goes_on_where_the_queue_is
+#print axioms TypedDelivery.DurableQueue.rewind_gives_the_first_chunk_its_sequence
+#print axioms TypedDelivery.DurableQueue.retry_below_the_limit

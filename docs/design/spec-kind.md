@@ -490,6 +490,7 @@ Some specs of a subsystem use the same domain type, for example the directives o
 | `system_message_types` | `crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt` | `SysMsg` | `mailbox_scheduling`, `system_replay_tail`, `bubble_walker` |
 | `fsm_timer_types` | `crates/actor/kernel/specs/interface/fsm_timing_contract.qnt` | `TimerMode` | `fsm_timing`, `fsm_timing_replay`, `fsm_timer_cadence` |
 | `typed_delivery_chunked_rules` | `crates/actor-typed/kernel/specs/interface/typed_delivery_chunked_contract.qnt` | `Asked` | `typed_delivery_chunked_contract`, `typed_delivery_only_flow_control` |
+| `durable_producer_queue_rules` | `crates/actor-typed/kernel/specs/interface/durable_producer_queue_contract.qnt` | `Qualifier` | `durable_producer_queue_contract`, `typed_delivery_durable_queue_contract` |
 | `xtask_spec_types` | `tools/xtask/specs/spec_kind.qnt` | `Finding` | `spec_kind`, `spec_separation` |
 
 Types that only share a name stay apart. `State`, `Action`, `Phase` and similar names describe the role of a type in one spec, not a type of the domain.

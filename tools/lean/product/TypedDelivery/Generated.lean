@@ -191,7 +191,7 @@ structure delivery_demand.DeliveryDemand where
   requested : Bool
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::send]:
-    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 40:2-47:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 37:2-44:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.send
   (self : delivery_demand.DeliveryDemand) :
@@ -207,7 +207,7 @@ def delivery_demand.DeliveryDemand.send
   else ok none
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::send_chunk]:
-    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 54:2-59:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 51:2-56:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.send_chunk
   (self : delivery_demand.DeliveryDemand) (last : Bool) :
@@ -221,8 +221,18 @@ def delivery_demand.DeliveryDemand.send_chunk
     then ok o
     else ok (some { next with requested := (¬ last) })
 
+/-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::rewind]:
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 62:2-64:3
+    Visibility: public -/
+def delivery_demand.DeliveryDemand.rewind
+  (self : delivery_demand.DeliveryDemand) (first : Std.U64) :
+  Result delivery_demand.DeliveryDemand
+  := do
+  let i ← lift (core.num.U64.saturating_sub first 1#u64)
+  ok { self with sent := i }
+
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::acknowledge]:
-    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 77:2-83:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 82:2-88:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.acknowledge
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64) :
@@ -233,7 +243,7 @@ def delivery_demand.DeliveryDemand.acknowledge
   else ok self
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::request]:
-    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 64:2-72:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 69:2-77:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.request
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64)
@@ -255,7 +265,7 @@ def delivery_demand.DeliveryDemand.request
   else ok acknowledged
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::limit_without_resend]:
-    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 90:2-97:3
+    Source: 'crates/actor-typed/domain/src/delivery_demand.rs', lines 95:2-102:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.limit_without_resend
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64)
@@ -413,5 +423,88 @@ def delivery_window.DeliveryWindow.collect
 def delivery_window.DeliveryWindow.is_request_valid
   (self : delivery_window.DeliveryWindow) : Result Bool := do
   ok (self.confirmed <= self.through)
+
+/-- [fraktor_actor_typed_domain::durable_queue_attempt::DurableQueueAttempt]
+    Source: 'crates/actor-typed/domain/src/durable_queue_attempt.rs', lines 21:0-21:40
+    Visibility: public -/
+@[reducible]
+def durable_queue_attempt.DurableQueueAttempt := Std.U32
+
+/-- [fraktor_actor_typed_domain::durable_queue_attempt::{fraktor_actor_typed_domain::durable_queue_attempt::DurableQueueAttempt}::retry]:
+    Source: 'crates/actor-typed/domain/src/durable_queue_attempt.rs', lines 30:2-36:3
+    Visibility: public -/
+def durable_queue_attempt.DurableQueueAttempt.retry
+  (self : durable_queue_attempt.DurableQueueAttempt) (limit : Std.U32) :
+  Result (Option durable_queue_attempt.DurableQueueAttempt)
+  := do
+  if self >= limit
+  then ok none
+  else let i ← self + 1#u32
+       ok (some i)
+
+/-- [fraktor_actor_typed_domain::durable_queue_progress::DurableQueueProgress]
+    Source: 'crates/actor-typed/domain/src/durable_queue_progress.rs', lines 23:0-28:1
+    Visibility: public -/
+structure durable_queue_progress.DurableQueueProgress where
+  current : Std.U64
+  highest_confirmed : Std.U64
+
+/-- [fraktor_actor_typed_domain::durable_queue_progress::{fraktor_actor_typed_domain::durable_queue_progress::DurableQueueProgress}::store]:
+    Source: 'crates/actor-typed/domain/src/durable_queue_progress.rs', lines 37:2-39:3
+    Visibility: public -/
+def durable_queue_progress.DurableQueueProgress.store
+  (self : durable_queue_progress.DurableQueueProgress) (seq_nr : Std.U64) :
+  Result durable_queue_progress.DurableQueueProgress
+  := do
+  let i ← lift (core.num.U64.saturating_add seq_nr 1#u64)
+  ok { self with current := i }
+
+/-- [fraktor_actor_typed_domain::durable_queue_progress::{fraktor_actor_typed_domain::durable_queue_progress::DurableQueueProgress}::confirm]:
+    Source: 'crates/actor-typed/domain/src/durable_queue_progress.rs', lines 44:2-50:3
+    Visibility: public -/
+def durable_queue_progress.DurableQueueProgress.confirm
+  (self : durable_queue_progress.DurableQueueProgress) (seq_nr : Std.U64) :
+  Result durable_queue_progress.DurableQueueProgress
+  := do
+  if seq_nr > self.highest_confirmed
+  then ok { self with highest_confirmed := seq_nr }
+  else ok self
+
+/-- [fraktor_actor_typed_domain::durable_queue_progress::{fraktor_actor_typed_domain::durable_queue_progress::DurableQueueProgress}::keeps]:
+    Source: 'crates/actor-typed/domain/src/durable_queue_progress.rs', lines 55:2-57:3
+    Visibility: public -/
+def durable_queue_progress.DurableQueueProgress.keeps
+  (stored : Std.U64) (confirmed : Std.U64) (same_qualifier : Bool) :
+  Result Bool
+  := do
+  if same_qualifier
+  then ok (stored > confirmed)
+  else ok true
+
+/-- [fraktor_actor_typed_domain::durable_queue_progress::{fraktor_actor_typed_domain::durable_queue_progress::DurableQueueProgress}::without_messages]:
+    Source: 'crates/actor-typed/domain/src/durable_queue_progress.rs', lines 62:2-64:3
+    Visibility: public -/
+def durable_queue_progress.DurableQueueProgress.without_messages
+  (self : durable_queue_progress.DurableQueueProgress) :
+  Result durable_queue_progress.DurableQueueProgress
+  := do
+  let i ← lift (core.num.U64.saturating_add self.highest_confirmed 1#u64)
+  ok { self with current := i }
+
+/-- [fraktor_actor_typed_domain::durable_queue_progress::{fraktor_actor_typed_domain::durable_queue_progress::DurableQueueProgress}::demand]:
+    Source: 'crates/actor-typed/domain/src/durable_queue_progress.rs', lines 70:2-77:3
+    Visibility: public -/
+def durable_queue_progress.DurableQueueProgress.demand
+  (self : durable_queue_progress.DurableQueueProgress) (all_confirmed : Bool) :
+  Result delivery_demand.DeliveryDemand
+  := do
+  let i ← lift (core.num.U64.saturating_sub self.current 1#u64)
+  ok
+    {
+      sent := i,
+      through := self.current,
+      confirmed := self.highest_confirmed,
+      requested := all_confirmed
+    }
 
 end fraktor_actor_typed_domain

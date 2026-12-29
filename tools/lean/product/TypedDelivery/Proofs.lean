@@ -207,7 +207,7 @@ private theorem sub_of_le (seq through : U64) (h : seq.val ≤ through.val) :
   · have hb : through.val < 2 ^ UScalarTy.U64.numBits := through.bv.isLt
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)
 
-private theorem saturating_add_val (x y : U64) :
+theorem saturating_add_val (x y : U64) :
     (core.num.U64.saturating_add x y).val = min (x.val + y.val) U64.max := by
   have hm : UScalar.max UScalarTy.U64 = U64.max := by simp [U64.max_eq]
   have hb : U64.max < 2 ^ 64 := by simp [U64.max_eq]
@@ -650,7 +650,7 @@ theorem flow_arrival_never_resends (received seq : U64) (first associated regist
   unfold expectedFlowArrival
   constructor <;> split_ifs <;> simp
 
-private theorem saturating_sub_val (x y : U64) :
+theorem saturating_sub_val (x y : U64) :
     (core.num.U64.saturating_sub x y).val = x.val - y.val := by
   have hb : x.bv.toNat < 2 ^ UScalarTy.U64.numBits := x.bv.isLt
   simp only [UScalar.val, core.num.U64.saturating_sub, UScalar.saturating_sub, BitVec.toNat_ofNat]

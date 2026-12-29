@@ -37,6 +37,8 @@ mod delivery_chunk;
 mod delivery_demand;
 mod delivery_stash;
 mod delivery_window;
+mod durable_queue_attempt;
+mod durable_queue_progress;
 
 pub mod behavior;
 pub mod eventstream;
@@ -49,3 +51,5 @@ pub use delivery_chunk::DeliveryChunk;
 pub use delivery_demand::DeliveryDemand;
 pub use delivery_stash::DeliveryStash;
 pub use delivery_window::DeliveryWindow;
+pub use durable_queue_attempt::DurableQueueAttempt;
+pub use durable_queue_progress::DurableQueueProgress;
