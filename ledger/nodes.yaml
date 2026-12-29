@@ -9691,10 +9691,10 @@ nodes:
     module: actor-typed-tests
     class: EventStreamDocTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only starts the listener and shuts the system down (EventStreamDocTest.java:36-43). The port also checks what the listener logs for a dead letter.'
   needs:
     testkit: ['actor-test-kit']
     premise_flags: []
@@ -9704,14 +9704,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/event_stream_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamSpec.scala
   name: actor-typed-tests:EventStreamSpec
   kind: test
@@ -9746,10 +9747,10 @@ nodes:
     module: actor-typed-tests
     class: EventStreamSuperClassDocTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only starts the listener and shuts the system down (EventStreamSuperClassDocTest.java:41-48). The variants of AllDeadLetters stand for the Java subclasses, and the port also checks what the listener logs for each of the four.'
   needs:
     testkit: ['actor-test-kit']
     premise_flags: []
@@ -9759,14 +9760,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/event_stream_super_class_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/eventstream/EventStreamTest.java
   name: actor-typed-tests:EventStreamTest
   kind: test
@@ -9774,10 +9776,10 @@ nodes:
     module: actor-typed-tests
     class: EventStreamTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles compileOnlyTest (EventStreamTest.java:23-25). The port counts it as one case, runs the same subscription on a real system and publishes an event to it, as in ReceptionistApiSpec.'
   needs:
     testkit: []
     premise_flags: []
@@ -9785,14 +9787,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/event_stream_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/extensions/ExtensionDocSpec.scala
   name: actor-typed-tests:ExtensionDocSpec
   kind: test
