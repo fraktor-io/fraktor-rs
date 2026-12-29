@@ -24,19 +24,17 @@ use super::MessageOrChunk;
 /// part.
 pub(super) struct RemainingChunks<T> {
   parts: VecDeque<MessageOrChunk<T>>,
-  /// The message is the first one for the consumer controller.
-  first: bool,
   /// The producer wants a reply once the message is confirmed.
   ack: bool,
 }
 
 impl<T> RemainingChunks<T> {
-  pub(super) fn new(parts: impl IntoIterator<Item = MessageOrChunk<T>>, first: bool, ack: bool) -> Self {
-    Self { parts: parts.into_iter().collect(), first, ack }
+  pub(super) fn new(parts: impl IntoIterator<Item = MessageOrChunk<T>>, ack: bool) -> Self {
+    Self { parts: parts.into_iter().collect(), ack }
   }
 
   pub(super) const fn none() -> Self {
-    Self { parts: VecDeque::new(), first: false, ack: false }
+    Self { parts: VecDeque::new(), ack: false }
   }
 
   pub(super) fn len(&self) -> usize {
@@ -53,22 +51,16 @@ impl<T> RemainingChunks<T> {
     self.parts.front().map(|part| (part, self.ack && part.is_last_chunk()))
   }
 
-  /// Takes the next part, whether it is the first one for the consumer controller, and whether it
-  /// asks for an `Ack`. Only the first chunk of a message can be marked
-  /// (`ProducerControllerImpl.scala:762`).
-  pub(super) fn pop_next(&mut self) -> Option<(MessageOrChunk<T>, bool, bool)> {
+  /// Takes the next part and its acknowledgement flag.
+  pub(super) fn pop_next(&mut self) -> Option<(MessageOrChunk<T>, bool)> {
     let ack = self.next()?.1;
-    self.parts.pop_front().map(|part| {
-      let first = self.first && part.is_first_chunk();
-      (part, first, ack)
-    })
+    self.parts.pop_front().map(|part| (part, ack))
   }
 
   /// Puts the parts that were sent already before the others again.
-  pub(super) fn put_back(&mut self, sent: Vec<MessageOrChunk<T>>, first: bool) {
+  pub(super) fn put_back(&mut self, sent: Vec<MessageOrChunk<T>>) {
     for part in sent.into_iter().rev() {
       self.parts.push_front(part);
     }
-    self.first = first;
   }
 }

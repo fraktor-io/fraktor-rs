@@ -170,7 +170,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     let was_holding = self.holding_for_replacement;
     let through =
       if support_resend { window.through } else { self.demand.limit_without_resend(window.confirmed, window.through) };
-    self.on_confirmed(window.confirmed, is_current);
+    let confirmed = self.on_confirmed(window.confirmed, is_current);
     if is_current
       && support_resend
       && (via_timeout || (!self.holding_for_replacement && (was_holding || window.confirmed == self.first_seq_nr)))
@@ -187,7 +187,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }
     // Cloning a message to send it again can panic. The new demand is taken after that, so that
     // the producer is still asked for the next message when a later request arrives.
-    self.raise_demand(window.confirmed, through);
+    self.raise_demand(confirmed, through);
   }
 
   /// Goes on with the message or asks for the next one, unless the durable queue is storing a message
@@ -210,8 +210,8 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   fn on_ack(&mut self, registration_id: u64, seq_nr: u64) {
     let is_current = registration_id == self.registration_id;
     let was_holding = self.holding_for_replacement;
-    self.on_confirmed(seq_nr, is_current);
-    self.demand = self.demand.acknowledge(seq_nr);
+    let confirmed = self.on_confirmed(seq_nr, is_current);
+    self.demand = self.demand.acknowledge(confirmed);
     if is_current && !self.holding_for_replacement && (was_holding || seq_nr == self.first_seq_nr) {
       self.resend_unconfirmed();
     }
@@ -243,13 +243,12 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     let ack = reply_to.is_some();
     let sent = self.demand.sent;
     let size = self.connection.settings.chunk_large_messages_bytes;
-    let first = self.is_first(sent + 1);
     if self.connection.durable_queue.is_some() {
       let parts = if size == 0 { Vec::from([MessageOrChunk::Message(message)]) } else { chunks(ctx, message, size)? };
       if let Some(reply_to) = reply_to {
         self.replies.push_back((sent.saturating_add(parts.len() as u64), reply_to));
       }
-      self.remaining = RemainingChunks::new(parts, first, ack);
+      self.remaining = RemainingChunks::new(parts, ack);
       self.store_next_part(ctx);
       return Ok(());
     }
@@ -258,12 +257,12 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }
     let count = if size == 0 {
       self.start_timer_of_next_message()?;
-      self.send_part(MessageOrChunk::Message(message), first, ack);
+      self.send_part(MessageOrChunk::Message(message), ack);
       1
     } else {
       let chunks = chunks(ctx, message, size)?;
       let count = chunks.len() as u64;
-      self.remaining = RemainingChunks::new(chunks, first, ack);
+      self.remaining = RemainingChunks::new(chunks, ack);
       if let Err(refused) = self.send_next_chunk() {
         self.remaining = RemainingChunks::none();
         return Err(refused.into());
@@ -298,8 +297,8 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     if !self.remaining.is_empty() {
       self.start_timer_of_next_message()?;
     }
-    if let Some((part, first, ack)) = self.remaining.pop_next() {
-      self.send_part(part, first, ack);
+    if let Some((part, ack)) = self.remaining.pop_next() {
+      self.send_part(part, ack);
     }
     Ok(())
   }
@@ -363,8 +362,8 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     self.start_timer_of_next_message()?;
     reply.and_then(|index| self.replies.remove(index));
     self.storing = None;
-    if let Some((part, first, ack)) = self.remaining.pop_next() {
-      self.send_part(part, first, ack);
+    if let Some((part, ack)) = self.remaining.pop_next() {
+      self.send_part(part, ack);
     }
     Ok(())
   }
@@ -410,7 +409,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     };
     let first_chunk = message_sent(*seq_nr, chunk.clone(), *ack);
     let sent = self.unconfirmed.split_off(index);
-    self.remaining.put_back(sent.into_iter().map(|(_, chunk, _)| chunk).collect(), self.is_first(first_chunk.seq_nr));
+    self.remaining.put_back(sent.into_iter().map(|(_, chunk, _)| chunk).collect());
     self.demand = self.demand.rewind(first_chunk.seq_nr);
     ctx.log().debug2("Store all [{}] chunks again, starting at seqNr [{}].", self.remaining.len(), first_chunk.seq_nr);
     Ok(first_chunk)
@@ -421,7 +420,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     self.connection.self_ref.tell(ProducerController(ProducerCommand::SendChunk));
   }
 
-  fn send_part(&mut self, message: MessageOrChunk<T>, first: bool, ack: bool) {
+  fn send_part(&mut self, message: MessageOrChunk<T>, ack: bool) {
     let Some(demand) = self.demand.send_chunk(message.is_last_chunk()) else {
       return;
     };
@@ -434,6 +433,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }
     // A message that is not kept can only be sent now.
     if !self.support_resend || !held {
+      let first = message.is_first_chunk() && self.is_first(seq_nr);
       self.consumer.tell(self.sequenced(seq_nr, message, first, ack));
     }
     self.demand = demand;
@@ -520,7 +520,12 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }))
   }
 
-  fn on_confirmed(&mut self, new_confirmed_seq_nr: u64, is_current: bool) {
+  /// A late request can extend the window, but its confirmation must leave the durable queue
+  /// and the sequence used to detect the next write in sync (#2394).
+  fn on_confirmed(&mut self, new_confirmed_seq_nr: u64, is_current: bool) -> u64 {
+    if !is_current && self.connection.durable_queue.is_some() {
+      return self.demand.confirmed;
+    }
     while let Some((seq_nr, reply_to)) = self.replies.pop_front_if(|(seq_nr, _)| *seq_nr <= new_confirmed_seq_nr) {
       reply_to.tell(seq_nr);
     }
@@ -542,6 +547,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         });
       }
     }
+    new_confirmed_seq_nr
   }
 }
 

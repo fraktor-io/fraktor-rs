@@ -6,7 +6,8 @@ current_behavior: >-
   未確認番号より大きい確認が先に届くと `onAck` が `unconfirmed` を落としてしまい、新しい
   consumer が最初の確認を返しても後続が送られず配送が止まる。fraktor は Pekko ドキュメント
   (`reliable-delivery.md:150-151`) の約束に従い、新しい consumer が `first_seq_nr` を確認するまで
-  `first_seq_nr` 以降の `unconfirmed` を保持し、確認後に残りをすべて再送する。承認：#2394
+  `first_seq_nr` 以降の `unconfirmed` を保持し、確認後に残りをすべて再送する。
+  古い consumer からの確認で永続キューの未確認メッセージも削除しない。承認：2026-12-23、#2394
 issue: '#2394'
 resolution_plan: Pekko 側で修正されたら削除する。
 status: —

@@ -6,17 +6,18 @@
 // every message before it sends it, and stores every confirmation (#434).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:144-344, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:405-447, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:463-643, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:686-733, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:773-854
+// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:144-344, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:405-461, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:463-643, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:686-733, actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:773-854
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:55-324
-// Differences: none.
+// Differences: late confirmations after a consumer replacement.
+// CAUTION (2026-12-23, #2394): A confirmation from a replaced consumer must not discard messages
+// held for its successor. This applies to the durable copy as well as the resend buffer.
 //
 // A step ends when the controller waits for its environment. The queue answers a command only in a step of its
 // own, so a walk can put a failure between a command and its answer. A confirmation needs no answer, and the
 // queue takes it at once. The queue is the one of the Pekko tests, which forgets an incomplete message when it
 // starts and stores no message out of order (TestDurableProducerQueue.scala:34-104). A command that timed out is
 // lost, so the queue does not handle it later.
-// Not here: the timer that sends the first message again and `Resend` (`typed_delivery_retry_contract.qnt`),
-// and a second consumer controller.
+// The timer that sends the first message again and `Resend` are in `typed_delivery_retry_contract.qnt`.
 //
 // The contract is `init` and `walk`, which the replays play. `quint verify` takes `init` and `step`, in two
 // steps: `enterCheckpoint` puts the model into a state that a walk reaches (`...CheckpointTest`), and then every
@@ -62,7 +63,7 @@ module typed_delivery_durable_queue_contract {
     },
     pending: false, hasProducer: true, hasConsumer: true, seen: NOTHING_SEEN,
     phase: Active({
-      requested: true, currentSeqNr: 3, confirmedSeqNr: 0, requestedSeqNr: 4, firstSeqNr: 1,
+      requested: true, currentSeqNr: 3, confirmedSeqNr: 0, requestedSeqNr: 4, firstSeqNr: 1, registration: Original,
       replyAfterStore: Set(), supportResend: true, remainingChunks: [], storing: NotStoring,
       unconfirmed: [
         { seqNr: 1, isFirst: true, begins: true, ends: true, ack: false },
@@ -82,14 +83,14 @@ module typed_delivery_durable_queue_contract {
     },
     pending: true, hasProducer: true, hasConsumer: true, seen: NOTHING_SEEN,
     phase: Active({
-      requested: true, currentSeqNr: 2, confirmedSeqNr: 0, requestedSeqNr: 4, firstSeqNr: 1,
+      requested: true, currentSeqNr: 2, confirmedSeqNr: 0, requestedSeqNr: 4, firstSeqNr: 1, registration: Original,
       replyAfterStore: Set(3), supportResend: true,
       unconfirmed: [{ seqNr: 1, isFirst: true, begins: true, ends: false, ack: false }],
       remainingChunks: [
         { seqNr: 2, isFirst: false, begins: false, ends: false, ack: false },
         { seqNr: 3, isFirst: false, begins: false, ends: true, ack: true },
       ],
-      storing: InProgress({ seqNr: 2, attempt: 1 }),
+      storing: InProgress({ seqNr: 2, attempt: 1, hadDemand: true }),
     }),
   }
 
@@ -102,12 +103,15 @@ module typed_delivery_durable_queue_contract {
   type Command = LoadState | StoreMessageSent(Piece) | StoreMessageConfirmed(int)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:139
-  type Storing = NotStoring | InProgress({ seqNr: int, attempt: int })
+  type Storing = NotStoring | InProgress({ seqNr: int, attempt: int, hadDemand: bool })
+
+  // fraktor-added: one replacement per controller. Holding ends when the replacement confirms its first message.
+  type Registration = Original | Holding | Replacement
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:130-142
   type Controller = {
     requested: bool, currentSeqNr: int, confirmedSeqNr: int, requestedSeqNr: int, firstSeqNr: int,
-    replyAfterStore: Set[int], supportResend: bool,
+    registration: Registration, replyAfterStore: Set[int], supportResend: bool,
     unconfirmed: List[Piece], remainingChunks: List[Piece], storing: Storing,
   }
 
@@ -182,7 +186,7 @@ module typed_delivery_durable_queue_contract {
 
   // fraktor-added: the controller has sent all of `pieces`.
   pure def sendAll(s: State, pieces: List[Piece]): State =
-    pieces.foldl(s, (now, piece) => send(now, piece))
+    { ...s, seen: { ...s.seen, sent: s.seen.sent.concat(pieces) } }
 
   // fraktor-added: the controller has asked the producer for a message.
   pure def ask(s: State, current: int, confirmation: int): State = {
@@ -194,7 +198,7 @@ module typed_delivery_durable_queue_contract {
   pure def storeMessageSent(s: State, c: Controller, piece: Piece, attempt: int): State = {
     ...s,
     pending: true,
-    phase: Active({ ...c, storing: InProgress({ seqNr: piece.seqNr, attempt: attempt }) }),
+    phase: Active({ ...c, storing: InProgress({ seqNr: piece.seqNr, attempt: attempt, hadDemand: c.requested }) }),
     seen: { ...s.seen, commands: s.seen.commands.append(StoreMessageSent(piece)) },
   }
 
@@ -212,6 +216,7 @@ module typed_delivery_durable_queue_contract {
     confirmedSeqNr: queue.highestConfirmedSeqNr,
     requestedSeqNr: queue.currentSeqNr,
     firstSeqNr: queue.highestConfirmedSeqNr + 1,
+    registration: Original,
     replyAfterStore: Set(),
     supportResend: true,
     unconfirmed: queue.unconfirmed.foldl([], (pieces, sent) => pieces.append({
@@ -237,10 +242,16 @@ module typed_delivery_durable_queue_contract {
   pure def activateIfReady(s: State): State =
     if (s.hasProducer and s.hasConsumer and s.phase == Loaded) becomeActive(s) else s
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:407-455
+  // Storage and the reply precede the demand check, even if a request arrived during storage.
+  pure def onMsg(s: State, c: Controller): State =
+    if (not(c.requested) or c.currentSeqNr > c.requestedSeqNr) { ...s, phase: Failed }
+    else sendStored(s, c)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:407-447
-  // The first of `c.remainingChunks` is stored.
-  pure def onMsg(s: State, c: Controller): State = {
-    val piece = c.remainingChunks[0]
+  pure def sendStored(s: State, c: Controller): State = {
+    val storedPiece = c.remainingChunks[0]
+    val piece = { ...storedPiece, isFirst: storedPiece.begins and storedPiece.seqNr == c.firstSeqNr }
     val rest = c.remainingChunks.tail()
     val stepped = {
       ...c,
@@ -302,6 +313,7 @@ module typed_delivery_durable_queue_contract {
       controller: {
         ...c,
         confirmedSeqNr: if (isNew) seqNr else c.confirmedSeqNr,
+        registration: if (c.registration == Holding and seqNr >= c.firstSeqNr) Replacement else c.registration,
         unconfirmed: if (c.supportResend) c.unconfirmed.select(p => p.seqNr > seqNr) else [],
       },
     }
@@ -314,11 +326,13 @@ module typed_delivery_durable_queue_contract {
     val acked = onAck(s, c, seqNr)
     val unconfirmed = if (supportResend) acked.controller.unconfirmed else []
     val resent =
-      if ((viaTimeout or seqNr == c.firstSeqNr) and supportResend) sendAll(acked.state, unconfirmed)
+      if ((viaTimeout or seqNr == c.firstSeqNr or c.registration != acked.controller.registration) and supportResend)
+        sendAll(acked.state, unconfirmed)
       else acked.state
     val limit =
       if (not(supportResend) and upTo <= c.currentSeqNr) c.currentSeqNr + (upTo - seqNr) else upTo
-    val stepped = { ...acked.controller, supportResend: supportResend, unconfirmed: unconfirmed }
+    val registration = if (not(supportResend) and c.registration == Holding) Replacement else acked.controller.registration
+    val stepped = { ...acked.controller, registration: registration, supportResend: supportResend, unconfirmed: unconfirmed }
     if (limit <= c.requestedSeqNr) active(resent, stepped)
     else {
       val raised = { ...stepped, requestedSeqNr: limit }
@@ -334,7 +348,9 @@ module typed_delivery_durable_queue_contract {
   pure def receiveAck(s: State, c: Controller, seqNr: int): State = {
     val acked = onAck(s, c, seqNr)
     val resent =
-      if (seqNr == c.firstSeqNr) sendAll(acked.state, acked.controller.unconfirmed) else acked.state
+      if (seqNr == c.firstSeqNr or c.registration != acked.controller.registration)
+        sendAll(acked.state, acked.controller.unconfirmed)
+      else acked.state
     active(resent, acked.controller)
   }
 
@@ -461,10 +477,18 @@ module typed_delivery_durable_queue_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:246-248
   // The controller still has every complete message that nobody confirmed.
   pure def keepsWhatIsStored(s: State, c: Controller): bool = {
-    val complete = cleanupPartialChunkedMessages(s.queue).unconfirmed
-    c.supportResend implies complete.indices().forall(i =>
-      complete[i].seqNr < c.currentSeqNr implies
-        c.unconfirmed.indices().exists(j => c.unconfirmed[j].seqNr == complete[i].seqNr))
+    // Check membership as each message ends. A new first chunk discards any unfinished prefix
+    // just as cleanup does, without constructing a second symbolic queue for every transition.
+    val checked = s.queue.unconfirmed.foldl({ complete: true, partial: true }, (ok, sent) => {
+      val present = sent.seqNr >= c.currentSeqNr or
+        c.unconfirmed.indices().exists(j => c.unconfirmed[j].seqNr == sent.seqNr)
+      val throughHere = (sent.isFirstChunk or ok.partial) and present
+      {
+        complete: ok.complete and (sent.isLastChunk implies throughHere),
+        partial: sent.isLastChunk or throughHere,
+      }
+    })
+    c.supportResend implies checked.complete
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:563-568
@@ -472,7 +496,8 @@ module typed_delivery_durable_queue_contract {
     match c.storing {
       | NotStoring => true
       | InProgress(entry) => and {
-        c.requested,
+        c.requested == entry.hadDemand,
+        not(entry.hadDemand) implies (c.remainingChunks.length() == 1 and c.remainingChunks[0].begins),
         entry.seqNr == c.currentSeqNr,
         c.remainingChunks.length() > 0 and c.remainingChunks[0].seqNr == entry.seqNr,
         1 <= entry.attempt and entry.attempt <= ATTEMPTS,
@@ -540,6 +565,61 @@ module typed_delivery_durable_queue_contract {
     state' = whenActive(quiet(state), (s, c) => receiveMessage(s, c, count, ack)),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:449-455
+  // Reuse the producer's last send reference once its window has run out.
+  action sendWithoutDemand: bool = all {
+    match state.phase {
+      | Active(c) => and {
+        not(c.requested), c.currentSeqNr > c.requestedSeqNr, c.currentSeqNr <= LAST,
+        c.remainingChunks.length() == 0, c.storing == NotStoring,
+      }
+      | _ => false
+    },
+    state' = whenActive(quiet(state), (s, c) => receiveMessage(s, c, 1, false)),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:696-712
+  // Register during storage of a new message, or with complete messages in flight.
+  action replaceConsumer: bool = all {
+    match state.phase {
+      | Active(c) => and {
+        c.registration == Original, c.supportResend,
+        if (c.unconfirmed.length() == 0)
+          c.storing != NotStoring and c.remainingChunks[0].begins and c.firstSeqNr < c.currentSeqNr
+        else c.unconfirmed.length() >= 2 and c.remainingChunks.length() == 0,
+      }
+      | _ => false
+    },
+    state' = whenActive(quiet(state), (s, c) =>
+      if (c.unconfirmed.length() == 0)
+        active(s, { ...c, firstSeqNr: c.currentSeqNr, registration: Replacement })
+      else {
+        val first = { ...c.unconfirmed[0], isFirst: true }
+        val registered = { ...c, firstSeqNr: first.seqNr, registration: Holding, unconfirmed: c.unconfirmed.replaceAt(0, first) }
+        send(active(s, registered), first)
+      }),
+  }
+
+  // fraktor-added: the replaced consumer confirms the last complete message. Its window still
+  // applies, but the confirmation must not advance the durable queue (#2394).
+  action lateConfirmation: bool = {
+    nondet byRequest = Set(false, true).oneOf()
+    all {
+      match state.phase {
+        | Active(c) => and {
+          c.registration == Holding, c.remainingChunks.length() == 0, c.unconfirmed.length() >= 2,
+          c.unconfirmed[c.unconfirmed.length() - 1].ends,
+        }
+        | _ => false
+      },
+      state' = whenActive(quiet(state), (s, c) => {
+        val confirmation = c.confirmedSeqNr
+        if (byRequest) receiveRequest(s, c, confirmation, LAST + 1, true, false)
+        else receiveAck(s, c, confirmation)
+      }),
+    }
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:686-694
   // A message that is being stored is not asked for again.
   action producerStartsAgain: bool = all {
@@ -590,6 +670,9 @@ module typed_delivery_durable_queue_contract {
   // fraktor-added: the two sides use an active controller.
   action isUsed: bool = any { producerStartsAgain, anyRequest, anyAck }
 
+  // fraktor-added: give the less common inputs their own weight when generating walks.
+  action interrupted: bool = any { sendWithoutDemand, replaceConsumer, lateConfirmation }
+
   // fraktor-added: the queue does not answer.
   action queueIsSilent: bool = any { answerIsLost, queueTimesOut }
 
@@ -598,7 +681,7 @@ module typed_delivery_durable_queue_contract {
 
   // fraktor-added: next-state relation of the contract. The replays play it from `init`. The simulator picks a group
   // before it picks an action. Without the groups most walks end the controller before it stores a message.
-  action walk: bool = any { proceeds, anySent, isUsed, any { queueIsSilent, any { proceeds, somethingEnds } } }
+  action walk: bool = any { proceeds, anySent, isUsed, interrupted, any { queueIsSilent, any { proceeds, somethingEnds } } }
 
   // fraktor-added: `quint verify` starts here. No action reads `seen`.
   action enterCheckpoint: bool = all {
@@ -608,7 +691,7 @@ module typed_delivery_durable_queue_contract {
   }
 
   // fraktor-added: one of the checkpoints, and then any action.
-  action step: bool = any { enterCheckpoint, walk }
+  action step: bool = any { enterCheckpoint, proceeds, anySent, isUsed, interrupted, queueIsSilent, somethingEnds }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:570-577
   val nothingLeavesBeforeItIsStored: bool = and {
@@ -763,6 +846,30 @@ module typed_delivery_durable_queue_contract {
     .expect(state.seen.sent.length() == 1 and state.seen.sent[0].seqNr == 1 and state.seen.sent[0].isFirst)
     .then(requestArrives(1, 10, true, false))
     .expect(state.seen.demand == RequestNext({ currentSeqNr: 2, confirmedSeqNr: 1 }) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:449-455
+  run noDemandFailsAfterStorageTest = initWith(EmptyQueue)
+    .then(producerStarts).then(consumerRegisters).then(queueAnswers)
+    .then(producerSends(1, false)).then(queueAnswers)
+    .then(sendWithoutDemand).expect(state.pending and isActive(state.phase) and invariant)
+    .then(requestArrives(0, 3, true, false)).expect(state.seen.demand == NoDemand and invariant)
+    .then(queueAnswers).expect(state.queue.unconfirmed == [whole(1), whole(2)])
+    .expect(state.phase == Failed and state.seen.sent == [] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:696-712
+  run replacementDuringStorageTest = initWith(EmptyQueue)
+    .then(producerStarts).then(consumerRegisters).then(queueAnswers)
+    .then(producerSends(1, false)).then(queueAnswers).then(requestArrives(1, 4, true, false))
+    .then(producerSends(2, true)).then(replaceConsumer).then(queueAnswers)
+    .expect(state.seen.sent[0].isFirst and invariant)
+    .then(queueAnswers).expect(not(state.seen.sent[0].isFirst) and invariant)
+
+  // fraktor-added: the queue retains the messages for the replacement until it confirms them (#2394).
+  run staleConfirmationTest = initWith(TwoUnconfirmed)
+    .then(producerStarts).then(consumerRegisters).then(queueAnswers)
+    .then(replaceConsumer).then(lateConfirmation)
+    .expect(state.seen.commands == [] and state.queue == queueWith(TwoUnconfirmed) and invariant)
+    .then(ackArrives(3)).expect(state.seen.commands == [StoreMessageConfirmed(3)] and invariant)
 
   // fraktor-added: a walk reaches `READY_TO_LOAD`.
   run readyToLoadCheckpointTest = initWith(TwoUnconfirmed).then(producerStarts).then(consumerRegisters)
