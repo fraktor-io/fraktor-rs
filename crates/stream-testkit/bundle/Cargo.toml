@@ -52,3 +52,7 @@ path = "tests/switch_stage_test.rs"
 [[test]]
 name = "bounded_source_queue_cause_test"
 path = "tests/bounded_source_queue_cause_test.rs"
+
+[[test]]
+name = "eager_future_sink_regression_test"
+path = "tests/eager_future_sink_regression_test.rs"

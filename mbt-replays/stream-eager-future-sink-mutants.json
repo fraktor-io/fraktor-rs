@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/eager_future_sink_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "eager_future_sink_mbt_test::eager_future_sink_rejects_the_mutants"
+}

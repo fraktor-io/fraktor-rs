@@ -31,6 +31,7 @@ mod connection_cell_mbt_test;
 mod drive;
 mod drop_repeated_mbt_test;
 mod dsl_materialization_mbt_test;
+mod eager_future_sink_mbt_test;
 mod element_batch_ownership_mbt_test;
 mod element_blocks;
 mod fanout_rejection_mbt_test;

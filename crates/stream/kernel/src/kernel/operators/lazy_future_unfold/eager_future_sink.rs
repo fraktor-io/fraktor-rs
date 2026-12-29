@@ -23,38 +23,44 @@ use fraktor_stream_domain::port::PortProtocolError;
 
 use crate::kernel::{
   async_map::StageFuture,
+  attributes::Attributes,
+  dsl::{Sink, Source},
   error::StreamError,
   operators::{basic_sources_sinks::SinkValue, SinkStage},
   shape::InletId,
   stage::{CreateContext, InHandler, StageContext, StageLogic, WakeGate},
   substream::source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
   sync::{Arc, LockCell},
+  traversal::Keep,
 };
 
 const IN: InletId = InletId::new(0);
 
-/// The sink an [`EagerFutureSink`] future yields: it consumes the elements through the
-/// [`SubSource`] and returns its materialized value.
-pub type EagerInnerSink<T, M> = Box<dyn FnOnce(SubSource<T>) -> M + Send>;
+type SinkFuture<T, M> = dyn Fn() -> StageFuture<Sink<T, M>> + Send + Sync;
 
-type SinkFuture<T, M> = Arc<dyn Fn() -> StageFuture<EagerInnerSink<T, M>> + Send + Sync>;
-
-/// A sink that materializes the sink its future yields as soon as the future completes, even if
-/// no element ever arrives. Until then it holds the one element it pulled and any upstream end.
+/// A sink that runs the [`Sink`] its future yields as soon as the future completes, even if no
+/// element ever arrives. Until then it holds the one element it pulled and any upstream end.
+///
+/// The yielded sink runs in the island of this stage, beneath the attributes of the stage. The
+/// materialized value completes with the one of the yielded sink. It fails with the error of the
+/// future or of the materialization, or with
+/// [`AbruptStageTerminationError`](crate::kernel::error::AbruptStageTerminationError) when the stage
+/// stops before the future completes.
 pub struct EagerFutureSink<T, M> {
-  future: SinkFuture<T, M>,
+  future: Arc<SinkFuture<T, M>>,
 }
 
 impl<T, M> EagerFutureSink<T, M> {
   /// Creates the sink from `future`, called once per materialization.
   #[must_use]
-  pub fn new(future: impl Fn() -> StageFuture<EagerInnerSink<T, M>> + Send + Sync + 'static) -> Self {
-    Self { future: Arc::new(future) }
+  pub fn new(future: impl Fn() -> StageFuture<Sink<T, M>> + Send + Sync + 'static) -> Self {
+    let future: Box<SinkFuture<T, M>> = Box::new(future);
+    Self { future: Arc::from(future) }
   }
 }
 
 struct EagerState<T, M> {
-  future: Option<StageFuture<EagerInnerSink<T, M>>>,
+  future: Option<StageFuture<Sink<T, M>>>,
   wake: Option<(Waker, WakeGate)>,
   outlet: Option<SubSourceOutlet<T>>,
   buffered: Option<T>,
@@ -64,10 +70,20 @@ struct EagerState<T, M> {
 
 struct EagerCore<T, M> {
   promise: SinkValue<M>,
+  attributes: Attributes,
   state: LockCell<EagerState<T, M>>,
 }
 
 impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
+  /// Queues the first poll as an async input, so that the result of a completed future also comes
+  /// after the events of the start (`future.onComplete(cb.invoke)`, `Sinks.scala:679`).
+  fn await_future(&self) {
+    if let Some(waker) = self.state.with(|state| state.wake.as_ref().map(|(waker, _)| waker.clone())) {
+      waker.wake();
+    }
+  }
+
+  /// Runs only as an async input of the stage (`Sinks.scala:672-677`).
   fn poll_future(self: &Arc<Self>, cx: &mut StageContext<'_>) {
     let Some((mut future, waker)) = self.state.with(|state| {
       let (waker, gate) = state.wake.as_ref()?;
@@ -76,35 +92,43 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
     }) else {
       return;
     };
-    match future.as_mut().poll(&mut Context::from_waker(&waker)) {
-      | Poll::Pending => {
+    let polled = StreamError::catching(|| future.as_mut().poll(&mut Context::from_waker(&waker)));
+    let ready = match polled {
+      | Ok(Poll::Pending) => {
         drop(self.state.with(|state| state.future.replace(future)));
+        return;
       },
-      | Poll::Ready(Ok(sink)) => self.on_sink_ready(cx, sink),
-      | Poll::Ready(Err(error)) => {
-        self.promise.complete(Err(error.clone()));
-        cx.fail_stage(error);
-      },
+      | Ok(Poll::Ready(result)) => result,
+      | Err(panic) => Err(panic),
+    };
+    if let Err(error) = ready.and_then(|sink| self.on_sink_ready(cx, sink)) {
+      self.promise.complete(Err(error.clone()));
+      cx.fail_stage(error);
     }
   }
 
-  fn on_sink_ready(self: &Arc<Self>, cx: &mut StageContext<'_>, sink: EagerInnerSink<T, M>) {
-    if self.promise.is_completed() {
-      return;
-    }
+  fn on_sink_ready(self: &Arc<Self>, cx: &mut StageContext<'_>, sink: Sink<T, M>) -> Result<(), StreamError> {
     let outlet = SubSourceOutlet::new(cx, "EagerFutureSink", EagerSubHandler(Arc::clone(self)));
-    let source = outlet.source();
+    self.promise.complete(Ok(self.materialize(cx, outlet.source(), sink)?));
     self.put_outlet(outlet.clone());
-    self.promise.complete(Ok(sink(source)));
     let (failed, ended) =
       self.state.with(|state| (state.upstream_failed.take(), state.upstream_closed && state.buffered.is_none()));
     if let Some(error) = failed {
-      outlet.fail(error.clone());
-      cx.fail_stage(error);
+      Self::fail(cx, &outlet, error);
     } else if ended {
       outlet.complete();
       cx.set_keep_going(false);
     }
+    Ok(())
+  }
+
+  /// Runs `sink` in the island of this stage (`Sinks.scala:705-706`).
+  fn materialize(&self, cx: &StageContext<'_>, source: SubSource<T>, sink: Sink<T, M>) -> Result<M, StreamError> {
+    let host = cx
+      .sub_fusing_materializer()
+      .ok_or_else(|| StreamError::from_message("eagerFutureSink needs a materializer that runs its island"))?;
+    let graph = Source::from_stage("subSource", source).to_mat(sink, Keep::right).under(&self.attributes).closed()?;
+    StreamError::catching(|| host.materialize_graph(&graph)).and_then(|value| value)
   }
 
   fn take_outlet(&self) -> Option<SubSourceOutlet<T>> {
@@ -143,12 +167,9 @@ impl<T: Send + 'static, M: Send + 'static> EagerCore<T, M> {
     cx.fail_stage(error);
   }
 
-  /// Completes the inner sink the stage still holds when it stops (`afterPostStop`).
+  /// `postStop` (`Sinks.scala:765-767`). The stage closes the outlet itself (`cleanUpSubstreams`).
   fn stop(&self) {
-    if let Some(outlet) = self.take_outlet() {
-      outlet.complete();
-      self.put_outlet(outlet);
-    }
+    drop(self.state.with(|state| state.future.take()));
     self.promise.abort("EagerFutureSink");
   }
 
@@ -232,6 +253,10 @@ impl<T: Send + 'static, M: Send + 'static> InHandler for EagerIn<T, M> {
 impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
   type Mat = SinkValue<M>;
 
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::name("eagerFutureSink")
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     in_conn: usize,
@@ -243,6 +268,7 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
     let promise = SinkValue::new();
     let core = Arc::new(EagerCore {
       promise: promise.clone(),
+      attributes: cx.inherited().clone(),
       state: LockCell::new(EagerState {
         future: Some((self.future)()),
         wake: None,
@@ -268,7 +294,7 @@ impl<T: Send + 'static, M: Send + 'static> SinkStage for EagerFutureSink<T, M> {
     logic.set_pre_start(move |cx| {
       cx.pull(IN).map_err(StreamError::from_protocol)?;
       cx.set_keep_going(true);
-      starting.poll_future(cx);
+      starting.await_future();
       Ok(())
     });
     let stopped = core.clone();

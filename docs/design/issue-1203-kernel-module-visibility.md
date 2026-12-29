@@ -18,7 +18,7 @@ A module is public when one of these holds. Otherwise it is internal.
 | `fraktor_actor_kernel::kernel::io` | public | DNS record and settings types that an async DNS extension exchanges with its users (`DnsProtocol.scala:39`, a public object). |
 | `fraktor_actor_kernel::kernel::execution_context` | public | `fraktor-persistence-adaptor-std` serializes file work with it. |
 | `fraktor_stream_kernel::kernel::flow_control` | public | Kill switches and the other operators that control a running stream. The remote kernel uses them. |
-| `fraktor_stream_kernel::kernel::substream` | public | `SubSink` and `SubSource` are in the public aliases `FlattenSubSource` and `EagerInnerSink`. |
+| `fraktor_stream_kernel::kernel::substream` | public | `SubSink` is in the public alias `FlattenSubSource`, and `SubSource` belongs to the public `SubSourceOutlet`. |
 | `fraktor_stream_kernel::kernel::stream_ref` | internal | Stage state and protocol of stream references. No public signature or other crate names it, and Pekko marks these types `@InternalApi` (`SourceRefImpl.scala:31-47`, `StreamRefsProtocol.scala:21-46`). |
 | `fraktor_stream_kernel::kernel::hub` | public | `BroadcastHub`, `MergeHub`, and `PartitionHub` operators. The remote kernel uses them. |
 | `fraktor_stream_kernel::kernel::buffer` | internal | Ring buffers that operators use inside. No public signature names them, and Pekko marks them `@InternalApi` (`Buffers.scala:23-25,54-56,153-155`). |

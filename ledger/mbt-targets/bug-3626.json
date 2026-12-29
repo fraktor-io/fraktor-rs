@@ -1,0 +1,18 @@
+{
+  "issue": 3626,
+  "behavior": "Sink.eagerFutureSink takes the result of its future after the first element, also when the future has completed before the stage starts, and holds that element for the created sink (Sinks.scala:670-690)",
+  "spec": "crates/stream/kernel/specs/interface/eager_future_sink_contract.qnt",
+  "module": "eager_future_sink_contract",
+  "run": "completedFutureHoldsTheElementTest",
+  "replay": "stream-eager-future-sink",
+  "evidence": {
+    "operation": "Start an eager future sink with a completed future on a stream actor, behind an upstream that answers the first demand at once",
+    "observation": "The created sink is materialized and waits, and the stage holds the element instead of failing",
+    "pending": {
+      "quint": "Locally, quint test passes the 19 runs and 2,000 random traces do not violate the invariant; no CI run is recorded yet",
+      "reach": "Locally, the positive replay passes live and from the cached traces, on the thread of the test and on the thread pools; no CI run is recorded yet",
+      "rust": "Locally, the negative control BugResolvesBeforeTheFirstElement (stream-eager-future-sink-mutants) differs at step 0 Begin.inner; no CI run is recorded yet",
+      "before_fix": "With the old poll in pre_start put back, the replay diverges at step 0 Begin.inner (expected Resting, got Failed), and the five cases of the issue in eager_future_sink_regression_test.rs fail with CannotPushWithoutPull"
+    }
+  }
+}

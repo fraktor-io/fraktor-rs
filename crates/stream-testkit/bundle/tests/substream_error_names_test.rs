@@ -25,7 +25,6 @@ mod stream_system;
 
 use std::{
   env,
-  future::ready,
   num::NonZeroUsize,
   sync::{Arc, Mutex},
   thread::sleep,
@@ -33,14 +32,12 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{
-  async_map::StageFuture,
   attributes::{StreamAttributes, SubscriptionTimeoutMode},
   dsl::{Flow, Sink, Source},
   error::{StreamError, SubscriptionTimeoutError},
   graph_ops::{GraphFragment, GraphStage},
   operators::{
     flatten::{FlattenStage, FlattenSubSource},
-    lazy_future_unfold::{EagerFutureSink, EagerInnerSink},
     FlowStage, SinkStage, SourceStage, TypedFlowStage,
   },
   shape::{Inlet, Outlet},
@@ -253,22 +250,6 @@ fn a_group_by_substream_is_named_with_its_number() {
       format!("Substream Source(GroupBySource {number}) cannot be materialized more than once")
     );
   }
-}
-
-/// `EagerFutureSink`, `Sinks.scala:704`.
-#[test]
-fn the_source_of_an_eager_future_sink_is_named_after_it() {
-  let system = StreamSystem::start();
-  let stage = EagerFutureSink::new(|| -> StageFuture<EagerInnerSink<i32, SubSource<i32>>> {
-    Box::pin(ready(Ok(Box::new(|sub| sub) as EagerInnerSink<i32, SubSource<i32>>)))
-  });
-  let sink = Sink::from_graph(GraphFragment::from_stage(SinkOf(stage)));
-  let value = Source::maybe().run_with(&sink, &system).expect("the stream runs");
-  let sub = await_some("the inner sink", || value.value()).expect("the future succeeds");
-  assert_eq!(
-    message_of_second_source(&sub, &system),
-    "Substream Source(EagerFutureSink) cannot be materialized more than once"
-  );
 }
 
 type Shared<T> = Arc<Mutex<Option<T>>>;

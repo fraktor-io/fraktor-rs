@@ -18,7 +18,7 @@
 | `fraktor_actor_kernel::kernel::io` | 公開 | 非同期 DNS 拡張が利用者とやり取りするレコードと設定の型（公開オブジェクト `DnsProtocol.scala:39`）。 |
 | `fraktor_actor_kernel::kernel::execution_context` | 公開 | `fraktor-persistence-adaptor-std` がファイル処理の直列化に使う。 |
 | `fraktor_stream_kernel::kernel::flow_control` | 公開 | キルスイッチなど、動作中のストリームを外から制御する演算子。remote kernel も使う。 |
-| `fraktor_stream_kernel::kernel::substream` | 公開 | `SubSink` と `SubSource` が公開の型別名 `FlattenSubSource` と `EagerInnerSink` に現れる。 |
+| `fraktor_stream_kernel::kernel::substream` | 公開 | `SubSink` は公開の型別名 `FlattenSubSource` に現れ、`SubSource` は公開の `SubSourceOutlet` に現れる。 |
 | `fraktor_stream_kernel::kernel::stream_ref` | 内部 | ストリーム参照のステージ状態とプロトコル。公開シグネチャにも他クレートにも現れず、Pekko も `@InternalApi` とする（`SourceRefImpl.scala:31-47`、`StreamRefsProtocol.scala:21-46`）。 |
 | `fraktor_stream_kernel::kernel::hub` | 公開 | `BroadcastHub`、`MergeHub`、`PartitionHub` の演算子。remote kernel も使う。 |
 | `fraktor_stream_kernel::kernel::buffer` | 内部 | 演算子が内部で使うリングバッファ。公開シグネチャに現れず、Pekko も `@InternalApi` とする（`Buffers.scala:23-25,54-56,153-155`）。 |
