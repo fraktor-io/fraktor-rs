@@ -42,7 +42,10 @@ use super::config_json::ConfigJson;
 /// be one. The `Config` of a deployment itself is read as a
 /// [`DeploymentSection`](fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection) when the
 /// deployment is.
-#[derive(Clone, Debug, Default, PartialEq)]
+///
+/// Two of them are equal when they are the same on the wire, as with `Config.equals`: the number `2.0` equals `2`,
+/// and the text `"2"` does not.
+#[derive(Clone, Debug, Default)]
 pub struct Config {
   root: BTreeMap<String, DeploymentValue>,
 }
@@ -118,5 +121,11 @@ impl Config {
 
   pub(super) fn malformed(reason: &str) -> SerializationError {
     SerializationError::new(SerializationErrorKind::NotSerializable, format!("Invalid Config: {reason}"))
+  }
+}
+
+impl PartialEq for Config {
+  fn eq(&self, other: &Self) -> bool {
+    self.root == other.root || matches!((self.encode(), other.encode()), (Ok(left), Ok(right)) if left == right)
   }
 }
