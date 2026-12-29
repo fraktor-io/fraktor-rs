@@ -9109,5 +9109,48 @@
       "crates/persistence-testkit/bundle/specs/interface/durable_state_behavior_test_kit_contract.qnt#invariant"
     ],
     "scope": "Replay commands, replies, restarts and cleared stores of the durable state test kit against its real actor and store. The ported spec covers the serialization checks and the failures. The questions to the aggregate wait for the recovery and for an open write, also after a poison pill."
+  },
+  "remote-message-dispatch-verdict": {
+    "lean": [
+      "tools/lean/product/UntrustedMessageDispatch/Proofs.lean#decide_refines",
+      "tools/lean/product/UntrustedMessageDispatch/Proofs.lean#untrusted_never_delivers_daemon",
+      "tools/lean/product/UntrustedMessageDispatch/Proofs.lean#untrusted_never_delivers_harmful_or_sysmsg",
+      "tools/lean/product/UntrustedMessageDispatch/Proofs.lean#untrusted_selection_requires_root_trusted_and_benign",
+      "tools/lean/product/UntrustedMessageDispatch/Proofs.lean#untrusted_remote_falls_through_to_unknown_error",
+      "tools/lean/product/UntrustedMessageDispatch/Proofs.lean#log_receive_requires_debug_enabled",
+      "tools/lean/product/UntrustedMessageDispatch/Proofs.lean#trusted_messages_are_delivered"
+    ],
+    "pbt": [
+      "crates/remote/domain/src/message_dispatch_test.rs#the_daemon_gets_nothing_in_untrusted_mode",
+      "crates/remote/domain/src/message_dispatch_test.rs#a_remote_actor_is_an_unknown_recipient_in_untrusted_mode",
+      "crates/remote/domain/src/message_dispatch_test.rs#a_local_actor_gets_no_harmful_message_in_untrusted_mode",
+      "crates/remote/domain/src/message_dispatch_test.rs#an_untrusted_selection_starts_at_the_root_and_is_trusted_and_harmless"
+    ],
+    "scope": "What becomes of an inbound message, and which entries are logged. Lean proves for every recipient, message and configuration that the decision is the one of the match in Pekko, that untrusted mode delivers nothing to the daemon, no harmful or system message, and only a trusted harmless selection from the root guardian, that a remote recipient is unknown in untrusted mode, and that received messages are logged only with debug logging."
+  },
+  "remote-untrusted-message-dispatch": {
+    "mbt": [
+      "remote-untrusted-message-dispatch"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/untrusted_message_dispatch_contract.qnt#noDaemonDeliveryWhenUntrusted",
+      "crates/remote/kernel/specs/interface/untrusted_message_dispatch_contract.qnt#noHarmfulOrSystemMessageWhenUntrusted",
+      "crates/remote/kernel/specs/interface/untrusted_message_dispatch_contract.qnt#onlyTrustedSelectionsWhenUntrusted",
+      "crates/remote/kernel/specs/interface/untrusted_message_dispatch_contract.qnt#remoteActorIsUnknownWhenUntrusted",
+      "crates/remote/kernel/specs/interface/untrusted_message_dispatch_contract.qnt#noReceivedEntryWithoutDebugLogging",
+      "crates/remote/kernel/specs/interface/untrusted_message_dispatch_contract.qnt#trustedMessagesAreDelivered"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/untrusted_message_dispatch/entries.rs#harmful_messages_are_dropped",
+      "crates/remote/kernel/tests/untrusted_message_dispatch/entries.rs#text_of_a_message_is_made_only_for_a_written_entry",
+      "crates/actor/kernel/src/kernel/message_test.rs#other_messages_are_not_possibly_harmful"
+    ],
+    "scope": "The dispatcher of inbound messages and what it uses of the actor kernel. The replay gives each message to the dispatcher of a running system with the remote provider, and compares who got it and what was logged. Tests cover the texts of the entries, the harmful messages, the names of system messages, that no text of a message is made for an entry that is not written, and a selection with an invalid name."
+  },
+  "remote-sent-message-log": {
+    "pbt": [
+      "crates/remote/kernel/tests/artery_codec_stages_spec.rs#encoder_stage_asks_no_text_of_a_sent_message_without_debug_logging"
+    ],
+    "scope": "The debug entry of the encoder for each sent message. Tests cover its text, that both log-sent-messages and debug logging at the start of the stage are needed, and that a message is not asked for its text otherwise."
   }
 }

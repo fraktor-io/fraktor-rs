@@ -645,7 +645,16 @@ impl ActorRef {
   /// DeathWatch reply on an unrouted boundary), and
   /// `Err(message)` when an unrouted boundary leaves a non-DeathWatch system
   /// message to the caller's dead-letter route.
-  pub(crate) fn send_system_message(&self, message: SystemMessage) -> Result<bool, SystemMessage> {
+  ///
+  /// Like its Pekko counterpart, this is an internal API and not a
+  /// user-facing promise. Remoting hands on a system message that arrived
+  /// from another system with it (`MessageDispatcher.scala:102`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the message when an unrouted boundary does not take it.
+  #[doc(hidden)]
+  pub fn send_system_message(&self, message: SystemMessage) -> Result<bool, SystemMessage> {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => Ok(self.send_system_to(mailbox, message)),
       | Endpoint::Routed(routed) => Ok(self.send_system_to(routed.head_mailbox(), message)),

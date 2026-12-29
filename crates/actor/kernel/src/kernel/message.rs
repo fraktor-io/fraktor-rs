@@ -34,6 +34,11 @@ use alloc::string::{String, ToString};
 use core::any::{self, Any, TypeId};
 use core::fmt;
 
+use crate::kernel::actor::{
+  actor_selection::ActorSelectionMessage, receive_timeout::ReceiveTimeout, AddressTerminated, Kill, PoisonPill,
+  Terminated,
+};
+use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::routing::consistent_hashing::{ConsistentHashKey, ConsistentHashable};
 use crate::kernel::sync::{arc_dyn, Arc};
 
@@ -479,6 +484,28 @@ impl Message {
   /// Returns whether the payload has the given type.
   pub fn is<T: Any>(&self) -> bool {
     self.payload.as_any().is_some_and(|any| any.is::<T>())
+  }
+
+  /// Returns whether a message from another system can do harm, so that a system in untrusted mode does not
+  /// accept it (Pekko's `PossiblyHarmful`, `Actor.scala:36-40`).
+  ///
+  /// These are the messages that Pekko gives the marker: [`PoisonPill`], [`Kill`], [`Terminated`],
+  /// `AddressTerminated`, [`ReceiveTimeout`], every [`SystemMessage`] and [`ActorSelectionMessage`]
+  /// (`Actor.scala:47-153`, `SystemMessage.scala:202`, `ActorSelection.scala:291-297`). Of a selection it
+  /// looks at the selection only, and not at the message inside.
+  #[must_use]
+  pub fn is_possibly_harmful(&self) -> bool {
+    let message = self.marker_type_id();
+    [
+      TypeId::of::<PoisonPill>(),
+      TypeId::of::<Kill>(),
+      TypeId::of::<Terminated>(),
+      TypeId::of::<AddressTerminated>(),
+      TypeId::of::<ReceiveTimeout>(),
+      TypeId::of::<SystemMessage>(),
+      TypeId::of::<ActorSelectionMessage>(),
+    ]
+    .contains(&message)
   }
 
   /// Returns whether the cell of an actor receives the message itself, rather

@@ -144,8 +144,10 @@ impl SystemMessage {
   /// Mirrors the `getClass.getName` a dead letter listener reads for a
   /// system message in Pekko: the port wraps the enum in a `Message`, whose
   /// type name is the enum's for every kind, so the listener reads this
-  /// name instead and the kind survives into the log line.
-  pub(crate) fn class_name(&self) -> &'static str {
+  /// name instead and the kind survives into the log line. Remoting names a
+  /// system message by it too.
+  #[doc(hidden)]
+  pub fn class_name(&self) -> &'static str {
     match self {
       | Self::Create { .. } => concat!(module_path!(), "::Create"),
       | Self::Suspend => concat!(module_path!(), "::Suspend"),

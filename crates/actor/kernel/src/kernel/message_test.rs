@@ -19,14 +19,20 @@
 use super::{Message, Payload};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::actor::{
+  actor_ref::ActorRef, actor_selection::ActorSelectionMessage, receive_timeout::ReceiveTimeout, Actor, ActorContext,
+  AddressTerminated, Identify, Kill, PoisonPill, Props, Terminated,
+};
+use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::sync::{arc_dyn, Arc};
 use crate::kernel::tests::ChannelBoundary;
 use alloc::boxed::Box;
-use alloc::{format, string::String};
+use alloc::{format, string::String, vec::Vec};
 use core::any::{self, Any, TypeId};
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use core::time::Duration;
+use fraktor_actor_domain::actor::Address;
 
 #[test]
 fn a_static_string_equals_the_same_text() {
@@ -184,4 +190,30 @@ fn an_ordinary_message_is_asked_once_what_it_is_on_its_way_to_the_actor() {
 
   assert_eq!(received.load(Ordering::SeqCst), 1, "the actor received the message");
   assert_eq!(questions.load(Ordering::SeqCst), 1);
+}
+
+// `Actor.scala:47-153`, `SystemMessage.scala:202`, `ActorSelection.scala:291-297`.
+#[test]
+fn the_messages_that_pekko_marks_are_possibly_harmful() {
+  let actor = ActorRef::ignore();
+  let selection = ActorSelectionMessage::new(Message::new("harmless"), Vec::new(), false);
+  for message in [
+    Message::new(PoisonPill),
+    Message::new(Kill),
+    Message::new(Terminated::new(actor.clone(), true, false)),
+    Message::new(AddressTerminated::new(Address::new("fraktor", "gone"))),
+    Message::new(ReceiveTimeout::new(Duration::from_secs(1))),
+    Message::new(SystemMessage::Terminate),
+    Message::new(SystemMessage::Watch { watchee: actor.clone(), watcher: actor }),
+    Message::new(selection),
+  ] {
+    assert!(message.is_possibly_harmful(), "{}", message.payload_type_name());
+  }
+}
+
+#[test]
+fn other_messages_are_not_possibly_harmful() {
+  for message in [Message::new("hello"), Message::new(Identify::new(1)), Message::with_display(7_u8)] {
+    assert!(!message.is_possibly_harmful(), "{}", message.payload_type_name());
+  }
 }

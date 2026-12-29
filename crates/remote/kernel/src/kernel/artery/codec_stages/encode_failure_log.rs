@@ -90,7 +90,7 @@ impl EncodeFailureLog {
   }
 }
 
-const LOG_SOURCE: &str = "Artery.Encoder";
+pub(super) const LOG_SOURCE: &str = "Artery.Encoder";
 
 fn message_name<M: Any>(message: &M) -> &'static str {
   (message as &dyn Any).downcast_ref::<Message>().map_or_else(type_name::<M>, Message::payload_type_name)

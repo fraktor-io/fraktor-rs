@@ -24,6 +24,7 @@ mod encode_failure_log;
 mod encoder_stage;
 mod oversized_payload;
 mod remote_recipients;
+mod send_log;
 
 pub use decoder_stage::DecoderStage;
 pub use deserializer_stage::DeserializerStage;

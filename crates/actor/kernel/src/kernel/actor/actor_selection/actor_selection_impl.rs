@@ -262,22 +262,38 @@ impl ActorSelection {
   }
 
   fn deliver(&self, message: Message, sender: ActorRef) -> Result<(), InvalidSelectionElementError> {
-    if self.inner.elements.is_empty() {
+    self.start(&self.inner.elements, message, sender, SelectionWalk::TOLD)
+  }
+
+  /// Delivers `message` to what `elements` select from this selection's anchor,
+  /// which can be a reference without a cell or of a system that is gone.
+  fn start(
+    &self,
+    elements: &[SelectionPathElement],
+    message: Message,
+    sender: ActorRef,
+    walk: SelectionWalk,
+  ) -> Result<(), InvalidSelectionElementError> {
+    if elements.is_empty() {
       self.anchor().send_message(message, sender);
       return Ok(());
     }
     if self.anchor().is_empty_local() && !self.anchor().is_dead_letters() {
-      return self.post_unresolved(&self.anchor().path(), &[], message, sender, SelectionWalk::TOLD);
+      // Behind a pattern nobody answers for an empty reference (`ActorRef.scala:676-679`).
+      if walk.fanned_out && message.is::<Identify>() {
+        return Ok(());
+      }
+      return self.post_unresolved(&self.anchor().path(), &[], message, sender, walk);
     }
     if !self.anchor().has_cell() {
-      Self::hand_over(self.anchor(), &self.inner.elements, message, sender, false);
+      Self::hand_over(self.anchor(), elements, message, sender, walk.fanned_out);
       return Ok(());
     }
     let Some(actors) = self.inner.actors.upgrade() else {
       let root_path = ActorPath::from_root(self.inner.path.root().clone());
-      return self.post_unresolved(&root_path, &self.inner.elements, message, sender, SelectionWalk::TOLD);
+      return self.post_unresolved(&root_path, elements, message, sender, walk);
     };
-    self.deliver_selection(&actors, self.anchor().clone(), &self.inner.elements, message, sender, SelectionWalk::TOLD)
+    self.walk(&actors, self.anchor().clone(), elements, message, sender, walk)
   }
 
   /// Goes on from this selection's anchor with a selection that arrived there
@@ -298,10 +314,33 @@ impl ActorSelection {
   ) -> Result<(), InvalidSelectionElementError> {
     let (elements, message) = (selection.elements(), selection.message().clone());
     let walk = SelectionWalk::received(selection.wildcard_fan_out());
-    self.deliver_selection(actors, self.anchor().clone(), elements, message, sender, walk)
+    self.walk(actors, self.anchor().clone(), elements, message, sender, walk)
   }
 
-  fn deliver_selection(
+  /// Goes on from `anchor` with `selection`, which arrived from another
+  /// system, on this thread, so that a busy anchor does not hold it up.
+  ///
+  /// Mirrors the call of `ActorSelection.deliverSelection`
+  /// (`ActorSelection.scala:203-271`) in `MessageDispatcher.scala:92-93`. Like
+  /// its Pekko counterpart, this is an internal API and not a user-facing
+  /// promise.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of an element that is no name, where the original
+  /// throws. The other system has not checked the elements.
+  #[doc(hidden)]
+  pub fn deliver_selection(
+    anchor: &ActorRef,
+    sender: ActorRef,
+    selection: &ActorSelectionMessage,
+  ) -> Result<(), InvalidSelectionElementError> {
+    let walk = SelectionWalk::received(selection.wildcard_fan_out());
+    let anchored = Self::from_elements::<_, &str>(anchor.clone(), []);
+    anchored.start(selection.elements(), selection.message().clone(), sender, walk)
+  }
+
+  fn walk(
     &self,
     actors: &ActorTree,
     anchor: ActorRef,
@@ -372,7 +411,7 @@ impl ActorSelection {
           let remaining = &elements[index + 1..];
           let next_walk = walk.after_pattern(matching.len());
           for child in matching {
-            self.deliver_selection(actors, child, remaining, message.clone(), sender.clone(), next_walk)?;
+            self.walk(actors, child, remaining, message.clone(), sender.clone(), next_walk)?;
           }
           return Ok(());
         },

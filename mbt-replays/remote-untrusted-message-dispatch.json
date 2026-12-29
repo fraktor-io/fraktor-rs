@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/untrusted_message_dispatch_contract.qnt",
+  "source": "crates/remote/kernel/tests/untrusted_message_dispatch/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-untrusted-message-dispatch-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "untrusted_message_dispatch_mbt_test",
+  "test": "untrusted_message_dispatch::replay::untrusted_message_dispatch_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

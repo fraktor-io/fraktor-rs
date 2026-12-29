@@ -26782,7 +26782,7 @@ nodes:
     tests_not_counted:
     - test: every_kind_of_log_names_its_actor_as_in_pekko
       kind: auxiliary
-      reason: 'Logging.scala:339-347,655-659: only Logging(context.system, this) adds the default address, Logging(this) of a DiagnosticActorLogging actor does not, and a system without remoting has no host to add (#457).'
+      reason: 'Logging.scala:339-347,655-659: only Logging(context.system, this) adds the default address, Logging(this) of a DiagnosticActorLogging actor does not, and a system without remoting has no host to add (PR #3510).'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/LruBoundedCacheSpec.scala
