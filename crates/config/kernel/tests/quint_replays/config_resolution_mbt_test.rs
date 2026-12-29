@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513, #3531) and partial
-//! resolves (#3178).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #1015, #1016, #3128, #3501, #3512, #3513, #3531, #3541)
+//! and partial resolves (#3178).
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -58,6 +58,10 @@ const fn stack_walks(init: &'static str) -> Walks {
 
 const fn conflicting_append_walk(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepConflictingAppend", samples: 1 }
+}
+
+const fn copy_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepCopies", samples: LIST_SAMPLES }
 }
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
@@ -1231,4 +1235,121 @@ fn config_resolution_rejects_append_reads_sibling() {
   .expect_err("the sibling's 2 must not precede the completed append's 1");
   assert_eq!((mismatch.step_index, mismatch.action.as_str(), mismatch.field), (2, "runConflictingAppend", "0"));
   assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("2,1", "1"));
+}
+
+/// An append comes to `a.x` on the `route` that the spec describes. The second value is the path of the object that the
+/// append is written in.
+fn build_copies_hocon(route: &str, start: &str, mark: &str, is_deep: bool) -> (String, &'static str) {
+  let append = |field: &str, element: i32| {
+    if is_deep {
+      format!("{{{field} = {{y = {{k += {element}}}}}}}")
+    } else {
+      format!("{{{field} = {{k += {element}}}}}")
+    }
+  };
+  let written = append("x", 1);
+  let (fields, owner) = match route {
+    | "chain" => (format!("a = ${{c}}\na = {{m = 1}}\nc = {written} ${{?a}}"), "c.x"),
+    | "hops" => (format!("a = ${{b}}\na = {{m = 1}}\nb = ${{c}}\nc = {written} ${{?a}}"), "c.x"),
+    | "loop" => (format!("a = {{x = {{}}}}\na = ${{c}}\nc = {written}\nc = ${{a}}"), "c.x"),
+    | "inner" => (format!("a = {}\na = ${{a}}\na = {{x = ${{a.v}}}}", append("v", 1)), "a.v"),
+    | "above" => (format!("a = ${{c}}\nc = {written}\na = ${{a}}\na = {}", append("x", 2)), "c.x"),
+    | other => panic!("unexpected route `{other}`"),
+  };
+  let reader = if start.is_empty() { String::new() } else { format!("{start} = ${{{mark}a.x}}\n") };
+  (reader + &fields, owner)
+}
+
+/// Compares the copy in `a.x`, the field that the append is written in, and then the reader. Returns every route and
+/// reader with whether the append stands one object deeper.
+fn replay_copies_traces(traces: &[ConfigValue]) -> Result<BTreeSet<(String, String, bool)>, Mismatch> {
+  let mut seen = BTreeSet::new();
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if action != "runAnyCopies" {
+        continue;
+      }
+      let reference = field_str_map(state, "reference");
+      let (route, start) = (&reference["name"], &reference["start"]);
+      let mark = if reference["kind"] == "opt" { "?" } else { "" };
+      let is_deep = field_str_map(state, "fbKind")["b"] == "lit";
+      let (document, owner) = build_copies_hocon(route, start, mark, is_deep);
+      let resolved = Config::parse_str(&document).expect("valid document").resolve();
+      let entry = if is_deep { "y.k" } else { "k" };
+      let read = |path: &str| match &resolved {
+        | Ok(config) => config.get_int_list(&format!("{path}.{entry}")).map_or_else(
+          |error| format!("{error:?}"),
+          |items| items.iter().map(i32::to_string).collect::<Vec<_>>().join(","),
+        ),
+        | Err(ConfigError::Cycle { .. }) => "cycle".to_owned(),
+        | Err(error) => format!("{error:?}"),
+      };
+      let expect = |field: &str| match reference["outcome"].as_str() {
+        | "value" => elements(field_list(state, field)),
+        | outcome => outcome.to_owned(),
+      };
+      let mut fields = vec![("xs", expect("xs"), "a.x"), ("ys", expect("ys"), owner)];
+      if !start.is_empty() {
+        fields.push(("start", expect("xs"), start));
+      }
+      for (field, expected, path) in fields {
+        let actual = read(path);
+        if actual != expected {
+          return Err(Mismatch { trace_index, step_index, action: action.to_owned(), field, expected, actual });
+        }
+      }
+      seen.insert((route.clone(), start.clone(), is_deep));
+    }
+  }
+  Ok(seen)
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_matches_copied_appends() {
+  let seen = run_mbt(
+    SPEC,
+    copy_walks("init"),
+    "config_resolution_mbt_test::config_resolution_matches_copied_appends",
+    replay_copies_traces,
+  )
+  .expect("a copied append must be evaluated in the field that it is written in");
+  let mut walks = BTreeSet::new();
+  for is_deep in [false, true] {
+    for route in ["chain", "hops", "loop", "inner"] {
+      walks.extend(["", "0", "zz"].map(|start| (route.to_owned(), start.to_owned(), is_deep)));
+    }
+    walks.insert(("above".to_owned(), String::new(), is_deep));
+  }
+  assert_eq!(seen, walks);
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_copy_reads_final() {
+  let mismatch = run_mbt(
+    SPEC,
+    copy_walks("initCopyReadsFinal"),
+    "config_resolution_mbt_test::config_resolution_rejects_copy_reads_final",
+    replay_copies_traces,
+  )
+  .expect_err("a copied append that reads the final value of its field must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyCopies", "xs"));
+  assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("1,1", "1"), "the element is there twice");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_layers_read_twice() {
+  let mismatch = run_mbt(
+    SPEC,
+    copy_walks("initLayersReadTwice"),
+    "config_resolution_mbt_test::config_resolution_rejects_layers_read_twice",
+    replay_copies_traces,
+  )
+  .expect_err("a lookup that reads the layers of a field twice must diverge");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runAnyCopies", "xs"));
+  assert_eq!(mismatch.expected, "cycle");
+  assert!(["1", "2"].contains(&mismatch.actual.as_str()), "a value has to be there: {mismatch:?}");
 }

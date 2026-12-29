@@ -4,8 +4,9 @@
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
 // cycle detection, merge stacks, self-references, and expansion budgets (#1013 CFG-10,
 // #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), the lists around a reference (#3501), the
-// path of a reference that goes on into a child (#3512), the entries of a referenced object (#3513), and the merge
-// stack that a self-reference reads to its end (#3531).
+// path of a reference that goes on into a child (#3512), the entries of a referenced object (#3513), the merge
+// stack that a self-reference reads to its end (#3531), and the appends that a reference copies into another field
+// (#3541).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -44,6 +45,10 @@
 //   the same values for every document of `runStacks`.
 // - `HOCON.md:398-399,719-736,745-748`: in `a = {k += 2} ${a}`, the second object wins for the list `k`. Its
 //   `a.k += 1` reads only the earlier definition of `a`. The first object's append is not a layer of that definition.
+// - `HOCON.md:719-736`: `c.x.k += 1` is `c.x.k = ${?c.x.k} [1]`. `HOCON.md:669-678,738-746`: its reference is a
+//   self-reference of `c.x.k` alone, so it reads the lower layers of that field, also when `a = ${c}` copies the append.
+//   Read as a reference of `a`, it would have the final value of `c.x.k`, with the element in it already. The published
+//   jar gives the same values for every document of `runCopies`.
 // - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
 //   reference to the field that is being evaluated reads the layers below the current
 //   one, also when it is reached through another field. With nothing below, an optional
@@ -74,14 +79,17 @@ module config_resolution {
   // of `CONTAINERS`, and `outcome` is what the reference `${start}` or `${?start}` inside reads. For `runPath`, `name`
   // is one of `READERS`, and `outcome` is what its path reads. For `runEntry`, `name` is one of `SHAPES`, `start` is the
   // entry that `0 = ${start}` reads before all others, or "" without such a field, and `outcome` is "value" or "cycle".
-  // For `runStacks`, `name` is one of `ROUTES`, and `start` is the field that reads the path.
+  // For `runStacks`, `name` is one of `ROUTES`, and `start` is the field that reads the path. For `runCopies`, `name` is
+  // one of `COPIES`, `start` is the field that reads `a.x`, or "" without such a field, and `outcome` is "value" or
+  // "cycle".
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
   var layers: List[str]
   // The elements of `x` and `y` once the document is resolved. For `runEntry`, those of `a.l` and `b.l`. For
   // `runStacks`, `xs` has the elements that the path reads. For `runConflictingAppend`, `layers` builds the earlier
-  // `a.k`, `ys` holds the competing append in the first object, and `xs` is what `0 = ${a.k}` reads.
+  // `a.k`, `ys` holds the competing append in the first object, and `xs` is what `0 = ${a.k}` reads. For
+  // `runCopies`, `xs` has the elements of the copy, and `ys` those of the field that the append is written in.
   var xs: List[int]
   var ys: List[int]
 
@@ -392,6 +400,12 @@ module config_resolution {
 
   // Mutant 20: the append in the completed value reads the other object's append as its own lower layer.
   action initAppendReadsSibling = initWith("appendReadsSibling", "edit")
+
+  // Mutant 21: a copied append reads the final value of its field instead of the layers below it.
+  action initCopyReadsFinal = initWith("copyReadsFinal", "edit")
+
+  // Mutant 22: a lookup adds the lower layers of its field once more, although it has found them already.
+  action initLayersReadTwice = initWith("layersReadTwice", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -1015,6 +1029,67 @@ module config_resolution {
   // The self-reference supplies the whole list. The concatenation cannot extend it from below.
   val completedAppendIsIsolated: bool = phase == "conflictingAppend" implies xs == [1]
 
+  // How the append `<append>` of 1, `{x.k += 1}` or `{x.y.k += 1}` when `fbKind` of `b` is "lit", comes to `a.x`:
+  // - "chain": `a = ${c}, a = {m = 1}, c = <append> ${?a}`
+  // - "hops": `a = ${b}, a = {m = 1}, b = ${c}, c = <append> ${?a}`
+  // - "loop": `a = {x = {}}, a = ${c}, c = <append>, c = ${a}`
+  // - "inner": `a = <append>, a = ${a}, a = {x = ${a.v}}`, where the append stands at `a.v`
+  // - "above": `a = ${c}, c = <append>, a = ${a}, a = {x.k += 2}`, where `a.x` has an append of its own above the copy
+  // The field `start` with `${a.x}` or `${?a.x}` reads the copy before all other keys ("0") or after them ("zz").
+  pure val COPIES: Set[str] = Set("chain", "hops", "loop", "inner", "above")
+
+  action runCopies(route: str, start: str, k: str): bool = {
+    // Only the lookup of a field that has something below it already can read a layer twice.
+    val isCycle = rule == "layersReadTwice" and route.in(Set("inner", "above"))
+    val copied = if (rule == "copyReadsFinal") [1, 1] else [1]
+    all {
+      phase == "edit",
+      layers == [],
+      // `a.x` is `[2]` in "above" without a reader, and with one the jar has `[1, 2]`. The text does not decide it, so the
+      // contract names no reader there.
+      route == "above" implies start == "",
+      phase' = "copies",
+      reference' = Map(
+        "name" -> route, "start" -> start, "kind" -> k, "outcome" -> if (isCycle) "cycle" else "value"
+      ),
+      xs' = if (isCycle) [] else if (route == "above") [2] else copied,
+      ys' = if (isCycle) [] else [1],
+      resolvedKeys' = resolvedKeys,
+      rule' = rule,
+      kind' = kind,
+      target' = target,
+      fbKind' = fbKind,
+      budgetLimit' = budgetLimit,
+      errKind' = errKind,
+      stepsUsed' = stepsUsed,
+      layers' = layers,
+    }
+  }
+
+  action runAnyCopies = {
+    nondet route = oneOf(COPIES)
+    nondet reader = oneOf(Set("", "0", "zz"))
+    nondet refKind = oneOf(Set("req", "opt"))
+    runCopies(route, reader, refKind)
+  }
+
+  action stepCopies = any {
+    setFallbackLit("b"),
+    runAnyCopies,
+    idle,
+  }
+
+  // An append is evaluated in the field that it is written in. So the copy has what that field has, for every reader,
+  // and no element is in either of them twice.
+  val copiedAppendAddsItsElementOnce: bool = (phase == "copies" and reference.get("outcome") == "value") implies and {
+    ys == [1],
+    reference.get("name") != "above" implies xs == ys,
+    xs.indices().forall(i => xs.indices().forall(j => xs[i] == xs[j] implies i == j)),
+  }
+
+  // The reference of an append is optional and reads lower layers only, so a copy of it closes no cycle.
+  val copiedAppendClosesNoCycle: bool = phase == "copies" implies reference.get("outcome") == "value"
+
   // What stands in a referenced list or object reads the final value of a field, also when that closes a cycle.
   val elementsReadFinal: bool = (phase == "list" and reference.get("name") != "own") implies and {
     reference.get("outcome") != "lower",
@@ -1050,7 +1125,8 @@ module config_resolution {
   // that refers to itself has the value below it or none, and only a field with nothing below it fails. In `x`, what
   // stands before the element of a layer comes from the layers strictly below that layer, down to the last "base".
   // After `runEntry`, `xs` holds the elements of `a.l`, whose layers are not in `layers`. `entryKeepsBelow` covers them.
-  // After `runStacks`, it holds those of a path, which `ownStackIsReadOnce` covers.
+  // After `runStacks`, it holds those of a path, which `ownStackIsReadOnce` covers, and after `runCopies` those of a
+  // copy, which `copiedAppendAddsItsElementOnce` covers.
   val selfRefReadsBelow: bool = and {
     KEYS.forall(k => (kind.get(k).in(Set("req", "opt")) and target.get(k) == k) implies and {
       (phase == "resolved" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb",
@@ -1058,7 +1134,7 @@ module config_resolution {
         implies (kind.get(k) == "opt" and resolvedKeys.get(k) == "absent"),
     }),
     errKind == "cycle" implies KEYS.exists(k => inReqCycle(k, kind, target) and fbKind.get(k) != "lit"),
-    not(phase.in(Set("entry", "stacks"))) implies xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
+    not(phase.in(Set("entry", "stacks", "copies"))) implies xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
       def isHidden(i) = layers.indices().exists(j => j > i and layers[j] == "base")
       val readable = layers.indices().filter(i => i + 1 < xs[p] and not(isHidden(i))).map(i => i + 1)
       xs.indices().filter(q => q < p and xs[q] != Y_ELEMENT).map(q => xs[q]) == readable
@@ -1139,6 +1215,7 @@ module config_resolution {
       and partialKeepsReference and childReadsFinal and elementsReadFinal and ownListLooksBack
       and pathReadsFinal and pathKeepsLookBack and entryAddsItsElementOnce and entryKeepsBelow
       and otherStacksKeepTheirLayers and ownStackIsReadOnce and completedAppendIsIsolated
+      and copiedAppendAddsItsElementOnce and copiedAppendClosesNoCycle
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
 
   run referencedObjectReadsLaterChildTest =
@@ -1292,6 +1369,39 @@ module config_resolution {
   run bugAppendReadsSiblingTest =
     initAppendReadsSibling.then(addLayer("append")).then(runConflictingAppend)
       .expect(not(completedAppendIsIsolated) and xs == [2, 1])
+
+  // `0 = ${a.x}, a = ${c}, a = {m = 1}, c = {x.k += 1} ${?a}`
+  run copiedAppendAddsItsElementOnceTest =
+    init.then(runCopies("chain", "0", "req"))
+      .expect(xs == [1] and ys == [1] and invariant)
+
+  // `zz = ${?a.x}, a = ${b}, a = {m = 1}, b = ${c}, c = {x.y.k += 1} ${?a}`
+  run copiedAppendBehindTwoReferencesAddsItsElementOnceTest =
+    init.then(setFallbackLit("b")).then(runCopies("hops", "zz", "opt"))
+      .expect(xs == [1] and ys == [1] and invariant)
+
+  // `0 = ${a.x}, a = {x = {}}, a = ${c}, c = {x.k += 1}, c = ${a}`
+  run copiedAppendOfFieldsThatReferToEachOtherTest =
+    init.then(runCopies("loop", "0", "req"))
+      .expect(xs == [1] and ys == [1] and invariant)
+
+  // `a = {v.k += 1}, a = ${a}, a = {x = ${a.v}}`
+  run copiedAppendInsideItsOwnObjectTest =
+    init.then(runCopies("inner", "", "req"))
+      .expect(xs == [1] and ys == [1] and invariant)
+
+  // `a = ${c}, c = {x.k += 1}, a = ${a}, a = {x.k += 2}`
+  run appendAboveACopiedOneClosesNoCycleTest =
+    init.then(runCopies("above", "", "req"))
+      .expect(xs == [2] and ys == [1] and invariant)
+
+  run bugCopyReadsFinalTest =
+    initCopyReadsFinal.then(runCopies("chain", "0", "req"))
+      .expect(not(copiedAppendAddsItsElementOnce) and copiedAppendClosesNoCycle and xs == [1, 1] and ys == [1])
+
+  run bugLayersReadTwiceTest =
+    initLayersReadTwice.then(runCopies("above", "", "req"))
+      .expect(not(copiedAppendClosesNoCycle) and copiedAppendAddsItsElementOnce)
 
   run resolvedChainTest =
     init
@@ -1559,7 +1669,7 @@ module config_resolution_induction {
 
   action init = any { model::init, anyDocument }
   action step = any { model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry,
-    model::runAnyStacks, model::runConflictingAppend }
+    model::runAnyStacks, model::runConflictingAppend, model::runAnyCopies }
 
   // Every state that is still being edited is one that `anyDocument` can choose.
   val editsStayDocuments: bool = model::phase == "edit" implies and {

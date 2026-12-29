@@ -21,6 +21,38 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::resolve::copy_form::{fraktor_config_domain::resolve::copy_form::CopyForm}::is_free_reference]:
+    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 22:2-24:3
+    Visibility: public -/
+def resolve.copy_form.CopyForm.is_free_reference
+  (is_around : Bool) (is_inside : Bool) : Result Bool := do
+  if is_around
+  then ok false
+  else ok (¬ is_inside)
+
+/-- [fraktor_config_domain::resolve::copy_form::{fraktor_config_domain::resolve::copy_form::CopyForm}::decide]:
+    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 30:2-38:3
+    Visibility: public -/
+def resolve.copy_form.CopyForm.decide
+  (is_free : Bool) (names_field : Bool) (holds_everywhere : Bool) :
+  Result resolve.copy_form.CopyForm
+  := do
+  if is_free
+  then ok resolve.copy_form.CopyForm.AsFound
+  else
+    if names_field
+    then
+      if holds_everywhere
+      then ok resolve.copy_form.CopyForm.AsFound
+      else
+        if holds_everywhere
+        then ok resolve.copy_form.CopyForm.Reference
+        else ok resolve.copy_form.CopyForm.InItsField
+    else
+      if holds_everywhere
+      then ok resolve.copy_form.CopyForm.Reference
+      else ok resolve.copy_form.CopyForm.InItsField
+
 /-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::new]:
     Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 17:2-19:3
     Visibility: public -/
@@ -428,6 +460,56 @@ def resolve.stack_exhaustion.StackExhaustion.ends
   match stack with
   | none => ok false
   | some place => ok (place = self.owner)
+
+/-- [fraktor_config_domain::resolve::stack_scope::{fraktor_config_domain::resolve::stack_scope::StackScope}::document]:
+    Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 24:2-26:3
+    Visibility: public -/
+def resolve.stack_scope.StackScope.document
+  : Result resolve.stack_scope.StackScope := do
+  ok { copy_start := 0#usize, walk_start := 0#usize }
+
+/-- [fraktor_config_domain::resolve::stack_scope::{fraktor_config_domain::resolve::stack_scope::StackScope}::copied]:
+    Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 30:2-32:3
+    Visibility: public -/
+def resolve.stack_scope.StackScope.copied
+  (depth : Std.Usize) : Result resolve.stack_scope.StackScope := do
+  ok { copy_start := depth, walk_start := depth }
+
+/-- [fraktor_config_domain::resolve::stack_scope::{fraktor_config_domain::resolve::stack_scope::StackScope}::walk]:
+    Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 36:2-38:3
+    Visibility: public -/
+def resolve.stack_scope.StackScope.walk
+  (self : resolve.stack_scope.StackScope) (depth : Std.Usize) :
+  Result resolve.stack_scope.StackScope
+  := do
+  ok { self with walk_start := depth }
+
+/-- [fraktor_config_domain::resolve::stack_scope::{fraktor_config_domain::resolve::stack_scope::StackScope}::around]:
+    Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 44:2-52:3
+    Visibility: public -/
+def resolve.stack_scope.StackScope.around
+  (self : resolve.stack_scope.StackScope) (place : Std.Usize)
+  (is_around : Bool) (looks_back : Bool) (has_below : Bool) :
+  Result resolve.around_layer.AroundLayer
+  := do
+  if place < self.copy_start
+  then ok resolve.around_layer.AroundLayer.Skipped
+  else
+    if is_around
+    then
+      if place < self.walk_start
+      then
+        if has_below
+        then ok resolve.around_layer.AroundLayer.Skipped
+        else
+          if looks_back
+          then ok resolve.around_layer.AroundLayer.Ends
+          else ok resolve.around_layer.AroundLayer.Adds
+      else
+        if looks_back
+        then ok resolve.around_layer.AroundLayer.Ends
+        else ok resolve.around_layer.AroundLayer.Adds
+    else ok resolve.around_layer.AroundLayer.Skipped
 
 /-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::below]:
     Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 20:2-26:3

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186, #3512, #3513,
-//! #3531).
+//! #3531, #3541).
 
 use fraktor_config_domain::resolve::{
-  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ObjectCarriers, PathWalk,
-  ReferenceChain, ResolveVerdict, StackExhaustion, StackWindow, VisitError, VisitStack,
+  AroundLayer, CopyForm, CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility,
+  ObjectCarriers, PathWalk, ReferenceChain, ResolveVerdict, StackExhaustion, StackScope, StackWindow, VisitError,
+  VisitStack,
 };
 
 #[test]
@@ -333,4 +334,51 @@ fn a_self_reference_ends_the_merge_stack_it_stands_in_and_no_other() {
     }
     assert!(!mark.ends(None), "a concatenation is no merge stack, so the mark of {owner} goes on to the one around it");
   }
+}
+
+#[test]
+fn a_copied_value_gets_nothing_from_a_layer_outside_of_it() {
+  for depth in [0, 1, 3, usize::MAX] {
+    for place in [0, 1, 2, 3, 4, usize::MAX] {
+      for flags in 0..8_u8 {
+        let (is_around, looks_back, has_below) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+        let layer = StackScope::copied(depth).around(place, is_around, looks_back, has_below);
+        let expected = match (place >= depth && is_around, looks_back) {
+          | (false, _) => AroundLayer::Skipped,
+          | (true, true) => AroundLayer::Ends,
+          | (true, false) => AroundLayer::Adds,
+        };
+        assert_eq!(layer, expected, "a copy at {depth}, the layer {place}, {flags:03b}");
+      }
+    }
+  }
+}
+
+#[test]
+fn a_walk_gets_a_layer_from_before_it_only_with_nothing_below() {
+  let walk = StackScope::copied(1).walk(3);
+  let adds = |has_below: bool| [0, 1, 2, 3, 4].map(|place| walk.around(place, true, false, has_below));
+  let (skipped, added) = (AroundLayer::Skipped, AroundLayer::Adds);
+  assert_eq!(adds(false), [skipped, added, added, added, added], "only the layer from before the copy is left out");
+  assert_eq!(adds(true), [skipped, skipped, skipped, added, added]);
+  assert_eq!(StackScope::document().around(0, true, true, true), AroundLayer::Ends);
+}
+
+#[test]
+fn a_value_that_depends_on_its_field_never_leaves_it_without_the_field() {
+  for flags in 0..8_u8 {
+    let (is_free, names_field, holds_everywhere) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+    let form = CopyForm::decide(is_free, names_field, holds_everywhere);
+    let expected = match (is_free, holds_everywhere) {
+      | (true, _) => CopyForm::AsFound,
+      | (false, true) if names_field => CopyForm::AsFound,
+      | (false, true) => CopyForm::Reference,
+      | (false, false) => CopyForm::InItsField,
+    };
+    assert_eq!(form, expected, "{flags:03b}");
+  }
+  for (is_around, is_inside) in [(true, false), (false, true), (true, true)] {
+    assert!(!CopyForm::is_free_reference(is_around, is_inside));
+  }
+  assert!(CopyForm::is_free_reference(false, false));
 }

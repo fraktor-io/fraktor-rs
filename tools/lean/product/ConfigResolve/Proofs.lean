@@ -4,11 +4,12 @@ import ConfigResolve.Spec
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
 `ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
 `LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512;
-`ObjectCarriers`, #3513; `StackExhaustion`, #3531).
+`ObjectCarriers`, #3513; `StackExhaustion`, #3531; `StackScope`, `CopyForm`, #3541).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
 `lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`,
-`entryKeepsBelow`, `otherStacksKeepTheirLayers` and `ownStackIsReadOnce` in
+`entryKeepsBelow`, `otherStacksKeepTheirLayers`, `ownStackIsReadOnce`, `copiedAppendAddsItsElementOnce` and
+`copiedAppendClosesNoCycle` in
 `crates/config/kernel/specs/interface/config_resolution_contract.qnt`.
 
 Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
@@ -685,7 +686,8 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.lookup_visibility resolve.object_carriers resolve.path_walk resolve.stack_exhaustion resolve.reference_chain Visibility
+open resolve.around_layer resolve.copy_form resolve.lookup_visibility resolve.object_carriers resolve.path_walk
+  resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
 
 /-- Apply the extracted accumulator from the outermost layer inward. -/
 def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
@@ -1184,5 +1186,212 @@ theorem own_stack_is_read_once (owner : Std.Usize) (above : List (List Std.Usize
   refine ⟨read, outer, hm, Nat.le_of_not_lt fun h => ?_, fun h => ((houter owner).mp h).2 rfl⟩
   have := ((hread _).mp h).2 owners (by simp [List.take_append, List.take_of_length_le]) owner own
   exact this rfl
+
+/-- For every scope and every layer: only a layer around the field adds something, never one from before a copy, and one
+    from before a walk only when nothing stands below the reference yet. -/
+theorem around_layer_spec (scope : StackScope) (place : Std.Usize) (isAround looksBack hasBelow : Bool) :
+    ∃ layer, scope.around place isAround looksBack hasBelow = ok layer ∧
+      (layer ≠ AroundLayer.Skipped ↔
+        isAround = true ∧ scope.copy_start ≤ place ∧ (scope.walk_start ≤ place ∨ hasBelow = false)) ∧
+      (layer = AroundLayer.Ends → looksBack = true) ∧ (layer = AroundLayer.Adds → looksBack = false) := by
+  have hcopy : ¬ place < scope.copy_start ↔ scope.copy_start ≤ place := not_lt
+  have hwalk : ¬ place < scope.walk_start ↔ scope.walk_start ≤ place := not_lt
+  by_cases hc : place < scope.copy_start <;> by_cases hw : place < scope.walk_start <;>
+    cases isAround <;> cases looksBack <;> cases hasBelow <;>
+    simp [StackScope.around, hc, hw, ← hcopy, ← hwalk]
+
+/-- Add the layers around a merge stack to what stands below its reference, with the extracted judgment. -/
+def addOuter {α : Type} (scope : StackScope) (below : List α) : List (OuterLayer α) → Result (List α)
+  | [] => ok below
+  | layer :: outer => do
+    let adds ← scope.around layer.place layer.isAround layer.looksBack (!below.isEmpty)
+    match adds with
+    | AroundLayer.Skipped => addOuter scope below outer
+    | AroundLayer.Ends => ok below
+    | AroundLayer.Adds => addOuter scope (below ++ layer.share) outer
+
+/-- A scope in which exactly the layers of `isRead` take part reads the whole stack of those layers. -/
+private theorem add_outer_from {α : Type} (scope : StackScope) (isRead : Std.Usize → Prop) [DecidablePred isRead]
+    (outer : List (OuterLayer α)) :
+    ∀ below : List α,
+      (∀ place isAround looksBack, ∀ more : List α, scope.around place isAround looksBack (!(below ++ more).isEmpty) =
+        ok (if isRead place ∧ isAround = true then (if looksBack then AroundLayer.Ends else AroundLayer.Adds)
+          else AroundLayer.Skipped)) →
+      addOuter scope below outer = ok (wholeStack below (outer.filter fun layer => isRead layer.place)) := by
+  induction outer with
+  | nil => intro below _; rfl
+  | cons layer outer ih =>
+    intro below h
+    have hlayer := h layer.place layer.isAround layer.looksBack []
+    rw [List.append_nil] at hlayer
+    have hmore := ih (below ++ layer.share) fun place isAround looksBack more => by
+      rw [List.append_assoc]
+      exact h place isAround looksBack (layer.share ++ more)
+    by_cases hp : isRead layer.place <;> cases ha : layer.isAround <;> cases hl : layer.looksBack <;>
+      rw [ha, hl] at hlayer <;> simp [addOuter, hlayer, hp, ha, hl, wholeStack, ih below h, hmore]
+
+/-- A copied value is evaluated in its own field: for every list of active layers, it reads exactly the stack that it
+    has without the layers from before the copy (`copiedAppendAddsItsElementOnce`). -/
+theorem copied_value_reads_its_own_stack {α : Type} (depth : Std.Usize) (below : List α)
+    (outer : List (OuterLayer α)) :
+    ∃ scope, StackScope.copied depth = ok scope ∧
+      addOuter scope below outer = ok (wholeStack below (outer.filter fun layer => depth ≤ layer.place)) := by
+  refine ⟨⟨depth, depth⟩, rfl, add_outer_from _ (depth ≤ ·) outer below fun place isAround looksBack more => ?_⟩
+  by_cases hp : place < depth
+  · rw [ite_eq_right fun h => not_le.mpr hp h.1]
+    simp [StackScope.around, hp]
+  · cases isAround <;> cases looksBack <;> simp [StackScope.around, hp, not_lt.mp hp]
+
+/-- The scope of a walk that starts at `start`, in a value that was copied at `copy`. -/
+def walkScope (copy start : Std.Usize) : Result StackScope := do
+  let scope ← StackScope.copied copy
+  scope.walk start
+
+/-- A lookup that has found something below the reference reads it with the layers of the walk alone. So it reads no
+    layer twice, whatever was active before (`copiedAppendClosesNoCycle`). -/
+theorem walk_with_layers_below_reads_no_other {α : Type} (copy start : Std.Usize) (below : List α)
+    (outer : List (OuterLayer α)) (found : below ≠ []) :
+    ∃ scope, walkScope copy start = ok scope ∧ addOuter scope below outer =
+      ok (wholeStack below (outer.filter fun layer => copy ≤ layer.place ∧ start ≤ layer.place)) := by
+  refine ⟨⟨copy, start⟩, by simp [walkScope, StackScope.copied, StackScope.walk],
+    add_outer_from _ (fun place => copy ≤ place ∧ start ≤ place) outer below
+    fun place isAround looksBack more => ?_⟩
+  have hsome : (!(below ++ more).isEmpty) = true := by simp [found]
+  rw [hsome]
+  by_cases hc : place < copy
+  · rw [ite_eq_right fun h => not_le.mpr hc h.1.1]
+    simp [StackScope.around, hc]
+  · by_cases hs : place < start
+    · rw [ite_eq_right fun h => not_le.mpr hs h.1.2]
+      cases isAround <;> simp [StackScope.around, hc, hs]
+    · cases isAround <;> cases looksBack <;> simp [StackScope.around, hc, hs, not_lt.mp hc, not_lt.mp hs]
+
+/-- A lookup that has found nothing below the reference takes the share of one layer from before the walk at most. -/
+theorem walk_takes_one_share_from_before {α : Type} (copy start : Std.Usize) (outer : List (OuterLayer α))
+    (before : ∀ layer ∈ outer, layer.place < start) :
+    ∃ scope read, walkScope copy start = ok scope ∧ addOuter scope [] outer = ok read ∧
+      (read = [] ∨ ∃ layer ∈ outer, copy ≤ layer.place ∧ layer.isAround = true ∧ read = layer.share) := by
+  refine ⟨⟨copy, start⟩, ?_⟩
+  suffices h : ∃ read, addOuter ⟨copy, start⟩ [] outer = ok read ∧
+      (read = [] ∨ ∃ layer ∈ outer, copy ≤ layer.place ∧ layer.isAround = true ∧ read = layer.share) by
+    obtain ⟨read, h⟩ := h
+    exact ⟨read, by simp [walkScope, StackScope.copied, StackScope.walk], h⟩
+  induction outer with
+  | nil => exact ⟨[], rfl, Or.inl rfl⟩
+  | cons layer outer ih =>
+    obtain ⟨read, hread, hshare⟩ := ih fun other hmem => before other (List.mem_cons_of_mem _ hmem)
+    have hrest : read = [] ∨ ∃ other ∈ layer :: outer,
+        copy ≤ other.place ∧ other.isAround = true ∧ read = other.share :=
+      hshare.imp_right fun ⟨other, hmem, h⟩ => ⟨other, List.mem_cons_of_mem _ hmem, h⟩
+    by_cases hc : layer.place < copy
+    · exact ⟨read, by simp [addOuter, StackScope.around, hc, hread], hrest⟩
+    cases ha : layer.isAround with
+    | false => exact ⟨read, by simp [addOuter, StackScope.around, hc, ha, hread], hrest⟩
+    | true =>
+      cases hl : layer.looksBack with
+      | true => exact ⟨[], by simp [addOuter, StackScope.around, hc, ha, hl], Or.inl rfl⟩
+      | false =>
+        by_cases hs : layer.share = []
+        · exact ⟨read, by simp [addOuter, StackScope.around, hc, ha, hl, hs, hread], hrest⟩
+        · refine ⟨layer.share, ?_, Or.inr ⟨layer, List.mem_cons_self, not_lt.mp hc, ha, rfl⟩⟩
+          obtain ⟨scope, hscope, hadd⟩ := walk_with_layers_below_reads_no_other copy start layer.share outer hs
+          obtain rfl : (⟨copy, start⟩ : StackScope) = scope := by
+            simpa [walkScope, StackScope.copied, StackScope.walk] using hscope
+          have hnone : (outer.filter fun other => copy ≤ other.place ∧ start ≤ other.place) = [] := by
+            rw [List.filter_eq_nil_iff]
+            intro other hmem h
+            exact not_le.mpr (before other (List.mem_cons_of_mem _ hmem)) (of_decide_eq_true h).2
+          rw [hnone] at hadd
+          simp [addOuter, StackScope.around, hc, ha, hl, hadd, wholeStack]
+
+/-- Every lookup, whatever stands below the reference: it reads its stack with the layers of the walk (`inner`), and
+    only when these hold nothing, the share of one layer from before it. The layers of a walk are pushed after the ones
+    from before, so `inner ++ before` is every list of active layers, the innermost first. -/
+theorem walk_reads_its_layers_then_one_share_from_before {α : Type} (copy start : Std.Usize)
+    (inner before : List (OuterLayer α)) (hinner : ∀ layer ∈ inner, start ≤ layer.place)
+    (hbefore : ∀ layer ∈ before, layer.place < start) (below : List α) :
+    ∃ scope read, walkScope copy start = ok scope ∧ addOuter scope below (inner ++ before) = ok read ∧
+      (read = wholeStack below (inner.filter fun layer => copy ≤ layer.place) ∨
+        wholeStack below (inner.filter fun layer => copy ≤ layer.place) = [] ∧
+          ∃ layer ∈ before, copy ≤ layer.place ∧ layer.isAround = true ∧ read = layer.share) := by
+  refine ⟨⟨copy, start⟩, ?_⟩
+  suffices h : ∃ read, addOuter ⟨copy, start⟩ below (inner ++ before) = ok read ∧
+      (read = wholeStack below (inner.filter fun layer => copy ≤ layer.place) ∨
+        wholeStack below (inner.filter fun layer => copy ≤ layer.place) = [] ∧
+          ∃ layer ∈ before, copy ≤ layer.place ∧ layer.isAround = true ∧ read = layer.share) by
+    obtain ⟨read, h⟩ := h
+    exact ⟨read, by simp [walkScope, StackScope.copied, StackScope.walk], h⟩
+  have hscope : ∀ scope, walkScope copy start = ok scope → (⟨copy, start⟩ : StackScope) = scope := by
+    intro scope h
+    simpa [walkScope, StackScope.copied, StackScope.walk] using h
+  induction inner generalizing below with
+  | nil =>
+    by_cases hb : below = []
+    · subst hb
+      obtain ⟨scope, read, hs, hread, hshare⟩ := walk_takes_one_share_from_before copy start before hbefore
+      obtain rfl := hscope scope hs
+      exact ⟨read, hread, hshare.imp_right fun h => ⟨rfl, h⟩⟩
+    · obtain ⟨scope, hs, hread⟩ := walk_with_layers_below_reads_no_other copy start below before hb
+      obtain rfl := hscope scope hs
+      have hnone : (before.filter fun layer => copy ≤ layer.place ∧ start ≤ layer.place) = [] := by
+        rw [List.filter_eq_nil_iff]
+        intro layer hmem h
+        exact not_le.mpr (hbefore layer hmem) (of_decide_eq_true h).2
+      rw [hnone] at hread
+      exact ⟨below, hread, Or.inl rfl⟩
+  | cons layer inner ih =>
+    have ih := ih fun other hmem => hinner other (List.mem_cons_of_mem _ hmem)
+    have hs : ¬ layer.place < start := not_lt.mpr (hinner layer List.mem_cons_self)
+    by_cases hc : layer.place < copy
+    · rw [List.filter_cons_of_neg (by simpa using hc)]
+      simpa [addOuter, StackScope.around, hc] using ih below
+    · rw [List.filter_cons_of_pos (by simpa using hc)]
+      cases ha : layer.isAround <;> cases hl : layer.looksBack
+      · simpa [addOuter, StackScope.around, hc, hs, ha, wholeStack] using ih below
+      · simpa [addOuter, StackScope.around, hc, hs, ha, wholeStack] using ih below
+      · simpa [addOuter, StackScope.around, hc, hs, ha, hl, wholeStack] using ih (below ++ layer.share)
+      · exact ⟨below, by simp [addOuter, StackScope.around, hc, hs, ha, hl], Or.inl (by simp [wholeStack, ha, hl])⟩
+
+/-- A reference in a field means the same everywhere exactly when no field is inside both of them
+    (HOCON.md:669-678: only a reference to the field itself or into it looks back). -/
+theorem free_reference_iff_no_field_in_common {α : Type} [DecidableEq α] (path target : List α) :
+    ∃ free, CopyForm.is_free_reference (decide (target <+: path)) (decide (path <+: target)) = ok free ∧
+      (free = true ↔ ¬ ∃ field, path <+: field ∧ target <+: field) := by
+  have hcommon : (∃ field, path <+: field ∧ target <+: field) ↔ target <+: path ∨ path <+: target := by
+    constructor
+    · rintro ⟨field, hpath, htarget⟩
+      exact List.prefix_or_prefix_of_prefix htarget hpath
+    · rintro (h | h)
+      · exact ⟨path, List.prefix_rfl, h⟩
+      · exact ⟨target, h, List.prefix_rfl⟩
+  rw [hcommon]
+  by_cases ht : target <+: path <;> by_cases hp : path <+: target <;> simp [CopyForm.is_free_reference, ht, hp]
+
+/-- What a reader has of a value that a lookup handed on in the given form. `written` is what the value itself means
+    in a field, and `final` what a reference to its field means there. -/
+def readCopy {Field Value : Type} (written final : Field → Value) (owner reader : Field) : CopyForm → Value
+  | .AsFound => written reader
+  | .Reference => final reader
+  | .InItsField => written owner
+
+/-- Whatever form is chosen, every reader has the value as it is in the field that it is written in
+    (`copiedAppendAddsItsElementOnce`). The three assumptions are what the three flags mean. -/
+theorem copy_has_the_value_of_its_field {Field Value : Type} (written final : Field → Value) (owner : Field)
+    (isFree namesField holdsEverywhere : Bool)
+    (free : isFree = true → ∀ reader, written reader = written owner)
+    (names : namesField = true → ∀ reader, written reader = final reader)
+    (everywhere : holdsEverywhere = true → ∀ reader, final reader = written owner) :
+    ∃ form, CopyForm.decide isFree namesField holdsEverywhere = ok form ∧
+      ∀ reader, readCopy written final owner reader form = written owner := by
+  cases isFree with
+  | true => exact ⟨.AsFound, by simp [CopyForm.decide], free rfl⟩
+  | false =>
+    cases holdsEverywhere with
+    | false => exact ⟨.InItsField, by cases namesField <;> simp [CopyForm.decide], fun _ => rfl⟩
+    | true =>
+      cases namesField with
+      | true =>
+        exact ⟨.AsFound, by simp [CopyForm.decide], fun reader => (names rfl reader).trans (everywhere rfl reader)⟩
+      | false => exact ⟨.Reference, by simp [CopyForm.decide], everywhere rfl⟩
 
 end fraktor_config_domain

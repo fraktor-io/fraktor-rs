@@ -1119,7 +1119,14 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#exhaustion_ends_iff_own_stack",
       "tools/lean/product/ConfigResolve/Proofs.lean#merge_reads_up_to_its_own_self_reference",
       "tools/lean/product/ConfigResolve/Proofs.lean#other_stacks_keep_their_layers",
-      "tools/lean/product/ConfigResolve/Proofs.lean#own_stack_is_read_once"
+      "tools/lean/product/ConfigResolve/Proofs.lean#own_stack_is_read_once",
+      "tools/lean/product/ConfigResolve/Proofs.lean#around_layer_spec",
+      "tools/lean/product/ConfigResolve/Proofs.lean#copied_value_reads_its_own_stack",
+      "tools/lean/product/ConfigResolve/Proofs.lean#walk_with_layers_below_reads_no_other",
+      "tools/lean/product/ConfigResolve/Proofs.lean#walk_takes_one_share_from_before",
+      "tools/lean/product/ConfigResolve/Proofs.lean#walk_reads_its_layers_then_one_share_from_before",
+      "tools/lean/product/ConfigResolve/Proofs.lean#free_reference_iff_no_field_in_common",
+      "tools/lean/product/ConfigResolve/Proofs.lean#copy_has_the_value_of_its_field"
     ],
     "mbt": [
       "config-resolution",
@@ -1127,7 +1134,8 @@
       "config-resolution-list",
       "config-resolution-path",
       "config-resolution-entry",
-      "config-resolution-stacks"
+      "config-resolution-stacks",
+      "config-resolution-copies"
     ],
     "quint": [
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#noPartialSuccess",
@@ -1144,7 +1152,9 @@
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#entryAddsItsElementOnce",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#entryKeepsBelow",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#otherStacksKeepTheirLayers",
-      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#ownStackIsReadOnce"
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#ownStackIsReadOnce",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#copiedAppendAddsItsElementOnce",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#copiedAppendClosesNoCycle"
     ],
     "scope": "Lazy HOCON substitution resolution with cycle detection, optional omission, and expansion budgets (#1013)."
   },
@@ -1250,9 +1260,16 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#exhaustion_ends_iff_own_stack",
       "tools/lean/product/ConfigResolve/Proofs.lean#merge_reads_up_to_its_own_self_reference",
       "tools/lean/product/ConfigResolve/Proofs.lean#other_stacks_keep_their_layers",
-      "tools/lean/product/ConfigResolve/Proofs.lean#own_stack_is_read_once"
+      "tools/lean/product/ConfigResolve/Proofs.lean#own_stack_is_read_once",
+      "tools/lean/product/ConfigResolve/Proofs.lean#around_layer_spec",
+      "tools/lean/product/ConfigResolve/Proofs.lean#copied_value_reads_its_own_stack",
+      "tools/lean/product/ConfigResolve/Proofs.lean#walk_with_layers_below_reads_no_other",
+      "tools/lean/product/ConfigResolve/Proofs.lean#walk_takes_one_share_from_before",
+      "tools/lean/product/ConfigResolve/Proofs.lean#walk_reads_its_layers_then_one_share_from_before",
+      "tools/lean/product/ConfigResolve/Proofs.lean#free_reference_iff_no_field_in_common",
+      "tools/lean/product/ConfigResolve/Proofs.lean#copy_has_the_value_of_its_field"
     ],
-    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128), visibility of merge layers and cached entries (#1015), where a chain of references starts (#3501), which layers a path leaves behind (#3512), which layers an object is the value of (#3513), and which merge stack a self-reference ends (#3531)."
+    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128), visibility of merge layers and cached entries (#1015), where a chain of references starts (#3501), which layers a path leaves behind (#3512), which layers an object is the value of (#3513), which merge stack a self-reference ends (#3531), and in which field a copied value is evaluated (#3541)."
   },
   "config-units-domain": {
     "lean": [

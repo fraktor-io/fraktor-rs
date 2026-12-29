@@ -615,6 +615,9 @@ fn push_visible_layer<'a>(layers: &mut Vec<&'a ConfigValue>, merged: ValueKind, 
   if let ConfigValue::Unresolved(Unresolved::DelayedMerge(stack, _)) = value {
     return stack.iter().fold(merged, |merged, layer| push_visible_layer(layers, merged, layer));
   }
+  if let ConfigValue::Unresolved(Unresolved::Copied { value, .. }) = value {
+    return push_visible_layer(layers, merged, value);
+  }
   let decision = MergeDecision::decide(merged, value.value_kind());
   if matches!(decision, MergeDecision::TakeFallback | MergeDecision::MergeObjects | MergeDecision::DelayMerge) {
     layers.push(value);
