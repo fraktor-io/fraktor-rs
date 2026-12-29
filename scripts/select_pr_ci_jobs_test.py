@@ -775,6 +775,7 @@ DOCS_SKIPPED_JOBS = (
     "fast-gates",
     "merge-group-preflight",
     "merge-group-tests",
+    "itf-cache-verify",
     "itf-mbt",
     "quint-pr-checks",
     "quint-parts",
@@ -930,6 +931,9 @@ class CiWorkflowWiringTests(unittest.TestCase):
         pr_ctx = _context("pull_request", all_false, "all", "false")
         pr_draft_ctx = {**pr_ctx, "github.event.pull_request.draft": "true"}
         pr_docs_ctx = _context("pull_request", all_false, "all", "true")
+
+        # itf-cache-verify checks the cache that itf-mbt replays, so both have one condition.
+        self.assertEqual(self.jobs["itf-cache-verify"]["if"], self.jobs["itf-mbt"]["if"])
 
         # Ready non-docs pull_request runs itf-mbt and skips legacy quint-parts / quint.
         self.assertTrue(self._runs("itf-mbt", pr_ctx))

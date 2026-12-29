@@ -155,6 +155,7 @@ pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentr
 pub const CI_ONLY: &[&str] = &[
   "pr-ci-jobs",
   "schedule-gate",
+  "itf-cache-verify",
   "itf-mbt",
   "quint-pr-checks",
   "quint-parts",
@@ -466,7 +467,8 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
     .chain(ROUTED.iter().map(|(file, ..)| *file))
     .chain(CONTROL_PLANE.iter().map(|(file, _)| *file))
 }
-/// ci.yml's itf-mbt runs cached ITF MBT replay on every Ready non-docs pull request (#2879).
+/// ci.yml's itf-mbt runs cached ITF MBT replay, and itf-cache-verify checks the replayed cache, on
+/// every Ready non-docs pull request (#2879).
 pub const ITF_MBT_IF: &str = "${{ !cancelled() && github.event_name == 'pull_request' && \
                               needs.pr-ci-jobs.outputs.docs-only != 'true' && \
                               !github.event.pull_request.draft }}";

@@ -141,8 +141,18 @@ inductive evidence_policy.MergeGroupTestsVerdict where
 | MissingShard1 : evidence_policy.MergeGroupTestsVerdict
 | MissingShard2 : evidence_policy.MergeGroupTestsVerdict
 
+/-- [xtask_domain::evidence_policy::ItfMbtVerdict]
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 108:0-114:1
+    Visibility: public -/
+@[discriminant isize]
+inductive evidence_policy.ItfMbtVerdict where
+| Ok : evidence_policy.ItfMbtVerdict
+| MalformedShard : evidence_policy.ItfMbtVerdict
+| MissingAll : evidence_policy.ItfMbtVerdict
+| MissingShard : Std.U8 → evidence_policy.ItfMbtVerdict
+
 /-- [xtask_domain::evidence_policy::QuintShardsVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 108:0-113:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 117:0-122:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.QuintShardsVerdict where

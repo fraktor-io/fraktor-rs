@@ -7,7 +7,7 @@
 pub const SHARDS: usize = 6;
 
 /// The matrix of the `itf-mbt` job has the same number of shards.
-pub const CACHED_SHARDS: usize = 2;
+pub const CACHED_SHARDS: usize = 4;
 
 /// The shard of the `quint` job that runs a suite.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,11 +20,15 @@ pub enum Shards {
 /// The crates that a suite tests.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Group {
-  /// Also `tools/kernel-source-tests`, which compiles the sources of the actor kernel.
   Actor,
+  /// The crates `crates/actor/adaptor-*`.
+  ActorAdaptor,
+  ActorTyped,
   Config,
   Coordination,
   Edge,
+  /// `tools/kernel-source-tests`, which compiles the sources of the actor kernel.
+  KernelSource,
   Persistence,
   Remote,
   Stream,
@@ -33,13 +37,15 @@ pub enum Group {
 }
 
 impl Group {
-  /// The shard of the `itf-mbt` job that runs the group. No suite is built on both shards, and both
-  /// take about as long: shard 1 also checks the trace cache. Coordination needs the actor kernel
-  /// without features, which only the actor crates build too.
+  /// The shard of the `itf-mbt` job that runs the group. No suite is built on two shards. The
+  /// groups are placed so that all shards take about as long. Coordination stays with the actor
+  /// crates, because both need the actor kernel without features.
   pub const fn cached_shard(self) -> usize {
     match self {
-      | Self::Config | Self::Edge | Self::Persistence | Self::Remote | Self::Stream | Self::Tools => 1,
-      | Self::Actor | Self::Coordination => 2,
+      | Self::ActorAdaptor | Self::Edge | Self::Remote => 1,
+      | Self::Actor | Self::Coordination | Self::Stream => 2,
+      | Self::ActorTyped | Self::Persistence => 3,
+      | Self::Config | Self::KernelSource | Self::Tools => 4,
     }
   }
 }

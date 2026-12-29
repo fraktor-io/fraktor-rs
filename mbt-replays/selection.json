@@ -17,6 +17,7 @@
     "selection-missing-syn-checker",
     "selection-missing-quint-shards-step",
     "selection-missing-macos-platform",
+    "selection-missing-itf-cache-verify",
     "selection-missing-itf-mbt",
     "selection-missing-itf-mbt-shard",
     "selection-failed-itf-mbt",

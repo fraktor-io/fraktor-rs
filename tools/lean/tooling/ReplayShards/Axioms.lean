@@ -6,7 +6,6 @@ import ReplayShards
 #print axioms ReplayShards.Proofs.cached_unique
 #print axioms ReplayShards.Proofs.cached_outside_matrix
 #print axioms ReplayShards.Proofs.cached_has_group_iff
-#print axioms ReplayShards.Proofs.cached_second_runs_the_rest
 #print axioms ReplayShards.Proofs.cached_shards_run_the_table
 #print axioms ReplayShards.Proofs.owner_runs_alone
 #print axioms ReplayShards.Proofs.no_owner_runs_everywhere

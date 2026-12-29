@@ -16,6 +16,10 @@ module selection {
     // Conclusion of each shard of `Run CI / itf-mbt` (#3430): "success", "failure" or "skipped".
     itfMbtShard1: str,
     itfMbtShard2: str,
+    itfMbtShard3: str,
+    itfMbtShard4: str,
+    // Conclusion of `Run CI / itf-cache-verify`, the 1:1 coverage check of the cache that itf-mbt reads.
+    itfCacheVerify: str,
     quintPrChecksRequired: bool,
     // Conclusion of `Run CI / quint-pr-checks`.
     quintPrChecks: str,
@@ -38,7 +42,11 @@ module selection {
   pure def needsQuintPrChecks(c: Case): bool =
     needsPrProductFull(c) and c.quintPrChecksRequired
 
-  pure def itfMbtShards(c: Case): Set[str] = Set(c.itfMbtShard1, c.itfMbtShard2)
+  pure def itfMbtShards(c: Case): Set[str] =
+    Set(c.itfMbtShard1, c.itfMbtShard2, c.itfMbtShard3, c.itfMbtShard4)
+
+  // Conclusions that fail the audit whatever the route needs.
+  pure def itfConclusions(c: Case): Set[str] = itfMbtShards(c).union(Set(c.itfCacheVerify))
 
   pure def needsMergeGroupPipeline(c: Case): bool =
     c.route != "docs" and c.stage == "group"
@@ -52,10 +60,11 @@ module selection {
   pure def verdict(c: Case): str =
     if (not(c.bindingOk)) "invalid-binding"
     else if (not(c.parentsOk)) "invalid-git-parents"
-    else if (not(c.allRowsPassed) or itfMbtShards(c).contains("failure") or c.quintPrChecks == "failure") "failed-obligation"
+    else if (not(c.allRowsPassed) or itfConclusions(c).contains("failure") or c.quintPrChecks == "failure") "failed-obligation"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupPreflightOk)) "missing-merge-group-preflight"
     else if (needsSynChecker(c) and not(c.synCheckerOk)) "missing-syn-checker"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupTestsOk)) "missing-merge-group-tests"
+    else if (needsPrProductFull(c) and c.itfCacheVerify == "skipped") "missing-itf-cache-verify"
     else if (needsPrProductFull(c) and itfMbtShards(c).contains("skipped")) "missing-itf-mbt"
     else if (needsQuintPrChecks(c) and c.quintPrChecks == "skipped") "missing-quint-pr-checks"
     else if (needsQuintShardsStep(c) and not(c.quintShardsStepOk)) "missing-quint-shards-step"
@@ -80,6 +89,9 @@ module selection {
     execHostMacOk: true,
     itfMbtShard1: "success",
     itfMbtShard2: "success",
+    itfMbtShard3: "success",
+    itfMbtShard4: "success",
+    itfCacheVerify: "success",
     quintPrChecksRequired: false,
     quintPrChecks: "skipped",
     liveQuint: "none",
@@ -101,6 +113,18 @@ module selection {
     execHostMacOk: false,
     itfMbtShard1: "skipped",
     itfMbtShard2: "skipped",
+    itfMbtShard3: "skipped",
+    itfMbtShard4: "skipped",
+    itfCacheVerify: "skipped",
+  }
+
+  // The cache was verified, and no shard replayed it.
+  pure val withoutItfMbt: Case = {
+    ...readyProduct,
+    itfMbtShard1: "skipped",
+    itfMbtShard2: "skipped",
+    itfMbtShard3: "skipped",
+    itfMbtShard4: "skipped",
   }
 
   pure val productGroup: Case = {
@@ -157,11 +181,11 @@ module selection {
     // 20: Pure existing product-crate ready PR legitimately skips check-tools and omits quint-shards* obligations.
     { ...readyProduct, checkToolsRequired: false, quintShardsStepOk: false },
     // 21: itf-mbt did not run on a ready product PR.
-    { ...readyProduct, itfMbtShard1: "skipped", itfMbtShard2: "skipped" },
+    withoutItfMbt,
     // 22: Shard 1 of itf-mbt failed.
     { ...readyProduct, itfMbtShard1: "failure" },
     // 23: A complete live matrix is no substitute for itf-mbt.
-    { ...readyProduct, itfMbtShard1: "skipped", itfMbtShard2: "skipped", liveQuint: "ran" },
+    { ...withoutItfMbt, liveQuint: "ran" },
     // 24: The change selects quint-pr-checks, and it passed.
     { ...readyProduct, quintPrChecksRequired: true, quintPrChecks: "success" },
     // 25: The change selects quint-pr-checks, and it did not run.
@@ -176,12 +200,24 @@ module selection {
     { ...productGroup, liveQuint: "ran" },
     // 30: A live matrix in a merge_group is missing a shard.
     { ...productGroup, liveQuint: "ran", shardsOk: false },
-    // 31: Shard 1 of itf-mbt did not run, and shard 2 passed.
+    // 31: Shard 1 of itf-mbt did not run, and the other shards passed.
     { ...readyProduct, itfMbtShard1: "skipped" },
-    // 32: Shard 2 of itf-mbt did not run, and shard 1 passed.
+    // 32: Shard 2 of itf-mbt did not run, and the other shards passed.
     { ...readyProduct, itfMbtShard2: "skipped" },
-    // 33: Shard 2 of itf-mbt failed, and shard 1 passed.
+    // 33: Shard 2 of itf-mbt failed, and the other shards passed.
     { ...readyProduct, itfMbtShard2: "failure" },
+    // 34: Shard 3 of itf-mbt did not run, and the other shards passed.
+    { ...readyProduct, itfMbtShard3: "skipped" },
+    // 35: Shard 4 of itf-mbt did not run, and the other shards passed.
+    { ...readyProduct, itfMbtShard4: "skipped" },
+    // 36: Shard 3 of itf-mbt failed, and the other shards passed.
+    { ...readyProduct, itfMbtShard3: "failure" },
+    // 37: Shard 4 of itf-mbt failed, and the other shards passed.
+    { ...readyProduct, itfMbtShard4: "failure" },
+    // 38: Every shard of itf-mbt passed on a cache whose coverage nothing verified.
+    { ...readyProduct, itfCacheVerify: "skipped" },
+    // 39: Every shard of itf-mbt passed, and the cache does not match the replays.
+    { ...readyProduct, itfCacheVerify: "failure" },
   ]
 
   type Event = Audited({ case: Case })
@@ -191,11 +227,11 @@ module selection {
   var current: Case
   var result: str
 
-  action visit(i: int): bool = all {
-    event' = Audited({ case: cases[i] }),
-    index' = i,
-    current' = cases[i],
-    result' = verdict(cases[i]),
+  // `c` is read from the list once. Each further `cases[i]` with an open `i` makes Apalache write out the
+  // whole list again, and `verdict` over it.
+  action visit(i: int): bool = {
+    val c = cases[i]
+    all { event' = Audited({ case: c }), index' = i, current' = c, result' = verdict(c) }
   }
 
   action init = visit(0)
@@ -216,9 +252,15 @@ module selection {
       current.execHostMacOk,
       current.itfMbtShard1 == "success",
       current.itfMbtShard2 == "success",
+      current.itfMbtShard3 == "success",
+      current.itfMbtShard4 == "success",
+      current.itfCacheVerify == "success",
     },
     current.itfMbtShard1 != "failure",
     current.itfMbtShard2 != "failure",
+    current.itfMbtShard3 != "failure",
+    current.itfMbtShard4 != "failure",
+    current.itfCacheVerify != "failure",
     current.quintPrChecks != "failure",
     not(needsQuintPrChecks(current)) or current.quintPrChecks == "success",
     current.liveQuint != "declared",
@@ -234,6 +276,7 @@ module selection {
     "missing-merge-group-preflight",
     "missing-syn-checker",
     "missing-merge-group-tests",
+    "missing-itf-cache-verify",
     "missing-itf-mbt",
     "missing-quint-pr-checks",
     "missing-quint-shards-step",
@@ -243,7 +286,10 @@ module selection {
     "missing-docs-hygiene"
   )
 
-  val covered = allOutcomes.forall(o => cases.indices().exists(i => verdict(cases[i]) == o))
+  // The verdict that each case reaches, computed once for each case and not once for each outcome and case.
+  val reached = cases.foldl(Set(), (verdicts, c) => verdicts.union(Set(verdict(c))))
+
+  val covered = allOutcomes.subseteq(reached)
 
   val safe = and {
     covered,
@@ -286,12 +332,18 @@ module selection {
     "missing-itf-mbt", // 31
     "missing-itf-mbt", // 32
     "failed-obligation", // 33
+    "missing-itf-mbt", // 34
+    "missing-itf-mbt", // 35
+    "failed-obligation", // 36
+    "failed-obligation", // 37
+    "missing-itf-cache-verify", // 38
+    "failed-obligation", // 39
   ]
 
   run verdictsTest =
     init.expect(result == expected[0])
-      .then(33.reps(_ => step.expect(result == expected[index] and safe)))
-      .expect(index == 33 and expected.length() == cases.length())
+      .then(39.reps(_ => step.expect(result == expected[index] and safe)))
+      .expect(index == 39 and expected.length() == cases.length())
 }
 
 // The rule for `quint verify`, proven by induction in one step instead of a walk over every case.

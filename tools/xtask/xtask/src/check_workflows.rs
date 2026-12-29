@@ -573,7 +573,8 @@ fn main_cadence(ci: &Value) -> Check {
   }
 }
 
-// itf-mbt runs cached ITF MBT replay on every Ready pull request and gates merging; the hourly run
+// itf-mbt runs cached ITF MBT replay on every Ready pull request, itf-cache-verify checks the cache
+// under the same condition, and both gate merging; the hourly run
 // on main and workflow_dispatch run every quint part with FRAKTOR_MBT_MODE=live (#2879).
 fn quint_cadence(ci: &Value) -> Check {
   let jobs = &ci["jobs"];
@@ -583,7 +584,17 @@ fn quint_cadence(ci: &Value) -> Check {
   {
     return Err(
       "ci.yml: itf-mbt must run cached ITF MBT replay on every Ready pull request with zero Node.js/quint setup, \
-       1:1 itf-cache verify, replay-pool on both shards, and trace evidence verification (ITF_MBT_IF, itf_mbt_job_structural)"
+       replay-pool on all four shards, and trace evidence verification (ITF_MBT_IF, itf_mbt_job_structural)"
+        .into(),
+    );
+  }
+  if jobs["itf-cache-verify"]["if"] != ITF_MBT_IF
+    || jobs["itf-cache-verify"]["needs"] != json!(["pr-ci-jobs"])
+    || !quint_job::itf_cache_verify_job_structural(&jobs["itf-cache-verify"])
+  {
+    return Err(
+      "ci.yml: itf-cache-verify must run the full 1:1 itf-cache verify whenever itf-mbt runs (ITF_MBT_IF, \
+       itf_cache_verify_job_structural)"
         .into(),
     );
   }

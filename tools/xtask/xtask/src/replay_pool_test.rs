@@ -92,11 +92,15 @@ fn runs_on(shard: Shard, replays: &[Value]) -> BTreeSet<usize> {
 #[test]
 fn the_cached_shards_together_run_each_registered_replay_once() {
   let replays = replays();
-  let [first, second] = [1, 2].map(|number| runs_on(Shard::Cached(number), &replays));
-  assert_eq!(CACHED_SHARDS, 2);
-  assert!(!first.is_empty() && !second.is_empty());
-  assert!(first.is_disjoint(&second), "{:?}", first.intersection(&second).collect::<Vec<_>>());
-  assert_eq!(first.len() + second.len(), replays.len());
+  assert_eq!(CACHED_SHARDS, 4);
+  let mut runs = Vec::new();
+  for number in 1..=CACHED_SHARDS {
+    let shard = runs_on(Shard::Cached(number), &replays);
+    assert!(!shard.is_empty(), "shard {number} runs no replay");
+    runs.extend(shard);
+  }
+  runs.sort_unstable();
+  assert_eq!(runs, (0..replays.len()).collect::<Vec<_>>());
   for suite in SUITES {
     let shards = (1..=CACHED_SHARDS).filter(|number| Shard::Cached(*number).runs(suite.shards, suite.group)).count();
     assert_eq!(shards, 1, "{:?}", suite.command());
@@ -121,9 +125,11 @@ fn each_registered_replay_is_checked_on_the_cached_shard_that_runs_it() {
   }
 }
 
-/// A crate lies at `crates/<group>/<role>`, and the suites of `crates/<group>-typed`, `crates/<group>-testkit` and
-/// `crates/<group>-query` run with those of `<group>`, whose crates they build too. The suites with a manifest of their
-/// own choose a group, and the examples, which lie outside `crates/`, run with the edge crates.
+/// A crate lies at `crates/<group>/<role>`, and the suites of `crates/<group>-typed`,
+/// `crates/<group>-testkit` and `crates/<group>-query` run with those of `<group>`, whose crates
+/// they build too. The actor crates take too long for one shard, so their adaptors and typed crates
+/// have a group each. The suites with a manifest of their own choose a group, and the examples,
+/// which lie outside `crates/`, run with the edge crates.
 #[test]
 fn a_suite_names_the_group_of_its_crate() {
   let mut groups = BTreeMap::from([("fraktor-examples".to_owned(), "edge".to_owned())]);
@@ -132,9 +138,14 @@ fn a_suite_names_the_group_of_its_crate() {
       let Ok(manifest) = fs::read_to_string(role.join("Cargo.toml")) else { continue };
       let table: toml::Table = manifest.parse().unwrap();
       let package = table["package"]["name"].as_str().unwrap().to_owned();
-      let directory = group.file_name().unwrap().to_str().unwrap();
+      let [directory, role] = [&group, &role].map(|path| path.file_name().unwrap().to_str().unwrap());
       let module = directory.strip_suffix("-testkit").or(directory.strip_suffix("-query")).unwrap_or(directory);
-      groups.insert(package, module.strip_suffix("-typed").unwrap_or(module).to_owned());
+      let name = match (module, role.starts_with("adaptor-")) {
+        | ("actor", true) => "actoradaptor",
+        | ("actor-typed", _) => "actortyped",
+        | _ => module.strip_suffix("-typed").unwrap_or(module),
+      };
+      groups.insert(package, name.to_owned());
     }
   }
   let own = |suite: &&Suite| !suite.args.contains(&"--manifest-path");
@@ -142,7 +153,7 @@ fn a_suite_names_the_group_of_its_crate() {
     assert_eq!(format!("{:?}", suite.group).to_lowercase(), groups[suite.unit()], "{}", suite.unit());
   }
   let kernel = SUITES.iter().find(|suite| suite.unit() == "tools/kernel-source-tests/Cargo.toml").unwrap();
-  assert_eq!(kernel.group, Group::Actor);
+  assert_eq!(kernel.group, Group::KernelSource);
 }
 
 #[test]
@@ -175,11 +186,11 @@ fn only_a_shard_of_the_matrix_is_accepted() {
     let error = shard_from(shard, shards).unwrap_err();
     assert!(error.contains(&format!("(got '{shard}' and '{shards}')")), "{error}");
   }
-  for (number, label) in [(1, "1/2"), (2, "2/2")] {
+  for (number, label) in [(1, "1/4"), (2, "2/4"), (3, "3/4"), (4, "4/4")] {
     assert_eq!(cached_shard(label).ok(), Some(Shard::Cached(number)));
   }
-  for label in ["", "1", "0/2", "3/2", "01/2", "1/6", "1/2 "] {
+  for label in ["", "1", "0/4", "5/4", "01/4", "1/2", "1/6", "1/4 "] {
     let error = cached_shard(label).err().unwrap().message;
-    assert_eq!(error, format!("--shard must name one of the 2 shards as K/N (got '{label}')"));
+    assert_eq!(error, format!("--shard must name one of the 4 shards as K/N (got '{label}')"));
   }
 }

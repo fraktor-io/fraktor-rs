@@ -120,6 +120,7 @@ enum Mutant {
   DropSynChecker,
   DropQuintShardsStep,
   DropMacOsPlatform,
+  DropItfCacheVerify,
   DropItfMbt,
   DropItfMbtShard,
   FailItfMbt,
@@ -154,6 +155,9 @@ struct CaseInput {
   exec_host_mac_ok:         bool,
   itf_mbt_shard1:           String,
   itf_mbt_shard2:           String,
+  itf_mbt_shard3:           String,
+  itf_mbt_shard4:           String,
+  itf_cache_verify:         String,
   quint_pr_checks_required: bool,
   quint_pr_checks:          String,
   live_quint:               String,
@@ -205,6 +209,7 @@ fn push_skipped_pr_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u3
     "Run CI / no-std-reentry",
     "Run CI / kernel-no-std",
     "Run CI / execution-host-link-check",
+    "Run CI / itf-cache-verify",
     "Run CI / itf-mbt",
     "Run CI / quint-pr-checks",
     "Run CI / quint-parts",
@@ -213,21 +218,25 @@ fn push_skipped_pr_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u3
   }
 }
 
-/// Both shards of `itf-mbt`. GitHub reports a matrix job that it skips once, without a shard.
-fn push_itf_mbt_jobs(jobs: &mut Vec<Value>, case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) {
-  let mut shards = [case.itf_mbt_shard1.as_str(), case.itf_mbt_shard2.as_str()];
+/// The check of the cache, and the four shards of `itf-mbt` that replay it. GitHub reports a matrix
+/// job that it skips once, without a shard.
+fn push_itf_jobs(jobs: &mut Vec<Value>, case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) {
+  let cache = if mutant == Mutant::DropItfCacheVerify { "skipped" } else { &case.itf_cache_verify };
+  jobs.push(job("Run CI / itf-cache-verify", head, run, attempt, cache, json!([])));
+  let mut shards =
+    [&case.itf_mbt_shard1, &case.itf_mbt_shard2, &case.itf_mbt_shard3, &case.itf_mbt_shard4].map(String::as_str);
   match mutant {
-    | Mutant::DropItfMbt => shards = ["skipped"; 2],
-    | Mutant::DropItfMbtShard => shards[1] = "skipped",
+    | Mutant::DropItfMbt => shards = ["skipped"; 4],
+    | Mutant::DropItfMbtShard => shards[3] = "skipped",
     | Mutant::FailItfMbt => shards[0] = "failure",
     | _ => (),
   }
-  if shards == ["skipped"; 2] {
+  if shards == ["skipped"; 4] {
     jobs.push(job("Run CI / itf-mbt", head, run, attempt, "skipped", json!([])));
     return;
   }
-  for (name, conclusion) in ["Run CI / itf-mbt (1)", "Run CI / itf-mbt (2)"].into_iter().zip(shards) {
-    jobs.push(job(name, head, run, attempt, conclusion, json!([])));
+  for (shard, conclusion) in (1..).zip(shards) {
+    jobs.push(job(&format!("Run CI / itf-mbt ({shard})"), head, run, attempt, conclusion, json!([])));
   }
 }
 
@@ -311,7 +320,7 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / windows", head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / execution-host-link-check", head, run, attempt, "skipped", json!([])));
-    push_itf_mbt_jobs(&mut jobs, case, head, run, attempt, Mutant::None);
+    push_itf_jobs(&mut jobs, case, head, run, attempt, Mutant::None);
     return jobs;
   }
 
@@ -363,7 +372,7 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     if case.exec_host_mac_ok && mutant != Mutant::DropMacOsPlatform {
       jobs.push(job("Run CI / execution-host-link-check", head, run, attempt, "success", json!([])));
     }
-    push_itf_mbt_jobs(&mut jobs, case, head, run, attempt, mutant);
+    push_itf_jobs(&mut jobs, case, head, run, attempt, mutant);
     let quint_pr_checks = if mutant == Mutant::DropQuintPrChecks { "skipped" } else { &case.quint_pr_checks };
     jobs.push(job("Run CI / quint-pr-checks", head, run, attempt, quint_pr_checks, json!([])));
     push_live_quint_jobs(&mut jobs, case, head, run, attempt, mutant);
@@ -386,6 +395,8 @@ fn map_cli_outcome(output: &Output) -> String {
     "missing-merge-group-tests".to_owned()
   } else if line == "missing-obligation: syn_checker" {
     "missing-syn-checker".to_owned()
+  } else if line == "missing-obligation: itf-cache-verify" {
+    "missing-itf-cache-verify".to_owned()
   } else if line == "missing-obligation: itf-mbt" || line.starts_with("missing-obligation: itf-mbt:") {
     "missing-itf-mbt".to_owned()
   } else if line == "missing-obligation: quint-pr-checks" {
@@ -640,7 +651,7 @@ fn divergence(mutant: Mutant) -> Divergence {
 fn replays_selection_trace() {
   let (result, log) = replay(Mutant::None);
   result.expect("every verdict of the spec must be the verdict of the CLI");
-  assert_eq!(log.len(), 34);
+  assert_eq!(log.len(), 40);
 }
 
 #[test]
@@ -673,6 +684,17 @@ fn missing_macos_platform_diverges() {
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "missing-execution-host-platform".to_owned(),
+  });
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn missing_itf_cache_verify_diverges() {
+  assert_eq!(divergence(Mutant::DropItfCacheVerify), Divergence {
+    step:     0,
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-itf-cache-verify".to_owned(),
   });
 }
 

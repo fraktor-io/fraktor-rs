@@ -67,14 +67,14 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
-    group:  Group::Actor,
+    group:  Group::ActorTyped,
     step:   "Typed actor MBT",
     args:   &["-p", "fraktor-testkit-typed", "--test", "quint_replays", "--test", "typed_supervision_mbt_test"],
     filter: None,
   },
   Suite {
     shards: Shards::One(4),
-    group:  Group::Actor,
+    group:  Group::ActorTyped,
     step:   "Typed extension registry MBT",
     args:   &["-p", "fraktor-actor-typed-kernel", "--test", "unnamed_context_extension_test"],
     filter: None,
@@ -257,14 +257,14 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
-    group:  Group::Actor,
+    group:  Group::ActorAdaptor,
     step:   "Embassy host signal MBT",
     args:   &["-p", "fraktor-actor-adaptor-embassy", "--test", "embassy_host_signal_mbt"],
     filter: None,
   },
   Suite {
     shards: Shards::One(2),
-    group:  Group::Actor,
+    group:  Group::ActorAdaptor,
     step:   "Std adaptor MBT",
     args:   &[
       "-p",
@@ -293,7 +293,7 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
-    group:  Group::Actor,
+    group:  Group::ActorAdaptor,
     step:   "Tokio adaptor MBT",
     args:   &[
       "-p",
@@ -700,14 +700,14 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
-    group:  Group::Actor,
+    group:  Group::ActorTyped,
     step:   "Typed delivery MBT",
     args:   &["--locked", "-p", "fraktor-testkit-typed", "--test", "reliable_delivery_spec"],
     filter: None,
   },
   Suite {
     shards: Shards::Each,
-    group:  Group::Actor,
+    group:  Group::KernelSource,
     step:   "quint-connect MBT",
     args:   &[
       "--locked",

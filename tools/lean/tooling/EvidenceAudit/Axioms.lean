@@ -14,6 +14,10 @@ import EvidenceAudit
 #print axioms xtask_domain.check_execution_host_ok_iff
 #print axioms xtask_domain.check_merge_group_tests_order
 #print axioms xtask_domain.check_merge_group_tests_ok_iff
+#print axioms xtask_domain.check_itf_mbt_malformed_iff
+#print axioms xtask_domain.check_itf_mbt_missing_all_iff
+#print axioms xtask_domain.check_itf_mbt_missing_shard_iff
+#print axioms xtask_domain.check_itf_mbt_ok_iff
 #print axioms xtask_domain.shard_index_valid_iff
 #print axioms xtask_domain.part_shards_complete_iff
 #print axioms xtask_domain.verifies_live_quint_iff

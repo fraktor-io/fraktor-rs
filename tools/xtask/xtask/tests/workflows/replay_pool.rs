@@ -207,20 +207,22 @@ fn the_selection_check_gets_the_owners_and_keeps_its_exit_code() {
     "{checked}"
   );
   assert!(checked.contains("--unit-owner fraktor-persistence-kernel=5"), "{checked}");
-  let output = stub.run("", &["--shard", "2/2", "--check-selection"], &[]);
+  let output = stub.run("", &["--shard", "2/4", "--check-selection"], &[]);
   assert_eq!(output.status.code(), Some(2));
   let checked = stub.lines("checked").join("");
   assert!(
-    checked.starts_with("scripts/mbt_test_selection.py --job quint check --shard 2/2 --unit-owner "),
+    checked.starts_with("scripts/mbt_test_selection.py --job quint check --shard 2/4 --unit-owner "),
     "{checked}"
   );
-  assert!(checked.contains("--unit-owner fraktor-persistence-kernel=1"), "{checked}");
-  assert!(checked.contains("--unit-owner tools/kernel-source-tests/Cargo.toml=2"), "{checked}");
+  assert!(checked.contains("--unit-owner fraktor-persistence-kernel=3"), "{checked}");
+  assert!(checked.contains("--unit-owner tools/kernel-source-tests/Cargo.toml=4"), "{checked}");
 }
 
+const CACHED_SHARDS: [&str; 4] = ["1/4", "2/4", "3/4", "4/4"];
+
 /// One stub for each shard of the `itf-mbt` job, after its run.
-fn cached_shards() -> [Stub; 2] {
-  ["1/2", "2/2"].map(|shard| {
+fn cached_shards() -> [Stub; 4] {
+  CACHED_SHARDS.map(|shard| {
     let stub = Stub::new();
     let output = stub.run("", &["--shard", shard], &[]);
     assert!(output.status.success(), "{}{}", text(&output.stdout), text(&output.stderr));
@@ -232,24 +234,32 @@ fn cached_shards() -> [Stub; 2] {
 fn the_cached_shards_split_the_suites_and_leave_none_out() {
   let stubs = cached_shards();
   let name = |file: &PathBuf| file.file_name().unwrap().to_str().unwrap().to_owned();
-  let [first, second] = stubs.each_ref().map(|stub| stub.files().iter().map(name).collect::<BTreeSet<_>>());
-  assert!(first.is_disjoint(&second));
-  let all: Vec<_> = first.union(&second).cloned().collect();
+  let mut all: Vec<_> = stubs.iter().flat_map(|stub| stub.files().iter().map(name).collect::<Vec<_>>()).collect();
+  all.sort_unstable();
   assert_eq!(all, (0..all.len()).map(|index| format!("quint-mbt-{index:02}.json")).collect::<Vec<_>>());
-  let units = |stub: &Stub| stub.lines("built").into_iter().collect::<BTreeSet<_>>();
-  assert!(units(&stubs[0]).is_disjoint(&units(&stubs[1])), "a crate is built on both shards");
-  assert!(units(&stubs[0]).contains("fraktor-remote") && units(&stubs[1]).contains("fraktor-actor"));
+  let units = stubs.each_ref().map(|stub| stub.lines("built").into_iter().collect::<BTreeSet<_>>());
+  let built: BTreeSet<_> = units.iter().flatten().collect();
+  assert_eq!(units.iter().map(BTreeSet::len).sum::<usize>(), built.len(), "two shards build one crate");
+  for (unit, shard) in [
+    ("fraktor-remote", 1),
+    ("fraktor-stream", 2),
+    ("fraktor-actor", 2),
+    ("fraktor-persistence-kernel", 3),
+    ("kernel", 4),
+  ] {
+    assert!(units[shard - 1].contains(unit), "{unit} is not built on shard {shard}");
+  }
 
   // The suite of the actor kernel is the last one, and one shard runs it whole.
-  let kernel = stubs[1].records().pop().unwrap();
+  let kernel = stubs[3].records().pop().unwrap();
   assert_eq!(kernel["binaries"][0]["target"], "kernel");
   assert_eq!(kernel["binaries"][0]["selected"].as_array().unwrap().len(), 8);
   assert!(kernel["binaries"][0].get("shard_pool").is_none());
   for (number, stub) in (1..).zip(&stubs) {
     for record in stub.records() {
-      assert_eq!(record["shard"], serde_json::json!([number, 2]));
+      assert_eq!(record["shard"], serde_json::json!([number, 4]));
       assert_eq!(record["unit_owners"]["fraktor-remote-kernel"], 1);
-      assert_eq!(record["unit_owners"]["tools/kernel-source-tests/Cargo.toml"], 2);
+      assert_eq!(record["unit_owners"]["tools/kernel-source-tests/Cargo.toml"], 4);
     }
   }
 }
@@ -288,7 +298,7 @@ fn evidence_of_every_replay() -> Vec<(String, Value)> {
 fn every_registered_replay_needs_its_evidence_on_one_cached_shard() {
   let stubs = cached_shards();
   let lists = stubs.each_ref().map(|stub| stub.path().join("mbt-test-lists").to_str().unwrap().to_owned());
-  let sharded = |at: usize| ["--shard", ["1/2", "2/2"][at], "--lists", &lists[at]];
+  let sharded = |at: usize| ["--shard", CACHED_SHARDS[at], "--lists", &lists[at]];
   let evidence = evidence_of_every_replay();
   let lines: Vec<_> = evidence.iter().map(|(_, line)| line.clone()).collect();
   let checked = |output: Output| -> usize {
@@ -299,15 +309,23 @@ fn every_registered_replay_needs_its_evidence_on_one_cached_shard() {
   };
   let all = checked(evidence_check(&stubs[0], &[], &lines));
   assert_eq!(all, evidence.len());
-  let counts = [0, 1].map(|at| checked(evidence_check(&stubs[at], &sharded(at), &lines)));
+  let counts = [0, 1, 2, 3].map(|at| checked(evidence_check(&stubs[at], &sharded(at), &lines)));
   assert!(counts.iter().all(|count| *count > 0));
   assert_eq!(counts.iter().sum::<usize>(), all);
 
   // Without the evidence of one replay, only the shard that runs it fails, and it names the replay.
-  for (name, runs_on) in [("selection", 0), ("child-order", 1)] {
+  for (name, runs_on) in [
+    ("remote-inbound-streams", 0),
+    ("decoder-materialization", 1),
+    ("typed-extension-sentinel", 2),
+    ("selection", 3),
+    ("child-order", 3),
+  ] {
     let rest: Vec<_> = evidence.iter().filter(|(other, _)| other != name).map(|(_, line)| line.clone()).collect();
     assert_eq!(rest.len() + 1, evidence.len(), "{name}");
-    assert_eq!(checked(evidence_check(&stubs[1 - runs_on], &sharded(1 - runs_on), &rest)), counts[1 - runs_on]);
+    for other in (0..4).filter(|other| *other != runs_on) {
+      assert_eq!(checked(evidence_check(&stubs[other], &sharded(other), &rest)), counts[other], "{name}");
+    }
     let output = evidence_check(&stubs[runs_on], &sharded(runs_on), &rest);
     assert_eq!(output.status.code(), Some(1));
     let missing = format!("mbt-replays/{name}.json: missing runtime trace evidence");
