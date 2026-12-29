@@ -108,11 +108,13 @@ fn not_suffer_from_deadlock() {
   let dispatcher = system.execution_context();
   for _ in 0..=THREADS {
     let (system, created) = (system.downgrade(), created.clone());
-    dispatcher.execute(Box::new(move || {
-      let id = IndirectMaterializerCreationId;
-      let extension = system.register_extension_with(&id, IndirectMaterializerCreationId::create);
-      created.send(extension.map(|extension| extension.mat.is_shutdown())).expect("the test listens");
-    }));
+    dispatcher
+      .execute(Box::new(move || {
+        let id = IndirectMaterializerCreationId;
+        let extension = system.register_extension_with(&id, IndirectMaterializerCreationId::create);
+        created.send(extension.map(|extension| extension.mat.is_shutdown())).expect("the test listens");
+      }))
+      .expect("dispatcher accepts task");
   }
   for _ in 0..=THREADS {
     let shut_down = results.recv_timeout(TestTime::dilated(Duration::from_secs(10))).expect("no thread starves");
