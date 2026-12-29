@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! An emission that waits for the demand of its outlet (`Emitting`, `GraphStage.scala:1278-1375`).
+//! An emission that waits for the demand of its outlet (`Emitting`, `GraphStage.scala:1278-1382`).
 
 use alloc::boxed::Box;
 use core::any::Any;
@@ -26,25 +26,23 @@ type Element = Box<dyn Any + Send>;
 type Rest = Box<dyn Iterator<Item = Element> + Send>;
 type AndThen = Box<dyn FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send>;
 
-/// The elements of one `emit` or `emit_multiple` call that are not pushed yet.
-pub(crate) struct Emission {
-  pub(crate) next: Element,
-  /// The elements behind `next` (`EmittingIterator`).
-  pub(crate) rest: Option<Rest>,
-  /// Runs once the last element is pushed (`andThen`).
-  pub(crate) and_then: Option<AndThen>,
+/// One entry of the emit queue of an outlet.
+pub(crate) enum Emission {
+  /// The elements of one `emit` or `emit_multiple` call that are not pushed yet.
+  Elements {
+    next: Element,
+    /// The elements behind `next` (`EmittingIterator`).
+    rest: Option<Rest>,
+    /// Runs once the last element is pushed (`andThen`).
+    and_then: Option<AndThen>,
+  },
+  /// `EmittingCompletion`.
+  Completion,
 }
 
 impl Emission {
+  /// `EmittingSingle`.
   pub(crate) fn single(element: Element) -> Self {
-    Self { next: element, rest: None, and_then: None }
-  }
-
-  pub(crate) fn with_rest(self, rest: Rest) -> Self {
-    Self { rest: Some(rest), ..self }
-  }
-
-  pub(crate) fn with_and_then(self, and_then: AndThen) -> Self {
-    Self { and_then: Some(and_then), ..self }
+    Self::Elements { next: element, rest: None, and_then: None }
   }
 }

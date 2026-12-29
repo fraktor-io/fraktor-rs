@@ -1568,20 +1568,6 @@ def lifecycle.emitting_lifecycle_state.EmittingLifecycleState.on_fail_stage
         out_failed := true
       }
 
-/-- [fraktor_stream_domain::lifecycle::emitting_lifecycle_state::{fraktor_stream_domain::lifecycle::emitting_lifecycle_state::EmittingLifecycleState}::follow_ups_kept]:
-    Source: 'crates/stream/domain/src/lifecycle/emitting_lifecycle_state.rs', lines 84:2-90:3
-    Visibility: public -/
-def lifecycle.emitting_lifecycle_state.EmittingLifecycleState.follow_ups_kept
-  (self : lifecycle.emitting_lifecycle_state.EmittingLifecycleState)
-  (added : Std.Usize) :
-  Result Std.Usize
-  := do
-  if self.deferred_complete
-  then if added > 1#usize
-       then ok 1#usize
-       else ok added
-  else ok added
-
 /-- [fraktor_stream_domain::lifecycle::first_element_gate::{fraktor_stream_domain::lifecycle::first_element_gate::FirstElementGate}::new]:
     Source: 'crates/stream/domain/src/lifecycle/first_element_gate.rs', lines 29:2-31:3
     Visibility: public -/
@@ -1606,6 +1592,63 @@ def lifecycle.first_element_gate.FirstElementGate.rearm
   Result lifecycle.first_element_gate.FirstElementGate
   := do
   ok { armed := true }
+
+/-- [fraktor_stream_domain::lifecycle::follow_ups_tail::{fraktor_stream_domain::lifecycle::follow_ups_tail::FollowUpsTail}::new]:
+    Source: 'crates/stream/domain/src/lifecycle/follow_ups_tail.rs', lines 40:2-42:3
+    Visibility: public -/
+def lifecycle.follow_ups_tail.FollowUpsTail.new
+  : Result lifecycle.follow_ups_tail.FollowUpsTail := do
+  ok (lifecycle.follow_ups_tail.FollowUpsTail.Queued 0#usize)
+
+/-- [fraktor_stream_domain::lifecycle::follow_ups_tail::{fraktor_stream_domain::lifecycle::follow_ups_tail::FollowUpsTail}::add]:
+    Source: 'crates/stream/domain/src/lifecycle/follow_ups_tail.rs', lines 47:2-56:3
+    Visibility: public -/
+def lifecycle.follow_ups_tail.FollowUpsTail.add
+  (self : lifecycle.follow_ups_tail.FollowUpsTail) (waiting : Std.Usize)
+  (added : Std.Usize) :
+  Result lifecycle.added_follow_ups.AddedFollowUps
+  := do
+  let i ← lift (core.num.Usize.saturating_sub added 1#usize)
+  if waiting = 0#usize
+  then
+    ok
+      {
+        kept := 0#usize,
+        joins := true,
+        tail := (lifecycle.follow_ups_tail.FollowUpsTail.Queued i)
+      }
+  else
+    match self with
+    | lifecycle.follow_ups_tail.FollowUpsTail.Queued behind =>
+      let i1 ← lift (core.num.Usize.saturating_sub waiting behind)
+      ok
+        {
+          kept := i1,
+          joins := true,
+          tail := (lifecycle.follow_ups_tail.FollowUpsTail.Queued i)
+        }
+    | lifecycle.follow_ups_tail.FollowUpsTail.Gone =>
+      ok
+        {
+          kept := waiting,
+          joins := false,
+          tail := lifecycle.follow_ups_tail.FollowUpsTail.Gone
+        }
+
+/-- [fraktor_stream_domain::lifecycle::follow_ups_tail::{fraktor_stream_domain::lifecycle::follow_ups_tail::FollowUpsTail}::dequeue]:
+    Source: 'crates/stream/domain/src/lifecycle/follow_ups_tail.rs', lines 61:2-66:3
+    Visibility: public -/
+def lifecycle.follow_ups_tail.FollowUpsTail.dequeue
+  (self : lifecycle.follow_ups_tail.FollowUpsTail) (waiting : Std.Usize) :
+  Result lifecycle.follow_ups_tail.FollowUpsTail
+  := do
+  match self with
+  | lifecycle.follow_ups_tail.FollowUpsTail.Queued behind =>
+    if behind < waiting
+    then ok self
+    else ok lifecycle.follow_ups_tail.FollowUpsTail.Gone
+  | lifecycle.follow_ups_tail.FollowUpsTail.Gone =>
+    ok lifecycle.follow_ups_tail.FollowUpsTail.Gone
 
 /-- [fraktor_stream_domain::lifecycle::shutdown_counter::{fraktor_stream_domain::lifecycle::shutdown_counter::ShutdownCounter}::new]:
     Source: 'crates/stream/domain/src/lifecycle/shutdown_counter.rs', lines 31:2-33:3

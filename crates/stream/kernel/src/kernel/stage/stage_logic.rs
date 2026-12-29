@@ -16,7 +16,7 @@
 
 //! Type-erased stage logic owned by `GraphInterpreter` (`GraphStageLogic`).
 
-use alloc::{borrow::Cow, boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, format, string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, logging::LogLevel, FunctionRef};
 use fraktor_stream_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
@@ -24,7 +24,7 @@ use fraktor_stream_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
 use super::{
   callback::{AsyncCallback, StageAsync, StageSharedEnv},
   deferred_cancel::DeferredCancel,
-  AsyncBinding, CancellationStrategy, Emission, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler,
+  AsyncBinding, CancellationStrategy, EmitQueue, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler,
   PortSlots, StageContext,
 };
 use crate::kernel::{
@@ -46,7 +46,7 @@ pub(crate) type StagePartsMut<'a> = (
   &'a [usize],
   &'a mut ShutdownCounter,
   &'a mut [EmittingLifecycleState],
-  &'a mut [VecDeque<Emission>],
+  &'a mut [EmitQueue],
   CancellationStrategy,
   &'a mut Vec<DeferredCancel>,
   &'a mut StageAsync,
@@ -77,7 +77,7 @@ pub struct StageLogic {
   /// The same for `on_pull`.
   silent_stop_on_pull: bool,
   emitting: PortSlots<EmittingLifecycleState>,
-  emissions: PortSlots<VecDeque<Emission>>,
+  emissions: PortSlots<EmitQueue>,
   shutdown: ShutdownCounter,
   supervision_decider: SupervisionDecider,
   cancellation_strategy: CancellationStrategy,
@@ -114,7 +114,7 @@ impl StageLogic {
       silent_stop_on_push: false,
       silent_stop_on_pull: false,
       emitting: PortSlots::from_fn(outlets, |_| EmittingLifecycleState::new()),
-      emissions: PortSlots::from_fn(outlets, |_| VecDeque::new()),
+      emissions: PortSlots::from_fn(outlets, |_| EmitQueue::default()),
       shutdown: ShutdownCounter::new(total_ports),
       supervision_decider: SupervisionDecider::stopping(),
       cancellation_strategy: CancellationStrategy::PropagateFailure,

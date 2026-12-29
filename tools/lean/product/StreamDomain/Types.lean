@@ -338,6 +338,22 @@ inductive interpreter.stage_panic_moment.StagePanicMoment where
 | AsyncCallback : interpreter.stage_panic_moment.StagePanicMoment
 | PostStop : interpreter.stage_panic_moment.StagePanicMoment
 
+/-- [fraktor_stream_domain::lifecycle::follow_ups_tail::FollowUpsTail]
+    Source: 'crates/stream/domain/src/lifecycle/follow_ups_tail.rs', lines 27:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive lifecycle.follow_ups_tail.FollowUpsTail where
+| Queued : Std.Usize → lifecycle.follow_ups_tail.FollowUpsTail
+| Gone : lifecycle.follow_ups_tail.FollowUpsTail
+
+/-- [fraktor_stream_domain::lifecycle::added_follow_ups::AddedFollowUps]
+    Source: 'crates/stream/domain/src/lifecycle/added_follow_ups.rs', lines 23:0-30:1
+    Visibility: public -/
+structure lifecycle.added_follow_ups.AddedFollowUps where
+  kept : Std.Usize
+  joins : Bool
+  tail : lifecycle.follow_ups_tail.FollowUpsTail
+
 /-- [fraktor_stream_domain::lifecycle::cancel_cause_kind::CancelCauseKind]
     Source: 'crates/stream/domain/src/lifecycle/cancel_cause_kind.rs', lines 21:0-28:1
     Visibility: public -/

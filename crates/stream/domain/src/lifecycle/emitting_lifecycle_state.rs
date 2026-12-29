@@ -74,20 +74,6 @@ impl EmittingLifecycleState {
     let next_failed = if !self.out_closed { true } else { self.out_failed };
     Self { pending_emit: false, deferred_complete: false, out_closed: true, out_failed: next_failed }
   }
-
-  /// How many of `added` emissions stay when the callback of an emitted element queued them behind
-  /// the emissions that wait already.
-  ///
-  /// A completion that waits too (`EmittingCompletion`) is moved behind the first of them, which cuts
-  /// off the others (`dequeueHeadAndAddToTail`, `GraphStage.scala:1286-1333`).
-  #[must_use]
-  pub const fn follow_ups_kept(self, added: usize) -> usize {
-    if self.deferred_complete && added > 1 {
-      1
-    } else {
-      added
-    }
-  }
 }
 
 impl Default for EmittingLifecycleState {
