@@ -8,6 +8,7 @@ Feature: GraphDSL topology wiring, reverse arrows, partial graphs, and SourceSin
     Given the Builder holds unwired ports
     When internal ports are connected to complete construction or a duplicate connection is attempted
     Then no non-public unwired port remains and the duplicate connection is rejected
+    And the Builder goes on with the ports and wires it had before the rejection
 
   @SCN-GDT-002 @EARS-GDT-003 @status:reverse-draft
   Scenario: Implicit wiring allocates unwired ports in order and rejects further connections when none remain

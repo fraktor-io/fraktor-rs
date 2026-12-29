@@ -13,14 +13,14 @@ requirements:
 - id: EARS-GDT-002
   parent: SRS-GDT-001
   pattern: unwanted
-  text: If a duplicate connection is attempted to a port that is already connected, then the GraphDSL builder shall reject it with a construction error.
+  text: If a duplicate connection is attempted to a port that is already connected, then the GraphDSL builder shall reject it with an error that names the port, the outlet before the inlet, keep every port and wire as it was, and accept further connections.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1711-1725
 - id: EARS-GDT-003
   parent: SRS-GDT-001
   pattern: event_driven
-  text: When implicit fan-in or fan-out wiring is performed, the GraphDSL builder shall select the lowest-numbered unwired port and reject further connections once all ports are in use.
+  text: When implicit fan-in or fan-out wiring is performed, the GraphDSL builder shall select the lowest-numbered unwired port and, once all ports are in use, reject the connection with an error that names the junction and accept connections to other ports.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1865-1920
