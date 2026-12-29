@@ -467,8 +467,10 @@ impl TlsStageCore {
         cx.complete(PLAIN_OUT);
       },
       | TlsTransition::CompleteStage => {
+        // Each output was completed before. Completing one again while an element waits would keep it
+        // open for good, and Pekko completes it once as well (`completeOutput`, `TlsGraphStage.scala:1243-1248`).
         self.stopped = true;
-        cx.complete_stage();
+        cx.set_keep_going(false);
       },
     }
     Ok(())

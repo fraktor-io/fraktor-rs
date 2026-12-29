@@ -182,6 +182,107 @@ fn a_waiting_completion_keeps_only_the_first_element_of_the_callback() {
   assert_eq!(bench.noted(), ["after a", "a", "b", "completed"]);
 }
 
+/// `GraphStage.scala:1147-1157,1323-1329`: the elements of one `emit_multiple` wait in one entry, so the
+/// completion moves behind all of them.
+#[test]
+fn a_waiting_completion_lets_a_whole_emit_multiple_of_the_callback_pass() {
+  let mut bench = Bench::new();
+  bench.stage(|cx, _| {
+    cx.emit_and_then(OUT, "a", |cx| cx.emit_multiple(OUT, ["b", "c", "d"]).map_err(StreamError::from_protocol))?;
+    cx.complete_stage();
+    Ok(())
+  });
+  (0..4).for_each(|_| bench.ask());
+  assert_eq!(bench.noted(), ["a", "b", "c", "d", "completed"]);
+}
+
+/// A queue in which the callback of `a` has added `c`, `d` and `e` behind `b`, after `asks` elements.
+fn chained_behind_another(asks: usize) -> Bench {
+  let mut bench = Bench::new();
+  bench.stage(|cx, log| {
+    emit_then(cx, log, "a", "after a", &["c", "d", "e"])?;
+    cx.emit(OUT, "b").map_err(StreamError::from_protocol)
+  });
+  (0..asks).for_each(|_| bench.ask());
+  bench
+}
+
+/// `GraphStage.scala:1314-1321`: only the first element of the callback became the tail.
+#[test]
+fn a_later_emission_replaces_what_hangs_behind_the_tail() {
+  let mut bench = chained_behind_another(1);
+  bench.stage(|cx, _| cx.emit(OUT, "f").map_err(StreamError::from_protocol));
+  (0..4).for_each(|_| bench.ask());
+  assert_eq!(bench.noted(), ["after a", "a", "b", "c", "f"]);
+}
+
+/// `GraphStage.scala:1314-1321,1336-1340`: `c` is still the tail after it has left the queue.
+#[test]
+fn an_emission_behind_a_tail_that_is_gone_is_lost() {
+  let mut bench = chained_behind_another(3);
+  bench.stage(|cx, _| cx.emit(OUT, "f").map_err(StreamError::from_protocol));
+  bench.ask();
+  bench.ask();
+  assert_eq!(bench.noted(), ["after a", "a", "b", "c", "d", "e"]);
+  bench.stage(|cx, _| cx.emit(OUT, "g").map_err(StreamError::from_protocol));
+  bench.ask();
+  assert_eq!(bench.noted(), ["g"]);
+}
+
+/// The same for a completion: the outlet stays open.
+#[test]
+fn a_completion_behind_a_tail_that_is_gone_is_lost() {
+  let mut bench = chained_behind_another(3);
+  bench.stage(|cx, _| {
+    cx.complete(OUT);
+    Ok(())
+  });
+  bench.ask();
+  bench.ask();
+  assert_eq!(bench.noted(), ["after a", "a", "b", "c", "d", "e"]);
+  bench.stage(|cx, _| {
+    cx.complete(OUT);
+    Ok(())
+  });
+  assert_eq!(bench.noted(), ["completed"]);
+}
+
+/// `GraphStage.scala:910-914,1379-1382`: the second completion handles the next pull, and `complete` finds it
+/// in place, so that it only adds another one.
+#[test]
+fn two_waiting_completions_never_complete() {
+  let mut bench = Bench::new();
+  bench.stage(|cx, _| {
+    cx.emit(OUT, "a").map_err(StreamError::from_protocol)?;
+    cx.complete(OUT);
+    cx.complete_stage();
+    Ok(())
+  });
+  bench.ask();
+  bench.ask();
+  assert_eq!(bench.noted(), ["a"]);
+}
+
+/// `GraphStage.scala:1288-1306`: the callback of `d` finds a tail that is gone. The completion that is next
+/// then waits behind what this callback emits.
+#[test]
+fn a_completion_waits_for_an_emission_that_nothing_leads_to() {
+  let mut bench = Bench::new();
+  bench.stage(|cx, _| {
+    cx.emit_and_then(OUT, "a", |cx| {
+      cx.emit(OUT, "c").map_err(StreamError::from_protocol)?;
+      cx.emit_and_then(OUT, "d", |cx| cx.emit(OUT, "e").map_err(StreamError::from_protocol))?;
+      cx.complete(OUT);
+      Ok(())
+    })?;
+    cx.emit(OUT, "b").map_err(StreamError::from_protocol)
+  });
+  (0..4).for_each(|_| bench.ask());
+  assert_eq!(bench.noted(), ["a", "b", "c", "d"]);
+  bench.ask();
+  assert_eq!(bench.noted(), ["e", "completed"]);
+}
+
 /// `GraphStage.scala:969-973,1283-1285`: the callback runs with the replaced handler back in place, so a
 /// completion by it does not wait and drops what does.
 #[test]

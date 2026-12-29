@@ -158,11 +158,9 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.timeout_length_is_exact
 #print axioms StreamDomain.Proofs.timeout_of_milliseconds_keeps_its_length_and_unit
 #print axioms StreamDomain.Proofs.timeout_unit_is_singular_iff_one
-#print axioms StreamDomain.Proofs.EmitQueue.emits_unique
-#print axioms StreamDomain.Proofs.EmitQueue.emits_elements
-#print axioms StreamDomain.Proofs.EmitQueue.emits_after_elements
-#print axioms StreamDomain.Proofs.EmitQueue.emits_elements_then_completion
-#print axioms StreamDomain.Proofs.EmitQueue.emits_moved_completion
-#print axioms StreamDomain.Proofs.EmitQueue.emits_plain_follow_up
-#print axioms StreamDomain.Proofs.EmitQueue.emits_completing_follow_up
-#print axioms StreamDomain.Proofs.EmitQueue.follow_ups_kept_is_what_the_queue_emits
+#print axioms StreamDomain.Proofs.EmitQueue.chain_assign_outside
+#print axioms StreamDomain.Proofs.EmitQueue.chain_assign_inside
+#print axioms StreamDomain.Proofs.EmitQueue.saturating_sub_val
+#print axioms StreamDomain.Proofs.EmitQueue.add_is_add_follow_up
+#print axioms StreamDomain.Proofs.EmitQueue.dequeue_is_dequeue
+#print axioms StreamDomain.Proofs.EmitQueue.dequeue_and_add_move_the_head

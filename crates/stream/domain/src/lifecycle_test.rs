@@ -14,7 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{CancelCauseKind, CancellationStrategyKind, EmittingLifecycleState, ShutdownCounter, StageOutcome};
+use super::{
+  AddedFollowUps, CancelCauseKind, CancellationStrategyKind, EmittingLifecycleState, FollowUpsTail, ShutdownCounter,
+  StageOutcome,
+};
 
 #[test]
 fn explicit_cancellation_strategy_overrides_the_cause() {
@@ -141,9 +144,19 @@ fn maximum_shutdown_count_decrements_without_triggering_finalization() {
 }
 
 #[test]
-fn a_waiting_completion_keeps_only_the_first_follow_up() {
-  let waiting = EmittingLifecycleState::new().start_emitting().unwrap();
-  assert_eq!(waiting.follow_ups_kept(3), 3);
-  let completing = waiting.on_complete_stage();
-  assert_eq!([0, 1, 2, 3].map(|added| completing.follow_ups_kept(added)), [0, 1, 1, 1]);
+fn a_follow_up_replaces_what_hangs_behind_the_tail() {
+  let first = FollowUpsTail::new().add(0, 3);
+  assert_eq!(first, AddedFollowUps { kept: 0, joins: true, tail: FollowUpsTail::Queued { behind: 2 } });
+  let second = first.tail.add(4, 1);
+  assert_eq!(second, AddedFollowUps { kept: 2, joins: true, tail: FollowUpsTail::new() });
+}
+
+#[test]
+fn a_follow_up_behind_a_tail_that_is_gone_is_lost() {
+  let chained = FollowUpsTail::Queued { behind: 2 };
+  assert_eq!(chained.dequeue(3), chained);
+  assert_eq!(chained.dequeue(2), FollowUpsTail::Gone);
+  assert_eq!(FollowUpsTail::Gone.dequeue(2), FollowUpsTail::Gone);
+  assert_eq!(FollowUpsTail::Gone.add(1, 1), AddedFollowUps { kept: 1, joins: false, tail: FollowUpsTail::Gone });
+  assert_eq!(FollowUpsTail::Gone.add(0, 1), FollowUpsTail::new().add(0, 1));
 }
