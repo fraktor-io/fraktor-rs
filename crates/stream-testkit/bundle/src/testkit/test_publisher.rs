@@ -129,8 +129,13 @@ impl<T: Send + 'static> TestPublisher<T> {
       .unwrap_or_else(|| panic!("timeout ({timeout:?}) during expectMsg while waiting for PublisherEvent"))
   }
 
-  /// Pops every event that arrives within the dilated `max`, in order. It always waits until `max` is over
-  /// (`receiveWhile(max)` with a function that is defined for every event, `StreamTestKit.scala:207-211`).
+  /// Pops events in order until the queue is empty and the dilated `max` is over (`receiveWhile(max)` with
+  /// a function that is defined for every event, `StreamTestKit.scala:207-211`).
+  ///
+  /// `max` bounds the wait on an empty queue, not the whole call. Events that are already queued are taken
+  /// even when no time is left, so `Duration::ZERO` drains the queue, and the call goes on for as long as a
+  /// producer keeps the queue nonempty (`TestKit.scala:786-815`, `TestKit.scala:844-849`). Pekko has
+  /// `receiveWithin` on the subscriber probe only, and it ends in the same way (`StreamTestKit.scala:897-903`).
   pub fn receive_within(&self, max: Duration) -> Vec<PublisherEvent> {
     let deadline = Instant::now() + dilated(max);
     iter::from_fn(|| self.poll_event(deadline.saturating_duration_since(Instant::now()))).collect()
