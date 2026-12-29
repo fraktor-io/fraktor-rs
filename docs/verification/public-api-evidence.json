@@ -1041,9 +1041,12 @@
       "tools/lean/product/ConfigInclude/Budget.lean#include_consume_iff",
       "tools/lean/product/ConfigInclude/Budget.lean#include_depth_le_max",
       "tools/lean/product/ConfigInclude/Budget.lean#include_bytes_le_max",
-      "tools/lean/product/ConfigInclude/Budget.lean#include_enter_leave_id"
+      "tools/lean/product/ConfigInclude/Budget.lean#include_enter_leave_id",
+      "tools/lean/product/ConfigInclude/Statement.lean#include_target_meets_spec",
+      "tools/lean/product/ConfigInclude/Statement.lean#include_target_depends_on_includer_iff",
+      "tools/lean/product/ConfigInclude/Statement.lean#include_finding_meets_spec"
     ],
-    "scope": "The paths that `include file()` may name, and the limits on include depth and included bytes (#1019)."
+    "scope": "The paths that `include file()` may name, the limits on include depth and included bytes (#1019), where the name in a statement starts, and what a missing target stands for (#1020)."
   },
   "config-kernel-env": {
     "lean": [
@@ -1083,6 +1086,36 @@
       "crates/config/kernel/specs/interface/config_force_overrides_contract.qnt#fallbackSurvives"
     ],
     "scope": "Fallback of substitutions to environment variables through `EnvProvider`, environment lists `${NAME[]}`, and the configuration that `CONFIG_FORCE_` names make (#1018)."
+  },
+  "config-kernel-include": {
+    "lean": [
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#path_judge_meets_spec",
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#accepted_never_above_root",
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#parent_escape_rejected_default",
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#absolute_rejected_default",
+      "tools/lean/product/ConfigInclude/PathPolicy.lean#opt_in_accepts_valid",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_enter_iff",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_leave_iff",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_consume_iff",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_depth_le_max",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_bytes_le_max",
+      "tools/lean/product/ConfigInclude/Budget.lean#include_enter_leave_id",
+      "tools/lean/product/ConfigInclude/Statement.lean#include_target_meets_spec",
+      "tools/lean/product/ConfigInclude/Statement.lean#include_target_depends_on_includer_iff",
+      "tools/lean/product/ConfigInclude/Statement.lean#include_finding_meets_spec"
+    ],
+    "mbt": [
+      "config-include"
+    ],
+    "quint": [
+      "crates/config/kernel/specs/interface/config_include_contract.qnt#depthBound",
+      "crates/config/kernel/specs/interface/config_include_contract.qnt#cycleReported",
+      "crates/config/kernel/specs/interface/config_include_contract.qnt#escapeRejectedUnlessOptIn",
+      "crates/config/kernel/specs/interface/config_include_contract.qnt#requiredMissingFails",
+      "crates/config/kernel/specs/interface/config_include_contract.qnt#optionalMissingEmpty",
+      "crates/config/kernel/specs/interface/config_include_contract.qnt#includerOverridesIncluded"
+    ],
+    "scope": "Loading of a document whose `include` statements are followed through `IncludeResolver`, with the path policy, the limits, and the errors of an include (#1020)."
   },
   "config-kernel-json": {
     "lean": [

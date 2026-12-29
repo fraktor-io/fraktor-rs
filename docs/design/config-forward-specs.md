@@ -188,9 +188,13 @@ Every spec is registered in `quint-verify/<name>.json` with `max_steps` 6, `time
 
 ### 4.2 `config_include.qnt` (kernel)
 
-- **State.** `docs: Doc -> List[Edge]` (3 documents), `target: Edge -> TargetState` with values {present, missing, escape, absolute}, `stack: int bitmask`, `depth: int` (at most 2), `optIn: bool`, `outcome`.
+The spec is `crates/config/kernel/specs/interface/config_include_contract.qnt`. The name follows the layout of `docs/design/spec-kind.md`.
+
+- **State.** `documents: Doc -> Document` (4 documents, one of them outside the base root), where a document has one include statement with a `target` in {present, missing, above the root, absolute}, `required`, and the place of its field `k` before or after the statement. `optIn: bool`, `opened` and `open: List[Doc]` with at most 2 includes open at once, `asked: int`, `winner`, and `outcome`.
+- **Actions.** `follow` reads the statement of the innermost open document, and `close` reads its rest.
 - **Invariants.** `depthBound`, `cycleReported`, `escapeRejectedUnlessOptIn`, `requiredMissingFails`, `optionalMissingEmpty`, `includerOverridesIncluded`, and `includedSubstitutionRelativized` (added by CFG-18: a substitution in an included file looks up the include location first, then the root).
-- **Negative controls.** `acceptEscapeByDefault`, `ignoreRequired`, `noCycleCheck`, `includedOverridesIncluder`, `rootOnlyLookup`.
+- **Negative controls.** `acceptEscapeByDefault` and `ignoreRequired` are replayed as walks against the kernel. `noCycleCheck` and `includedOverridesIncluder` break their invariants in `quint test`. `rootOnlyLookup` comes with CFG-18.
+- **Budget.** `quint-verify` uses `max_steps` 4 and `full_max_steps` 6. A load without a cycle needs 6 steps at most, and `init` alone has 110,592 documents.
 
 ### 4.3 `config_include_sandbox.qnt` (adaptor-std)
 
@@ -226,7 +230,7 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 | `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges`, `origin_decide_total`, `origin_sources` |
 | `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky`, `cycle_omits_iff_optional_inside`, `cycle_separates_inner_from_leading_links`, `cycle_required_link_reports` |
 | `ConfigEnv` | `mangle_meets_spec`, `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_long_run_rejected`, `mangle_len_le_input`, `mangle_deterministic`, `first_gap_exists`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
-| `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `url_judge_meets_spec`, `port_taken_iff` |
+| `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `include_target_meets_spec`, `include_target_depends_on_includer_iff`, `include_finding_meets_spec`, `url_judge_meets_spec`, `port_taken_iff` |
 
 `tools/xtask` targets in the tooling sub-issues follow the same rule.
 

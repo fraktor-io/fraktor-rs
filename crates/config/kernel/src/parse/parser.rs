@@ -15,11 +15,13 @@ use fraktor_config_domain::{
   literal::FieldSeparator,
   text::NestingBudget,
 };
+use fraktor_config_port::ConfigSource;
 
 use crate::{
   config_error::ConfigError,
+  include::IncludeContext,
   parse::{
-    include::IncludeHandling,
+    include::{IncludeHandling, IncludeStatement},
     tokenizer::{Token, TokenKind, Tokenizer},
   },
   value::{
@@ -54,6 +56,20 @@ impl ParsedValue {
 }
 
 impl ParsedObject {
+  /// Whether a substitution has to be resolved before the object has its value.
+  fn has_unresolved(&self) -> bool {
+    let mut left: Vec<&ParsedValue> = self.entries.values().collect();
+    while let Some(value) = left.pop() {
+      match value {
+        | ParsedValue::Scalar(ConfigValue::Unresolved(_)) => return true,
+        | ParsedValue::Scalar(_) => {},
+        | ParsedValue::List(items, _) => left.extend(items),
+        | ParsedValue::Object(object) => left.extend(object.entries.values()),
+      }
+    }
+    false
+  }
+
   fn has_index_key(&self) -> bool {
     self.entries.keys().any(|key| IndexKey::parse(key.as_bytes()).is_some())
   }
@@ -123,41 +139,62 @@ pub(crate) fn parse_hocon_object(
   input: &str,
   origin: &Origin,
   budget: NestingBudget,
-  includes: IncludeHandling,
+  includes: IncludeHandling<'_, '_>,
 ) -> Result<ConfigObject, ConfigError> {
-  match parse_hocon_value(input, origin, budget, includes)? {
-    | ConfigValue::Object(obj) => Ok(obj),
-    | other => Err(ConfigError::Parse {
-      origin: other.origin().clone(),
-      reason: "root configuration value must be an object".to_string(),
-    }),
+  root_object(parse_hocon_value(input, origin, budget, includes)?)
+}
+
+/// Parses `source` and the documents that it includes.
+pub(crate) fn parse_source(
+  source: &ConfigSource,
+  budget: NestingBudget,
+  includes: &mut IncludeContext<'_>,
+) -> Result<ConfigObject, ConfigError> {
+  let tokenizer = Tokenizer::new(source.text(), Origin::new(source.origin(), 1), budget).with_syntax(source.syntax());
+  let (root, _) = parse_document(tokenizer, IncludeHandling::Follow(includes))?;
+  root_object(materialize_value(root))
+}
+
+fn root_object(root: ConfigValue) -> Result<ConfigObject, ConfigError> {
+  match root {
+    | ConfigValue::Object(object) => Ok(object),
+    | other => Err(not_an_object(other.origin())),
   }
+}
+
+fn not_an_object(origin: &Origin) -> ConfigError {
+  ConfigError::Parse { origin: origin.clone(), reason: "root configuration value must be an object".to_string() }
 }
 
 pub(crate) fn parse_hocon_value(
   input: &str,
   origin: &Origin,
   budget: NestingBudget,
-  includes: IncludeHandling,
+  includes: IncludeHandling<'_, '_>,
 ) -> Result<ConfigValue, ConfigError> {
-  let mut p = HoconParser {
-    tokenizer: Tokenizer::new(input, origin.with_line(1), budget),
-    stack: Vec::new(),
-    completed: None,
-    includes,
-  };
-  p.parse_root()
+  let tokenizer = Tokenizer::new(input, origin.with_line(1), budget);
+  parse_document(tokenizer, includes).map(|(root, _)| materialize_value(root))
 }
 
-struct HoconParser<'a> {
+/// Returns the root of the document and what is left of the budget.
+fn parse_document(
+  tokenizer: Tokenizer<'_>,
+  includes: IncludeHandling<'_, '_>,
+) -> Result<(ParsedValue, NestingBudget), ConfigError> {
+  let mut parser = HoconParser { tokenizer, stack: Vec::new(), completed: None, includes };
+  let root = parser.parse_root()?;
+  Ok((root, parser.tokenizer.budget()))
+}
+
+struct HoconParser<'a, 'c, 'r> {
   tokenizer: Tokenizer<'a>,
   stack: Vec<Frame>,
   completed: Option<ParsedValue>,
-  includes: IncludeHandling,
+  includes: IncludeHandling<'c, 'r>,
 }
 
-impl HoconParser<'_> {
-  fn parse_root(&mut self) -> Result<ConfigValue, ConfigError> {
+impl HoconParser<'_, '_, '_> {
+  fn parse_root(&mut self) -> Result<ParsedValue, ConfigError> {
     let mut state = match self.tokenizer.peek_byte_after_ws()? {
       | Some((b'{', _)) => {
         let line = self.tokenizer.consume_punct(b'{')?;
@@ -166,6 +203,9 @@ impl HoconParser<'_> {
       | Some((b'[', _)) => {
         let line = self.tokenizer.consume_punct(b'[')?;
         self.open_array(line)?
+      },
+      | _ if self.tokenizer.is_json() => {
+        return Err(self.err(self.tokenizer.line(), "a JSON document must be an object or an array"));
       },
       | Some((_, line)) => self.open_object(line, false)?,
       | None => self.open_object(self.tokenizer.line(), false)?,
@@ -186,8 +226,7 @@ impl HoconParser<'_> {
     if !matches!(eof.kind, TokenKind::Eof) {
       return Err(self.err(eof.line, "unexpected trailing tokens after root document"));
     }
-    let root = self.completed.take().ok_or_else(|| self.err(eof.line, "missing root document value"))?;
-    Ok(materialize_value(root))
+    self.completed.take().ok_or_else(|| self.err(eof.line, "missing root document value"))
   }
 
   fn open_object(&mut self, line: usize, braced: bool) -> Result<State, ConfigError> {
@@ -218,7 +257,7 @@ impl HoconParser<'_> {
       | Some(_) => {},
     }
     if self.tokenizer.at_include() {
-      self.includes.read_statement(&mut self.tokenizer)?;
+      self.step_include()?;
       return self.step_separator();
     }
     let (path, key_line) = self.tokenizer.scan_key_path()?;
@@ -234,11 +273,51 @@ impl HoconParser<'_> {
     Ok(State::ExpectValue)
   }
 
+  /// Puts the fields of the documents that the statement stands for in its place (`HOCON.md:995-1006`).
+  fn step_include(&mut self) -> Result<(), ConfigError> {
+    let statement = IncludeStatement::read(&mut self.tokenizer)?;
+    let origin = self.tokenizer.origin_at(statement.line);
+    let is_inside_list = self.is_inside_list();
+    let context = match &mut self.includes {
+      | IncludeHandling::Ignore => return Ok(()),
+      | IncludeHandling::Refuse => {
+        return Err(self.err(statement.line, "an include statement cannot be followed without an includer"));
+      },
+      | IncludeHandling::Follow(context) => context,
+    };
+    let Some(Frame::Object { entries, .. }) = self.stack.last_mut() else {
+      return Ok(());
+    };
+    for source in context.find(&statement, &origin)? {
+      context.open(&source, &origin)?;
+      let tokenizer = Tokenizer::new(source.text(), Origin::new(source.origin(), 1), self.tokenizer.budget())
+        .with_syntax(source.syntax());
+      let (root, budget) = parse_document(tokenizer, IncludeHandling::Follow(context))?;
+      context.close();
+      self.tokenizer.set_budget(budget);
+      let included = match root {
+        | ParsedValue::Object(object) => object,
+        | other => return Err(not_an_object(materialize_value(other).origin())),
+      };
+      if is_inside_list && included.has_unresolved() {
+        let reason = "a document that is included inside a list cannot have substitutions";
+        return Err(ConfigError::Include { origin, reason: reason.to_string() });
+      }
+      for (key, value) in included.entries {
+        merge_entry(entries, key, value);
+      }
+    }
+    Ok(())
+  }
+
   /// Returns `true` for the separator `+=`.
   fn consume_key_value_separator(&mut self, key_line: usize) -> Result<bool, ConfigError> {
     let Some((b, line)) = self.tokenizer.peek_byte_after_ws()? else {
       return Err(self.err(key_line, "expected ':', '=', '+=', or '{' after object key"));
     };
+    if self.tokenizer.is_json() && b != b':' {
+      return Err(self.err(line, "expected ':' after a key in a JSON document"));
+    }
     if self.tokenizer.take("+=")? {
       return Ok(true);
     }
@@ -294,7 +373,13 @@ impl HoconParser<'_> {
 
   /// Goes on after a field, an `include` statement, or an array element.
   fn step_separator(&mut self) -> Result<State, ConfigError> {
-    let (saw_comma, saw_newline, next) = self.tokenizer.consume_item_separator()?;
+    let (saw_comma, mut saw_newline, next) = self.tokenizer.consume_item_separator()?;
+    if self.tokenizer.is_json() {
+      saw_newline = false;
+      if let (true, Some((b'}' | b']', line))) = (saw_comma, next) {
+        return Err(self.err(line, "a JSON document has no comma after the last item"));
+      }
+    }
     match (self.stack.last(), next) {
       | (Some(Frame::Object { braced: false, .. }), None) => self.close_top(self.tokenizer.line()),
       | (Some(Frame::Object { braced: false, .. }), Some((b'}', line))) => {
@@ -460,7 +545,11 @@ impl HoconParser<'_> {
           ConfigPath::from_segments(segments).map_err(|_| self.err(field.line, "path depth exceeds maximum"))?;
         value = appended(path, value, origin.clone());
       }
+      let is_json = self.tokenizer.is_json();
       if let Some(Frame::Object { entries, .. }) = self.stack.last_mut() {
+        if is_json && entries.contains_key(&field.path.segments()[0]) {
+          return Err(self.err(field.line, "a JSON document has the same key twice in an object"));
+        }
         insert_path_value(entries, &field.path, value, &origin);
       }
     }

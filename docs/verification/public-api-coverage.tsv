@@ -708,6 +708,8 @@ pub const fn fraktor_config_domain::env::ListIndexProbe::count(self) -> u64	conf
 pub const fn fraktor_config_domain::env::ListIndexProbe::index(self) -> Option<u64>	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::new() -> Self	config-env-domain
 pub const fn fraktor_config_domain::env::ListIndexProbe::record(&mut self, present: bool)	config-env-domain
+pub const fn fraktor_config_domain::include::IncludeFinding::decide(documents: usize, is_required: bool) -> Self	config-include-limits
+pub const fn fraktor_config_domain::include::TargetBase::decide(name: PathVerdict, is_file: bool) -> Self	config-include-limits
 pub const fn fraktor_config_domain::resolve::CopyForm::decide(is_free: bool, names_field: bool, holds_everywhere: bool) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CopyForm::is_free_reference(is_around: bool, is_inside: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
@@ -2497,6 +2499,8 @@ pub const fraktor_cluster_domain::member::Roles::DATA_CENTER_PREFIX: &'static st
 pub const fraktor_cluster_domain::member::UpNumber::MAX: Self	cluster-up-number
 pub const fraktor_config_domain::resolve::VisitStack::MAX_CAPACITY: usize	config-resolve-domain
 pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
+pub const fraktor_config_kernel::include::IncludeOptions::DEFAULT_MAX_BYTES: u64	config-kernel-include
+pub const fraktor_config_kernel::include::IncludeOptions::DEFAULT_MAX_DEPTH: u32	config-kernel-include
 pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_BYTES: u64	config-kernel-resolve
 pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_STEPS: u64	config-kernel-resolve
 pub const fraktor_coordination::lease::config::CoordinationSetup::DEFAULT_CONFIG_PATH: &'static str	coordination-lease
@@ -2893,8 +2897,10 @@ pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::env::EnvLookup	config-kernel-env
 pub enum fraktor_config_domain::env::MangleError	config-env-domain
 pub enum fraktor_config_domain::include::IncludeError	config-include-limits
+pub enum fraktor_config_domain::include::IncludeFinding	config-include-limits
 pub enum fraktor_config_domain::include::IncludePathPolicy	config-include-limits
 pub enum fraktor_config_domain::include::PathVerdict	config-include-limits
+pub enum fraktor_config_domain::include::TargetBase	config-include-limits
 pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
 pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
@@ -2921,6 +2927,9 @@ pub enum fraktor_config_kernel::ConfigError	config-kernel-json
 pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
 pub enum fraktor_config_kernel::value::Unresolved	config-kernel-resolve
 pub enum fraktor_config_port::EnvError	config-kernel-env
+pub enum fraktor_config_port::IncludeKind	config-kernel-include
+pub enum fraktor_config_port::IncludeOutcome	config-kernel-include
+pub enum fraktor_config_port::SourceSyntax	config-kernel-include
 pub enum fraktor_coordination::lease::LeaseError	data-value
 pub enum fraktor_coordination::lease::TimeoutSettingsError	data-value
 pub enum fraktor_coordination::lease::config::HeartbeatInterval	data-value
@@ -5889,6 +5898,7 @@ pub fn fraktor_config_kernel::Config::get_value(&self, path: &str) -> Result<Con
 pub fn fraktor_config_kernel::Config::has_path(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::has_path_or_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::is_resolved(&self) -> bool	config-kernel-resolve
+pub fn fraktor_config_kernel::Config::parse_source(source: &ConfigSource, resolver: &dyn IncludeResolver, options: IncludeOptions) -> Result<Self, ConfigError>	config-kernel-include
 pub fn fraktor_config_kernel::Config::parse_str(input: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::parse_str_ignoring_includes(input: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
@@ -5899,6 +5909,13 @@ pub fn fraktor_config_kernel::Config::resolve_with(&self, options: ResolveOption
 pub fn fraktor_config_kernel::Config::resolve_with_env(&self, options: ResolveOptions, env: &dyn EnvProvider) -> Result<Self, ConfigError>	config-kernel-env
 pub fn fraktor_config_kernel::Config::root(&self) -> &ConfigObject	stored-value
 pub fn fraktor_config_kernel::Config::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
+pub fn fraktor_config_kernel::include::IncludeOptions::max_bytes(self) -> u64	config-kernel-include
+pub fn fraktor_config_kernel::include::IncludeOptions::max_depth(self) -> u32	config-kernel-include
+pub fn fraktor_config_kernel::include::IncludeOptions::new() -> Self	config-kernel-include
+pub fn fraktor_config_kernel::include::IncludeOptions::path_policy(self) -> IncludePathPolicy	config-kernel-include
+pub fn fraktor_config_kernel::include::IncludeOptions::with_max_bytes(mut self, max_bytes: u64) -> Self	config-kernel-include
+pub fn fraktor_config_kernel::include::IncludeOptions::with_max_depth(mut self, max_depth: u32) -> Self	config-kernel-include
+pub fn fraktor_config_kernel::include::IncludeOptions::with_path_policy(mut self, path_policy: IncludePathPolicy) -> Self	config-kernel-include
 pub fn fraktor_config_kernel::render::RenderOptions::concise() -> Self	config-kernel-json
 pub fn fraktor_config_kernel::render::RenderOptions::with_formatted(mut self, formatted: bool) -> Self	config-kernel-json
 pub fn fraktor_config_kernel::render::RenderOptions::with_json(mut self, json: bool) -> Self	config-kernel-json
@@ -5964,8 +5981,20 @@ pub fn fraktor_config_kernel::value::Origin::resource(&self) -> Option<&str>	con
 pub fn fraktor_config_kernel::value::Origin::url(&self) -> Option<&str>	config-kernel-json
 pub fn fraktor_config_kernel::value::Origin::with_line(&self, line: usize) -> Self	stored-value
 pub fn fraktor_config_kernel::value::Unresolved::origin(&self) -> &Origin	config-kernel-resolve
+pub fn fraktor_config_port::ConfigSource::new(origin: impl Into<String>, syntax: SourceSyntax, text: impl Into<String>) -> Self	config-kernel-include
+pub fn fraktor_config_port::ConfigSource::origin(&self) -> &str	config-kernel-include
+pub fn fraktor_config_port::ConfigSource::syntax(&self) -> SourceSyntax	config-kernel-include
+pub fn fraktor_config_port::ConfigSource::text(&self) -> &str	config-kernel-include
 pub fn fraktor_config_port::EnvProvider::get(&self, name: &str) -> Result<Option<String>, EnvError>	config-kernel-env
 pub fn fraktor_config_port::EnvProvider::names_with_prefix(&self, prefix: &str) -> Result<Vec<String>, EnvError>	config-kernel-env
+pub fn fraktor_config_port::IncludeError::new(reason: impl Into<String>) -> Self	config-kernel-include
+pub fn fraktor_config_port::IncludeError::reason(&self) -> &str	config-kernel-include
+pub fn fraktor_config_port::IncludeRequest::includer(&self) -> &str	config-kernel-include
+pub fn fraktor_config_port::IncludeRequest::is_required(&self) -> bool	config-kernel-include
+pub fn fraktor_config_port::IncludeRequest::kind(&self) -> IncludeKind	config-kernel-include
+pub fn fraktor_config_port::IncludeRequest::new(includer: impl Into<String>, target: impl Into<String>, kind: IncludeKind, required: bool) -> Self	config-kernel-include
+pub fn fraktor_config_port::IncludeRequest::target(&self) -> &str	config-kernel-include
+pub fn fraktor_config_port::IncludeResolver::resolve(&self, request: &IncludeRequest) -> Result<IncludeOutcome, IncludeError>	config-kernel-include
 pub fn fraktor_coordination::lease::Lease::acquire(&self) -> LeaseFuture	coordination-lease
 pub fn fraktor_coordination::lease::Lease::acquire_with_callback(&self, lease_lost: LeaseLostCallback) -> LeaseFuture	coordination-lease
 pub fn fraktor_coordination::lease::Lease::check_lease(&self) -> bool	coordination-lease
@@ -10131,12 +10160,18 @@ pub fraktor_config_domain::env::MangleError::LongUnderscoreRun	config-env-domain
 pub fraktor_config_domain::include::IncludeError::BytesExceeded	config-include-limits
 pub fraktor_config_domain::include::IncludeError::DepthExceeded	config-include-limits
 pub fraktor_config_domain::include::IncludeError::DepthUnderflow	config-include-limits
+pub fraktor_config_domain::include::IncludeFinding::Documents	config-include-limits
+pub fraktor_config_domain::include::IncludeFinding::EmptyObject	config-include-limits
+pub fraktor_config_domain::include::IncludeFinding::Failure	config-include-limits
 pub fraktor_config_domain::include::IncludePathPolicy::AllowOutsideRoot	config-include-limits
 pub fraktor_config_domain::include::IncludePathPolicy::InsideRoot	config-include-limits
 pub fraktor_config_domain::include::PathVerdict::AboveRoot	config-include-limits
 pub fraktor_config_domain::include::PathVerdict::Absolute	config-include-limits
 pub fraktor_config_domain::include::PathVerdict::Accepted	config-include-limits
 pub fraktor_config_domain::include::PathVerdict::Invalid	config-include-limits
+pub fraktor_config_domain::include::TargetBase::Includer	config-include-limits
+pub fraktor_config_domain::include::TargetBase::Nowhere	config-include-limits
+pub fraktor_config_domain::include::TargetBase::Root	config-include-limits
 pub fraktor_config_domain::include::UrlVerdict::Accepted	config-include-domain
 pub fraktor_config_domain::include::UrlVerdict::Refused	config-include-domain
 pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
@@ -10226,6 +10261,10 @@ pub fraktor_config_kernel::ConfigError::BadValue { path: String, reason: String 
 pub fraktor_config_kernel::ConfigError::Cycle { chain: Vec<String> }	config-kernel-resolve
 pub fraktor_config_kernel::ConfigError::Env { reason: String }	config-kernel-env
 pub fraktor_config_kernel::ConfigError::ExpansionExceeded { limit: u64 }	config-kernel-resolve
+pub fraktor_config_kernel::ConfigError::Include { origin: Origin, reason: String }	config-kernel-include
+pub fraktor_config_kernel::ConfigError::IncludeBudgetExceeded { origin: Origin, limit: u64 }	config-kernel-include
+pub fraktor_config_kernel::ConfigError::IncludeCycle { origin: Origin, chain: Vec<String> }	config-kernel-include
+pub fraktor_config_kernel::ConfigError::IncludeDenied { origin: Origin, verdict: PathVerdict }	config-kernel-include
 pub fraktor_config_kernel::ConfigError::Missing { path: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::NotResolved { path: String }	config-kernel-resolve
 pub fraktor_config_kernel::ConfigError::Null { path: String }	config-kernel-json
@@ -10247,6 +10286,12 @@ pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Ori
 pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, list_suffix: bool, origin: Origin }	config-kernel-resolve
 pub fraktor_config_port::EnvError::NotUnicode { name: String }	config-kernel-env
 pub fraktor_config_port::EnvError::Unavailable { reason: String }	config-kernel-env
+pub fraktor_config_port::IncludeKind::File	config-kernel-include
+pub fraktor_config_port::IncludeKind::Heuristic	config-kernel-include
+pub fraktor_config_port::IncludeOutcome::Found(Vec<ConfigSource>)	config-kernel-include
+pub fraktor_config_port::IncludeOutcome::Missing	config-kernel-include
+pub fraktor_config_port::SourceSyntax::Conf	config-kernel-include
+pub fraktor_config_port::SourceSyntax::Json	config-kernel-include
 pub fraktor_coordination::lease::LeaseError::AskTimedOut(AskTimeoutError)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::Failed(String)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::Other(Arc<dyn Error + Send + Sync>)	coordination-lease
@@ -12325,6 +12370,7 @@ pub mod fraktor_config_domain::merge	namespace
 pub mod fraktor_config_domain::resolve	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_domain::units	namespace
+pub mod fraktor_config_kernel::include	config-kernel-include
 pub mod fraktor_config_kernel::render	namespace
 pub mod fraktor_config_kernel::resolve	namespace
 pub mod fraktor_config_kernel::value	namespace
@@ -13142,6 +13188,7 @@ pub struct fraktor_config_domain::units::DecimalQuantity	config-units-domain
 pub struct fraktor_config_domain::units::MemorySize	config-units-domain
 pub struct fraktor_config_domain::units::MemoryUnit	config-units-domain
 pub struct fraktor_config_kernel::Config	config-kernel-json
+pub struct fraktor_config_kernel::include::IncludeOptions	config-kernel-include
 pub struct fraktor_config_kernel::render::RenderOptions	config-kernel-json
 pub struct fraktor_config_kernel::resolve::ResolveOptions	config-kernel-resolve
 pub struct fraktor_config_kernel::value::BigInt	config-kernel-json
@@ -13150,6 +13197,9 @@ pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
 pub struct fraktor_config_kernel::value::NonNanF64	config-kernel-json
 pub struct fraktor_config_kernel::value::Origin	config-kernel-json
+pub struct fraktor_config_port::ConfigSource	config-kernel-include
+pub struct fraktor_config_port::IncludeError	config-kernel-include
+pub struct fraktor_config_port::IncludeRequest	config-kernel-include
 pub struct fraktor_coordination::lease::LeaseHealthCheck	coordination-lease
 pub struct fraktor_coordination::lease::LeaseSettings	data-value
 pub struct fraktor_coordination::lease::LeaseUsageSettings	data-value
@@ -14209,6 +14259,7 @@ pub trait fraktor_actor_typed_kernel::scheduler::Scheduler: Sealed + TypedSchedu
 pub trait fraktor_cluster_domain::member::NodeKey: Ord + Clone	data-value
 pub trait fraktor_cluster_sharding_domain::allocation::VersionOrder	data-value
 pub trait fraktor_config_port::EnvProvider	config-kernel-env
+pub trait fraktor_config_port::IncludeResolver	config-kernel-include
 pub trait fraktor_coordination::lease::Lease: Send + Sync	coordination-lease
 pub trait fraktor_distributed_data_domain::lww_register::LwwRegisterClock<A>	data-value
 pub trait fraktor_distributed_data_domain::pruning_state::AddressedNode	data-value

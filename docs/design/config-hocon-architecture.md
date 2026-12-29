@@ -90,11 +90,11 @@ crates/config/domain/src/
                cycle_verdict.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
-               url_rule.rs, authority_rule.rs, byte_scan.rs, char_scan.rs, ipv6_rule.rs,
-               url_verdict.rs
+               include_finding.rs, target_base.rs, url_rule.rs, url_verdict.rs, authority_rule.rs,
+               byte_scan.rs, char_scan.rs, ipv6_rule.rs
 ```
 
-The largest directory holds 10 leaves (`include/`), and no prefix repeats more than 3 times (`include_`).
+The largest directory holds 17 leaves (`resolve/`), and no prefix repeats more than 4 times (`include_`).
 
 ### 3.3 Value objects and proof targets
 
@@ -127,6 +127,8 @@ The largest directory holds 10 leaves (`include/`), and no prefix repeats more t
 | `ForceKeyMangling` | Maps an environment name with the `CONFIG_FORCE_` prefix to a config path into a caller buffer. `___` becomes `_`, `__` becomes `-`, `_` becomes `.`, each run translated as a whole. A run of four or more is an error, as the upstream test expects (`README.md` "Optional system or env variable overrides", `ConfigTest.testEnvVariablesNameMangling`) | `ConfigEnv` | Names without the prefix produce nothing. Output length is at most input length. The three run rules hold. |
 | `ListIndexProbe` | Drives the `${NAME[]}` probe of `NAME_0`, `NAME_1`, ... and stops at the first missing index (`HOCON.md` "List values from environment variables") | `ConfigEnv` | The probe stops at the first gap. The collected count equals the gap index. |
 | `IncludePathPolicy`, `PathVerdict` | Lexical policy for `include file(...)` targets: rejects absolute paths and paths whose `..` segments climb above the base root, unless the caller opts in. The verdict is the same on every platform: a leading slash, backslash, or drive (`C:`) makes a path absolute, and `..` may not climb above the root whether a backslash separates names or not. An empty path and a path with a NUL byte are invalid under every policy | `ConfigInclude` | An accepted path never normalizes above the root. Absolute paths are rejected by default. With the opt-in, every syntactically valid path is accepted. |
+| `TargetBase` | Where the name in an `include` statement starts: at the includer for a relative name, at the base root in `file(...)`, and nowhere for an invalid name. An absolute name is left as it is (`HOCON.md:1148-1182`) | `ConfigInclude` | Only a valid relative name outside `file(...)` has another target for another includer. |
+| `IncludeFinding` | What a statement stands for once its target was looked for: the documents, an empty object, or an error (`HOCON.md:1051-1072`) | `ConfigInclude` | The load fails exactly when a required target has no document, and nothing that was found is left out. |
 | `IncludeBudget` | Bounds include depth and total included bytes | `ConfigInclude` | Depth and bytes never exceed their maxima. Entering then leaving restores depth. |
 | `UrlRule`, `UrlVerdict` | Decides whether the text of `include url(...)` is a URL to `java.net.URL`: known protocol, single archive of `jar:`, fragment left out, well-formed user information, host characters, IPv6 address with its zone between brackets, and port, and more than white space after `mailto:` | `ConfigInclude` | Total for every byte string. The verdict equals a specification on lists. |
 
@@ -147,12 +149,16 @@ pub trait IncludeResolver {
   fn resolve(&self, request: &IncludeRequest) -> Result<IncludeOutcome, IncludeError>;
 }
 
-pub struct IncludeRequest { /* includer origin, target text, kind (heuristic | file), required flag */ }
-pub enum IncludeOutcome { Found(ConfigSource), Missing }
+pub struct IncludeRequest { /* includer origin, target path below the base root, kind (heuristic | file), required flag */ }
+pub enum IncludeOutcome { Found(Vec<ConfigSource>), Missing }
 pub struct ConfigSource { /* origin description, syntax (Conf | Json), text: String */ }
 ```
 
 `EnvError` and `IncludeError` keep I/O failures apart from absence. `HOCON.md` "Include semantics: missing files and required files" leaves which I/O errors are ignorable to the implementation. The rule here: only `Missing` is ignorable. Every other failure is an error, even for a non-required include.
+
+- `Found` holds several documents, because `include "x"` without an extension stands for `x.json` and then `x.conf` (§7). An empty list counts as `Missing`.
+- `IncludeRequest::target` is the path that the policy judged. For the heuristic form, the kernel puts the directory of the includer before the name. A target in `file(...)` is always relative to the base root, because `HOCON.md` says that such items are not relative to the including file.
+- A `Json` source must be plain JSON. The published 1.4.9 jar also refuses HOCON syntax in a `.json` file.
 
 ## 5. `fraktor-config-kernel`
 
@@ -191,7 +197,7 @@ One `Config` type serves both resolved and unresolved trees. A getter fails with
 - The tokenizer works on `&str` and classifies with `CharClass`. It tracks line numbers for origins and errors.
 - The parser is iterative over an explicit stack bounded by `NestingBudget`. It never recurses per nesting level, so deep input fails with `ConfigError::Parse` and cannot overflow the call stack.
 - Supported syntax (all from `HOCON.md` "Syntax"): JSON superset, `#` and `//` comments, omitted root braces, `:` and `=` separators, a separator omitted before `{`, optional commas and newline separation, whitespace rules, duplicate-key object merging, unquoted strings, triple-quoted strings, string, array, and object value concatenation, path expressions and paths as keys, `${path}` and `${?path}` substitutions, the `+=` separator, and `include` directives.
-- Includes are parsed into directives and processed through `IncludeResolver`. The kernel never touches a file system.
+- Includes are parsed into directives and processed through `IncludeResolver`. The kernel never touches a file system. `Config::parse_source` takes the root document, the resolver, and `IncludeOptions`, which hold the path policy, the maximum include depth (50 by default, as upstream), and the maximum number of included bytes. All documents of one load share the parse budget, so the number of includes is bounded as well.
 
 ### 5.3 Merging and resolution
 
@@ -233,7 +239,8 @@ pub enum ConfigError {
   BadValue { path, reason }, BadPath { text, reason },
   Parse { origin, reason }, UnresolvedSubstitution { origin, path },
   Cycle { chain }, NotResolved { path }, ExpansionExceeded { limit },
-  Include { origin, reason }, IncludeDenied { origin, verdict }, IncludeBudgetExceeded { limit },
+  Include { origin, reason }, IncludeDenied { origin, verdict },
+  IncludeCycle { origin, chain }, IncludeBudgetExceeded { origin, limit },
   Env { reason },
 }
 ```
@@ -257,7 +264,7 @@ Budgets follow `docs/guides/testing-and-verification.md` "Checking Quint Budgets
 
 ## 6. `fraktor-config-adaptor-std`
 
-- `FsIncludeResolver::new(root)` resolves `include file("x")` and heuristic `include "x"` relative to the includer's directory. It runs the domain verdict first (in the kernel), then canonicalizes and rejects any canonical path outside the canonical root, which catches symbolic-link escapes. `FsIncludeResolver::allow_outside_root()` is the explicit opt-in.
+- `FsIncludeResolver::new(root)` resolves the target of a request below `root`. The kernel has put the includer's directory before the name of a heuristic `include "x"`, and `include file("x")` is relative to `root`. It runs the domain verdict first (in the kernel), then canonicalizes and rejects any canonical path outside the canonical root, which catches symbolic-link escapes. `FsIncludeResolver::allow_outside_root()` is the explicit opt-in.
 - An extensionless target tries `.json` then `.conf`, merging both when both exist, with `.conf` parsed last (`HOCON.md` "Include semantics: file formats and extensions"). `.properties` is not supported in Phase 1.
 - `StdEnvProvider` reads `std::env::var_os`. Non-UTF-8 values are `EnvError`, not silently dropped. Name comparison stays case-sensitive on every platform (`HOCON.md` "Note on Windows and case sensitivity of environment variables").
 - The adaptor does not parse. It returns `ConfigSource` text through the port, so it depends on `fraktor-config-port` alone. `ConfigFactory::parse_file(path)` and `ConfigFactory::parse_file_any_syntax(basename)` live in the facade, which combines the adaptor's reads with the kernel's parser.
@@ -353,19 +360,19 @@ crates/config/kernel/src/
              concatenation.rs, unresolved.rs
   resolve/   resolver.rs, resolve_options.rs, substitution.rs, delayed_merge.rs, self_reference.rs,
              env_fallback.rs, force_overrides.rs
-  include/   include_directive.rs, include_context.rs, include_options.rs, relativize.rs
+  include/   include_context.rs, include_options.rs
   query/     conversion.rs, duration_query.rs, size_query.rs, list_query.rs
   render/    render_options.rs, renderer.rs
 crates/config/port/src/
   lib.rs, env_provider.rs, env_error.rs, include_resolver.rs, include_request.rs,
-  include_outcome.rs, include_error.rs, config_source.rs, source_syntax.rs
+  include_kind.rs, include_outcome.rs, include_error.rs, config_source.rs, source_syntax.rs
 crates/config/adaptor-std/src/
   lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs, source_syntax_probe.rs
 crates/config/bundle/src/
   lib.rs, config_factory.rs, load_options.rs, reference_registry.rs, std_loader.rs
 ```
 
-The largest directories hold 8 leaves (the port's `src/`) and 7 leaves (`parse/`, `value/`, `resolve/`, and the domain's `literal/`). The largest same-prefix groups hold 4 leaves (`config_*` in `value/`, `include_*` in the port). Both limits (20 leaves, 5 per prefix) hold with room, so no `cohesion.lock` entry is needed.
+The largest directories hold 9 leaves (the port's `src/`) and 7 leaves (`parse/`, `value/`, `resolve/`, and the domain's `literal/`). The largest same-prefix groups hold 5 leaves (`include_*` in the port) and 4 leaves (`config_*` in `value/`). Both limits (20 leaves, 5 per prefix) hold, so no `cohesion.lock` entry is needed. A sixth `include_*` file in the port needs a directory of its own.
 
 ## 11. Policy and licensing
 

@@ -6,7 +6,7 @@
 //! Pekko v2.0.0 with `config` 1.4.9, observed from outside on JDK 21, 25, and 26.
 
 use fraktor_config_domain::include::{
-  IncludeBudget, IncludeError, IncludePathPolicy, PathVerdict, UrlRule, UrlVerdict,
+  IncludeBudget, IncludeError, IncludeFinding, IncludePathPolicy, PathVerdict, TargetBase, UrlRule, UrlVerdict,
 };
 
 #[test]
@@ -376,4 +376,31 @@ fn the_largest_numbers_do_not_wrap_around() {
   assert_eq!(small.consume(5), Ok(()));
   assert_eq!(small.consume(u64::MAX - 4), Err(IncludeError::BytesExceeded));
   assert_eq!(small.bytes(), 5);
+}
+
+#[test]
+fn an_included_name_starts_at_the_includer_unless_it_is_absolute_or_names_a_file() {
+  let judge = |name: &str| IncludePathPolicy::InsideRoot.judge(name.as_bytes());
+  for (name, heuristic, file) in [
+    ("a.conf", TargetBase::Includer, TargetBase::Root),
+    ("../a.conf", TargetBase::Includer, TargetBase::Root),
+    ("/a.conf", TargetBase::Root, TargetBase::Root),
+    ("", TargetBase::Nowhere, TargetBase::Nowhere),
+    ("a\0", TargetBase::Nowhere, TargetBase::Nowhere),
+  ] {
+    assert_eq!(TargetBase::decide(judge(name), false), heuristic, "{name:?}");
+    assert_eq!(TargetBase::decide(judge(name), true), file, "file({name:?})");
+  }
+}
+
+#[test]
+fn only_a_required_target_that_does_not_exist_fails() {
+  for (documents, optional, required) in [
+    (0, IncludeFinding::EmptyObject, IncludeFinding::Failure),
+    (1, IncludeFinding::Documents, IncludeFinding::Documents),
+    (usize::MAX, IncludeFinding::Documents, IncludeFinding::Documents),
+  ] {
+    assert_eq!(IncludeFinding::decide(documents, false), optional);
+    assert_eq!(IncludeFinding::decide(documents, true), required);
+  }
 }

@@ -19,11 +19,12 @@ use fraktor_config_domain::{
   text::NestingBudget,
   units::{DurationUnit, MemorySize},
 };
-use fraktor_config_port::EnvProvider;
+use fraktor_config_port::{ConfigSource, EnvProvider, IncludeResolver};
 
 use crate::{
   config_error::ConfigError,
-  parse::{parse_hocon_object, IncludeHandling},
+  include::{IncludeContext, IncludeOptions},
+  parse::{parse_hocon_object, parse_source, IncludeHandling},
   render::{RenderOptions, Renderer},
   resolve::{force_overrides, resolver::resolve_object, ResolveOptions},
   unit_query::{to_bytes, to_duration, to_duration_in, to_duration_nanos, to_memory_size},
@@ -91,6 +92,28 @@ impl Config {
   pub fn parse_str_ignoring_includes(input: &str) -> Result<Self, ConfigError> {
     let budget = NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000);
     parse_hocon_object(input, &Origin::new("string", 1), budget, IncludeHandling::Ignore).map(Self::from_object)
+  }
+
+  /// Parses `source` and puts what its `include` statements name in their place, read through `resolver` (HOCON
+  /// analogue: `ConfigFactory.parseFile` with `ConfigParseOptions.setIncluder`).
+  ///
+  /// Fields after an `include` statement override the included ones, and those override the fields before it. A target
+  /// that does not exist stands for an empty object unless the statement has `required()`.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::parse_str`] does for `source` and for every included document. Returns
+  /// [`ConfigError::IncludeDenied`] when `options` do not allow the path of an include, [`ConfigError::IncludeCycle`]
+  /// when a document includes itself, [`ConfigError::IncludeBudgetExceeded`] when a limit of `options` is exceeded,
+  /// and [`ConfigError::Include`] when a required target does not exist, `resolver` cannot read a target, a statement
+  /// has `url()`, `classpath()`, or the name of a URL, or a document included inside a list has a substitution.
+  pub fn parse_source(
+    source: &ConfigSource,
+    resolver: &dyn IncludeResolver,
+    options: IncludeOptions,
+  ) -> Result<Self, ConfigError> {
+    let mut includes = IncludeContext::new(source, resolver, options)?;
+    parse_source(source, NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000), &mut includes).map(Self::from_object)
   }
 
   /// Builds the overrides that the `CONFIG_FORCE_` variables of `env` ask for (HOCON analogue:

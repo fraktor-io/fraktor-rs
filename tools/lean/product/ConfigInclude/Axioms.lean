@@ -89,3 +89,6 @@ import ConfigInclude
 #print axioms fraktor_config_domain.include_depth_le_max
 #print axioms fraktor_config_domain.include_bytes_le_max
 #print axioms fraktor_config_domain.include_enter_leave_id
+#print axioms fraktor_config_domain.include_target_meets_spec
+#print axioms fraktor_config_domain.include_target_depends_on_includer_iff
+#print axioms fraktor_config_domain.include_finding_meets_spec

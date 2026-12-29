@@ -999,6 +999,20 @@ def include.include_budget.IncludeBudget.consume
       let i1 ← self.bytes + added_bytes
       ok (core.result.Result.Ok (), { self with bytes := i1 })
 
+/-- [fraktor_config_domain::include::include_finding::{fraktor_config_domain::include::include_finding::IncludeFinding}::decide]:
+    Source: 'crates/config/domain/src/include/include_finding.rs', lines 20:2-28:3
+    Visibility: public -/
+def include.include_finding.IncludeFinding.decide
+  (documents : Std.Usize) (is_required : Bool) :
+  Result include.include_finding.IncludeFinding
+  := do
+  if documents > 0#usize
+  then ok include.include_finding.IncludeFinding.Documents
+  else
+    if is_required
+    then ok include.include_finding.IncludeFinding.Failure
+    else ok include.include_finding.IncludeFinding.EmptyObject
+
 /-- [fraktor_config_domain::include::include_path_policy::{fraktor_config_domain::include::include_path_policy::IncludePathPolicy}::is_parent]:
     Source: 'crates/config/domain/src/include/include_path_policy.rs', lines 102:2-104:3 -/
 def include.include_path_policy.IncludePathPolicy.is_parent
@@ -1191,6 +1205,27 @@ def include.include_path_policy.IncludePathPolicy.judge
         include.include_path_policy.IncludePathPolicy.judge_inside path
       | include.include_path_policy.IncludePathPolicy.AllowOutsideRoot =>
         ok include.path_verdict.PathVerdict.Accepted
+
+/-- [fraktor_config_domain::include::target_base::{fraktor_config_domain::include::target_base::TargetBase}::decide]:
+    Source: 'crates/config/domain/src/include/target_base.rs', lines 22:2-28:3
+    Visibility: public -/
+def include.target_base.TargetBase.decide
+  («name» : include.path_verdict.PathVerdict) (is_file : Bool) :
+  Result include.target_base.TargetBase
+  := do
+  match «name» with
+  | include.path_verdict.PathVerdict.Accepted =>
+    if is_file
+    then ok include.target_base.TargetBase.Root
+    else ok include.target_base.TargetBase.Includer
+  | include.path_verdict.PathVerdict.Invalid =>
+    ok include.target_base.TargetBase.Nowhere
+  | include.path_verdict.PathVerdict.Absolute =>
+    ok include.target_base.TargetBase.Root
+  | include.path_verdict.PathVerdict.AboveRoot =>
+    if is_file
+    then ok include.target_base.TargetBase.Root
+    else ok include.target_base.TargetBase.Includer
 
 /-- [fraktor_config_domain::include::url_rule::{fraktor_config_domain::include::url_rule::UrlRule}::has_authority]:
     Source: 'crates/config/domain/src/include/url_rule.rs', lines 92:2-99:3 -/
