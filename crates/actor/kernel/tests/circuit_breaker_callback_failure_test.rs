@@ -18,10 +18,6 @@
 //! catches no panic, as a `no_std` host is (`CircuitBreaker.scala:674`,
 //! `:786`, `:806-808`, `:828-843`).
 
-mod support {
-  mod no_catch_host;
-}
-
 use std::any::Any;
 use std::future::{pending, ready, Future, Pending};
 use std::mem;
@@ -38,7 +34,33 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   config::CircuitBreakerSettings, error::CircuitBreakerError, CircuitBreaker, CircuitBreakerCall,
 };
-use fraktor_actor_port::{Clock, ExecutionFailure};
+use fraktor_actor_port::{define_execution_host, Clock, ExecutionFailure, ExecutionHost, PanicPayload};
+
+/// A host that catches nothing.
+struct NoCatchHost;
+
+impl ExecutionHost for NoCatchHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    body();
+    Ok(())
+  }
+
+  fn resume(&self, _payload: PanicPayload) -> ! {
+    panic!("a host that catches nothing has nothing to raise again")
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    None
+  }
+
+  fn random_u64(&self) -> u64 {
+    0
+  }
+}
+
+static HOST: NoCatchHost = NoCatchHost;
+
+define_execution_host!(HOST);
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(1);
 const RESET_TIMEOUT: Duration = Duration::from_secs(10);
