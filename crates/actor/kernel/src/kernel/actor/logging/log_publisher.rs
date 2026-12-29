@@ -28,7 +28,7 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::filter::DefaultLoggingFilter;
 use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::{
-  empty_mdc, ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, Mdc, Warning,
+  empty_mdc, ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogMarker, Mdc, Warning,
 };
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::ActorContext;
@@ -309,6 +309,23 @@ impl LogPublisher {
       | LogLevel::Debug => {
         self.publish(Debug::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
       },
+    }
+  }
+
+  /// Publishes a warning event that carries `marker` and formats `template` with `args`.
+  ///
+  /// Mirrors `MarkerLoggingAdapter.warning(marker, template, args)`.
+  pub(crate) fn warning_with_marker<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A]) {
+    let enabled = self
+      .filter
+      .as_ref()
+      .is_none_or(|filter| filter.is_warning_enabled_with_marker(self.actor_log_class, &self.log_source, &marker));
+    if enabled {
+      let message = format_template(template, args);
+      let event = Warning::new(self.log_source.clone(), self.log_class.value(), &message)
+        .with_diagnostics(self.mdc.clone(), self.actor_log_class)
+        .with_marker(marker);
+      self.publish(event);
     }
   }
 

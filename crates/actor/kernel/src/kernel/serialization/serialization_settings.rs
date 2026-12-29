@@ -22,12 +22,13 @@ use crate::kernel::actor::setup::Setup;
 
 use super::{
   primitive_serializers::{BooleanSerializer, ByteStringSerializer, IntSerializer, LongSerializer, StringSerializer},
-  ByteArraySerializer, SerializerId,
+  serializer_lookup::DisabledJavaSerializer,
+  ByteArraySerializer, SerializableTypes, SerializerId,
 };
 
-// The `serializers` section of Pekko's `reference.conf` without the Java
-// serializer.
-const REFERENCE_SERIALIZERS: [(&str, &str); 6] = [
+// The `serializers` section of Pekko's `reference.conf`.
+const REFERENCE_SERIALIZERS: [(&str, &str); 7] = [
+  ("java", DisabledJavaSerializer::JAVA_NAME),
   ("bytes", ByteArraySerializer::NAME),
   ("primitive-long", LongSerializer::NAME),
   ("primitive-int", IntSerializer::NAME),
@@ -37,9 +38,10 @@ const REFERENCE_SERIALIZERS: [(&str, &str); 6] = [
 ];
 
 // The `serialization-bindings` section of Pekko's `reference.conf`, in its
-// order, without the `java.io.Serializable` row.
-const REFERENCE_BINDINGS: [(&str, &str); 12] = [
+// order.
+const REFERENCE_BINDINGS: [(&str, &str); 13] = [
   ("[B", "bytes"),
+  (SerializableTypes::SERIALIZABLE, "java"),
   ("java.lang.String", "primitive-string"),
   ("org.apache.pekko.util.ByteString$ByteString1C", "primitive-bytestring"),
   ("org.apache.pekko.util.ByteString$ByteString1", "primitive-bytestring"),
@@ -53,9 +55,9 @@ const REFERENCE_BINDINGS: [(&str, &str); 12] = [
   ("scala.Boolean", "primitive-boolean"),
 ];
 
-// The `serialization-identifiers` section of Pekko's `reference.conf`
-// without the Java serializer.
-const REFERENCE_IDENTIFIERS: [(&str, SerializerId); 6] = [
+// The `serialization-identifiers` section of Pekko's `reference.conf`.
+const REFERENCE_IDENTIFIERS: [(&str, SerializerId); 7] = [
+  (DisabledJavaSerializer::JAVA_NAME, SerializerId::JAVA),
   (ByteArraySerializer::NAME, SerializerId::BYTES),
   (LongSerializer::IDENTIFIER_KEY, SerializerId::PRIMITIVE_LONG),
   (IntSerializer::IDENTIFIER_KEY, SerializerId::PRIMITIVE_INT),
@@ -71,6 +73,8 @@ pub struct SerializationSettings {
   pub(super) bindings: Vec<(String, String)>,
   identifiers: Vec<(String, SerializerId)>,
   pub(super) max_nesting_depth: u32,
+  pub(super) warn_about_java_serializer_usage: bool,
+  pub(super) warn_on_no_serialization_verification: bool,
 }
 
 impl SerializationSettings {
@@ -81,6 +85,21 @@ impl SerializationSettings {
   /// (`pekko.actor.serialization-max-nesting-depth`).
   pub const fn with_max_nesting_depth(mut self, max_nesting_depth: u32) -> Self {
     self.max_nesting_depth = max_nesting_depth;
+    self
+  }
+
+  /// Sets whether the log warns of a class that the Java serializer takes
+  /// (`pekko.actor.warn-about-java-serializer-usage`), which is the default.
+  pub const fn with_warn_about_java_serializer_usage(mut self, enabled: bool) -> Self {
+    self.warn_about_java_serializer_usage = enabled;
+    self
+  }
+
+  /// Sets whether that warning is also given for a subtype of
+  /// `org.apache.pekko.actor.NoSerializationVerificationNeeded`
+  /// (`pekko.actor.warn-on-no-serialization-verification`), which is the default.
+  pub const fn with_warn_on_no_serialization_verification(mut self, enabled: bool) -> Self {
+    self.warn_on_no_serialization_verification = enabled;
     self
   }
 
@@ -137,6 +156,8 @@ impl Default for SerializationSettings {
       bindings: Self::entries(&REFERENCE_BINDINGS),
       identifiers: REFERENCE_IDENTIFIERS.iter().map(|(key, id)| (String::from(*key), *id)).collect(),
       max_nesting_depth: Self::DEFAULT_MAX_NESTING_DEPTH,
+      warn_about_java_serializer_usage: true,
+      warn_on_no_serialization_verification: true,
     }
   }
 }

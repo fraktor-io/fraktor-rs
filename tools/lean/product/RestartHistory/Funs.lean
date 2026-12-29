@@ -16151,6 +16151,195 @@ def
     routing.underutilization_snapshot.UnderutilizationSnapshot.Insts.CoreFmtDebug.fmt
 }
 
+/-- [fraktor_actor_domain::serialization::binding_candidates::{impl core::clone::Clone for fraktor_actor_domain::serialization::binding_candidates::BindingCandidates}::clone]:
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 23:9-23:14
+    Visibility: public -/
+def
+  serialization.binding_candidates.BindingCandidates.Insts.CoreCloneClone.clone
+  (self : serialization.binding_candidates.BindingCandidates) :
+  Result serialization.binding_candidates.BindingCandidates
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_candidates::{impl core::clone::Clone for fraktor_actor_domain::serialization::binding_candidates::BindingCandidates}]
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 23:9-23:14 -/
+@[reducible]
+def serialization.binding_candidates.BindingCandidates.Insts.CoreCloneClone :
+  core.clone.Clone serialization.binding_candidates.BindingCandidates := {
+  clone :=
+    serialization.binding_candidates.BindingCandidates.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_candidates::{impl core::marker::Copy for fraktor_actor_domain::serialization::binding_candidates::BindingCandidates}]
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 23:16-23:20 -/
+@[reducible]
+def serialization.binding_candidates.BindingCandidates.Insts.CoreMarkerCopy :
+  core.marker.Copy serialization.binding_candidates.BindingCandidates := {
+  cloneInst :=
+    serialization.binding_candidates.BindingCandidates.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::binding_candidates::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::binding_candidates::BindingCandidates> for fraktor_actor_domain::serialization::binding_candidates::BindingCandidates}::eq]:
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 23:22-23:31
+    Visibility: public -/
+def
+  serialization.binding_candidates.BindingCandidates.Insts.CoreCmpPartialEqBindingCandidates.eq
+  (self : serialization.binding_candidates.BindingCandidates)
+  (other : serialization.binding_candidates.BindingCandidates) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_candidates::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::binding_candidates::BindingCandidates> for fraktor_actor_domain::serialization::binding_candidates::BindingCandidates}]
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 23:22-23:31 -/
+@[reducible]
+impl_def
+  serialization.binding_candidates.BindingCandidates.Insts.CoreCmpPartialEqBindingCandidates
+  : core.cmp.PartialEq serialization.binding_candidates.BindingCandidates
+  serialization.binding_candidates.BindingCandidates := {
+  eq :=
+    serialization.binding_candidates.BindingCandidates.Insts.CoreCmpPartialEqBindingCandidates.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.binding_candidates.BindingCandidates.Insts.CoreCmpPartialEqBindingCandidates
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_candidates::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::binding_candidates::BindingCandidates}]
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 23:22-23:31 -/
+@[reducible]
+def
+  serialization.binding_candidates.BindingCandidates.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  serialization.binding_candidates.BindingCandidates := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_candidates::{impl core::cmp::Eq for fraktor_actor_domain::serialization::binding_candidates::BindingCandidates}]
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 23:33-23:35 -/
+@[reducible]
+impl_def serialization.binding_candidates.BindingCandidates.Insts.CoreCmpEq :
+  core.cmp.Eq serialization.binding_candidates.BindingCandidates := {
+  partialEqInst :=
+    serialization.binding_candidates.BindingCandidates.Insts.CoreCmpPartialEqBindingCandidates
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    serialization.binding_candidates.BindingCandidates.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::serialization::binding_candidates::{fraktor_actor_domain::serialization::binding_candidates::BindingCandidates}::of]:
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 40:2-48:3
+    Visibility: public -/
+def serialization.binding_candidates.BindingCandidates.of
+  (count : Std.Usize) (first_is_most_specific : Bool) (same_serializer : Bool)
+  :
+  Result serialization.binding_candidates.BindingCandidates
+  := do
+  if count = 0#usize
+  then ok serialization.binding_candidates.BindingCandidates.Nothing
+  else
+    if count = 1#usize
+    then ok serialization.binding_candidates.BindingCandidates.Unique
+    else
+      if first_is_most_specific
+      then ok serialization.binding_candidates.BindingCandidates.Unique
+      else
+        if same_serializer
+        then ok serialization.binding_candidates.BindingCandidates.Unique
+        else ok serialization.binding_candidates.BindingCandidates.Ambiguous
+
+/-- [fraktor_actor_domain::serialization::binding_choice::{impl core::clone::Clone for fraktor_actor_domain::serialization::binding_choice::BindingChoice}::clone]:
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 29:9-29:14
+    Visibility: public -/
+def serialization.binding_choice.BindingChoice.Insts.CoreCloneClone.clone
+  (self : serialization.binding_choice.BindingChoice) :
+  Result serialization.binding_choice.BindingChoice
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_choice::{impl core::clone::Clone for fraktor_actor_domain::serialization::binding_choice::BindingChoice}]
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 29:9-29:14 -/
+@[reducible]
+def serialization.binding_choice.BindingChoice.Insts.CoreCloneClone :
+  core.clone.Clone serialization.binding_choice.BindingChoice := {
+  clone :=
+    serialization.binding_choice.BindingChoice.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_choice::{impl core::marker::Copy for fraktor_actor_domain::serialization::binding_choice::BindingChoice}]
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 29:16-29:20 -/
+@[reducible]
+def serialization.binding_choice.BindingChoice.Insts.CoreMarkerCopy :
+  core.marker.Copy serialization.binding_choice.BindingChoice := {
+  cloneInst := serialization.binding_choice.BindingChoice.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::binding_choice::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::binding_choice::BindingChoice> for fraktor_actor_domain::serialization::binding_choice::BindingChoice}::eq]:
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 29:22-29:31
+    Visibility: public -/
+def
+  serialization.binding_choice.BindingChoice.Insts.CoreCmpPartialEqBindingChoice.eq
+  (self : serialization.binding_choice.BindingChoice)
+  (other : serialization.binding_choice.BindingChoice) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_choice::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::binding_choice::BindingChoice> for fraktor_actor_domain::serialization::binding_choice::BindingChoice}]
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 29:22-29:31 -/
+@[reducible]
+impl_def
+  serialization.binding_choice.BindingChoice.Insts.CoreCmpPartialEqBindingChoice
+  : core.cmp.PartialEq serialization.binding_choice.BindingChoice
+  serialization.binding_choice.BindingChoice := {
+  eq :=
+    serialization.binding_choice.BindingChoice.Insts.CoreCmpPartialEqBindingChoice.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.binding_choice.BindingChoice.Insts.CoreCmpPartialEqBindingChoice
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_choice::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::binding_choice::BindingChoice}]
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 29:22-29:31 -/
+@[reducible]
+def
+  serialization.binding_choice.BindingChoice.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq serialization.binding_choice.BindingChoice
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::binding_choice::{impl core::cmp::Eq for fraktor_actor_domain::serialization::binding_choice::BindingChoice}]
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 29:33-29:35 -/
+@[reducible]
+impl_def serialization.binding_choice.BindingChoice.Insts.CoreCmpEq :
+  core.cmp.Eq serialization.binding_choice.BindingChoice := {
+  partialEqInst :=
+    serialization.binding_choice.BindingChoice.Insts.CoreCmpPartialEqBindingChoice
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    serialization.binding_choice.BindingChoice.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::serialization::binding_choice::{fraktor_actor_domain::serialization::binding_choice::BindingChoice}::decide]:
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 47:2-57:3
+    Visibility: public -/
+def serialization.binding_choice.BindingChoice.decide
+  (all : serialization.binding_candidates.BindingCandidates)
+  (not_java : serialization.binding_candidates.BindingCandidates) :
+  Result serialization.binding_choice.BindingChoice
+  := do
+  match all with
+  | serialization.binding_candidates.BindingCandidates.Nothing =>
+    ok serialization.binding_choice.BindingChoice.NoBinding
+  | serialization.binding_candidates.BindingCandidates.Unique =>
+    ok serialization.binding_choice.BindingChoice.First
+  | serialization.binding_candidates.BindingCandidates.Ambiguous =>
+    match not_java with
+    | serialization.binding_candidates.BindingCandidates.Nothing =>
+      ok serialization.binding_choice.BindingChoice.OnlyJava
+    | serialization.binding_candidates.BindingCandidates.Unique =>
+      ok serialization.binding_choice.BindingChoice.FirstNotJava
+    | serialization.binding_candidates.BindingCandidates.Ambiguous =>
+      ok serialization.binding_choice.BindingChoice.FirstNotJavaOfSeveral
+
 /-- [fraktor_actor_domain::serialization::serializer_id_verdict::{impl core::clone::Clone for fraktor_actor_domain::serialization::serializer_id_verdict::SerializerIdVerdict}::clone]:
     Source: 'crates/actor/domain/src/serialization/serializer_id_verdict.rs', lines 20:9-20:14
     Visibility: public -/
@@ -16269,6 +16458,74 @@ def serialization.serializer_id_verdict.SerializerIdVerdict.decide
     if b
     then ok serialization.serializer_id_verdict.SerializerIdVerdict.AlreadySame
     else ok serialization.serializer_id_verdict.SerializerIdVerdict.Conflict
+
+/-- [fraktor_actor_domain::serialization::serializer_warnings::{impl core::clone::Clone for fraktor_actor_domain::serialization::serializer_warnings::SerializerWarnings}::clone]:
+    Source: 'crates/actor/domain/src/serialization/serializer_warnings.rs', lines 27:9-27:14
+    Visibility: public -/
+def
+  serialization.serializer_warnings.SerializerWarnings.Insts.CoreCloneClone.clone
+  (self : serialization.serializer_warnings.SerializerWarnings) :
+  Result serialization.serializer_warnings.SerializerWarnings
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::serializer_warnings::{impl core::clone::Clone for fraktor_actor_domain::serialization::serializer_warnings::SerializerWarnings}]
+    Source: 'crates/actor/domain/src/serialization/serializer_warnings.rs', lines 27:9-27:14 -/
+@[reducible]
+def serialization.serializer_warnings.SerializerWarnings.Insts.CoreCloneClone :
+  core.clone.Clone serialization.serializer_warnings.SerializerWarnings := {
+  clone :=
+    serialization.serializer_warnings.SerializerWarnings.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::serializer_warnings::{impl core::marker::Copy for fraktor_actor_domain::serialization::serializer_warnings::SerializerWarnings}]
+    Source: 'crates/actor/domain/src/serialization/serializer_warnings.rs', lines 27:16-27:20 -/
+@[reducible]
+def serialization.serializer_warnings.SerializerWarnings.Insts.CoreMarkerCopy :
+  core.marker.Copy serialization.serializer_warnings.SerializerWarnings := {
+  cloneInst :=
+    serialization.serializer_warnings.SerializerWarnings.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::serializer_warnings::{fraktor_actor_domain::serialization::serializer_warnings::SerializerWarnings}::new]:
+    Source: 'crates/actor/domain/src/serialization/serializer_warnings.rs', lines 36:2-38:3
+    Visibility: public -/
+def serialization.serializer_warnings.SerializerWarnings.new
+  (java_usage : Bool) (no_verification : Bool) :
+  Result serialization.serializer_warnings.SerializerWarnings
+  := do
+  ok { java_usage, no_verification }
+
+/-- [fraktor_actor_domain::serialization::serializer_warnings::{fraktor_actor_domain::serialization::serializer_warnings::SerializerWarnings}::is_java_due]:
+    Source: 'crates/actor/domain/src/serialization/serializer_warnings.rs', lines 46:2-48:3
+    Visibility: public -/
+def serialization.serializer_warnings.SerializerWarnings.is_java_due
+  (self : serialization.serializer_warnings.SerializerWarnings)
+  (java_serializer : Bool) (exempt_name : Bool) (no_verification_needed : Bool)
+  :
+  Result Bool
+  := do
+  if self.java_usage
+  then
+    if java_serializer
+    then
+      if exempt_name
+      then ok false
+      else
+        if self.no_verification
+        then ok true
+        else ok (¬ no_verification_needed)
+    else ok false
+  else ok false
+
+/-- [fraktor_actor_domain::serialization::serializer_warnings::{fraktor_actor_domain::serialization::serializer_warnings::SerializerWarnings}::is_foreign_due]:
+    Source: 'crates/actor/domain/src/serialization/serializer_warnings.rs', lines 53:2-55:3
+    Visibility: public -/
+def serialization.serializer_warnings.SerializerWarnings.is_foreign_due
+  (pekko_class : Bool) (pekko_serializer : Bool) : Result Bool := do
+  if pekko_class
+  then ok (¬ pekko_serializer)
+  else ok false
 
 /-- [fraktor_actor_domain::supervision::hook_outcome_resolution::{impl core::clone::Clone for fraktor_actor_domain::supervision::hook_outcome_resolution::HookOutcomeResolution}::clone]:
     Source: 'crates/actor/domain/src/supervision/hook_outcome_resolution.rs', lines 32:9-32:14

@@ -304,6 +304,28 @@ fn a_shadowed_alias_keeps_the_id_of_its_bound_serializer() {
   }
 }
 
+// The row of the setup sorts before the equal row of the configuration (`Serialization.scala:516-522`),
+// and the answers then keep the later of the two (`:528-529`).
+#[test]
+fn a_type_bound_twice_keeps_the_configured_row_and_gives_its_subtype_the_row_of_the_setup() {
+  let setup = SerializationSetup::new(|cx| {
+    let bound = cx.types().register_abstract("example.Bound");
+    cx.types().register_abstract("example.Subtype");
+    cx.types().declare_subclass("example.Subtype", "example.Bound");
+    vec![SerializerDetails::new("programmatic", serializer(13, "Programmatic"), vec![bound])]
+  })
+  .with_named_factory("example.Configured", |_| serializer(14, "Configured"));
+  let config = SerializationSettings::default()
+    .with_serializer("configured", "example.Configured")
+    .with_binding("example.Bound", "configured");
+  let system = new_system("BoundTwice", ActorSystemSetup::empty().with_setup(config).with_setup(setup));
+  let serialization = system.extension(&SerializationExtension).unwrap();
+  for (name, expected) in [("example.Bound", "Configured"), ("example.Subtype", "Programmatic")] {
+    let ty = serialization.types().by_name(name).unwrap();
+    assert_eq!(serialization.serializer_for(ty).unwrap().class_name(), expected, "{name}");
+  }
+}
+
 #[test]
 fn a_direct_binding_requires_its_name_and_type_in_the_system_registry() {
   for register_other_type in [false, true] {

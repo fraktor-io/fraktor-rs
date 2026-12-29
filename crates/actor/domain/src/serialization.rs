@@ -16,6 +16,12 @@
 
 //! Pure serialization decisions shared by the kernel and its Lean model.
 
+mod binding_candidates;
+mod binding_choice;
 mod serializer_id_verdict;
+mod serializer_warnings;
 
+pub use binding_candidates::BindingCandidates;
+pub use binding_choice::BindingChoice;
 pub use serializer_id_verdict::SerializerIdVerdict;
+pub use serializer_warnings::SerializerWarnings;

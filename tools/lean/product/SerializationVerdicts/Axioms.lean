@@ -3,3 +3,8 @@ import SerializationVerdicts.Proofs
 #print axioms SerializationVerdicts.Proofs.id_verdict_refines
 #print axioms SerializationVerdicts.Proofs.free_id_inserts
 #print axioms SerializationVerdicts.Proofs.conflicting_id_keeps_first_owner
+#print axioms SerializationVerdicts.Proofs.candidates_are_unique_or_ambiguous
+#print axioms SerializationVerdicts.Proofs.choice_refines_lookup
+#print axioms SerializationVerdicts.Proofs.java_steps_back
+#print axioms SerializationVerdicts.Proofs.java_warning_refines
+#print axioms SerializationVerdicts.Proofs.foreign_warning_refines

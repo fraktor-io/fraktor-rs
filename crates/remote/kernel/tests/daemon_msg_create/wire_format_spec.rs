@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{
     setup::SerializerDetails, DeserializeContext, NullSerializer, SerializableType, SerializationError,
-    SerializationErrorKind, Serializer, SerializerId,
+    SerializationErrorKind, SerializationSettings, Serializer, SerializerId,
   },
 };
 use fraktor_remote_kernel::kernel::{
@@ -180,14 +180,16 @@ impl Serializer for OnlyValue {
   }
 }
 
-/// A setup may bind another serializer to these classes (`:120-168, 300-305`).
+/// The configuration may bind another serializer to these classes (`:120-168, 300-305`). For the same class it
+/// counts before a programmatic binding (`Serialization.scala:468-476, 528-529`).
 #[test]
 fn daemon_msg_create_without_serializer_ids_is_read_by_the_bound_serializers() {
   let config = Config::new([(String::from("custom"), DeploymentValue::Boolean(true))].into());
   let expected = config.clone();
-  let node = Node::with_setup(factories(&[ANY_ACTOR]), RemoteDeploymentAllowList::disabled(), move |types| {
-    let bound = |name, value: Message, class| SerializerDetails::new(name, Arc::new(OnlyValue(value)), vec![class]);
-    vec![bound("old-config", Message::new(config.clone()), types.register::<Config>("com.typesafe.config.Config"))]
+  let settings = SerializationSettings::default().with_binding("com.typesafe.config.Config", "old-config");
+  let allow_list = RemoteDeploymentAllowList::disabled();
+  let node = Node::with_settings(settings, factories(&[ANY_ACTOR]), allow_list, move |_types| {
+    vec![SerializerDetails::new("old-config", Arc::new(OnlyValue(Message::new(config.clone()))), Vec::new())]
   });
   let read = node.read(&without_serializer_id(|writer| writer.bytes::<2>(b"old"))).expect("a bound serializer");
   assert_eq!(&read.deploy().section.settings, expected.root());

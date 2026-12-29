@@ -35,6 +35,7 @@ mod serialization_extension;
 mod serialization_settings;
 mod serializer;
 mod serializer_id;
+mod serializer_lookup;
 mod serializer_registry;
 mod serializer_with_string_manifest;
 mod serializers;
@@ -62,7 +63,7 @@ use alloc::{format, vec::Vec};
 
 use crate::kernel::{actor::extension::Extension, bytes::ByteBuffer, message::Message, sync::Arc};
 
-use serialization_builder::Bindings;
+use serializer_lookup::SerializerLookup;
 use serializer_registry::SerializerRegistry;
 
 /// Resolves serializers and routes messages through them on behalf of an actor system.
@@ -71,14 +72,19 @@ use serializer_registry::SerializerRegistry;
 /// available through [`SerializationExtension`].
 pub struct Serialization {
   types: SerializableTypes,
-  bindings: Bindings,
+  lookup: SerializerLookup,
   registry: SerializerRegistry,
   max_nesting_depth: u32,
 }
 
 impl Serialization {
-  fn new(types: SerializableTypes, bindings: Bindings, registry: SerializerRegistry, max_nesting_depth: u32) -> Self {
-    Self { types, bindings, registry, max_nesting_depth }
+  fn new(
+    types: SerializableTypes,
+    lookup: SerializerLookup,
+    registry: SerializerRegistry,
+    max_nesting_depth: u32,
+  ) -> Self {
+    Self { types, lookup, registry, max_nesting_depth }
   }
 
   /// Returns how deep payloads may enclose payloads
@@ -94,7 +100,7 @@ impl Serialization {
 
   /// Returns the type bindings in resolution order.
   pub fn bindings(&self) -> &[(SerializableType, Arc<dyn Serializer>)] {
-    &self.bindings
+    self.lookup.bindings()
   }
 
   /// Looks up the serializer with the given wire identifier.
@@ -104,16 +110,15 @@ impl Serialization {
 
   /// Finds a serializer bound to the given type or one of its supertypes.
   ///
+  /// Of several bindings the most specific one counts, and then the first in the order of
+  /// [`bindings`](Self::bindings). The disabled Java serializer steps back when unrelated types are bound to
+  /// different serializers. Later calls for the same type have the same answer (`Serialization.scala:304-370`).
+  ///
   /// # Errors
   ///
   /// Returns a `NotSerializable` error when no binding covers `ty`.
   pub fn serializer_for(&self, ty: &SerializableType) -> Result<Arc<dyn Serializer>, SerializationError> {
-    self
-      .bindings
-      .iter()
-      .find(|(bound, _)| self.types.is_assignable_from(bound, ty))
-      .map(|(_, serializer)| Arc::clone(serializer))
-      .ok_or_else(|| Self::unbound(ty.name()))
+    self.lookup.find(&self.types, ty)
   }
 
   /// Finds a serializer for this message, routing absent values to [`NullSerializer`].

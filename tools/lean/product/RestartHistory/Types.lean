@@ -1204,6 +1204,26 @@ inductive routing.tail_chopping_step.TailChoppingStep where
 | Exhausted : routing.tail_chopping_step.TailChoppingStep
 | AlreadyCompleted : routing.tail_chopping_step.TailChoppingStep
 
+/-- [fraktor_actor_domain::serialization::binding_candidates::BindingCandidates]
+    Source: 'crates/actor/domain/src/serialization/binding_candidates.rs', lines 25:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive serialization.binding_candidates.BindingCandidates where
+| Nothing : serialization.binding_candidates.BindingCandidates
+| Unique : serialization.binding_candidates.BindingCandidates
+| Ambiguous : serialization.binding_candidates.BindingCandidates
+
+/-- [fraktor_actor_domain::serialization::binding_choice::BindingChoice]
+    Source: 'crates/actor/domain/src/serialization/binding_choice.rs', lines 31:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive serialization.binding_choice.BindingChoice where
+| NoBinding : serialization.binding_choice.BindingChoice
+| First : serialization.binding_choice.BindingChoice
+| OnlyJava : serialization.binding_choice.BindingChoice
+| FirstNotJava : serialization.binding_choice.BindingChoice
+| FirstNotJavaOfSeveral : serialization.binding_choice.BindingChoice
+
 /-- [fraktor_actor_domain::serialization::serializer_id_verdict::SerializerIdVerdict]
     Source: 'crates/actor/domain/src/serialization/serializer_id_verdict.rs', lines 21:0-28:1
     Visibility: public -/
@@ -1212,6 +1232,13 @@ inductive serialization.serializer_id_verdict.SerializerIdVerdict where
 | Insert : serialization.serializer_id_verdict.SerializerIdVerdict
 | AlreadySame : serialization.serializer_id_verdict.SerializerIdVerdict
 | Conflict : serialization.serializer_id_verdict.SerializerIdVerdict
+
+/-- [fraktor_actor_domain::serialization::serializer_warnings::SerializerWarnings]
+    Source: 'crates/actor/domain/src/serialization/serializer_warnings.rs', lines 28:0-31:1
+    Visibility: public -/
+structure serialization.serializer_warnings.SerializerWarnings where
+  java_usage : Bool
+  no_verification : Bool
 
 /-- [fraktor_actor_domain::supervision::hook_outcome_resolution::HookOutcomeResolution]
     Source: 'crates/actor/domain/src/supervision/hook_outcome_resolution.rs', lines 33:0-42:1

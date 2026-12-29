@@ -56,6 +56,9 @@ impl SerializationSetup {
 
   /// Combines `self` with `later`, running `self`'s factory before `later`'s
   /// and letting `later`'s named factories override `self`'s on key collisions.
+  ///
+  /// A type that both bind keeps the serializer of `self`, as one that the settings bind keeps theirs. Subtypes
+  /// without a binding of their own take the one of `later` (`Serialization.scala:514-529`).
   #[must_use]
   pub fn then(self, later: Self) -> Self {
     let first = self.create;
