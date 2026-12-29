@@ -3,8 +3,8 @@
 //
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
 // cycle detection, merge stacks, self-references, and expansion budgets (#1013 CFG-10,
-// #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), the lists around a reference (#3501), and
-// the path of a reference that goes on into a child (#3512).
+// #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), the lists around a reference (#3501), the
+// path of a reference that goes on into a child (#3512), and the entries of a referenced object (#3513).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -32,6 +32,11 @@
 // - `HOCON.md:684-691,800-825`: `${a.k.z}` names another field than `a`. On the way it goes through the layers of `a`,
 //   and an object with a reference inside it is not self-referential, so the reference at `a.k` reads final values.
 //   `HOCON.md:669-678`: the field that is being evaluated stays self-referential on every way through other fields.
+// - `HOCON.md:669-678,745-761`: with `a = ${b}`, the entry `b.l` is the value of the field `a.l`, so `${a.l}` in it is a
+//   self-reference and resolves to the overridden value of `a.l`. The entry is no object and no list, so
+//   `HOCON.md:684-691` does not exclude it. The values were also observed on the published jar. It differs in one
+//   order of evaluation: `0 = ${b.l}, a = ${b} {m = 1}` with `${?a.l}` in `b.l` is a cycle there. This contract follows
+//   `HOCON.md:714-717`, where the optional link of a cycle is missing.
 // - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
 //   reference to the field that is being evaluated reads the layers below the current
 //   one, also when it is reached through another field. With nothing below, an optional
@@ -60,12 +65,13 @@ module config_resolution {
   // The field that a partial resolve adds to the document, `name = ${start.x}` or
   // `name = ${?start.x}` (`kind`), and what the resolve leaves of it (`outcome`). For `runList`, `name` is one
   // of `CONTAINERS`, and `outcome` is what the reference `${start}` or `${?start}` inside reads. For `runPath`, `name`
-  // is one of `READERS`, and `outcome` is what its path reads.
+  // is one of `READERS`, and `outcome` is what its path reads. For `runEntry`, `name` is one of `SHAPES`, `start` is the
+  // entry that `0 = ${start}` reads before all others, or "" without such a field, and `outcome` is "value" or "cycle".
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
   var layers: List[str]
-  // The elements of `x` and `y` once the document is resolved.
+  // The elements of `x` and `y` once the document is resolved. For `runEntry`, those of `a.l` and `b.l`.
   var xs: List[int]
   var ys: List[int]
 
@@ -361,6 +367,12 @@ module config_resolution {
 
   // Mutant 15: a path also hides the layers of the field that is being evaluated.
   action initPathForgetsField = initWith("pathForgetsField", "edit")
+
+  // Mutant 16: an entry of a referenced object is evaluated once more as the lower value of itself.
+  action initEntryAppendsTwice = initWith("entryAppendsTwice", "edit")
+
+  // Mutant 17: an entry of a referenced object loses the lower value of the field that it is the value of.
+  action initEntryLosesBelow = initWith("entryLosesBelow", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -823,6 +835,74 @@ module config_resolution {
   val pathKeepsLookBack: bool = (phase == "path" and reference.get("name") == "itself") implies
     (reference.get("outcome") == "lower") == (fbKind.get("a") == "lit")
 
+  // How the object `{l = <r>a.l} [2]}`, with `<r>` for `${` or `${?`, becomes the value of `a`. `a.l = [1]` is in a lower
+  // layer when `fbKind` of `a` is "lit".
+  // - "direct": `a = ${b}`, where the object is `b`
+  // - "hops": `a = ${b}, b = ${c}`, where the object is `c`
+  // - "object": `a = ${b} {m = 1}`
+  // - "own": the object is a layer of `a` itself, below `a = ${a} {m = 1}`
+  pure val SHAPES: Set[str] = Set("direct", "hops", "object", "own")
+
+  // The entry has the lower elements and then its own. No field `a` led to it when it is read first, as `b.l`.
+  pure def entryElements(readsBelow: bool, r: str): List[int] = {
+    val below = if (readsBelow and r != "entryLosesBelow") [1] else []
+    if (r == "entryAppendsTwice") below.concat([2, 2]) else below.append(2)
+  }
+
+  action runEntry(shape: str, start: str, k: str): bool = {
+    val readsBelow = fbKind.get("a") == "lit" and start != "b.l"
+    val isCycle = not(readsBelow) and k == "req"
+    val elements = if (isCycle) [] else entryElements(readsBelow, rule)
+    all {
+      phase == "edit",
+      layers == [],
+      shape == "own" implies start != "b.l",
+      phase' = "entry",
+      reference' = Map(
+        "name" -> shape, "start" -> start, "kind" -> k, "outcome" -> if (isCycle) "cycle" else "value"
+      ),
+      xs' = elements,
+      ys' = if (shape == "own") [] else elements,
+      resolvedKeys' = resolvedKeys,
+      rule' = rule,
+      kind' = kind,
+      target' = target,
+      fbKind' = fbKind,
+      budgetLimit' = budgetLimit,
+      errKind' = errKind,
+      stepsUsed' = stepsUsed,
+      layers' = layers,
+    }
+  }
+
+  action runAnyEntry = {
+    nondet shape = oneOf(SHAPES)
+    nondet entryStart = oneOf(Set("", "a.l", "b.l"))
+    nondet refKind = oneOf(Set("req", "opt"))
+    runEntry(shape, entryStart, refKind)
+  }
+
+  action stepEntries = any {
+    setFallbackLit("a"),
+    runAnyEntry,
+    idle,
+  }
+
+  // An entry of a referenced object has its own element once, in every field that it is the value of.
+  val entryAddsItsElementOnce: bool = (phase == "entry" and reference.get("outcome") == "value") implies and {
+    xs.indices().filter(i => xs[i] == 2) == Set(xs.length() - 1),
+    reference.get("name") != "own" implies ys == xs,
+  }
+
+  // It reads the lower value of the field that led to it, and without one it is a cycle that `?` leaves out.
+  val entryKeepsBelow: bool = phase == "entry" implies {
+    val hasBelow = fbKind.get("a") == "lit" and reference.get("start") != "b.l"
+    and {
+      xs.indices().exists(i => xs[i] == 1) == hasBelow,
+      (reference.get("outcome") == "cycle") == (not(hasBelow) and reference.get("kind") == "req"),
+    }
+  }
+
   // What stands in a referenced list or object reads the final value of a field, also when that closes a cycle.
   val elementsReadFinal: bool = (phase == "list" and reference.get("name") != "own") implies and {
     reference.get("outcome") != "lower",
@@ -857,6 +937,7 @@ module config_resolution {
   // A self-reference reads the layers strictly below its own, so it never reads itself nor what overrides it. A field
   // that refers to itself has the value below it or none, and only a field with nothing below it fails. In `x`, what
   // stands before the element of a layer comes from the layers strictly below that layer, down to the last "base".
+  // After `runEntry`, `xs` holds the elements of `a.l`, whose layers are not in `layers`. `entryKeepsBelow` covers them.
   val selfRefReadsBelow: bool = and {
     KEYS.forall(k => (kind.get(k).in(Set("req", "opt")) and target.get(k) == k) implies and {
       (phase == "resolved" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb",
@@ -864,7 +945,7 @@ module config_resolution {
         implies (kind.get(k) == "opt" and resolvedKeys.get(k) == "absent"),
     }),
     errKind == "cycle" implies KEYS.exists(k => inReqCycle(k, kind, target) and fbKind.get(k) != "lit"),
-    xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
+    phase != "entry" implies xs.indices().forall(p => xs[p] != Y_ELEMENT implies {
       def isHidden(i) = layers.indices().exists(j => j > i and layers[j] == "base")
       val readable = layers.indices().filter(i => i + 1 < xs[p] and not(isHidden(i))).map(i => i + 1)
       xs.indices().filter(q => q < p and xs[q] != Y_ELEMENT).map(q => xs[q]) == readable
@@ -943,7 +1024,7 @@ module config_resolution {
   val invariant: bool =
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
       and partialKeepsReference and childReadsFinal and elementsReadFinal and ownListLooksBack
-      and pathReadsFinal and pathKeepsLookBack
+      and pathReadsFinal and pathKeepsLookBack and entryAddsItsElementOnce and entryKeepsBelow
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
 
   run referencedObjectReadsLaterChildTest =
@@ -1018,6 +1099,39 @@ module config_resolution {
   run bugPathForgetsFieldTest =
     initPathForgetsField.then(setFallbackLit("a")).then(runPath("itself", "opt"))
       .expect(not(pathKeepsLookBack) and reference.get("outcome") == "missing")
+
+  // `a.l = [1], a = ${b}, b = {l = ${a.l} [2]}`
+  run entryOfAReferencedObjectLooksBackOnceTest =
+    init.then(setFallbackLit("a")).then(runEntry("direct", "", "req"))
+      .expect(xs == [1, 2] and ys == [1, 2] and invariant)
+
+  // `0 = ${a.l}, a.l = [1], a = ${b}, b = ${c}, c = {l = ${?a.l} [2]}`
+  run entryBehindTwoReferencesLooksBackOnceTest =
+    init.then(setFallbackLit("a")).then(runEntry("hops", "a.l", "opt"))
+      .expect(xs == [1, 2] and ys == [1, 2] and invariant)
+
+  // `a = {l = ${?a.l} [2]}, a = ${a} {m = 1}`
+  run entryOfTheFieldItselfWithNothingBelowTest =
+    init.then(runEntry("own", "a.l", "opt"))
+      .expect(xs == [2] and invariant)
+
+  // `a = ${b} {m = 1}, b = {l = ${a.l} [2]}`
+  run entryWithNothingBelowClosesACycleTest =
+    init.then(runEntry("object", "", "req"))
+      .expect(reference.get("outcome") == "cycle" and invariant)
+
+  // `0 = ${b.l}, a.l = [1], a = ${b}, b = {l = ${a.l} [2]}`
+  run entryReadFirstClosesACycleTest =
+    init.then(setFallbackLit("a")).then(runEntry("direct", "b.l", "req"))
+      .expect(reference.get("outcome") == "cycle" and invariant)
+
+  run bugEntryAppendsTwiceTest =
+    initEntryAppendsTwice.then(setFallbackLit("a")).then(runEntry("direct", "", "req"))
+      .expect(not(entryAddsItsElementOnce) and xs == [1, 2, 2])
+
+  run bugEntryLosesBelowTest =
+    initEntryLosesBelow.then(setFallbackLit("a")).then(runEntry("direct", "", "req"))
+      .expect(not(entryKeepsBelow) and xs == [2])
 
   run resolvedChainTest =
     init
@@ -1284,7 +1398,7 @@ module config_resolution_induction {
   }
 
   action init = any { model::init, anyDocument }
-  action step = any { model::step, model::runObject, model::runAnyList, model::runAnyPath }
+  action step = any { model::step, model::runObject, model::runAnyList, model::runAnyPath, model::runAnyEntry }
 
   // Every state that is still being edited is one that `anyDocument` can choose.
   val editsStayDocuments: bool = model::phase == "edit" implies and {

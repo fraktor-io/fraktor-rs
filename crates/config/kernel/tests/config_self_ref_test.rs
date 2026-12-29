@@ -347,6 +347,163 @@ fn a_path_through_a_child_keeps_the_look_back_of_the_field_that_refers_to_itself
   );
 }
 
+/// `a = ${b}` makes `b` the value of the field `a`, so the entry `b.l` is the value of the field `a.l`, and `${a.l}` in it
+/// refers to the field being defined (`HOCON.md:669-678`). It reads the overridden value (`HOCON.md:745-761`) once, in
+/// `a` and in `b`. Only a field whose value is an object or a list with a substitution inside it is not
+/// self-referential (`HOCON.md:684-691`), and `l` is a concatenation. The values were observed on the published jar
+/// (#3513).
+#[test]
+fn an_entry_of_a_referenced_object_reads_the_entry_below_once() {
+  assert_resolves(&[
+    (
+      "the document of the issue",
+      "a = {l = [1]}, a = ${b}, b = {l = ${a.l} [2]}",
+      r#"{"a":{"l":[1,2]},"b":{"l":[1,2]}}"#,
+    ),
+    ("an optional reference", "a = {l = [1]}, a = ${b}, b = {l = ${?a.l} [2]}", r#"{"a":{"l":[1,2]},"b":{"l":[1,2]}}"#),
+    ("an optional reference with nothing below", "a = ${b}, b = {l = ${?a.l} [2]}", r#"{"a":{"l":[2]},"b":{"l":[2]}}"#),
+    (
+      "a reference to the entry",
+      "0 = ${a.l}, a = {l = [1]}, a = ${b}, b = {l = ${a.l} [2]}",
+      r#"{"0":[1,2],"a":{"l":[1,2]},"b":{"l":[1,2]}}"#,
+    ),
+    (
+      "two references",
+      "a = {l = [1]}, a = ${b}, b = {l = ${a.l} [2] ${a.l}}",
+      r#"{"a":{"l":[1,2,1]},"b":{"l":[1,2,1]}}"#,
+    ),
+    ("a string", "a = {l = x}, a = ${b}, b = {l = ${a.l}y}", r#"{"a":{"l":"xy"},"b":{"l":"xy"}}"#),
+    (
+      "an object",
+      "a = {l = {x = 1}}, a = ${b}, b = {l = ${a.l} {y = 2}}",
+      r#"{"a":{"l":{"x":1,"y":2}},"b":{"l":{"x":1,"y":2}}}"#,
+    ),
+    (
+      "an object behind two references",
+      "a = {l = [1]}, a = ${b}, b = ${c}, c = {l = ${a.l} [2]}",
+      r#"{"a":{"l":[1,2]},"b":{"l":[1,2]},"c":{"l":[1,2]}}"#,
+    ),
+    (
+      "an object behind a path",
+      "a = {l = [1]}, a = ${b.o}, b = {o = {l = ${a.l} [2]}}",
+      r#"{"a":{"l":[1,2]},"b":{"o":{"l":[1,2]}}}"#,
+    ),
+    (
+      "an entry of an entry",
+      "a = {o = {l = [1]}}, a = ${b}, b = {o = {l = ${a.o.l} [2]}}",
+      r#"{"a":{"o":{"l":[1,2]}},"b":{"o":{"l":[1,2]}}}"#,
+    ),
+    (
+      "a merge with another object",
+      "a = {l = [1]}, a = ${b} {m = 1}, b = {l = ${a.l} [2]}",
+      r#"{"a":{"l":[1,2],"m":1},"b":{"l":[1,2]}}"#,
+    ),
+    (
+      "another reader",
+      "a = {l = [1]}, a = ${b}, b = {l = ${a.l} [2]}, c = ${b.l}",
+      r#"{"a":{"l":[1,2]},"b":{"l":[1,2]},"c":[1,2]}"#,
+    ),
+    (
+      "a sibling as a reader",
+      "a = {l = [1]}, a = ${b}, b = {l = ${a.l} [2], q = ${b.l}}",
+      r#"{"a":{"l":[1,2],"q":[1,2]},"b":{"l":[1,2],"q":[1,2]}}"#,
+    ),
+  ]);
+}
+
+#[test]
+fn an_entry_of_a_referenced_object_reads_every_layer_below_once() {
+  assert_resolves(&[
+    (
+      "three layers",
+      "a = {l = [1]}, a = {l = ${a.l} [2]}, a = ${b}, b = {l = ${a.l} [3]}",
+      r#"{"a":{"l":[1,2,3]},"b":{"l":[1,2,3]}}"#,
+    ),
+    (
+      "objects on every layer",
+      "a = {o = {l = [1], m = 1}}, a = {o = {l = ${a.o.l} [2]}}, a = ${b}, b = {o = {l = ${a.o.l} [3], n = 2}}",
+      r#"{"a":{"o":{"l":[1,2,3],"m":1,"n":2}},"b":{"o":{"l":[1,2,3],"n":2}}}"#,
+    ),
+    (
+      "strings on every layer",
+      "a = {l = x}, a = {l = ${a.l}y}, a = ${b}, b = {l = ${a.l}z}",
+      r#"{"a":{"l":"xyz"},"b":{"l":"xyz"}}"#,
+    ),
+    (
+      "layers of the referenced object",
+      "a = {l = [1]}, a = ${b}, b = {l = [0]}, b = {l = ${a.l} [2]}",
+      r#"{"a":{"l":[1,2]},"b":{"l":[1,2]}}"#,
+    ),
+    (
+      "two referenced objects",
+      "a = {l = [1]}, a = ${b}, a = ${c}, b = {l = ${a.l} [2]}, c = {l = ${a.l} [3]}",
+      r#"{"a":{"l":[1,2,3]},"b":{"l":[1,2]},"c":{"l":[1,2,3]}}"#,
+    ),
+  ]);
+}
+
+/// `l += 2` in `b` is `l = ${?b.l} [2]` (`HOCON.md:719-736`), so it reads the entry of `b` and not the one of `a`.
+#[test]
+fn an_append_in_a_referenced_object_adds_its_element_once() {
+  assert_resolves(&[
+    ("its own entry", "a = {l = [1]}, a = ${b}, b = {l += 2}", r#"{"a":{"l":[2]},"b":{"l":[2]}}"#),
+    ("its own layers", "a.l += 1, a = ${b}, b.l += 2, b.l += 3", r#"{"a":{"l":[2,3]},"b":{"l":[2,3]}}"#),
+    ("the entry below", "a.l = [1], a = ${b}, b.l += 2, b.l = ${a.l} [3]", r#"{"a":{"l":[1,3]},"b":{"l":[1,3]}}"#),
+    (
+      "an object that refers to itself",
+      "0 = ${x.l}, x = {l += 1}, x = ${x} {m = 1}",
+      r#"{"0":[1],"x":{"l":[1],"m":1}}"#,
+    ),
+    ("a field that refers to itself", "0 = ${a.k}, a.k += 8, a = ${a}", r#"{"0":[8],"a":{"k":[8]}}"#),
+    ("a child that gives the object", "a.j = {j += 5}, a = ${?a.j} {z = 2}", r#"{"a":{"j":[5],"z":2}}"#),
+    ("a path behind a reference", "zz = ${b.k}, a.k += 9, b = ${a}", r#"{"a":{"k":[9]},"b":{"k":[9]},"zz":[9]}"#),
+    (
+      "a child of a child",
+      "a.k += [5, 9], a = ${?b.k.z} {z = {z = ${?a.k}}}",
+      r#"{"a":{"k":[[5,9]],"z":{"z":[[5,9]]}}}"#,
+    ),
+  ]);
+}
+
+/// A list as the value of the entry, and an entry with nothing below, stay the cycles of `HOCON.md:684-694`. So does a
+/// lookup that starts at the entry of `b`: no field `a` led to it, and `${a.l}` comes back to it through `${b}`.
+#[test]
+fn an_entry_of_a_referenced_object_without_a_value_below_closes_a_cycle() {
+  assert_cycles(&[
+    ("a list", "a = {l = [1]}, a = ${b}, b = {l = [${a.l}]}", &["b.l", "a.l", "b.l"]),
+    ("nothing below", "a = ${b}, b = {l = ${a.l} [2]}", &["b.l", "a.l", "b.l"]),
+    ("the entry read first", "0 = ${b.l}, a = {l = [1]}, a = ${b}, b = {l = ${a.l} [2]}", &["b.l", "a.l", "b.l"]),
+  ]);
+  assert_resolves(&[(
+    "an optional reference in the same order",
+    "0 = ${b.l}, a = {l = [1]}, a = ${b}, b = {l = ${?a.l} [2]}",
+    r#"{"0":[2],"a":{"l":[2]},"b":{"l":[2]}}"#,
+  )]);
+}
+
+/// A reference to an object that it stands in is a cycle (`HOCON.md:684-694`), and an optional one is missing
+/// (`HOCON.md:714-717`). It stays so when another field reads a part of that object and the object is known already.
+#[test]
+fn a_reference_to_the_object_around_it_is_missing_for_every_reader() {
+  assert_resolves(&[
+    (
+      "a part of an object that refers to itself",
+      "b.k = {j = ${?b}, k = 1}, b = ${b}, c = ${b.k}",
+      r#"{"b":{"k":{"k":1}},"c":{"k":1}}"#,
+    ),
+    (
+      "a part of an object with another key",
+      "b.k = {j = ${?b}, k = 1}, b = ${b} {m = 1}, c = ${b.k}",
+      r#"{"b":{"k":{"k":1},"m":1},"c":{"k":1}}"#,
+    ),
+    (
+      "an entry with the same name",
+      "b.k = ${a.k}, a.k = {j = 1, z = ${?a}}, a = ${a}",
+      r#"{"a":{"k":{"j":1}},"b":{"k":{"j":1}}}"#,
+    ),
+  ]);
+}
+
 /// "If a substitution is hidden by a value that could not be merged with it [...] then it is never evaluated"
 /// (`HOCON.md:778-788`).
 #[test]

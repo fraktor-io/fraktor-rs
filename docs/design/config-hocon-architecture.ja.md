@@ -118,6 +118,7 @@ crates/config/domain/src/
 | `ResolveVerdict` | 引いた結果を決める：見つかった、省略可能で無い（フィールドか配列の要素を除く）、必須で無い（誤り）、環境変数に頼る | `ConfigResolve` | 省略可能で無いときは誤りにならない。必須で無いときは値を返さない。 |
 | `ReferenceChain`, `LookupVisibility` | 評価中のマージの層のうち、参照がどの層から後ろを見るかを決める。オブジェクトは新しい連鎖を始める。参照でたどり着いたリストも同じである。`a = ${?a} [b]` のリストは、そのフィールドと一緒に後ろを見る | `ConfigResolve` | 参照でたどり着いたリストとオブジェクトの中からは、リストが何段入れ子でも、その外の層を後ろに見ない。フィールド自身のリストには、そのフィールドの層が見える。 |
 | `PathWalk` | パスを引く途中で子へ進むとき、どのマージの層を後に残すかを決める。その先の参照は別のフィールドのものなので、残した層から後ろを見ない | `ConfigResolve` | 後に残すのは、子へ入る前にその探索が積んだ層だけである。探索の前からある層は、探索が無いときと同じに見える。 |
+| `ObjectCarriers` | オブジェクトがどのマージの層の値であるかを決める。`a = ${b}` のとき、エントリ `b.l` はフィールド `a.l` の値でもあるので、その中の `${a.l}` はそこから後ろを見る | `ConfigResolve` | エントリが後ろを見る層は、そこまでの経路にある最後の 2 つのリストまたはオブジェクトの間で積んだ層である。1 本の経路では、1 つの層が受け持つのは 1 つのオブジェクトのエントリだけである。 |
 | `StackWindow` | 自分を参照するフィールドについて、マージのスタックのうち今の定義より厳密に下の部分を選ぶ | `ConfigResolve` | 窓は今の添字を含まないので、自己参照がそれ自身の循環になることはない。 |
 | `ExpansionBudget` | 解決したバイト数と解決の手数に上限を設け、置換の広がり（`a = ${b}${b}`、`b = ${c}${c}`、…）をメモリの枯渇ではなく誤りにする | `ConfigResolve` | 積み上げたバイト数と手数は上限を超えない。使い切った状態は戻らない。 |
 | `ForceKeyMangling` | `CONFIG_FORCE_` の接頭辞を持つ環境変数の名前を、呼び出し側のバッファに設定のパスとして書く。`_` の並びをひとまとまりとして、`___` を `_`、`__` を `-`、`_` を `.` にする。4 つ以上の並びは、原典のテストが求めるとおり誤りとする（`README.md` の "Optional system or env variable overrides"、`ConfigTest.testEnvVariablesNameMangling`） | `ConfigEnv` | 接頭辞の無い名前は何も生まない。出力の長さは入力の長さ以下である。3 つの並びの規則が成り立つ。 |
@@ -192,7 +193,7 @@ pub struct Config { root: ConfigObject }   // the query surface
 
 - `with_fallback` は `MergeDecision` に従う。未解決の勝者は `DelayedMerge` を作るので、あとの `resolve()` はスタック全体を見る（`HOCON.md` の "Duplicate keys and object merging"、"Config object merging and file merging"）。
 - `resolve(options)` は遅延で、節ごとに結果を覚える。処理中の節の `VisitStack` と `ExpansionBudget` を持つ。
-- 自分を参照するフィールド（`path = ${path}":/bin"`）は、マージのスタックのうち自分の定義より下の部分である `StackWindow` に対して解決する。`a += b` は `a = ${?a} [b]` に読み替える（`HOCON.md` の "Self-Referential Substitutions"、"The `+=` field separator"）。`ReferenceChain` は、オブジェクトと、参照でたどり着いたリストの中で新しく始まる。その中は最後の値を読むので、元のフィールドへ戻る参照は循環になる。`PathWalk` は、パスについて同じことをする。`${a.k.z}` は `a.k` が参照する先の最後の値を読み、途中で後ろを見るのは、評価中のフィールドだけである。
+- 自分を参照するフィールド（`path = ${path}":/bin"`）は、マージのスタックのうち自分の定義より下の部分である `StackWindow` に対して解決する。`a += b` は `a = ${?a} [b]` に読み替える（`HOCON.md` の "Self-Referential Substitutions"、"The `+=` field separator"）。`ReferenceChain` は、オブジェクトと、参照でたどり着いたリストの中で新しく始まる。その中は最後の値を読むので、元のフィールドへ戻る参照は循環になる。`PathWalk` は、パスについて同じことをする。`${a.k.z}` は `a.k` が参照する先の最後の値を読み、途中で後ろを見るのは、評価中のフィールドだけである。参照先のオブジェクトのエントリは、参照元のフィールドに書いてあるものとして評価する。`a = ${b}` と `b.l` は `a.l = ${b.l}` と同じ意味になる。そのフィールドの層は `ObjectCarriers` が見つけるので、エントリは下の値を 1 回だけ読む。
 - 木に無い置換は、`ResolveOptions::use_env_fallback` を設定したとき `EnvProvider` を通して環境変数に頼る。木にある値は、`null` であっても環境変数に頼ることを止める（`HOCON.md` の "Substitution fallback to environment variables"）。
 - `ResolveOptions::allow_unresolved` は、解決できない置換を失敗させずにそのまま残す。
 - include の処理は、`HOCON.md` の "Include semantics: substitution" のとおり、読み込んだオブジェクトの置換を include した位置に合わせて相対化する。

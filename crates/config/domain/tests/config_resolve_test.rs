@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186, #3512).
+//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186, #3512, #3513).
 
 use fraktor_config_domain::resolve::{
-  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, PathWalk, ReferenceChain,
-  ResolveVerdict, StackWindow, VisitError, VisitStack,
+  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ObjectCarriers, PathWalk,
+  ReferenceChain, ResolveVerdict, StackWindow, VisitError, VisitStack,
 };
 
 #[test]
@@ -276,4 +276,49 @@ fn a_walk_leaves_only_its_own_layers_behind() {
 fn a_child_without_a_merge_stack_on_the_way_leaves_nothing_behind() {
   let child = PathWalk::new(3).enter_child(3);
   assert!((0..6).all(|place| !child.has_left(place)));
+}
+
+#[test]
+fn a_walk_owns_the_layers_from_its_start_on() {
+  let walk = PathWalk::new(2);
+  let owned: Vec<bool> = (0..4).map(|place| walk.owns(place)).collect();
+  assert_eq!(owned, [false, false, true, true]);
+  assert!(walk.enter_child(4).owns(2), "a layer that the walk has left behind is still its own");
+}
+
+#[test]
+fn an_object_is_carried_by_the_layers_since_the_object_around_it() {
+  let carried = |carriers: ObjectCarriers| -> Vec<bool> {
+    (0..5).map(|place| carriers.carries_entry(place, true, true, false)).collect()
+  };
+  let root = ObjectCarriers::new();
+  assert_eq!(carried(root), [false; 5], "the root is the value of no field");
+  assert_eq!(ObjectCarriers::default(), root);
+  let referenced = root.enter(0).enter(2);
+  assert_eq!(carried(referenced), [true, true, false, false, false]);
+  assert_eq!(carried(referenced.enter(2)), [false; 5], "an object inside it has no layer of its own");
+  assert_eq!(carried(referenced.enter(3)), [false, false, true, false, false]);
+}
+
+#[test]
+fn only_the_current_layer_with_a_reference_carries_an_entry() {
+  let carriers = ObjectCarriers::new().enter(1);
+  for flags in 0..8_u8 {
+    let (looks_back, is_innermost, has_below) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+    let expected = looks_back && is_innermost && !has_below;
+    assert_eq!(carriers.carries_entry(0, looks_back, is_innermost, has_below), expected, "{flags:03b}");
+  }
+}
+
+#[test]
+fn a_joined_mark_holds_the_cuts_of_both_parts() {
+  let cut = |places: &[usize]| {
+    places.iter().fold(CycleCut::new(), |mut cut, place| {
+      cut.cut(*place);
+      cut
+    })
+  };
+  for (first, second) in [(&[][..], &[][..]), (&[3], &[]), (&[], &[3]), (&[3, 5], &[1, 4]), (&[1], &[2])] {
+    assert_eq!(cut(first).join(cut(second)), cut(&[first, second].concat()), "{first:?} and {second:?}");
+  }
 }

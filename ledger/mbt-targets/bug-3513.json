@@ -1,0 +1,18 @@
+{
+  "issue": 3513,
+  "behavior": "An entry of a referenced object that refers to the same entry of the field that the object is the value of reads the layer below that field once (HOCON.md:669-678,745-761)",
+  "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+  "module": "config_resolution",
+  "run": "entryOfAReferencedObjectLooksBackOnceTest",
+  "replay": "config-resolution-entry",
+  "evidence": {
+    "operation": "Resolve an entry `l = ${a.l} [2]` of an object that is the value of `a` through one reference, two references, a merge with another object, and as a layer of `a` itself, with either entry read first",
+    "observation": "The entry has the lower elements of `a.l` and then its own element once, in `a` and in the referenced object. With nothing below, a required reference is a cycle and an optional one is missing",
+    "pending": {
+      "quint": "Locally, quint test passes 49 runs, and bugEntryAppendsTwiceTest and bugEntryLosesBelowTest break the invariant; no CI run is recorded yet",
+      "reach": "Locally, the body of config_resolution_matches_entries_of_referenced_objects passes on cached and live traces; no CI run is recorded yet",
+      "rust": "Locally, the bodies of config_resolution_rejects_entry_appends_twice and config_resolution_rejects_entry_loses_below name the step and the field that differ; no CI run is recorded yet",
+      "before_fix": "Locally, the replay stops at `runAnyEntry: xs: expected 1,2, got 1,2,2` on the resolver before the fix; no CI run is recorded"
+    }
+  }
+}

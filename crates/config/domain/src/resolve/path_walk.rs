@@ -29,6 +29,12 @@ impl PathWalk {
     Self { start: self.start, left: depth }
   }
 
+  /// Whether the walk itself added the layer at `place`.
+  #[must_use]
+  pub const fn owns(self, place: usize) -> bool {
+    self.start <= place
+  }
+
   /// Whether the layer at `place` is one that this walk has left behind, so that no reference looks back from it.
   #[must_use]
   pub const fn has_left(self, place: usize) -> bool {

@@ -41,8 +41,19 @@ def resolve.cycle_cut.CycleCut.cut
     then ok { lowest := self.lowest }
     else ok { lowest := (some place) }
 
+/-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::join]:
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 31:2-37:3
+    Visibility: public -/
+def resolve.cycle_cut.CycleCut.join
+  (self : resolve.cycle_cut.CycleCut) (other : resolve.cycle_cut.CycleCut) :
+  Result resolve.cycle_cut.CycleCut
+  := do
+  match other.lowest with
+  | none => ok self
+  | some place => resolve.cycle_cut.CycleCut.cut self place
+
 /-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::end_visit]:
-    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 31:2-39:3
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 41:2-49:3
     Visibility: public -/
 def resolve.cycle_cut.CycleCut.end_visit
   (self : resolve.cycle_cut.CycleCut) (place : Std.Usize) :
@@ -237,6 +248,42 @@ def resolve.lookup_visibility.LookupVisibility.reads_final_value
   (self : resolve.lookup_visibility.LookupVisibility) : Result Bool := do
   ok self.final_value
 
+/-- [fraktor_config_domain::resolve::object_carriers::{fraktor_config_domain::resolve::object_carriers::ObjectCarriers}::new]:
+    Source: 'crates/config/domain/src/resolve/object_carriers.rs', lines 21:2-23:3
+    Visibility: public -/
+def resolve.object_carriers.ObjectCarriers.new
+  : Result resolve.object_carriers.ObjectCarriers := do
+  ok { start := 0#usize, «end» := 0#usize }
+
+/-- [fraktor_config_domain::resolve::object_carriers::{fraktor_config_domain::resolve::object_carriers::ObjectCarriers}::enter]:
+    Source: 'crates/config/domain/src/resolve/object_carriers.rs', lines 27:2-29:3
+    Visibility: public -/
+def resolve.object_carriers.ObjectCarriers.enter
+  (self : resolve.object_carriers.ObjectCarriers) (depth : Std.Usize) :
+  Result resolve.object_carriers.ObjectCarriers
+  := do
+  ok { start := self.end, «end» := depth }
+
+/-- [fraktor_config_domain::resolve::object_carriers::{fraktor_config_domain::resolve::object_carriers::ObjectCarriers}::carries_entry]:
+    Source: 'crates/config/domain/src/resolve/object_carriers.rs', lines 36:2-38:3
+    Visibility: public -/
+def resolve.object_carriers.ObjectCarriers.carries_entry
+  (self : resolve.object_carriers.ObjectCarriers) (place : Std.Usize)
+  (looks_back : Bool) (is_innermost : Bool) (has_below : Bool) :
+  Result Bool
+  := do
+  if self.start <= place
+  then
+    if place < self.end
+    then
+      if looks_back
+      then if is_innermost
+           then ok (¬ has_below)
+           else ok false
+      else ok false
+    else ok false
+  else ok false
+
 /-- [fraktor_config_domain::resolve::path_walk::{fraktor_config_domain::resolve::path_walk::PathWalk}::new]:
     Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 22:2-24:3
     Visibility: public -/
@@ -253,8 +300,15 @@ def resolve.path_walk.PathWalk.enter_child
   := do
   ok { self with left := depth }
 
-/-- [fraktor_config_domain::resolve::path_walk::{fraktor_config_domain::resolve::path_walk::PathWalk}::has_left]:
+/-- [fraktor_config_domain::resolve::path_walk::{fraktor_config_domain::resolve::path_walk::PathWalk}::owns]:
     Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 34:2-36:3
+    Visibility: public -/
+def resolve.path_walk.PathWalk.owns
+  (self : resolve.path_walk.PathWalk) (place : Std.Usize) : Result Bool := do
+  ok (self.start <= place)
+
+/-- [fraktor_config_domain::resolve::path_walk::{fraktor_config_domain::resolve::path_walk::PathWalk}::has_left]:
+    Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 40:2-42:3
     Visibility: public -/
 def resolve.path_walk.PathWalk.has_left
   (self : resolve.path_walk.PathWalk) (place : Std.Usize) : Result Bool := do
