@@ -46,7 +46,10 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayMode};
-use quint_connect::{runner::run_test, Result};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Result,
+};
 use serde::Deserialize;
 
 use crate::{
@@ -417,15 +420,28 @@ impl Stage for TwoPools {
   }
 }
 
+const SPEC: &str = "../kernel/specs/interface/balancing_pool_mailbox_contract.qnt";
 const WALKS: Walks = Walks { spec: "balancing_pool_mailbox_contract", init: "init", step: "step", count: 60, steps: 8 };
 
 fn replay(walks: Walks, mode: ReplayMode) -> Outcome {
   let log = SharedLog::default();
   let driver = Replay::new(TwoPools::default(), &log);
+  let config = Config {
+    test_name: format!("{} by {}", walks.spec, walks.step),
+    gen_config: RunConfig {
+      spec: SPEC.into(),
+      main: Some(walks.spec.into()),
+      init: Some(walks.init.into()),
+      step: Some(walks.step.into()),
+      max_samples: Some(walks.count),
+      max_steps: Some(walks.steps),
+      seed: "0x2403".into(),
+    },
+  };
   let replayed = if mode == ReplayMode::Cache {
-    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &walks.config(), driver)
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
   } else {
-    run_test(driver, walks.config())
+    run_test(driver, config)
   };
   Outcome::new(walks, replayed, &log)
 }
