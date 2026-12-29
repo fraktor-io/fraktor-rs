@@ -2169,6 +2169,9 @@ nodes:
     - test: the_serializer_does_not_keep_its_system_alive
       kind: auxiliary
       reason: "#1759 W6 で足した、直列化器がイベントストリームを弱く持ち系を生かし続けないことの試験（CLAUDE.md の Arc 循環参照の行）。原典のケースではない。"
+    - test: the_logging_filter_of_the_system_decides_on_the_warning
+      kind: auxiliary
+      reason: "#65 で足した、警告が系の LoggingFilter に従うことの試験（Logging.scala:583-586）。原典のケースではない。"
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/pattern/BackoffOnRestartSupervisorSpec.scala

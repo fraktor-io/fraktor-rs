@@ -28,7 +28,14 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  actor::{
+    actor_system::ActorSystem,
+    logging::{
+      filter::{LoggingFilter, LoggingFilterSetup},
+      ActorLogClass,
+    },
+    setup::ActorSystemSetup,
+  },
   message::Message,
   serialization::{
     setup::SerializationSetup, AsyncDelegatingSerializer, AsyncSerializer, AsyncSerializerWithStringManifest,
@@ -250,4 +257,39 @@ fn async_and_sync_operations_round_trip_every_payload() {
       assert_eq!(payload(&sync_back), payload(&message));
     }
   }
+}
+
+struct WithoutSerializerWarnings;
+
+impl LoggingFilter for WithoutSerializerWarnings {
+  fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_warning_enabled(&self, _log_class: Option<ActorLogClass>, log_source: &str) -> bool {
+    !log_source.starts_with("AsyncSerializerWithStringManifest(")
+  }
+
+  fn is_info_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+}
+
+// `Logging(system, source)` asks the filter of the system (`Logging.scala:583-586`, `AsyncSerializer.scala:56`).
+#[test]
+fn the_logging_filter_of_the_system_decides_on_the_warning() {
+  let filter = LoggingFilterSetup::new(|_stream| {
+    let filter: Arc<dyn LoggingFilter> = Arc::new(WithoutSerializerWarnings);
+    filter
+  });
+  let mut spec = FraktorSpec::with_setup("AsyncSerializeSpec", setup().with_setup(filter));
+  let ser = extension(spec.system());
+  spec.intercept(&EventFilter::warning().start(SYNC_WARNING).with_occurrences(0), |_| {
+    ser.serialize(&Message::new(Message1(String::from("to async")))).unwrap();
+  });
+  spec.terminate();
 }
