@@ -1,0 +1,20 @@
+{
+  "spec": "crates/persistence-typed/kernel/specs/impl/persistence_stock_example_impl.qnt",
+  "source": "examples/tests/persistence_examples_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "target_files": [
+    "examples/src/persistence_durable_state_typed.rs",
+    "examples/src/persistence_durable_state_typed/stock.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "examples-persistence-stock-mutants"
+  ],
+  "package": "fraktor-examples",
+  "target": "persistence_examples_mbt_test",
+  "test": "the_stock_entry_follows_the_model",
+  "job": "quint",
+  "step": "Examples MBT"
+}

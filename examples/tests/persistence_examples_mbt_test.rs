@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Replays `crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt` on the cart of the
-//! `persistence_event_sourced_typed` example and the stock entry of `persistence_durable_state_typed`.
+//! Replays two models of `crates/persistence-typed/kernel/specs/impl/` on the actors of the examples:
+//! `persistence_cart_example_impl.qnt` on the cart of `persistence_event_sourced_typed`, and
+//! `persistence_stock_example_impl.qnt` on the stock entry of `persistence_durable_state_typed`.
 
 mod support {
   mod replay_log;
   pub(super) use replay_log::{differences_after, Compared, Differences, Fields, SharedLog};
 }
 
-use std::{collections::BTreeSet, io, path::Path, result::Result as StdResult, sync::Arc, thread};
+use std::{collections::BTreeSet, fmt, io, path::Path, result::Result as StdResult, sync::Arc, thread};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::configuration::LoggingSettings, logging::LogLevel, setup::ActorSystemSetup,
@@ -82,10 +83,37 @@ impl CartView {
   }
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct SnapshotView {
-  at: u64,
+#[derive(Debug, Deserialize)]
+struct Seen {
+  #[serde(deserialize_with = "tag")]
+  answer: String,
+}
+
+/// The cart, what is stored for it, and how the last step ended.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CartEntity {
   cart: CartView,
+  events: usize,
+  snapshot_at: u64,
+  snapshot: CartView,
+  seen: Seen,
+}
+
+impl Fields for CartEntity {
+  fn fields(&self) -> Vec<(&'static str, String)> {
+    vec![
+      ("apples", self.cart.apples.to_string()),
+      ("bread", self.cart.bread.to_string()),
+      ("closed", self.cart.closed.to_string()),
+      ("events", self.events.to_string()),
+      ("snapshot", self.snapshot_at.to_string()),
+      ("snapshot apples", self.snapshot.apples.to_string()),
+      ("snapshot bread", self.snapshot.bread.to_string()),
+      ("snapshot closed", self.snapshot.closed.to_string()),
+      ("answer", self.seen.answer.clone()),
+    ]
+  }
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,39 +121,22 @@ struct StockView {
   #[serde(deserialize_with = "tag")]
   shelf: String,
   quantity: u32,
-}
-
-#[derive(Debug, Deserialize)]
-struct Seen {
-  #[serde(deserialize_with = "tag")]
-  answer: String,
-}
-
-/// Both actors, what is stored for them, and how the last step ended.
-#[derive(Debug, Deserialize)]
-struct Entities {
-  cart: CartView,
-  events: usize,
-  snapshot: SnapshotView,
-  stock: StockView,
   revision: u64,
+}
+
+/// The stock entry, and how the last step ended.
+#[derive(Debug, Deserialize)]
+struct StockEntity {
+  stock: StockView,
   seen: Seen,
 }
 
-impl Fields for Entities {
+impl Fields for StockEntity {
   fn fields(&self) -> Vec<(&'static str, String)> {
     vec![
-      ("apples", self.cart.apples.to_string()),
-      ("bread", self.cart.bread.to_string()),
-      ("closed", self.cart.closed.to_string()),
-      ("events", self.events.to_string()),
-      ("snapshot", self.snapshot.at.to_string()),
-      ("snapshot apples", self.snapshot.cart.apples.to_string()),
-      ("snapshot bread", self.snapshot.cart.bread.to_string()),
-      ("snapshot closed", self.snapshot.cart.closed.to_string()),
       ("shelf", self.stock.shelf.clone()),
       ("quantity", self.stock.quantity.to_string()),
-      ("revision", self.revision.to_string()),
+      ("revision", self.stock.revision.to_string()),
       ("answer", self.seen.answer.clone()),
     ]
   }
@@ -142,83 +153,38 @@ fn reason(reply: &str) -> &'static str {
   }
 }
 
-struct Scene {
+/// One of the examples, with everything that a walk needs.
+trait Scene: Sized {
+  /// Name of the model.
+  const MODEL: &'static str;
+  type Entity: fmt::Debug + Fields + for<'de> Deserialize<'de>;
+
+  fn new() -> Result<Self>;
+  /// A mutant changes what the walk expects. The example gets the command of the rule that it breaks.
+  fn act(&mut self, action: &str, step: &dyn StepView) -> Result;
+  fn entity(&self) -> Result<Self::Entity>;
+  fn end(self);
+}
+
+fn unknown(action: &str) -> Result {
+  Err(io::Error::other(format!("the driver does not know the action `{action}`")).into())
+}
+
+fn quiet() -> ActorSystemSetup {
+  ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+}
+
+struct CartScene {
   kit: ActorTestKit,
   journal: PersistenceTestKit,
   snapshots: SnapshotTestKit,
-  store: Arc<InMemoryDurableStateStore>,
   replies: TestProbe<CartReply>,
   notices: TestProbe<CartNotice>,
-  reports: TestProbe<StockReport>,
   cart: ActorRef<CartCommand>,
-  stock: ActorRef<StockCommand>,
   answer: &'static str,
 }
 
-impl Scene {
-  fn new() -> Result<Self> {
-    let setup = ActorSystemSetup::empty()
-      .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
-      .with_setup(PersistenceTestKitPlugin::persistence_setup());
-    let kit = ActorTestKit::with_setup("PersistenceExamplesReplay", setup);
-    let journal = PersistenceTestKit::new(kit.system().classic()).map_err(io::Error::other)?;
-    let snapshots = SnapshotTestKit::new(kit.system().classic()).map_err(io::Error::other)?;
-    let (replies, notices, reports) = (kit.create_test_probe(), kit.create_test_probe(), kit.create_test_probe());
-    let store: Arc<InMemoryDurableStateStore> = Arc::default();
-    let cart = kit.spawn(shopping_cart(CART_ID, notices.actor_ref().clone()));
-    let stock = kit.spawn(stock_entry(STOCK_ID, store.clone(), reports.actor_ref().clone()));
-    notices.expect_message(CartNotice::Recovered(Cart::default()));
-    reports.receive_message();
-    Ok(Self { kit, journal, snapshots, store, replies, notices, reports, cart, stock, answer: "NotAsked" })
-  }
-
-  /// A mutant changes what the walk expects. The example gets the command of the rule that it breaks.
-  fn act(&mut self, action: &str, step: &dyn StepView) -> Result {
-    match action {
-      | "addItem" => self.add(&picked_tag(step, "article")?.to_lowercase(), pick(step, "quantity")?),
-      | "addTwoApples"
-      | "mutantAddsToClosed"
-      | "mutantReplacesQuantity"
-      | "mutantWrapsQuantity"
-      | "mutantSkipsSnapshot" => self.add("apples", 2),
-      | "mutantAcceptsZero" => self.add("apples", 0),
-      | "removeItem" => self.remove(&picked_tag(step, "article")?.to_lowercase()),
-      | "mutantRemovesMissing" => self.remove("bread"),
-      | "checkOut" | "mutantChecksOutEmpty" => {
-        self.cart.tell(CartCommand::CheckOut { reply_to: self.replies.actor_ref().clone() });
-        self.take_reply();
-      },
-      | "restartCart" | "mutantForgetsEvents" => {
-        self.cart.tell(CartCommand::Stop);
-        return self.recover_cart();
-      },
-      | "crashCart" | "mutantKeepsFailedEvent" => {
-        self.journal.fail_next_persisted_for(CART_ID);
-        self.send_add("apples", 2);
-        return self.recover_cart();
-      },
-      | "putStock" => self.put(&shelf_name(&picked_tag(step, "shelf")?), pick(step, "quantity")?),
-      | "putTwoOnShelfA" => self.put("A", 2),
-      | "receiveStock" => self.receive(pick(step, "quantity")?),
-      | "mutantReceiveReplaces" => self.receive(2),
-      | "deleteStock" | "mutantDeleteKeepsRevision" | "mutantDeleteKeepsStock" => {
-        self.stock.tell(StockCommand::Delete { reply_to: self.reports.actor_ref().clone() });
-        self.take_report();
-      },
-      | "restartStock" | "mutantRestartsRevision" => {
-        self.stock.tell(StockCommand::Stop);
-        return self.recover_stock();
-      },
-      | "crashStock" | "mutantKeepsFailedStock" => {
-        self.store.inject_fault(DurableStateFault::UpsertFail(DurableStateError::IoFailure("disk".into())));
-        self.send_put("B", 2);
-        return self.recover_stock();
-      },
-      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
-    }
-    Ok(())
-  }
-
+impl CartScene {
   fn send_add(&self, item: &str, quantity: u32) {
     self.cart.tell(CartCommand::AddItem { item: item.into(), quantity, reply_to: self.replies.actor_ref().clone() });
   }
@@ -257,6 +223,90 @@ impl Scene {
     Ok(())
   }
 
+  fn read_cart(&self) -> Result<Cart> {
+    self.cart.tell(CartCommand::Get { reply_to: self.replies.actor_ref().clone() });
+    match self.replies.receive_message() {
+      | CartReply::Accepted(cart) => Ok(cart),
+      | CartReply::Rejected(reply) => Err(io::Error::other(format!("the cart rejects `Get`: {reply}")).into()),
+    }
+  }
+
+  /// The last stored snapshot. The cart answers `Get` only after it has saved a snapshot that is due.
+  fn last_snapshot(&self) -> Result<(u64, CartView)> {
+    let Some((meta, payload)) = self.snapshots.persisted_in_storage(CART_ID).pop() else {
+      return Ok((0, CartView::default()));
+    };
+    let json = payload.downcast_ref::<String>().ok_or_else(|| io::Error::other("the snapshot is not JSON text"))?;
+    Ok((meta.sequence_nr, CartView::from_json(json)?))
+  }
+}
+
+impl Scene for CartScene {
+  type Entity = CartEntity;
+
+  const MODEL: &'static str = "persistence_cart_example_impl";
+
+  fn new() -> Result<Self> {
+    let setup = quiet().with_setup(PersistenceTestKitPlugin::persistence_setup());
+    let kit = ActorTestKit::with_setup("PersistenceCartReplay", setup);
+    let journal = PersistenceTestKit::new(kit.system().classic()).map_err(io::Error::other)?;
+    let snapshots = SnapshotTestKit::new(kit.system().classic()).map_err(io::Error::other)?;
+    let (replies, notices) = (kit.create_test_probe(), kit.create_test_probe());
+    let cart = kit.spawn(shopping_cart(CART_ID, notices.actor_ref().clone()));
+    notices.expect_message(CartNotice::Recovered(Cart::default()));
+    Ok(Self { kit, journal, snapshots, replies, notices, cart, answer: "NotAsked" })
+  }
+
+  fn act(&mut self, action: &str, step: &dyn StepView) -> Result {
+    match action {
+      | "addItem" => self.add(&picked_tag(step, "article")?.to_lowercase(), pick(step, "quantity")?),
+      | "addTwoApples"
+      | "mutantAddsToClosed"
+      | "mutantReplacesQuantity"
+      | "mutantWrapsQuantity"
+      | "mutantSkipsSnapshot" => self.add("apples", 2),
+      | "mutantAcceptsZero" => self.add("apples", 0),
+      | "removeItem" => self.remove(&picked_tag(step, "article")?.to_lowercase()),
+      | "mutantRemovesMissing" => self.remove("bread"),
+      | "checkOut" | "mutantChecksOutEmpty" => {
+        self.cart.tell(CartCommand::CheckOut { reply_to: self.replies.actor_ref().clone() });
+        self.take_reply();
+      },
+      | "restartCart" | "mutantForgetsEvents" => {
+        self.cart.tell(CartCommand::Stop);
+        return self.recover_cart();
+      },
+      | "crashCart" | "mutantKeepsFailedEvent" => {
+        self.journal.fail_next_persisted_for(CART_ID);
+        self.send_add("apples", 2);
+        return self.recover_cart();
+      },
+      | other => return unknown(other),
+    }
+    Ok(())
+  }
+
+  fn entity(&self) -> Result<CartEntity> {
+    let cart = CartView::of(&self.read_cart()?)?;
+    let (snapshot_at, snapshot) = self.last_snapshot()?;
+    let events = self.journal.persisted_in_storage(CART_ID).len();
+    Ok(CartEntity { cart, events, snapshot_at, snapshot, seen: Seen { answer: self.answer.to_owned() } })
+  }
+
+  fn end(mut self) {
+    self.kit.shutdown_test_kit();
+  }
+}
+
+struct StockScene {
+  kit: ActorTestKit,
+  store: Arc<InMemoryDurableStateStore>,
+  reports: TestProbe<StockReport>,
+  stock: ActorRef<StockCommand>,
+  answer: &'static str,
+}
+
+impl StockScene {
   fn send_put(&self, shelf: &str, quantity: u32) {
     let reply_to = self.reports.actor_ref().clone();
     self.stock.tell(StockCommand::Put { shelf: shelf.into(), quantity, reply_to });
@@ -289,43 +339,62 @@ impl Scene {
     Ok(())
   }
 
-  fn read_cart(&self) -> Result<Cart> {
-    self.cart.tell(CartCommand::Get { reply_to: self.replies.actor_ref().clone() });
-    match self.replies.receive_message() {
-      | CartReply::Accepted(cart) => Ok(cart),
-      | CartReply::Rejected(reply) => Err(io::Error::other(format!("the cart rejects `Get`: {reply}")).into()),
-    }
-  }
-
   fn read_stock(&self) -> StockReport {
     self.stock.tell(StockCommand::Get { reply_to: self.reports.actor_ref().clone() });
     self.reports.receive_message()
   }
+}
 
-  /// The last stored snapshot. The cart answers `Get` only after it has saved a snapshot that is due.
-  fn last_snapshot(&self) -> Result<SnapshotView> {
-    let Some((meta, payload)) = self.snapshots.persisted_in_storage(CART_ID).pop() else {
-      return Ok(SnapshotView::default());
-    };
-    let json = payload.downcast_ref::<String>().ok_or_else(|| io::Error::other("the snapshot is not JSON text"))?;
-    Ok(SnapshotView { at: meta.sequence_nr, cart: CartView::from_json(json)? })
+impl Scene for StockScene {
+  type Entity = StockEntity;
+
+  const MODEL: &'static str = "persistence_stock_example_impl";
+
+  fn new() -> Result<Self> {
+    let kit = ActorTestKit::with_setup("PersistenceStockReplay", quiet());
+    let reports = kit.create_test_probe();
+    let store: Arc<InMemoryDurableStateStore> = Arc::default();
+    let stock = kit.spawn(stock_entry(STOCK_ID, store.clone(), reports.actor_ref().clone()));
+    reports.receive_message();
+    Ok(Self { kit, store, reports, stock, answer: "NotAsked" })
   }
 
-  fn entities(&self) -> Result<Entities> {
-    let cart = CartView::of(&self.read_cart()?)?;
+  fn act(&mut self, action: &str, step: &dyn StepView) -> Result {
+    match action {
+      | "putStock" => self.put(picked_tag(step, "shelf")?.trim_start_matches("Shelf"), pick(step, "quantity")?),
+      | "putTwoOnShelfA" => self.put("A", 2),
+      | "receiveStock" => self.receive(pick(step, "quantity")?),
+      | "mutantReceiveReplaces" => self.receive(2),
+      | "deleteStock" | "mutantDeleteKeepsRevision" | "mutantDeleteKeepsStock" => {
+        self.stock.tell(StockCommand::Delete { reply_to: self.reports.actor_ref().clone() });
+        self.take_report();
+      },
+      | "restartStock" | "mutantRestartsRevision" => {
+        self.stock.tell(StockCommand::Stop);
+        return self.recover_stock();
+      },
+      | "crashStock" | "mutantKeepsFailedStock" => {
+        self.store.inject_fault(DurableStateFault::UpsertFail(DurableStateError::IoFailure("disk".into())));
+        self.send_put("B", 2);
+        return self.recover_stock();
+      },
+      | other => return unknown(other),
+    }
+    Ok(())
+  }
+
+  fn entity(&self) -> Result<StockEntity> {
     let StockReport { stock, revision } = self.read_stock();
     if self.store.stored_revision(STOCK_ID) != revision {
       return Err(io::Error::other(format!("the store does not have the reported revision {revision}")).into());
     }
     let shelf = if stock.shelf.is_empty() { "NoShelf".to_owned() } else { format!("Shelf{}", stock.shelf) };
-    Ok(Entities {
-      cart,
-      events: self.journal.persisted_in_storage(CART_ID).len(),
-      snapshot: self.last_snapshot()?,
-      stock: StockView { shelf, quantity: stock.quantity },
-      revision,
-      seen: Seen { answer: self.answer.to_owned() },
-    })
+    let stock = StockView { shelf, quantity: stock.quantity, revision };
+    Ok(StockEntity { stock, seen: Seen { answer: self.answer.to_owned() } })
+  }
+
+  fn end(mut self) {
+    self.kit.shutdown_test_kit();
   }
 }
 
@@ -342,25 +411,24 @@ fn picked_tag(step: &dyn StepView, name: &str) -> Result<String> {
   pick(step, name).map(|Tag { tag }| tag)
 }
 
-fn shelf_name(tag: &str) -> String {
-  tag.trim_start_matches("Shelf").to_owned()
-}
-
-#[derive(Default)]
-struct PersistenceDriver {
-  scene: Option<Scene>,
+struct ExampleDriver<S: Scene> {
+  scene: Option<S>,
   log: SharedLog,
 }
 
-impl PersistenceDriver {
+impl<S: Scene> ExampleDriver<S> {
+  fn scene(&self) -> Result<&S> {
+    Ok(self.scene.as_ref().ok_or_else(|| io::Error::other("a walk starts with `init`"))?)
+  }
+
   fn end_walk(&mut self) {
-    if let Some(mut scene) = self.scene.take() {
-      scene.kit.shutdown_test_kit();
+    if let Some(scene) = self.scene.take() {
+      scene.end();
     }
   }
 }
 
-impl Drop for PersistenceDriver {
+impl<S: Scene> Drop for ExampleDriver<S> {
   fn drop(&mut self) {
     if !thread::panicking() {
       self.end_walk();
@@ -368,8 +436,8 @@ impl Drop for PersistenceDriver {
   }
 }
 
-impl ReplayDriver for PersistenceDriver {
-  type State = Compared<Entities>;
+impl<S: Scene> ReplayDriver for ExampleDriver<S> {
+  type State = Compared<S::Entity>;
 
   fn config() -> ReplayConfig {
     ReplayConfig::from(<Self as Driver>::config())
@@ -382,20 +450,19 @@ impl ReplayDriver for PersistenceDriver {
     }
     if action == "init" {
       self.end_walk();
-      self.scene = Some(Scene::new()?);
+      self.scene = Some(S::new()?);
       return Ok(());
     }
     self.scene.as_mut().ok_or_else(|| io::Error::other("a walk starts with `init`"))?.act(action, step)
   }
 
   fn observe_state(&self) -> Result<Self::State> {
-    let scene = self.scene.as_ref().ok_or_else(|| io::Error::other("a walk starts with `init`"))?;
-    Ok(Compared::observed(scene.entities()?, &self.log))
+    Ok(Compared::observed(self.scene()?.entity()?, &self.log))
   }
 }
 
-impl Driver for PersistenceDriver {
-  type State = Compared<Entities>;
+impl<S: Scene> Driver for ExampleDriver<S> {
+  type State = Compared<S::Entity>;
 
   fn config() -> DriverConfig {
     DriverConfig { state: &["state"], nondet: &[] }
@@ -406,26 +473,26 @@ impl Driver for PersistenceDriver {
   }
 }
 
-impl State<PersistenceDriver> for Compared<Entities> {
-  fn from_driver(driver: &PersistenceDriver) -> Result<Self> {
+impl<S: Scene> State<ExampleDriver<S>> for Compared<S::Entity> {
+  fn from_driver(driver: &ExampleDriver<S>) -> Result<Self> {
     driver.observe_state()
   }
 }
 
-/// Plays `walks` of `step`. Returns the actions they took and where they left the model.
-fn replay(step: &str, walks: (usize, usize)) -> (BTreeSet<String>, Differences) {
-  let driver = PersistenceDriver::default();
+/// Plays `walks` of `step` in the model of `S`. Returns the actions they took and where they left the model.
+fn replay<S: Scene>(step: &str, walks: (usize, usize)) -> (BTreeSet<String>, Differences) {
+  let driver = ExampleDriver::<S> { scene: None, log: SharedLog::default() };
   let log = driver.log.clone();
   let played = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry = format!("persistence_examples_impl/{step}");
+      let entry = format!("{}/{step}", S::MODEL);
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry, driver)
     },
     | ReplayMode::Live => {
       let config = Config {
-        test_name: format!("persistence_examples {step}"),
+        test_name: format!("{} {step}", S::MODEL),
         gen_config: RunConfig {
-          spec: "../crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt".to_owned(),
+          spec: format!("../crates/persistence-typed/kernel/specs/impl/{}.qnt", S::MODEL),
           main: None,
           init: None,
           step: Some(step.to_owned()),
@@ -443,44 +510,42 @@ fn replay(step: &str, walks: (usize, usize)) -> (BTreeSet<String>, Differences) 
 
 type Fault = (&'static str, &'static [(&'static str, &'static str, &'static str)]);
 
-/// Expects the examples to leave each broken model right after its fault, in exactly the given fields.
+/// Expects the example to leave each broken model right after its fault, in exactly the given fields.
 /// Each field has its value in the broken model and the value in the example.
-fn assert_rejected(faults: &[Fault]) {
+fn assert_rejected<S: Scene>(faults: &[Fault]) {
   thread::scope(|scope| {
     for &(mutant, fields) in faults {
       scope.spawn(move || {
-        let (_, differences) = replay(&format!("{mutant}Step"), MUTANT_WALKS);
+        let (_, differences) = replay::<S>(&format!("{mutant}Step"), MUTANT_WALKS);
         assert_eq!(differences, differences_after(mutant, fields), "`{mutant}` shows another fault");
       });
     }
   });
 }
 
+/// Expects the example to follow every walk of its model, which take each of `every_action`.
+fn assert_followed<S: Scene>(every_action: &[&str]) {
+  let (actions, differences) = replay::<S>("step", WALKS);
+  assert_eq!(differences, Differences::new(), "the example leaves the model");
+  assert_eq!(actions, every_action.iter().copied().map(String::from).collect());
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
-fn the_examples_follow_the_model() {
-  let (actions, differences) = replay("step", WALKS);
-  assert_eq!(differences, Differences::new(), "the examples leave the model");
-  let every_action = [
-    "init",
-    "addItem",
-    "removeItem",
-    "checkOut",
-    "restartCart",
-    "crashCart",
-    "putStock",
-    "receiveStock",
-    "deleteStock",
-    "restartStock",
-    "crashStock",
-  ];
-  assert_eq!(actions, every_action.map(String::from).into());
+fn the_cart_follows_the_model() {
+  assert_followed::<CartScene>(&["init", "addItem", "removeItem", "checkOut", "restartCart", "crashCart"]);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn the_stock_entry_follows_the_model() {
+  assert_followed::<StockScene>(&["init", "putStock", "receiveStock", "deleteStock", "restartStock", "crashStock"]);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn the_cart_rejects_each_mutant() {
-  assert_rejected(&[
+  assert_rejected::<CartScene>(&[
     ("mutantAcceptsZero", &[("events", "1", "0"), ("answer", "Accepted", "ZeroQuantity")]),
     ("mutantRemovesMissing", &[("events", "1", "0"), ("answer", "Accepted", "ItemMissing")]),
     ("mutantChecksOutEmpty", &[("closed", "true", "false"), ("events", "1", "0"), ("answer", "Accepted", "CartEmpty")]),
@@ -496,7 +561,7 @@ fn the_cart_rejects_each_mutant() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn the_stock_entry_rejects_each_mutant() {
-  assert_rejected(&[
+  assert_rejected::<StockScene>(&[
     ("mutantReceiveReplaces", &[("quantity", "2", "4")]),
     ("mutantDeleteKeepsRevision", &[("revision", "1", "2")]),
     ("mutantDeleteKeepsStock", &[("shelf", "ShelfA", "NoShelf"), ("quantity", "2", "0")]),

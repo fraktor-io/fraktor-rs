@@ -1,9 +1,9 @@
-/-! The rules of `crates/persistence-typed/kernel/specs/boundary/persistence_examples_rules.qnt` and
-`crates/persistence-typed/kernel/specs/impl/persistence_examples_impl.qnt`, for every type of item and
-shelf and for every quantity. The Quint model has two items and two shelves.
+/-! The rules of `persistence_cart_example_impl.qnt` and `persistence_stock_example_impl.qnt` in
+`crates/persistence-typed/kernel/specs/impl/` and of their contracts in `specs/boundary/`, for every type of
+item and shelf and for every quantity. The Quint models have two items and two shelves.
 
 This is a translation by hand. The replay `examples/tests/persistence_examples_mbt_test.rs` compares the
-Quint model with `Cart`, `Stock` and the actors of `examples/src/`. -/
+Quint models with `Cart`, `Stock` and the actors of `examples/src/`. -/
 
 namespace PersistenceExamples
 
@@ -45,7 +45,7 @@ def Allows {Item : Type} (cart : Cart Item) (change : Change Item) : Prop :=
     | .checkedOut => ∃ item quantity, cart.quantity item = some quantity
 
 open Classical in
-/-- `decided`: `Cart::add`, `Cart::remove` and `Cart::check_out`. -/
+/-- The answer of `decided`: `Cart::add`, `Cart::remove` and `Cart::check_out`. -/
 noncomputable def decided {Item : Type} (cart : Cart Item) (change : Change Item) : Answer :=
   if cart.closed then .cartClosed
   else
@@ -86,7 +86,7 @@ def persisted {Item : Type} [DecidableEq Item] (s : Persisted Item) (change : Ch
     { cart, journal, snapshotAt := journal.length, snapshot := cart, later := [] }
   else { s with cart, journal, later := s.later ++ [change] }
 
-/-- `requested`: the cart stores an accepted change alone. -/
+/-- `decided` of the model as a step: the cart stores an accepted change alone. -/
 noncomputable def requested {Item : Type} [DecidableEq Item] (s : Persisted Item)
     (change : Change Item) : Persisted Item :=
   if decided s.cart change = .accepted then persisted s change else s
@@ -114,7 +114,7 @@ structure Stock (Shelf : Type) where
   shelf : Option Shelf
   quantity : Nat
 
-/-- `NO_STOCK`: `Stock::default`. -/
+/-- The state in `initial` and after `deleteStock`: `Stock::default`. -/
 def noStock {Shelf : Type} : Stock Shelf := { shelf := none, quantity := 0 }
 
 /-- A state and its revision. -/
