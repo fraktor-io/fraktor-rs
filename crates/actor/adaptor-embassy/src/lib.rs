@@ -35,6 +35,8 @@ mod embassy_host;
 mod embassy_profile;
 mod task_join;
 mod task_spawner;
+#[cfg(test)]
+mod tests;
 #[cfg(feature = "embassy-time")]
 mod time_clock;
 mod wake_signal;

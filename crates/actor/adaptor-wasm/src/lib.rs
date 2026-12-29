@@ -51,6 +51,7 @@
 //!   message::Message,
 //!   pattern::{AskError, AskFuture},
 //! };
+//! # fraktor_actor_port::define_execution_host!(fraktor_actor_adaptor_wasm::WasmExecutionHost);
 //!
 //! /// Runs one pump the host was asked for, then looks at the ask.
 //! pub fn pump(driver: &mut Driver, ask: &AskFuture) -> Poll<Result<Message, AskError>> {
@@ -77,6 +78,8 @@ mod host_task_join;
 mod host_task_spawner;
 mod host_wake_signal;
 mod lock;
+#[cfg(test)]
+mod tests;
 mod wasm_execution_host;
 
 pub use driver::Driver;

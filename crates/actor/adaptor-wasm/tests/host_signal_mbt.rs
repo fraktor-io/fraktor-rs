@@ -32,10 +32,12 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_adaptor_wasm::HostWakeSignal;
-use fraktor_actor_port::{AsyncWakeSignal, WakeSignal};
+use fraktor_actor_adaptor_wasm::{HostWakeSignal, WasmExecutionHost};
+use fraktor_actor_port::{define_execution_host, AsyncWakeSignal, WakeSignal};
 use serde_json::{json, Value};
 use support::FakeHost;
+
+define_execution_host!(WasmExecutionHost);
 
 /// A waker that counts its wakes.
 #[derive(Default)]
