@@ -103,6 +103,7 @@ mod interaction_patterns_test;
 mod intercept_spec;
 mod intercept_test;
 mod intro_spec;
+mod java_builder_equivalents_test;
 mod local_actor_ref_provider_log_messages_spec;
 mod local_pubsub_spec;
 mod local_pubsub_test;

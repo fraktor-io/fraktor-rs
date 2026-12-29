@@ -8905,10 +8905,10 @@ nodes:
     module: actor-typed-tests
     class: BehaviorBuilderTest
     test_cases_approx: 5
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: 'The Java builder API has no Rust counterpart: fraktor has one DSL, whose handlers match on their message themselves (owner approval 2026-12-29). The behavior that the cases check is covered by the alternatives in java_builder_equivalents_test.rs.'
   needs:
     testkit: ['test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -8917,14 +8917,41 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: caseSelectedInOrderAdded
+      reason: 'Pekko v2.0.0 BehaviorBuilderTest.java:76-97. Purpose: of two cases that match the same type, the first one added handles the message. Rust equivalent: match arms are tried in the order they are written.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (the_first_arm_whose_type_and_guard_match_handles_the_message)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: handleMessageBasedOnEquality
+      reason: 'Pekko v2.0.0 BehaviorBuilderTest.java:99-114. Purpose: a case matches a message by equality. Rust equivalent: a comparison in the handler, with every other message given back as unhandled.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (an_arm_matches_an_equal_message_and_leaves_the_others_unhandled)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: applyPredicate
+      reason: 'Pekko v2.0.0 BehaviorBuilderTest.java:116-138. Purpose: a case whose predicate refuses the message is skipped for the next one. Rust equivalent: a guard on a match arm.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (the_first_arm_whose_type_and_guard_match_handles_the_message)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: catchAny
+      reason: 'Pekko v2.0.0 BehaviorBuilderTest.java:140-154. Purpose: one case takes a message of any type. Rust equivalent: a handler that does not match on the type.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (a_handler_without_arms_takes_a_message_of_any_type)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: testImmutableCounter
+      reason: 'Pekko v2.0.0 BehaviorBuilderTest.java:195-204. Purpose: a handler keeps state by returning its next behavior. Rust equivalent: the handler returns the behavior of the next value.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (an_immutable_counter_counts_by_returning_its_next_behavior)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/BehaviorSpec.scala
   name: actor-typed-tests:BehaviorSpec
   kind: test
@@ -10698,10 +10725,10 @@ nodes:
     module: actor-typed-tests
     class: ReceiveBuilderTest
     test_cases_approx: 4
-  status: unported
+  status: not_built
   triage:
-    kind: pending
-    reason: null
+    kind: not_built
+    reason: 'The Java builder API has no Rust counterpart: fraktor has one DSL, whose handlers match on their message themselves (owner approval 2026-12-29). The behavior that the cases check is covered by the alternatives in java_builder_equivalents_test.rs.'
   needs:
     testkit: ['test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -10710,14 +10737,36 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 0
+    passing: 0
     excluded: []
+    not_built:
+    - name: testMutableCounter
+      reason: 'Pekko v2.0.0 ReceiveBuilderTest.java:37-65. Purpose: an AbstractBehavior with mutable state builds its Receive from a ReceiveBuilder; the original only builds the behavior. Rust equivalent: Behaviors::receive_mut_message_with_same in Behaviors::setup, which the alternative also runs.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (a_mutable_counter_counts_in_its_own_state)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: caseSelectedInOrderAdded
+      reason: 'Pekko v2.0.0 ReceiveBuilderTest.java:67-88. Purpose: of two cases that match the same type, the first one added handles the message. Rust equivalent: match arms are tried in the order they are written.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (the_first_arm_whose_type_and_guard_match_handles_the_message)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: applyPredicate
+      reason: 'Pekko v2.0.0 ReceiveBuilderTest.java:90-112. Purpose: a case whose predicate refuses the message is skipped for the next one. Rust equivalent: a guard on a match arm.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (the_first_arm_whose_type_and_guard_match_handles_the_message)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: catchAny
+      reason: 'Pekko v2.0.0 ReceiveBuilderTest.java:114-128. Purpose: one case takes a message of any type. Rust equivalent: a handler that does not match on the type.'
+      alternative: crates/actor-testkit-typed/bundle/tests/java_builder_equivalents_test.rs (a_handler_without_arms_takes_a_message_of_any_type)
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
   rust:
     crate: null
     test_file: null
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ReceivePartialSpec.scala
   name: actor-typed-tests:ReceivePartialSpec
   kind: test
