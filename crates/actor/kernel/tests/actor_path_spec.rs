@@ -26,10 +26,6 @@
 //
 // Original test names are kept as comments next to each ported case.
 
-mod support {
-  mod no_catch_host;
-}
-
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;

@@ -35,7 +35,6 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 
 struct CountingAllocator;
