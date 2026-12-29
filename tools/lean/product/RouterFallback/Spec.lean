@@ -37,6 +37,32 @@ def verdict (preferred fallback : Kind) : Verdict :=
     | _ => .refuse
   | .fromConfig | .group | .custom => .keepPreferred
 
+/-- A router of Pekko as `withFallback` sees it: one of the `Kind`s, or a `RemoteRouterConfig` around a local pool
+of a kind (`remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:47`). -/
+inductive Router | plain (kind : Kind) | remote (localKind : Kind)
+  deriving DecidableEq, Repr
+
+/-- `preferred.withFallback(fallback)`, read from Pekko v2.0.0. A `RemoteRouterConfig` layers its local pool over the
+local pool of another one (`RemoteRouterConfig.scala:90-91`), and over any other router itself (`:92`). The other
+routers match on the type of the fallback, and a `RemoteRouterConfig` is a `Pool` (`:47`) and none of `FromConfig`,
+`NoRouter`, `ConsistentHashingPool` and `ConsistentHashingGroup` (`RouterConfig.scala:120-121`,
+`ConsistentHashing.scala:357-361, 427-431`). -/
+def withFallback : Router → Router → Verdict
+  | .remote preferred, .remote fallback => verdict preferred fallback
+  | .remote preferred, .plain fallback => verdict preferred fallback
+  | .plain preferred, .plain fallback => verdict preferred fallback
+  | .plain preferred, .remote _ => verdict preferred .pool
+
+/-- Negative control: every router looks through a `RemoteRouterConfig` at its local pool. -/
+def mutantLooksThroughRemote : Router → Router → Verdict
+  | .plain preferred, .remote fallback => verdict preferred fallback
+  | preferred, fallback => withFallback preferred fallback
+
+/-- Negative control: a `RemoteRouterConfig` takes another one as an ordinary pool. -/
+def mutantRemoteSeesAPool : Router → Router → Verdict
+  | .remote preferred, .remote _ => verdict preferred .pool
+  | preferred, fallback => withFallback preferred fallback
+
 /-- Negative control: a balancing pool takes the resizer as the other pools do, which
 `Balancing.scala:151-165` does not. -/
 def mutantBalancingTakesResizer (preferred fallback : Kind) : Verdict :=

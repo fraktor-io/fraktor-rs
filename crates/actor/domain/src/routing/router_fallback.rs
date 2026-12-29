@@ -91,6 +91,32 @@ impl RouterFallback {
     }
   }
 
+  /// Decides what `preferred.withFallback(fallback)` keeps when a provider
+  /// may place the routees of either pool, as Pekko's `RemoteRouterConfig`
+  /// does. The kind of a placed pool is the kind of its local pool.
+  ///
+  /// - A placed pool layers its local pool, over the local pool of a placed
+  ///   fallback and over any other fallback itself
+  ///   (`RemoteRouterConfig.scala:87-93`).
+  /// - Every other router sees a placed fallback as a `Pool` of no special
+  ///   kind (`RemoteRouterConfig.scala:47`): a consistent-hashing pool
+  ///   refuses it even when its local pool is a consistent-hashing one.
+  ///
+  /// Whether two placed pools nest too deep to layer is not decided here.
+  #[must_use]
+  pub const fn decide_placed(
+    preferred: RouterFamily,
+    is_preferred_placed: bool,
+    fallback: RouterFamily,
+    is_fallback_placed: bool,
+  ) -> Self {
+    if is_fallback_placed && !is_preferred_placed {
+      Self::decide(preferred, RouterFamily::Pool)
+    } else {
+      Self::decide(preferred, fallback)
+    }
+  }
+
   const fn over_pool(fallback: RouterFamily, resizer: bool) -> Self {
     if fallback.is_pool() {
       Self::FillUnset { resizer, hash_mapping: false }

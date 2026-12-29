@@ -5462,6 +5462,7 @@
     "lean": [
       "tools/lean/product/RouterFallback/Proofs.lean#decide_refines",
       "tools/lean/product/RouterFallback/Proofs.lean#is_pool_refines",
+      "tools/lean/product/RouterFallback/Proofs.lean#decide_placed_refines",
       "tools/lean/product/RouterFallback/Proofs.lean#refusal_is_hashing_over_another_kind"
     ],
     "quint": [

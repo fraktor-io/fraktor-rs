@@ -9,3 +9,9 @@ import RouterFallback.Proofs
 #print axioms RouterFallback.Proofs.from_config_groups_and_custom_keep_themselves
 #print axioms RouterFallback.Proofs.refusal_is_hashing_over_another_kind
 #print axioms RouterFallback.Proofs.refutes_mutant_balancing_takes_resizer
+#print axioms RouterFallback.Proofs.decide_placed_refines
+#print axioms RouterFallback.Proofs.hashing_refuses_every_remote_pool
+#print axioms RouterFallback.Proofs.hash_mapping_leaves_a_remote_pool_only_for_a_remote_pool
+#print axioms RouterFallback.Proofs.a_local_fallback_does_not_see_the_placement
+#print axioms RouterFallback.Proofs.refutes_mutant_looks_through_remote
+#print axioms RouterFallback.Proofs.refutes_mutant_remote_sees_a_pool

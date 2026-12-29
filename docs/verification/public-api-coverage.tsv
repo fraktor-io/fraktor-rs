@@ -274,6 +274,7 @@ pub const fn fraktor_actor_domain::routing::ResizerBounds::new(lower_bound: u32,
 pub const fn fraktor_actor_domain::routing::ResizerBounds::upper_bound(&self) -> u32	gap-actor-domain
 pub const fn fraktor_actor_domain::routing::RouteeMailboxLoad::score(self) -> i64	smallest-mailbox-routing
 pub const fn fraktor_actor_domain::routing::RouterFallback::decide(preferred: RouterFamily, fallback: RouterFamily) -> Self	router-fallback
+pub const fn fraktor_actor_domain::routing::RouterFallback::decide_placed(preferred: RouterFamily, is_preferred_placed: bool, fallback: RouterFamily, is_fallback_placed: bool) -> Self	router-fallback
 pub const fn fraktor_actor_domain::routing::RouterFamily::is_pool(self) -> bool	router-fallback
 pub const fn fraktor_actor_domain::routing::SelectedRouteeVerdict::classify(shape: SelectedRouteeShape) -> Self	router-selection
 pub const fn fraktor_actor_domain::routing::SelectedRouteeVerdict::is_no_routee(self) -> bool	router-selection

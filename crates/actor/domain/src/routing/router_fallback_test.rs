@@ -84,3 +84,45 @@ fn from_config_groups_and_custom_routers_keep_themselves() {
     }
   }
 }
+
+#[test]
+fn a_placed_pool_layers_its_local_pool() {
+  for preferred in ALL {
+    for fallback in ALL {
+      for is_fallback_placed in [false, true] {
+        assert_eq!(
+          RouterFallback::decide_placed(preferred, true, fallback, is_fallback_placed),
+          RouterFallback::decide(preferred, fallback),
+          "{preferred:?} {fallback:?}"
+        );
+      }
+    }
+  }
+}
+
+#[test]
+fn a_router_without_a_placement_sees_a_placed_fallback_as_an_ordinary_pool() {
+  for fallback in ALL {
+    let over = |preferred| RouterFallback::decide_placed(preferred, false, fallback, true);
+    assert_eq!(over(RouterFamily::NoRouter), RouterFallback::TakeFallback);
+    assert_eq!(over(RouterFamily::Pool), RouterFallback::FillUnset { resizer: true, hash_mapping: false });
+    assert_eq!(over(RouterFamily::BalancingPool), RouterFallback::FillUnset { resizer: false, hash_mapping: false });
+    assert_eq!(over(RouterFamily::ConsistentHashingPool), RouterFallback::Refuse);
+    assert_eq!(over(RouterFamily::ConsistentHashingGroup), RouterFallback::Refuse);
+    for preferred in [RouterFamily::FromConfig, RouterFamily::Group, RouterFamily::Custom] {
+      assert_eq!(over(preferred), RouterFallback::KeepPreferred);
+    }
+  }
+}
+
+#[test]
+fn without_placements_the_kinds_decide() {
+  for preferred in ALL {
+    for fallback in ALL {
+      assert_eq!(
+        RouterFallback::decide_placed(preferred, false, fallback, false),
+        RouterFallback::decide(preferred, fallback)
+      );
+    }
+  }
+}
