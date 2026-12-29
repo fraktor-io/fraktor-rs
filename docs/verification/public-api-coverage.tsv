@@ -1465,6 +1465,11 @@ pub const fn fraktor_remote_domain::system_message::SeqNo::next(self) -> Option<
 pub const fn fraktor_remote_domain::system_message::SeqNo::raw(self) -> u64	stored-value
 pub const fn fraktor_remote_domain::throwable::ThrowableVerdict::of(class: ReceivedClass, cause: ReceivedCause) -> Self	remote-throwable-verdict
 pub const fn fraktor_remote_domain::timer::FiringVerdict::of(active: Option<u64>, fired: u64, repeating: bool) -> Self	remote-firing-verdict
+pub const fn fraktor_remote_domain::tls::AttributePlace::of(identifier: ExactBytes<'_>) -> Self	remote-tls-certificate-names
+pub const fn fraktor_remote_domain::tls::CommonNameChoice::of(places: &[AttributePlace]) -> Self	remote-tls-certificate-names
+pub const fn fraktor_remote_domain::tls::DerElement::read(bytes: &[u8]) -> Option<Self>	remote-tls-certificate-names
+pub const fn fraktor_remote_domain::tls::ExactBytes::is(self, other: &[u8]) -> bool	remote-tls-certificate-names
+pub const fn fraktor_remote_domain::tls::ExactBytes::new(bytes: &'a [u8]) -> Self	remote-tls-certificate-names
 pub const fn fraktor_remote_domain::wire_codec::CompressionTableVersion::from_wire(raw: u64) -> Option<Self>	remote-wire-table-version
 pub const fn fraktor_remote_domain::wire_codec::CompressionTableVersion::new(value: i8) -> Self	remote-wire-table-version
 pub const fn fraktor_remote_domain::wire_codec::CompressionTableVersion::to_wire(self) -> u64	remote-wire-table-version
@@ -3229,6 +3234,9 @@ pub enum fraktor_remote_domain::throwable::ReceivedCause	remote-throwable-verdic
 pub enum fraktor_remote_domain::throwable::ReceivedClass	remote-throwable-verdict
 pub enum fraktor_remote_domain::throwable::ThrowableVerdict	remote-throwable-verdict
 pub enum fraktor_remote_domain::timer::FiringVerdict	remote-firing-verdict
+pub enum fraktor_remote_domain::tls::AttributePlace	remote-tls-certificate-names
+pub enum fraktor_remote_domain::tls::CommonNameChoice	remote-tls-certificate-names
+pub enum fraktor_remote_domain::tls::PeerSubjectVerdict	remote-tls-peer-subject
 pub enum fraktor_remote_domain::wire_codec::SelectionPatternTag	remote-wire-selection-pattern-tag
 pub enum fraktor_remote_domain::wire_codec::SystemMessageTag	remote-wire-system-message-tag
 pub enum fraktor_remote_domain::wire_codec::WireDurationUnit	remote-wire-duration
@@ -6885,6 +6893,8 @@ pub fn fraktor_remote_domain::framing::FrameLength::encode_header(length: u32) -
 pub fn fraktor_remote_domain::framing::TcpMagic::is_accepted_by(self, accepted: &[TcpMagic]) -> bool	remote-framing-magic
 pub fn fraktor_remote_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
 pub fn fraktor_remote_domain::remote_deployment::wire_config_eq<Root: PartialEq, Bytes: PartialEq, Error>(left: &Root, right: &Root, encode: impl Fn(&Root) -> Result<Bytes, Error>) -> bool	remote-wire-config-equality
+pub fn fraktor_remote_domain::tls::ExactBytes::is_among<N: AsRef<[u8]>>(self, others: &[N]) -> bool	remote-tls-certificate-names
+pub fn fraktor_remote_domain::tls::PeerSubjectVerdict::of<N: AsRef<[u8]>>(own: &[N], peer: Option<&[N]>) -> Self	remote-tls-peer-subject
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::contains(&self, key: i64) -> bool	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::get(&self, key: i64) -> Option<&V>	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::keys_iter(&self) -> Copied<Iter<'_, i64>>	remote-artery-immutable-long-map
@@ -11503,6 +11513,17 @@ pub fraktor_remote_domain::throwable::ThrowableVerdict::ReplacedUnderNoName	remo
 pub fraktor_remote_domain::timer::FiringVerdict::Last	data-value
 pub fraktor_remote_domain::timer::FiringVerdict::Repeats	data-value
 pub fraktor_remote_domain::timer::FiringVerdict::Stale	data-value
+pub fraktor_remote_domain::tls::AttributePlace::AfterCommonName	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::AttributePlace::BeforeCommonName	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::AttributePlace::CommonName	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::CommonNameChoice::At(usize)	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::CommonNameChoice::Missing	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::DerElement::end: usize	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::DerElement::start: usize	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::DerElement::tag: u8	remote-tls-certificate-names
+pub fraktor_remote_domain::tls::PeerSubjectVerdict::Accepted	remote-tls-peer-subject
+pub fraktor_remote_domain::tls::PeerSubjectVerdict::NoCertificate	remote-tls-peer-subject
+pub fraktor_remote_domain::tls::PeerSubjectVerdict::NoSharedName	remote-tls-peer-subject
 pub fraktor_remote_domain::wire_codec::SelectionPatternTag::ChildName	remote-wire-selection-pattern-tag
 pub fraktor_remote_domain::wire_codec::SelectionPatternTag::ChildPattern	remote-wire-selection-pattern-tag
 pub fraktor_remote_domain::wire_codec::SelectionPatternTag::Parent	remote-wire-selection-pattern-tag
@@ -12841,6 +12862,7 @@ pub mod fraktor_remote_domain::shutdown	namespace
 pub mod fraktor_remote_domain::system_message	namespace
 pub mod fraktor_remote_domain::throwable	namespace
 pub mod fraktor_remote_domain::timer	namespace
+pub mod fraktor_remote_domain::tls	remote-tls-certificate-names
 pub mod fraktor_remote_domain::wire_codec	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
@@ -13864,6 +13886,8 @@ pub struct fraktor_remote_domain::settings::SettingName<'a>	remote-tls-setting-n
 pub struct fraktor_remote_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_domain::system_message::ReceiptDecision	remote-system-message-domain
 pub struct fraktor_remote_domain::system_message::SeqNo	data-value
+pub struct fraktor_remote_domain::tls::DerElement	remote-tls-certificate-names
+pub struct fraktor_remote_domain::tls::ExactBytes<'a>	remote-tls-certificate-names
 pub struct fraktor_remote_domain::wire_codec::CompressionTableVersion	remote-wire-table-version
 pub struct fraktor_remote_domain::wire_codec::WireDuration	remote-wire-duration
 pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
