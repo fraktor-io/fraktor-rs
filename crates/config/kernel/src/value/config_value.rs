@@ -19,7 +19,7 @@ use fraktor_config_domain::{
   concat::{ConcatKind, IndexKey},
   literal::{EscapeDecoding, NumberShape},
   merge::{MergeDecision, ValueKind},
-  resolve::{CopyForm, NamedField},
+  resolve::{omission::ValueShape, CopyForm, NamedField},
   text::NestingBudget,
 };
 
@@ -266,17 +266,27 @@ impl ConfigValue {
     }
   }
 
-  /// Whether this value may turn out to be no value: every reference in it is optional, and nothing else is in it.
+  /// Classifies the tree from its leaves, in operand order and from the winning merge layer down.
   pub(crate) fn may_be_omitted(&self) -> bool {
-    match self {
-      | Self::Unresolved(Unresolved::Substitution { optional, .. }) => *optional,
+    let shape = match self {
+      | Self::Unresolved(Unresolved::Substitution { optional, .. }) => ValueShape::Substitution { optional: *optional },
       | Self::Unresolved(Unresolved::Concatenation(parts, _)) => {
-        parts.iter().all(|part| part.gap().is_empty() && part.value().may_be_omitted())
+        parts.iter().fold(ValueShape::Empty, |prefix, part| ValueShape::Part {
+          before: prefix.may_be_omitted(),
+          gap_bytes: part.gap().len(),
+          value: part.value().may_be_omitted(),
+        })
       },
-      | Self::Unresolved(Unresolved::DelayedMerge(layers, _)) => layers.iter().all(Self::may_be_omitted),
-      | Self::Unresolved(Unresolved::Copied { value, .. }) => value.may_be_omitted(),
-      | _ => false,
-    }
+      | Self::Unresolved(Unresolved::DelayedMerge(layers, _)) => {
+        layers.iter().fold(ValueShape::Empty, |stack, layer| ValueShape::Layer {
+          above: stack.may_be_omitted(),
+          value: layer.may_be_omitted(),
+        })
+      },
+      | Self::Unresolved(Unresolved::Copied { value, .. }) => ValueShape::Copy { value: value.may_be_omitted() },
+      | _ => ValueShape::Concrete,
+    };
+    shape.may_be_omitted()
   }
 
   /// The field that this value names, seen from the field at `path`.

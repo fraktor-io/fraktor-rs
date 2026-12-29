@@ -218,6 +218,16 @@ fn a_copy_whose_text_would_change_its_meaning_is_a_reference() {
   }
 }
 
+/// Whitespace between missing substitutions still supplies a string (HOCON.md:331-333,630-642).
+#[test]
+fn a_gap_in_a_copied_merge_layer_keeps_the_reference_required() {
+  for (gap, reference) in [("", "${?c}"), (" ", "${c}")] {
+    let document = format!(r#"a = ${{?c}}"!", c = ${{?d.p}}{gap}${{?d.q}}, c = ${{?d.r}}, d = ${{late}}"#);
+    let text = partial_text(&document, "late = {}");
+    assert!(text.starts_with(&format!("{{a={reference}")), "{document}: {text}");
+  }
+}
+
 /// The text of a copy hides the values of environment variables as every other text does.
 #[test]
 fn a_copy_hides_values_from_the_environment() {

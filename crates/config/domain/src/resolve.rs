@@ -17,6 +17,7 @@ mod lookup_step;
 mod lookup_visibility;
 mod named_field;
 mod object_carriers;
+pub mod omission;
 mod path_walk;
 mod reference_chain;
 mod reference_visits;

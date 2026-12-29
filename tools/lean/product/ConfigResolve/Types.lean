@@ -132,6 +132,22 @@ structure resolve.object_carriers.ObjectCarriers where
   start : Std.Usize
   «end» : Std.Usize
 
+/-- [fraktor_config_domain::resolve::omission::value_shape::ValueShape]
+    Source: 'crates/config/domain/src/resolve/omission/value_shape.rs', lines 6:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.omission.value_shape.ValueShape where
+| Concrete : resolve.omission.value_shape.ValueShape
+| Substitution : Bool → resolve.omission.value_shape.ValueShape
+| Empty : resolve.omission.value_shape.ValueShape
+| Part :
+  Bool →
+  Std.Usize →
+  Bool →
+  resolve.omission.value_shape.ValueShape
+| Layer : Bool → Bool → resolve.omission.value_shape.ValueShape
+| Copy : Bool → resolve.omission.value_shape.ValueShape
+
 /-- [fraktor_config_domain::resolve::path_walk::PathWalk]
     Source: 'crates/config/domain/src/resolve/path_walk.rs', lines 14:0-17:1
     Visibility: public -/

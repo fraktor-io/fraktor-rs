@@ -773,6 +773,7 @@ pub const fn fraktor_config_domain::resolve::StackScope::walk(self, depth: usize
 pub const fn fraktor_config_domain::resolve::StackWindow::below(current: usize, len: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::omission::ValueShape::may_be_omitted(self) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::units::DecimalQuantity::is_negative(self) -> bool	config-units-domain
 pub const fn fraktor_config_domain::units::DecimalQuantity::new(negative: bool, mantissa: u128, scale: u8) -> Self	config-units-domain
 pub const fn fraktor_config_domain::units::DurationUnit::nanos_per_unit(self) -> u128	config-units-domain
@@ -2964,6 +2965,7 @@ pub enum fraktor_config_domain::resolve::LookupStep	config-resolve-domain
 pub enum fraktor_config_domain::resolve::NamedField	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
+pub enum fraktor_config_domain::resolve::omission::ValueShape	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
@@ -10366,6 +10368,12 @@ pub fraktor_config_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolv
 pub fraktor_config_domain::resolve::ResolveVerdict::UseTreeValue	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
+pub fraktor_config_domain::resolve::omission::ValueShape::Concrete	config-resolve-domain
+pub fraktor_config_domain::resolve::omission::ValueShape::Copy { value: bool }	config-resolve-domain
+pub fraktor_config_domain::resolve::omission::ValueShape::Empty	config-resolve-domain
+pub fraktor_config_domain::resolve::omission::ValueShape::Layer { above: bool, value: bool }	config-resolve-domain
+pub fraktor_config_domain::resolve::omission::ValueShape::Part { before: bool, gap_bytes: usize, value: bool }	config-resolve-domain
+pub fraktor_config_domain::resolve::omission::ValueShape::Substitution { optional: bool }	config-resolve-domain
 pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthUnderflow	config-path-domain
@@ -12508,6 +12516,7 @@ pub mod fraktor_config_domain::include	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::merge	namespace
 pub mod fraktor_config_domain::resolve	namespace
+pub mod fraktor_config_domain::resolve::omission	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_domain::units	namespace
 pub mod fraktor_config_kernel::include	config-kernel-include

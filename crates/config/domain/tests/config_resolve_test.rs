@@ -4,9 +4,9 @@
 //! #3531, #3541, #3568).
 
 use fraktor_config_domain::resolve::{
-  AroundLayer, CopyForm, CycleCut, CycleEnd, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupPlace,
-  LookupStep, LookupVisibility, NamedField, ObjectCarriers, PathWalk, ReferenceChain, ReferenceVisits, ResolveVerdict,
-  StackExhaustion, StackScope, StackWindow, VisitError, VisitStack,
+  omission::ValueShape, AroundLayer, CopyForm, CycleCut, CycleEnd, CycleVerdict, ExpansionBudget, ExpansionError,
+  FieldOutcome, LookupPlace, LookupStep, LookupVisibility, NamedField, ObjectCarriers, PathWalk, ReferenceChain,
+  ReferenceVisits, ResolveVerdict, StackExhaustion, StackScope, StackWindow, VisitError, VisitStack,
 };
 
 #[test]
@@ -407,6 +407,30 @@ fn an_included_reference_is_looked_up_at_the_include_site_then_at_the_root_then_
 fn a_reference_to_a_definition_that_may_be_no_value_is_optional() {
   let needs = |link| [false, true].map(|may_be_omitted| CopyForm::needs_optional_reference(link, may_be_omitted));
   assert_eq!([needs(false), needs(true)], [[false, true], [true, true]]);
+}
+
+#[test]
+fn only_optional_references_without_text_can_leave_a_copy_absent() {
+  let empty = ValueShape::Empty.may_be_omitted();
+  let optional = ValueShape::Substitution { optional: true }.may_be_omitted();
+  let required = ValueShape::Substitution { optional: false }.may_be_omitted();
+  let concrete = ValueShape::Concrete.may_be_omitted();
+  assert!(empty && optional);
+  assert!(!required && !concrete);
+
+  let part = |before, gap_bytes, value| ValueShape::Part { before, gap_bytes, value }.may_be_omitted();
+  let layer = |above, value| ValueShape::Layer { above, value }.may_be_omitted();
+  let pair = part(part(empty, 0, optional), 0, optional);
+  assert!(ValueShape::Copy { value: layer(pair, optional) }.may_be_omitted());
+  for gap in [1, 2, usize::MAX] {
+    assert!(!part(pair, gap, optional));
+  }
+  for present in [concrete, required, part(pair, 1, optional)] {
+    assert!(!part(present, 0, optional));
+    assert!(!part(pair, 0, present));
+    assert!(!layer(pair, present));
+    assert!(!ValueShape::Copy { value: layer(present, optional) }.may_be_omitted());
+  }
 }
 
 #[test]
