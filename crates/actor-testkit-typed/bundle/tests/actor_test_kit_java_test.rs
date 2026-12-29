@@ -17,12 +17,44 @@
 //! Port of Pekko v2.0.0
 //! `actor-testkit-typed/.../testkit/typed/javadsl/ActorTestKitTest.java`.
 //!
-//! Two of the four cases are ported here: `system_name_should_come_from_given_class_name`
-//! (L49) and `test_kit_should_spawn_actor` (L60). The other two (L34, L39:
-//! JUnit extension / call-stack default naming) stay unported.
+//! Covers all 4 upstream cases. Upstream finds the test class on the call stack
+//! (`TestKitUtils.scala:35-65`) and expects `ActorTestKitTest`. Rust has no test
+//! class, so the file of the calling test stands for it, and the ports expect
+//! the name of this file.
 
 use fraktor_actor_typed_kernel::behavior::Behaviors;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+
+const THIS_FILE: &str = "actor_test_kit_java_test";
+
+/// The upstream test class with its `testKit` field, which
+/// `JUnitJupiterTestKitBuilder` names from the call stack of the field's
+/// initializer (`JUnitJupiterTestKitBuilder.scala:33`).
+struct ActorTestKitTest {
+  test_kit: ActorTestKit,
+}
+
+impl ActorTestKitTest {
+  fn new() -> Self {
+    Self { test_kit: ActorTestKit::create() }
+  }
+}
+
+// ActorTestKitTest.java L33-36: systemNameShouldComeFromTestClassViaJunitResource
+#[test]
+fn system_name_should_come_from_test_class_via_junit_resource() {
+  let test = ActorTestKitTest::new();
+  assert_eq!(test.test_kit.system().name(), THIS_FILE);
+}
+
+// ActorTestKitTest.java L38-46: systemNameShouldComeFromTestClass
+#[test]
+fn system_name_should_come_from_test_class() {
+  let mut test_kit2 = ActorTestKit::create();
+  let name = test_kit2.system().name().to_owned();
+  test_kit2.shutdown_test_kit();
+  assert_eq!(name, THIS_FILE);
+}
 
 // ActorTestKitTest.java L49-57: systemNameShouldComeFromGivenClassName
 #[test]
