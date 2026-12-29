@@ -176,17 +176,21 @@ fn record_cache_evidence(spec_rel: &str, test_name: &str, steps: usize) {
   file.write_all(line.as_bytes()).expect("write evidence line");
 }
 
+/// The walks of the spec at `spec_crate_rel` that the repository holds. They need no quint.
+pub(crate) fn cached_traces(spec_crate_rel: &str, walks: Walks) -> Vec<ConfigValue> {
+  let stem = Path::new(spec_crate_rel).file_stem().and_then(|stem| stem.to_str()).expect("spec file name");
+  let cache_path = repo_root().join(format!("itf-cache/traces/{stem}/{}.itf.json", walks.cache_name()));
+  let raw =
+    fs::read_to_string(&cache_path).unwrap_or_else(|e| panic!("read cached ITF trace {}: {e}", cache_path.display()));
+  extract_bundle_traces(ConfigValue::parse_str(&raw).expect("parse cached ITF JSON"))
+}
+
 fn load_traces(spec_crate_rel: &str, walks: Walks, test_name: &str) -> Vec<ConfigValue> {
   let root = repo_root();
   let spec_rel = spec_repo_rel(spec_crate_rel);
   match MbtMode::from_env() {
     | MbtMode::Cache => {
-      let stem = Path::new(spec_crate_rel).file_stem().and_then(|stem| stem.to_str()).expect("spec file name");
-      let cache_path = root.join(format!("itf-cache/traces/{stem}/{}.itf.json", walks.cache_name()));
-      let raw = fs::read_to_string(&cache_path)
-        .unwrap_or_else(|e| panic!("read cached ITF trace {}: {e}", cache_path.display()));
-      let parsed = ConfigValue::parse_str(&raw).expect("parse cached ITF JSON");
-      let traces = extract_bundle_traces(parsed);
+      let traces = cached_traces(spec_crate_rel, walks);
       let steps: usize = traces.iter().map(|t| extract_states(t).len()).sum();
       record_cache_evidence(&spec_rel, test_name, steps);
       traces

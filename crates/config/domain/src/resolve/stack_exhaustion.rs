@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The merge stack that a lookup has read to its end (#3531).
+//! The merge stack that a lookup has read to its end (#3531, #3568).
+
+use crate::resolve::PathWalk;
 
 /// The merge stack that has nothing left to add to what a lookup has found.
 ///
@@ -30,5 +32,21 @@ impl StackExhaustion {
       | Some(place) => place == self.owner,
       | None => false,
     }
+  }
+
+  /// The place of the layer that the stack is named by.
+  #[must_use]
+  pub const fn place(self) -> usize {
+    self.owner
+  }
+
+  /// Whether what the outermost lookup `walk` found is a whole value, to which no merge stack on its way adds anything.
+  ///
+  /// The stack of a field that was being evaluated before the lookup is read to its end, and `is_own_share` tells
+  /// whether what was found belongs to that field. Its own share still merges with the layers below it. What another
+  /// field took from the stack does not, since the stack has given all that it has (`HOCON.md:738-746`).
+  #[must_use]
+  pub const fn completes(self, walk: PathWalk, is_own_share: bool) -> bool {
+    !walk.owns(self.owner) && !is_own_share
   }
 }

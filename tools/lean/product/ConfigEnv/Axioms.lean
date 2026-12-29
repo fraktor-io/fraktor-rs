@@ -16,6 +16,7 @@ import ConfigEnv
 #print axioms fraktor_config_domain.env_name_eligible
 #print axioms fraktor_config_domain.env_enclosing_reference
 #print axioms fraktor_config_domain.env_cycle_suppression
+#print axioms fraktor_config_domain.env_own_append_reads_no_variable
 #print axioms fraktor_config_domain.env_object_precedence
 #print axioms fraktor_config_domain.env_omitted_child
 #print axioms fraktor_config_domain.field_hash_step

@@ -811,6 +811,15 @@ theorem env_cycle_suppression (request : EnvLookup) (back : Option Bool) (parent
   | none => cases parent <;> simp [EnvLookup.in_chain, chainOutcome, WP.spec_ok]
   | some b => cases b <;> simp [EnvLookup.in_chain, chainOutcome, WP.spec_ok]
 
+/-- A look back closes a cycle when it entered its field again, or when it stands in the only definition of its own
+    field. Then no name reaches the environment, whatever encloses the reference. In every other case the reference
+    keeps its request (`treeHidesEnv`, the tree `ownAppend`). -/
+theorem env_own_append_reads_no_variable (request : EnvLookup) (again append own : Bool) (parent : Option Std.Usize) :
+    (do let cycle ← EnvLookup.closes_cycle again append own
+        EnvLookup.in_chain request (some cycle) parent) ⦃ result =>
+      result = if again = true ∨ (append = true ∧ own = true) then .Blocked else request ⦄ := by
+  cases again <;> cases append <;> cases own <;> simp [EnvLookup.closes_cycle, EnvLookup.in_chain, WP.spec_ok]
+
 /-- Even one descendant forces an object, whether or not the exact variable exists. -/
 theorem env_object_precedence (children : Std.Usize) :
     EnvLookup.use_object children ⦃ object => object = true ↔ 0 < children.val ⦄ := by

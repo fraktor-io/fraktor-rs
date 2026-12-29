@@ -4,8 +4,9 @@ import ConfigResolve.Funs
 /-! The lookup rules of `crates/config/kernel/specs/interface/config_resolution_contract.qnt`,
 `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`, `lookBack`,
 `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`, `entryKeepsBelow`,
-`otherStacksKeepTheirLayers`, `ownStackIsReadOnce`, `copiedAppendAddsItsElementOnce` and `copiedAppendClosesNoCycle`
-(HOCON.md:197-205,398-399,669-694,719-736,738-761,790-825,845-853).
+`otherStacksKeepTheirLayers`, `ownStackIsReadOnce`, `copiedAppendAddsItsElementOnce`, `copiedAppendClosesNoCycle`,
+`identityLayerChangesNothing`, `stackReadToItsEndAddsNothing` and `cycleHasAReference`
+(HOCON.md:197-205,398-399,625-642,669-694,714-717,719-736,738-761,790-825,845-853).
 The innermost layer is first in these lists. A field covers the path if it is a prefix of the path.
 The path contains the field if it is a prefix of the field. Both hold exactly at equality. -/
 
@@ -85,6 +86,29 @@ def ValueOf (containers : List Std.Usize) (place : Std.Usize) : Prop :=
     has read what is below it already. -/
 def IsRead (stack : Option Std.Usize) (layers : List (List Std.Usize)) (index : Nat) : Prop :=
   index < layers.length ∧ ∀ owners ∈ layers.take index, ∀ owner ∈ owners, stack ≠ some owner
+
+/-- What a reader has of a reference to a field. The field may have no value (`none`). HOCON.md:625-642: an optional
+    reference is left out then, and a required one is an error. -/
+inductive Read (Value : Type) where
+  | value (found : Value)
+  | leftOut
+  | fails
+
+/-- Follow a reference to a field that has `value`. -/
+def readReference {Value : Type} (isOptional : Bool) : Option Value → Read Value
+  | some found => .value found
+  | none => if isOptional then .leftOut else .fails
+
+/-- What the field that a reader looks up has for that reader. A field without a value is left out. -/
+def readField {Value : Type} : Option Value → Read Value
+  | some found => .value found
+  | none => .leftOut
+
+/-- Whether a reference was followed after the visit at `place` began. `references` has the number of visits that had
+    begun at each reference on the way, the innermost first. HOCON.md:669-694: only a reference leads from a field back
+    to it. -/
+def ReferenceSince (references : List Std.Usize) (place : Std.Usize) : Prop :=
+  ∃ visits ∈ references, place < visits
 
 /-- An active layer around a merge stack. `share` is what stands below it for the field of the stack. -/
 structure OuterLayer (α : Type) where

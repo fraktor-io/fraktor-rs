@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Unit and property tests for the judgments of `resolve` (#1012, #1015, #1021, #3128, #3186, #3512, #3513,
-//! #3531, #3541).
+//! #3531, #3541, #3568).
 
 use fraktor_config_domain::resolve::{
-  AroundLayer, CopyForm, CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupPlace,
-  LookupStep, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain, ResolveVerdict, StackExhaustion, StackScope,
-  StackWindow, VisitError, VisitStack,
+  AroundLayer, CopyForm, CycleCut, CycleEnd, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupPlace,
+  LookupStep, LookupVisibility, NamedField, ObjectCarriers, PathWalk, ReferenceChain, ReferenceVisits, ResolveVerdict,
+  StackExhaustion, StackScope, StackWindow, VisitError, VisitStack,
 };
 
 #[test]
@@ -366,16 +366,12 @@ fn a_walk_gets_a_layer_from_before_it_only_with_nothing_below() {
 
 #[test]
 fn a_value_that_depends_on_its_field_never_leaves_it_without_the_field() {
-  for flags in 0..8_u8 {
-    let (is_free, names_field, holds_everywhere) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
-    let form = CopyForm::decide(is_free, names_field, holds_everywhere);
-    let expected = match (is_free, holds_everywhere) {
-      | (true, _) => CopyForm::AsFound,
-      | (false, true) if names_field => CopyForm::AsFound,
-      | (false, true) => CopyForm::Reference,
-      | (false, false) => CopyForm::InItsField,
-    };
-    assert_eq!(form, expected, "{flags:03b}");
+  let holds = [true, false];
+  for named in [NamedField::Nothing, NamedField::Another, NamedField::Itself] {
+    assert_eq!(holds.map(|holds| CopyForm::decide(true, named, holds)), [CopyForm::AsFound; 2], "{named:?}");
+    let everywhere = if named == NamedField::Another { CopyForm::AsFound } else { CopyForm::Reference };
+    let forms = holds.map(|holds| CopyForm::decide(false, named, holds));
+    assert_eq!(forms, [everywhere, CopyForm::InItsField], "{named:?}");
   }
   for (is_around, is_inside) in [(true, false), (false, true), (true, true)] {
     assert!(!CopyForm::is_free_reference(is_around, is_inside));
@@ -404,4 +400,55 @@ fn an_included_reference_is_looked_up_at_the_include_site_then_at_the_root_then_
   assert_eq!(read(0, false, true, false), (vec![0], LookupStep::Value));
   assert_eq!(read(0, false, false, true), (vec![0], LookupStep::Environment));
   assert_eq!(read(usize::MAX, false, true, false), (vec![0, usize::MAX], LookupStep::Value));
+}
+
+/// `b = {x = ${?m}${?m}}, c = ${b}`: `c.x` has no value, and nothing fails (`HOCON.md:630-642`).
+#[test]
+fn a_reference_to_a_definition_that_may_be_no_value_is_optional() {
+  let needs = |link| [false, true].map(|may_be_omitted| CopyForm::needs_optional_reference(link, may_be_omitted));
+  assert_eq!([needs(false), needs(true)], [[false, true], [true, true]]);
+}
+
+#[test]
+fn a_stack_from_before_the_lookup_completes_what_another_field_took_from_it() {
+  for start in [0, 1, 3, usize::MAX] {
+    let walk = PathWalk::new(start);
+    for place in [0, 1, 2, 3, 4, usize::MAX] {
+      let mark = StackExhaustion::below(place);
+      assert_eq!(mark.place(), place);
+      let completes = [false, true].map(|is_own_share| mark.completes(walk, is_own_share));
+      assert_eq!(completes, [place < start, false], "the layer {place}, a lookup from {start}");
+      assert_eq!(mark.completes(walk.enter_child(usize::MAX), false), completes[0], "a child changes nothing");
+    }
+  }
+}
+
+#[test]
+fn only_a_required_reference_to_a_stack_with_something_missing_fails() {
+  for keeps_unresolved in [false, true] {
+    for (is_optional, is_apart) in [(true, false), (false, true), (true, true)] {
+      let end = CycleEnd::decide(is_optional, keeps_unresolved, is_apart);
+      assert_eq!(end, CycleEnd::Omitted, "{is_optional} {keeps_unresolved} {is_apart}");
+    }
+  }
+  assert_eq!(CycleEnd::decide(false, true, false), CycleEnd::StaysWritten);
+  assert_eq!(CycleEnd::decide(false, false, false), CycleEnd::Fails);
+}
+
+#[test]
+fn a_cycle_has_a_reference_on_it() {
+  let places = [0, 1, 2, 3, usize::MAX];
+  assert_eq!(places.map(|place| ReferenceVisits::new().closes_cycle(place)), [false; 5]);
+  assert_eq!(ReferenceVisits::new(), ReferenceVisits::default());
+  let closes = places.map(|place| ReferenceVisits::follow(2).closes_cycle(place));
+  assert_eq!(closes, [true, true, false, false, false], "the visits 0 and 1 began before the reference");
+}
+
+#[test]
+fn an_entry_reuses_a_value_that_was_made_of_the_same_append() {
+  let mut lower = LookupVisibility::new(0);
+  assert_eq!([(false, false), (true, false), (false, true)].map(|(f, s)| lower.reuses_entry(f, s)), [true; 3]);
+  lower.observe(0, true, true, true);
+  let reuses = [(false, false), (true, false), (false, true), (true, true)].map(|(f, s)| lower.reuses_entry(f, s));
+  assert_eq!(reuses, [false, true, true, true], "another definition below a reference is evaluated for itself");
 }

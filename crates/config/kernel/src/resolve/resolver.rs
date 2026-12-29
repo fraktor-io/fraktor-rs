@@ -18,8 +18,8 @@ use fraktor_config_domain::{
   env::{EnvLookup, FieldOrder},
   merge::ValueKind,
   resolve::{
-    CycleCut, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain,
-    ResolveVerdict, StackScope, StackWindow, VisitError, VisitStack,
+    CycleCut, CycleEnd, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk,
+    ReferenceChain, ReferenceVisits, ResolveVerdict, StackScope, VisitError, VisitStack,
   },
 };
 use fraktor_config_port::EnvProvider;
@@ -27,21 +27,9 @@ use fraktor_config_port::EnvProvider;
 use self::lookup::Lookup;
 use crate::{
   config_error::ConfigError,
-  resolve::{resolved_slot::ResolvedSlot, ResolveOptions},
+  resolve::{active_layer::ActiveLayer, remembered::Remembered, resolved_slot::ResolvedSlot, ResolveOptions},
   value::{indexed_values, ConcatPart, ConfigObject, ConfigPath, ConfigValue, Origin, Unresolved},
 };
-
-/// A merge layer that is being evaluated.
-struct ActiveLayer {
-  field: Vec<String>,
-  /// The layers of `field` below this one.
-  below: Vec<ConfigValue>,
-  /// Whether a reference to `field` reads `below`. A reference inside a list or an object looks at the final value
-  /// (`HOCON.md:684-689`).
-  looks_back: bool,
-  /// The layers around this one that can still add something to `below`.
-  scope: StackScope,
-}
 
 /// A path together with the layers that are left to a reference to it, which looks back when they are not `None`. The
 /// same path with fewer layers left is another visit and closes no cycle.
@@ -118,6 +106,7 @@ pub(crate) fn resolve_object(
     carriers: ObjectCarriers::new(),
     scope: StackScope::document(),
     chain: ReferenceChain::new(),
+    reference_visits: ReferenceVisits::new(),
     cycle_cut: CycleCut::new(),
     cut_links: 0,
   };
@@ -133,7 +122,7 @@ struct Resolver<'a> {
   budget: ExpansionBudget,
   visit_ids: BTreeMap<Visit, u32>,
   id_paths: Vec<ConfigPath>,
-  memo: BTreeMap<ConfigPath, ResolvedSlot>,
+  memo: BTreeMap<ConfigPath, Remembered>,
   /// A path first read while its parent still held the definition stays bound even after an omission.
   /// A later read can use the environment without changing what the parent itself contains.
   removed_before_lookup: BTreeMap<ConfigPath, bool>,
@@ -150,6 +139,8 @@ struct Resolver<'a> {
   scope: StackScope,
   /// The chain of references that led to the value being read.
   chain: ReferenceChain,
+  /// The visits that began before the last reference of that chain.
+  reference_visits: ReferenceVisits,
   /// The fields that an optional reference read as omitted while they were being evaluated. A field above one of
   /// them which is omitted for this reason is evaluated again later.
   cycle_cut: CycleCut,
@@ -192,9 +183,11 @@ impl Resolver<'_> {
       let slot = match self.memo.get(&path).cloned() {
         | Some(cached)
           if !self.is_evaluated_inside(&path)
-            && (use_memo || self.visibility(path.segments(), self.chain.start()).reads_final_value()) =>
+            && self
+              .visibility(path.segments(), self.chain.start())
+              .reuses_entry(use_memo, cached.is_made_of(value)) =>
         {
-          cached
+          cached.slot
         },
         | _ => self.resolve_entry_value(&path, value, prefix, use_memo)?,
       };
@@ -238,7 +231,11 @@ impl Resolver<'_> {
       return Ok(ResolvedSlot::Value(value.clone()));
     }
     let node_id = self.intern(path, None);
-    if self.visit_stack.contains(node_id) {
+    if let Some(place) = self.place_of(node_id) {
+      // A copy inside the field that has an entry with the same path. It is written there, and ends.
+      if !self.reference_visits.closes_cycle(place) {
+        return self.eval_entry(path, value, false, false);
+      }
       // Re-entering the field while resolving its parent reads the field's own lower layers.
       if let Some(place) = self.visibility(path.segments(), self.chain.reentry_start()).looks_back_from() {
         let below = self.layers_below(place, &mut Vec::new())?;
@@ -253,7 +250,7 @@ impl Resolver<'_> {
     let is_final = self.pop_node(node_id);
     let slot = result?;
     if use_memo && slot.is_memoized(is_final) {
-      self.memo.insert(path.clone(), slot.clone());
+      self.memo.insert(path.clone(), Remembered::new(slot.clone(), path, value.clone()));
     }
     Ok(slot)
   }
@@ -316,7 +313,7 @@ impl Resolver<'_> {
       let below = self.entry_below(place, &field);
       if !below.is_empty() {
         self.reserve_layer()?;
-        self.active_layers.push(ActiveLayer { field, below, looks_back: true, scope: self.scope });
+        self.active_layers.push(ActiveLayer::of_entry(field, below, self.scope));
       }
     }
     Ok(())
@@ -453,7 +450,7 @@ impl Resolver<'_> {
     // is part of (`HOCON.md:684-694`).
     if is_final && !self.reads_removed_child(target_path) && !self.is_evaluated_inside(target_path) {
       if let Some(cached) = self.memo.get(target_path).cloned() {
-        return self.finish_substitution(cached, reference);
+        return self.finish_substitution(cached.slot, reference);
       }
     }
     let raw_target = match self.lookup(reference, &mut Vec::new())? {
@@ -473,6 +470,7 @@ impl Resolver<'_> {
     let Some(raw_target) = raw_target else {
       return self.finish_missing(target_id, is_entered_again, reference);
     };
+    let visits = self.visit_stack.len();
     if !is_entered_again {
       match self.visit_stack.push(target_id) {
         | Ok(()) => {},
@@ -489,6 +487,7 @@ impl Resolver<'_> {
       }
     }
     let chain = self.chain.follow(self.active_layers.len());
+    let reference_visits = replace(&mut self.reference_visits, ReferenceVisits::follow(visits));
     let result = self.in_chain(chain, |resolver| {
       if is_final {
         resolver.eval_entry(target_path, &raw_target, true, true)
@@ -496,6 +495,7 @@ impl Resolver<'_> {
         resolver.eval_value(target_path, &raw_target, false)
       }
     });
+    self.reference_visits = reference_visits;
     if is_entered_again {
       return match result? {
         | ResolvedSlot::Omitted => self.finish_missing(target_id, true, reference),
@@ -506,7 +506,7 @@ impl Resolver<'_> {
     match result {
       | Ok(slot) => {
         if is_final && slot.is_memoized(is_settled) {
-          self.memo.insert(target_path.clone(), slot.clone());
+          self.memo.insert(target_path.clone(), Remembered::new(slot.clone(), target_path, raw_target));
         }
         self.finish_substitution(slot, reference)
       },
@@ -545,12 +545,24 @@ impl Resolver<'_> {
     reference: Reference<'_>,
   ) -> Result<ResolvedSlot, ConfigError> {
     if closes_cycle {
-      if !reference.optional && !self.options.allow_unresolved() {
-        return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) });
+      let is_apart = self.leads_back_to_apart(reference.target());
+      match CycleEnd::decide(reference.optional, self.options.allow_unresolved(), is_apart) {
+        | CycleEnd::Fails => return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) }),
+        | CycleEnd::Omitted => {
+          self.cut(target_id);
+          return Ok(ResolvedSlot::Omitted);
+        },
+        | CycleEnd::StaysWritten => self.cut(target_id),
       }
-      self.cut(target_id);
     }
     self.finish_substitution(ResolvedSlot::Omitted, reference)
+  }
+
+  /// Whether a reference to `path` reads the layers below a value that stands apart from its merge stack.
+  fn leads_back_to_apart(&self, path: &ConfigPath) -> bool {
+    let place = self.visibility(path.segments(), self.chain.start()).looks_back_from();
+    let around = place.and_then(|place| self.active_layers[..place].last());
+    around.is_some_and(|layer| layer.is_apart && layer.field == path.segments())
   }
 
   fn finish_substitution(&mut self, slot: ResolvedSlot, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {
@@ -615,13 +627,7 @@ impl Resolver<'_> {
     read: impl FnOnce(&mut Self) -> Result<T, ConfigError>,
   ) -> Result<T, ConfigError> {
     self.reserve_layer()?;
-    let window = StackWindow::below(index, layers.len());
-    self.active_layers.push(ActiveLayer {
-      field: field.to_vec(),
-      below: layers[window.start()..window.end()].to_vec(),
-      looks_back: matches!(layers[index], ConfigValue::Unresolved(_)),
-      scope: self.scope,
-    });
+    self.active_layers.push(ActiveLayer::of_stack(field, layers, index, self.scope));
     let result = read(self);
     self.active_layers.pop();
     result
@@ -778,9 +784,13 @@ impl Resolver<'_> {
   }
 
   fn cut(&mut self, node_id: u32) {
-    if let Some(place) = self.visit_stack.as_slice().iter().position(|&id| id == node_id) {
+    if let Some(place) = self.place_of(node_id) {
       self.cycle_cut.cut(place);
     }
+  }
+
+  fn place_of(&self, node_id: u32) -> Option<usize> {
+    self.visit_stack.as_slice().iter().position(|&id| id == node_id)
   }
 
   /// Ends the visit of a field. Returns whether an omission of it is final.

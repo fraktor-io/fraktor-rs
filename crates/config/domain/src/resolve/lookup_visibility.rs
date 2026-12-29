@@ -52,4 +52,13 @@ impl LookupVisibility {
   pub const fn reads_final_value(self) -> bool {
     self.final_value
   }
+
+  /// Whether an entry takes the value that is remembered for its path. `is_final_reading` tells that the entry stands
+  /// where every reader sees it, and `is_same_append` that the value was made of the very concatenation that stands in
+  /// the entry. An append is evaluated once for all readers of its field. The value has its element already, and
+  /// evaluating it here once more would add the element to that value (`HOCON.md:719-746`).
+  #[must_use]
+  pub const fn reuses_entry(self, is_final_reading: bool, is_same_append: bool) -> bool {
+    is_final_reading || is_same_append || self.reads_final_value()
+  }
 }

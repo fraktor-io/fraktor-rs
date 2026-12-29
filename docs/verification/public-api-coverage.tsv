@@ -709,6 +709,7 @@ pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::new
 pub const fn fraktor_cluster_sharding_domain::coordinator::CoordinatorState::remember_entities(&self) -> bool	stored-value
 pub const fn fraktor_cluster_sharding_domain::coordinator::RegionShards::region(&self) -> &R	stored-value
 pub const fn fraktor_cluster_sharding_domain::entity::AckTargets::new() -> Self	data-value
+pub const fn fraktor_config_domain::env::EnvLookup::closes_cycle(entered_again: bool, only_append: bool, own_field: bool) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::env::EnvLookup::encloses(field_depth: usize, depth: usize, prefix: bool, reference: bool) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::env::EnvLookup::exposes_omission(depth: usize, already_read: bool) -> bool	config-kernel-env
 pub const fn fraktor_config_domain::env::EnvLookup::for_path(depth: usize, literal_dot: bool, list_suffix: bool) -> Self	config-kernel-env
@@ -723,12 +724,14 @@ pub const fn fraktor_config_domain::env::ListIndexProbe::new() -> Self	config-en
 pub const fn fraktor_config_domain::env::ListIndexProbe::record(&mut self, present: bool)	config-env-domain
 pub const fn fraktor_config_domain::include::IncludeFinding::decide(documents: usize, is_required: bool) -> Self	config-include-limits
 pub const fn fraktor_config_domain::include::TargetBase::decide(name: PathVerdict, is_file: bool) -> Self	config-include-limits
-pub const fn fraktor_config_domain::resolve::CopyForm::decide(is_free: bool, names_field: bool, holds_everywhere: bool) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::CopyForm::decide(is_free: bool, named: NamedField, holds_everywhere: bool) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CopyForm::is_free_reference(is_around: bool, is_inside: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::CopyForm::needs_optional_reference(link_is_optional: bool, may_be_omitted: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::join(self, other: Self) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::CycleEnd::decide(is_optional: bool, keeps_unresolved: bool, is_apart: bool) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::FieldOutcome::is_memoized(self, omission_is_final: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupPlace::after(self, is_found: bool, closes_cycle: bool) -> LookupStep	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupPlace::first(include_keys: usize) -> Self	config-resolve-domain
@@ -738,6 +741,7 @@ pub const fn fraktor_config_domain::resolve::LookupVisibility::looks_back_from(s
 pub const fn fraktor_config_domain::resolve::LookupVisibility::new(chain_start: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupVisibility::observe(&mut self, place: usize, field_prefix: bool, path_prefix: bool, looks_back: bool)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupVisibility::reads_final_value(self) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::LookupVisibility::reuses_entry(self, is_final_reading: bool, is_same_append: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ObjectCarriers::carries_entry(self, place: usize, looks_back: bool, is_innermost: bool, has_below: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ObjectCarriers::enter(self, depth: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ObjectCarriers::new() -> Self	config-resolve-domain
@@ -751,8 +755,13 @@ pub const fn fraktor_config_domain::resolve::ReferenceChain::follow(self, depth:
 pub const fn fraktor_config_domain::resolve::ReferenceChain::new() -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ReferenceChain::reentry_start(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ReferenceChain::start(self) -> usize	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::ReferenceVisits::closes_cycle(self, place: usize) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::ReferenceVisits::follow(visits: usize) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::ReferenceVisits::new() -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackExhaustion::below(place: usize) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackExhaustion::completes(self, walk: PathWalk, is_own_share: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackExhaustion::ends(self, stack: Option<usize>) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackExhaustion::place(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackScope::around(self, place: usize, is_around: bool, looks_back: bool, has_below: bool) -> AroundLayer	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackScope::copied(depth: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackScope::document() -> Self	config-resolve-domain
@@ -2938,11 +2947,13 @@ pub enum fraktor_config_domain::merge::OriginDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
 pub enum fraktor_config_domain::resolve::AroundLayer	config-resolve-domain
 pub enum fraktor_config_domain::resolve::CopyForm	config-resolve-domain
+pub enum fraktor_config_domain::resolve::CycleEnd	config-resolve-domain
 pub enum fraktor_config_domain::resolve::CycleVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
 pub enum fraktor_config_domain::resolve::FieldOutcome	config-resolve-domain
 pub enum fraktor_config_domain::resolve::LookupPlace	config-resolve-domain
 pub enum fraktor_config_domain::resolve::LookupStep	config-resolve-domain
+pub enum fraktor_config_domain::resolve::NamedField	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
@@ -10306,6 +10317,9 @@ pub fraktor_config_domain::resolve::AroundLayer::Skipped	config-resolve-domain
 pub fraktor_config_domain::resolve::CopyForm::AsFound	config-resolve-domain
 pub fraktor_config_domain::resolve::CopyForm::InItsField	config-resolve-domain
 pub fraktor_config_domain::resolve::CopyForm::Reference	config-resolve-domain
+pub fraktor_config_domain::resolve::CycleEnd::Fails	config-resolve-domain
+pub fraktor_config_domain::resolve::CycleEnd::Omitted	config-resolve-domain
+pub fraktor_config_domain::resolve::CycleEnd::StaysWritten	config-resolve-domain
 pub fraktor_config_domain::resolve::CycleVerdict::OmitLink	config-resolve-domain
 pub fraktor_config_domain::resolve::CycleVerdict::ReportCycle	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
@@ -10320,6 +10334,9 @@ pub fraktor_config_domain::resolve::LookupStep::Environment	config-resolve-domai
 pub fraktor_config_domain::resolve::LookupStep::Missing	config-resolve-domain
 pub fraktor_config_domain::resolve::LookupStep::Root	config-resolve-domain
 pub fraktor_config_domain::resolve::LookupStep::Value	config-resolve-domain
+pub fraktor_config_domain::resolve::NamedField::Another	config-resolve-domain
+pub fraktor_config_domain::resolve::NamedField::Itself	config-resolve-domain
+pub fraktor_config_domain::resolve::NamedField::Nothing	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::ErrorUnresolved	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::OmitOptional	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolve-domain
@@ -13286,6 +13303,7 @@ pub struct fraktor_config_domain::resolve::LookupVisibility	config-resolve-domai
 pub struct fraktor_config_domain::resolve::ObjectCarriers	config-resolve-domain
 pub struct fraktor_config_domain::resolve::PathWalk	config-resolve-domain
 pub struct fraktor_config_domain::resolve::ReferenceChain	config-resolve-domain
+pub struct fraktor_config_domain::resolve::ReferenceVisits	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackExhaustion	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackScope	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain

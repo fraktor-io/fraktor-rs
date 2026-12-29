@@ -55,8 +55,21 @@ def env.env_lookup.EnvLookup.encloses
        else ok false
   else ok false
 
+/-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::closes_cycle]:
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 44:2-46:3
+    Visibility: public -/
+def env.env_lookup.EnvLookup.closes_cycle
+  (entered_again : Bool) (only_append : Bool) (own_field : Bool) :
+  Result Bool
+  := do
+  if entered_again
+  then ok true
+  else if only_append
+       then ok own_field
+       else ok false
+
 /-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::in_chain]:
-    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 43:2-49:3
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 51:2-57:3
     Visibility: public -/
 def env.env_lookup.EnvLookup.in_chain
   (self : env.env_lookup.EnvLookup) (look_back : Option Bool)
@@ -73,14 +86,14 @@ def env.env_lookup.EnvLookup.in_chain
               else ok self
 
 /-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::use_object]:
-    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 53:2-55:3
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 61:2-63:3
     Visibility: public -/
 def env.env_lookup.EnvLookup.use_object
   (descendants : Std.Usize) : Result Bool := do
   ok (descendants != 0#usize)
 
 /-- [fraktor_config_domain::env::env_lookup::{fraktor_config_domain::env::env_lookup::EnvLookup}::exposes_omission]:
-    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 59:2-61:3
+    Source: 'crates/config/domain/src/env/env_lookup.rs', lines 67:2-69:3
     Visibility: public -/
 def env.env_lookup.EnvLookup.exposes_omission
   (depth : Std.Usize) (already_read : Bool) : Result Bool := do

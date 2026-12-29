@@ -30,7 +30,7 @@ inductive resolve.around_layer.AroundLayer where
 | Ends : resolve.around_layer.AroundLayer
 
 /-- [fraktor_config_domain::resolve::copy_form::CopyForm]
-    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 9:0-16:1
+    Source: 'crates/config/domain/src/resolve/copy_form.rs', lines 11:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive resolve.copy_form.CopyForm where
@@ -38,11 +38,29 @@ inductive resolve.copy_form.CopyForm where
 | Reference : resolve.copy_form.CopyForm
 | InItsField : resolve.copy_form.CopyForm
 
+/-- [fraktor_config_domain::resolve::named_field::NamedField]
+    Source: 'crates/config/domain/src/resolve/named_field.rs', lines 9:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.named_field.NamedField where
+| Nothing : resolve.named_field.NamedField
+| Another : resolve.named_field.NamedField
+| Itself : resolve.named_field.NamedField
+
 /-- [fraktor_config_domain::resolve::cycle_cut::CycleCut]
     Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 10:0-12:1
     Visibility: public -/
 structure resolve.cycle_cut.CycleCut where
   lowest : Option Std.Usize
+
+/-- [fraktor_config_domain::resolve::cycle_end::CycleEnd]
+    Source: 'crates/config/domain/src/resolve/cycle_end.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.cycle_end.CycleEnd where
+| Omitted : resolve.cycle_end.CycleEnd
+| StaysWritten : resolve.cycle_end.CycleEnd
+| Fails : resolve.cycle_end.CycleEnd
 
 /-- [fraktor_config_domain::resolve::cycle_verdict::CycleVerdict]
     Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 7:0-12:1
@@ -129,6 +147,12 @@ structure resolve.reference_chain.ReferenceChain where
   value_start : Std.Usize
   reentry_start : Std.Usize
 
+/-- [fraktor_config_domain::resolve::reference_visits::ReferenceVisits]
+    Source: 'crates/config/domain/src/resolve/reference_visits.rs', lines 13:0-15:1
+    Visibility: public -/
+structure resolve.reference_visits.ReferenceVisits where
+  start : Std.Usize
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 7:0-16:1
     Visibility: public -/
@@ -140,7 +164,7 @@ inductive resolve.resolve_verdict.ResolveVerdict where
 | ErrorUnresolved : resolve.resolve_verdict.ResolveVerdict
 
 /-- [fraktor_config_domain::resolve::stack_exhaustion::StackExhaustion]
-    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 14:0-16:1
+    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 16:0-18:1
     Visibility: public -/
 structure resolve.stack_exhaustion.StackExhaustion where
   owner : Std.Usize
