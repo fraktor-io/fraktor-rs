@@ -110,7 +110,7 @@ fn a_future_ref_ends_with_the_first_message_to_its_address() {
   let future_ref = FutureRef::new(&system, Timeout::new(Duration::from_secs(5))).expect("a positive timeout");
   assert!(poll(future_ref.future()).is_pending());
 
-  future_ref.clone().actor_ref().tell(7_i32, system.dead_letters());
+  future_ref.actor_ref().tell(7_i32, system.dead_letters());
 
   let Poll::Ready(Ok(message)) = poll(future_ref.future()) else { panic!("the future has a value") };
   assert_eq!(message.downcast_ref(), Some(&7_i32));

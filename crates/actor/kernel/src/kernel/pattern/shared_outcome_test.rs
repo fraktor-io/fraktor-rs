@@ -48,7 +48,7 @@ fn everyone_gets_the_first_result() {
   let (completer, first) = shared_outcome();
   let seen = Arc::new(Mutex::new(Vec::new()));
   let second = first.clone();
-  for handle in [first.clone(), second.clone()] {
+  for handle in [first, second.clone()] {
     let seen = Arc::clone(&seen);
     handle.on_complete(move |result| seen.lock().unwrap().push(*result));
   }
