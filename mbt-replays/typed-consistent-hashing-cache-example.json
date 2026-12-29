@@ -1,0 +1,20 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/boundary/typed_consistent_hashing_cache_example_boundary.qnt",
+  "source": "examples/tests/typed_consistent_hashing_router_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "target_files": [
+    "examples/src/typed_consistent_hashing_router.rs",
+    "examples/src/typed_consistent_hashing_router/cache_command.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "typed-consistent-hashing-cache-example-mutants"
+  ],
+  "package": "fraktor-examples",
+  "target": "typed_consistent_hashing_router_mbt_test",
+  "test": "the_cache_follows_the_model",
+  "job": "quint",
+  "step": "Examples MBT"
+}
