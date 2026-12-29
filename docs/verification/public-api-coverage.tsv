@@ -1083,6 +1083,14 @@ pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::has_
 pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::is_busy(self) -> bool	persistence-effector-lifecycle
 pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::is_recovering(self) -> bool	persistence-effector-lifecycle
 pub const fn fraktor_persistence_typed_domain::effector::EffectorLifecycle::is_running(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::at(sequence_nr: u64) -> Self	persistence-event-sourced-behavior-sequence-number
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::confirmed(self, sequence_nr: u64) -> Self	persistence-event-sourced-behavior-sequence-number
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::current(self) -> Option<u64>	persistence-event-sourced-behavior-sequence-number
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::initial() -> Self	persistence-event-sourced-behavior-sequence-number
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::recovered(self, highest_journal_sequence_nr: u64) -> Self	persistence-event-sourced-behavior-sequence-number
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::settled(self, phase: EffectorLifecycle) -> Self	persistence-event-sourced-behavior-sequence-number
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::state(self) -> u64	persistence-event-sourced-behavior-sequence-number
+pub const fn fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers::with_current(self, sequence_nr: u64) -> Self	persistence-event-sourced-behavior-sequence-number
 pub const fn fraktor_persistence_typed_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-typed-stash-overflow
 pub const fn fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::from_general_strategy(strategy: StashOverflowStrategy) -> Self	persistence-typed-stash-overflow
 pub const fn fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy::into_general_strategy(self) -> StashOverflowStrategy	persistence-typed-stash-overflow
@@ -13297,6 +13305,7 @@ pub struct fraktor_persistence_typed::PersistenceTypedBundle	persistence-typed-b
 pub struct fraktor_persistence_typed_domain::StateRevision	data-value
 pub struct fraktor_persistence_typed_domain::durable_state::EffectPlan<S>	persistence-durable-state-behavior
 pub struct fraktor_persistence_typed_domain::durable_state::SideEffectOutcome	persistence-durable-state-behavior
+pub struct fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers	persistence-event-sourced-behavior-sequence-number
 pub struct fraktor_persistence_typed_domain::effector::UnknownTypedStashStrategy<'a>	persistence-typed-stash-overflow
 pub struct fraktor_persistence_typed_domain::event_sourcing::effect_bridge::EffectDispatchPlan	persistence-event-sourced-behavior-bridge
 pub struct fraktor_persistence_typed_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff

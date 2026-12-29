@@ -80,7 +80,7 @@ where
   /// ([`EventSourcedBehavior::last_sequence_number`](crate::behavior::EventSourcedBehavior::last_sequence_number)).
   ///
   /// The number has moved to the event before the handler runs, during recovery and for each event of
-  /// a batch (`Running.scala:544,617`, `ReplayingEvents.scala:151`).
+  /// a batch (`Running.scala:544,617`, `ReplayingEvents.scala:146`).
   ///
   /// # Panics
   ///
