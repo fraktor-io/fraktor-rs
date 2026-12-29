@@ -32288,10 +32288,10 @@ nodes:
     module: stream-tests
     class: FlowDropWhileSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 4 cases (FlowDropWhileSpec.scala:27-56) run on stream actors. The operator is one of FlowWithContext only, so each element carries an empty context through it."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -32299,14 +32299,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_window/flow_drop_while_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWithinSpec.scala
   name: stream-tests:FlowDropWithinSpec
   kind: test
@@ -32314,10 +32315,10 @@ nodes:
     module: stream-tests
     class: FlowDropWithinSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Both cases (FlowDropWithinSpec.scala:25-62) run on stream actors. The operator is one of FlowWithContext only, so each element carries an empty context through it."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -32325,14 +32326,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_window/flow_drop_within_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
   name: stream-tests:FlowExpandSpec
   kind: test
@@ -32721,10 +32723,10 @@ nodes:
     module: stream-tests
     class: FlowGroupedSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Both cases (FlowGroupedSpec.scala:31-47) run with ScriptRunner on GroupedWeightedStage with the cost 1, as Flow.scala:1839-1840 defines grouped."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -32732,14 +32734,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_window/flow_grouped_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
   name: stream-tests:FlowGroupedWeightedSpec
   kind: test
@@ -33824,10 +33827,10 @@ nodes:
     module: stream-tests
     class: FlowSlidingSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "All 4 cases (FlowSlidingSpec.scala:55-82) run SlidingStage on stream actors. The three properties compare it with a separate model of the sliding of the Scala collections."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg']
     premise_flags: []
@@ -33835,14 +33838,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_window/flow_sliding_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
   name: stream-tests:FlowSpec
   kind: test
@@ -34085,10 +34089,10 @@ nodes:
     module: stream-tests
     class: FlowTakeWithinSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Both cases (FlowTakeWithinSpec.scala:25-66) run on stream actors. The operator is one of FlowWithContext only, so each element carries an empty context through it."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'within', 'stream-testkit']
     premise_flags: []
@@ -34096,14 +34100,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/scaladsl_window/flow_take_within_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FlowTest.java
   name: stream-tests:FlowTest
   kind: test
@@ -37190,10 +37195,10 @@ nodes:
     module: stream-tests
     class: SeqSinkSpec
     test_cases_approx: 3
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "None of the 3 cases (SeqSinkSpec.scala:30-35, 37-42, 44-51) is ported. Each one tests Sink.seq (Sink.scala:259, impl/Sinks.scala:230-274), which does not exist yet. GraphSeqSink of the testkit is only a helper of the tests, and it does not fail its result when the stream stops abruptly (impl/Sinks.scala:265-267)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -37201,9 +37206,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
