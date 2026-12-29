@@ -155,3 +155,6 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.readers_leave_scans_only_after_the_last
 #print axioms StreamDomain.Proofs.scan_from_extends
 #print axioms StreamDomain.Proofs.oldest_scan_finds_the_minimum_and_its_readers
+#print axioms StreamDomain.Proofs.timeout_length_is_exact
+#print axioms StreamDomain.Proofs.timeout_of_milliseconds_keeps_its_length_and_unit
+#print axioms StreamDomain.Proofs.timeout_unit_is_singular_iff_one

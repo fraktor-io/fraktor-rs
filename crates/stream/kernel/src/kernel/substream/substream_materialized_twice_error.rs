@@ -15,17 +15,31 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Failure raised when a substream endpoint is materialized a second time
-//! (`StreamOfStreams.scala:873-875, 954-956`).
+//! (`StreamOfStreams.scala:885-886, 972-973`).
 
+use alloc::{format, string::String};
 use core::{error::Error, fmt};
 
 /// Signals that a [`SubSource`](super::source::SubSource) or [`SubSink`](super::sink::SubSink) was materialized
 /// more than once (`createMaterializedTwiceException`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SubstreamMaterializedTwiceError;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubstreamMaterializedTwiceError {
+  message: String,
+}
+impl SubstreamMaterializedTwiceError {
+  /// The error of the source that the outlet called `name` feeds.
+  pub(super) fn source(name: &str) -> Self {
+    Self { message: format!("Substream Source({name}) cannot be materialized more than once") }
+  }
+
+  /// The error of the sink that the inlet called `name` drains.
+  pub(super) fn sink(name: &str) -> Self {
+    Self { message: format!("Substream Sink({name}) cannot be materialized more than once") }
+  }
+}
 impl fmt::Display for SubstreamMaterializedTwiceError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str("Substream cannot be materialized more than once")
+    f.write_str(&self.message)
   }
 }
 impl Error for SubstreamMaterializedTwiceError {}

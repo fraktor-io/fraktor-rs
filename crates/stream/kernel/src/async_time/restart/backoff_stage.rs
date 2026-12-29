@@ -17,7 +17,7 @@
 //! Stage behind the restart operators (`RestartWithBackoffSource`, `RestartWithBackoffFlow` and
 //! `RestartWithBackoffSink`).
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, format, vec::Vec};
 
 use super::{BackoffCore, BackoffLog, RestartSettings};
 use crate::{
@@ -78,6 +78,7 @@ impl<S, In, Out> BackoffStage<S, In, Out> {
 
 /// The state with what a start of the wrapped stream needs.
 struct Backoff<In, Out> {
+  name: &'static str,
   core: SharedCore<BackoffCore<In, Out>>,
   connect: Arc<ConnectFn<In, Out>>,
   attributes: Attributes,
@@ -87,6 +88,7 @@ struct Backoff<In, Out> {
 impl<In, Out> Clone for Backoff<In, Out> {
   fn clone(&self) -> Self {
     Self {
+      name: self.name,
       core: self.core.clone(),
       connect: self.connect.clone(),
       attributes: self.attributes.clone(),
@@ -102,8 +104,8 @@ impl<In: Send + 'static, Out: Send + 'static> Backoff<In, Out> {
       .sub_fusing_materializer()
       .cloned()
       .ok_or_else(|| StreamError::from_message("a restart needs a materializer that runs its island"))?;
-    let input = SubSourceOutlet::new(cx, WrappedInput(self.core.clone()));
-    let output = SubSinkInlet::new(cx, WrappedOutput(self.core.clone()));
+    let input = SubSourceOutlet::new(cx, format!("{}.subOut", self.name), WrappedInput(self.core.clone()));
+    let output = SubSinkInlet::new(cx, format!("{}.subIn", self.name), WrappedOutput(self.core.clone()));
     let created = StreamError::catching(|| (self.connect)(&self.attributes, input.source(), output.sink()));
     let graph = created.and_then(|graph| graph)?.under(&self.attributes).closed()?;
     host.materialize_graph(&graph)?;
@@ -257,6 +259,7 @@ impl<S: 'static, In: Send + 'static, Out: Send + 'static> GraphStage for Backoff
     let timers = registry.stage_timers(stage_id);
     let core = BackoffCore::new(self.settings.clone(), self.only_on_failures, timers, BackoffLog::of(self.name, cx));
     let backoff = Backoff {
+      name: self.name,
       core: SharedCore::new(core, self.name),
       connect: self.connect.clone(),
       attributes: cx.inherited().clone(),

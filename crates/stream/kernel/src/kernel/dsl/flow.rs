@@ -91,6 +91,7 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     let stage = SetupStage::new(
       (1, 1),
       |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
+      "SetupFlowStage",
       move |materializer, attributes, elements: SubSource<In>, results: SubSink<Out>| {
         let flow = factory(materializer, attributes)?;
         Ok(Source::from_stage("subSource", elements).via_mat(flow, Keep::right).to(Sink::from_stage(results)))

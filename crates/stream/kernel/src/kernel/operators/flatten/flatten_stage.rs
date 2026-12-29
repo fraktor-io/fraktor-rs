@@ -272,7 +272,8 @@ impl<T: Send + 'static> InHandler for Input<T> {
       }
       let id = q.next_id;
       q.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("substream id exhausted"))?;
-      let inlet = SubSinkInlet::new(cx, SlotHandler { id, queue: self.queue.clone() });
+      let name = if q.ordered { "FlattenConcatSink" } else { "FlattenMergeSink" };
+      let inlet = SubSinkInlet::new(cx, name, SlotHandler { id, queue: self.queue.clone() });
       let should_pull = !q.ordered || (cx.is_available_out(OUT) && q.slots.is_empty());
       if should_pull {
         inlet.pull()?;

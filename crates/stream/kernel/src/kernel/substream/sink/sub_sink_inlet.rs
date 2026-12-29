@@ -22,7 +22,7 @@ use crate::kernel::{
   substream::SubstreamEvent,
   sync::{Arc, LockCell},
 };
-use alloc::boxed::Box;
+use alloc::{borrow::Cow, boxed::Box};
 struct Flags<T> {
   element: Option<T>,
   pulled: bool,
@@ -46,8 +46,15 @@ impl<T> Clone for SubSinkInlet<T> {
 impl<T: Send + 'static> SubSinkInlet<T> {
   /// Creates an inlet of the running stage of `cx` whose events run `handler`.
   ///
+  /// The errors of its sink carry `name`.
+  ///
   /// The stage releases `handler` after the inlet has closed, not only when the stage stops.
-  pub fn new(cx: &mut StageContext<'_>, mut handler: impl SubSinkInletHandler<T> + 'static) -> Self {
+  pub fn new(
+    cx: &mut StageContext<'_>,
+    name: impl Into<Cow<'static, str>>,
+    mut handler: impl SubSinkInletHandler<T> + 'static,
+  ) -> Self {
+    let name = name.into();
     let slot = Arc::new(LockCell::new(None::<Self>));
     let shared = slot.clone();
     let dispatch = move |cx: &mut StageContext<'_>, event: SubstreamEvent<T>| {
@@ -90,7 +97,7 @@ impl<T: Send + 'static> SubSinkInlet<T> {
     };
     cx.substream(Box::new(dispatch), |callback| {
       let flags = Flags { element: None, pulled: false, closed: false };
-      let inlet = Self { flags: Arc::new(LockCell::new(flags)), sink: SubSink::new(callback) };
+      let inlet = Self { flags: Arc::new(LockCell::new(flags)), sink: SubSink::new(name, callback) };
       slot.with(|slot| *slot = Some(inlet.clone()));
       inlet
     })

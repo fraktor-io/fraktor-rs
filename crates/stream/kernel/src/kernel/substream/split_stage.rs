@@ -143,7 +143,7 @@ impl<T: Send + 'static> Core<T> {
     }
     let id = self.next_id;
     self.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("id exhausted"))?;
-    let outlet = SubSourceOutlet::new(cx, SubHandler { id, core: core.clone() });
+    let outlet = SubSourceOutlet::new(cx, "SplitSource", SubHandler { id, core: core.clone() });
     let source = outlet.source();
     cx.set_keep_going(first.is_some());
     self.current = Some(ActiveSplit { id, outlet, first, complete_after_first, cancelled: false });

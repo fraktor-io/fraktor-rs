@@ -52,6 +52,8 @@ pub(crate) struct SetupStage<S, In, Out, M> {
   inlets: usize,
   outlets: usize,
   shape: fn(usize) -> S,
+  /// Name of the ports towards the created graph.
+  port_name: &'static str,
   connect: Arc<ConnectFn<In, Out, M>>,
 }
 
@@ -59,13 +61,14 @@ impl<S, In, Out, M> SetupStage<S, In, Out, M> {
   pub(crate) fn new(
     (inlets, outlets): (usize, usize),
     shape: fn(usize) -> S,
+    port_name: &'static str,
     connect: impl Fn(&StreamMaterializer, &Attributes, SubSource<In>, SubSink<Out>) -> Result<RunnableGraph<M>, StreamError>
       + Send
       + Sync
       + 'static,
   ) -> Self {
     let connect: Box<ConnectFn<In, Out, M>> = Box::new(connect);
-    Self { inlets, outlets, shape, connect: Arc::from(connect) }
+    Self { inlets, outlets, shape, port_name, connect: Arc::from(connect) }
   }
 }
 
@@ -207,9 +210,9 @@ where
     }
     let promise = SinkValue::new();
     let (materialized, stopped) = (promise.clone(), promise.clone());
-    let (connect, attributes) = (self.connect.clone(), cx.inherited().clone());
+    let (connect, attributes, port_name) = (self.connect.clone(), cx.inherited().clone(), self.port_name);
     logic.set_pre_start(move |cx| {
-      let result = run_created_graph(cx, connect.as_ref(), &attributes, &inner_in, &inner_out);
+      let result = run_created_graph(cx, port_name, connect.as_ref(), &attributes, &inner_in, &inner_out);
       let failure = result.as_ref().err().cloned();
       materialized.complete(result);
       failure.map_or(Ok(()), Err)
@@ -223,6 +226,7 @@ where
 /// one `try` covers both (`SetupStage.scala:72-83,116-125`).
 fn run_created_graph<In: Send + 'static, Out: Send + 'static, M: Send + 'static>(
   cx: &mut StageContext<'_>,
+  port_name: &'static str,
   connect: &ConnectFn<In, Out, M>,
   attributes: &Attributes,
   inner_in: &InnerPort<SubSourceOutlet<In>>,
@@ -232,8 +236,8 @@ fn run_created_graph<In: Send + 'static, Out: Send + 'static, M: Send + 'static>
     .sub_fusing_materializer()
     .cloned()
     .ok_or_else(|| StreamError::from_message("fromMaterializer needs a materializer that runs its island"))?;
-  let outlet = SubSourceOutlet::new(cx, InnerDemand);
-  let inlet = SubSinkInlet::new(cx, InnerElements);
+  let outlet = SubSourceOutlet::new(cx, port_name, InnerDemand);
+  let inlet = SubSinkInlet::new(cx, port_name, InnerElements);
   inner_in.open(outlet.clone());
   inner_out.open(inlet.clone());
   let created = StreamError::catching(|| connect(host.delegate(), attributes, outlet.source(), inlet.sink()));
