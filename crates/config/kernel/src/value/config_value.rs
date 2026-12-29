@@ -254,8 +254,12 @@ impl ConfigValue {
   /// Returns `true` when this value of the field at `path` means the same in every other field.
   pub(crate) fn is_free_of(&self, path: &[String]) -> bool {
     match self {
-      | Self::Unresolved(Unresolved::Substitution { path: target, .. }) => {
-        CopyForm::is_free_reference(path.starts_with(target.segments()), target.segments().starts_with(path))
+      | Self::Unresolved(Unresolved::Substitution { path: target, include_keys, .. }) => {
+        // An included reference is looked up at both paths.
+        let from_root = target.segments().get(*include_keys..).unwrap_or_default();
+        [target.segments(), from_root]
+          .into_iter()
+          .all(|target| CopyForm::is_free_reference(path.starts_with(target), target.starts_with(path)))
       },
       | _ => self.is_resolved(),
     }

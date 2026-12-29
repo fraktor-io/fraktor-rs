@@ -717,6 +717,9 @@ pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, plac
 pub const fn fraktor_config_domain::resolve::CycleCut::join(self, other: Self) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::FieldOutcome::is_memoized(self, omission_is_final: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::LookupPlace::after(self, is_found: bool, closes_cycle: bool) -> LookupStep	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::LookupPlace::first(include_keys: usize) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::LookupPlace::skipped_keys(self, include_keys: usize) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupVisibility::active_layer_inside(self) -> Option<usize>	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupVisibility::looks_back_from(self) -> Option<usize>	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::LookupVisibility::new(chain_start: usize) -> Self	config-resolve-domain
@@ -2916,6 +2919,8 @@ pub enum fraktor_config_domain::resolve::CopyForm	config-resolve-domain
 pub enum fraktor_config_domain::resolve::CycleVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
 pub enum fraktor_config_domain::resolve::FieldOutcome	config-resolve-domain
+pub enum fraktor_config_domain::resolve::LookupPlace	config-resolve-domain
+pub enum fraktor_config_domain::resolve::LookupStep	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
@@ -10228,6 +10233,12 @@ pub fraktor_config_domain::resolve::ExpansionError::StepsExceeded	config-resolve
 pub fraktor_config_domain::resolve::FieldOutcome::Omitted	config-resolve-domain
 pub fraktor_config_domain::resolve::FieldOutcome::Resolved	config-resolve-domain
 pub fraktor_config_domain::resolve::FieldOutcome::Unresolved	config-resolve-domain
+pub fraktor_config_domain::resolve::LookupPlace::IncludeSite	config-resolve-domain
+pub fraktor_config_domain::resolve::LookupPlace::Root	config-resolve-domain
+pub fraktor_config_domain::resolve::LookupStep::Environment	config-resolve-domain
+pub fraktor_config_domain::resolve::LookupStep::Missing	config-resolve-domain
+pub fraktor_config_domain::resolve::LookupStep::Root	config-resolve-domain
+pub fraktor_config_domain::resolve::LookupStep::Value	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::ErrorUnresolved	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::OmitOptional	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolve-domain
@@ -10283,7 +10294,7 @@ pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-ker
 pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConcatPart>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Copied { field: ConfigPath, value: Box<ConfigValue> }	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
-pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, list_suffix: bool, origin: Origin }	config-kernel-resolve
+pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, include_keys: usize, optional: bool, list_suffix: bool, origin: Origin }	config-kernel-resolve
 pub fraktor_config_port::EnvError::NotUnicode { name: String }	config-kernel-env
 pub fraktor_config_port::EnvError::Unavailable { reason: String }	config-kernel-env
 pub fraktor_config_port::IncludeKind::File	config-kernel-include

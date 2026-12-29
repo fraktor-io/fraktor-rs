@@ -12,6 +12,7 @@
   "test": "config_include_mbt_test::includes_match_quint_spec",
   "negative_controls": [
     "config-include-accepting-an-escape-by-default",
-    "config-include-ignoring-required"
+    "config-include-ignoring-required",
+    "config-include-looking-at-the-root-only"
   ]
 }

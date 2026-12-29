@@ -80,6 +80,24 @@ inductive resolve.field_outcome.FieldOutcome where
 | Unresolved : resolve.field_outcome.FieldOutcome
 | Omitted : resolve.field_outcome.FieldOutcome
 
+/-- [fraktor_config_domain::resolve::lookup_place::LookupPlace]
+    Source: 'crates/config/domain/src/resolve/lookup_place.rs', lines 8:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.lookup_place.LookupPlace where
+| IncludeSite : resolve.lookup_place.LookupPlace
+| Root : resolve.lookup_place.LookupPlace
+
+/-- [fraktor_config_domain::resolve::lookup_step::LookupStep]
+    Source: 'crates/config/domain/src/resolve/lookup_step.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.lookup_step.LookupStep where
+| Value : resolve.lookup_step.LookupStep
+| Root : resolve.lookup_step.LookupStep
+| Environment : resolve.lookup_step.LookupStep
+| Missing : resolve.lookup_step.LookupStep
+
 /-- [fraktor_config_domain::resolve::lookup_visibility::LookupVisibility]
     Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 10:0-15:1
     Visibility: public -/

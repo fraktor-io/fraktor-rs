@@ -151,7 +151,7 @@ pub(crate) fn parse_source(
   includes: &mut IncludeContext<'_>,
 ) -> Result<ConfigObject, ConfigError> {
   let tokenizer = Tokenizer::new(source.text(), Origin::new(source.origin(), 1), budget).with_syntax(source.syntax());
-  let (root, _) = parse_document(tokenizer, IncludeHandling::Follow(includes))?;
+  let (root, _) = parse_document(tokenizer, IncludeHandling::Follow(includes), Vec::new())?;
   root_object(materialize_value(root))
 }
 
@@ -173,15 +173,16 @@ pub(crate) fn parse_hocon_value(
   includes: IncludeHandling<'_, '_>,
 ) -> Result<ConfigValue, ConfigError> {
   let tokenizer = Tokenizer::new(input, origin.with_line(1), budget);
-  parse_document(tokenizer, includes).map(|(root, _)| materialize_value(root))
+  parse_document(tokenizer, includes, Vec::new()).map(|(root, _)| materialize_value(root))
 }
 
-/// Returns the root of the document and what is left of the budget.
+/// Returns the root of the document, which is included in the object at `place`, and what is left of the budget.
 fn parse_document(
   tokenizer: Tokenizer<'_>,
   includes: IncludeHandling<'_, '_>,
+  place: Vec<String>,
 ) -> Result<(ParsedValue, NestingBudget), ConfigError> {
-  let mut parser = HoconParser { tokenizer, stack: Vec::new(), completed: None, includes };
+  let mut parser = HoconParser { tokenizer, stack: Vec::new(), completed: None, includes, place };
   let root = parser.parse_root()?;
   Ok((root, parser.tokenizer.budget()))
 }
@@ -191,6 +192,8 @@ struct HoconParser<'a, 'c, 'r> {
   stack: Vec<Frame>,
   completed: Option<ParsedValue>,
   includes: IncludeHandling<'c, 'r>,
+  /// The path of the object that has the `include` statement for this document.
+  place: Vec<String>,
 }
 
 impl HoconParser<'_, '_, '_> {
@@ -278,6 +281,7 @@ impl HoconParser<'_, '_, '_> {
     let statement = IncludeStatement::read(&mut self.tokenizer)?;
     let origin = self.tokenizer.origin_at(statement.line);
     let is_inside_list = self.is_inside_list();
+    let place = self.segments_from_root(self.current_segments());
     let context = match &mut self.includes {
       | IncludeHandling::Ignore => return Ok(()),
       | IncludeHandling::Refuse => {
@@ -292,7 +296,7 @@ impl HoconParser<'_, '_, '_> {
       context.open(&source, &origin)?;
       let tokenizer = Tokenizer::new(source.text(), Origin::new(source.origin(), 1), self.tokenizer.budget())
         .with_syntax(source.syntax());
-      let (root, budget) = parse_document(tokenizer, IncludeHandling::Follow(context))?;
+      let (root, budget) = parse_document(tokenizer, IncludeHandling::Follow(context), place.clone())?;
       context.close();
       self.tokenizer.set_budget(budget);
       let included = match root {
@@ -355,7 +359,15 @@ impl HoconParser<'_, '_, '_> {
       | TokenKind::Number(number) => ParsedValue::Scalar(number),
       | TokenKind::String(s) | TokenKind::Unquoted(s) => ParsedValue::Scalar(ConfigValue::String(s, origin)),
       | TokenKind::Substitution { path, optional, list_suffix } => {
-        ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Substitution { path, optional, list_suffix, origin }))
+        let path = self.path_from_root(path.segments().to_vec(), tok.line)?;
+        let include_keys = self.place.len();
+        ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Substitution {
+          path,
+          include_keys,
+          optional,
+          list_suffix,
+          origin,
+        }))
       },
       | _ => return Err(self.err(tok.line, "expected HOCON value")),
     };
@@ -510,6 +522,16 @@ impl HoconParser<'_, '_, '_> {
     self.pending_fields().flat_map(|field| field.path.segments()).cloned().collect()
   }
 
+  /// The keys from the configuration root to what stands at `segments` in this document.
+  fn segments_from_root(&self, segments: Vec<String>) -> Vec<String> {
+    self.place.iter().cloned().chain(segments).collect()
+  }
+
+  fn path_from_root(&self, segments: Vec<String>, line: usize) -> Result<ConfigPath, ConfigError> {
+    ConfigPath::from_segments(self.segments_from_root(segments))
+      .map_err(|_| self.err(line, "path depth exceeds maximum"))
+  }
+
   fn current_path(&self) -> String {
     render_path_segments(&self.current_segments())
   }
@@ -541,9 +563,8 @@ impl HoconParser<'_, '_, '_> {
       self.step_field_depth(&field, false)?;
       let origin = self.tokenizer.origin_at(field.line);
       if field.appends {
-        let path =
-          ConfigPath::from_segments(segments).map_err(|_| self.err(field.line, "path depth exceeds maximum"))?;
-        value = appended(path, value, origin.clone());
+        let path = self.path_from_root(segments, field.line)?;
+        value = appended(path, self.place.len(), value, origin.clone());
       }
       let is_json = self.tokenizer.is_json();
       if let Some(Frame::Object { entries, .. }) = self.stack.last_mut() {
@@ -570,8 +591,9 @@ impl HoconParser<'_, '_, '_> {
 }
 
 /// The value of `path += value`, which is `${?path} [value]` (`HOCON.md:719-736`).
-fn appended(path: ConfigPath, value: ParsedValue, origin: Origin) -> ParsedValue {
-  let previous = Unresolved::Substitution { path, optional: true, list_suffix: false, origin: origin.clone() };
+fn appended(path: ConfigPath, include_keys: usize, value: ParsedValue, origin: Origin) -> ParsedValue {
+  let previous =
+    Unresolved::Substitution { path, include_keys, optional: true, list_suffix: false, origin: origin.clone() };
   let list = materialize_value(ParsedValue::List(vec![value], origin.clone()));
   let parts = [ConfigValue::Unresolved(previous), list].map(|part| ConcatPart::new(String::new(), part));
   ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Concatenation(parts.into(), origin)))

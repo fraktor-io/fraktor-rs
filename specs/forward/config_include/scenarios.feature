@@ -3,6 +3,7 @@
 Feature: Includes, include path policy and include budgets
   IncludePathPolicy checks each target. IncludeBudget tracks depth and bytes across a load (#1019).
   Config::parse_source follows the statements through an IncludeResolver (#1020).
+  Config::resolve reads the substitutions of the included documents (#1021).
 
   @SCN-CINC-001 @EARS-CINC-001 @status:forward-draft
   Scenario: Reject an absolute target
@@ -63,3 +64,15 @@ Feature: Includes, include path policy and include budgets
     Given a statement whose target is absolute or climbs above the base root
     When the document is loaded without and with the opt-in
     Then the load fails before the resolver is asked, or reads the target
+
+  @SCN-CINC-011 @EARS-CINC-016 @EARS-CINC-017 @EARS-CINC-019 @status:forward-draft
+  Scenario: Read a value beside the include statement before one at the root
+    Given an include statement inside an object, and a substitution in the included document
+    When the loaded configuration is resolved
+    Then the substitution reads the value in that object, or without one the value at the root, and a cycle in that object is no reason to read the root
+
+  @SCN-CINC-012 @EARS-CINC-018 @status:forward-draft
+  Scenario: Read the environment last
+    Given a substitution of an included document that has no value in the configuration
+    When the configuration is resolved with the environment
+    Then the variable has the name in the document, without the path of the include statement

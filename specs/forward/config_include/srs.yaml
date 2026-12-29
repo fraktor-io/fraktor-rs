@@ -20,6 +20,12 @@ requirements:
     description: The fields of an included document stand in the place of the statement. They override the fields before the statement, and the fields after the statement override them.
     status: forward-draft
     sources: [HOCON.md#include-semantics-merging@v1.4.9, ConfigTest.scala::test03Includes@v1.4.9]
+  - id: SRS-CINC-003
+    parent: SRS-CINC-000
+    title: Substitution relativization
+    description: A substitution in an included document reads the value beside the include statement first, the value at the root second, and the environment last.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-substitution@v1.4.9, ConfigSubstitutionTest.scala::useRelativeToSameFileWhenRelativized@v1.4.9]
   - id: SRS-CINC-004
     parent: SRS-CINC-000
     title: Missing and required targets

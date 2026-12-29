@@ -190,11 +190,11 @@ Every spec is registered in `quint-verify/<name>.json` with `max_steps` 6, `time
 
 The spec is `crates/config/kernel/specs/interface/config_include_contract.qnt`. The name follows the layout of `docs/design/spec-kind.md`.
 
-- **State.** `documents: Doc -> Document` (4 documents, one of them outside the base root), where a document has one include statement with a `target` in {present, missing, above the root, absolute}, `required`, and the place of its field `k` before or after the statement. `optIn: bool`, `opened` and `open: List[Doc]` with at most 2 includes open at once, `asked: int`, `winner`, and `outcome`.
-- **Actions.** `follow` reads the statement of the innermost open document, and `close` reads its rest.
-- **Invariants.** `depthBound`, `cycleReported`, `escapeRejectedUnlessOptIn`, `requiredMissingFails`, `optionalMissingEmpty`, `includerOverridesIncluded`, and `includedSubstitutionRelativized` (added by CFG-18: a substitution in an included file looks up the include location first, then the root).
-- **Negative controls.** `acceptEscapeByDefault` and `ignoreRequired` are replayed as walks against the kernel. `noCycleCheck` and `includedOverridesIncluder` break their invariants in `quint test`. `rootOnlyLookup` comes with CFG-18.
-- **Budget.** `quint-verify` uses `max_steps` 4 and `full_max_steps` 6. A load without a cycle needs 6 steps at most, and `init` alone has 110,592 documents.
+- **State.** `documents: Doc -> Document` (4 documents, one of them outside the base root), where a document has one include statement with a `target` in {present, missing, above the root, absolute}, `required`, whether the statement is `nested` in an object of its own, the place of the field `k` before or after the statement, and whether the document has the field `x` (`hasX`). Every document reads `${?x}`. `optIn: bool`, `opened` and `open: List[Doc]` with at most 2 includes open at once, `asked: int`, `winner`, `at` (the objects around a document), `reads` (what the reference of a document reads), and `outcome`.
+- **Actions.** `follow` reads the statement of the innermost open document, and `close` reads its rest. The last `close` resolves the references as well, so that a load needs no step of its own for them.
+- **Invariants.** `depthBound`, `cycleReported`, `escapeRejectedUnlessOptIn`, `requiredMissingFails`, `optionalMissingEmpty`, `includerOverridesIncluded`, and `includedSubstitutionRelativized` (a substitution in an included file looks up the include location first, then the root, #1021).
+- **Negative controls.** `acceptEscapeByDefault`, `ignoreRequired`, and `rootOnlyLookup` are replayed as walks against the kernel. `noCycleCheck` and `includedOverridesIncluder` break their invariants in `quint test`.
+- **Budget.** `quint-verify` uses `max_steps` 4 and `full_max_steps` 6. A load without a cycle needs 6 steps at most, and one with a single include, which is enough for a relative reference, needs 4.
 
 ### 4.3 `config_include_sandbox.qnt` (adaptor-std)
 
@@ -228,7 +228,7 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 | `ConfigConcat` | `concat_strings_is_string`, `concat_lists_is_list`, `concat_objects_merges`, `concat_mixed_rejected`, `whitespace_kept_between_strings_only`, `index_key_non_negative_only`, `index_order_numeric` |
 | `ConfigUnits` | `memory_size_narrow_iff_le_u64_max`, `duration_lookup_documented`, `duration_lookup_rejects_uppercase`, `memory_lookup_documented`, `kibi_is_1024`, `kilo_is_1000`, `binary_multiplier_pow_1024`, `decimal_multiplier_pow_1000`, `integer_converts_exactly`, `fraction_truncates_toward_zero`, `fraction_within_one_unit`, `overflow_iff_exceeds_range`, `zero_is_zero`, `negative_duration_rejected` |
 | `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges`, `origin_decide_total`, `origin_sources` |
-| `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky`, `cycle_omits_iff_optional_inside`, `cycle_separates_inner_from_leading_links`, `cycle_required_link_reports` |
+| `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky`, `cycle_omits_iff_optional_inside`, `cycle_separates_inner_from_leading_links`, `cycle_required_link_reports`, `included_lookup_order`, `lookup_ends_for_every_number_of_keys` |
 | `ConfigEnv` | `mangle_meets_spec`, `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_long_run_rejected`, `mangle_len_le_input`, `mangle_deterministic`, `first_gap_exists`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
 | `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `include_target_meets_spec`, `include_target_depends_on_includer_iff`, `include_finding_meets_spec`, `url_judge_meets_spec`, `port_taken_iff` |
 
@@ -260,7 +260,7 @@ Each regression file links to its scenario in `links.yaml` under `fuzz_regressio
 | SRS families (excluding `000` and the Phase 2 SRS-CLOD-005) | 47 |
 | Scenarios (minimum, excluding SRS-CLOD-005) | 128 |
 | Quint specs | 4, with 19 invariants and 14 fault-mode negative-control runs |
-| MBT registrations | 4 positive, 11 negative (resolution 5, include 2, sandbox 2, load layering 2). The other 3 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`, `rootOnlyLookup`) stay Quint-only in `negative_control_runs`. |
+| MBT registrations | 4 positive, 12 negative (resolution 5, include 3, sandbox 2, load layering 2). The other 2 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`) stay Quint-only in `negative_control_runs`. |
 | Lean targets (product) | 8, with 95 theorems |
 | Benchmarks | 1 CodSpeed case, `config/parse_resolve` |
 | Lean targets (tooling) | 2, with 13 theorems |
