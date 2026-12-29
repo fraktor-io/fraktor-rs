@@ -65,6 +65,7 @@ mod actor_selection_spec;
 mod actor_selection_stage4c3;
 mod actor_selection_test;
 mod actor_status_ask_spec;
+mod actor_system_dispatcher_spec;
 mod actor_system_scala213_plus_spec;
 mod actor_system_send_stage1;
 mod actor_system_send_stage1_bench;
