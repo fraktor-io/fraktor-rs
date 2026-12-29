@@ -26,8 +26,10 @@
 //! switches when the first message of the new one arrives.
 //!
 //! Large messages can be sent in chunks
-//! ([`ProducerControllerSettings::chunk_large_messages_bytes`]). Durable queues
-//! are outside this module.
+//! ([`ProducerControllerSettings::chunk_large_messages_bytes`]).
+//!
+//! A producer controller can keep its messages in a [`durable_producer_queue`],
+//! which gives back the unconfirmed ones after a crash.
 
 use alloc::{format, string::String};
 
@@ -42,6 +44,7 @@ mod consumer_controller;
 mod consumer_controller_settings;
 mod delivery_argument_error;
 mod delivery_state_error;
+pub mod durable_producer_queue;
 mod message_or_chunk;
 mod message_with_confirmation;
 mod producer;
@@ -53,7 +56,8 @@ mod remaining_chunks;
 mod request_next;
 mod sequenced_message;
 
-use chunked_message::{serialization, ChunkedMessage};
+use chunked_message::serialization;
+pub use chunked_message::ChunkedMessage;
 use collected_chunks::CollectedChunks;
 pub use confirmed::Confirmed;
 use consumer::Consumer;
@@ -62,7 +66,7 @@ pub use consumer_controller::ConsumerController;
 pub use consumer_controller_settings::ConsumerControllerSettings;
 pub use delivery_argument_error::DeliveryArgumentError;
 pub use delivery_state_error::DeliveryStateError;
-use message_or_chunk::MessageOrChunk;
+pub use message_or_chunk::MessageOrChunk;
 pub use message_with_confirmation::MessageWithConfirmation;
 use producer::Producer;
 use producer_command::ProducerCommand;

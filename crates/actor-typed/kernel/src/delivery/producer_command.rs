@@ -16,9 +16,12 @@
 
 //! Producer controller protocol.
 
-use fraktor_actor_typed_domain::DeliveryWindow;
+use fraktor_actor_typed_domain::{DeliveryWindow, DurableQueueAttempt};
 
-use super::{ConsumerController, MessageWithConfirmation, RequestNext};
+use super::{
+  durable_producer_queue::{MessageSent, State},
+  ConsumerController, MessageWithConfirmation, RequestNext,
+};
 use crate::actor_ref::ActorRef;
 
 #[derive(Clone, Debug)]
@@ -32,4 +35,9 @@ pub(super) enum ProducerCommand<T> {
   Resend { registration_id: u64, from_seq_nr: u64 },
   ResendFirst,
   SendChunk,
+  LoadStateReply(State<T>),
+  LoadStateFailed(DurableQueueAttempt),
+  StoreMessageSentCompleted { seq_nr: u64 },
+  StoreMessageSentFailed { sent: MessageSent<T>, attempt: DurableQueueAttempt },
+  DurableQueueTerminated,
 }

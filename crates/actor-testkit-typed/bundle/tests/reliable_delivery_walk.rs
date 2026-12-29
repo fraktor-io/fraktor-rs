@@ -42,6 +42,16 @@ pub(super) trait Walk: Sized {
   /// Performs `action`. Returns false when the walk does not know it.
   fn perform(&mut self, action: &str) -> bool;
 
+  /// Begins a walk whose `init` picks where it starts.
+  fn begin_at(_init: &dyn StepView) -> Self {
+    Self::begin()
+  }
+
+  /// Performs the action of `step`, which may have picked parameters.
+  fn perform_step(&mut self, step: &dyn StepView) -> bool {
+    self.perform(step.action_taken())
+  }
+
   fn observe(&self) -> Self::Observation;
 }
 
@@ -139,13 +149,13 @@ impl<W: Walk> ReplayDriver for WalkDriver<W> {
   fn step(&mut self, step: &dyn StepView) -> Result {
     step.action_taken().clone_into(&mut self.action);
     if self.action == "init" {
-      self.walk = Some(W::begin());
+      self.walk = Some(W::begin_at(step));
       if let Some(judge) = &self.judge {
         judge.borrow_mut().diverged = false;
       }
     } else if self.has_diverged() {
       return Ok(());
-    } else if !self.walk.as_mut().expect("init before a step").perform(&self.action) {
+    } else if !self.walk.as_mut().expect("init before a step").perform_step(step) {
       return Err(io::Error::other(format!("unexpected action {}", self.action)).into());
     }
     Ok(())
@@ -154,6 +164,12 @@ impl<W: Walk> ReplayDriver for WalkDriver<W> {
   fn observe_state(&self) -> Result<Self::State> {
     State::from_driver(self)
   }
+}
+
+/// The value that `step` picked for `name`.
+pub(super) fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("the step picks no `{name}`"));
+  T::deserialize(value.clone()).unwrap_or_else(|error| panic!("`{name}`: {error}"))
 }
 
 pub(super) fn cached() -> bool {

@@ -19,9 +19,13 @@
 use super::ChunkedMessage;
 
 /// A message of the producer, or one chunk of it (`ConsumerController.scala:142-144`).
-#[derive(Clone, Debug)]
-pub(super) enum MessageOrChunk<T> {
+///
+/// A durable queue stores it in a [`MessageSent`](super::durable_producer_queue::MessageSent).
+#[derive(Clone, Debug, PartialEq)]
+pub enum MessageOrChunk<T> {
+  /// The message itself.
   Message(T),
+  /// A part of the serialized message.
   Chunk(ChunkedMessage),
 }
 

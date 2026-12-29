@@ -1,0 +1,22 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/durable_producer_queue_contract.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_queue_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "reliable_delivery_spec",
+  "job": "quint",
+  "step": "Typed delivery MBT",
+  "role": "negative",
+  "test": "reliable_delivery_durable_queue_mbt_test::rejects_a_late_confirmation_that_lowers_the_highest_one",
+  "target_files": [
+    "crates/actor-typed/domain/src/chunk_collection.rs",
+    "crates/actor-typed/domain/src/durable_queue_progress.rs",
+    "crates/actor-typed/kernel/src/delivery/chunked_message.rs",
+    "crates/actor-typed/kernel/src/delivery/durable_producer_queue.rs",
+    "crates/actor-typed/kernel/src/delivery/durable_producer_queue/message_sent.rs",
+    "crates/actor-typed/kernel/src/delivery/durable_producer_queue/state.rs",
+    "crates/actor-typed/kernel/src/delivery/message_or_chunk.rs"
+  ]
+}
