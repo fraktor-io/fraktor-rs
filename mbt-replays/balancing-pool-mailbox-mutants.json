@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/balancing_pool_mailbox.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "test": "balancing_pool_mailbox::a_pool_differs_from_each_broken_one",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

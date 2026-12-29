@@ -94,6 +94,8 @@ pub struct Dispatchers {
   /// the application's `DispatchSettings` and deployment go ahead of them too.
   module_executor_settings: Vec<(String, ExecutorSettings)>,
   shutdown_timeouts: Vec<(String, Duration)>,
+  /// The `mailbox` of each dispatcher that a balancing pool registered with one.
+  balancing_mailboxes: Vec<(String, String)>,
   /// The ids given an interceptor without a thread pool executor to attach it
   /// to, which the system refuses at startup.
   unintercepted: Vec<String>,
@@ -110,6 +112,7 @@ impl Dispatchers {
       executor_settings: Vec::new(),
       module_executor_settings: Vec::new(),
       shutdown_timeouts: Vec::new(),
+      balancing_mailboxes: Vec::new(),
       unintercepted: Vec::new(),
     }
   }
@@ -387,16 +390,31 @@ impl Dispatchers {
   }
 
   /// Dynamically registers a balancing dispatcher if `id` is not already
-  /// known, optionally storing its [`ExecutorSettings`] (`Balancing.scala:126-141`).
-  pub(crate) fn register_balancing_dispatcher(&mut self, id: String, settings: Option<ExecutorSettings>) {
+  /// known, optionally storing its [`ExecutorSettings`] and the name of the
+  /// mailbox its team shares (`Balancing.scala:126-141`).
+  pub(crate) fn register_balancing_dispatcher(
+    &mut self,
+    id: String,
+    settings: Option<ExecutorSettings>,
+    mailbox: Option<String>,
+  ) {
     if self.has_dispatcher(&id) {
       return;
     }
     self.configs.push(DispatcherConfig { id: id.clone(), kind: DispatcherKind::Balancing });
     if let Some(settings) = settings {
       self.executor_settings.retain(|(existing, _)| existing != &id);
-      self.executor_settings.push((id, settings));
+      self.executor_settings.push((id.clone(), settings));
     }
+    if let Some(mailbox) = mailbox {
+      self.balancing_mailboxes.push((id, mailbox));
+    }
+  }
+
+  /// Returns the `mailbox` that the pool of the balancing dispatcher `id` was
+  /// deployed with.
+  pub(crate) fn balancing_mailbox(&self, id: &str) -> Option<&str> {
+    self.balancing_mailboxes.iter().find(|(existing, _)| existing == id).map(|(_, mailbox)| mailbox.as_str())
   }
 
   /// Sets how long the thread pool dispatcher `id` waits without actors or tasks before

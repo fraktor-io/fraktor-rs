@@ -717,7 +717,8 @@ impl SharedTables {
     self.inner.with(|s| {
       if matches!(self.lookup_dispatcher_in(s, Some(&dispatcher_id)), DispatcherLookup::Undefined) {
         let settings = self.deployer.pool_dispatcher_settings(&deploy_config_path);
-        s.dispatchers.register_balancing_dispatcher(dispatcher_id.clone(), settings);
+        let mailbox = self.deployer.pool_dispatcher_mailbox(&deploy_config_path).map(String::from);
+        s.dispatchers.register_balancing_dispatcher(dispatcher_id.clone(), settings, mailbox);
       }
     });
     dispatcher_id

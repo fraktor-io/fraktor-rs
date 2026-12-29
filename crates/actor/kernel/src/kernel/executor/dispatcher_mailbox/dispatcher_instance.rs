@@ -25,6 +25,7 @@
 
 use alloc::{
   boxed::Box,
+  format,
   string::{String, ToString},
 };
 
@@ -109,7 +110,13 @@ impl SharedTables {
       return Ok(TeamSource::Made(made));
     }
     let own = ConfiguredDispatcher { named: true, ..*dispatcher };
-    let (kind, limits) = Self::select_mailbox_in(state, Some(&own), None, None)?;
+    // The `mailbox` of the dispatcher comes before its `mailbox-type` and its
+    // `mailbox-requirement` (`Dispatchers.scala:341-354`).
+    let mailbox = state.dispatchers.balancing_mailbox(own.id);
+    if let Some(unknown) = mailbox.filter(|name| name.is_empty() || !Self::has_mailbox_in(state, Some(name))) {
+      return Err(format!("Mailbox Type [{unknown}] not configured"));
+    }
+    let (kind, limits) = Self::select_mailbox_in(state, Some(&own), mailbox, None)?;
     Ok(TeamSource::New(Box::new(TeamPlan {
       dispatcher: own.id.to_string(),
       kind,

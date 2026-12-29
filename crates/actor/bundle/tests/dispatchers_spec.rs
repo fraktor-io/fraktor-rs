@@ -27,10 +27,12 @@
 
 use core::error::Error;
 use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
-use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -39,9 +41,11 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{
-  DefaultResizer, Deployer, DeploymentSection, GroupKind, NumberOfInstances, RouterSelection,
+  DefaultResizer, Deployer, DeploymentSection, DeploymentValue, GroupKind, NumberOfInstances, RouterSelection,
 };
-use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind};
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
+  DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics,
+};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -52,10 +56,11 @@ use fraktor_actor_kernel::kernel::actor::ActorIdentity;
 use fraktor_actor_kernel::kernel::actor::Identify;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::dispatch::{
-  message_queue::ControlMessage, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
+  message_queue::{ClassifiedEnvelope, ControlMessage, MessageQueue, MessageQueueFactory, UnboundedQueue},
+  DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
   DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID,
 };
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
@@ -72,6 +77,8 @@ const BALANCING_DISPATCHER: &str = "myapp.balancing-dispatcher";
 const ALIASED_DISPATCHER: &str = "myapp.my-aliased-dispatcher";
 const MISSING_ALIASED_DISPATCHER: &str = "myapp.missing-aliased-dispatcher";
 const MISSING_DISPATCHER: &str = "myapp.missing-dispatcher";
+const MY_MAILBOX: &str = "myapp.mymailbox";
+const QUESTION: &str = "what's the name?";
 
 /// What `myapp.mydispatcher` delivers: its control aware mailbox puts
 /// the control message first.
@@ -132,6 +139,16 @@ fn deployer() -> Deployer {
         router: RouterSelection::RandomPool.into(),
         nr_of_instances: NumberOfInstances::Value(3).into(),
         pool_dispatcher_given: true,
+        ..DeploymentSection::empty()
+      },
+    ),
+    (
+      "/balanced".to_string(),
+      DeploymentSection {
+        router: RouterSelection::BalancingPool.into(),
+        nr_of_instances: NumberOfInstances::Value(3).into(),
+        pool_dispatcher: ExecutorSettings::empty().with_parallelism_min(3).with_parallelism_max(3).into(),
+        settings: [("pool-dispatcher.mailbox".to_string(), DeploymentValue::Text(MY_MAILBOX.to_string()))].into(),
         ..DeploymentSection::empty()
       },
     ),
@@ -286,6 +303,10 @@ fn the_dispatcher_named_in_code_delivers_the_same_as_the_section() {
 /// are (#256): `myapp.mydispatcher` has throughput 17, as in the spec's
 /// configuration, and the pinned dispatcher gives each actor a thread.
 fn pooled_system() -> ActorSystem {
+  pooled_system_with(settings())
+}
+
+fn pooled_system_with(settings: DispatchSettings) -> ActorSystem {
   let pool = || Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let pooled = dispatchers()
     .with_executor(DEFAULT_DISPATCHER_ID, pool(), Throughput::new(5))
@@ -294,7 +315,7 @@ fn pooled_system() -> ActorSystem {
     .with_pinned(PINNED_DISPATCHER, pool());
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
-    .with_setup(settings())
+    .with_setup(settings)
     .with_setup(pooled)
     .with_setup(deployer());
   ActorSystem::with_setup("DispatchersSpec", Arc::new(ChannelBoundary::new()), setup)
@@ -374,6 +395,12 @@ fn assert_thread_name(dispatcher: Option<&str>, expected: &str) {
   echo.tell("what's the name?", system.dead_letters());
   let name =
     named.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10))).expect("the echo answered");
+  assert_dispatcher_thread(&name, expected);
+}
+
+/// Checks that `name` is one that `dispatcherThreadName` (L116-117) matches for the
+/// dispatcher `expected`.
+fn assert_dispatcher_thread(name: &str, expected: &str) {
   let prefix = format!("DispatchersSpec-{expected}-");
   let number = name.strip_prefix(&prefix).unwrap_or_else(|| panic!("{name:?} does not start with {prefix:?}"));
   assert!(
@@ -431,12 +458,79 @@ fn use_pool_dispatcher_router_of_deployment_config() {
   routee.tell("what's the name?", system.dead_letters());
   let name =
     named.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10))).expect("the routee answered");
-  let prefix = "DispatchersSpec-pekko.actor.deployment./pool1.pool-dispatcher-";
-  let number = name.strip_prefix(prefix).unwrap_or_else(|| panic!("{name:?} does not start with {prefix:?}"));
-  assert!(
-    !number.is_empty() && !number.starts_with('0') && number.chars().all(|c| c.is_ascii_digit()),
-    "{name:?} does not end with a thread number"
-  );
+  assert_dispatcher_thread(&name, "pekko.actor.deployment./pool1.pool-dispatcher");
+}
+
+/// Mirrors `OneShotMailboxType` (L88-98): makes one queue, and fails when it is asked
+/// for another one.
+#[derive(Default)]
+struct OneShotMailboxType {
+  created: AtomicBool,
+  pool: Arc<OnceLock<ActorRef>>,
+}
+
+impl MessageQueueFactory for OneShotMailboxType {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    assert!(!self.created.swap(true, Ordering::SeqCst), "I've already created the mailbox.");
+    Arc::new(DoublingMailbox { queue: UnboundedQueue::new(locks), pool: Arc::clone(&self.pool) })
+  }
+}
+
+/// Mirrors `DoublingMailbox` (L100-106), which adds each envelope twice. A queue
+/// cannot copy an envelope here, so it asks the question of the case once more.
+struct DoublingMailbox {
+  queue: UnboundedQueue,
+  pool: Arc<OnceLock<ActorRef>>,
+}
+
+impl MessageQueue for DoublingMailbox {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    self.queue.enqueue_classified(envelope)?;
+    let pool = self.pool.get().expect("the case sends to the pool that it has made");
+    self.queue.enqueue(Envelope::new(pool.clone(), Message::new(QUESTION), pool.no_sender()))
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.queue.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.queue.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.queue.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.queue.drain()
+  }
+}
+
+// Original L293-302 ("use balancing-pool router with special routees mailbox of deployment
+// config"). The mailbox makes one queue only, so the three routees must share it.
+#[test]
+fn use_balancing_pool_router_with_special_routees_mailbox_of_deployment_config() {
+  let one_shot = OneShotMailboxType::default();
+  let made = Arc::clone(&one_shot.pool);
+  let mut settings = settings();
+  settings.set_mailbox_kind(MY_MAILBOX, MailboxKind::Custom(Arc::new(one_shot), MailboxSemantics::Unbounded));
+  let mut system = pooled_system_with(settings);
+  let (names, named) = mpsc::channel();
+  let names = Arc::new(Mutex::new(names));
+  let echo = Props::new(move || ThreadNameEcho { names: Arc::clone(&names) });
+  let pool =
+    system.try_actor_of(echo.with_from_config(FromConfig::default()), Some("balanced")).expect("the pool is created");
+  assert!(made.set(pool.clone()).is_ok(), "the case makes one pool");
+
+  pool.tell(QUESTION, system.dead_letters());
+
+  for answer in ["first", "second"] {
+    let name = named
+      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
+      .unwrap_or_else(|_| panic!("the {answer} answer to one question comes from the doubling mailbox"));
+    assert_dispatcher_thread(&name, "BalancingPool-/balanced");
+  }
 }
 
 // Negative control for #1754 & #88: a deployment section without `pool_dispatcher_given`

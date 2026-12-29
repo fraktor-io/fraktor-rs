@@ -113,6 +113,9 @@ pub struct DeploymentSection {
   /// [`pool_dispatcher_given`](Self::pool_dispatcher_given). A router named by
   /// [`CustomRouterRegistry`](super::CustomRouterRegistry) reads them,
   /// as the original's router reads the section's `Config` (`foo = bar`).
+  ///
+  /// The routees of a balancing pool share one queue of the mailbox that `pool-dispatcher.mailbox` names
+  /// (`Dispatchers.scala:342-347`).
   pub settings: BTreeMap<String, DeploymentValue>,
 }
 
@@ -321,6 +324,13 @@ impl DeploymentSection {
   /// The [`ExecutorSettings`] of the section's `pool-dispatcher`, when given.
   pub(crate) fn read_pool_dispatcher(&self) -> Option<ExecutorSettings> {
     self.pool_dispatcher.given().copied()
+  }
+
+  /// The `mailbox` of the section's `pool-dispatcher`, which stands in [`settings`](Self::settings).
+  ///
+  /// Mirrors `config.getString("mailbox")` of `BalancingDispatcherConfigurator` (`Dispatchers.scala:342-343`).
+  pub(crate) fn read_pool_dispatcher_mailbox(&self) -> Option<&str> {
+    self.settings.get("pool-dispatcher.mailbox").and_then(|value| value.as_text().ok().flatten())
   }
 }
 
