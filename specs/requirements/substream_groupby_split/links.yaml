@@ -2,14 +2,14 @@
 domain: substream_groupby_split
 domain_code: SGS
 quint:
-  spec: crates/stream/kernel/specs/interface/substream_groupby_split_contract.qnt
+  spec: crates/stream/kernel/specs/impl/substream_groupby_split_impl.qnt
   invariant_root: invariant
   step_action: step
   model_internal:
   - init
   - step
   - goesTo
-  - configure
+  - start
   - anySoundStage
 pekko:
   ref: v2.0.0
@@ -47,7 +47,6 @@ scenarios:
     - budgetNeverExceeded
     - firstPushKeptAliveBeforeComplete
     quint_actions:
-    - enableRecreationMode
     - openSubstream
     - substreamCancel
     - onMasterDownstreamCancel
@@ -62,7 +61,6 @@ scenarios:
     quint_invariants:
     - firstPushKeptAliveBeforeComplete
     quint_actions:
-    - configureSplitEagerCancel
     - openSubstream
     - substreamCancel
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
@@ -106,7 +104,6 @@ scenarios:
     - firstPushKeptAliveBeforeComplete
     - noReentrantDoublePull
     quint_actions:
-    - configureSplitAfter
     - openSubstream
     - splitRolloverToNextSubstream
     - substreamPullDeliversPending
@@ -133,20 +130,23 @@ scenarios:
     - splitFailsAfterTheTimeoutTest
     - splitTimeoutWitnessTest
     - splitOpenAndPullTest
+    - splitWhenRolloverBooksTheNextTimerTest
     quint_invariants:
     - onlyAnUnusedHandleHasATimer
     - heldElementHasAnOwner
     - splitTimeoutKeepsTheStage
+    - soundWhileRunning
+    - theContractSeesTheStage
     quint_actions:
     - openSubstream
     - openSubstreamWithoutDemand
     - downstreamTakesWaiting
     - holdNextElementBackpressure
-    - enableRecreationMode
     - elementReachesItsSubstream
     - substreamPullDeliversPending
     - substreamCancel
     - subscriptionTimeout
+    - splitRolloverToNextSubstream
     - longWait
     mbt_replays: [mbt-replays/stream-substream-groupby-split.json]
     rust_tests:

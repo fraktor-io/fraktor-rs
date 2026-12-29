@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Edges of `GroupByStage` and `SplitStage` that `specs/interface/substream_groupby_split_contract.qnt` leaves out.
+//! Edges of `GroupByStage` and `SplitStage` that `specs/impl/substream_groupby_split_impl.qnt` leaves out.
 
 use std::time::Duration;
 

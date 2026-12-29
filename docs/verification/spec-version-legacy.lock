@@ -517,7 +517,6 @@ crates/stream/kernel/specs/interface/stream_typed_actor_flow_ordering_contract.q
 crates/stream/kernel/specs/interface/stream_typed_materializer_pubsub_contract.qnt
 crates/stream/kernel/specs/interface/subgraph_attributes_contract.qnt
 crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt
-crates/stream/kernel/specs/interface/substream_groupby_split_contract.qnt
 crates/stream/kernel/specs/interface/supervision_recovery_contract.qnt
 crates/stream/kernel/specs/interface/supervisor_interpreter_abort_contract.qnt
 crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt
