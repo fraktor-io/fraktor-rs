@@ -11,19 +11,24 @@ inductive Held where
   | object
   deriving DecidableEq
 
-/-- A configuration value. An object maps each key to what it holds, `none` for a key it lacks. -/
-inductive Conf where
-  | value : Conf
-  | object : (String → Option Conf) → Conf
+/-- A configuration object represented by the shape stored at each non-empty path.
+A plain path function avoids reflexive inductives so independent verified kernels accept the model
+without restricting the tree depth or key space. -/
+abbrev ConfEntries := List String → Option Held
 
-/-- What the object with these entries holds at a path. The empty path is the object itself. -/
-def heldAt (entries : String → Option Conf) : List String → Option Held
+/-- The child object beneath `key` in a path-indexed configuration. -/
+def subEntries (entries : ConfEntries) (key : String) : ConfEntries :=
+  fun rest => entries (key :: rest)
+
+/-- What the object with these entries holds at a path. The empty path is the object itself.
+Keys beneath a non-object or missing entry are unreachable, matching a hierarchical object tree. -/
+def heldAt (entries : ConfEntries) : List String → Option Held
   | [] => some .object
   | key :: rest =>
-    match entries key with
+    match entries [key] with
     | none => none
     | some .value => if rest = [] then some .value else none
-    | some (.object inner) => heldAt inner rest
+    | some .object => heldAt (subEntries entries key) rest
 
 /-- What a configuration holds at `at_`, a prefix of the path of a setting it holds: an object above
 the setting, and at the end what the setting is. -/
@@ -32,7 +37,7 @@ def heldOnWay (path at_ : List String) (isObject : Bool) : Held :=
 
 /-- The fallback's setting at `path` is hidden when, somewhere on its way, the preferred
 configuration holds something and the two are not both objects. -/
-def Hides (preferred : String → Option Conf) (path : List String) (isObject : Bool) : Prop :=
+def Hides (preferred : ConfEntries) (path : List String) (isObject : Bool) : Prop :=
   ∃ at_, at_ ≠ [] ∧ at_ <+: path ∧ ∃ held, heldAt preferred at_ = some held ∧
     ¬(held = .object ∧ heldOnWay path at_ isObject = .object)
 
