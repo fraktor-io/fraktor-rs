@@ -214,3 +214,9 @@
 | `tools/lean/product/StartWait/Proofs.lean` | `idle_step_sleeps` | `crates/actor-testkit/bundle/src/test_actor_ref/start_wait_step.rs` | An idle step requests a pause. |
 | `tools/lean/product/StartWait/Proofs.lean` | `delivered_step_rechecks_without_sleep` | `crates/actor-testkit/bundle/src/test_actor_ref/start_wait_step.rs` | A delivery triggers an immediate recheck. |
 | `tools/lean/product/StartWait/Proofs.lean` | `bounded_sleep_within_remaining_and_cap` | `crates/actor-testkit/bundle/src/test_actor_ref/start_wait_step.rs` | The pause is bounded by the remaining time and the polling cap. |
+| `tools/lean/product/WireConfig/Proofs.lean` | `verdict_refines` | `crates/remote/domain/src/remote_deployment/wire_config_eq.rs` | Each wire Config has one equality key, its concise bytes or its unencodable root (`MiscMessageSerializerSpec.scala:127-128,195-205`). |
+| `tools/lean/product/WireConfig/Proofs.lean` | `encoded_iff` | `crates/remote/domain/src/remote_deployment/wire_config_eq.rs` | Successfully encoded configurations are equal exactly when their bytes match, including distinct spellings of the same number. |
+| `tools/lean/product/WireConfig/Proofs.lean` | `unencodable_iff` | `crates/remote/domain/src/remote_deployment/wire_config_eq.rs` | A configuration that fails to encode compares equal only to an identical root. |
+| `tools/lean/product/WireConfig/Proofs.lean` | `reflexive` | `crates/remote/domain/src/remote_deployment/wire_config_eq.rs` | Every configuration equals itself, including one that fails to encode. |
+| `tools/lean/product/WireConfig/Proofs.lean` | `symmetric` | `crates/remote/domain/src/remote_deployment/wire_config_eq.rs` | Swapping the two configurations preserves the verdict. |
+| `tools/lean/product/WireConfig/Proofs.lean` | `transitive` | `crates/remote/domain/src/remote_deployment/wire_config_eq.rs` | Configurations equal to a common configuration are equal to each other. |

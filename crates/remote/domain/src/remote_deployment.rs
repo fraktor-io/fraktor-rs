@@ -14,11 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What a node accepts of a remote deployment before it reads the constructor arguments
-//! (`DaemonMsgCreateSerializer.scala:182-256`).
+//! Remote deployment admission (`DaemonMsgCreateSerializer.scala:182-256`) and configuration
+//! equality (`MiscMessageSerializerSpec.scala:127-128,195-205`).
 
 mod argument_layout;
 mod deployment_admission;
+mod wire_config_eq;
 
 #[cfg(test)]
 #[path = "remote_deployment_test.rs"]
@@ -26,3 +27,4 @@ mod tests;
 
 pub use argument_layout::ArgumentLayout;
 pub use deployment_admission::DeploymentAdmission;
+pub use wire_config_eq::wire_config_eq;

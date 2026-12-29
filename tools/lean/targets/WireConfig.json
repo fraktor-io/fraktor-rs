@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/remote/domain/src/remote_deployment/wire_config_eq.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/WireConfig.lean",
+    "tools/lean/product/WireConfig/*"
+  ],
+  "axioms_file": "product/WireConfig/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/remote/domain",
+    "start_from": "crate::remote_deployment::wire_config_eq::wire_config_eq",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "WireConfig.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/WireConfig/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/WireConfig/Funs.lean"
+      }
+    ]
+  }
+}
