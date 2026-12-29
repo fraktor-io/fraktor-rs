@@ -9843,10 +9843,10 @@ nodes:
     module: actor-typed-tests
     class: FSMDocTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles Buncher (FSMDocTest.java:29-178). The port runs it on a real system with a manual clock and reads its batches, on a flush and on the state timeout, and the events that each state leaves unhandled.'
   needs:
     testkit: []
     premise_flags: []
@@ -9855,14 +9855,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/fsm_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/FaultToleranceDocSpec.scala
   name: actor-typed-tests:FaultToleranceDocSpec
   kind: test
@@ -9982,10 +9983,10 @@ nodes:
     module: actor-typed-tests
     class: GracefulStopDocTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles main (GracefulStopDocTest.java:92-105) and the two watch samples (:137-246). The port runs each on a real system and reads the log and the replies. Nothing upstream stops a job of the watch samples, so the tests stop one through the classic system.'
   needs:
     testkit: []
     premise_flags: ['thread-sleep']
@@ -9994,14 +9995,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/graceful_stop_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/GracefulStopSpec.scala
   name: actor-typed-tests:GracefulStopSpec
   kind: test
@@ -10311,10 +10313,10 @@ nodes:
     module: actor-typed-tests
     class: IntroTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles its samples (IntroTest.java:39-425). The port runs the hello world main, the greeter on the blocking dispatcher, the chat room, the denied gabbler and the chat main on real systems and reads the messages and the log.'
   needs:
     testkit: []
     premise_flags: ['thread-sleep']
@@ -10323,14 +10325,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/intro_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/LocalActorRefProviderLogMessagesSpec.scala
   name: actor-typed-tests:LocalActorRefProviderLogMessagesSpec
   kind: test
@@ -10713,10 +10716,10 @@ nodes:
     module: actor-typed-tests
     class: OOIntroTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles its chat room (OOIntroTest.java:38-266). The port runs the chat room, the denied gabbler and the chat main on real systems. The AbstractBehavior classes are receive_mut and handlers that capture the fields.'
   needs:
     testkit: []
     premise_flags: []
@@ -10725,14 +10728,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/oo_intro_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/OnMessageIntroTest.java
   name: actor-typed-tests:OnMessageIntroTest
   kind: test
@@ -10740,10 +10744,10 @@ nodes:
     module: actor-typed-tests
     class: OnMessageIntroTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles its chat room (OnMessageIntroTest.java:38-262). The port runs the chat room, the denied gabbler and the chat main on real systems. The AbstractMatchingBehavior classes are implementations of ExtensibleBehavior.'
   needs:
     testkit: []
     premise_flags: []
@@ -10752,14 +10756,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/on_message_intro_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/OnSignalSpec.scala
   name: actor-typed-tests:OnSignalSpec
   kind: test
@@ -11464,10 +11469,10 @@ nodes:
     module: actor-typed-tests
     class: SpawnProtocolDocTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles main (SpawnProtocolDocTest.java:55-99). The port runs it: it asks the system for both actors from outside and reads their names, the greeting in the log and the stop of the replier.'
   needs:
     testkit: []
     premise_flags: ['thread-sleep']
@@ -11476,14 +11481,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/spawn_protocol_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SpawnProtocolSpec.scala
   name: actor-typed-tests:SpawnProtocolSpec
   kind: test
