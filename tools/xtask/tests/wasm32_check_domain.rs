@@ -59,6 +59,7 @@ fn reads_the_role_of_every_workspace_name_shape() {
     ("fraktor-actor-typed-kernel", Some(Role::Layer)),
     ("fraktor-actor-port", Some(Role::Layer)),
     ("fraktor-persistence-domain", Some(Role::Layer)),
+    ("fraktor-persistence-tck", Some(Role::Testkit)),
     ("fraktor-persistence-typed", Some(Role::Bundle)),
     ("fraktor-persistence-typed-domain", Some(Role::Layer)),
     ("fraktor-persistence-typed-kernel", Some(Role::Layer)),
@@ -128,6 +129,7 @@ fn classifies_every_two_and_three_word_name() {
       assert_eq!((name_shape(&name), classify_role(shape), role(&name)), (shape, expected, expected), "{name}");
       assert_eq!(name_shape(&format!("{name}-domain")), NameShape::Longer, "{name}");
       assert_eq!(role(&format!("{name}-testkit")), Some(Role::Testkit), "{name}");
+      assert_eq!(role(&format!("{name}-tck")), Some(Role::Testkit), "{name}");
     }
   }
 }
@@ -142,6 +144,7 @@ fn classifies_the_shapes_without_words() {
     ("fraktor", NameShape::Unprefixed, None),
     ("persistence-query", NameShape::Unprefixed, None),
     ("other-testkit", NameShape::Unprefixed, None),
+    ("other-tck", NameShape::Unprefixed, None),
   ] {
     assert_eq!((name_shape(name), classify_role(shape)), (shape, expected), "{name}");
   }
