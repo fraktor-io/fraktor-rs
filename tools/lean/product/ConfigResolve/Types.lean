@@ -103,6 +103,12 @@ inductive resolve.resolve_verdict.ResolveVerdict where
 | OmitOptional : resolve.resolve_verdict.ResolveVerdict
 | ErrorUnresolved : resolve.resolve_verdict.ResolveVerdict
 
+/-- [fraktor_config_domain::resolve::stack_exhaustion::StackExhaustion]
+    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 14:0-16:1
+    Visibility: public -/
+structure resolve.stack_exhaustion.StackExhaustion where
+  owner : Std.Usize
+
 /-- [fraktor_config_domain::resolve::stack_window::StackWindow]
     Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 11:0-14:1
     Visibility: public -/

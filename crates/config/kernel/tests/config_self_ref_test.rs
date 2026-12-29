@@ -504,6 +504,125 @@ fn a_reference_to_the_object_around_it_is_missing_for_every_reader() {
   ]);
 }
 
+/// `a = ${a}` reads all layers of `a` below it, and nothing of any other field. `HOCON.md:197-205` merges the layers of
+/// every field, so a field on the way to `a` still adds what stands below its own reference.
+#[test]
+fn a_self_reference_ends_no_merge_stack_but_its_own() {
+  let expected = r#"{"a":{"x":{"j":1}},"b":{"x":{"j":1,"z":3}},"r":{"j":1,"z":3}}"#;
+  for (case, layers) in [
+    ("required", "a.x.j = 1, a = ${a}, b.x.z = 3, b = ${a}"),
+    ("optional", "a.x.j = 1, a = ${?a}, b.x.z = 3, b = ${?a}"),
+    ("two self-references", "a.x.j = 1, a = ${a}, a = ${a}, b.x.z = 3, b = ${a}"),
+    ("both fields refer to themselves", "a.x.j = 1, a = ${a}, b.x.z = 3, b = ${b}, b = ${a}"),
+    ("an object before the reference", "a.x.j = 1, a = ${a}, b = {x.z = 3} ${a}"),
+    ("an object after the reference", "a.x.j = 1, a = ${a}, b = ${a} {x.z = 3}"),
+    ("two layers with the same key", "a.x.j = 1, a = ${a}, b.x = {j = 2, z = 3}, b = ${a}"),
+  ] {
+    for reader in ["${b.x}", "${?b.x}"] {
+      for hocon in [format!("r = {reader}, {layers}"), format!("{layers}, r = {reader}")] {
+        assert_resolves(&[(case, &hocon, expected)]);
+      }
+    }
+  }
+}
+
+/// The reference is behind further fields, and each of them has layers of its own.
+#[test]
+fn every_field_on_the_way_to_a_self_reference_adds_its_layers() {
+  assert_resolves(&[
+    (
+      "two layers below",
+      "0 = ${b.x}, a.x.j = 1, a = ${a}, b.x.y = 2, b.x.z = 3, b = ${b}, b = ${a}",
+      r#"{"0":{"j":1,"y":2,"z":3},"a":{"x":{"j":1}},"b":{"x":{"j":1,"y":2,"z":3}}}"#,
+    ),
+    (
+      "a concatenation below",
+      "0 = ${b.x}, a.x.j = 1, a = ${a}, b.x.y = 2, b = {x.z = 3} ${c}, c.x.w = 4, b = ${a}",
+      r#"{"0":{"j":1,"w":4,"y":2,"z":3},"a":{"x":{"j":1}},"b":{"x":{"j":1,"w":4,"y":2,"z":3}},"c":{"x":{"w":4}}}"#,
+    ),
+    (
+      "a field between",
+      "0 = ${c.x}, a.x.j = 1, a = ${a}, b.x.z = 3, b = ${a}, c.x.w = 4, c = ${b}",
+      r#"{"0":{"j":1,"w":4,"z":3},"a":{"x":{"j":1}},"b":{"x":{"j":1,"z":3}},"c":{"x":{"j":1,"w":4,"z":3}}}"#,
+    ),
+    (
+      "a field inside an object",
+      "0 = ${p.b.x}, a.x.j = 1, a = ${a}, p.b.x.z = 3, p = {b = ${a}}",
+      r#"{"0":{"j":1,"z":3},"a":{"x":{"j":1}},"p":{"b":{"x":{"j":1,"z":3}}}}"#,
+    ),
+    (
+      "a longer path",
+      "0 = ${b.x.y}, a.x.y.j = 1, a = ${a}, b.x.y.z = 3, b = ${a}",
+      r#"{"0":{"j":1,"z":3},"a":{"x":{"y":{"j":1}}},"b":{"x":{"y":{"j":1,"z":3}}}}"#,
+    ),
+  ]);
+}
+
+/// The layer of `a` is the current one while the lookup goes through `b` and comes back to `a`. It reads the layers
+/// below that one, and the layers of `b` as well.
+#[test]
+fn a_self_reference_behind_another_field_leaves_that_field_its_layers() {
+  assert_resolves(&[
+    (
+      "a path of the field",
+      "0 = ${a.x}, a.x.j = 1, a = ${b}, b.x.z = 3, b = ${a}",
+      r#"{"0":{"j":1,"z":3},"a":{"x":{"j":1,"z":3}},"b":{"x":{"j":1,"z":3}}}"#,
+    ),
+    (
+      "a concatenation of the field",
+      "0 = ${a.x}, a.x.j = 1, a = {x.z = 3} ${a}",
+      r#"{"0":{"j":1,"z":3},"a":{"x":{"j":1,"z":3}}}"#,
+    ),
+    (
+      "an optional reference that stays optional",
+      "c.x.w = ${?a.x}, a = ${b}, b = ${?c}, b = ${b} {y = {}}",
+      r#"{"a":{"x":{},"y":{}},"b":{"x":{},"y":{}},"c":{"x":{}}}"#,
+    ),
+  ]);
+  let evaluated = resolve("a.x.j = 1, a = ${b.x}, b.x.z = 3, b = ${a}").expect("a value for every field");
+  assert_eq!(evaluated.get_int("a.z").expect("the layer of `b`"), 3);
+  assert_eq!(evaluated.get_int("a.j").expect("the layer of `a`"), 1);
+}
+
+/// The stack of the self-reference itself ends there, since its lower layers are read already. What was read is
+/// complete, so an append in it does not see the layers of the fields on the way.
+#[test]
+fn a_self_reference_ends_its_own_merge_stack() {
+  assert_resolves(&[
+    ("the field itself", "0 = ${a.k}, a.k += 1, a = ${a}", r#"{"0":[1],"a":{"k":[1]}}"#),
+    (
+      "another field above it",
+      "0 = ${b.k}, a.k += 1, a = ${a}, b.k += 2, b = ${a}",
+      r#"{"0":[1],"a":{"k":[1]},"b":{"k":[1]}}"#,
+    ),
+    (
+      "another field between",
+      "0 = ${a.k}, a.k += 1, a = ${b}, b.k += 2, b = ${a}",
+      r#"{"0":[1],"a":{"k":[1]},"b":{"k":[1]}}"#,
+    ),
+    ("an object before it", "0 = ${a.k}, a.k += 1, a = {k += 2} ${a}", r#"{"0":[1],"a":{"k":[1]}}"#),
+    (
+      "an object with an append before it",
+      "0 = ${a.x}, a.x.k += 1, a = {x = {k += 2, z = 3}} ${a}",
+      r#"{"0":{"k":[1],"z":3},"a":{"x":{"k":[1],"z":3}}}"#,
+    ),
+    ("two self-references", "0 = ${a.k}, a.k += 1, a = ${a} ${a}", r#"{"0":[1],"a":{"k":[1]}}"#),
+    (
+      "a layer between two self-references",
+      "a = {x = {k += 1}}, a = ${a}, a = {y = {k += 2}}, a = ${a}",
+      r#"{"a":{"x":{"k":[1]},"y":{"k":[2]}}}"#,
+    ),
+  ]);
+}
+
+/// A lookup that reads the layers below a self-reference once more takes twice the steps for each self-reference. This
+/// document exceeds the default limit then.
+#[test]
+fn a_lookup_reads_the_layers_below_a_self_reference_once() {
+  let resolved = resolve(&format!("a.x.j = 1, {}r = ${{a.x}}", "a = ${a}, ".repeat(15))).expect("within the limit");
+  assert_eq!(resolved.get_int("r.j").expect("the layer at the bottom"), 1);
+}
+
 /// "If a substitution is hidden by a value that could not be merged with it [...] then it is never evaluated"
 /// (`HOCON.md:778-788`).
 #[test]

@@ -410,6 +410,25 @@ def resolve.resolve_verdict.ResolveVerdict.yields_value
   | resolve.resolve_verdict.ResolveVerdict.OmitOptional => ok false
   | resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved => ok false
 
+/-- [fraktor_config_domain::resolve::stack_exhaustion::{fraktor_config_domain::resolve::stack_exhaustion::StackExhaustion}::below]:
+    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 21:2-23:3
+    Visibility: public -/
+def resolve.stack_exhaustion.StackExhaustion.below
+  (place : Std.Usize) : Result resolve.stack_exhaustion.StackExhaustion := do
+  ok { owner := place }
+
+/-- [fraktor_config_domain::resolve::stack_exhaustion::{fraktor_config_domain::resolve::stack_exhaustion::StackExhaustion}::ends]:
+    Source: 'crates/config/domain/src/resolve/stack_exhaustion.rs', lines 28:2-33:3
+    Visibility: public -/
+def resolve.stack_exhaustion.StackExhaustion.ends
+  (self : resolve.stack_exhaustion.StackExhaustion) (stack : Option Std.Usize)
+  :
+  Result Bool
+  := do
+  match stack with
+  | none => ok false
+  | some place => ok (place = self.owner)
+
 /-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::below]:
     Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 20:2-26:3
     Visibility: public -/

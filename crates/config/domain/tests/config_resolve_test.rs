@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186, #3512, #3513).
+//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186, #3512, #3513,
+//! #3531).
 
 use fraktor_config_domain::resolve::{
   CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ObjectCarriers, PathWalk,
-  ReferenceChain, ResolveVerdict, StackWindow, VisitError, VisitStack,
+  ReferenceChain, ResolveVerdict, StackExhaustion, StackWindow, VisitError, VisitStack,
 };
 
 #[test]
@@ -320,5 +321,16 @@ fn a_joined_mark_holds_the_cuts_of_both_parts() {
   };
   for (first, second) in [(&[][..], &[][..]), (&[3], &[]), (&[], &[3]), (&[3, 5], &[1, 4]), (&[1], &[2])] {
     assert_eq!(cut(first).join(cut(second)), cut(&[first, second].concat()), "{first:?} and {second:?}");
+  }
+}
+
+#[test]
+fn a_self_reference_ends_the_merge_stack_it_stands_in_and_no_other() {
+  for owner in [0, 1, 2, 3, usize::MAX - 1, usize::MAX] {
+    let mark = StackExhaustion::below(owner);
+    for place in [0, 1, 2, 3, usize::MAX - 1, usize::MAX] {
+      assert_eq!(mark.ends(Some(place)), place == owner, "the mark of {owner} at the stack of {place}");
+    }
+    assert!(!mark.ends(None), "a concatenation is no merge stack, so the mark of {owner} goes on to the one around it");
   }
 }

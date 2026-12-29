@@ -706,6 +706,8 @@ pub const fn fraktor_config_domain::resolve::ReferenceChain::follow(self, depth:
 pub const fn fraktor_config_domain::resolve::ReferenceChain::new() -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ReferenceChain::reentry_start(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::ReferenceChain::start(self) -> usize	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackExhaustion::below(place: usize) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackExhaustion::ends(self, stack: Option<usize>) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::below(current: usize, len: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
@@ -12894,6 +12896,7 @@ pub struct fraktor_config_domain::resolve::LookupVisibility	config-resolve-domai
 pub struct fraktor_config_domain::resolve::ObjectCarriers	config-resolve-domain
 pub struct fraktor_config_domain::resolve::PathWalk	config-resolve-domain
 pub struct fraktor_config_domain::resolve::ReferenceChain	config-resolve-domain
+pub struct fraktor_config_domain::resolve::StackExhaustion	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
