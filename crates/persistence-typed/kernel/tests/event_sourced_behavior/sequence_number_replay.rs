@@ -614,14 +614,14 @@ fn the_handlers_reject_other_sequence_numbers() {
     Mutant {
       name: "BugEventSeesTheOldNumber",
       run: "handlersTest",
-      edits: &[("readings.append(saw(OnEvent, n))", "readings.append(saw(OnEvent, n - 1))")],
+      edits: &[("val first = s.stateSeqNr + 1", "val first = s.stateSeqNr")],
       violates: ("eventSeesItsNumber", "writeSnapshot"),
       diverges: r#"handlersTest step 2 WriteOne.readings: expected [{"by":{"tag":"OnCommand"},"seqNr":{"tag":"Some","value":0}},{"by":{"tag":"OnEvent"},"seqNr":{"tag":"Some","value":0}}], got [{"by":{"tag":"OnCommand"},"seqNr":{"tag":"Some","value":0}},{"by":{"tag":"OnEvent"},"seqNr":{"tag":"Some","value":1}}]"#,
     },
     Mutant {
       name: "BugBatchSharesTheLastNumber",
       run: "handlersTest",
-      edits: &[("readings.append(saw(OnEvent, n))", "readings.append(saw(OnEvent, last))")],
+      edits: &[("saw(OnEvent, first), saw(OnEvent, first + 1)", "saw(OnEvent, first + 1), saw(OnEvent, first + 1)")],
       violates: ("batchCountsUp", "writeBatch"),
       diverges: r#"handlersTest step 4 WriteBatch.readings: expected [{"by":{"tag":"OnCommand"},"seqNr":{"tag":"Some","value":1}},{"by":{"tag":"OnEvent"},"seqNr":{"tag":"Some","value":3}},{"by":{"tag":"OnEvent"},"seqNr":{"tag":"Some","value":3}}], got [{"by":{"tag":"OnCommand"},"seqNr":{"tag":"Some","value":1}},{"by":{"tag":"OnEvent"},"seqNr":{"tag":"Some","value":2}},{"by":{"tag":"OnEvent"},"seqNr":{"tag":"Some","value":3}}]"#,
     },
@@ -656,7 +656,7 @@ fn the_handlers_reject_other_sequence_numbers() {
     Mutant {
       name: "BugDroppedEventMovesTheNumber",
       run: "adaptedReplayTest",
-      edits: &[("if (events == []) s.stateSeqNr else n", "n")],
+      edits: &[("if (adapted == Dropped) s.stateSeqNr else n", "n")],
       violates: ("droppedEventKeepsTheNumber", "replay"),
       diverges: r#"adaptedReplayTest step 13 Signal.readings: expected [{"by":{"tag":"OnSignal"},"seqNr":{"tag":"Some","value":2}}], got [{"by":{"tag":"OnSignal"},"seqNr":{"tag":"Some","value":1}}]"#,
     },
