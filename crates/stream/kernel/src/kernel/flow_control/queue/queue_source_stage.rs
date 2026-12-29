@@ -30,7 +30,7 @@ use super::{
   QueueError, QueueOfferResult, SourceQueueWithComplete,
 };
 use crate::kernel::{
-  error::{AbruptStageTerminationError, BufferOverflowError, StreamError},
+  error::{BufferOverflowError, StreamDetachedError, StreamError},
   operators::{OverflowStrategy, SharedCore, SourceStage},
   shape::OutletId,
   stage::{callback::FeedbackPromise, CreateContext, OutHandler, StageContext, StageLogic},
@@ -241,7 +241,7 @@ impl<T: Send + 'static> SourceStage for QueueSourceStage<T> {
     logic.set_out_handler(0, Box::new(QueueOutHandler(state)));
     let stop_watch = watch_completion.clone();
     logic.set_post_stop_fallible(move || {
-      stop_watch.complete(Err(StreamError::from_error(AbruptStageTerminationError::new("Stage stopped abruptly"))));
+      stop_watch.complete(Err(StreamError::from_error(StreamDetachedError)));
       Ok(())
     });
     Ok((logic, SourceQueueWithComplete::new(callback, watch_completion)))
