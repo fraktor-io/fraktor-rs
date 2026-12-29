@@ -23,10 +23,11 @@ const fn bound(takes_text: bool, takes_cause: bool) -> ReceivedClass {
 }
 
 #[test]
-fn a_class_without_a_serializer_is_never_rebuilt() {
+fn a_class_that_no_serializer_can_write_is_never_rebuilt() {
   for cause in CAUSES {
     assert_eq!(ThrowableVerdict::of(ReceivedClass::Unknown, cause), ThrowableVerdict::ReplacedUnderItsName);
-    assert_eq!(ThrowableVerdict::of(ReceivedClass::Unbound, cause), ThrowableVerdict::ReplacedUnderNoName);
+    assert_eq!(ThrowableVerdict::of(ReceivedClass::Unbound, cause), ThrowableVerdict::ReplacedUnderItsName);
+    assert_eq!(ThrowableVerdict::of(ReceivedClass::JavaDisabled, cause), ThrowableVerdict::ReplacedUnderNoName);
   }
 }
 

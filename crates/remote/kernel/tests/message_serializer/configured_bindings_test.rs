@@ -28,6 +28,7 @@ use crate::{start_system_with, Fixture};
 
 const ARTERY_MESSAGE: &str = "org.apache.pekko.remote.artery.ArteryMessage";
 const SERIALIZABLE: &str = "java.io.Serializable";
+const THROWABLE: &str = "java.lang.Throwable";
 
 const BYTES: &str = "org.apache.pekko.serialization.ByteArraySerializer";
 const DISABLED_JAVA: &str = "org.apache.pekko.serialization.DisabledJavaSerializer";
@@ -80,6 +81,18 @@ const SERIALIZABLE_ROWS: [&str; 25] = [
   "org.apache.pekko.routing.FromConfig",
   "org.apache.pekko.routing.DefaultResizer",
   "org.apache.pekko.routing.Pool",
+];
+
+/// The failures that `ThrowableTypeRegistry` knows by default. `AskTimeoutException` has no row, and its
+/// superclass `TimeoutException` binds it.
+const FAILURES: [&str; 7] = [
+  "org.apache.pekko.actor.ActorInitializationException",
+  "org.apache.pekko.actor.ActorKilledException",
+  "org.apache.pekko.actor.InvalidActorNameException",
+  "org.apache.pekko.actor.InvalidMessageException",
+  "java.util.concurrent.TimeoutException",
+  "org.apache.pekko.pattern.AskTimeoutException",
+  "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
 ];
 
 /// The rows whose values are not `java.io.Serializable` (`StatusReply.scala:39`, and the JDK class).
@@ -140,6 +153,47 @@ fn without_the_rows_of_remoting_each_serializable_class_has_the_serializer_of_se
 
     let others = OTHER_ROWS.each_ref().map(found);
     assert_eq!(others, OTHER_ROWS.map(|class| (class, Err(SerializationErrorKind::NotSerializable))));
+  }
+}
+
+/// Removes the own rows of the failures, and returns what each of them has then.
+fn failures_without_rows(settings: SerializationSettings) -> [(&'static str, Found); 7] {
+  let settings = FAILURES.iter().fold(settings, |settings, row| settings.with_binding(row, "none"));
+  let fixture = Fixture::of(start_system_with(ActorSystemSetup::empty().with_setup(settings)));
+  FAILURES.map(|class| (class, serializer_of_class(&fixture.serialization, class)))
+}
+
+/// `reference.conf:112` binds `java.lang.Throwable`, which is more specific than `java.io.Serializable`.
+#[test]
+fn a_failure_without_a_row_has_the_java_serializer_whatever_serializable_is_bound_to() {
+  for (settings, _) in fallbacks() {
+    let expected = FAILURES.map(|class| (class, Ok(DISABLED_JAVA.to_owned())));
+    assert_eq!(failures_without_rows(settings), expected);
+  }
+}
+
+/// A setting replaces the row of `java.lang.Throwable`, and `none` leaves the one of its supertype.
+#[test]
+fn a_setting_for_throwable_takes_every_failure_without_a_row() {
+  for (settings, _) in fallbacks() {
+    let expected = FAILURES.map(|class| (class, Ok(BYTES.to_owned())));
+    assert_eq!(failures_without_rows(settings.with_binding(THROWABLE, "bytes")), expected);
+  }
+  for (settings, fallback) in fallbacks() {
+    let expected = FAILURES.map(|class| (class, fallback.clone()));
+    assert_eq!(failures_without_rows(settings.with_binding(THROWABLE, "none")), expected);
+  }
+}
+
+#[test]
+fn a_setting_for_throwable_takes_no_failure_that_remoting_binds() {
+  for throwable in ["java", "bytes", "none"] {
+    let settings = SerializationSettings::default().with_binding(THROWABLE, throwable);
+    let fixture = Fixture::of(start_system_with(ActorSystemSetup::empty().with_setup(settings)));
+    for class in FAILURES {
+      let serializer = serializer_of_class(&fixture.serialization, class);
+      assert_eq!(serializer.as_deref(), Ok("org.apache.pekko.remote.serialization.MiscMessageSerializer"), "{class}");
+    }
   }
 }
 

@@ -30,7 +30,9 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Failure, RestartCause},
   message::Message,
   pattern::StatusReply,
-  serialization::{DeserializeContext, NullSerializer, SerializationError, SerializationErrorKind, SerializerId},
+  serialization::{
+    DeserializeContext, NullSerializer, SerializationError, SerializationErrorKind, SerializerId, Serializers,
+  },
 };
 use fraktor_remote_domain::throwable::{ReceivedCause, ReceivedClass, ThrowableVerdict};
 
@@ -49,8 +51,8 @@ pub(in crate::kernel::serialization) struct ThrowableSupport<'a> {
 
 impl<'a> ThrowableSupport<'a> {
   /// The name of a class that the workspace does not know the name of.
-  const ANY_CLASS: &'static str = "java.lang.Throwable";
-  /// What Pekko calls a class that has no serializer (`ThrowableSupport.scala:82`).
+  const ANY_CLASS: &'static str = ThrowableTypeRegistry::THROWABLE;
+  /// What Pekko calls a class that only the disabled Java serializer takes (`ThrowableSupport.scala:82`).
   const NO_NAME: &'static str = "unknown";
 
   pub(in crate::kernel::serialization) fn new(system: &'a WeakActorSystem) -> Self {
@@ -103,8 +105,8 @@ impl<'a> ThrowableSupport<'a> {
 
   /// Writes the payload of a failure, whose Rust type is named `type_name` if that is known.
   ///
-  /// A failure without a serializer crosses the wire as a [`ThrowableNotSerializableError`]
-  /// (`WrappedPayloadSupport.scala:60-85`).
+  /// A failure that the [`ThrowableTypeRegistry`] does not know, or that only the disabled Java serializer
+  /// takes, crosses the wire as a [`ThrowableNotSerializableError`] (`WrappedPayloadSupport.scala:68-85`).
   pub(in crate::kernel::serialization) fn enclose(
     &self,
     error: &(dyn Error + 'static),
@@ -150,20 +152,15 @@ impl<'a> ThrowableSupport<'a> {
     self.enclose_known(known, failure.message().unwrap_or_default(), failure.cause_name())
   }
 
-  fn enclose_known(
-    &self,
-    known: Option<(Message, &str)>,
-    text: &str,
-    type_name: &str,
-  ) -> Result<Vec<u8>, SerializationError> {
-    let class_name = match known {
-      | Some((message, _)) if self.payloads.serialization()?.find_serializer_for(&message).is_ok() => {
-        return self.payloads.encode(&message);
-      },
-      | Some((_, class_name)) => class_name,
-      | None => type_name,
-    };
-    self.payloads.encode(&Self::replacement(text, class_name))
+  fn enclose_known(&self, known: Option<Message>, text: &str, type_name: &str) -> Result<Vec<u8>, SerializationError> {
+    self.payloads.encode(&known.unwrap_or_else(|| Self::replacement(text, type_name)))
+  }
+
+  /// Returns what crosses the wire instead of a failure that cannot be serialized, or `None` when `message` is
+  /// no failure.
+  pub(in crate::kernel::serialization) fn replacement_of(&self, message: &Message) -> Option<Message> {
+    let class = self.registry.class_of(message)?;
+    class.view(message).map(|error| Self::replacement(&error.to_string(), class.name()))
   }
 
   fn replacement(text: &str, class_name: &str) -> Message {
@@ -213,19 +210,18 @@ impl<'a> ThrowableSupport<'a> {
     Ok(rebuilt.unwrap_or_else(|| Self::replacement(&text, &class_name)))
   }
 
-  /// Returns what the configuration says about a class. Every class without a serializer of its own has
-  /// the disabled Java serializer in Pekko (`reference.conf:112`).
+  /// Returns what the configuration says about a class. By default one without a serializer of its own has the
+  /// disabled Java serializer (`reference.conf:112`).
   fn standing(&self, class: Option<&dyn ThrowableClass>) -> Result<ReceivedClass, SerializationError> {
     let Some(class) = class else {
       return Ok(ReceivedClass::Unknown);
     };
     let serialization = self.payloads.serialization()?;
-    let is_bound =
-      serialization.types().by_name(class.name()).is_some_and(|ty| serialization.serializer_for(ty).is_ok());
-    Ok(if is_bound {
-      ReceivedClass::Bound { takes_text: class.takes_text(), takes_cause: class.takes_cause() }
-    } else {
-      ReceivedClass::Unbound
+    let bound = serialization.types().by_name(class.name()).and_then(|ty| serialization.serializer_for(ty).ok());
+    Ok(match bound {
+      | None => ReceivedClass::Unbound,
+      | Some(serializer) if Serializers::is_disabled_java(serializer.as_ref()) => ReceivedClass::JavaDisabled,
+      | Some(_) => ReceivedClass::Bound { takes_text: class.takes_text(), takes_cause: class.takes_cause() },
     })
   }
 

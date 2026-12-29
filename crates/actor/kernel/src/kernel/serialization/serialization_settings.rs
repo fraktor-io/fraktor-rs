@@ -140,7 +140,7 @@ impl SerializationSettings {
     rows.iter().map(|(key, value)| (String::from(*key), String::from(*value))).collect()
   }
 
-  fn set(entries: &mut Vec<(String, String)>, key: &str, value: &str) {
+  pub(super) fn set(entries: &mut Vec<(String, String)>, key: &str, value: &str) {
     if let Some((_, existing)) = entries.iter_mut().find(|(name, _)| name == key) {
       *existing = String::from(value);
     } else {

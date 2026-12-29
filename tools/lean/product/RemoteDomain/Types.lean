@@ -625,12 +625,13 @@ inductive throwable.received_cause.ReceivedCause where
 | Failure : throwable.received_cause.ReceivedCause
 
 /-- [fraktor_remote_domain::throwable::received_class::ReceivedClass]
-    Source: 'crates/remote/domain/src/throwable/received_class.rs', lines 21:0-33:1
+    Source: 'crates/remote/domain/src/throwable/received_class.rs', lines 21:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive throwable.received_class.ReceivedClass where
 | Unknown : throwable.received_class.ReceivedClass
 | Unbound : throwable.received_class.ReceivedClass
+| JavaDisabled : throwable.received_class.ReceivedClass
 | Bound : Bool → Bool → throwable.received_class.ReceivedClass
 
 /-- [fraktor_remote_domain::throwable::throwable_verdict::ThrowableVerdict]

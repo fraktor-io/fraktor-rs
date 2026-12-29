@@ -16,6 +16,8 @@
 
 //! The actor system and type registry available during construction.
 
+use alloc::{string::String, vec::Vec};
+
 use crate::kernel::actor::actor_system::ActorSystem;
 
 use super::super::{SerializableTypes, SerializationSettings, SerializerId};
@@ -25,6 +27,7 @@ pub struct SerializerFactoryContext<'a> {
   pub(in super::super) system: &'a mut ActorSystem,
   pub(in super::super) types: &'a mut SerializableTypes,
   pub(in super::super) settings: &'a SerializationSettings,
+  pub(in super::super) reference_bindings: Vec<(String, String)>,
 }
 
 impl SerializerFactoryContext<'_> {
@@ -46,6 +49,17 @@ impl SerializerFactoryContext<'_> {
   /// binds its own defaults directly must therefore leave out the types that have a setting.
   pub fn binding_from_config(&self, type_name: &str) -> Option<&str> {
     self.settings.binding(type_name)
+  }
+
+  /// Binds a type to a serializer by its alias, as a row of `serialization-bindings` in the `reference.conf`
+  /// of a module does. A setting for `type_name` replaces the row, and so does a later row for the same type.
+  ///
+  /// The alias can be one of the settings, such as `"java"`, which no factory has a serializer for. The start
+  /// of the actor system fails when `type_name` or `alias` is not known by the end of the setup.
+  pub fn add_reference_binding(&mut self, type_name: &str, alias: &str) {
+    if self.settings.binding(type_name).is_none() {
+      SerializationSettings::set(&mut self.reference_bindings, type_name, alias);
+    }
   }
 
   /// Borrows the type registry so a factory can declare its message types.

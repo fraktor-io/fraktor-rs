@@ -20,12 +20,24 @@ use alloc::{borrow::Cow, format, string::String};
 
 use crate::kernel::message::Message;
 
-use super::{SerializableTypes, SerializationError, SerializationErrorKind, Serializer};
+use super::{
+  serializer_lookup::DisabledJavaSerializer, SerializableTypes, SerializationError, SerializationErrorKind, Serializer,
+};
 
 /// Functions shared by callers of the serialization interfaces.
 pub struct Serializers;
 
 impl Serializers {
+  /// Returns whether `serializer` stands where Pekko has its `DisabledJavaSerializer`, which refuses every
+  /// message.
+  ///
+  /// Pekko asks this of the serializer of an enclosed failure, and sends a replacement instead
+  /// (`WrappedPayloadSupport.scala:69`).
+  #[must_use]
+  pub fn is_disabled_java(serializer: &dyn Serializer) -> bool {
+    DisabledJavaSerializer::is_java(serializer)
+  }
+
   /// Computes the manifest to send with a message.
   ///
   /// A string-manifest serializer supplies its own manifest. A serializer

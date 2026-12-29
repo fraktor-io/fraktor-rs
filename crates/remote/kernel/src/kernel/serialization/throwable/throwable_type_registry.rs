@@ -102,6 +102,8 @@ pub struct ThrowableTypeRegistry {
 
 impl ThrowableTypeRegistry {
   const NOT_SERIALIZABLE: &'static str = "org.apache.pekko.remote.serialization.ThrowableNotSerializableException";
+  /// The parent of every failure.
+  pub(in crate::kernel::serialization) const THROWABLE: &'static str = "java.lang.Throwable";
   const TIMEOUT: &'static str = "java.util.concurrent.TimeoutException";
 
   /// Registers `T` as the class `name`, whose superclass and interfaces are `parents`. `from_text` is
@@ -185,14 +187,20 @@ impl ThrowableTypeRegistry {
     self
   }
 
-  /// Names the types in `types`.
+  /// Names the types in `types`, each as a subtype of `java.lang.Throwable`.
   pub(in crate::kernel::serialization) fn register_in(&self, types: &mut SerializableTypes) {
     for class in &self.classes {
       class.register_in(types);
     }
+    if types.by_name(Self::THROWABLE).is_none() {
+      types.register_abstract(Self::THROWABLE);
+    }
     // A parent may be a type that is registered after its subclass.
     for class in &self.classes {
       class.declare_parents_in(types);
+      if class.name() != Self::THROWABLE {
+        types.declare_subclass(class.name(), Self::THROWABLE);
+      }
     }
   }
 
@@ -204,9 +212,9 @@ impl ThrowableTypeRegistry {
     self.classes.iter().map(Arc::as_ref).find(|class| class.view(message).is_some())
   }
 
-  /// Returns the message that `convert` makes of the failure, and the name of its class.
-  pub(super) fn find(&self, convert: impl Fn(&dyn ThrowableClass) -> Option<Message>) -> Option<(Message, &str)> {
-    self.classes.iter().find_map(|class| convert(class.as_ref()).map(|message| (message, class.name())))
+  /// Returns the message that `convert` makes of the failure.
+  pub(super) fn find(&self, convert: impl Fn(&dyn ThrowableClass) -> Option<Message>) -> Option<Message> {
+    self.classes.iter().find_map(|class| convert(class.as_ref()))
   }
 }
 

@@ -382,24 +382,17 @@ fn config(step: &str) -> Config<RunConfig> {
   }
 }
 
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn remote_throwable_matches_quint_spec() {
+fn assert_matches_the_spec(is_cached: bool) {
   let (driver, log) = drive("step", Harness::new());
-  let outcome = if is_cache_mode() {
-    replay_cached(driver, "remote_throwable_contract/step")
-  } else {
-    run_test(driver, config("step"))
-  };
+  let outcome =
+    if is_cached { replay_cached(driver, "remote_throwable_contract/step") } else { run_test(driver, config("step")) };
   let actions = log.assert_followed(outcome);
   assert_eq!(actions, ["init", "arrive", "read", "resend", "write", "writeDone"].map(str::to_owned).into());
 }
 
 /// Every walk below breaks one rule. The replay must stop at the action that breaks it, and only on
 /// what the rule governs.
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn remote_throwable_rejects_each_mutant() {
+fn assert_rejects_each_mutant(is_cached: bool) {
   for (step, action, governed) in [
     ("mutantStepReadRefusesStrangers", "mutantReadRefusesStrangers", "state.outcome"),
     ("mutantStepReadBuildsUnbound", "mutantReadBuildsUnbound", "state.outcome"),
@@ -413,7 +406,29 @@ fn remote_throwable_rejects_each_mutant() {
   ] {
     let (driver, log) = drive(step, Harness::new());
     let entry_id = format!("remote_throwable_contract/{step}");
-    let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(step)) };
+    let outcome = if is_cached { replay_cached(driver, &entry_id) } else { run_test(driver, config(step)) };
     log.assert_rejected(outcome, &[action], &[governed]);
   }
+}
+
+#[test]
+fn failures_follow_the_cached_walks() {
+  assert_matches_the_spec(true);
+}
+
+#[test]
+fn failures_differ_from_each_mutant_in_the_cached_walks() {
+  assert_rejects_each_mutant(true);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_throwable_matches_quint_spec() {
+  assert_matches_the_spec(is_cache_mode());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_throwable_rejects_each_mutant() {
+  assert_rejects_each_mutant(is_cache_mode());
 }
