@@ -57,9 +57,9 @@ mod tests;
 ///
 /// Mirrors `org.apache.pekko.actor.ActorRefProvider`
 /// (`ActorRefProvider.scala:41-192`). Every system has one, by default the
-/// [`LocalActorRefProvider`](crate::kernel::actor::actor_ref_provider::LocalActorRefProvider).
+/// [`LocalActorRefProvider`].
 /// Another provider keeps the local one its
-/// [`ActorRefProviderFactory`](crate::kernel::actor::actor_ref_provider::ActorRefProviderFactory)
+/// [`ActorRefProviderFactory`]
 /// receives and hands on to it what concerns this system, as
 /// `RemoteActorRefProvider` does with its `local`
 /// (`RemoteActorRefProvider.scala:192-198`).

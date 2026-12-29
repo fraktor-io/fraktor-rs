@@ -240,7 +240,7 @@ impl ActorSystem {
   /// `ConfigurationException` for a configuration that fails
   /// verification. The name is free again once the actor that holds it
   /// has stopped. The port returns these refusals as one
-  /// [`ActorCreationError`](crate::kernel::actor::error::ActorCreationError).
+  /// [`ActorCreationError`].
   ///
   /// The name is taken as an [`ActorNameArg`]: a reference to a
   /// type that implements `AsRef<str>` is the name, and `None` (an
@@ -252,7 +252,7 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`](crate::kernel::actor::error::ActorCreationError)
+  /// Returns [`ActorCreationError`]
   /// when the name, system state, or configuration is refused.
   pub fn actor_of_named<'name>(
     &mut self,
@@ -284,7 +284,7 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`](crate::kernel::actor::error::ActorCreationError)
+  /// Returns [`ActorCreationError`]
   /// when the name, system state, or configuration is refused.
   pub fn try_actor_of(&mut self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError> {
     Executor::lend(&self.executor, |executor| executor.try_attach_user(props, name))

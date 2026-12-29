@@ -42,7 +42,7 @@ use crate::kernel::message::Message;
 /// Mirrors `org.apache.pekko.actor.DeadLetter`: it carries the message that
 /// was not delivered, the actor that sent it, and the actor it was addressed
 /// to. The event stream publishes it on the `DeadLetter` channel, which is
-/// also a channel of [`AllDeadLetters`](AllDeadLetters).
+/// also a channel of [`AllDeadLetters`].
 #[derive(Clone)]
 pub struct DeadLetter {
   message: Message,
