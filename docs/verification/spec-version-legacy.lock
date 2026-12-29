@@ -462,7 +462,6 @@ crates/stream/kernel/specs/interface/blueprint_reuse_factories_contract.qnt
 crates/stream/kernel/specs/interface/blueprint_reuse_runs_contract.qnt
 crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt
 crates/stream/kernel/specs/interface/boundary_demand_contract.qnt
-crates/stream/kernel/specs/interface/bounded_queue_contract.qnt
 crates/stream/kernel/specs/interface/broadcast_hub_contract.qnt  # moved from crates/stream/bundle/specs/interface/broadcast_hub_contract.qnt
 crates/stream/kernel/specs/interface/byte_reader_integers_contract.qnt
 crates/stream/kernel/specs/interface/byte_reader_le_contract.qnt

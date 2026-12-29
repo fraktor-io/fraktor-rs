@@ -28,10 +28,10 @@
     ならば 1つ目は保留になって後で Enqueued になり、2つ目は IllegalStateException で失敗する
 
   @SCN-SBQ-005 @EARS-SBQ-007 @EARS-SBQ-010 @status:reverse-draft
-  シナリオ: callback の中の offer は後に回って保留になり、complete は buffer と保留を渡し終えてから完了する
+  シナリオ: callback の中の offer は入れ子にならず次の入力として処理されて保留になり、complete は buffer と保留を渡し終えてから完了する
     前提 Source.queue（maxBuffer 1、Backpressure、maxConcurrentOffers 1）が空で、下流の需要が無い
     もし 1つ目の offer を処理している間にその結果の callback の中で offer し、続けてそれを処理し、complete を呼んでから下流が2回 pull する
-    ならば 1つ目は buffer に入り、callback の中の offer は後の入力として処理されて保留になり、2つの要素が届いてから完了する
+    ならば 1つ目は buffer に入り、callback の中の offer は、ステージの中から呼ばれたので待っている入力より先に、次の入力として処理されて保留になり、2つの要素が届いてから完了する
 
   @SCN-SBQ-006 @EARS-SBQ-009 @status:reverse-draft
   シナリオ: 失敗・Fail の溢れ・materializer の停止で watchCompletion が失敗する
@@ -50,3 +50,9 @@
     前提 Source.queue の buffer に要素が1つあり、下流の需要が無い
     もし ステージが Completion を処理して終了処理中になった後に offer を処理し、その後に下流が pull する
     ならば 後の offer は Dropped で解決され、buffer の要素が届いてから完了する
+
+  @SCN-SBQ-009 @EARS-SBQ-012 @status:reverse-draft
+  シナリオ: 下流の失敗・取り消し・materializer の停止の後の offer は、その原因を返す
+    前提 BoundedSourceQueue が稼働している
+    もし 後ろのステージが ex で失敗するか、下流が理由なしで取り消すか、materializer が停止し、その後に offer する
+    ならば offer はそれぞれ Failure(ex)、Failure(NoMoreElementsNeeded)、Failure(StreamDetachedException) を返す

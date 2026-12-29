@@ -17,6 +17,10 @@
 //! Reusable stage blueprint for `Source.queue(bufferSize, overflowStrategy, maxConcurrentOffers)`
 //! (`QueueSource.scala:42-237`).
 
+#[cfg(test)]
+#[path = "queue_source_stage_test.rs"]
+mod tests;
+
 use alloc::{boxed::Box, collections::VecDeque, vec};
 use core::marker::PhantomData;
 

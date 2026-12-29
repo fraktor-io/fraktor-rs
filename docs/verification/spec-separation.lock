@@ -314,7 +314,6 @@ crates/stream/kernel/specs/interface/async_island_boundary_contract.qnt  # moved
 crates/stream/kernel/specs/interface/attributes_resolution_contract.qnt  # moved from crates/stream/kernel/specs/attributes_resolution.qnt
 crates/stream/kernel/specs/interface/basic_sources_sinks_contract.qnt  # moved from crates/stream/kernel/specs/basic_sources_sinks.qnt
 crates/stream/kernel/specs/interface/boundary_demand_contract.qnt  # moved from crates/stream/kernel/specs/boundary_demand.qnt
-crates/stream/kernel/specs/interface/bounded_queue_contract.qnt  # moved from crates/stream/kernel/specs/bounded_queue.qnt
 crates/stream/kernel/specs/interface/byte_reader_le_contract.qnt  # moved from crates/stream/kernel/specs/byte_reader_le.qnt
 crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt  # moved from crates/stream/kernel/specs/cancellation_lifecycle.qnt
 crates/stream/kernel/specs/interface/concat_interleave_orelse_contract.qnt  # moved from crates/stream/kernel/specs/concat_interleave_orelse.qnt
