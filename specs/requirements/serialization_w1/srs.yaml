@@ -150,3 +150,43 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:275-296
       - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:32-32
       - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:177-177
+  - id: SRS-SER-018
+    parent: SRS-SER-000
+    title: Choice among several bindings
+    description: A type takes the serializer of its most specific binding, and of unrelated ones the first. The Java serializer steps back behind any other, and a choice among several others is logged. The first answer for a type stays.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:304-370
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:510-523
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:186-191
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:206-246
+  - id: SRS-SER-019
+    parent: SRS-SER-000
+    title: Warning about the Java serializer
+    description: The first lookup that gives a type the Java serializer logs a warning marked SECURITY, unless a setting or the type exempts it.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:352-362
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:575-600
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:475-479
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:542-592
+  - id: SRS-SER-020
+    parent: SRS-SER-000
+    title: Warning about a foreign serializer
+    description: A serializer that Pekko does not implement is logged with a warning when it takes a type of Pekko.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:474-474
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:484-495
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:292-296
+  - id: SRS-SER-021
+    parent: SRS-SER-000
+    title: Disabled Java serialization
+    description: Subtypes of java.io.Serializable are bound to DisabledJavaSerializer, which has the identifier of the Java serializer and refuses every message in both directions.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:384-392
+      - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:379-430
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:397-399
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:420-423
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala:199-213

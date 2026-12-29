@@ -294,7 +294,12 @@ pub const fn fraktor_actor_domain::routing::UnderutilizationSnapshot::highest_ut
 pub const fn fraktor_actor_domain::routing::UnderutilizationSnapshot::new(start_nanos: u64, highest_utilization: u32) -> Self	data-value
 pub const fn fraktor_actor_domain::routing::UnderutilizationSnapshot::start_nanos(&self) -> u64	data-value
 pub const fn fraktor_actor_domain::routing::effective_pool_size_change(current_size: i32, change: i32) -> i32	router-pool-size-change
+pub const fn fraktor_actor_domain::serialization::BindingCandidates::of(count: usize, first_is_most_specific: bool, same_serializer: bool) -> Self	serialization-binding-choice
+pub const fn fraktor_actor_domain::serialization::BindingChoice::decide(all: BindingCandidates, not_java: BindingCandidates) -> Self	serialization-binding-choice
 pub const fn fraktor_actor_domain::serialization::SerializerIdVerdict::decide(same_instance: Option<bool>) -> Self	serialization-id-claim
+pub const fn fraktor_actor_domain::serialization::SerializerWarnings::is_foreign_due(pekko_class: bool, pekko_serializer: bool) -> bool	serialization-java-warning
+pub const fn fraktor_actor_domain::serialization::SerializerWarnings::is_java_due(self, java_serializer: bool, exempt_name: bool, no_verification_needed: bool) -> bool	serialization-java-warning
+pub const fn fraktor_actor_domain::serialization::SerializerWarnings::new(java_usage: bool, no_verification: bool) -> Self	serialization-java-warning
 pub const fn fraktor_actor_domain::supervision::HookOutcomeResolution::is_failed(self) -> bool	hook-failed
 pub const fn fraktor_actor_domain::supervision::HookOutcomeResolution::resolve(caught_panic: bool, returned_error: bool, has_death_pact: bool) -> Self	hook-outcome
 pub const fn fraktor_actor_domain::supervision::InitializationWrapperKind::wraps_start(self) -> bool	supervision-decision
@@ -515,6 +520,8 @@ pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::n
 pub const fn fraktor_actor_kernel::kernel::serialization::Serialization::max_nesting_depth(&self) -> u32	serialization-nesting-bound
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_max_nesting_depth(mut self, max_nesting_depth: u32) -> Self	serialization-nesting-bound
+pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_warn_about_java_serializer_usage(mut self, enabled: bool) -> Self	serialization-java-warning
+pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_warn_on_no_serialization_verification(mut self, enabled: bool) -> Self	serialization-java-warning
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(self) -> i32	data-value
 pub const fn fraktor_actor_kernel::kernel::sync::CriticalU64::new(initial: u64) -> Self	critical-u64
@@ -2726,6 +2733,8 @@ pub enum fraktor_actor_domain::routing::SelectedRouteeShape	router-selection
 pub enum fraktor_actor_domain::routing::SelectedRouteeVerdict	router-selection
 pub enum fraktor_actor_domain::routing::SmallestMailboxChoice	smallest-mailbox-routing
 pub enum fraktor_actor_domain::routing::TailChoppingStep	gap-actor-domain
+pub enum fraktor_actor_domain::serialization::BindingCandidates	serialization-binding-choice
+pub enum fraktor_actor_domain::serialization::BindingChoice	serialization-binding-choice
 pub enum fraktor_actor_domain::serialization::SerializerIdVerdict	serialization-id-claim
 pub enum fraktor_actor_domain::supervision::HookOutcomeResolution	gap-actor-domain
 pub enum fraktor_actor_domain::supervision::InitializationWrapperKind	supervision-decision
@@ -9398,6 +9407,14 @@ pub fraktor_actor_domain::routing::SmallestMailboxChoice::Routee(usize)	smallest
 pub fraktor_actor_domain::routing::TailChoppingStep::AlreadyCompleted	gap-actor-domain
 pub fraktor_actor_domain::routing::TailChoppingStep::Exhausted	gap-actor-domain
 pub fraktor_actor_domain::routing::TailChoppingStep::SendTo(usize)	gap-actor-domain
+pub fraktor_actor_domain::serialization::BindingCandidates::Ambiguous	serialization-binding-choice
+pub fraktor_actor_domain::serialization::BindingCandidates::Nothing	serialization-binding-choice
+pub fraktor_actor_domain::serialization::BindingCandidates::Unique	serialization-binding-choice
+pub fraktor_actor_domain::serialization::BindingChoice::First	serialization-binding-choice
+pub fraktor_actor_domain::serialization::BindingChoice::FirstNotJava	serialization-binding-choice
+pub fraktor_actor_domain::serialization::BindingChoice::FirstNotJavaOfSeveral	serialization-binding-choice
+pub fraktor_actor_domain::serialization::BindingChoice::NoBinding	serialization-binding-choice
+pub fraktor_actor_domain::serialization::BindingChoice::OnlyJava	serialization-binding-choice
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::AlreadySame	serialization-id-claim
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::Conflict	serialization-id-claim
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::Insert	serialization-id-claim
@@ -12622,6 +12639,7 @@ pub struct fraktor_actor_domain::routing::ResizerBounds	gap-actor-domain
 pub struct fraktor_actor_domain::routing::SmallestMailboxScan	smallest-mailbox-routing
 pub struct fraktor_actor_domain::routing::TailChoppingSchedule	gap-actor-domain
 pub struct fraktor_actor_domain::routing::UnderutilizationSnapshot	data-value
+pub struct fraktor_actor_domain::serialization::SerializerWarnings	serialization-java-warning
 pub struct fraktor_actor_domain::supervision::RestartHistory	gap-actor-domain
 pub struct fraktor_actor_domain::supervision::RetryLimit	gap-actor-domain
 pub struct fraktor_actor_domain::supervision::StrategySelectionInput	supervision-decision

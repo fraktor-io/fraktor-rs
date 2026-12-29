@@ -434,6 +434,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "router_resizer_start_mbt_test",
       "--test",
+      "serialization_bindings_mbt_test",
+      "--test",
       "pinned_dispatcher_life_mbt_test",
       "--test",
       "dispatcher_named_execution_context_mbt_test",

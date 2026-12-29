@@ -199,3 +199,43 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:122-122
       - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:139-145
       - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:179-186
+  - id: EARS-SER-024
+    parent: SRS-SER-018
+    pattern: event_driven
+    text: When a serializer is looked up for a type that several bindings cover, the Serialization service shall choose the most specific binding, then the first configured one that is not of the Java serializer, and warn when several others are left.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:304-370
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:510-523
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:186-191
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:206-246
+  - id: EARS-SER-025
+    parent: SRS-SER-019
+    pattern: event_driven
+    text: When a type outside org.apache.pekko and java.lang takes the Java serializer for the first time, the Serialization service shall log 1 warning, unless warn-about-java-serializer-usage is off or warn-on-no-serialization-verification is off and the type needs no verification.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:352-362
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:575-600
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:475-479
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:542-592
+  - id: EARS-SER-026
+    parent: SRS-SER-020
+    pattern: event_driven
+    text: When a type of org.apache.pekko takes a serializer from outside that package, the Serialization service shall log a warning.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:474-474
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:484-495
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:292-296
+  - id: EARS-SER-027
+    parent: SRS-SER-021
+    pattern: unwanted
+    text: If a message is written with the Java serializer or bytes with its identifier are read, then the DisabledJavaSerializer shall log a warning marked SECURITY and return a JavaSerializationDisabled failure.
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:384-392
+      - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:379-430
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:397-399
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:420-423
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala:199-213

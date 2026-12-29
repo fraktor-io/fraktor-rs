@@ -145,3 +145,27 @@ Feature: Creation of the serialization extension and default byte array bindings
     Given primitive serializers and an absent value exist
     When the serializers attempt to write the absent value to byte arrays and buffers
     Then Long and Int write 0, String and ByteString return NullPointer, and Boolean returns IllegalArgument
+
+  @SCN-SER-025 @EARS-SER-024 @status:reverse-draft
+  Scenario: Look up a type that several bindings cover
+    Given the serializers of SerializeSpec are bound to its marker interfaces and classes
+    When the serializer of a type below them is looked up
+    Then the most specific binding is chosen, the Java serializer steps back, and two unrelated bindings give 1 warning
+
+  @SCN-SER-026 @EARS-SER-025 @status:reverse-draft
+  Scenario: Look up types that take the Java serializer
+    Given java.math.BigDecimal and a type that needs no verification are subtypes of java.io.Serializable
+    When their serializers are looked up with each verification setting
+    Then each lookup that is not exempt is warned about once
+
+  @SCN-SER-027 @EARS-SER-026 @status:reverse-draft
+  Scenario: Serialize a Pekko message with a foreign serializer
+    Given a serializer from outside org.apache.pekko is bound to a type of Pekko
+    When a message of a subtype is serialized
+    Then 1 warning names the serializer and the type
+
+  @SCN-SER-028 @EARS-SER-027 @status:reverse-draft
+  Scenario: Read and write with the disabled Java serializer
+    Given a type is a subtype of java.io.Serializable and has no other binding
+    When a message of the type is written and bytes with identifier 1 are read
+    Then each attempt is warned about and returns JavaSerializationDisabled

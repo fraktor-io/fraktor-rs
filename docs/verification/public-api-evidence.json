@@ -9333,5 +9333,35 @@
       "crates/remote/kernel/tests/artery_codec_stages_spec.rs#encoder_stage_asks_no_text_of_a_sent_message_without_debug_logging"
     ],
     "scope": "The debug entry of the encoder for each sent message. Tests cover its text, that both log-sent-messages and debug logging at the start of the stage are needed, and that a message is not asked for its text otherwise."
+  },
+  "serialization-binding-choice": {
+    "lean": [
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#candidates_are_unique_or_ambiguous",
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#choice_refines_lookup",
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#java_steps_back"
+    ],
+    "mbt": [
+      "serialization-bindings"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt#javaStepsBack",
+      "crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt#mostSpecificWins",
+      "crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt#severalAreTold"
+    ],
+    "scope": "The serializer that a type takes from the bindings that cover it, for every list of bindings, and the warning about several of them."
+  },
+  "serialization-java-warning": {
+    "lean": [
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#java_warning_refines",
+      "tools/lean/product/SerializationVerdicts/Proofs.lean#foreign_warning_refines"
+    ],
+    "mbt": [
+      "serialization-bindings"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt#javaUseIsTold",
+      "crates/actor/kernel/specs/interface/serialization_bindings_contract.qnt#noVerificationIsExemptWhenOff"
+    ],
+    "scope": "The warnings about the Java serializer and about a serializer from outside Pekko, for every setting and class."
   }
 }

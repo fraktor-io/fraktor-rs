@@ -18,11 +18,7 @@ use std::panic::{catch_unwind, UnwindSafe};
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
-  message::Message,
-  serialization::{DeserializeContext, SerializableType, SerializationError, Serializer, SerializerId},
-};
+use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, setup::ActorSystemSetup};
 
 pub fn start(name: &str, setup: ActorSystemSetup) -> ActorSystem {
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
@@ -34,37 +30,4 @@ pub fn startup_failure(start: impl FnOnce() -> ActorSystem + UnwindSafe) -> Stri
     | Err(failure) => failure,
   };
   failure.downcast::<String>().map(|value| *value).expect("actor system startup panic message")
-}
-
-pub struct TestSerializer(pub SerializerId, pub &'static str);
-
-impl Serializer for TestSerializer {
-  fn identifier(&self) -> SerializerId {
-    self.0
-  }
-
-  fn class_name(&self) -> &str {
-    self.1
-  }
-
-  fn include_manifest(&self) -> bool {
-    false
-  }
-
-  fn to_binary(&self, _message: &Message) -> Result<Vec<u8>, SerializationError> {
-    Ok(Vec::new())
-  }
-
-  fn deserialize_binary(
-    &self,
-    _bytes: &[u8],
-    _manifest: Option<&SerializableType>,
-    _cx: &mut DeserializeContext<'_>,
-  ) -> Result<Message, SerializationError> {
-    Ok(Message::new(()))
-  }
-}
-
-pub fn serializer(id: i32, name: &'static str) -> Arc<dyn Serializer> {
-  Arc::new(TestSerializer(SerializerId::new(id), name))
 }
