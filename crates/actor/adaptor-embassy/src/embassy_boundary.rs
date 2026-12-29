@@ -109,6 +109,12 @@ impl ShardBoundary for EmbassyBoundary {
     None
   }
 
+  /// The one executor of the host brings the end of the system about, so a caller that
+  /// waited for it would wait for itself.
+  fn may_block_caller(&self) -> bool {
+    false
+  }
+
   fn post(&self, envelope: Envelope) {
     let rejected = critical_section::with(|cs| {
       let mut queue = self.queue.borrow_ref_mut(cs);

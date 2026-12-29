@@ -118,6 +118,9 @@ pub const fn fraktor_actor_domain::actor::number_setting::NumberEquality::decide
 pub const fn fraktor_actor_domain::actor::number_setting::NumberSpelling::scan(spelling: &[u8]) -> Self	deploy-setting-numbers
 pub const fn fraktor_actor_domain::actor::number_setting::NumberValue::is_same(self, other: Self) -> bool	deploy-setting-numbers
 pub const fn fraktor_actor_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
+pub const fn fraktor_actor_domain::actor_system::CallerContext::from_host(may_block: Option<bool>) -> Self	caller-context
+pub const fn fraktor_actor_domain::actor_system::CallerContext::may_block(self, boundary_permits: bool) -> bool	caller-context
+pub const fn fraktor_actor_domain::actor_system::CallerContext::may_run_ready_work(self, inside_own_work: bool) -> bool	caller-context
 pub const fn fraktor_actor_domain::actor_system::RuntimeChoice::decide(has_runtime_setup: bool, default_runtime_count: usize, has_explicit_boundary: bool) -> Self	runtime-choice
 pub const fn fraktor_actor_domain::actor_system::SystemDropDecision::decide(input: SystemDropInput) -> Self	system-drop-decision
 pub const fn fraktor_actor_domain::actor_system::SystemRunner::classify(driver_attached: bool, fully_pooled: bool, runs_off_thread: bool) -> Self	system-drop-decision
@@ -2819,6 +2822,7 @@ pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase	sy
 pub enum fraktor_actor_domain::actor::number_setting::NumberEquality	deploy-setting-numbers
 pub enum fraktor_actor_domain::actor::number_setting::NumberSpelling	deploy-setting-numbers
 pub enum fraktor_actor_domain::actor::number_setting::NumberValue	deploy-setting-numbers
+pub enum fraktor_actor_domain::actor_system::CallerContext	caller-context
 pub enum fraktor_actor_domain::actor_system::RuntimeChoice	runtime-choice
 pub enum fraktor_actor_domain::actor_system::SystemDropDecision	system-drop-decision
 pub enum fraktor_actor_domain::actor_system::SystemRunner	system-drop-decision
@@ -3549,6 +3553,7 @@ pub fn fraktor_actor_adaptor_tokio::TokioChannel::signal(&self) -> Arc<TokioSign
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::wake_signal(&self) -> Arc<dyn WakeSignal>	tokio-channel
 pub fn fraktor_actor_adaptor_tokio::TokioClock::new(handle: &Handle) -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_tokio::TokioSignal::new() -> Self	tokio-signal
+pub fn fraktor_actor_adaptor_tokio::TokioSpawner::caller_may_block() -> Option<bool>	caller-context
 pub fn fraktor_actor_adaptor_tokio::TokioSpawner::new(handle: &Handle) -> Self	tokio-spawner
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::close(&self)	tokio-tick-driver
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::start<S: SchedulerTick + 'static>(handle: &Handle, scheduler: Arc<S>) -> Self	tokio-tick-driver
@@ -4868,6 +4873,7 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::failure_catcher(&s
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::has_pending(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::is_closed(&self) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::may_block_caller(&self) -> bool	caller-context
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::monotonic_time(&self) -> Option<Duration>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll(&self) -> Option<Envelope>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll_within(&self, max: Duration) -> Option<Envelope>	gap-actor-executor
@@ -5291,6 +5297,7 @@ pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned_with_setting
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor>	dispatcher-fallback-executor
 pub fn fraktor_actor_port::DispatcherExecutorFactory::makes_thread_pool(&self, settings: &ExecutorSettings) -> bool	pinned-dispatcher-life
 pub fn fraktor_actor_port::DispatcherExecutorFactory::numbered_by(&self, _numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>>	thread-names
+pub fn fraktor_actor_port::ExecutionHost::caller_may_block(&self) -> Option<bool>	caller-context
 pub fn fraktor_actor_port::ExecutionHost::capture_stack_trace(&self) -> Option<Box<dyn Display + Send + Sync>>	std-out-logger-format
 pub fn fraktor_actor_port::ExecutionHost::catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::context_id(&self) -> Option<usize>	gap-ports
@@ -9463,13 +9470,16 @@ pub fraktor_actor_domain::actor::number_setting::NumberSpelling::Integer	deploy-
 pub fraktor_actor_domain::actor::number_setting::NumberSpelling::Text	deploy-setting-numbers
 pub fraktor_actor_domain::actor::number_setting::NumberValue::Double(u64)	deploy-setting-numbers
 pub fraktor_actor_domain::actor::number_setting::NumberValue::Integer(i64)	deploy-setting-numbers
+pub fraktor_actor_domain::actor_system::CallerContext::Async	caller-context
+pub fraktor_actor_domain::actor_system::CallerContext::Blocking	caller-context
+pub fraktor_actor_domain::actor_system::CallerContext::Unknown	caller-context
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseAmbiguousDefault	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseBoth	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseNoDefault	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::UseBoundary	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::UseDefault	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::UseSetup	runtime-choice
-pub fraktor_actor_domain::actor_system::SystemDropDecision::DriveHere	system-drop-decision
+pub fraktor_actor_domain::actor_system::SystemDropDecision::DriveHere { waits: bool }	system-drop-decision
 pub fraktor_actor_domain::actor_system::SystemDropDecision::HandOver	system-drop-decision
 pub fraktor_actor_domain::actor_system::SystemDropDecision::WaitForPool	system-drop-decision
 pub fraktor_actor_domain::actor_system::SystemDropInput::caller_may_block: bool	system-drop-decision

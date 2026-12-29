@@ -24,7 +24,7 @@ use std::{
     mpsc, Arc, Mutex,
   },
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -451,7 +451,12 @@ fn a_load_failure_after_the_end_of_the_system_does_not_panic() {
   let weak = system.downgrade();
   let write = write_to_log(&weak, "std.local-snapshot");
   drop(system);
-  assert!(weak.event_stream().is_none(), "the receiver does not keep the system");
+  // The threads of the dispatchers finish the end of a dropped system.
+  let end = Instant::now() + dilated(Duration::from_secs(10));
+  while weak.event_stream().is_some() {
+    assert!(Instant::now() < end, "the receiver does not keep the system");
+    thread::yield_now();
+  }
   let error = io::Error::from_raw_os_error(2);
   let failure = SnapshotLoadFailure {
     persistence_id: "orders",

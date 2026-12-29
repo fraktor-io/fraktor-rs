@@ -419,6 +419,15 @@
     ],
     "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
   },
+  "caller-context": {
+    "lean": [
+      "tools/lean/product/SystemDropDecision/Proofs.lean#from_host_total",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#may_block_iff",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#may_run_ready_work_iff",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#waits_only_where_confirmed"
+    ],
+    "scope": "Whether the thread that drops an actor system may wait for its end (#3601). Lean proves for every answer of the host and of the boundary that only a confirmed thread waits."
+  },
   "cluster-sharding-coordinator-state": {
     "lean": [
       "tools/lean/product/ClusterShardingDomain/CoordinatorProofs.lean#first_state_consistent",
@@ -6444,7 +6453,8 @@
       "tools/lean/product/SystemDropDecision/Proofs.lean#never_waits_in_runtime",
       "tools/lean/product/SystemDropDecision/Proofs.lean#hand_over_iff",
       "tools/lean/product/SystemDropDecision/Proofs.lean#hand_over_has_runner",
-      "tools/lean/product/SystemDropDecision/Proofs.lean#caller_drives_here"
+      "tools/lean/product/SystemDropDecision/Proofs.lean#caller_drives_here",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#drives_and_waits_iff"
     ],
     "scope": "Who runs an actor system, and what the drop of its last handle does with its end. Lean proves for all three runners and every value of the flags that the drop waits exactly where the end can still come, hands the system over only to a runner that exists, and drives it here only when its caller runs it."
   },

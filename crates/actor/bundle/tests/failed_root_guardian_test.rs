@@ -331,6 +331,7 @@ fn a_failed_system_that_its_actor_drops_closes_once_the_actor_has_stopped() {
 
   assert_returns(move || weak.run_until_idle());
 
-  assert_eq!(log.entries(), ["dropped by the close"]);
+  // A thread of the boundary ends the system, because the actor must not.
+  wait_until("the system closes", || log.entries() == ["dropped by the close"]);
   assert_eq!(end.result(), None);
 }

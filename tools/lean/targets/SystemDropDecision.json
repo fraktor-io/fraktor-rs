@@ -1,5 +1,6 @@
 {
   "rust_paths": [
+    "crates/actor/domain/src/actor_system/caller_context.rs",
     "crates/actor/domain/src/actor_system/system_drop_decision.rs",
     "crates/actor/domain/src/actor_system/system_drop_input.rs",
     "crates/actor/domain/src/actor_system/system_runner.rs"
@@ -12,7 +13,7 @@
   "axioms_file": "product/SystemDropDecision/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/domain",
-    "start_from": "crate::actor_system::system_drop_decision::SystemDropDecision::decide,crate::actor_system::system_runner::SystemRunner::classify",
+    "start_from": "crate::actor_system::system_drop_decision::SystemDropDecision::decide,crate::actor_system::system_runner::SystemRunner::classify,crate::actor_system::caller_context::CallerContext::from_host,crate::actor_system::caller_context::CallerContext::may_block,crate::actor_system::caller_context::CallerContext::may_run_ready_work",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

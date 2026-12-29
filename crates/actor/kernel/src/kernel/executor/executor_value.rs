@@ -2076,24 +2076,18 @@ impl SharedTables {
   /// a piece of work that has ended meanwhile has marked the end due inside
   /// `inner`, or has moved the epoch of the internal tasks, which come last.
   pub(crate) fn pool_drain_decision(&self, observed_epoch: u64) -> PoolDrainDecision {
-    let context = self.effective_context_id();
     let listed = self.manual.has_any_runnable();
     let posted = !self.is_terminated() && self.boundary.has_pending();
     let poller = self.boundary_poll_owner.load(Ordering::Acquire);
     let polls_itself = poller == self.boundary_poller_key();
     let live_work = self.reservations.live();
     let over = self.end_is_over();
-    let (in_callbacks_or_deferred, held) = self.inner.with(|s| {
-      (
-        s.is_in_deferred_or_callbacks(context),
-        s.driving_termination_callbacks || !s.deferred_completion_contexts.is_empty(),
-      )
-    });
-    let inside_actor = !in_callbacks_or_deferred && self.is_context_inside_actor(context);
+    let held = self.inner.with(|s| s.driving_termination_callbacks || !s.deferred_completion_contexts.is_empty());
+    let inside_own_work = self.is_inside_own_work();
     let internal = self.internal_task_executor.look();
     PoolDrainDecision::decide(PoolDrainInput {
       work_waits: listed || (posted && !polls_itself) || internal.queued,
-      inside_own_work: polls_itself || in_callbacks_or_deferred || inside_actor || internal.own_deferred,
+      inside_own_work,
       live_work,
       in_flight_workers: internal.in_flight,
       // What another context does outside the tables cannot move an end on
@@ -2104,6 +2098,29 @@ impl SharedTables {
       end_due: false,
       completed_since_drive: internal.completed_epoch != observed_epoch,
     })
+  }
+
+  /// Returns whether the calling context is inside work of the system that goes
+  /// on only after the caller returns: a run of one of its actors, a call from
+  /// the boundary, or a callback of its end.
+  fn is_inside_own_work(&self) -> bool {
+    let context = self.effective_context_id();
+    self.boundary_poll_owner.load(Ordering::Acquire) == self.boundary_poller_key()
+      || self.inner.with(|s| s.is_in_deferred_or_callbacks(context))
+      || self.is_context_inside_actor(context)
+      || self.internal_task_executor.look().own_deferred
+  }
+
+  /// Returns whether the drop of the system by the calling context happens
+  /// inside the system's own work. A task of the coordinated shutdown counts
+  /// too, because the end waits for the phase of the task.
+  pub(crate) fn is_dropped_inside_own_work(&self) -> bool {
+    self.internal_task_executor.runs_on_caller() || self.is_inside_own_work()
+  }
+
+  /// Returns whether the boundary lets a caller wait for the end of the system.
+  pub(crate) fn boundary_permits_blocking(&self) -> bool {
+    self.boundary.may_block_caller()
   }
 
   /// Returns whether nothing more comes of the end: the termination is
@@ -2268,7 +2285,8 @@ impl SharedTables {
   /// Records that nobody can use the system any more, because its last handle
   /// is dropped.
   ///
-  /// After a failure of `/` the termination never completes, and the scheduler
+  /// After a failure of `/`, or after the default dispatcher has refused the
+  /// termination callbacks, the termination never completes, and the scheduler
   /// and dispatchers go on until the last handle drops. Once every guardian has
   /// finished and the system is abandoned, forced release frees its resources
   /// without running termination callbacks or completing `when_terminated`.
@@ -2276,12 +2294,13 @@ impl SharedTables {
     self.inner.with(|s| {
       s.abandoned = true;
     });
-    self.check_abandoned_root_failure();
+    self.release_abandoned_dead_end();
   }
 
-  pub(crate) fn check_abandoned_root_failure(&self) {
+  /// Frees an abandoned system whose end can no longer complete.
+  pub(crate) fn release_abandoned_dead_end(&self) {
     if !self.is_terminated()
-      && self.bubble_walker.has_failed()
+      && (self.bubble_walker.has_failed() || self.callbacks_rejected.load(Ordering::Acquire))
       && self.all_guardians_inactive()
       && self.inner.with(|s| s.abandoned)
     {
@@ -3832,7 +3851,7 @@ impl SharedTables {
       self.unwatch_watched_actors(cell);
     }
     if is_root || self.is_guardian(target) {
-      self.check_abandoned_root_failure();
+      self.release_abandoned_dead_end();
     }
   }
 
@@ -5320,13 +5339,15 @@ impl SharedTables {
     self.report_unwind(|| self.dispatcher_execution_context.shutdown());
   }
 
-  /// Clears and drops any `self_keep_alive` handle outside `self.inner`.
-  fn clear_self_keep_alive(&self) {
+  /// Clears and drops any `self_keep_alive` handle outside `self.inner`, and lets go of the
+  /// work that waits for a system that nobody else holds.
+  pub(crate) fn clear_self_keep_alive(&self) {
     let keep_alive = self.inner.with(|s| {
       s.keep_alive_closed = true;
       s.self_keep_alive.take()
     });
     if let Some((executor, extensions)) = keep_alive {
+      self.release_waiting_work();
       drop(extensions);
       drop(executor);
     }

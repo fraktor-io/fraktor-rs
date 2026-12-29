@@ -209,6 +209,17 @@ pub trait ShardBoundary: Send + Sync {
     None
   }
 
+  /// Returns whether a caller may wait for the end of a system on this boundary when it
+  /// drops the system.
+  ///
+  /// `false` forbids the wait on every thread, as for a platform with one context, where
+  /// nothing else could bring the end about. `true`, the default, allows nothing by itself:
+  /// the execution host also has to confirm that the calling thread may wait
+  /// ([`ExecutionHost::caller_may_block`](fraktor_actor_port::ExecutionHost::caller_may_block)).
+  fn may_block_caller(&self) -> bool {
+    true
+  }
+
   /// Posts one envelope for another shard to pick up.
   fn post(&self, envelope: Envelope);
 

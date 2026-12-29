@@ -57,6 +57,12 @@ impl ShardBoundary for HostBoundary {
     Some(1)
   }
 
+  /// The one executor of the host brings the end of the system about, so a caller that
+  /// waited for it would wait for itself.
+  fn may_block_caller(&self) -> bool {
+    false
+  }
+
   fn post(&self, envelope: Envelope) {
     {
       let mut queue = lock(&self.queue);

@@ -131,7 +131,7 @@ impl BubbleWalker {
         self.report(&system, &format!("received unexpected system message [{message:?}]"));
       },
       | (BubbleWalkerAction::Ignore, SystemMessage::DeathWatchNotification { .. }) => {
-        system.check_abandoned_root_failure();
+        system.release_abandoned_dead_end();
       },
       | (BubbleWalkerAction::Ignore | BubbleWalkerAction::StopRoot, _) => {},
     }

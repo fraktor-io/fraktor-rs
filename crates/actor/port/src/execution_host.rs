@@ -88,6 +88,20 @@ pub trait ExecutionHost: Send + Sync {
     None
   }
 
+  /// Returns whether the calling thread may wait: `Some(true)` for a thread that
+  /// the host controls and that no asynchronous runtime uses, `Some(false)` for one
+  /// that runs the tasks of such a runtime, and `None`, the default, where the host
+  /// cannot tell.
+  ///
+  /// The drop of an actor system asks on the thread that drops it, whichever thread
+  /// made the system. It waits only after `Some(true)`, because a waiting worker of a
+  /// runtime holds up the tasks that the end of the system may need. A host that only
+  /// failed to find a runtime answers `None`. The threads of the JVM may always wait,
+  /// so `ActorSystem.close` never asks (`ActorSystem.scala:1137-1141`).
+  fn caller_may_block(&self) -> Option<bool> {
+    None
+  }
+
   /// Reads a clock that runs in real time, never stops, and never goes back.
   /// The kernel measures a blocking wait's limit with it, and nothing else:
   /// a clock that a test advances by hand, or one a boundary reads, cannot
@@ -174,7 +188,7 @@ pub trait ExecutionHost: Send + Sync {
 }
 
 extern "Rust" {
-  // `abi_v3` is the ABI tag of the port. Both names carry the same one, here and
+  // `abi_v4` is the ABI tag of the port. Both names carry the same one, here and
   // in `define_execution_host!`. It goes up by one with every change of what the
   // names stand for: the signatures below, the methods of `ExecutionHost`, or
   // those of the signals that a host hands out, whose vtables are called too. A
@@ -193,14 +207,14 @@ extern "Rust" {
   //
   // The value pairs the host with a marker of the invocation of
   // `define_execution_host!` that defined it (#931 S10, A2, option a).
-  #[link_name = "__fraktor_actor_port_execution_host_abi_v3_stack_trace"]
+  #[link_name = "__fraktor_actor_port_execution_host_abi_v4_stack_trace"]
   fn linked_execution_host() -> (&'static u8, &'static dyn ExecutionHost);
 
   // The host's `context_id`, called on the host's own type rather than
   // through `dyn ExecutionHost`, so the kernel's locks name their holder
   // with one direct call (#2324). It answers with one number, `usize::MAX`
   // for no context, so the answer fits in one register (#2379).
-  #[link_name = "__fraktor_actor_port_context_id_abi_v3_number"]
+  #[link_name = "__fraktor_actor_port_context_id_abi_v4_number"]
   fn linked_context_id() -> usize;
 }
 
@@ -248,7 +262,7 @@ pub fn execution_context_id() -> Option<usize> {
 /// invoke it again; one that assembles the kernel without the bundle invokes
 /// it once, in the crate that chooses the host.
 ///
-/// The names of the symbols carry the ABI tag of the port, `abi_v3`, which goes up
+/// The names of the symbols carry the ABI tag of the port, `abi_v4`, which goes up
 /// with every change of the ABI and does not follow the version of this crate. A
 /// host defined against another shape of [`ExecutionHost`](crate::ExecutionHost)
 /// does not link with this one (#2882). The tag starts at `abi_v3`: the names before
@@ -304,12 +318,12 @@ macro_rules! define_execution_host {
     const _: () = {
       static PROVIDER: u8 = 0;
 
-      #[export_name = "__fraktor_actor_port_execution_host_abi_v3_stack_trace"]
+      #[export_name = "__fraktor_actor_port_execution_host_abi_v4_stack_trace"]
       fn linked_execution_host() -> (&'static u8, &'static dyn $crate::ExecutionHost) {
         (&PROVIDER, &$host)
       }
 
-      #[export_name = "__fraktor_actor_port_context_id_abi_v3_number"]
+      #[export_name = "__fraktor_actor_port_context_id_abi_v4_number"]
       fn linked_context_id() -> usize {
         $crate::ExecutionHost::context_id(&$host).unwrap_or(usize::MAX)
       }
