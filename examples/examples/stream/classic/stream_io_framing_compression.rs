@@ -31,9 +31,7 @@
 //! `cargo run -p fraktor-examples --example stream_io_framing_compression`
 
 use std::{
-  env, fs,
   io::{self, Write},
-  process,
   sync::Arc,
   time::Duration,
 };
@@ -50,7 +48,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_examples::{
   run_example,
   stream_io_framing_compression::{ByteText, CompressionFlows, LineFile, LineParser},
-  stream_io_support::StreamHost,
+  stream_io_support::{StreamHost, TempDir},
 };
 use fraktor_stream_kernel::kernel::{dsl::Source, error::StreamError};
 
@@ -86,18 +84,17 @@ fn round_trips(host: &mut StreamHost, out: &mut dyn Write) -> io::Result<()> {
 }
 
 fn file_round_trip(host: &mut StreamHost, out: &mut dyn Write) -> io::Result<()> {
-  let path = env::temp_dir().join(format!("fraktor-stream-io-{}.gz", process::id()));
-  let file = LineFile::new(path.clone());
+  let dir = TempDir::new("fraktor-stream-io")?;
+  let file = LineFile::new(dir.path().join("lines.gz"));
   let lines = vec!["Hello Pekko Stream!\n".to_owned(), "Hello file!\n".to_owned()];
   let written = file.write(lines).and_then(|graph| host.run(&graph)).and_then(|result| {
     let result = host.wait_for(|| result.value())??;
     Ok(result.was_successful())
   });
   let read = file.read().and_then(|lines| host.collect(lines));
-  let removed = fs::remove_file(path);
   writeln!(out, "file written: {}", written.map_err(stream_error)?)?;
   writeln!(out, "file lines: {:?}", read.map_err(stream_error)?)?;
-  removed
+  dir.close()
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {

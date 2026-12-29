@@ -17,19 +17,13 @@
 //! Runs the pipelines of `stream_io_framing_compression` and checks their failures
 //! (`RecipeParseLines.scala:28-46`, `RecipeDecompress.scala:26-38`, `StreamFileDocSpec.scala:58-80`).
 
-use std::{
-  env, fs,
-  path::{Path, PathBuf},
-  process,
-  sync::Arc,
-  time::Duration,
-};
+use std::{fs, panic, sync::Arc, time::Duration};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, bytes::byte_string::ByteString};
 use fraktor_examples::{
   stream_io_framing_compression::{ByteText, CompressionFlows, LineFile, LineParser},
-  stream_io_support::StreamHost,
+  stream_io_support::{StreamHost, TempDir},
 };
 use fraktor_stream_kernel::kernel::{
   compression::{DataFormatError, ZipError},
@@ -42,27 +36,6 @@ use fraktor_stream_port::{IoErrorKind, PortIoError};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const HELLO: &str = "Hello World";
-
-/// A directory of one test, removed with its files at the end of the test.
-struct TempDir(PathBuf);
-
-impl TempDir {
-  fn new(name: &str) -> Self {
-    let path = env::temp_dir().join(format!("fraktor-examples-{name}-{}", process::id()));
-    fs::create_dir(&path).expect("a new directory");
-    Self(path)
-  }
-
-  fn path(&self) -> &Path {
-    &self.0
-  }
-}
-
-impl Drop for TempDir {
-  fn drop(&mut self) {
-    fs::remove_dir_all(&self.0).ok();
-  }
-}
 
 fn host(name: &str) -> StreamHost {
   let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
@@ -148,7 +121,7 @@ fn a_changed_gzip_checksum_fails_the_decompression() {
 #[test]
 fn a_gzip_file_returns_its_lines() {
   let mut host = host("LineFile");
-  let dir = TempDir::new("line-file");
+  let dir = TempDir::new("fraktor-examples-line-file").expect("a new directory");
   let path = dir.path().join("lines.gz");
   let file = LineFile::new(path.clone());
 
@@ -162,10 +135,39 @@ fn a_gzip_file_returns_its_lines() {
 #[test]
 fn a_missing_file_fails_the_reading_stream() {
   let mut host = host("MissingFile");
-  let dir = TempDir::new("missing-file");
+  let dir = TempDir::new("fraktor-examples-missing-file").expect("a new directory");
   let file = LineFile::new(dir.path().join("missing.gz"));
 
   let error = host.collect(file.read().expect("a path")).expect_err("no file");
   let kind = error.downcast_ref::<PortIoError>().map(PortIoError::kind);
   assert_eq!(kind, Some(IoErrorKind::NotFound), "got: {error}");
+}
+
+#[test]
+fn a_temporary_directory_never_takes_an_existing_path() {
+  let first = TempDir::new("fraktor-examples-exclusive").expect("a new directory");
+  fs::write(first.path().join("kept"), "first").expect("a file");
+  let second = TempDir::new("fraktor-examples-exclusive").expect("another directory");
+  let removed = second.path().to_path_buf();
+
+  assert_ne!(first.path(), second.path());
+  second.close().expect("removed");
+  assert!(!removed.exists());
+  assert_eq!(fs::read_to_string(first.path().join("kept")).expect("the file"), "first");
+}
+
+#[test]
+fn a_temporary_directory_is_removed_with_its_files_when_its_owner_panics() {
+  let dir = TempDir::new("fraktor-examples-unwind").expect("a new directory");
+  let path = dir.path().to_path_buf();
+  fs::write(path.join("lines.gz"), "partial").expect("a file");
+
+  // `resume_unwind` starts the panic without the message of the panic hook.
+  let unwound = panic::catch_unwind(move || {
+    let _dir = dir;
+    panic::resume_unwind(Box::new("boom"));
+  });
+
+  assert!(unwound.is_err());
+  assert!(!path.exists());
 }

@@ -6,7 +6,9 @@
 mod byte_operator;
 mod collector;
 mod stream_host;
+mod temp_dir;
 
 pub use byte_operator::ByteOperator;
 pub use collector::Collector;
 pub use stream_host::StreamHost;
+pub use temp_dir::TempDir;
