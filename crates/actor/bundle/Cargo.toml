@@ -408,6 +408,10 @@ name = "pipe_to_chain_mbt_test"
 path = "tests/pipe_to_chain_mbt_test.rs"
 
 [[test]]
+name = "promise_ref_mbt_test"
+path = "tests/promise_ref_mbt_test.rs"
+
+[[test]]
 name = "pipe_to_and_forward_mbt_test"
 path = "tests/pipe_to_and_forward_mbt_test.rs"
 

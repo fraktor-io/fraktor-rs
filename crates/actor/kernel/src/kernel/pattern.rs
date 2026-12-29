@@ -39,6 +39,7 @@ mod graceful_stop_future;
 mod non_positive_ask_timeout_error;
 mod pipe;
 mod pipeable_future;
+pub mod promise_ref;
 mod retry;
 mod shared_outcome;
 mod status_ask_error;

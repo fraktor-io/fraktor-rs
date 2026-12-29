@@ -30,7 +30,6 @@
 //! - A reply, stop, or cancellation cancels the scheduled `Cancellable`.
 
 use alloc::boxed::Box;
-use alloc::format;
 use alloc::vec::Vec;
 use core::error::Error;
 use core::fmt;
@@ -46,18 +45,14 @@ use fraktor_actor_domain::pattern::{
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::execution_host;
 use fraktor_actor_port::sync::LockFactory;
-use portable_atomic::Ordering;
 
-use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
-use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
+use crate::kernel::actor::actor_path::RootActorPath;
+use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline, WaitDrivers};
 use crate::kernel::actor::error::ActorKilledError;
-use crate::kernel::actor::scheduler::{
-  FnSchedulerTask, InlineTaskExecutor, ScheduleError, SchedulerTask, TaskExecutor,
-};
+use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::Status;
-use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::execution_context::submit;
 use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::{guardian::TempActorRegistration, FunctionBoundary, ShardBoundary, SharedTables};
@@ -65,7 +60,7 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::temporary_reply::{ReplyOutcome, ReplySink, ReplyWatchers, TemporaryReply};
 use crate::kernel::pattern::UnsupportedRecipientError;
 use crate::kernel::routing::AskTimeoutError;
-use crate::kernel::sync::{Arc, LockCell, SharedU64, SpinLockFactory, Weak};
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use crate::kernel::timing::timeout::Timeout;
 
 #[cfg(all(test, feature = "blocking-api"))]
@@ -87,9 +82,6 @@ pub(crate) enum AskFailure {
   /// The ask completed with a failure.
   Failed(Arc<dyn Error + Send + Sync>),
 }
-
-/// The counter that names each temporary reply handle apart from the next.
-static NEXT_REPLIER: SharedU64 = SharedU64::new(0);
 
 /// The reply slot of one ask, under the kernel's lock.
 type AskSlot = LockCell<AskState>;
@@ -335,7 +327,7 @@ fn timed_out_failure(cause: &AskTimeoutError) -> Message {
 /// failure deliveries use `default_task_executor()`, dispatching on the
 /// default dispatcher pool on threaded systems while running inline during
 /// `run_until_idle()` on hand-driven systems.
-fn dispatch_on_target(
+pub(super) fn dispatch_on_target(
   target: &ActorRef,
   fallback: Option<&Weak<SharedTables>>,
   always_async: bool,
@@ -728,54 +720,19 @@ impl ActorRef {
     let asked_system = system_tables.as_ref().map(Arc::downgrade);
     let reply = Arc::new(TemporaryReply::new(AskSink { slot: slot.clone(), asked_system: asked_system.clone() }));
     let dead_letters = system_tables.as_ref().map(|system| system.dead_letters());
-    let handler = {
-      let reply = reply.clone();
-      let dead_letters = dead_letters.clone();
-      move |sender: &ActorRef, message: Message| {
-        if let Err(ReplyOutcome::Reply(message)) = reply.try_finish(ReplyOutcome::Reply(message)) {
-          if let Some(dead_letters) = &dead_letters {
-            dead_letters.send_message(message, sender.clone());
-          }
-        }
-      }
-    };
-    let name = format!("{prefix}${}", NEXT_REPLIER.fetch_add(1, Ordering::Relaxed));
     // The reply comes to the system that asks, so the address is not that of a remote target
     // (`provider.tempPath`, `AskSupport.scala:598`).
     let root = match &system_tables {
       | Some(system) if !self.is_local() => RootActorPath::new(system.root_address()),
       | _ => self.path().root().clone(),
     };
-    let path = ActorPath::from_root(root).with_child("temp").with_child(&name);
-    let fn_boundary = Arc::new(match dead_letters {
-      | Some(dead_letters) => FunctionBoundary::new_naming_recipient(Arc::new(handler), dead_letters),
-      | None => FunctionBoundary::new(Arc::new(handler)),
-    });
-    let route_reply = reply.clone();
-    let system_route: SystemRoute = Arc::new(move |message, recipient| match message {
-      | SystemMessage::Terminate => {
-        route_reply.stop();
-      },
-      | message => TemporaryReply::route_system_message(Some(&*route_reply), message, recipient),
-    });
-    let replaced = slot.with(|state| state.boundary.replace(Arc::downgrade(&fn_boundary)));
+    let (replier, boundary) = TemporaryReply::address(&reply, prefix, root, dead_letters);
+    let replaced = slot.with(|state| state.boundary.replace(boundary));
     drop(replaced);
-
-    let replier = ActorRef::for_temporary_reply(next_actor_id(), path, fn_boundary, system_route);
 
     if let Some(timeout) = timeout {
       let system = system_tables.as_ref().expect("validated system_tables for timed ask");
-      let scheduler = system.scheduler();
-      let reply_for_task = Arc::clone(&reply);
-      let address_for_task = replier.clone();
-      let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(FnSchedulerTask::new(move || {
-        let _keep = &address_for_task;
-        if let Some(cause) = reply_for_task.sink().timeout_cause() {
-          drop(reply_for_task.try_finish(ReplyOutcome::TimedOut(cause)));
-        }
-      })) as Box<dyn SchedulerTask>);
-      let executor: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
-      match scheduler.schedule_once(timeout, task, executor) {
+      match TemporaryReply::expire_after(&reply, &replier, &*system.scheduler(), timeout, AskSink::timeout_cause) {
         | Ok(cancellable) => {
           keep_reservation(
             &slot,
@@ -791,7 +748,8 @@ impl ActorRef {
     }
 
     if !slot.with(|state| state.lifecycle.is_completed()) {
-      let temp = self.actor_tree().map(|tree| TempActorRegistration::register(&tree, name, &replier));
+      let temp =
+        self.actor_tree().map(|tree| TempActorRegistration::register(&tree, replier.path().name().into(), &replier));
       keep_temp(&slot, temp);
     }
 

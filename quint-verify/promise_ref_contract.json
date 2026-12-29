@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/promise_ref_contract.qnt",
+  "main": "promise_ref_contract",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

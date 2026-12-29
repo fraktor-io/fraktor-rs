@@ -17,14 +17,25 @@
 mod reply_outcome;
 mod reply_sink;
 
+use alloc::boxed::Box;
+use alloc::format;
 use alloc::vec::Vec;
+use core::time::Duration;
 
-use crate::kernel::actor::actor_ref::{ActorRef, WeakActorRef};
+use fraktor_actor_port::sync::LockFactory;
+use portable_atomic::Ordering;
+
+use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
+use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute, WeakActorRef};
+use crate::kernel::actor::scheduler::{
+  Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+};
 use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
-use crate::kernel::sync::{LockCell, SpinLockFactory};
-use fraktor_actor_port::sync::LockFactory;
+use crate::kernel::routing::AskTimeoutError;
+use crate::kernel::sync::{Arc, LockCell, SharedU64, SpinLockFactory, Weak};
 
 pub(crate) use reply_outcome::ReplyOutcome;
 pub(crate) use reply_sink::ReplySink;
@@ -32,6 +43,9 @@ pub(crate) use reply_sink::ReplySink;
 #[cfg(test)]
 #[path = "temporary_reply_test.rs"]
 mod tests;
+
+/// The counter that names each temporary reply address apart from the next.
+static NEXT_REPLIER: SharedU64 = SharedU64::new(0);
 
 /// The pairs of the watched address and its watcher. The address is held
 /// weakly: the address's own route owns this state, so a strong one would keep
@@ -90,6 +104,11 @@ impl<S: ReplySink> TemporaryReply<S> {
     self.finish(ReplyOutcome::Stopped)
   }
 
+  /// Takes the watchers of an address that has ended. A later one is answered at once.
+  pub(crate) fn take_watchers(&self) -> ReplyWatchers {
+    self.watchers.with(Option::take).unwrap_or_default()
+  }
+
   /// Handles `Watch`, `Unwatch` and `DeathWatchNotification` sent to
   /// `recipient`, the address itself, whose state is `reply` while it is still
   /// held. A `Watch` that reaches an address that has ended is answered at once
@@ -141,5 +160,63 @@ impl<S: ReplySink> TemporaryReply<S> {
       Some(watchers.remove(index))
     });
     drop(removed);
+  }
+}
+
+impl<S: ReplySink + 'static> TemporaryReply<S> {
+  /// Makes the address of `reply`, `/temp/{prefix}$n` under `root`, and its boundary, which
+  /// the end of the address closes. A message that comes later goes to `dead_letters`.
+  pub(crate) fn address(
+    reply: &Arc<Self>,
+    prefix: &str,
+    root: RootActorPath,
+    dead_letters: Option<ActorRef>,
+  ) -> (ActorRef, Weak<FunctionBoundary>) {
+    let handler = {
+      let reply = Arc::clone(reply);
+      let dead_letters = dead_letters.clone();
+      move |sender: &ActorRef, message: Message| {
+        if let Err(ReplyOutcome::Reply(message)) = reply.try_finish(ReplyOutcome::Reply(message)) {
+          if let Some(dead_letters) = &dead_letters {
+            dead_letters.send_message(message, sender.clone());
+          }
+        }
+      }
+    };
+    let boundary = Arc::new(match dead_letters {
+      | Some(dead_letters) => FunctionBoundary::new_naming_recipient(Arc::new(handler), dead_letters),
+      | None => FunctionBoundary::new(Arc::new(handler)),
+    });
+    let route_reply = Arc::clone(reply);
+    let system_route: SystemRoute = Arc::new(move |message, recipient| match message {
+      | SystemMessage::Terminate => {
+        route_reply.stop();
+      },
+      | message => Self::route_system_message(Some(&*route_reply), message, recipient),
+    });
+    let name = format!("{prefix}${}", NEXT_REPLIER.fetch_add(1, Ordering::Relaxed));
+    let path = ActorPath::from_root(root).with_child("temp").with_child(&name);
+    let closes = Arc::downgrade(&boundary);
+    (ActorRef::for_temporary_reply(next_actor_id(), path, boundary, system_route), closes)
+  }
+
+  /// Has `scheduler` end `reply` with the failure `cause` gives after `timeout`, unless it
+  /// gives none (`AskSupport.scala:727-741`). The task keeps `address` alive until then.
+  pub(crate) fn expire_after(
+    reply: &Arc<Self>,
+    address: &ActorRef,
+    scheduler: &dyn Scheduler,
+    timeout: Duration,
+    cause: impl Fn(&S) -> Option<AskTimeoutError> + Send + Sync + 'static,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    let (reply, address) = (Arc::clone(reply), address.clone());
+    let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(FnSchedulerTask::new(move || {
+      let _keep = &address;
+      if let Some(cause) = cause(reply.sink()) {
+        drop(reply.try_finish(ReplyOutcome::TimedOut(cause)));
+      }
+    })) as Box<dyn SchedulerTask>);
+    let executor: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+    scheduler.schedule_once(timeout, task, executor)
   }
 }
