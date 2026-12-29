@@ -3526,6 +3526,9 @@ nodes:
     - test: pool_dispatcher_preserves_explicit_routee_dispatcher
       kind: auxiliary
       reason: "#88 の互換検証。通常の pool router で routee に明示 dispatcher が指定されている場合は pool-dispatcher で上書きせず保持することを示す（RouterConfig.scala:217-223）。"
+    - test: a_balancing_pool_rejects_a_list_or_object_as_its_mailbox_before_registering_its_dispatcher
+      kind: auxiliary
+      reason: "#3552 checks that a list or object fails before dispatcher registration (Dispatchers.scala:342-343). This is a negative control for the deployment mailbox case."
     - test: balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_empty_config
       kind: auxiliary
       reason: "#88 の互換検証。BalancingPool が実パスの pool-dispatcher 設定または空設定から専用 BalancingPool-<deployPath> dispatcher を動的登録することを示す（Balancing.scala:126-143）。"
