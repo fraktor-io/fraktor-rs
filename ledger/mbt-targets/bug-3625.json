@@ -1,0 +1,18 @@
+{
+  "issue": 3625,
+  "behavior": "A BoundedSourceQueue answers later offers with the cause that ended it: the error of a stage behind it, NoMoreElementsNeeded for a receiver that cancels without a cause, and StreamDetached for a stop (BoundedSourceQueue.scala:64-74)",
+  "spec": "crates/stream/kernel/specs/interface/bounded_queue_contract.qnt",
+  "module": "bounded_queue_contract",
+  "run": "aFailedStreamTellsItsCauseTest",
+  "replay": "stream-bounded-queue",
+  "evidence": {
+    "operation": "Run a stream of a BoundedSourceQueue, offer an element, let the receiver cancel with an error, and offer again, on the thread of the test and on thread pools.",
+    "observation": "The later offer answers with Failure, and the error in it is the same instance as the one that the receiver cancelled with.",
+    "pending": {
+      "quint": "All 17 local Quint tests of the spec pass, 8 of them for broken queues, and 2000 random runs of 10 steps keep the invariant. No CI run is recorded yet.",
+      "reach": "bounded_queue_replays_the_runs and bounded_queue_replays_the_runs_on_threads pass locally. No CI run is recorded yet.",
+      "rust": "bounded_queue_rejects_the_bug_runs names step 3 ReceiverFails.outcome for bugAFailureLosesItsCauseTest, where the model has StreamCancelled and the queue StreamFailure. No CI run is recorded yet.",
+      "before_fix": "Locally, before the fix the replay stops with `aFailedStreamTellsItsCauseTest step 3 ReceiverFails.outcome`: expected StreamFailure, got StreamCancelled. a_failure_behind_the_queue_is_the_answer_to_later_offers, a_receiver_that_needs_no_more_is_the_answer_to_later_offers, the_failure_of_a_map_behind_the_queue_is_the_answer_to_later_offers and a_subscriber_that_cancels_is_the_answer_to_later_offers fail there with `Stream cancelled`. No CI run is recorded."
+    }
+  }
+}

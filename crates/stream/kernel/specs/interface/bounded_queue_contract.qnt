@@ -1,561 +1,389 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Clean-room Quint specification of Source.queue (BoundedSourceQueue and the
-// backpressured QueueSource with watchCompletion)
-// (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
+// spec-version: 0.2.0
 //
-// Sources:
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:29-183
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:42-237
-//   - stream/src/main/scala/org/apache/pekko/stream/QueueOfferResult.scala
+// `Source.queue(bufferSize)`, as the holder of the `BoundedSourceQueue` and the receiver of the stream
+// see it: what `offer`, `complete` and `fail` answer, which elements arrive, and with which cause the
+// queue is over. The first end stays, and every later `offer` answers with it.
 //
-// BoundedSourceQueue with capacity 2; QueueSource with maxBuffer = 1 and
-// maxConcurrentOffers = 1 in Backpressure or Fail overflow mode.
+// The queue answers at once. The stage runs later, so `due` says that it has not run since the last
+// call on the queue, and `stageRuns` lets it run. The receiver acts once the stage has run. The stage
+// takes both from one mailbox in order, so nothing else can be seen when it acts earlier.
 //
-// Rust-specific abnormal transitions (owner approval 2026-12-10):
-//   (1) deferred: an offer that finds the stage parked (NeedsActivation) clears
-//       it and schedules the async callback; offers to QueueSource wait in the
-//       callback inbox before the stage processes them.
-//   (2) Drop: when the stage stops, BoundedSourceQueue drops its queued elements
-//       only on failure/cancel, and QueueSource resolves every offer still in the
-//       inbox (StreamDetachedException) instead of leaving it unresolved.
-//   (3) re-entry: an offer issued from inside an offer-result callback goes to
-//       the inbox; the stage never processes two offers nested.
-module bounded_queue {
-  pure val BCAP = 2
-  pure val BOUND = 3
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:29-183, stream/src/main/scala/org/apache/pekko/stream/BoundedSourceQueue.scala:25-57
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:36-268
+// Differences: none.
+module bounded_queue_contract {
+  // fraktor-added: the buffer size of the model.
+  pure val BUFFER_SIZE = 2
 
-  // bState: 0 = Running, 1 = NeedsActivation, 2 = Done(QueueClosed), 3 = Done(Failure)
-  // qMode:  0 = Backpressure, 1 = Fail
-  // qDone:  0 = running, 1 = completed (complete or downstream cancel), 2 = failed
-  // qWatch: 0 = pending, 1 = Done, 2 = Failure
+  // fraktor-added: bound of the elements that the queue accepts in one run of the model.
+  pure val MAX_ACCEPTED = 3
+
+  // `QueueFailure` is the argument of `fail`, and `StreamFailure` the error of a stage behind the queue.
+  // Only the broken queues of the `bug` runs have `StreamCancelled`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
+  type Cause = QueueFailure | StreamFailure | NoMoreElementsNeeded | StreamDetached | StreamCancelled
+
+  // What the queue holds as its end.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:30-33
+  type Outcome = Open | Closed | Failed(Cause)
+
+  // The answer of the last `offer`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/QueueOfferResult.scala:23-81
+  type Answer = NotOffered | Enqueued | Dropped | QueueClosed | Failure(Cause)
+
+  // The answer of the last `complete` or `fail`. `Refused` is the `IllegalStateException`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:133-147
+  type Call = NotCalled | Accepted | Refused
+
+  // fraktor-added: who ended the queue first.
+  type EndedBy = Nobody | CompleteCall | FailCall | ReceiverLeft | ReceiverFailure | SystemStop
+
+  // `Stopped` is a receiver whose stream was stopped from outside. It sees no signal.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:103-111
+  type Receiver = Receiving | GotCompletion | GotFailure(Cause) | Left | Stopped
+
+  // `size` counts the elements in the buffer. The elements are numbered in the order of acceptance.
+  // fraktor-added: one record for the two sides of the stream.
   type State = {
-    bState: int, bQueued: int, bDemand: bool, bActivation: bool, bStopped: bool, bCancelled: bool,
-    bEnqueued: int, bDelivered: int, bDiscarded: int, bDropped: int,
-    bDoneSets: int, bErrors: int,
-    qMode: int, qBuf: int, qPend: int, qInbox: int, qDemand: bool,
-    qTerminating: bool, qDone: int, qWatch: int, qDelivered: int,
-    qDepth: int, qRejected: int, qOffered: int, qResolved: int, qDroppedRes: int,
+    size: int,
+    accepted: int,
+    got: List[int],
+    asked: bool,
+    due: bool,
+    outcome: Outcome,
+    endedBy: EndedBy,
+    answer: Answer,
+    call: Call,
+    receiver: Receiver,
   }
 
-  var st: State
+  // fraktor-added: the step that a replay plays.
+  type Action =
+    | Start
+    | Offer
+    | HolderCompletes
+    | HolderFails
+    | StageRuns
+    | ReceiverAsks
+    | ReceiverLeaves
+    | ReceiverFails
+    | SystemStops
+    | Idle
 
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // fraktor-added: names the step for the replay.
+  var lastAction: Action
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:51-52
   pure val initial: State = {
-    bState: 0, bQueued: 0, bDemand: false, bActivation: false, bStopped: false, bCancelled: false,
-    bEnqueued: 0, bDelivered: 0, bDiscarded: 0, bDropped: 0, bDoneSets: 0, bErrors: 0,
-    qMode: 0, qBuf: 0, qPend: 0, qInbox: 0, qDemand: false,
-    qTerminating: false, qDone: 0, qWatch: 0, qDelivered: 0, qDepth: 0, qRejected: 0,
-    qOffered: 0, qResolved: 0, qDroppedRes: 0,
+    size: 0,
+    accepted: 0,
+    got: [],
+    asked: false,
+    due: false,
+    outcome: Open,
+    endedBy: Nobody,
+    answer: NotOffered,
+    call: NotCalled,
+    receiver: Receiving,
   }
 
-  // BoundedSourceQueue.scala:43, QueueSource.scala:49 — construction checks.
-  pure def validBoundedBufferSize(bufferSize: int): bool = bufferSize > 0
-  pure def validMaxConcurrentOffers(maxConcurrentOffers: int): bool = maxConcurrentOffers > 0
-
-  action init: bool = st' = initial
-
-  // ===== BoundedSourceQueue =====
-  // BoundedSourceQueue.scala:117-129 — offer adds while capacity remains; an
-  // offer that finds NeedsActivation clears it and schedules the callback.
-  action boundedOffer: bool = all {
-    st.bState <= 1, st.bQueued < BCAP, st.bEnqueued < BOUND,
-    st' = { ...st, bQueued: st.bQueued + 1, bEnqueued: st.bEnqueued + 1,
-            bState: 0, bActivation: st.bActivation or st.bState == 1 },
+  // The result that `offer` returns once the queue is over.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:117-131
+  pure def offered(s: State): State = match s.outcome {
+    | Open =>
+        if (s.size < BUFFER_SIZE) { ...s, size: s.size + 1, accepted: s.accepted + 1, answer: Enqueued, due: true }
+        else { ...s, answer: Dropped }
+    | Closed => { ...s, answer: QueueClosed }
+    | Failed(cause) => { ...s, answer: Failure(cause) }
   }
 
-  // BoundedSourceQueue.scala:128-130 — a full queue answers Dropped; a done
-  // queue answers its stored result.
-  action boundedOfferRejected: bool = all {
-    st.bState >= 2 or st.bQueued == BCAP, st.bDropped < BOUND,
-    st' = { ...st, bDropped: st.bDropped + 1 },
+  // Only the first end counts.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:153-160
+  pure def done(s: State, outcome: Outcome, by: EndedBy): State =
+    if (s.outcome == Open) { ...s, outcome: outcome, endedBy: by } else s
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:133-147
+  pure def called(s: State, outcome: Outcome, by: EndedBy): State =
+    if (s.outcome == Open) { ...done(s, outcome, by), call: Accepted, due: true }
+    else { ...s, call: Refused }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:69-74
+  pure def stopped(s: State, receiver: Receiver): State =
+    { ...s, size: 0, asked: false, due: false, receiver: receiver }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:87-101
+  pure def pushed(s: State): State =
+    if (s.asked and s.size > 0)
+      { ...s, size: s.size - 1, got: s.got.append(s.got.length() + 1), asked: false }
+    else s
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:84-113
+  pure def ran(s: State): State = match s.outcome {
+    | Open => { ...pushed(s), due: false }
+    | Closed => {
+        val drained = pushed(s)
+        if (drained.size == 0) stopped(drained, GotCompletion) else { ...drained, due: false }
+      }
+    | Failed(cause) => stopped(s, GotFailure(cause))
   }
 
-  action boundedDownstreamPull: bool = all {
-    not(st.bStopped), not(st.bDemand),
-    st' = { ...st, bDemand: true },
+  // The end that `by` gives the queue, told without the steps of the model.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
+  pure def outcomeOf(by: EndedBy): Outcome = match by {
+    | Nobody => Open
+    | CompleteCall => Closed
+    | FailCall => Failed(QueueFailure)
+    | ReceiverLeft => Failed(NoMoreElementsNeeded)
+    | ReceiverFailure => Failed(StreamFailure)
+    | SystemStop => Failed(StreamDetached)
   }
 
-  // BoundedSourceQueue.scala:86-109 — run() pushes the next element (also
-  // after QueueClosed, which drains the queue before completing).
-  action boundedEmit: bool = all {
-    not(st.bStopped), st.bDemand, st.bQueued > 0, st.bState == 0 or st.bState == 2,
-    st' = { ...st, bQueued: st.bQueued - 1, bDelivered: st.bDelivered + 1, bDemand: false },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:51-52
+  action init: bool = all { state' = initial, lastAction' = Start }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:117-131
+  action offer: bool = all {
+    state.accepted < MAX_ACCEPTED or state.outcome != Open or state.size == BUFFER_SIZE,
+    state' = offered(state),
+    lastAction' = Offer,
   }
 
-  // BoundedSourceQueue.scala:89-98 — an empty queue under demand parks the stage.
-  action boundedPark: bool = all {
-    not(st.bStopped), st.bDemand, st.bQueued == 0, st.bState == 0,
-    st' = { ...st, bState: 1 },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:133-138
+  action holderCompletes: bool = all {
+    state' = called(state, Closed, CompleteCall),
+    lastAction' = HolderCompletes,
   }
 
-  // BoundedSourceQueue.scala:57-60 — the scheduled callback runs (a no-op once
-  // the stage has stopped: the callback is dropped).
-  action boundedActivate: bool = all {
-    st.bActivation,
-    st' = { ...st, bActivation: false },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:142-147
+  action holderFails: bool = all {
+    state' = called(state, Failed(QueueFailure), FailCall),
+    lastAction' = HolderFails,
   }
 
-  // BoundedSourceQueue.scala:133-147, :153-160 — complete/fail win setDone once
-  // and schedule the callback.
-  action boundedSetDone(result: int): bool =
-    st' = { ...st, bState: result, bDoneSets: st.bDoneSets + 1, bActivation: true }
-
-  action boundedComplete: bool = all {
-    st.bState <= 1, not(st.bStopped),
-    boundedSetDone(2),
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:57-60
+  action stageRuns: bool = all {
+    state.due,
+    state' = ran(state),
+    lastAction' = StageRuns,
   }
 
-  action boundedFail: bool = all {
-    st.bState <= 1, not(st.bStopped),
-    boundedSetDone(3),
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:62
+  action receiverAsks: bool = all {
+    state.receiver == Receiving,
+    not(state.due),
+    not(state.asked),
+    state' = ran({ ...state, asked: true }),
+    lastAction' = ReceiverAsks,
   }
 
-  // BoundedSourceQueue.scala:134-135, :143-144 — a second complete/fail throws.
-  action boundedCompleteTwice: bool = all {
-    st.bState >= 2, st.bErrors < 2,
-    st' = { ...st, bErrors: st.bErrors + 1 },
+  // The receiver cancels without a failure.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-67
+  action receiverLeaves: bool = all {
+    state.receiver == Receiving,
+    not(state.due),
+    state' = stopped(done(state, Failed(NoMoreElementsNeeded), ReceiverLeft), Left),
+    lastAction' = ReceiverLeaves,
   }
 
-  // BoundedSourceQueue.scala:103-105 — QueueClosed with an empty queue completes.
-  action boundedCompleteStage: bool = all {
-    not(st.bStopped), st.bState == 2, st.bQueued == 0,
-    st' = { ...st, bStopped: true },
+  // A stage behind the queue fails, and its error cancels the queue.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:124-133
+  action receiverFails: bool = all {
+    state.receiver == Receiving,
+    not(state.due),
+    state' = stopped(done(state, Failed(StreamFailure), ReceiverFailure), Left),
+    lastAction' = ReceiverFails,
   }
 
-  // BoundedSourceQueue.scala:111, :69-74 — a failed queue fails the stage;
-  // postStop drops the queued elements.
-  action boundedStopOnFailure: bool = all {
-    not(st.bStopped), st.bState == 3,
-    st' = { ...st, bStopped: true, bDiscarded: st.bDiscarded + st.bQueued, bQueued: 0 },
+  // The materializer stops while the stream runs.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:69-74
+  action systemStops: bool = all {
+    state.receiver == Receiving,
+    not(state.due),
+    state' = stopped(done(state, Failed(StreamDetached), SystemStop), Stopped),
+    lastAction' = SystemStops,
   }
 
-  // BoundedSourceQueue.scala:64-67, :69-74 — downstream cancel sets the Failure
-  // result if none is set yet; postStop drops the queued elements.
-  action boundedDownstreamCancel: bool = all {
-    not(st.bStopped),
-    st' = { ...st, bStopped: true, bCancelled: true,
-            bState: if (st.bState <= 1) 3 else st.bState,
-            bDoneSets: if (st.bState <= 1) st.bDoneSets + 1 else st.bDoneSets,
-            bDiscarded: st.bDiscarded + st.bQueued, bQueued: 0 },
+  // fraktor-added: nothing happens behind the end of the stream, so a run of the model never blocks.
+  action idle: bool = all {
+    state.receiver != Receiving,
+    state' = state,
+    lastAction' = Idle,
   }
 
-  // ===== QueueSource =====
-  // QueueSource.scala:107-112, :157-166 — select the Fail overflow strategy.
-  action queueSelectFailMode: bool = all {
-    st.qMode == 0, st.qDone == 0, st.qBuf == 0, st.qPend == 0, st.qInbox == 0, st.qDelivered == 0,
-    st' = { ...st, qMode: 1 },
+  // fraktor-added: plays `name` and leaves the state `after`, as a broken queue would.
+  action bugStep(after: State, name: Action): bool = all {
+    state' = after,
+    lastAction' = name,
   }
 
-  // QueueSource.scala:219-228 — offer goes through invokeWithFeedback.
-  action queueOffer: bool = all {
-    st.qDone == 0, st.qInbox < 2, st.qOffered < BOUND + 1,
-    st' = { ...st, qInbox: st.qInbox + 1, qOffered: st.qOffered + 1 },
-  }
-
-  // QueueSource.scala:76-125, :127-134 — the stage processes one offer. A
-  // terminating stage answers Dropped (:128-129); a buffered offer answers
-  // Enqueued; a waiting one stays pending; a rejected or overflowing one answers
-  // its failure, and the Fail overflow detaches the offers still in the inbox.
-  pure def processOffer(s: State): State =
-    if (s.qTerminating) { ...s, qResolved: s.qResolved + 1, qDroppedRes: s.qDroppedRes + 1 }
-    else if (s.qBuf == 0)
-      (if (s.qDemand) { ...s, qDelivered: s.qDelivered + 1, qDemand: false, qResolved: s.qResolved + 1 }
-       else { ...s, qBuf: 1, qResolved: s.qResolved + 1 })
-    else if (s.qMode == 0)
-      (if (s.qPend == 0) { ...s, qPend: 1 }
-       else { ...s, qRejected: s.qRejected + 1, qResolved: s.qResolved + 1 })
-    else { ...s, qDone: 2, qWatch: 2, qInbox: 0, qResolved: s.qResolved + 1 + s.qInbox }
-
-  action queueProcessOffer: bool = all {
-    st.qDone == 0, st.qInbox > 0, st.qDepth == 0,
-    st' = processOffer({ ...st, qInbox: st.qInbox - 1, qDepth: 1 }),
-  }
-
-  action queueEndProcess: bool = all {
-    st.qDepth == 1,
-    st' = { ...st, qDepth: 0 },
-  }
-
-  // QueueSource.scala:223-227 — an offer made from inside a result callback is
-  // a new async invocation, queued after the current one.
-  action queueReentrantOffer: bool = all {
-    st.qDepth == 1, st.qDone == 0, st.qInbox < 2, st.qOffered < BOUND + 1,
-    st' = { ...st, qInbox: st.qInbox + 1, qOffered: st.qOffered + 1 },
-  }
-
-  // QueueSource.scala:197-216 — onPull pushes the buffered element, admits a
-  // pending offer, and completes a terminating stage once drained.
-  action queueDownstreamPull: bool = all {
-    st.qDone == 0, st.qDepth == 0, not(st.qDemand), st.qDelivered < BOUND,
-    st' = if (st.qBuf == 0) { ...st, qDemand: true }
-          else if (st.qPend > 0) { ...st, qDelivered: st.qDelivered + 1, qPend: 0, qResolved: st.qResolved + 1 }
-          else if (st.qTerminating)
-            { ...st, qDelivered: st.qDelivered + 1, qBuf: 0, qDone: 1, qWatch: 1,
-              qInbox: 0, qResolved: st.qResolved + st.qInbox }
-          else { ...st, qDelivered: st.qDelivered + 1, qBuf: 0 },
-  }
-
-  // QueueSource.scala:177-182, :229 — Completion is an async input queued after
-  // the earlier offers; it waits until buffer and pending drain.
-  action queueComplete: bool = all {
-    st.qDone == 0, st.qDepth == 0, not(st.qTerminating), st.qInbox == 0,
-    st' = if (st.qBuf > 0 or st.qPend > 0) { ...st, qTerminating: true }
-          else { ...st, qDone: 1, qWatch: 1 },
-  }
-
-  // QueueSource.scala:184-186, :71-74 — fail fails the stage; offers still in the
-  // inbox fail with StreamDetachedException. A pending offer is left as it is
-  // (the original does not answer pendingOffers on fail).
-  action queueFail: bool = all {
-    st.qDone == 0, st.qDepth == 0,
-    st' = { ...st, qDone: 2, qWatch: 2, qInbox: 0, qResolved: st.qResolved + st.qInbox },
-  }
-
-  // QueueSource.scala:191-195 — downstream cancel answers pending offers with
-  // QueueClosed and completes watchCompletion.
-  action queueDownstreamCancel: bool = all {
-    st.qDone == 0, st.qDepth == 0,
-    st' = { ...st, qDone: 1, qWatch: 1, qPend: 0, qBuf: 0, qInbox: 0,
-            qResolved: st.qResolved + st.qPend + st.qInbox },
-  }
-
-  // QueueSource.scala:71-74 — an abrupt stop (materializer shutdown) fails
-  // watchCompletion in postStop.
-  action queueAbruptStop: bool = all {
-    st.qDone == 0, st.qDepth == 0,
-    st' = { ...st, qDone: 2, qWatch: 2, qInbox: 0, qResolved: st.qResolved + st.qInbox },
-  }
-
-  action idle: bool = st' = st
-
+  // fraktor-added: next-state relation of the model.
   action step: bool = any {
-    boundedOffer,
-    boundedOfferRejected,
-    boundedDownstreamPull,
-    boundedEmit,
-    boundedPark,
-    boundedActivate,
-    boundedComplete,
-    boundedFail,
-    boundedCompleteTwice,
-    boundedCompleteStage,
-    boundedStopOnFailure,
-    boundedDownstreamCancel,
-    queueSelectFailMode,
-    queueOffer,
-    queueProcessOffer,
-    queueEndProcess,
-    queueReentrantOffer,
-    queueDownstreamPull,
-    queueComplete,
-    queueFail,
-    queueDownstreamCancel,
-    queueAbruptStop,
+    offer,
+    holderCompletes,
+    holderFails,
+    stageRuns,
+    receiverAsks,
+    receiverLeaves,
+    receiverFails,
+    systemStops,
     idle,
   }
 
-  // --- Invariants ---
-  val boundedCapacity = st.bQueued <= BCAP
-  val boundedNoLostWakeup = st.bState == 1 implies (st.bQueued == 0 and st.bDemand)
-  val boundedEnqueuedAccounted = st.bEnqueued == st.bDelivered + st.bQueued + st.bDiscarded
-  val boundedDiscardOnlyOnFailure = st.bDiscarded > 0 implies (st.bState == 3 or st.bCancelled)
-  val boundedStopClearsQueue = st.bStopped implies st.bQueued == 0
-  val boundedDoneOnce = st.bDoneSets <= 1
-  val queueBounded = st.qBuf <= 1 and st.qPend <= 1
-  val queuePendingOnlyWhenFull = st.qPend > 0 implies st.qBuf == 1
-  val queueStopResolvesInbox = st.qDone != 0 implies st.qInbox == 0
-  val queueCompletionMatchesWatch = and {
-    st.qDone == 0 iff st.qWatch == 0,
-    st.qDone == 1 implies st.qWatch == 1,
-    st.qDone == 2 implies st.qWatch == 2,
-  }
-  val queueCompletesAfterDrain = st.qWatch == 1 implies (st.qBuf == 0 and st.qPend == 0)
-  val queueNoNestedProcessing = st.qDepth <= 1
-  val queueOffersAccounted = st.qOffered == st.qResolved + st.qPend + st.qInbox
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:60-77
+  val bufferIsBounded: bool = state.size <= BUFFER_SIZE
 
-  val invariant = and {
-    boundedCapacity,
-    boundedNoLostWakeup,
-    boundedEnqueuedAccounted,
-    boundedDiscardOnlyOnFailure,
-    boundedStopClearsQueue,
-    boundedDoneOnce,
-    queueBounded,
-    queuePendingOnlyWhenFull,
-    queueStopResolvesInbox,
-    queueCompletionMatchesWatch,
-    queueCompletesAfterDrain,
-    queueNoNestedProcessing,
-    queueOffersAccounted,
+  // An offer wakes a stage whose receiver waits.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:213-215
+  val noElementWaitsForAWakeUp: bool = (state.asked and not(state.due)) implies state.size == 0
+
+  // Every accepted element arrives, unless the stream fails or the receiver leaves.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:135
+  val acceptedElementsArrive: bool =
+    (state.receiver == Receiving or state.receiver == GotCompletion) implies
+      state.accepted == state.got.length() + state.size
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:69-71
+  val anEndedStreamKeepsNoElement: bool = state.receiver != Receiving implies state.size == 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
+  val theFirstEndTellsItsCause: bool = state.outcome == outcomeOf(state.endedBy)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:130
+  val offersAnswerWithTheEnd: bool = match state.answer {
+    | QueueClosed => state.outcome == Closed
+    | Failure(cause) => state.outcome == Failed(cause)
+    | _ => true
   }
 
-  // --- Negative-control bug actions ---
-  action bugOfferBeyondCapacity: bool = all {
-    st.bState <= 1, st.bQueued == BCAP,
-    st' = { ...st, bQueued: st.bQueued + 1, bEnqueued: st.bEnqueued + 1 },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:103-111
+  val theReceiverSeesTheEnd: bool = match state.receiver {
+    | GotCompletion => state.endedBy == CompleteCall
+    | GotFailure(cause) => state.endedBy == FailCall and cause == QueueFailure
+    | _ => true
   }
 
-  // The offer enqueues but leaves the stage parked without scheduling it.
-  action bugOfferKeepsNeedsActivation: bool = all {
-    st.bState == 1, st.bQueued < BCAP,
-    st' = { ...st, bQueued: st.bQueued + 1, bEnqueued: st.bEnqueued + 1 },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:29-183
+  val invariant: bool = and {
+    bufferIsBounded,
+    noElementWaitsForAWakeUp,
+    acceptedElementsArrive,
+    anEndedStreamKeepsNoElement,
+    theFirstEndTellsItsCause,
+    offersAnswerWithTheEnd,
+    theReceiverSeesTheEnd,
   }
 
-  // QueueClosed drops the queued elements instead of draining them.
-  action bugCompleteDiscardsQueued: bool = all {
-    not(st.bStopped), st.bState == 2, st.bQueued > 0,
-    st' = { ...st, bStopped: true, bDiscarded: st.bDiscarded + st.bQueued, bQueued: 0 },
-  }
+  // The first offer wakes the stage. The two behind it stay in the buffer, and the last one is dropped.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:39-77
+  run anOfferWakesTheStageTest = init
+    .then(receiverAsks).then(offer).then(stageRuns)
+    .expect(state.got == [1] and state.size == 0 and invariant)
+    .then(offer).then(offer).then(offer)
+    .expect(state.answer == Dropped and state.size == 2 and invariant)
+    .then(stageRuns).then(receiverAsks)
+    .expect(state.got == [1, 2] and state.size == 1 and invariant)
 
-  // postStop forgets to drop the queued elements.
-  action bugStopKeepsQueue: bool = all {
-    not(st.bStopped), st.bState == 3, st.bQueued > 0,
-    st' = { ...st, bStopped: true },
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:83-90
+  run aCompletedQueueDrainsTest = init
+    .then(offer).then(offer).then(holderCompletes).then(holderCompletes).expect(state.call == Refused and invariant)
+    .then(offer).expect(state.answer == QueueClosed and invariant)
+    .then(stageRuns).then(receiverAsks).expect(state.got == [1] and state.receiver == Receiving and invariant)
+    .then(receiverAsks)
+    .expect(state.got == [1, 2] and state.receiver == GotCompletion and invariant)
+    .then(idle).expect(invariant)
 
-  // A second complete/fail overwrites the first result.
-  action bugSecondCompleteOverrides: bool = all {
-    st.bState >= 2, not(st.bStopped),
-    boundedSetDone(5 - st.bState),
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:101-110
+  run anEmptyQueueCompletesWithoutDemandTest = init
+    .then(holderCompletes).then(stageRuns).then(offer)
+    .expect(state.answer == QueueClosed and state.receiver == GotCompletion and invariant)
 
-  // A second concurrent offer is accepted beyond maxConcurrentOffers.
-  action bugSecondConcurrentOfferAccepted: bool = all {
-    st.qDone == 0, st.qInbox > 0, st.qMode == 0, st.qBuf == 1, st.qPend == 1,
-    st' = { ...st, qInbox: st.qInbox - 1, qPend: 2 },
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:92-122
+  run aFailedQueueDropsItsElementsTest = init
+    .then(offer).then(offer).then(holderFails).then(offer)
+    .expect(state.answer == Failure(QueueFailure) and invariant)
+    .then(stageRuns)
+    .expect(state.size == 0 and state.receiver == GotFailure(QueueFailure) and invariant)
+    .then(holderFails).then(holderCompletes).then(offer)
+    .expect(state.call == Refused and state.answer == Failure(QueueFailure) and invariant)
 
-  // complete() completes while an element is still buffered.
-  action bugCompleteWithBuffered: bool = all {
-    st.qDone == 0, st.qBuf > 0,
-    st' = { ...st, qDone: 1, qWatch: 1 },
-  }
+  // The failure overtakes an element whose receiver waits.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:84-111
+  run aFailureOvertakesAnOfferTest = init
+    .then(receiverAsks).then(offer).then(holderFails).then(stageRuns)
+    .expect(state.got == [] and state.receiver == GotFailure(QueueFailure) and invariant)
 
-  // Downstream cancel leaves offers in the inbox unresolved.
-  action bugStopLeavesInbox: bool = all {
-    st.qDone == 0, st.qInbox > 0,
-    st' = { ...st, qDone: 1, qWatch: 1, qPend: 0, qBuf: 0 },
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala:124-133
+  run aFailedStreamTellsItsCauseTest = init
+    .then(offer).then(stageRuns).then(receiverFails)
+    .expect(state.outcome == Failed(StreamFailure) and state.size == 0 and invariant)
+    .then(offer).expect(state.answer == Failure(StreamFailure) and invariant)
+    .then(holderCompletes).then(holderFails)
+    .expect(state.call == Refused and state.outcome == Failed(StreamFailure) and invariant)
 
-  // An abrupt stop never completes watchCompletion.
-  action bugAbruptStopLeavesWatchPending: bool = all {
-    st.qDone == 0,
-    st' = { ...st, qDone: 2, qInbox: 0 },
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-67
+  run aReceiverThatLeavesIsNoFailureTest = init
+    .then(offer).then(stageRuns).then(receiverLeaves).then(offer)
+    .expect(state.answer == Failure(NoMoreElementsNeeded) and invariant)
 
-  // An offer made inside a result callback is processed inline (nested).
-  // An offer reaching a terminating stage is taken from the inbox without an answer.
-  action bugTerminatingOfferVanishes: bool = all {
-    st.qDone == 0, st.qInbox > 0, st.qDepth == 0, st.qTerminating,
-    st' = { ...st, qInbox: st.qInbox - 1, qDepth: 1 },
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:153-160
+  run aClosedQueueStaysClosedTest = init
+    .then(offer).then(holderCompletes).then(stageRuns).then(receiverFails).then(offer)
+    .expect(state.answer == QueueClosed and state.size == 0 and invariant)
 
-  action bugReentrantOfferProcessedInline: bool = all {
-    st.qDepth == 1, st.qDone == 0,
-    st' = { ...st, qDepth: 2 },
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:69-74
+  run aStoppedStreamIsDetachedTest = init
+    .then(offer).then(stageRuns).then(systemStops).then(offer)
+    .expect(state.answer == Failure(StreamDetached) and state.size == 0 and invariant)
 
-  action mutantStep: bool = any { step, bugOfferKeepsNeedsActivation }
+  // fraktor-added: what #3625 was. The error of the stream becomes the message `Stream cancelled`.
+  run bugAFailureLosesItsCauseTest = init
+    .then(offer).then(stageRuns)
+    .then(bugStep(stopped(done(state, Failed(StreamCancelled), ReceiverFailure), Left), ReceiverFails))
+    .expect(not(theFirstEndTellsItsCause) and not(invariant))
 
-  // --- Positive witness runs ---
-  run boundedOfferAndDeliverTest =
-    init
-      .then(boundedDownstreamPull)
-      .then(boundedPark)
-      .then(boundedOffer)
-      .then(boundedActivate)
-      .then(boundedEmit)
-      .then(boundedOffer)
-      .then(boundedOffer)
-      .then(boundedOfferRejected)
-      .expect(and { invariant, st.bDelivered == 1, st.bQueued == 2, st.bDropped == 1,
-                    validBoundedBufferSize(1), not(validBoundedBufferSize(0)) })
+  // fraktor-added: the same for a receiver that needs no more elements.
+  run bugAReceiverThatLeavesLosesItsCauseTest = init
+    .then(offer).then(stageRuns)
+    .then(bugStep(stopped(done(state, Failed(StreamCancelled), ReceiverLeft), Left), ReceiverLeaves))
+    .expect(not(theFirstEndTellsItsCause) and not(invariant))
 
-  run boundedCompleteDrainsQueueTest =
-    init
-      .then(boundedOffer)
-      .then(boundedComplete)
-      .then(boundedCompleteTwice)
-      .then(boundedOfferRejected)
-      .then(boundedActivate)
-      .then(boundedDownstreamPull)
-      .then(boundedEmit)
-      .then(boundedCompleteStage)
-      .expect(and { invariant, st.bStopped, st.bDelivered == 1, st.bDiscarded == 0, st.bErrors == 1 })
+  // fraktor-added: a stop looks like a receiver that needs no more elements.
+  run bugAStopIsNoDetachmentTest = init
+    .then(offer).then(stageRuns)
+    .then(bugStep(stopped(done(state, Failed(NoMoreElementsNeeded), SystemStop), Stopped), SystemStops))
+    .expect(not(theFirstEndTellsItsCause) and not(invariant))
 
-  run boundedFailDropsQueueTest =
-    init
-      .then(boundedOffer)
-      .then(boundedOffer)
-      .then(boundedFail)
-      .then(boundedStopOnFailure)
-      .then(boundedActivate)
-      .expect(and { invariant, st.bStopped, st.bDiscarded == 2, st.bDoneSets == 1 })
+  // fraktor-added: the cancellation replaces the completion.
+  run bugTheLastEndCountsTest = init
+    .then(offer).then(holderCompletes).then(stageRuns)
+    .then(bugStep(stopped({ ...state, outcome: Failed(StreamFailure) }, Left), ReceiverFails))
+    .expect(not(theFirstEndTellsItsCause) and not(invariant))
 
-  run queueBackpressureTest =
-    init
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueOffer)
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueDownstreamPull)
-      .then(queueDownstreamPull)
-      .expect(and { invariant, st.qDelivered == 2, st.qRejected == 1, st.qPend == 0, st.qBuf == 0,
-                    validMaxConcurrentOffers(1), not(validMaxConcurrentOffers(0)) })
+  // fraktor-added: a full queue takes one more element.
+  run bugTheBufferGrowsTest = init
+    .then(offer).then(offer)
+    .then(bugStep({ ...state, size: state.size + 1, accepted: state.accepted + 1, answer: Enqueued }, Offer))
+    .expect(not(bufferIsBounded) and not(invariant))
 
-  run queueOfferWhileTerminatingDroppedTest =
-    init
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueComplete)
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueDownstreamPull)
-      .expect(and { invariant, st.qDroppedRes == 1, st.qDone == 1, st.qOffered == 2, st.qResolved == 2 })
+  // fraktor-added: the stage wakes up, and pushes nothing.
+  run bugAWakeUpPushesNothingTest = init
+    .then(receiverAsks).then(offer).then(bugStep({ ...state, due: false }, StageRuns))
+    .expect(not(noElementWaitsForAWakeUp) and not(invariant))
 
-  run queueCompleteAfterDrainTest =
-    init
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueReentrantOffer)
-      .then(queueEndProcess)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueComplete)
-      .then(queueDownstreamPull)
-      .then(queueDownstreamPull)
-      .expect(and { invariant, st.qDone == 1, st.qWatch == 1, st.qDelivered == 2 })
+  // fraktor-added: the queue completes without its elements.
+  run bugACompletionDropsTheBufferTest = init
+    .then(offer).then(offer).then(holderCompletes).then(bugStep(stopped(state, GotCompletion), StageRuns))
+    .expect(not(acceptedElementsArrive) and not(invariant))
 
-  run queueFailModeOverflowTest =
-    init
-      .then(queueSelectFailMode)
-      .then(queueOffer)
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .expect(and { invariant, st.qDone == 2, st.qWatch == 2 })
-
-  run queueCancelResolvesOffersTest =
-    init
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueOffer)
-      .then(queueDownstreamCancel)
-      .expect(and { invariant, st.qDone == 1, st.qWatch == 1, st.qInbox == 0, st.qPend == 0 })
-
-  run queueFailAndAbruptStopTest =
-    init
-      .then(queueOffer)
-      .then(queueOffer)
-      .then(queueFail)
-      .expect(and { invariant, st.qDone == 2, st.qWatch == 2, st.qInbox == 0 })
-
-  run boundedCancelWhileClosedDropsQueueTest =
-    init
-      .then(boundedOffer)
-      .then(boundedComplete)
-      .then(boundedDownstreamCancel)
-      .expect(and { invariant, st.bStopped, st.bState == 2, st.bDiscarded == 1, st.bCancelled })
-
-  run queueAbruptStopFailsWatchTest =
-    init
-      .then(queueOffer)
-      .then(queueAbruptStop)
-      .expect(and { invariant, st.qDone == 2, st.qWatch == 2 })
-
-  // --- Negative-control runs ---
-  run bugOfferBeyondCapacityTest =
-    init
-      .then(boundedOffer)
-      .then(boundedOffer)
-      .then(bugOfferBeyondCapacity)
-      .expect(not(boundedCapacity) and not(invariant))
-
-  run bugOfferKeepsNeedsActivationTest =
-    init
-      .then(boundedDownstreamPull)
-      .then(boundedPark)
-      .then(bugOfferKeepsNeedsActivation)
-      .expect(not(boundedNoLostWakeup) and not(invariant))
-
-  run bugCompleteDiscardsQueuedTest =
-    init
-      .then(boundedOffer)
-      .then(boundedComplete)
-      .then(bugCompleteDiscardsQueued)
-      .expect(not(boundedDiscardOnlyOnFailure) and not(invariant))
-
-  run bugStopKeepsQueueTest =
-    init
-      .then(boundedOffer)
-      .then(boundedFail)
-      .then(bugStopKeepsQueue)
-      .expect(not(boundedStopClearsQueue) and not(invariant))
-
-  run bugSecondCompleteOverridesTest =
-    init
-      .then(boundedComplete)
-      .then(bugSecondCompleteOverrides)
-      .expect(not(boundedDoneOnce) and not(invariant))
-
-  run bugSecondConcurrentOfferAcceptedTest =
-    init
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueOffer)
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(bugSecondConcurrentOfferAccepted)
-      .expect(not(queueBounded) and not(invariant))
-
-  run bugCompleteWithBufferedTest =
-    init
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(bugCompleteWithBuffered)
-      .expect(not(queueCompletesAfterDrain) and not(invariant))
-
-  run bugStopLeavesInboxTest =
-    init
-      .then(queueOffer)
-      .then(bugStopLeavesInbox)
-      .expect(not(queueStopResolvesInbox) and not(invariant))
-
-  run bugAbruptStopLeavesWatchPendingTest =
-    init
-      .then(bugAbruptStopLeavesWatchPending)
-      .expect(not(queueCompletionMatchesWatch) and not(invariant))
-
-  run bugTerminatingOfferVanishesTest =
-    init
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(queueEndProcess)
-      .then(queueComplete)
-      .then(queueOffer)
-      .then(bugTerminatingOfferVanishes)
-      .expect(not(queueOffersAccounted) and not(invariant))
-
-  run bugReentrantOfferProcessedInlineTest =
-    init
-      .then(queueOffer)
-      .then(queueProcessOffer)
-      .then(bugReentrantOfferProcessedInline)
-      .expect(not(queueNoNestedProcessing) and not(invariant))
+  // fraktor-added: a failed queue keeps its elements.
+  run bugAFailureKeepsTheBufferTest = init
+    .then(offer).then(offer).then(holderFails)
+    .then(bugStep({ ...stopped(state, GotFailure(QueueFailure)), size: state.size }, StageRuns))
+    .expect(not(anEndedStreamKeepsNoElement) and not(invariant))
 }

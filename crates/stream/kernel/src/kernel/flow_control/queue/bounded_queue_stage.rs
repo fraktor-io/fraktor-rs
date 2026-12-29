@@ -16,6 +16,10 @@
 
 //! Reusable stage blueprint for `Source.queue(bufferSize)` (`BoundedSourceQueue.scala:29-183`).
 
+#[cfg(test)]
+#[path = "bounded_queue_stage_test.rs"]
+mod tests;
+
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 

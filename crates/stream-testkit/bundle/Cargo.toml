@@ -48,3 +48,7 @@ path = "tests/materializer_shutdown_race_test.rs"
 [[test]]
 name = "switch_stage_test"
 path = "tests/switch_stage_test.rs"
+
+[[test]]
+name = "bounded_source_queue_cause_test"
+path = "tests/bounded_source_queue_cause_test.rs"

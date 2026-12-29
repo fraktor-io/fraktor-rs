@@ -629,10 +629,6 @@ mbt-replays/stream-blueprint-reuse-values-mutants.json
 mbt-replays/stream-blueprint-reuse-values.json
 mbt-replays/stream-boundary-demand-mutants.json
 mbt-replays/stream-boundary-demand.json
-mbt-replays/stream-bounded-queue-mutants.json
-mbt-replays/stream-bounded-queue-state-mutants.json
-mbt-replays/stream-bounded-queue-state.json
-mbt-replays/stream-bounded-queue.json
 mbt-replays/stream-byte-reader-integers-negative.json
 mbt-replays/stream-byte-reader-integers.json
 mbt-replays/stream-byte-reader-le-negative.json

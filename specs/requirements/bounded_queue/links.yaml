@@ -2,13 +2,24 @@
 domain: bounded_queue
 domain_code: SBQ
 quint:
-  spec: crates/stream/kernel/specs/interface/bounded_queue_contract.qnt
-  invariant_root: invariant
-  step_action: step
-  model_internal:
-  - init
-  - step
-  - idle
+  specs:
+  - spec: crates/stream/kernel/specs/interface/bounded_queue_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+    - idle
+    - bugStep
+  - spec: crates/stream/kernel/specs/interface/source_queue_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - start
+    - step
+    - idle
+    - bugStep
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -19,231 +30,330 @@ ledger:
 scenarios:
   SCN-SBQ-001:
     quint_runs:
-    - boundedOfferAndDeliverTest
+    - bounded_queue_contract::anOfferWakesTheStageTest
     quint_invariants:
-    - boundedCapacity
-    - boundedNoLostWakeup
-    - boundedEnqueuedAccounted
+    - bounded_queue_contract::bufferIsBounded
+    - bounded_queue_contract::noElementWaitsForAWakeUp
+    - bounded_queue_contract::acceptedElementsArrive
     quint_actions:
-    - boundedDownstreamPull
-    - boundedPark
-    - boundedOffer
-    - boundedActivate
-    - boundedEmit
-    - boundedOfferRejected
-    mbt_replays: [mbt-replays/stream-bounded-queue.json]
+    - bounded_queue_contract::receiverAsks
+    - bounded_queue_contract::offer
+    - bounded_queue_contract::stageRuns
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    - mbt-replays/stream-bounded-queue-threads.json
     rust_tests:
-    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_follows_the_cached_runs
+    - crates/stream/kernel/src/kernel/flow_control/queue/bounded_queue_stage_test.rs::a_queue_without_a_buffer_is_refused
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:84-100
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:117-129
   SCN-SBQ-002:
     quint_runs:
-    - boundedCompleteDrainsQueueTest
+    - bounded_queue_contract::aCompletedQueueDrainsTest
+    - bounded_queue_contract::anEmptyQueueCompletesWithoutDemandTest
     quint_invariants:
-    - boundedEnqueuedAccounted
-    - boundedDiscardOnlyOnFailure
-    - boundedDoneOnce
+    - bounded_queue_contract::acceptedElementsArrive
+    - bounded_queue_contract::offersAnswerWithTheEnd
+    - bounded_queue_contract::theReceiverSeesTheEnd
     quint_actions:
-    - boundedOffer
-    - boundedComplete
-    - boundedCompleteTwice
-    - boundedOfferRejected
-    - boundedActivate
-    - boundedDownstreamPull
-    - boundedEmit
-    - boundedCompleteStage
-    mbt_replays: [mbt-replays/stream-bounded-queue.json]
+    - bounded_queue_contract::offer
+    - bounded_queue_contract::holderCompletes
+    - bounded_queue_contract::stageRuns
+    - bounded_queue_contract::receiverAsks
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    - mbt-replays/stream-bounded-queue-threads.json
     rust_tests:
-    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_follows_the_cached_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:103-109
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:133-138
   SCN-SBQ-003:
     quint_runs:
-    - boundedFailDropsQueueTest
-    - boundedCancelWhileClosedDropsQueueTest
+    - bounded_queue_contract::aFailedQueueDropsItsElementsTest
+    - bounded_queue_contract::aFailureOvertakesAnOfferTest
+    - bounded_queue_contract::aClosedQueueStaysClosedTest
     quint_invariants:
-    - boundedDiscardOnlyOnFailure
-    - boundedStopClearsQueue
-    - boundedDoneOnce
+    - bounded_queue_contract::anEndedStreamKeepsNoElement
+    - bounded_queue_contract::offersAnswerWithTheEnd
+    - bounded_queue_contract::theReceiverSeesTheEnd
     quint_actions:
-    - boundedOffer
-    - boundedFail
-    - boundedComplete
-    - boundedStopOnFailure
-    - boundedDownstreamCancel
-    - boundedActivate
-    mbt_replays: [mbt-replays/stream-bounded-queue.json]
+    - bounded_queue_contract::offer
+    - bounded_queue_contract::holderFails
+    - bounded_queue_contract::holderCompletes
+    - bounded_queue_contract::stageRuns
+    - bounded_queue_contract::receiverAsks
+    - bounded_queue_contract::receiverFails
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    - mbt-replays/stream-bounded-queue-threads.json
     rust_tests:
-    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_follows_the_cached_runs
+    - crates/stream/kernel/src/kernel/flow_control/queue/bounded_queue_stage_test.rs::the_failure_of_the_holder_is_the_answer_to_later_offers
+    - crates/stream/kernel/src/kernel/flow_control/queue/bounded_queue_stage_test.rs::a_cancellation_does_not_replace_an_earlier_end
+    - crates/stream-testkit/bundle/tests/bounded_source_queue_cause_test.rs::the_failure_of_the_holder_reaches_the_subscriber_and_later_offers
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:111
     - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:142-147
   SCN-SBQ-004:
     quint_runs:
-    - queueBackpressureTest
+    - source_queue_contract::aFullBufferHoldsOneOfferBackTest
+    - source_queue_contract::anOfferMeetsTheDemandTest
     quint_invariants:
-    - queueBounded
-    - queuePendingOnlyWhenFull
-    - queueOffersAccounted
+    - source_queue_contract::anOfferWaitsOnlyForRoom
+    - source_queue_contract::everyOfferIsAnswered
     quint_actions:
-    - queueOffer
-    - queueProcessOffer
-    - queueEndProcess
-    - queueDownstreamPull
-    mbt_replays: [mbt-replays/stream-bounded-queue.json]
+    - source_queue_contract::holderOffers
+    - source_queue_contract::stageHandles
+    - source_queue_contract::receiverAsks
+    mbt_replays:
+    - mbt-replays/stream-source-queue.json
+    - mbt-replays/stream-source-queue-threads.json
     rust_tests:
-    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_follows_the_cached_runs
+    - crates/stream/kernel/src/kernel/flow_control/queue/queue_source_stage_test.rs::a_queue_without_a_buffer_applies_its_strategy_to_the_waiting_offer
+    - crates/stream/kernel/src/kernel/flow_control/queue/queue_source_stage_test.rs::a_queue_without_concurrent_offers_is_refused
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:113-123
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
   SCN-SBQ-005:
     quint_runs:
-    - queueCompleteAfterDrainTest
+    - source_queue_contract::anOfferFromACallbackIsHandledTest
+    - source_queue_contract::anOfferFromACallbackOvertakesTheInboxTest
+    - source_queue_contract::completionWaitsForAllElementsTest
+    - source_queue_contract::anEmptyQueueCompletesTest
     quint_invariants:
-    - queueCompletesAfterDrain
-    - queueNoNestedProcessing
+    - source_queue_contract::completionWaitsForTheBuffer
+    - source_queue_contract::enqueuedElementsArrive
+    - source_queue_contract::everyOfferIsAnswered
     quint_actions:
-    - queueOffer
-    - queueProcessOffer
-    - queueReentrantOffer
-    - queueEndProcess
-    - queueComplete
-    - queueDownstreamPull
-    mbt_replays: [mbt-replays/stream-bounded-queue.json]
+    - source_queue_contract::holderOffers
+    - source_queue_contract::holderOffersTwice
+    - source_queue_contract::holderCompletes
+    - source_queue_contract::stageHandles
+    - source_queue_contract::receiverAsks
+    mbt_replays:
+    - mbt-replays/stream-source-queue.json
+    - mbt-replays/stream-source-queue-threads.json
     rust_tests:
-    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_follows_the_cached_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-182
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:219-228
   SCN-SBQ-006:
     quint_runs:
-    - queueFailModeOverflowTest
-    - queueFailAndAbruptStopTest
-    - queueAbruptStopFailsWatchTest
+    - source_queue_contract::anOverflowFailsTheStreamTest
+    - source_queue_contract::aFailureOfTheHolderEndsTheStreamTest
+    - source_queue_contract::aStoppedStreamFailsTheWatchTest
     quint_invariants:
-    - queueStopResolvesInbox
-    - queueCompletionMatchesWatch
+    - source_queue_contract::everyOfferIsAnswered
+    - source_queue_contract::watchTellsTheEnd
     quint_actions:
-    - queueSelectFailMode
-    - queueOffer
-    - queueProcessOffer
-    - queueEndProcess
-    - queueFail
-    - queueAbruptStop
-    mbt_replays: [mbt-replays/stream-bounded-queue.json]
+    - source_queue_contract::holderOffers
+    - source_queue_contract::holderFails
+    - source_queue_contract::stageHandles
+    - source_queue_contract::systemStops
+    mbt_replays:
+    - mbt-replays/stream-source-queue.json
+    - mbt-replays/stream-source-queue-threads.json
     rust_tests:
-    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_follows_the_cached_runs
+    - crates/stream/kernel/src/kernel/flow_control/queue/queue_source_stage_test.rs::an_abrupt_stop_detaches_the_queue_and_its_offers
+    - crates/stream/kernel/src/kernel/flow_control/queue/queue_source_stage_test.rs::a_queue_without_a_buffer_fails_on_the_second_offer
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:71-74
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:107-112
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:184-186
   SCN-SBQ-007:
     quint_runs:
-    - queueCancelResolvesOffersTest
+    - source_queue_contract::aReceiverThatLeavesClosesTheQueueTest
+    - source_queue_contract::aFailedReceiverClosesTheQueueTest
     quint_invariants:
-    - queueStopResolvesInbox
-    - queueCompletionMatchesWatch
+    - source_queue_contract::everyOfferIsAnswered
+    - source_queue_contract::watchTellsTheEnd
     quint_actions:
-    - queueOffer
-    - queueProcessOffer
-    - queueEndProcess
-    - queueDownstreamCancel
-    mbt_replays: [mbt-replays/stream-bounded-queue.json]
+    - source_queue_contract::holderOffers
+    - source_queue_contract::stageHandles
+    - source_queue_contract::receiverLeaves
+    - source_queue_contract::receiverFails
+    - source_queue_contract::holderCompletes
+    - source_queue_contract::holderFails
+    mbt_replays:
+    - mbt-replays/stream-source-queue.json
+    - mbt-replays/stream-source-queue-threads.json
     rust_tests:
-    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_follows_the_cached_runs
+    - crates/stream/kernel/src/kernel/flow_control/queue/queue_source_stage_test.rs::a_failure_behind_the_queue_completes_the_watch
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:191-195
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:219-228
   SCN-SBQ-008:
     quint_runs:
-    - queueOfferWhileTerminatingDroppedTest
+    - source_queue_contract::anOfferBehindTheCompletionIsDroppedTest
     quint_invariants:
-    - queueOffersAccounted
-    - queueCompletesAfterDrain
+    - source_queue_contract::everyOfferIsAnswered
+    - source_queue_contract::completionWaitsForTheBuffer
     quint_actions:
-    - queueOffer
-    - queueProcessOffer
-    - queueEndProcess
-    - queueComplete
-    - queueDownstreamPull
-    mbt_replays: [mbt-replays/stream-bounded-queue.json]
+    - source_queue_contract::holderOffers
+    - source_queue_contract::holderCompletes
+    - source_queue_contract::stageHandles
+    - source_queue_contract::receiverAsks
+    mbt_replays:
+    - mbt-replays/stream-source-queue.json
+    - mbt-replays/stream-source-queue-threads.json
     rust_tests:
-    - crates/stream/kernel/tests/bounded_queue_mbt_test.rs::replays_bounded_queue_positive_traces
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/source_queue_mbt_test.rs::source_queue_follows_the_cached_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:128-129
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-182
     - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
+  SCN-SBQ-009:
+    quint_runs:
+    - bounded_queue_contract::aFailedStreamTellsItsCauseTest
+    - bounded_queue_contract::aReceiverThatLeavesIsNoFailureTest
+    - bounded_queue_contract::aStoppedStreamIsDetachedTest
+    quint_invariants:
+    - bounded_queue_contract::theFirstEndTellsItsCause
+    - bounded_queue_contract::offersAnswerWithTheEnd
+    quint_actions:
+    - bounded_queue_contract::offer
+    - bounded_queue_contract::stageRuns
+    - bounded_queue_contract::receiverFails
+    - bounded_queue_contract::receiverLeaves
+    - bounded_queue_contract::systemStops
+    - bounded_queue_contract::holderCompletes
+    - bounded_queue_contract::holderFails
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    - mbt-replays/stream-bounded-queue-threads.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_replays_the_runs
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_replays_the_runs_on_threads
+    - crates/stream/kernel/tests/quint_replays/bounded_queue_mbt_test.rs::bounded_queue_follows_the_cached_runs
+    - crates/stream/kernel/src/kernel/flow_control/queue/bounded_queue_stage_test.rs::a_failure_behind_the_queue_is_the_answer_to_later_offers
+    - crates/stream/kernel/src/kernel/flow_control/queue/bounded_queue_stage_test.rs::a_receiver_that_needs_no_more_is_the_answer_to_later_offers
+    - crates/stream/kernel/src/kernel/flow_control/queue/bounded_queue_stage_test.rs::an_abrupt_stop_detaches_the_queue
+    - crates/stream-testkit/bundle/tests/bounded_source_queue_cause_test.rs::the_failure_of_a_map_behind_the_queue_is_the_answer_to_later_offers
+    - crates/stream-testkit/bundle/tests/bounded_source_queue_cause_test.rs::a_subscriber_that_cancels_is_the_answer_to_later_offers
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:130
 negative_control_runs:
-  bugOfferBeyondCapacityTest:
+  bounded_queue_contract::bugTheBufferGrowsTest:
     ears_ids:
     - EARS-SBQ-001
     breaks:
-    - boundedCapacity
+    - bounded_queue_contract::bufferIsBounded
     mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugOfferKeepsNeedsActivationTest:
+  bounded_queue_contract::bugAWakeUpPushesNothingTest:
     ears_ids:
     - EARS-SBQ-002
     breaks:
-    - boundedNoLostWakeup
+    - bounded_queue_contract::noElementWaitsForAWakeUp
     mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugCompleteDiscardsQueuedTest:
+  bounded_queue_contract::bugACompletionDropsTheBufferTest:
     ears_ids:
     - EARS-SBQ-003
     breaks:
-    - boundedDiscardOnlyOnFailure
+    - bounded_queue_contract::acceptedElementsArrive
     mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugStopKeepsQueueTest:
+  bounded_queue_contract::bugAFailureKeepsTheBufferTest:
     ears_ids:
     - EARS-SBQ-004
     breaks:
-    - boundedStopClearsQueue
+    - bounded_queue_contract::anEndedStreamKeepsNoElement
     mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugSecondCompleteOverridesTest:
+  bounded_queue_contract::bugTheLastEndCountsTest:
     ears_ids:
     - EARS-SBQ-005
     breaks:
-    - boundedDoneOnce
+    - bounded_queue_contract::theFirstEndTellsItsCause
     mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugSecondConcurrentOfferAcceptedTest:
+  bounded_queue_contract::bugAFailureLosesItsCauseTest:
+    ears_ids:
+    - EARS-SBQ-012
+    breaks:
+    - bounded_queue_contract::theFirstEndTellsItsCause
+    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
+  bounded_queue_contract::bugAReceiverThatLeavesLosesItsCauseTest:
+    ears_ids:
+    - EARS-SBQ-012
+    breaks:
+    - bounded_queue_contract::theFirstEndTellsItsCause
+    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
+  bounded_queue_contract::bugAStopIsNoDetachmentTest:
+    ears_ids:
+    - EARS-SBQ-012
+    breaks:
+    - bounded_queue_contract::theFirstEndTellsItsCause
+    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
+  source_queue_contract::bugTwoOffersWaitTest:
     ears_ids:
     - EARS-SBQ-006
     breaks:
-    - queueBounded
-    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugCompleteWithBufferedTest:
+    - source_queue_contract::anOfferWaitsOnlyForRoom
+    mbt_replays: [mbt-replays/stream-source-queue-mutants.json]
+  source_queue_contract::bugTheCompletionDropsTheBufferTest:
     ears_ids:
     - EARS-SBQ-007
     breaks:
-    - queueCompletesAfterDrain
-    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugStopLeavesInboxTest:
+    - source_queue_contract::enqueuedElementsArrive
+    mbt_replays: [mbt-replays/stream-source-queue-mutants.json]
+  source_queue_contract::bugACancellationForgetsTheWaitingOfferTest:
     ears_ids:
     - EARS-SBQ-008
     breaks:
-    - queueStopResolvesInbox
-    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugAbruptStopLeavesWatchPendingTest:
+    - source_queue_contract::everyOfferIsAnswered
+    mbt_replays: [mbt-replays/stream-source-queue-mutants.json]
+  source_queue_contract::bugAStopForgetsTheInboxTest:
+    ears_ids:
+    - EARS-SBQ-008
+    breaks:
+    - source_queue_contract::everyOfferIsAnswered
+    mbt_replays: [mbt-replays/stream-source-queue-mutants.json]
+  source_queue_contract::bugAStopIsNoDetachmentTest:
     ears_ids:
     - EARS-SBQ-009
     breaks:
-    - queueCompletionMatchesWatch
-    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugReentrantOfferProcessedInlineTest:
+    - source_queue_contract::watchTellsTheEnd
+    mbt_replays: [mbt-replays/stream-source-queue-mutants.json]
+  source_queue_contract::bugAFailedReceiverFailsTheWatchTest:
+    ears_ids:
+    - EARS-SBQ-009
+    breaks:
+    - source_queue_contract::watchTellsTheEnd
+    mbt_replays: [mbt-replays/stream-source-queue-mutants.json]
+  source_queue_contract::bugAnOfferFromACallbackVanishesTest:
     ears_ids:
     - EARS-SBQ-010
     breaks:
-    - queueNoNestedProcessing
-    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
-  bugTerminatingOfferVanishesTest:
+    - source_queue_contract::everyOfferIsAnswered
+    mbt_replays: [mbt-replays/stream-source-queue-mutants.json]
+  source_queue_contract::bugATerminatingQueueForgetsAnOfferTest:
     ears_ids:
     - EARS-SBQ-011
     breaks:
-    - queueOffersAccounted
-    mbt_replays: [mbt-replays/stream-bounded-queue-mutants.json]
+    - source_queue_contract::everyOfferIsAnswered
+    mbt_replays: [mbt-replays/stream-source-queue-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
   case: not drop elements if buffer is not full
@@ -284,7 +394,7 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
   case: return a Failure result if stream failed
   scenarios:
-  - SCN-SBQ-003
+  - SCN-SBQ-009
   gaps: []
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
   case: 'only flag elements as enqueued that will also be passed to downstream in
@@ -456,7 +566,7 @@ gaps:
 - id: GAP-SBQ-003
   kind: modelled-subset
   issue: '#77'
-  note: bounded_queue.qnt の QueueSource は maxBuffer 1 と Backpressure・Fail だけを写す。maxBuffer
+  note: source_queue_contract.qnt は maxBuffer 1 と Backpressure・Fail だけを写す。maxBuffer
     0 の分岐（QueueSource.scala:135-175）と DropHead・DropTail・DropBuffer（:85-106）は段 8C で
     .qnt を広げてから結ぶ
 - id: GAP-SBQ-002

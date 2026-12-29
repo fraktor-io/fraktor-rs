@@ -6923,12 +6923,12 @@
   "stream-bounded-queue": {
     "mbt": [
       "stream-bounded-queue",
-      "stream-bounded-queue-state"
+      "stream-bounded-queue-threads"
     ],
     "quint": [
       "crates/stream/kernel/specs/interface/bounded_queue_contract.qnt#invariant"
     ],
-    "scope": "BoundedSourceQueue and backpressured/fail-mode QueueSource offer rejection, draining, deferred offers, re-entrant offer queueing, cancellation, and watchCompletion."
+    "scope": "BoundedSourceQueue: offers against the buffer, the wake-up of the stage, complete and fail, and the cause that later offers get after a failure, a cancellation or a stop."
   },
   "stream-broadcast-hub": {
     "mbt": [
@@ -8146,6 +8146,16 @@
       "stream-source-stage-attributes"
     ],
     "scope": "File and input stream replays check the materialized I/O result on reads, failure and cancellation. ActorRefSource checks cancellation strategy precedence (stage, graph, default), the graph-to-stage name suffix on the materialized actor and its downstream output."
+  },
+  "stream-source-queue": {
+    "mbt": [
+      "stream-source-queue",
+      "stream-source-queue-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/source_queue_contract.qnt#invariant"
+    ],
+    "scope": "QueueSource with backpressure and with the fail strategy: offers that wait or are refused, draining, offers from a callback, cancellation, stop and watchCompletion."
   },
   "stream-stage-actor": {
     "lean": [

@@ -97,3 +97,12 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:128-129
   - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-178
+- id: EARS-SBQ-012
+  parent: SRS-SBQ-001
+  pattern: event_driven
+  text: 下流の取り消しか materializer の停止で終わった後に offer が呼ばれたとき、BoundedSourceQueue は最初の終わりの原因そのものを
+    Failure で返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:130
