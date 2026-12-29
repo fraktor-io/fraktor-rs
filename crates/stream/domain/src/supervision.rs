@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure supervision directive value type (`Supervision.scala:20-90`).
+//! Pure supervision directives and the state that they keep or reset (`Supervision.scala:20-90`).
 
+mod previous_element;
 mod recover_budget_error;
 mod recover_with_budget;
 mod supervision_directive;
@@ -25,6 +26,7 @@ mod supervision_outcome;
 #[path = "supervision_test.rs"]
 mod tests;
 
+pub use previous_element::PreviousElement;
 pub use recover_budget_error::RecoverBudgetError;
 pub use recover_with_budget::RecoverWithBudget;
 pub use supervision_directive::SupervisionDirective;

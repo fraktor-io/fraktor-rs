@@ -2022,6 +2022,8 @@ pub const fn fraktor_stream_domain::port::PortState::new() -> Self	gap-stream-do
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_domain::substream::TimerNumbers::new() -> Self	stream-timer-numbers
+pub const fn fraktor_stream_domain::supervision::PreviousElement::get(&self) -> Option<&T>	stream-drop-repeated
+pub const fn fraktor_stream_domain::supervision::PreviousElement::new() -> Self	stream-drop-repeated
 pub const fn fraktor_stream_domain::supervision::RecoverWithBudget::can_retry(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_domain::supervision::RecoverWithBudget::new(max_retries: i32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::supervision::RecoverWithBudget::record_retry(self) -> Result<Self, RecoverBudgetError>	gap-stream-domain
@@ -7396,6 +7398,8 @@ pub fn fraktor_stream_domain::port::PortState::pull_in(self) -> Result<PortTrans
 pub fn fraktor_stream_domain::port::PortState::push_out(self) -> Result<PortTransition, PortProtocolError>	stream-port-push-out
 pub fn fraktor_stream_domain::substream::TimerNumbers::book(&mut self, booked: Option<u32>) -> Option<u32>	stream-timer-numbers
 pub fn fraktor_stream_domain::substream::TimerNumbers::release(&mut self, number: u32)	stream-timer-numbers
+pub fn fraktor_stream_domain::supervision::PreviousElement::forget(&mut self)	stream-drop-repeated
+pub fn fraktor_stream_domain::supervision::PreviousElement::replace(&mut self, element: T, repeated: bool) -> bool	stream-drop-repeated
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::clear(&mut self)	stream-tcp-coalesce-writes
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_push(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_domain::tcp::TcpCoalescePolicy::on_write_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
@@ -7433,8 +7437,8 @@ pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect<O2: Send + 's
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect_first<O2: Send + 'static>(self, f: impl Fn(O) -> Option<O2> + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect_while<O2: Send + 'static>(self, f: impl Fn(O) -> Option<O2> + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop(self, n: usize) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_repeated(self) -> Self where O: Clone + PartialEq	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_repeated_with(self, same: impl Fn(&O, &O) -> bool + Send + Sync + 'static) -> Self where O: Clone	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_repeated(self) -> Self where O: Clone + PartialEq	stream-drop-repeated
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_repeated_with(self, same: impl Fn(&O, &O) -> bool + Send + Sync + 'static) -> Self where O: Clone	stream-drop-repeated
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_while(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_within(self, duration: Duration) -> Self	stream-time-window
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::filter(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -13703,6 +13707,7 @@ pub struct fraktor_stream_domain::port::transitions::PortChaseTransition	data-va
 pub struct fraktor_stream_domain::port::transitions::PortTransition	data-value
 pub struct fraktor_stream_domain::substream::FlatMapPrefixCancel	stream-flat-map-prefix-cancel
 pub struct fraktor_stream_domain::substream::TimerNumbers	data-value
+pub struct fraktor_stream_domain::supervision::PreviousElement<T>	stream-drop-repeated
 pub struct fraktor_stream_domain::supervision::RecoverWithBudget	gap-stream-domain
 pub struct fraktor_stream_domain::tcp::TcpCoalescePolicy	stream-tcp-coalesce-writes
 pub struct fraktor_stream_domain::tls::RecordHeader	data-value

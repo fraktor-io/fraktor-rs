@@ -19,6 +19,8 @@
 use alloc::{boxed::Box, format, vec::Vec};
 use core::{convert::identity, mem, time::Duration};
 
+use fraktor_stream_domain::supervision::PreviousElement;
+
 use super::{
   timers::{DropWithinStage, TakeWithinStage},
   ContextOperator, ContextStage, ContextStep,
@@ -71,11 +73,38 @@ where
     true
   }
 
-  // `LimitWeighted` starts its budget again (`Ops.scala:874-876`), and `DropRepeated` forgets the last
-  // element (`DropRepeated.scala:60-62`). No other step function has a state that differs from a new one
-  // when its callback fails.
+  // `LimitWeighted` starts its budget again (`Ops.scala:874-876`). No other step function has a state
+  // that differs from a new one when its callback fails.
   fn restart(&mut self) {
     self.step = (self.make)();
+  }
+}
+
+/// `dropRepeated`: the predicate and the element that it compares the next one with.
+struct DropRepeated<O> {
+  same: SameKeyFn<O>,
+  previous: PreviousElement<O>,
+  catches_panics: bool,
+}
+
+impl<O: Clone + Send, C> ContextOperator<(O, C), (O, C)> for DropRepeated<O> {
+  // A predicate that panics leaves the previous element as it is (`DropRepeated.scala:52-59`).
+  fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<(O, C)>, StreamError> {
+    let mut observe = || {
+      let repeated = self.previous.get().is_some_and(|previous| (self.same)(previous, &element));
+      self.previous.replace(element.clone(), repeated)
+    };
+    let emitted = if self.catches_panics { StreamError::catching(observe)? } else { observe() };
+    Ok(if emitted { ContextStep::Emit((element, context)) } else { ContextStep::Skip })
+  }
+
+  fn let_panics_unwind(&mut self) -> bool {
+    self.catches_panics = false;
+    true
+  }
+
+  fn restart(&mut self) {
+    self.previous.forget();
   }
 }
 
@@ -433,28 +462,25 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     })
   }
 
-  /// Skips a pair whose element `same(previous, element)` repeats the last emitted one
+  /// Skips a pair whose element repeats the previous one, as `same(previous, element)` tells
   /// (`dropRepeated`).
+  ///
+  /// The previous element is the last one that was compared, also when it was skipped itself. With a
+  /// `same` that is not transitive, such as a tolerance, a run of small steps is skipped to its end.
   #[must_use]
   pub fn drop_repeated_with(self, same: impl Fn(&O, &O) -> bool + Send + Sync + 'static) -> Self
   where
     O: Clone,
   {
     let same: SameKeyFn<O> = Arc::from(Box::new(same) as BoxedSameKeyFn<O>);
-    self.then_factory("dropRepeated", move || {
-      let same = same.clone();
-      let mut last: Option<O> = None;
-      move |element, context| {
-        if last.as_ref().is_some_and(|previous| same(previous, &element)) {
-          return ContextStep::Skip;
-        }
-        last = Some(element.clone());
-        ContextStep::Emit((element, context))
-      }
-    })
+    self.append(ContextStage::new("dropRepeated", move || DropRepeated {
+      same: same.clone(),
+      previous: PreviousElement::new(),
+      catches_panics: true,
+    }))
   }
 
-  /// Skips a pair whose element equals the last emitted one (`dropRepeated()`).
+  /// Skips a pair whose element equals the previous one (`dropRepeated()`).
   #[must_use]
   pub fn drop_repeated(self) -> Self
   where
