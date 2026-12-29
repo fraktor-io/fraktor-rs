@@ -28,7 +28,7 @@ mod tests;
 
 /// A persistent index from wildcard patterns to values.
 ///
-/// Mirrors `org.apache.pekko.util.WildcardIndex` (marked `@InternalApi` in
+/// Mirrors `org.apache.pekko.util.WildcardIndex` (`private[pekko]` in
 /// Pekko). A pattern is a sequence of elements; an element is an exact name,
 /// `"*"` (matches any single element), a name ending in `"*"` such as `"a*"`
 /// (a suffix pattern, matching any element that starts with the part before

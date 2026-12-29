@@ -23,8 +23,7 @@ use super::MessageBuffer;
 
 /// A map from ids to [`MessageBuffer`]s.
 ///
-/// Mirrors `org.apache.pekko.util.MessageBufferMap` (marked `@InternalApi`
-/// in Pekko). The original is generic over the id only and buffers
+/// Mirrors the public class `org.apache.pekko.util.MessageBufferMap`. The original is generic over the id only and buffers
 /// `(Any, ActorRef)` pairs; the port carries the message and sender types
 /// through. Ids iterate in sorted order, where the original's hash map order
 /// is unspecified. The original's `drop` method, which reports a buffer's
