@@ -20,3 +20,39 @@ requirements:
     text: If four or more underscores follow each other after the prefix, then the config factory shall report an error.
     status: forward-draft
     sources: [ConfigTest.scala::testEnvVariablesNameMangling@v1.4.9]
+  - id: EARS-CLOD-004
+    parent: SRS-CLOD-001
+    pattern: event_driven
+    text: When several layers define a setting, the config factory shall take the value of the application before the ones of the references, and the value of a reference before the ones registered after it.
+    status: forward-draft
+    sources: [HOCON.md#conventional-configuration-files-for-jvm-apps@v1.4.9]
+  - id: EARS-CLOD-005
+    parent: SRS-CLOD-001
+    pattern: event_driven
+    text: When a substitution in a reference names a setting that a higher layer overrides, the config factory shall resolve it to the overriding value.
+    status: forward-draft
+    sources: [PublicApiTest.scala::applicationConfCanOverrideReferenceConf@v1.4.9]
+  - id: EARS-CLOD-006
+    parent: SRS-CLOD-002
+    pattern: unwanted
+    text: If a substitution in the merged references has no value without the layers above them, then the config factory shall fail the load.
+    status: forward-draft
+    sources: [PublicApiTest.scala::referenceConfMustResolveIndependently@v1.4.9]
+  - id: EARS-CLOD-007
+    parent: SRS-CLOD-002
+    pattern: event_driven
+    text: When a substitution in a reference names a setting of another reference, the config factory shall resolve it, in whichever order the two are registered.
+    status: forward-draft
+    sources: [README.md#note-about-resolving-substitutions-in-referenceconf-and-applicationconf@v1.4.9]
+  - id: EARS-CLOD-008
+    parent: SRS-CLOD-003
+    pattern: optional
+    text: Where the caller has opted in to environment overrides, the config factory shall put the values of the CONFIG_FORCE_ variables over every other layer.
+    status: forward-draft
+    sources: [PublicApiTest.scala::loadEnvironmentVariablesOverridesIfConfigured@v1.4.9, ConfigTest.scala::testLoadWithEnvSubstitutions@v1.4.9]
+  - id: EARS-CLOD-009
+    parent: SRS-CLOD-004
+    pattern: state_driven
+    text: While environment overrides are not enabled, the config factory shall ignore the CONFIG_FORCE_ variables.
+    status: forward-draft
+    sources: [README.md#optional-system-or-env-variable-overrides@v1.4.9]

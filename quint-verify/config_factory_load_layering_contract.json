@@ -1,0 +1,9 @@
+{
+  "spec": "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt",
+  "main": "config_factory_load_layering_contract",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 90
+}

@@ -5930,6 +5930,25 @@ pub fn fraktor_cluster_sharding_domain::coordinator::RegionShards::shards(&self)
 pub fn fraktor_cluster_sharding_domain::entity::AckTargets::as_slice(&self) -> &[A]	stored-value
 pub fn fraktor_cluster_sharding_domain::entity::AckTargets::of(target: Option<A>) -> Self	cluster-sharding-entity-state
 pub fn fraktor_cluster_sharding_domain::entity::EntityState::transition(self, next: Self, remember_entities: bool) -> Result<Self, InvalidEntityTransitionError<A>>	cluster-sharding-entity-state
+pub fn fraktor_config::ConfigFactory::layer(&self, application: &Config) -> Result<Config, ConfigError>	config-facade-load-layering
+pub fn fraktor_config::ConfigFactory::load(&self) -> Result<Config, ConfigError>	config-facade-load-layering
+pub fn fraktor_config::ConfigFactory::load_with(&self, options: &LoadOptions) -> Result<Config, ConfigError>	config-facade-load-layering
+pub fn fraktor_config::ConfigFactory::new() -> Self	config-facade-load-layering
+pub fn fraktor_config::ConfigFactory::parse_file(path: impl AsRef<Path>) -> Result<Config, ConfigError>	config-facade-files
+pub fn fraktor_config::ConfigFactory::parse_file_any_syntax(basename: impl AsRef<Path>) -> Result<Config, ConfigError>	config-facade-files
+pub fn fraktor_config::ConfigFactory::parse_file_any_syntax_with(basename: impl AsRef<Path>, options: &ParseOptions) -> Result<Config, ConfigError>	config-facade-files
+pub fn fraktor_config::ConfigFactory::parse_file_with(path: impl AsRef<Path>, options: &ParseOptions) -> Result<Config, ConfigError>	config-facade-files
+pub fn fraktor_config::ConfigFactory::register_reference(mut self, module: impl Into<String>, text: impl Into<String>) -> Self	config-facade-load-layering
+pub fn fraktor_config::LoadOptions::application_file(self, file: impl Into<PathBuf>) -> Self	config-facade-files
+pub fn fraktor_config::LoadOptions::directory(self, directory: impl Into<PathBuf>) -> Self	config-facade-load-layering
+pub fn fraktor_config::LoadOptions::new() -> Self	config-facade-load-layering
+pub fn fraktor_config::LoadOptions::override_with_env_vars(self, override_with_env_vars: bool) -> Self	config-facade-load-layering
+pub fn fraktor_config::LoadOptions::parse_options(self, parse: ParseOptions) -> Self	config-facade-files
+pub fn fraktor_config::LoadOptions::resolve_options(self, resolve: ResolveOptions) -> Self	config-facade-files
+pub fn fraktor_config::ParseOptions::allow_missing(self, allow_missing: bool) -> Self	config-facade-files
+pub fn fraktor_config::ParseOptions::include_options(self, include: IncludeOptions) -> Self	config-facade-files
+pub fn fraktor_config::ParseOptions::new() -> Self	config-facade-files
+pub fn fraktor_config::ParseOptions::syntax(self, syntax: SourceSyntax) -> Self	config-facade-files
 pub fn fraktor_config_adaptor_std::FsIncludeResolver::allow_outside_root(self) -> Self	config-adaptor-std-include
 pub fn fraktor_config_adaptor_std::FsIncludeResolver::new(root: impl AsRef<Path>) -> Result<Self, IncludeError>	config-adaptor-std-include
 pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
@@ -13513,6 +13532,9 @@ pub struct fraktor_cluster_sharding_domain::coordinator::CoordinatorState<R, S>	
 pub struct fraktor_cluster_sharding_domain::coordinator::RegionShards<R, S>	data-value
 pub struct fraktor_cluster_sharding_domain::entity::AckTargets<A>	data-value
 pub struct fraktor_cluster_sharding_domain::entity::InvalidEntityTransitionError<A>	data-value
+pub struct fraktor_config::ConfigFactory	config-facade-load-layering
+pub struct fraktor_config::LoadOptions	config-facade-load-layering
+pub struct fraktor_config::ParseOptions	config-facade-files
 pub struct fraktor_config_adaptor_std::FsIncludeResolver	config-adaptor-std-include
 pub struct fraktor_config_adaptor_std::StdEnvProvider	config-adaptor-std-env
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain

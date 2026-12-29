@@ -158,7 +158,7 @@ Each table lists the SRS families. The EARS column gives representative statemen
 | SRS | Title | Representative EARS | Scenarios | Upstream |
 |---|---|---|---|---|
 | SRS-CLOD-001 | Layer precedence | The config factory shall resolve forced environment overrides over the application layer over registered references. | 2 | `#conventional-configuration-files-for-jvm-apps`, `PublicApiTest.applicationConfCanOverrideReferenceConf` |
-| SRS-CLOD-002 | Independent references | When a reference is registered, the config factory shall resolve it alone before layering it. | 2 | `PublicApiTest.referenceConfMustResolveIndependently`, `test13-*` resources |
+| SRS-CLOD-002 | Independent references | If the registered references together do not resolve without the layers above them, then the config factory shall fail the load. | 3 | `PublicApiTest.referenceConfMustResolveIndependently`, `test13-*` resources |
 | SRS-CLOD-003 | Forced overrides | Where environment override is enabled, the config factory shall map every `CONFIG_FORCE_` variable to a path by the documented underscore rules. | 3 | `README.md` "Optional system or env variable overrides", `ConfigTest.testEnvVariablesNameMangling`, `PublicApiTest.loadEnvironmentVariablesOverridesIfConfigured` |
 | SRS-CLOD-004 | Default off | While environment overrides are not enabled, the config factory shall ignore `CONFIG_FORCE_` variables. | 1 | `PublicApiTest.noSystemVariables` |
 | SRS-CLOD-005 | Fraktor module references (Phase 2) | When a facade entry point builds a system from a config, the entry point shall apply its module reference as the lowest layer and explicit setup values as the highest. | 3 per facade | design §8 |
@@ -212,9 +212,13 @@ The spec is `crates/config/adaptor-std/specs/interface/config_include_sandbox_co
 
 ### 4.4 `config_load_layering.qnt` (facade)
 
-- **State.** `layers` from {forceEnv, application, ref1, ref2}, `overrideEnabled: bool`, `crossRef: bool` (a reference that names an application key), `outcome`.
-- **Invariants.** `precedenceOrder`, `referencesResolveAlone`, `forceEnvOnlyWhenEnabled`.
-- **Negative controls.** `resolveAfterMerge` (a reference sees application values) and `forceEnvAlways`.
+The spec is `crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt`. The name follows the layout of `docs/design/spec-kind.md`, which asks for the name of the module.
+
+- **State.** `application`, `first`, and `second`, each with a setting `base` or none, and a setting `copy` that is absent, a text, or `${base}`. `optIn: bool`, and the `outcome` of the last load. The variable `CONFIG_FORCE_base` is always set.
+- **Actions.** `step` loads any documents with or without the opt-in.
+- **Invariants.** `precedenceOrder`, `referencesResolveAlone` (all references together resolve without the layers above, or the load fails), `forceEnvOnlyWhenEnabled`.
+- **Negative controls.** `resolveAfterMerge` (the references are not checked alone, so an application value fills a gap in one) and `forceEnvAlways`.
+- **MBT.** Replayed through `ConfigFactory::load_with` on real files in a child process that has the variable. The registration says `runtime`, for the reason in section 4.3.
 - **Phase 2.** Adds `moduleReference` and `explicitSetup` actions with the invariant `explicitSetupWins`, replayed through `ActorSystem::from_config` and the other facade entry points.
 
 ## 5. Lean 4 theorems
@@ -265,7 +269,7 @@ Each regression file links to its scenario in `links.yaml` under `fuzz_regressio
 |---|---|
 | Domains | 7 |
 | SRS families (excluding `000` and the Phase 2 SRS-CLOD-005) | 48 |
-| Scenarios (minimum, excluding SRS-CLOD-005) | 129 |
+| Scenarios (minimum, excluding SRS-CLOD-005) | 130 |
 | Quint specs | 4, with 21 invariants and 14 fault-mode negative-control runs |
 | MBT registrations | 4 positive, 12 negative (resolution 5, include 3, sandbox 2, load layering 2). The other 2 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`) stay Quint-only in `negative_control_runs`. |
 | Lean targets (product) | 8, with 106 theorems listed in section 5 |

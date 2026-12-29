@@ -1,0 +1,16 @@
+category: Intended difference (the caller registers the references and opts in to forced overrides through the API)
+topic: Where `ConfigFactory` of `fraktor-config` gets the reference files and the switch for `CONFIG_FORCE_` variables
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:280`'
+current_behavior: >-
+  Pekko v2.0.0 calls `ConfigFactory.load` of `com.typesafe:config:1.4.9`, which merges every `reference.conf` on the
+  class path and applies `CONFIG_FORCE_` variables when the JVM system property `config.override_with_env_vars` is
+  `true`. Rust has no class path and no system properties. In fraktor, a caller passes the text of each reference to
+  `ConfigFactory::register_reference`, where the one that is registered first wins, and turns the variables on with
+  `LoadOptions::override_with_env_vars(true)`. They are off by default, as upstream. The order of the layers and the
+  resolution of substitutions are the same.
+  The contract is `crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt`.
+issue: '#1023'
+resolution_plan: >-
+  Keep. The project owner approved explicit registration and the opt-in on 2026-12-18 in decisions 5 and 6 of #974
+  (`docs/design/config-hocon-architecture.md`, section 7).
+status: —

@@ -5,6 +5,10 @@ upstream:
   name: lightbend-config
   tag: v1.4.9
   license: Apache-2.0
+quint:
+  specs:
+    - spec: crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt
+      model_internal: [init, load, step, mutantResolveAfterMerge, mutantForceEnvAlways, mutantStepResolveAfterMerge, mutantStepForceEnvAlways]
 scenarios:
   SCN-CLOD-001:
     quint_excluded_reason: pure function; covered by Lean target ConfigEnv and conformance tests
@@ -21,3 +25,42 @@ scenarios:
     rust_tests: [crates/config/domain/tests/config_env_test.rs::four_or_more_underscores_are_rejected_everywhere]
     lean_theorems: [fraktor_config_domain.mangle_long_run_rejected]
     upstream_sources: [ConfigTest.scala::testEnvVariablesNameMangling@v1.4.9]
+  SCN-CLOD-004:
+    quint_runs: [referencesCompleteEachOtherTest]
+    quint_invariants: [precedenceOrder]
+    mbt_replays: [mbt-replays/config-load-layering.json]
+    rust_tests: [crates/config/bundle/tests/config_factory/main.rs::references_complete_each_other_and_the_first_one_wins, crates/config/bundle/tests/config_factory/main.rs::a_load_without_options_reads_the_working_directory]
+    lean_theorems: []
+    upstream_sources: [HOCON.md#conventional-configuration-files-for-jvm-apps@v1.4.9]
+  SCN-CLOD-005:
+    quint_runs: [applicationReachesTheReferenceTest]
+    quint_invariants: [precedenceOrder]
+    mbt_replays: [mbt-replays/config-load-layering.json]
+    rust_tests: [crates/config/bundle/tests/config_factory/main.rs::an_application_overrides_what_a_reference_substitutes, crates/config/bundle/tests/config_factory/main.rs::a_parsed_application_can_be_layered_without_files]
+    lean_theorems: []
+    upstream_sources: [PublicApiTest.scala::applicationConfCanOverrideReferenceConf@v1.4.9]
+  SCN-CLOD-006:
+    quint_runs: [incompleteTest]
+    quint_invariants: [referencesResolveAlone]
+    mbt_replays: [mbt-replays/config-load-layering.json]
+    rust_tests: [crates/config/bundle/tests/config_factory/main.rs::an_application_does_not_complete_a_reference]
+    lean_theorems: []
+    upstream_sources: [PublicApiTest.scala::referenceConfMustResolveIndependently@v1.4.9]
+  SCN-CLOD-007:
+    quint_runs: [referencesCompleteEachOtherTest]
+    quint_invariants: [referencesResolveAlone]
+    mbt_replays: [mbt-replays/config-load-layering.json]
+    rust_tests: [crates/config/bundle/tests/config_factory/main.rs::the_references_of_pekko_load_together]
+    lean_theorems: []
+    upstream_sources: [ConfigTest.scala::test04LoadAkkaReference@v1.4.9]
+  SCN-CLOD-008:
+    quint_runs: [applicationReachesTheReferenceTest]
+    quint_invariants: [forceEnvOnlyWhenEnabled]
+    mbt_replays: [mbt-replays/config-load-layering.json]
+    rust_tests: [crates/config/bundle/tests/config_factory/main.rs::forced_variables_count_only_when_the_caller_opts_in, crates/config/bundle/tests/config_factory/main.rs::forced_names_override_the_references]
+    lean_theorems: []
+    upstream_sources: [PublicApiTest.scala::loadEnvironmentVariablesOverridesIfConfigured@v1.4.9, ConfigTest.scala::testLoadWithEnvSubstitutions@v1.4.9]
+negative_control_runs:
+  - run: mutantsBreakTheInvariantTest
+    breaks: [referencesResolveAlone, forceEnvOnlyWhenEnabled]
+    ears: [EARS-CLOD-006, EARS-CLOD-009]

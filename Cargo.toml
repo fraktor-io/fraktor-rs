@@ -16,6 +16,7 @@ members = [
     "crates/cluster-sharding/domain",
     "crates/cluster/domain",
     "crates/config/adaptor-std",
+    "crates/config/bundle",
     "crates/config/domain",
     "crates/config/kernel",
     "crates/config/port",
@@ -85,6 +86,7 @@ fraktor-actor-typed-kernel = { version = "0.2.0", path = "crates/actor-typed/ker
 fraktor-actor-typed-domain = { version = "0.2.0", path = "crates/actor-typed/domain" }
 fraktor-cluster-domain = { version = "0.2.0", path = "crates/cluster/domain" }
 fraktor-cluster-sharding-domain = { version = "0.2.0", path = "crates/cluster-sharding/domain" }
+fraktor-config = { version = "0.2.0", path = "crates/config/bundle", default-features = false }
 fraktor-config-adaptor-std = { version = "0.2.0", path = "crates/config/adaptor-std" }
 fraktor-config-domain = { version = "0.2.0", path = "crates/config/domain" }
 fraktor-config-kernel = { version = "0.2.0", path = "crates/config/kernel" }

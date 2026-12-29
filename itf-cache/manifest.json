@@ -54820,6 +54820,44 @@
       "qnt_closure_hash": "bd9bb8fb188ce634df2603f61e613d21f487e6b99be6edc040310374bf4d4368",
       "itf_json_hash": "ff1a2421ee0112b2d86757dcf15c84163fb122536c9d239a54fefd823e2066f7"
     },
+    "config_factory_load_layering_contract/init": {
+      "spec": "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt",
+      "trace": "itf-cache/traces/config_factory_load_layering_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e4ea7c97b8686bc1a89c29c64fe0b0080b87fcf005f3ea19cb0e5c239aa11734",
+      "itf_json_hash": "b81449d43e1f86d51e4b2e152c81e38708b69b46ab2c828b5bb27bde8cb885cf"
+    },
+    "config_factory_load_layering_contract/mutantStepForceEnvAlways": {
+      "spec": "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt",
+      "trace": "itf-cache/traces/config_factory_load_layering_contract/mutantStepForceEnvAlways.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepForceEnvAlways",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e4ea7c97b8686bc1a89c29c64fe0b0080b87fcf005f3ea19cb0e5c239aa11734",
+      "itf_json_hash": "b47d40a60d841677b654e54c64f739f5800cc73f369756e80890c58130286fa5"
+    },
+    "config_factory_load_layering_contract/mutantStepResolveAfterMerge": {
+      "spec": "crates/config/bundle/specs/interface/config_factory_load_layering_contract.qnt",
+      "trace": "itf-cache/traces/config_factory_load_layering_contract/mutantStepResolveAfterMerge.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepResolveAfterMerge",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "e4ea7c97b8686bc1a89c29c64fe0b0080b87fcf005f3ea19cb0e5c239aa11734",
+      "itf_json_hash": "ef42fc6d9f5c0768e18ee0fca4f37c220f96bdd5a17cd1453291eec485ffedb3"
+    },
     "config_include_sandbox_contract/init": {
       "spec": "crates/config/adaptor-std/specs/interface/config_include_sandbox_contract.qnt",
       "trace": "itf-cache/traces/config_include_sandbox_contract/init.itf.json",
