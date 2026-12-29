@@ -10,8 +10,10 @@
 // it was called on, so `c` waits for no other recipient. A context that refuses the send to
 // `a` fails the future of that send, and `b` gets the refusal.
 //
-// The context runs one task at a time, when the walk lets it. What the recipients got is all
-// that a user sees, next to the tasks of the context.
+// The context runs one task at a time, when the walk lets it. A user sees what the recipients
+// got, and what each future ended with: the first one, which `to` returns, and those that the
+// two `pipeTo` return. `T` of `Future[T]` is any type, so all of this holds as well for a value
+// that is a message already.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:30-53
@@ -43,6 +45,8 @@ module pipe_to_chain_contract {
     first: Send,
     second: Send,
     aside: Send,
+    afterFirst: Outcome,
+    afterSecond: Outcome,
     received: List[Received],
   }
 
@@ -56,6 +60,8 @@ module pipe_to_chain_contract {
     first: NotAsked,
     second: NotAsked,
     aside: NotAsked,
+    afterFirst: Running,
+    afterSecond: Running,
     received: NOTHING_RECEIVED,
   }
 
@@ -66,12 +72,20 @@ module pipe_to_chain_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:32
   pure def ended(s: State, content: Content): State =
     if (s.refusesNext)
-      { ...s, future: Ended(content), refusesNext: false, first: Refused, second: Asked(Refusal), aside: Asked(content) }
+      {
+        ...s,
+        future: Ended(content),
+        refusesNext: false,
+        first: Refused,
+        second: Asked(Refusal),
+        aside: Asked(content),
+        afterFirst: Ended(Refusal),
+      }
     else { ...s, future: Ended(content), first: Asked(content), aside: Asked(content) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
   pure def sentToFirst(s: State, content: Content): State =
-    { ...delivered(s, First, content), first: Sent, second: Asked(content) }
+    { ...delivered(s, First, content), first: Sent, second: Asked(content), afterFirst: Ended(content) }
 
   // fraktor-added: whether the context has the task of `send`.
   pure def isAsked(send: Send): bool = match send {
@@ -103,7 +117,7 @@ module pipe_to_chain_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
   action sendToSecond: bool = match state.second {
-    | Asked(content) => state' = { ...delivered(state, Second, content), second: Sent }
+    | Asked(content) => state' = { ...delivered(state, Second, content), second: Sent, afterSecond: Ended(content) }
     | _ => all { false, state' = state }
   }
 
@@ -140,7 +154,7 @@ module pipe_to_chain_contract {
   action mutantRefusalIsForgotten: bool = all {
     state.future == Running,
     state.refusesNext,
-    state' = { ...ended(state, Value), second: Refused },
+    state' = { ...ended(state, Value), second: Refused, afterFirst: Running },
   }
 
   // fraktor-added: negative control, `to` returns the future of its send.
@@ -148,6 +162,12 @@ module pipe_to_chain_contract {
     state.future == Running,
     not(state.refusesNext),
     state' = { ...ended(state, Value), aside: NotAsked },
+  }
+
+  // fraktor-added: negative control, the send takes the value, and whoever awaits the returned future gets none.
+  action mutantAwaitedValueIsLost: bool = match state.first {
+    | Asked(content) => state' = { ...sentToFirst(state, content), afterFirst: Running }
+    | _ => all { false, state' = state }
   }
 
   // fraktor-added: the walks of `mutantSecondDoesNotWait`.
@@ -161,6 +181,9 @@ module pipe_to_chain_contract {
 
   // fraktor-added: the walks of `mutantAsideWaits`.
   action mutantStepAsideWaits: bool = any { step, mutantAsideWaits }
+
+  // fraktor-added: the walks of `mutantAwaitedValueIsLost`.
+  action mutantStepAwaitedValueIsLost: bool = any { step, mutantAwaitedValueIsLost }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
   val eachRecipientGetsOneMessage: bool =
@@ -188,6 +211,18 @@ module pipe_to_chain_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
   val chainGoesOn: bool = state.first.in(Set(Sent, Refused)) implies state.second != NotAsked
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  val returnedFuturesEndAfterTheirSends: bool = and {
+    (state.afterFirst != Running) iff state.first.in(Set(Sent, Refused)),
+    (state.afterSecond != Running) iff state.second == Sent,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  val returnedFuturesHaveTheResult: bool = and {
+    state.afterFirst.in(Set(Running, state.future)) or (state.first == Refused and state.afterFirst == Ended(Refusal)),
+    state.afterSecond.in(Set(Running, state.afterFirst)),
+  }
+
   // fraktor-added: the whole contract.
   val invariant: bool = and {
     eachRecipientGetsOneMessage,
@@ -195,6 +230,8 @@ module pipe_to_chain_contract {
     recipientsGetTheResult,
     asideWaitsForTheFutureAlone,
     chainGoesOn,
+    returnedFuturesEndAfterTheirSends,
+    returnedFuturesHaveTheResult,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/dataflow/Future2Actor.scala:32-35
@@ -217,6 +254,17 @@ module pipe_to_chain_contract {
     .then(refuseNext).then(succeed).then(sendToSecond).then(sendAside)
     .expect(state.received == [{ recipient: Second, content: Refusal }, { recipient: Aside, content: Value }] and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  run whoeverAwaitsGetsTheValueAfterTheSendTest = init
+    .then(succeed).expect(state.future == Ended(Value) and state.afterFirst == Running and invariant)
+    .then(sendToFirst).expect(state.afterFirst == Ended(Value) and state.afterSecond == Running and invariant)
+    .then(sendToSecond).expect(state.afterSecond == Ended(Value) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  run whoeverAwaitsGetsTheFailureTest = init
+    .then(failTheFuture).then(sendToFirst).then(sendToSecond)
+    .expect(Set(state.future, state.afterFirst, state.afterSecond) == Set(Ended(Failure)) and invariant)
+
   // fraktor-added: the negative control sends to the second before the first.
   run mutantSecondDoesNotWaitTest = init.then(mutantSecondDoesNotWait).expect(not(secondComesAfterFirst))
 
@@ -230,4 +278,9 @@ module pipe_to_chain_contract {
 
   // fraktor-added: the negative control has `to` wait.
   run mutantAsideWaitsTest = init.then(mutantAsideWaits).expect(not(asideWaitsForTheFutureAlone))
+
+  // fraktor-added: the negative control leaves the returned future without the value that was sent.
+  run mutantAwaitedValueIsLostTest = init
+    .then(succeed).then(mutantAwaitedValueIsLost)
+    .expect(state.received.length() == 1 and not(returnedFuturesEndAfterTheirSends))
 }

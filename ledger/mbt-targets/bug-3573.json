@@ -1,0 +1,18 @@
+{
+  "issue": 3573,
+  "behavior": "Whoever awaits a piped future gets the value that its recipient got, for every type of value, also for a Message (Pekko v2.0.0 PipeToSupport.scala:30-53).",
+  "spec": "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt",
+  "module": "pipe_to_chain_contract",
+  "run": "whoeverAwaitsGetsTheValueAfterTheSendTest",
+  "replay": "pipe-to-chain",
+  "evidence": {
+    "operation": "Pipe one future to two recipients in a chain and to a third one aside, let the dispatcher run one send at a time, and poll the future and the two that pipe_to returned after each step.",
+    "observation": "The sends that wait, the messages that arrived, and what each of the three futures gives agree with 40 random walks of the spec, once with a number and once with a Message as the value.",
+    "pending": {
+      "reach": "The 40 cached walks take every action of the spec. The run of the quint job is pending.",
+      "quint": "quint test passes locally, and mutantAwaitedValueIsLostTest breaks returnedFuturesEndAfterTheirSends. A CI record is pending.",
+      "rust": "The negative replay names the difference of each mutant. Locally it passes on the cached walks. A CI record is pending.",
+      "before_fix": "Locally, the replay of the cached walks without the fix finds `future` as Ended(Value) in the model and Panicked in the system after succeed, only with a Message as the value. There is no CI record."
+    }
+  }
+}

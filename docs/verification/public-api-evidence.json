@@ -855,11 +855,15 @@
       "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#recipientsGetTheResult",
       "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#asideWaitsForTheFutureAlone",
       "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#chainGoesOn",
+      "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#returnedFuturesEndAfterTheirSends",
+      "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#returnedFuturesHaveTheResult",
       "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#bothRecipientsGetTheValueTest",
       "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#toDoesNotWaitForTheChainTest",
-      "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#aRefusedSendFailsTheReturnedFutureTest"
+      "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#aRefusedSendFailsTheReturnedFutureTest",
+      "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#whoeverAwaitsGetsTheValueAfterTheSendTest",
+      "crates/actor/kernel/specs/interface/pipe_to_chain_contract.qnt#whoeverAwaitsGetsTheFailureTest"
     ],
-    "scope": "pipe returns a PipeableFuture. pipe_to on it returns the future that has the same result after the send, or the refusal of the dispatcher, and to returns the future it was called on. The pipe-to-chain MBT keeps each task of the dispatcher until the walk runs it. The negative control pipe-to-chain-mutants rejects a second recipient that does not wait, that gets nothing, or that does not hear of a refusal, and a to that waits. The selection forms share the code of the reference forms, and the bundle's pipe_to tests cover their delivery."
+    "scope": "pipe returns a PipeableFuture. pipe_to on it returns the future that has the same result after the send, or the refusal of the dispatcher, and to returns the future it was called on. The pipe-to-chain MBT keeps each task of the dispatcher until the walk runs it, and polls the three futures of the user after each step, for a plain value and for a value that is a Message. The negative control pipe-to-chain-mutants rejects a second recipient that does not wait, that gets nothing, or that does not hear of a refusal, a to that waits, and a returned future that does not give the value that was sent. The selection forms share the code of the reference forms, and the bundle's pipe_to tests cover their delivery."
   },
   "classic-receive-timeout": {
     "lean": [

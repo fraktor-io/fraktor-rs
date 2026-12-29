@@ -34,6 +34,10 @@ use crate::kernel::execution_context::{report_panic_of, submit};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
+#[cfg(test)]
+#[path = "pipeable_future_test.rs"]
+mod tests;
+
 /// What a future ended with, as its recipients get it.
 type Piped = Result<Message, Status>;
 
@@ -54,8 +58,10 @@ type Piped = Result<Message, Status>;
 /// The work and the sends go on when this value is dropped. A clone is one more reference
 /// to the same future.
 ///
-/// Awaiting it gives a clone of the value, or the cause of the failure. It never ends when
-/// nothing can wake the work any more, as a Scala future whose promise nobody completes.
+/// Awaiting it gives a clone of the value, or the cause of the failure. A value that is a
+/// [`Message`] is the one that the recipients get, as `T` of Pekko's `Future[T]` is any
+/// type. It never ends when nothing can wake the work any more, as a Scala future whose
+/// promise nobody completes.
 pub struct PipeableFuture<T> {
   outcome: OutcomeHandle<Piped>,
   dispatcher: Arc<dyn TaskExecutor>,
@@ -156,10 +162,17 @@ impl<T: Any + Clone> Future for PipeableFuture<T> {
 
   fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
     self.outcome.poll(context.waker()).map(|piped| match &*piped {
-      | Ok(message) => Ok(message.downcast_ref::<T>().expect("the message holds the value of the future").clone()),
+      | Ok(message) => Ok(value_in::<T>(message).clone()),
       | Err(status) => Err(status.failure_cause().expect("the status is a failure")),
     })
   }
+}
+
+/// Returns the value that [`Message::new`] made `message` of. A value that is a message
+/// already is `message` itself.
+fn value_in<T: Any>(message: &Message) -> &T {
+  let itself = (message as &dyn Any).downcast_ref::<T>();
+  itself.or_else(|| message.downcast_ref::<T>()).expect("the message is or holds the value of the future")
 }
 
 impl<T> Clone for PipeableFuture<T> {
