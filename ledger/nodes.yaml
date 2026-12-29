@@ -1689,7 +1689,7 @@ nodes:
     module: actor-tests
     class: ActorWithStashSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -1700,14 +1700,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/actor_with_stash_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/AddressSpec.scala
   name: actor-tests:AddressSpec
   kind: test
