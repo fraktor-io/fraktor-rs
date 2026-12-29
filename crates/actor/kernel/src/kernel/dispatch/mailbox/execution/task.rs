@@ -100,14 +100,13 @@ impl<C: MailboxCell> Mailbox<C> {
       // Rare: a timer is due, or a ticket waits to be handed over again.
       Arc::clone(&link)
     });
-    // A mailbox that has closed does not take the link back. It may be the last
-    // reference to the system, so it goes when the run is over.
-    let unkept = run.mailbox().link.release(link);
+    // Drop a closed mailbox's link before leave_idle wakes the last waiter.
+    // Any follow-up has its own reference.
+    drop(run.mailbox().link.release(link));
     let again = run.leave_idle();
     if let Some(own) = own.or_else(|| again.as_ref()?.mailbox().link()) {
       own.follow_up(again);
     }
-    drop(unkept);
   }
 }
 

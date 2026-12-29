@@ -144,6 +144,7 @@ use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::ReadyTask;
 use crate::kernel::dispatch::calling_thread::Turn;
+use crate::kernel::dispatch::calling_thread::WorkShare;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::own_queue::Seat;
 #[cfg(feature = "test-support")]
@@ -742,7 +743,6 @@ impl Executor {
     let default_task_executor: Arc<dyn TaskExecutor> =
       Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let internal_task_executor = InternalTaskExecutor::new(
-      self_handle.clone(),
       Arc::clone(&boundary),
       Arc::downgrade(&manual),
       Arc::downgrade(&dispatcher_task_executor),
@@ -2222,12 +2222,8 @@ impl SharedTables {
         self.execute_termination_callbacks_and_complete(callbacks);
         return;
       };
-      let reservation = self.reservations.try_acquire().then(|| ReservationGuard(Arc::clone(&self.reservations)));
-      let task_executor = Arc::clone(&executor);
-      let submitted = self.dispatcher_execution_context.try_execute_termination_task(Box::new(move || {
-        let _reservation = reservation;
-        task_executor.execute_termination_callbacks_and_complete(callbacks);
-      }));
+      let task = TerminationTask { callbacks, executor, _share: WorkShare::take(&self.reservations) };
+      let submitted = self.dispatcher_execution_context.try_execute_termination_task(Box::new(move || task.run()));
       if !submitted {
         self.callbacks_rejected.store(true, Ordering::Release);
         self.wake_waiters();
@@ -7040,12 +7036,17 @@ impl Drop for WatchesOnUnwind<'_> {
   }
 }
 
-/// Releases one [`ReservationTracker`] slot when dropped.
-struct ReservationGuard(Arc<ReservationTracker>);
+/// Fields drop in order, even on refusal or unwind. Releasing the last share
+/// wakes `ActorSystem::drop`, so the task must give up its executor first.
+struct TerminationTask {
+  callbacks: Vec<SystemTerminationCallback>,
+  executor: Arc<Executor>,
+  _share: Option<WorkShare>,
+}
 
-impl Drop for ReservationGuard {
-  fn drop(&mut self) {
-    self.0.release();
+impl TerminationTask {
+  fn run(self) {
+    self.executor.execute_termination_callbacks_and_complete(self.callbacks);
   }
 }
 
