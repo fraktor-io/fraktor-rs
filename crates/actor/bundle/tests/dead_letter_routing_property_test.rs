@@ -266,7 +266,7 @@ fn listener_core_matches_the_model_for_random_sequences() {
             | 2 => AnyDeadLetter::Dropped(&dropped),
             | _ => AnyDeadLetter::Unhandled(&unhandled),
           };
-          let logged = core.on_event(&event, now, &is_suppressed);
+          let logged = core.on_event(&event, now, &is_suppressed, &mut || None);
           // Model: a DeadLetter wrapping a suppressed message is not counted.
           let wrapped_suppressed = matches!(&event, AnyDeadLetter::DeadLetter(d)
             if d.message().downcast_ref::<DeadLetter>()

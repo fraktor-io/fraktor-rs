@@ -7909,7 +7909,7 @@ mod closed_mailbox_system_messages {
     assert_eq!(event.recipient(), &target);
     let mut listener = DeadLetterListener::new(DeadLetterSettings::defaults(), executor.dead_letters());
     let line = listener
-      .on_event(&event, Duration::ZERO, &|m| executor.dead_letters_shared.is_suppressed(m))
+      .on_event(&event, Duration::ZERO, &|m| executor.dead_letters_shared.is_suppressed(m), &mut || None)
       .expect("the listener writes the Resume");
     let system_message = any::type_name::<SystemMessage>();
     let resume = format!("[{}::Resume]", system_message.strip_suffix("::SystemMessage").expect("the enum's own name"));
@@ -7995,10 +7995,11 @@ mod closed_mailbox_system_messages {
       assert!(matches!(event, AnyDeadLetter::Suppressed(_)), "expected SuppressedDeadLetter");
       assert_eq!(event.sender(), Some(&target));
       assert_eq!(event.recipient(), &dead_letters);
-      assert!(listener.on_event(&event, Duration::ZERO, &is_suppressed).is_none());
+      assert!(listener.on_event(&event, Duration::ZERO, &is_suppressed, &mut || None).is_none());
     }
     let resume = AnyDeadLetter::from_message(&seen[2]).expect("a published Resume");
-    let line = listener.on_event(&resume, Duration::ZERO, &is_suppressed).expect("the listener logs Resume");
+    let line =
+      listener.on_event(&resume, Duration::ZERO, &is_suppressed, &mut || None).expect("the listener logs Resume");
     assert!(line.contains("[1] dead letters encountered"), "the suppressed events must not count: {line}");
   }
 

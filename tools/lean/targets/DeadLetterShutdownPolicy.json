@@ -1,0 +1,15 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/actor/dead_letter_shutdown_policy.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/DeadLetterShutdownPolicy.lean",
+    "tools/lean/product/DeadLetterShutdownPolicy/*"
+  ],
+  "axioms_file": "product/DeadLetterShutdownPolicy/Axioms.lean",
+  "extract": null,
+  "depends_on": [
+    "RestartHistory"
+  ]
+}

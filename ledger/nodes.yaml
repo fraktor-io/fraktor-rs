@@ -3262,16 +3262,16 @@ nodes:
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala
   name: actor-tests:DeadLetterListenerShutdownSpec
-  # v2.0.0 追加（#414）。終了中の dead letter ログ 4 ケース（#271 は closed、CoordinatedShutdown 未移植）。
+  # v2.0.0 追加（#414）。終了中の dead letter ログ 4 ケース。
   kind: test
   pekko:
     module: actor-tests
     class: DeadLetterListenerShutdownSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'DeadLetterListenerShutdownSpec.scala:106-183 has four cases.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-kit', 'expect-msg', 'expect-no-message', 'test-probe']
     premise_flags: []
@@ -3279,14 +3279,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/dead_letter_listener_shutdown_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala
   name: actor-tests:DeadLetterSupressionSpec
   kind: test

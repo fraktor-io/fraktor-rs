@@ -367,6 +367,15 @@ impl CoordinatedShutdown {
     self.shared.reason.with(|reason| reason.clone())
   }
 
+  /// Returns whether the run that has started terminates the system, with the
+  /// overrides of its reason, or `None` before the first run.
+  ///
+  /// Mirrors `terminatingShutdownInProgress` (`DeadLetterListener.scala:186-197`).
+  pub(crate) fn started_run_terminates_system(&self) -> Option<bool> {
+    let reason = self.shutdown_reason()?;
+    Some(self.shared.settings.terminate_actor_system(Some(&*reason)))
+  }
+
   /// Runs the tasks of all phases.
   ///
   /// Mirrors `CoordinatedShutdown.run(reason)` (`CoordinatedShutdown.scala:697`).

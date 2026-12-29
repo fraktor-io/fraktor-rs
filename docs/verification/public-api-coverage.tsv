@@ -77,6 +77,8 @@ pub const fn fraktor_actor_domain::actor::CatchUpTickBudget::turn(&self, behind:
 pub const fn fraktor_actor_domain::actor::CatchUpTurn::more_remains(&self) -> bool	stored-value
 pub const fn fraktor_actor_domain::actor::CatchUpTurn::ticks(&self) -> u64	stored-value
 pub const fn fraktor_actor_domain::actor::ClockVerdict::decide(has_boundary_clock: bool, has_clock_setup: bool, has_scheduler_setup: bool) -> Self	system-clock-requirement
+pub const fn fraktor_actor_domain::actor::DeadLetterShutdownPolicy::stops_listener_first(log_during_shutdown: bool) -> bool	dead-letters-during-shutdown
+pub const fn fraktor_actor_domain::actor::DeadLetterShutdownPolicy::suppresses(log_during_shutdown: bool, run_terminates: Option<bool>) -> bool	dead-letters-during-shutdown
 pub const fn fraktor_actor_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
 pub const fn fraktor_actor_domain::actor::MergeShape::hides_fallback(self, lowest: Option<Self>) -> bool	deploy-delayed-merge
@@ -353,6 +355,8 @@ pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shut
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::timeout(&self) -> Duration	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings::phases(&self) -> &BTreeMap<String, ShutdownPhase>	coordinated-shutdown-settings
 pub const fn fraktor_actor_kernel::kernel::actor::address::AddressDisplay::new(address: &'a Address) -> Self	actor-address
+pub const fn fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSettings::log_during_shutdown(&self) -> bool	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSettings::with_log_during_shutdown(mut self, log_during_shutdown: bool) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition::with_push_timeout(mut self, push_timeout: PushTimeout) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::from_duration(duration: Duration) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::from_signed_nanos(nanos: i64) -> Self	gap-actor-executor
@@ -4604,7 +4608,7 @@ pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::unsubscribe(&mut self
 pub fn fraktor_actor_kernel::kernel::event::ActorEventBus::unsubscribe_all(&mut self, subscriber: &ActorRef)	actor-event-bus-notifications
 pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::is_stopped(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::new(settings: DeadLetterSettings, dead_letters: ActorRef) -> Self	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::on_event(&mut self, event: &AnyDeadLetter<'_>, now: Duration, is_suppressed: &dyn Fn(&Message) -> bool) -> Option<String>	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::on_event(&mut self, event: &AnyDeadLetter<'_>, now: Duration, is_suppressed: &dyn Fn(&Message) -> bool, run_terminates: &mut dyn FnMut() -> Option<bool>) -> Option<String>	dead-letter-listener-event
 pub fn fraktor_actor_kernel::kernel::event::EventClass::any() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventClass::of<T: ?Sized + 'static>() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventLogLevel::event_class(self) -> EventClass	logging-receive-line
@@ -12578,6 +12582,7 @@ pub struct fraktor_actor_domain::actor::ActorPathUid	actor-address
 pub struct fraktor_actor_domain::actor::Address	actor-address
 pub struct fraktor_actor_domain::actor::CatchUpTickBudget	scheduler-catch-up-budget
 pub struct fraktor_actor_domain::actor::CatchUpTurn	scheduler-catch-up-budget
+pub struct fraktor_actor_domain::actor::DeadLetterShutdownPolicy	dead-letters-during-shutdown
 pub struct fraktor_actor_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
 pub struct fraktor_actor_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_domain::actor::WheelTurn	scheduler-wheel-turn

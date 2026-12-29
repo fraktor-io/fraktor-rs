@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/dead_letters_during_shutdown_contract.qnt",
+  "source": "crates/actor/bundle/tests/dead_letters_during_shutdown_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "dead_letters_during_shutdown_mbt_test",
+  "test": "dead_letters_during_shutdown_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

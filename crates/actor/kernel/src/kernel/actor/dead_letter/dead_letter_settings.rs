@@ -24,8 +24,9 @@ use crate::kernel::actor::setup::Setup;
 
 /// The values the dead letter listener runs with.
 ///
-/// Mirrors the two settings Pekko's `DeadLetterListener` reads:
-/// `pekko.log-dead-letters` and `pekko.log-dead-letters-suspend-duration`.
+/// Mirrors the settings Pekko's `DeadLetterListener` reads:
+/// `pekko.log-dead-letters`, `pekko.log-dead-letters-suspend-duration`, and
+/// `pekko.log-dead-letters-during-shutdown`.
 /// The port has no configuration layer for them, so the values are handed
 /// in as a value: placed in the system's setup, where
 /// [`ActorSystem::with_setup`](crate::kernel::actor::actor_system::ActorSystem::with_setup)
@@ -47,6 +48,7 @@ use crate::kernel::actor::setup::Setup;
 pub struct DeadLetterSettings {
   limit: DeadLetterLogLimit,
   suspend_duration: Option<Duration>,
+  log_during_shutdown: bool,
 }
 
 impl Setup for DeadLetterSettings {}
@@ -57,17 +59,33 @@ impl DeadLetterSettings {
   ///
   /// Without a suspend duration the listener stops itself when it reaches
   /// the limit, as Pekko does when the setting is not a finite duration.
+  /// Dead letters are not logged while the system shuts down, as in Pekko's
+  /// `reference.conf`; [`with_log_during_shutdown`](Self::with_log_during_shutdown)
+  /// changes that.
   pub fn new(limit: DeadLetterLogLimit, suspend_duration: Option<Duration>) -> Self {
-    Self { limit, suspend_duration }
+    Self { limit, suspend_duration, log_during_shutdown: false }
   }
 
-  /// Returns the settings Pekko's defaults describe: a limit of 10 and a
-  /// suspend duration of 5 minutes.
+  /// Returns the settings Pekko's defaults describe: a limit of 10, a
+  /// suspend duration of 5 minutes, and no logging during shutdown.
   pub fn defaults() -> Self {
     Self {
       limit: DeadLetterLogLimit::Count(NonZeroU32::MIN.saturating_add(9)),
       suspend_duration: Some(Duration::from_secs(5 * 60)),
+      log_during_shutdown: false,
     }
+  }
+
+  /// Sets whether dead letters are logged while the system shuts down.
+  ///
+  /// Mirrors `pekko.log-dead-letters-during-shutdown`
+  /// (`ActorSystem.scala:445`). When it is off, the listener logs nothing once
+  /// a coordinated shutdown that terminates the system has started, and it
+  /// stops before the user guardian does.
+  #[must_use]
+  pub const fn with_log_during_shutdown(mut self, log_during_shutdown: bool) -> Self {
+    self.log_during_shutdown = log_during_shutdown;
+    self
   }
 
   /// Returns the log limit.
@@ -78,5 +96,11 @@ impl DeadLetterSettings {
   /// Returns the suspend duration, when one is set.
   pub fn suspend_duration(&self) -> Option<Duration> {
     self.suspend_duration
+  }
+
+  /// Returns whether dead letters are logged while the system shuts down.
+  #[must_use]
+  pub const fn log_during_shutdown(&self) -> bool {
+    self.log_during_shutdown
   }
 }

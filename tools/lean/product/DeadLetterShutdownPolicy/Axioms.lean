@@ -1,0 +1,13 @@
+import DeadLetterShutdownPolicy.Proofs
+
+#print axioms DeadLetterShutdownPolicy.Proofs.suppresses_refines
+#print axioms DeadLetterShutdownPolicy.Proofs.every_input_is_a_shutdown
+#print axioms DeadLetterShutdownPolicy.Proofs.stops_listener_first_refines
+#print axioms DeadLetterShutdownPolicy.Proofs.a_logging_system_logs_every_letter
+#print axioms DeadLetterShutdownPolicy.Proofs.a_terminating_run_silences
+#print axioms DeadLetterShutdownPolicy.Proofs.only_a_terminating_run_silences
+#print axioms DeadLetterShutdownPolicy.Proofs.the_end_is_silent_unless_logging_is_on
+#print axioms DeadLetterShutdownPolicy.Proofs.refutes_mutant_logs_while_terminating
+#print axioms DeadLetterShutdownPolicy.Proofs.refutes_mutant_silent_in_every_shutdown
+#print axioms DeadLetterShutdownPolicy.Proofs.refutes_mutant_stops_the_logging_listener
+#print axioms DeadLetterShutdownPolicy.Proofs.refutes_mutant_keeps_the_listener
