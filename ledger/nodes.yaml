@@ -9967,10 +9967,12 @@ nodes:
     module: actor-typed-tests
     class: InterceptTest
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      The 2 original cases are ported and pass. The Java interface Message with its classes A and B is one enum,
+      because Rust message types have no subclasses, so expectMessageClass is an equality check on the variant.
   needs:
     testkit: ['pekko-spec', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9978,14 +9980,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/intercept_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/IntroSpec.scala
   name: actor-typed-tests:IntroSpec
   kind: test
