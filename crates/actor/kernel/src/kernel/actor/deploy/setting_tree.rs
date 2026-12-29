@@ -36,6 +36,8 @@ use super::{
 /// `Config.withFallback` merges two objects key by key, and takes any other value of the preferred
 /// configuration whole: it hides what the fallback has at its path and beneath it (`Deployer.scala:112`). When
 /// one of the two waits for a substitution, both are kept until it is resolved.
+///
+/// Two of them are equal when they hold equal values under the same keys. How a path was written does not count.
 #[derive(Default)]
 pub(super) struct SettingTree {
   /// The path of an object that is written without keys.
@@ -97,6 +99,22 @@ impl Node {
         DeploymentValue::Object(object.nodes.into_iter().map(|(key, node)| (key, node.into_value())).collect())
       },
     }
+  }
+}
+
+impl PartialEq for Node {
+  fn eq(&self, other: &Self) -> bool {
+    match (self, other) {
+      | (Self::Value(_, left), Self::Value(_, right)) => left == right,
+      | (Self::Object(left), Self::Object(right)) => left == right,
+      | (Self::Value(..) | Self::Object(_), _) => false,
+    }
+  }
+}
+
+impl PartialEq for SettingTree {
+  fn eq(&self, other: &Self) -> bool {
+    self.nodes == other.nodes
   }
 }
 

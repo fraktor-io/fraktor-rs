@@ -500,6 +500,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "deploy_fallback_mbt_test",
       "--test",
+      "deploy_equality_mbt_test",
+      "--test",
       "guardian_delivery_mbt_test",
       "--test",
       "last_messages_mbt_test",

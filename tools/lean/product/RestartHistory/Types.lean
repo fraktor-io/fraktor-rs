@@ -184,6 +184,32 @@ inductive actor.merge_shape.MergeShape where
 | Substitution : actor.merge_shape.MergeShape
 | DelayedMerge : actor.merge_shape.MergeShape
 
+/-- [fraktor_actor_domain::actor::number_setting::number_equality::NumberEquality]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_equality.rs', lines 31:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.number_setting.number_equality.NumberEquality where
+| Equal : actor.number_setting.number_equality.NumberEquality
+| Different : actor.number_setting.number_equality.NumberEquality
+| ByText : actor.number_setting.number_equality.NumberEquality
+
+/-- [fraktor_actor_domain::actor::number_setting::number_value::NumberValue]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_value.rs', lines 30:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.number_setting.number_value.NumberValue where
+| Integer : Std.I64 → actor.number_setting.number_value.NumberValue
+| Double : Std.U64 → actor.number_setting.number_value.NumberValue
+
+/-- [fraktor_actor_domain::actor::number_setting::number_spelling::NumberSpelling]
+    Source: 'crates/actor/domain/src/actor/number_setting/number_spelling.rs', lines 30:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.number_setting.number_spelling.NumberSpelling where
+| Integer : actor.number_setting.number_spelling.NumberSpelling
+| Decimal : actor.number_setting.number_spelling.NumberSpelling
+| Text : actor.number_setting.number_spelling.NumberSpelling
+
 /-- [fraktor_actor_domain::actor::pool_mailbox_decision::PoolMailboxDecision]
     Source: 'crates/actor/domain/src/actor/pool_mailbox_decision.rs', lines 21:0-30:1
     Visibility: public -/

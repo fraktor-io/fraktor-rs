@@ -233,6 +233,7 @@ fn daemon_msg_create_with_the_pool_of_a_section() {
   let supervisor = node.system.dead_letters();
   let read = node.round_trip(&DaemonMsgCreate::new(props(&node, MY_ACTOR, vec![]), deploy.clone(), "foo", supervisor));
   assert_eq!(read.deploy().section, deploy.section);
+  assert_eq!(format!("{:?}", read.deploy().section), format!("{:?}", deploy.section), "each key is in its field");
   assert!(
     matches!(&read.deploy().router, DeployedRouter::PoolConfig(pool) if *pool == RouterConfig::new(PoolKind::Random, 3))
   );

@@ -8,3 +8,5 @@ import DeploySetting.RetentionSpec
 import DeploySetting.RetentionProofs
 import DeploySetting.MailboxSpec
 import DeploySetting.MailboxProofs
+import DeploySetting.NumberSpec
+import DeploySetting.NumberProofs

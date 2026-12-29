@@ -65,6 +65,13 @@ fn read(node: &Node, json: &str) -> Result<DeploymentSection, SerializationError
   node.read(&create_data(&props, &deploy.finish(), &supervisor)).map(|create| create.deploy().section.clone())
 }
 
+/// Equal sections may hold a key in different ways. A section that is read back holds the same fields and settings.
+#[track_caller]
+fn assert_reads_back(read: &DeploymentSection, written: &DeploymentSection) {
+  assert_eq!(read, written);
+  assert_eq!(format!("{read:?}"), format!("{written:?}"));
+}
+
 /// A `Config` has no schema on the wire (`MiscMessageSerializer.scala:177-179, 553-556`): one that an
 /// application sends keeps its values, also under the names of deployment settings.
 #[test]
@@ -103,7 +110,7 @@ fn daemon_msg_create_config_has_every_key() {
   };
   section.settings.insert(String::from("custom.key"), "value".into());
   let written = write(&node, &section).expect("a section");
-  assert_eq!(read(&node, &written).expect("the same section"), section);
+  assert_reads_back(&read(&node, &written).expect("the same section"), &section);
 }
 
 #[test]
@@ -566,7 +573,7 @@ fn daemon_msg_create_config_writes_the_doubles_of_fields_as_their_values() {
     let section = DeploymentSection { resizer: Given(resizer), ..DeploymentSection::empty() };
     let written = write(&node, &section).expect("a section");
     assert_eq!(written, format!(r#"{{"resizer":{{"rampup-rate":{json}}}}}"#));
-    assert_eq!(read(&node, &written).expect("the same section"), section);
+    assert_reads_back(&read(&node, &written).expect("the same section"), &section);
   }
 }
 
@@ -690,4 +697,87 @@ fn daemon_msg_create_config_compares_numbers_by_value() {
   assert_eq!(malformed("x"), malformed("x"));
   assert_ne!(malformed("x"), malformed("y"));
   assert_ne!(malformed("x"), malformed("1"));
+
+  // The text of an expression with a substitution is compared as it is written to the wire.
+  let waiting =
+    |text: &str| Config::new([(String::from("a"), DeploymentValue::Substitution(String::from(text)))].into());
+  assert_eq!(waiting("${?b}[2.0]"), waiting("${?b}[2]"));
+  assert_ne!(waiting("${?b}[2]"), waiting("${?b}[\"2\"]"));
+}
+
+/// Two settings are equal exactly when they are written alike, so the two halves of the comparison of a `Config` agree.
+#[test]
+fn daemon_msg_create_config_writes_equal_numbers_alike() {
+  let node = node();
+  let spellings = [
+    "0",
+    "-0",
+    "-0.0",
+    "1e-400",
+    "4.9e-324",
+    "1",
+    "1.",
+    "1.0",
+    "1.5",
+    "1.50",
+    "-1.5",
+    "007",
+    "7",
+    "1e2",
+    "100",
+    "1E+3",
+    "1000.0",
+    "0.1",
+    "0.10000000000000001",
+    "9007199254740992",
+    "9007199254740993",
+    "9007199254740993.0",
+    "9223372036854775806",
+    "9223372036854775807",
+    "9.223372036854775808e18",
+    "9223372036854775808",
+    "9223372036854775808.0",
+    "-9223372036854775808",
+    "-9223372036854775808.0",
+    "-9.3e18",
+    "1e19",
+    "10000000000000000000.0",
+    "1e400",
+    "1e500",
+    "-1e400",
+  ];
+  let sections = spellings.map(|spelling| DeploymentSection {
+    settings: [(String::from("a"), DeploymentValue::Number(String::from(spelling)))].into(),
+    ..DeploymentSection::empty()
+  });
+  let written = sections.clone().map(|section| write(&node, &section).expect("a section"));
+  for (left, left_json) in sections.iter().zip(&written) {
+    for (right, right_json) in sections.iter().zip(&written) {
+      assert_eq!(left == right, left_json == right_json, "{left_json} and {right_json}");
+    }
+  }
+}
+
+/// The `Config` of a deployment that was read is compared by the values of its numbers too (`Deployer.scala:146-156`),
+/// also under the keys that a section has fields for.
+#[test]
+fn daemon_msg_create_config_of_a_deployment_compares_numbers_by_value() {
+  let node = node();
+  for (left, right, equal) in [
+    ("nr-of-instances = 2.0", "nr-of-instances = 2", true),
+    ("nr-of-instances = 2.5", "nr-of-instances = 2", false),
+    ("nr-of-instances = \"2\"", "nr-of-instances = 2", false),
+    ("nr-of-instances = 3000000000.0", "nr-of-instances = 3000000000", true),
+    ("nr-of-instances = \"3000000000\"", "nr-of-instances = 3000000000", false),
+    ("resizer { rampup-rate = 0.20 }", "resizer.rampup-rate = 0.2", true),
+    ("resizer.rampup-rate = NaN", "resizer.rampup-rate = NaN", true),
+    ("resizer.rampup-rate = nan", "resizer.rampup-rate = NaN", false),
+    ("custom = 1.50", "custom = 1.5", true),
+    ("custom { list = [2.0] }", "custom.list = [2]", true),
+    ("custom { list = [2.0] }", "custom.list = [\"2\"]", false),
+    ("within = 5s", "within = 5000ms", false),
+  ] {
+    let [left_section, right_section] = [left, right].map(|hocon| read(&node, hocon).expect("a section"));
+    assert_eq!(left_section == right_section, equal, "{left} == {right}");
+  }
 }

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/deploy_equality_contract.qnt",
+  "source": "crates/actor/bundle/tests/deploy_equality_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "deploy_equality_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "deploy-equality-mutants"
+  ],
+  "test": "deploy_equality_matches_quint_spec"
+}

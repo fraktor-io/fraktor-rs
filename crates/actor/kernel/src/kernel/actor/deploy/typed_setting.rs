@@ -93,7 +93,7 @@ impl TypedSetting for f64 {
   }
 
   fn reads_from(&self, written: &DeploymentValue) -> bool {
-    written.as_double() == Ok(Some(*self))
+    matches!(written.as_double(), Ok(Some(value)) if value == *self || (value.is_nan() && self.is_nan()))
   }
 }
 

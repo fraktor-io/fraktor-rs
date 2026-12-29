@@ -1889,6 +1889,21 @@
     ],
     "scope": "Which values and fields of the fallback Config.withFallback hides (Deployer.scala:112): proves the decision at one key for every input, and over whole paths that a setting is hidden exactly when the preferred configuration holds something on its way and the two are not both objects."
   },
+  "deploy-setting-numbers": {
+    "lean": [
+      "tools/lean/product/DeploySetting/NumberProofs.lean#scan_refines",
+      "tools/lean/product/DeploySetting/NumberProofs.lean#is_same_refines",
+      "tools/lean/product/DeploySetting/NumberProofs.lean#decide_refines",
+      "tools/lean/product/DeploySetting/NumberProofs.lean#decides_unique"
+    ],
+    "mbt": [
+      "deploy-equality"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/deploy_equality_contract.qnt#equalWhenRenderedAlike"
+    ],
+    "scope": "Whether two values of a deployment are the same number. The Lean proofs cover every spelling, every pair of numbers with NaN, the infinities, both zeros and the bounds of 64 bits, and a value that is no number. The replay compares two real deployments, whose numbers stand in a field, in a list and in an object, with the spellings and the texts of the contract."
+  },
   "deployer-look-up": {
     "pbt": [
       "crates/actor/bundle/tests/deployer_property_test.rs#deployer_lookup_agrees_with_a_wildcard_index_fed_the_same_keys",

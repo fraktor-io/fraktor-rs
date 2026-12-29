@@ -114,6 +114,9 @@ pub const fn fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhas
 pub const fn fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy::stops_listener_first(log_during_shutdown: bool) -> bool	dead-letters-during-shutdown
 pub const fn fraktor_actor_domain::actor::dead_letter::DeadLetterShutdownPolicy::suppresses(log_during_shutdown: bool, run_terminates: Option<bool>) -> bool	dead-letters-during-shutdown
 pub const fn fraktor_actor_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
+pub const fn fraktor_actor_domain::actor::number_setting::NumberEquality::decide(left: Option<NumberValue>, right: Option<NumberValue>) -> Self	deploy-setting-numbers
+pub const fn fraktor_actor_domain::actor::number_setting::NumberSpelling::scan(spelling: &[u8]) -> Self	deploy-setting-numbers
+pub const fn fraktor_actor_domain::actor::number_setting::NumberValue::is_same(self, other: Self) -> bool	deploy-setting-numbers
 pub const fn fraktor_actor_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
 pub const fn fraktor_actor_domain::actor_system::RuntimeChoice::decide(has_runtime_setup: bool, default_runtime_count: usize, has_explicit_boundary: bool) -> Self	runtime-choice
 pub const fn fraktor_actor_domain::actor_system::SystemDropDecision::decide(input: SystemDropInput) -> Self	system-drop-decision
@@ -2762,6 +2765,9 @@ pub enum fraktor_actor_domain::actor::actor_ref_provider::BubbleWalkerState	bubb
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianAction	system-guardian-hooks
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent	system-guardian-hooks
 pub enum fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase	system-guardian-hooks
+pub enum fraktor_actor_domain::actor::number_setting::NumberEquality	deploy-setting-numbers
+pub enum fraktor_actor_domain::actor::number_setting::NumberSpelling	deploy-setting-numbers
+pub enum fraktor_actor_domain::actor::number_setting::NumberValue	deploy-setting-numbers
 pub enum fraktor_actor_domain::actor_system::RuntimeChoice	runtime-choice
 pub enum fraktor_actor_domain::actor_system::SystemDropDecision	system-drop-decision
 pub enum fraktor_actor_domain::actor_system::SystemRunner	system-drop-decision
@@ -9340,6 +9346,14 @@ pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianEvent::UserTe
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Running	system-guardian-hooks
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Stopped	system-guardian-hooks
 pub fraktor_actor_domain::actor::actor_ref_provider::SystemGuardianPhase::Terminating	system-guardian-hooks
+pub fraktor_actor_domain::actor::number_setting::NumberEquality::ByText	deploy-setting-numbers
+pub fraktor_actor_domain::actor::number_setting::NumberEquality::Different	deploy-setting-numbers
+pub fraktor_actor_domain::actor::number_setting::NumberEquality::Equal	deploy-setting-numbers
+pub fraktor_actor_domain::actor::number_setting::NumberSpelling::Decimal	deploy-setting-numbers
+pub fraktor_actor_domain::actor::number_setting::NumberSpelling::Integer	deploy-setting-numbers
+pub fraktor_actor_domain::actor::number_setting::NumberSpelling::Text	deploy-setting-numbers
+pub fraktor_actor_domain::actor::number_setting::NumberValue::Double(u64)	deploy-setting-numbers
+pub fraktor_actor_domain::actor::number_setting::NumberValue::Integer(i64)	deploy-setting-numbers
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseAmbiguousDefault	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseBoth	runtime-choice
 pub fraktor_actor_domain::actor_system::RuntimeChoice::RefuseNoDefault	runtime-choice
@@ -12497,6 +12511,7 @@ pub mod fraktor_actor_adaptor_tokio::dispatcher	namespace
 pub mod fraktor_actor_domain::actor	namespace
 pub mod fraktor_actor_domain::actor::actor_ref_provider	namespace
 pub mod fraktor_actor_domain::actor::dead_letter	namespace
+pub mod fraktor_actor_domain::actor::number_setting	namespace
 pub mod fraktor_actor_domain::actor_system	namespace
 pub mod fraktor_actor_domain::bytes	numeric-read-bounds
 pub mod fraktor_actor_domain::collections	typed-multi-map

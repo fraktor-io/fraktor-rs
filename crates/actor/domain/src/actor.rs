@@ -26,6 +26,7 @@ pub mod dead_letter;
 mod deploy_setting;
 mod idle_ticks;
 mod merge_shape;
+pub mod number_setting;
 mod pool_mailbox_decision;
 mod pool_mailbox_setting;
 mod selection_anchor;
