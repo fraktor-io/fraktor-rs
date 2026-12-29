@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::{
     setup::{SerializationSetup, SerializerDetails},
     DeserializeContext, SerializableType, SerializableTypes, Serialization, SerializationError, SerializationErrorKind,
-    SerializationExtension, Serializer, SerializerId, SerializerWithStringManifest,
+    SerializationExtension, SerializationSettings, Serializer, SerializerId, SerializerWithStringManifest,
   },
 };
 use fraktor_remote_kernel::kernel::{
@@ -182,9 +182,19 @@ impl Node {
     allow_list: RemoteDeploymentAllowList,
     more: impl Fn(&mut SerializableTypes) -> Vec<SerializerDetails> + Send + Sync + 'static,
   ) -> Self {
+    Self::with_settings(SerializationSettings::default(), factories, allow_list, more)
+  }
+
+  /// A node with more serializers, and bindings of its own as in `application.conf`.
+  fn with_settings(
+    settings: SerializationSettings,
+    factories: ActorFactoryRegistry,
+    allow_list: RemoteDeploymentAllowList,
+    more: impl Fn(&mut SerializableTypes) -> Vec<SerializerDetails> + Send + Sync + 'static,
+  ) -> Self {
     let reads = Arc::new(AtomicUsize::new(0));
     let (own_factories, counter) = (factories.clone(), Arc::clone(&reads));
-    let system = start_system_from(ActorSystemSetup::empty(), move |address| {
+    let system = start_system_from(ActorSystemSetup::empty().with_setup(settings), move |address| {
       let limits = CompressionLimits::default();
       ArterySerializationSetup::with_remote_deployment(limits, Some(address), own_factories, allow_list).then(
         SerializationSetup::new(move |cx| {

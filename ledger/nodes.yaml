@@ -6475,7 +6475,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: 'W1 (#1759) で 113・118・123 行の 3 件を移植。設計のオーナー裁定 とオーナー承認 を参照。残りは Java の直列化の扱いを確かめる W2 を待つ。'
+    reason: 'W1 (#1759) で 113・118・123 行の 3 件、W2 (#65) で 199 行の 1 件を移植。設計のオーナー裁定 とオーナー承認 を参照。残る 172・184 行の 2 件は Java の直列化を有効にした系を確かめるため、オーナーの判断を待つ。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-kit']
     premise_flags: ['java-serialization']
@@ -6484,8 +6484,8 @@ nodes:
     coverage: approx
   cases:
     total: 6
-    ported: 3
-    passing: 3
+    ported: 4
+    passing: 4
     excluded: []
   rust:
     crate: fraktor-actor
@@ -6501,7 +6501,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: 'W1 (#1759) で 193・254・260・273・298・401・416・448・462・507・598 行の 11 件、W3 (#1759) で 405・452・481 行の 3 件を移植。オーナー裁定 とオーナー承認 を参照。残りは W2・W5 と JVM 固有差の記録を待つ。'
+    reason: 'W1 (#1759) で 193・254・260・273・298・401・416・448・462・507・598 行の 11 件、W3 (#1759) で 405・452・481 行の 3 件を移植。オーナー裁定 とオーナー承認 を参照。W2 (#65) で 186・206・210・214・218・222・226・230・234・241・248・292・397・420・475・554・560・580・586 行の 19 件を移植。336・364・376 行の 3 件は W5（serialize-messages）を待つ。残る 341・354・444・466・487・494・498・502・520 行の 9 件は JVM の Java 直列化に依存するため、オーナーの判断を待つ。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'event-filter']
     premise_flags: ['java-serialization']
@@ -6510,8 +6510,8 @@ nodes:
     coverage: approx
   cases:
     total: 46
-    ported: 14
-    passing: 14
+    ported: 33
+    passing: 33
     excluded: []
     not_built:
       - name: 'Serialization: look for various constructors'

@@ -19,24 +19,31 @@
 use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
 
 use crate::kernel::{
-  actor::{actor_system::ActorSystem, extension::ExtensionError},
+  actor::{
+    actor_system::ActorSystem,
+    extension::ExtensionError,
+    logging::{LogLevel, LogPublisher},
+  },
   bytes::byte_string::ByteString,
   sync::Arc,
 };
 
 use super::{
   primitive_serializers::{BooleanSerializer, ByteStringSerializer, IntSerializer, LongSerializer, StringSerializer},
+  serializer_lookup::{Binding, DisabledJavaSerializer, SerializerLookup},
   serializer_registry::SerializerRegistry,
   setup::{SerializationSetup, SerializationSetupError, SerializerDetails, SerializerFactoryContext},
-  ByteArraySerializer, SerializableType, SerializableTypes, Serialization, SerializationExtension,
-  SerializationSettings, Serializer, SerializerId,
+  ByteArraySerializer, SerializableTypes, Serialization, SerializationExtension, SerializationSettings, Serializer,
+  SerializerId,
 };
 
 type SerializersByAlias = BTreeMap<String, Arc<dyn Serializer>>;
-pub(super) type Bindings = Vec<(SerializableType, Arc<dyn Serializer>)>;
 // The class name of a built-in serializer, its key in `serialization-identifiers`,
 // and how to create it with the configured identifier.
 type BuiltIn = (&'static str, &'static str, fn(SerializerId) -> Box<dyn Serializer>);
+
+const REPLACING_JAVA: &str = "Replacing JavaSerializer with DisabledJavaSerializer, due to \
+                              `pekko.actor.allow-java-serialization = off`.";
 
 pub(super) struct SerializationBuilder;
 
@@ -44,24 +51,26 @@ impl SerializationBuilder {
   pub(super) fn build(system: &mut ActorSystem) -> Result<Serialization, ExtensionError> {
     let config = system.setup().get::<SerializationSettings>().cloned().unwrap_or_default();
     let setup = system.setup().get::<SerializationSetup>().cloned();
+    let log = LogPublisher::for_system(system, "org.apache.pekko.serialization.Serialization");
     let mut types = SerializableTypes::default();
     Self::register_reference_types(&mut types);
     let mut cx = SerializerFactoryContext { system, types: &mut types, settings: &config };
 
     let details = setup.as_ref().map_or_else(Vec::new, |setup| (setup.create)(&mut cx));
     Self::check_creation(&cx)?;
-    let serializers = Self::serializers(&config, setup.as_ref(), &mut cx, &details)?;
+    let serializers = Self::serializers(&config, setup.as_ref(), &mut cx, &details, &log)?;
     let bindings = Self::bindings(&config, &types, &serializers, details)?;
+    let lookup = SerializerLookup::new(bindings, &config, log);
     let mut registry = SerializerRegistry::new();
     for serializer in serializers.values() {
       registry.register(Arc::clone(serializer))?;
     }
-    for (_, serializer) in &bindings {
+    for (_, serializer) in lookup.bindings() {
       if !serializers.values().any(|named| Arc::ptr_eq(named, serializer)) {
         registry.register(Arc::clone(serializer))?;
       }
     }
-    Ok(Serialization::new(types, bindings, registry, config.max_nesting_depth))
+    Ok(Serialization::new(types, lookup, registry, config.max_nesting_depth))
   }
 
   fn serializers(
@@ -69,10 +78,17 @@ impl SerializationBuilder {
     setup: Option<&SerializationSetup>,
     cx: &mut SerializerFactoryContext<'_>,
     details: &[SerializerDetails],
+    log: &LogPublisher,
   ) -> Result<SerializersByAlias, ExtensionError> {
     let mut serializers = BTreeMap::new();
+    let mut java = None;
     for (alias, name) in &config.serializers {
-      let serializer = Self::serializer(config, setup, cx, name)?;
+      let serializer = if name == DisabledJavaSerializer::JAVA_NAME {
+        log.log::<&str>(LogLevel::Debug, REPLACING_JAVA, &[]);
+        Self::disabled_java(config, cx.system, &mut java)?
+      } else {
+        Self::serializer(config, setup, cx, name)?
+      };
       Self::check_creation(cx)?;
       serializers.insert(alias.clone(), serializer);
     }
@@ -95,10 +111,27 @@ impl SerializationBuilder {
       .ok_or_else(|| ExtensionError::new("ClassNotFoundException", format!("No serializer factory named [{name}]")))
   }
 
+  // Two aliases share one instance, because Pekko's two are equal (`Serializer.scala:379`).
+  fn disabled_java(
+    config: &SerializationSettings,
+    system: &ActorSystem,
+    java: &mut Option<Arc<dyn Serializer>>,
+  ) -> Result<Arc<dyn Serializer>, ExtensionError> {
+    if let Some(java) = java {
+      return Ok(Arc::clone(java));
+    }
+    let id = Self::identifier(config, DisabledJavaSerializer::JAVA_NAME)?;
+    let created: Arc<dyn Serializer> =
+      Arc::from(Box::new(DisabledJavaSerializer::new(system, id)) as Box<dyn Serializer>);
+    Ok(Arc::clone(java.insert(created)))
+  }
+
   // The names that Pekko's `reference.conf` binds, given to the Rust types of
   // the built-in serializers. A type's first name is its canonical name.
   fn register_reference_types(types: &mut SerializableTypes) {
     types.register::<Vec<u8>>("[B");
+    types.register_abstract(SerializableTypes::SERIALIZABLE);
+    types.register_abstract(SerializableTypes::NO_VERIFICATION_NEEDED);
     types.register::<String>("java.lang.String");
     types.register::<ByteString>(SerializableTypes::BYTE_STRING_ABSTRACT);
     for concrete in [
@@ -133,13 +166,16 @@ impl SerializationBuilder {
     let Some((_, key, create)) = built_ins.into_iter().find(|(class, _, _)| *class == name) else {
       return Ok(None);
     };
-    let id = config.identifier(key).ok_or_else(|| {
+    Ok(Some(Arc::from(create(Self::identifier(config, key)?))))
+  }
+
+  fn identifier(config: &SerializationSettings, key: &str) -> Result<SerializerId, ExtensionError> {
+    config.identifier(key).ok_or_else(|| {
       ExtensionError::new(
         "ConfigException$Missing",
         format!("No configuration setting found for key 'pekko.actor.serialization-identifiers.\"{key}\"'"),
       )
-    })?;
-    Ok(Some(Arc::from(create(id))))
+    })
   }
 
   fn bindings(
@@ -147,7 +183,7 @@ impl SerializationBuilder {
     types: &SerializableTypes,
     serializers: &SerializersByAlias,
     details: Vec<SerializerDetails>,
-  ) -> Result<Bindings, ExtensionError> {
+  ) -> Result<Vec<Binding>, ExtensionError> {
     let mut bindings = Vec::new();
     for (name, alias) in &config.bindings {
       if alias == "none" {
@@ -173,8 +209,8 @@ impl SerializationBuilder {
 
   // Orders bindings so subtypes always precede their supertypes, matching
   // Pekko's `Serialization.sort` (`Serialization.scala:510-523`).
-  fn sort_bindings(bindings: Bindings, types: &SerializableTypes) -> Bindings {
-    let mut sorted: Bindings = Vec::with_capacity(bindings.len());
+  fn sort_bindings(bindings: Vec<Binding>, types: &SerializableTypes) -> Vec<Binding> {
+    let mut sorted: Vec<Binding> = Vec::with_capacity(bindings.len());
     for entry in bindings {
       let position = sorted.iter().position(|(existing, _)| {
         types.is_assignable_from(existing, &entry.0)

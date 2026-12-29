@@ -49,6 +49,8 @@ pub struct SerializableTypes {
 }
 
 impl SerializableTypes {
+  pub(super) const SERIALIZABLE: &'static str = "java.io.Serializable";
+  pub(super) const NO_VERIFICATION_NEEDED: &'static str = "org.apache.pekko.actor.NoSerializationVerificationNeeded";
   pub(super) const BYTE_STRING_ABSTRACT: &'static str = "org.apache.pekko.util.ByteString";
   pub(super) const BYTE_STRING_1C: &'static str = "org.apache.pekko.util.ByteString$ByteString1C";
   pub(super) const BYTE_STRING_1: &'static str = "org.apache.pekko.util.ByteString$ByteString1";
@@ -188,6 +190,11 @@ impl SerializableTypes {
       }
     }
     false
+  }
+
+  /// Whether the type is declared as a subtype of `NoSerializationVerificationNeeded`.
+  pub(super) fn needs_no_verification(&self, ty: &SerializableType) -> bool {
+    self.by_name(Self::NO_VERIFICATION_NEEDED).is_some_and(|marker| self.is_assignable_from(marker, ty))
   }
 
   /// Returns the canonical descriptor for a concrete Rust type.

@@ -3,7 +3,10 @@
     "RestartHistory"
   ],
   "rust_paths": [
-    "crates/actor/domain/src/serialization/serializer_id_verdict.rs"
+    "crates/actor/domain/src/serialization/binding_candidates.rs",
+    "crates/actor/domain/src/serialization/binding_choice.rs",
+    "crates/actor/domain/src/serialization/serializer_id_verdict.rs",
+    "crates/actor/domain/src/serialization/serializer_warnings.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
