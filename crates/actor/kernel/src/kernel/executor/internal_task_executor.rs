@@ -33,7 +33,7 @@ use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::execution_context::PendingWork;
 use crate::kernel::execution_host::{catch_unwind, context_id};
-use crate::kernel::executor::{Executor, ShardBoundary};
+use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 
 /// Sentinel context ID meaning no context can be identified, matching
@@ -141,9 +141,6 @@ impl Drop for DeferredCompletionGuard {
 pub(crate) struct InternalTaskExecutor {
   this: Weak<Self>,
   state: LockCell<InternalTaskState>,
-  /// The system whose end a pool thread moves on once it has drained the
-  /// queue.
-  system: Weak<Executor>,
   boundary: Arc<dyn ShardBoundary>,
   manual: Weak<ManualExecutor<ActorCell>>,
   failures: Weak<DispatcherTaskExecutor>,
@@ -152,12 +149,11 @@ pub(crate) struct InternalTaskExecutor {
 }
 
 impl InternalTaskExecutor {
-  /// Creates the internal executor of `system`, backed by `manual`,
+  /// Creates the internal executor backed by `manual`,
   /// identifying contexts via `boundary` when `ExecutionHost::context_id()` is
   /// `None`, and reporting failures through `failures`. It wakes the callers
   /// that sleep at `reservations` for each task that comes or ends.
   pub(crate) fn new(
-    system: Weak<Executor>,
     boundary: Arc<dyn ShardBoundary>,
     manual: Weak<ManualExecutor<ActorCell>>,
     failures: Weak<DispatcherTaskExecutor>,
@@ -165,7 +161,7 @@ impl InternalTaskExecutor {
     locks: &dyn LockFactory,
   ) -> Arc<Self> {
     let state = LockCell::new(locks.new_lock(), "InternalTaskExecutor::state", InternalTaskState::new());
-    Arc::new_cyclic(|this| Self { this: this.clone(), state, system, boundary, manual, failures, reservations })
+    Arc::new_cyclic(|this| Self { this: this.clone(), state, boundary, manual, failures, reservations })
   }
 
   /// Resolves the current execution context identically to
@@ -236,13 +232,6 @@ impl InternalTaskExecutor {
     }
   }
 
-  /// Runs the queued tasks on a thread that nobody drives the system with. They
-  /// hold the system while they run, as the ticket of an actor's run does.
-  fn drain_and_settle(&self) {
-    let _system = self.system.upgrade();
-    self.drain();
-  }
-
   /// Runs `task` as [`execute`](TaskExecutor::execute) does. Where that leaves the task
   /// to a drive, a system whose actors run in a pool runs it with the next tick,
   /// because it may never be driven.
@@ -253,7 +242,7 @@ impl InternalTaskExecutor {
       let this = self.this.clone();
       DispatcherTaskExecutor::execute_at_next_tick(&executor, move || {
         if let Some(this) = this.upgrade() {
-          this.drain_and_settle();
+          this.drain();
         }
       });
     }
@@ -353,7 +342,7 @@ impl InternalTaskExecutor {
         }
         drop(manual);
         if let Some(executor) = this.upgrade() {
-          executor.drain_and_settle();
+          executor.drain();
         }
       });
       let dispatched = {
