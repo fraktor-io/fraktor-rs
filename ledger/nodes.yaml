@@ -9909,10 +9909,10 @@ nodes:
     module: actor-typed-tests
     class: InteractionPatternsTest
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'Ported 1 of 5 cases ("testPipeToSelf") using pipe_to_self (#138); 4 remaining cases are unported.'
+    reason: 'All 5 cases (InteractionPatternsTest.java L744, L762, L776, L801, L810) pass in interaction_patterns_test.rs. The two ask cases assert nothing upstream; the ports also assert the outcome that the samples print or log.'
   needs:
     testkit: ['expect-no-message', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9922,13 +9922,14 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 1
-    passing: 1
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/actor-testkit-typed/bundle/tests/interaction_patterns_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala
   name: actor-typed-tests:InterceptSpec
   kind: test
