@@ -139,3 +139,9 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.panic_in_async_callback_is_silent
 #print axioms StreamDomain.Proofs.panic_in_port_event_is_silent_iff_allowed
 #print axioms StreamDomain.Proofs.only_a_port_event_reads_the_silent_stop
+#print axioms StreamDomain.Proofs.starts_without_a_previous_element
+#print axioms StreamDomain.Proofs.get_returns_the_previous_element
+#print axioms StreamDomain.Proofs.compared_element_becomes_the_previous_one
+#print axioms StreamDomain.Proofs.emitted_iff_first_or_distinct
+#print axioms StreamDomain.Proofs.only_restart_forgets
+#print axioms StreamDomain.Proofs.previous_element_follows_the_last_compared

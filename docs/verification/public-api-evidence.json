@@ -6778,6 +6778,23 @@
     ],
     "scope": "\u533a\u5207\u308a\u3067\u30d5\u30ec\u30fc\u30e0\u3092\u5207\u308a\u51fa\u3057\u3001\u672b\u5c3e\u306e\u5207\u308a\u8a70\u3081\u8a31\u53ef\u3068\u4e0b\u6d41\u30ad\u30e3\u30f3\u30bb\u30eb\u3092\u53cd\u6620\u3059\u308b\u3002"
   },
+  "stream-drop-repeated": {
+    "lean": [
+      "tools/lean/product/StreamDomain/PreviousElement.lean#starts_without_a_previous_element",
+      "tools/lean/product/StreamDomain/PreviousElement.lean#get_returns_the_previous_element",
+      "tools/lean/product/StreamDomain/PreviousElement.lean#compared_element_becomes_the_previous_one",
+      "tools/lean/product/StreamDomain/PreviousElement.lean#emitted_iff_first_or_distinct",
+      "tools/lean/product/StreamDomain/PreviousElement.lean#only_restart_forgets",
+      "tools/lean/product/StreamDomain/PreviousElement.lean#previous_element_follows_the_last_compared"
+    ],
+    "mbt": [
+      "stream-drop-repeated"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/drop_repeated_contract.qnt#invariant"
+    ],
+    "scope": "dropRepeated compares each element with the previous one that was compared, whether that was emitted or dropped, and emits it when the predicate is false or nothing is before it. A failed predicate keeps the previous element under Resume and forgets it under Restart. The replay runs FlowWithContext::drop_repeated_with with a predicate that is not transitive."
+  },
   "stream-dsl-materialization": {
     "mbt": [
       "stream-dsl-materialization-contract"

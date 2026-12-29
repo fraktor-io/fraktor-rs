@@ -453,6 +453,12 @@ structure substream.timer_numbers.TimerNumbers where
   free : alloc.vec.Vec Std.U32
   free_len : Std.Usize
 
+/-- [fraktor_stream_domain::supervision::previous_element::PreviousElement]
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 21:0-23:1
+    Visibility: public -/
+structure supervision.previous_element.PreviousElement (T : Type _) where
+  element : Option T
+
 /-- [fraktor_stream_domain::supervision::recover_budget_error::RecoverBudgetError]
     Source: 'crates/stream/domain/src/supervision/recover_budget_error.rs', lines 23:0-26:1
     Visibility: public -/

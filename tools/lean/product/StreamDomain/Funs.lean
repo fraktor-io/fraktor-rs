@@ -2412,6 +2412,46 @@ def substream.timer_numbers.TimerNumbers.release
   let i1 ← self.free_len + 1#usize
   ok { self with free := v, free_len := i1 }
 
+/-- [fraktor_stream_domain::supervision::previous_element::{fraktor_stream_domain::supervision::previous_element::PreviousElement<T>}::new]:
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 28:2-30:3
+    Visibility: public -/
+def supervision.previous_element.PreviousElement.new
+  (T : Type _) : Result (supervision.previous_element.PreviousElement T) := do
+  ok { element := none }
+
+/-- [fraktor_stream_domain::supervision::previous_element::{fraktor_stream_domain::supervision::previous_element::PreviousElement<T>}::get]:
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 34:2-39:3
+    Visibility: public -/
+def supervision.previous_element.PreviousElement.get
+  {T : Type _} (self : supervision.previous_element.PreviousElement T) :
+  Result (Option T)
+  := do
+  match self.element with
+  | none => ok none
+  | some _ => ok self.element
+
+/-- [fraktor_stream_domain::supervision::previous_element::{fraktor_stream_domain::supervision::previous_element::PreviousElement<T>}::replace]:
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 46:2-50:3
+    Visibility: public -/
+def supervision.previous_element.PreviousElement.replace
+  {T : Type _} (self : supervision.previous_element.PreviousElement T)
+  (element : T) (repeated : Bool) :
+  Result (Bool × (supervision.previous_element.PreviousElement T))
+  := do
+  let b := core.option.Option.is_none self.element
+  if b
+  then ok (true, { element := (some element) })
+  else ok (¬ repeated, { element := (some element) })
+
+/-- [fraktor_stream_domain::supervision::previous_element::{fraktor_stream_domain::supervision::previous_element::PreviousElement<T>}::forget]:
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 53:2-55:3
+    Visibility: public -/
+def supervision.previous_element.PreviousElement.forget
+  {T : Type _} (self : supervision.previous_element.PreviousElement T) :
+  Result (supervision.previous_element.PreviousElement T)
+  := do
+  ok { element := none }
+
 /-- [fraktor_stream_domain::supervision::recover_with_budget::{fraktor_stream_domain::supervision::recover_with_budget::RecoverWithBudget}::new]:
     Source: 'crates/stream/domain/src/supervision/recover_with_budget.rs', lines 35:2-37:3
     Visibility: public -/

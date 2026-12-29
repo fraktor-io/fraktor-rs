@@ -145,6 +145,16 @@ fn drop_repeated_forgets_the_last_element_only_on_restart() {
     .expect_complete();
 }
 
+/// Pekko stores each compared element, a dropped one too (`DropRepeated.scala:47-52`). The predicate is
+/// not transitive, so the last emitted element would let the 3 pass.
+#[test]
+fn drop_repeated_compares_with_the_previous_element_and_not_the_last_emitted_one() {
+  for decider in [SupervisionDecider::stopping, SupervisionDecider::resuming] {
+    let flow = Pairs::identity().drop_repeated_with(|previous, x| x - previous <= 1);
+    assert_eq!(elements_of(supervised(flow, decider(), &[1, 2, 3, 4])), [(1, "one")]);
+  }
+}
+
 #[test]
 fn map_concat_leaves_a_failed_expansion_for_the_next_element() {
   let flow = || Pairs::identity().map_concat(|x| (x..x + 2).map(boom));

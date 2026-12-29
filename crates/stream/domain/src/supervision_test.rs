@@ -14,11 +14,36 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{SupervisionDirective, SupervisionOutcome};
+use alloc::vec::Vec;
+
+use super::{PreviousElement, SupervisionDirective, SupervisionOutcome};
 
 #[test]
 fn each_directive_selects_a_distinct_stage_outcome() {
   assert_eq!(SupervisionOutcome::resolve(SupervisionDirective::Stop), SupervisionOutcome::FailStage);
   assert_eq!(SupervisionOutcome::resolve(SupervisionDirective::Resume), SupervisionOutcome::DropAndPull);
   assert_eq!(SupervisionOutcome::resolve(SupervisionDirective::Restart), SupervisionOutcome::ResetAndPull);
+}
+
+#[test]
+fn a_dropped_element_is_the_previous_one_too() {
+  let mut previous = PreviousElement::new();
+  let emitted: Vec<i32> = [1, 2, 3, 4]
+    .into_iter()
+    .filter(|element| {
+      let repeated = previous.get().is_some_and(|previous| element - previous <= 1);
+      previous.replace(*element, repeated)
+    })
+    .collect();
+  assert_eq!(emitted, [1]);
+  assert_eq!(previous.get(), Some(&4));
+}
+
+#[test]
+fn nothing_is_repeated_without_a_previous_element() {
+  let mut previous = PreviousElement::default();
+  assert!(previous.replace(1, true));
+  previous.forget();
+  assert_eq!(previous.get(), None);
+  assert!(previous.replace(1, true));
 }
