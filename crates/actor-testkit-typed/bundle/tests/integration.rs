@@ -63,6 +63,7 @@ mod behavior_test_kit_receive_timeout_test;
 mod behavior_test_kit_spec;
 mod behavior_test_kit_tasks_test;
 mod behavior_test_kit_timer_test;
+mod bubbling_sample_test;
 mod cancel_receive_timeout_spec;
 mod classic_actor_system_provider_test;
 mod classic_supervising_typed_spec;
