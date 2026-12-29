@@ -4436,22 +4436,25 @@ def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_kind
   | some _ => ok configured
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::allows_bootstrap_override]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 98:2-110:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 100:2-113:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
   (is_default_id : Bool) (has_shared_executor : Bool)
-  (has_pinned_executor : Bool) :
+  (has_pinned_executor : Bool) (names_executor : Bool) :
   Result Bool
   := do
   if has_pinned_executor
   then ok false
-  else if is_default_id
-       then ok true
-       else ok (¬ has_shared_executor)
+  else
+    if names_executor
+    then ok false
+    else if is_default_id
+         then ok true
+         else ok (¬ has_shared_executor)
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::actor_placement]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 115:2-123:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 118:2-126:3
     Visibility: public -/
 def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.actor_placement
   (has_shared_executor : Bool) (has_pinned_executor : Bool) :
@@ -4468,7 +4471,7 @@ def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.actor_placement
     else ok dispatch.actor_executor_placement.ActorExecutorPlacement.Manual
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::execution_context_target]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 134:2-164:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 137:2-167:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.execution_context_target
@@ -4572,7 +4575,7 @@ def
               dispatch.execution_context_target.ExecutionContextTarget.NoExecutor
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::resolve_fallback_throughput]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 176:2-194:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 179:2-197:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_fallback_throughput
@@ -4595,7 +4598,7 @@ def
   | some value => ok value
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::resolve_throughput_deadline]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 205:2-211:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 208:2-214:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline

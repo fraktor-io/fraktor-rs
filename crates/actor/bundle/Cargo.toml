@@ -290,6 +290,10 @@ name = "death_watch_debug_mbt_test"
 path = "tests/death_watch_debug_mbt_test.rs"
 
 [[test]]
+name = "default_executor_context_mbt_test"
+path = "tests/default_executor_context_mbt_test.rs"
+
+[[test]]
 name = "default_pinned_dispatcher_mbt_test"
 path = "tests/default_pinned_dispatcher_mbt_test.rs"
 

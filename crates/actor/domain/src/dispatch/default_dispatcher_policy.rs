@@ -88,19 +88,22 @@ impl DefaultDispatcherPolicy {
     }
   }
 
-  /// Returns whether `BootstrapSetup::default_execution_context` may replace
-  /// the resolved default dispatcher's executor.
+  /// Returns whether `BootstrapSetup::default_execution_context` runs a
+  /// dispatcher: the default one, or one that takes the executor of the default
+  /// one because the setup registers none for it.
   ///
-  /// A pinned default dispatcher never takes the bootstrap execution context
-  /// because `PinnedDispatcher` uses dedicated single-thread executors rather
-  /// than `default-executor`.
+  /// Pekko gives the context to the `default-executor` alone
+  /// (`AbstractDispatcher.scala:441-446, 602-624`). So a dispatcher whose section
+  /// names another executor (`names_executor`) never takes it, and neither does a
+  /// pinned one, which has a thread for each of its actors.
   #[must_use]
   pub const fn allows_bootstrap_override(
     is_default_id: bool,
     has_shared_executor: bool,
     has_pinned_executor: bool,
+    names_executor: bool,
   ) -> bool {
-    if has_pinned_executor {
+    if has_pinned_executor || names_executor {
       false
     } else if is_default_id {
       true

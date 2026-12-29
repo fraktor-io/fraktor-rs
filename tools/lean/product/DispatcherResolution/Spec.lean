@@ -113,12 +113,39 @@ def resolveKind (isDefaultId isBuiltinNonDefault : Bool) (configured : Option Ki
     else if isBuiltinNonDefault then some .forkJoin
     else none
 
-/-- Direct translation of `default_pinned_dispatcher.qnt::allowsBootstrapOverride`
-(verified under `kindMatchesRegistration` and `configureDefaultPinned` / `configureAliasedPinned`). -/
-def allowsBootstrapOverride (isDefaultId hasShared hasPinned : Bool) : Bool :=
-  if hasPinned then false
-  else if isDefaultId then true
-  else !hasShared
+/-- `default_pinned_dispatcher.qnt::allowsBootstrapOverride`
+(verified under `kindMatchesRegistration` and `configureDefaultPinned` / `configureAliasedPinned`)
+for a dispatcher on the `default-executor`. A dispatcher that names another executor never takes the
+context: `default_executor_context_contract.qnt::placeOf` (`AbstractDispatcher.scala:441-446, 602-624`). -/
+def allowsBootstrapOverride (isDefaultId hasShared hasPinned namesExecutor : Bool) : Bool :=
+  !namesExecutor && !hasPinned && (isDefaultId || !hasShared)
+
+/-- `executor` of a dispatcher section, `default_executor_context_contract.qnt::Section`. -/
+inductive Section | namesNone | namesDefaultExecutor | namesForkJoin
+  deriving DecidableEq, Repr
+
+/-- Where the actors of a dispatcher run, `default_executor_context_contract.qnt::Place`. -/
+inductive ExecutorPlace | givenContext | ownThreads
+  deriving DecidableEq, Repr
+
+/-- `default_executor_context_contract.qnt::merged` (`Dispatchers.scala:218-232`). -/
+def mergedSection (own fallback : Section) : Section :=
+  if own = .namesNone then fallback else own
+
+/-- `default_executor_context_contract.qnt::sectionOf`: a dispatcher falls back to the default one,
+whose `executor` is `default-executor` in the reference configuration (`reference.conf:388`). -/
+def sectionOf (own ofDefault : Section) : Section :=
+  mergedSection own (mergedSection ofDefault .namesDefaultExecutor)
+
+/-- `default_executor_context_contract.qnt::placeOf` on the section that `sectionOf` gives
+(`AbstractDispatcher.scala:607-620`). -/
+def placeOf (hasContext : Bool) (merged : Section) : ExecutorPlace :=
+  if hasContext && merged = .namesDefaultExecutor then .givenContext else .ownThreads
+
+/-- Negative-control mutant (`mutantTellIgnoresTheExecutor`): the default dispatcher takes the context
+whichever executor it names. -/
+def mutantIgnoresNamedExecutor (isDefaultId hasShared hasPinned _namesExecutor : Bool) : Bool :=
+  !hasPinned && (isDefaultId || !hasShared)
 
 /-- Direct translation of `default_pinned_dispatcher.qnt::actorPlacement`
 (verified under `pinnedDefaultActorsHaveDedicatedDistinctSlots`, `purePolicyConsistency`,

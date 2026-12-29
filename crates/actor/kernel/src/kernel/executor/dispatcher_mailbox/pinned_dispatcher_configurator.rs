@@ -65,7 +65,7 @@ impl SharedTables {
   ) -> Option<PinnedDispatcherConfigurator> {
     let factory = state.pinned_factories.get(id).cloned().or_else(|| {
       let inherits = !has_slot && kind == Some(DispatcherKind::Pinned);
-      inherits.then(|| state.default_executor_factory.as_ref()?.2.clone()).flatten()
+      inherits.then(|| state.default_executor_factory.as_ref()?.pinned.clone()).flatten()
     })?;
     Some(PinnedDispatcherConfigurator {
       id: id.to_string(),

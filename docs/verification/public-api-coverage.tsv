@@ -122,7 +122,7 @@ pub const fn fraktor_actor_domain::bytes::ProxyIdentity::of_fragments(fragments:
 pub const fn fraktor_actor_domain::bytes::ProxyIdentity::to_byte(self) -> u8	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::bytes::WrittenLengthVerdict::decide(length: usize) -> Self	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
-pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
+pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool, names_executor: bool) -> bool	default-executor-context
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::kind_after_registration(is_default_id: bool, existing: Option<DispatcherKindTag>, pinned: bool) -> DispatcherKindTag	gap-actor-domain
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::resolve_fallback_throughput(own: Option<u32>, builtin: Option<u32>, default_own: Option<u32>, default_registered: Option<u32>, manual_default: u32) -> u32	dispatcher-fallback-executor

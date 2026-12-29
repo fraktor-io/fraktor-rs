@@ -57,11 +57,22 @@ fn resolve_kind_prefers_configured_kind_over_implicit_default() {
 
 #[test]
 fn pinned_default_is_never_overridden_by_bootstrap_context() {
-  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(true, false, true));
-  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(false, false, true));
-  assert!(DefaultDispatcherPolicy::allows_bootstrap_override(true, true, false));
-  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(false, true, false));
-  assert!(DefaultDispatcherPolicy::allows_bootstrap_override(false, false, false));
+  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(true, false, true, false));
+  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(false, false, true, false));
+  assert!(DefaultDispatcherPolicy::allows_bootstrap_override(true, true, false, false));
+  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(false, true, false, false));
+  assert!(DefaultDispatcherPolicy::allows_bootstrap_override(false, false, false, false));
+}
+
+#[test]
+fn a_dispatcher_that_names_an_executor_never_takes_the_bootstrap_context() {
+  for is_default in [false, true] {
+    for has_shared in [false, true] {
+      for has_pinned in [false, true] {
+        assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(is_default, has_shared, has_pinned, true));
+      }
+    }
+  }
 }
 
 #[test]

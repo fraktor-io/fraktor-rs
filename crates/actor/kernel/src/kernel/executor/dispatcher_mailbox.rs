@@ -64,7 +64,8 @@ use crate::kernel::{
       UnboundedQueue, UnstartedQueue,
     },
     pool::{
-      DispatcherPool, ExecutionContextExecutor, HandOverFailure, LazyDispatcherExecutor, LazyDispatcherPrerequisites,
+      DispatcherExecutorRegistration, DispatcherPool, ExecutionContextExecutor, HandOverFailure,
+      LazyDispatcherExecutor, LazyDispatcherPrerequisites,
     },
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
     ThroughputDeadline, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
@@ -89,16 +90,21 @@ use core::mem;
 #[path = "dispatcher_mailbox_test.rs"]
 mod tests;
 
+mod default_executor_fallback;
 mod dispatcher_instance;
 mod fallback_settings;
+mod given_context;
 mod pinned_dispatcher_configurator;
 mod plan;
 mod slot_entrance;
 mod verify_configuration;
 
+use default_executor_fallback::names_executor;
+pub(super) use default_executor_fallback::DefaultExecutorFallback;
 pub(crate) use dispatcher_instance::DispatcherInstance;
 use fallback_settings::fallback_settings;
 pub(super) use fallback_settings::resolve_throughput_deadline;
+use given_context::GivenContext;
 pub(super) use pinned_dispatcher_configurator::PinnedDispatcherConfigurator;
 use slot_entrance::SlotEntrance;
 
@@ -106,14 +112,6 @@ pub(super) use plan::{ConfiguredDispatcher, DispatcherLookup, MailboxPlan};
 
 /// A mailbox, and what it tells the cell of its actor.
 pub(super) type BuiltMailbox = (CellSetup, Arc<Mailbox<ActorCell>>);
-
-/// The default executor factory, throughput, and optional pinned-capable
-/// factory inherited by configured dispatchers that do not register an
-/// executor of their own (#1753, #1754). The third element is `None` when the
-/// default executor is a `BootstrapSetup` `ExecutionContextExecutor`, which
-/// cannot guarantee a dedicated single thread per pinned actor.
-pub(super) type DefaultExecutorFallback =
-  (Arc<dyn DispatcherExecutorFactory>, Throughput, Option<Arc<dyn DispatcherExecutorFactory>>);
 
 /// The pool of a system's dispatchers, the slot and throughput of each
 /// dispatcher with an executor of its own, how to make the executor of each
@@ -147,50 +145,64 @@ impl SharedTables {
     assert!(!default.is_empty(), "the default dispatcher [{DEFAULT_DISPATCHER_ID}] leads to the empty dispatcher name");
     let has_pinned =
       dispatchers.executor_registrations().iter().any(|registration| registration.pinned && registration.id == default);
-    let has_shared = dispatchers
+    let registered = dispatchers
       .executor_registrations()
       .iter()
-      .any(|registration| !registration.pinned && registration.id == default);
+      .find(|registration| !registration.pinned && registration.id == default)
+      .map(|registration| (Arc::clone(&registration.factory), registration.interceptor.clone()));
     // The dispatcher an alias of the default one leads to keeps an executor
     // of its own, as Pekko gives the default execution context only to a
     // dispatcher whose executor is the `default-executor`
     // (`DefaultExecutorServiceConfigurator`). A pinned default dispatcher
     // likewise keeps its dedicated pinned factory rather than taking the
     // bootstrap execution context (#1566).
-    let allow_bootstrap =
-      DefaultDispatcherPolicy::allows_bootstrap_override(default == DEFAULT_DISPATCHER_ID, has_shared, has_pinned);
-    let context = setup
-      .get::<BootstrapSetup>()
-      .and_then(|bootstrap| bootstrap.default_execution_context())
-      .filter(|_| allow_bootstrap);
-    let prior_default_factory = dispatchers
-      .executor_registrations()
-      .iter()
-      .find(|registration| !registration.pinned && registration.id == default)
-      .map(|registration| Arc::clone(&registration.factory));
-    let prior_default_interceptor = dispatchers
-      .executor_registrations()
-      .iter()
-      .find(|registration| !registration.pinned && registration.id == default)
-      .and_then(|registration| registration.interceptor.clone());
-    let mut bootstrap_executor = None;
-    if let Some(context) = context {
-      let executor = Arc::new(ExecutionContextExecutor::new(Arc::clone(context), &*self.locks));
-      bootstrap_executor = Some(Arc::clone(&executor));
-      let factory: Box<dyn DispatcherExecutorFactory> = Box::new((*executor).clone());
-      dispatchers = dispatchers.with_executor(&default, Arc::from(factory), Throughput::new(DEFAULT_THROUGHPUT));
-      if let Some(interceptor) = prior_default_interceptor {
+    let allows_given = |names_executor| {
+      DefaultDispatcherPolicy::allows_bootstrap_override(
+        default == DEFAULT_DISPATCHER_ID,
+        registered.is_some(),
+        has_pinned,
+        names_executor,
+      )
+    };
+    let context = setup.get::<BootstrapSetup>().and_then(|bootstrap| bootstrap.default_execution_context());
+    let given = context.filter(|_| allows_given(false)).map(|context| {
+      let registered = registered.as_ref().map(|(factory, _)| Arc::clone(factory));
+      let own = Self::default_registration(&dispatchers, &default)
+        .map(|registration| Arc::clone(&registration.factory))
+        .or_else(|| self.offered_default_factory());
+      let names_executor = own.is_some() && self.names_executor_under(&default, &dispatchers);
+      GivenContext {
+        executor: Arc::new(ExecutionContextExecutor::new(Arc::clone(context), &*self.locks)),
+        runs_default: allows_given(names_executor),
+        registered,
+        own,
+      }
+    });
+    let runs_default = given.as_ref().filter(|given| given.runs_default).map(|given| Arc::clone(&given.executor));
+    if let Some(given) = given.as_ref().filter(|given| given.runs_default) {
+      dispatchers = dispatchers.with_executor(&default, given.factory(), Throughput::new(DEFAULT_THROUGHPUT));
+      if let Some(interceptor) = registered.and_then(|(_, interceptor)| interceptor) {
         dispatchers = dispatchers.with_interceptor(&default, interceptor);
       }
     }
-    let given = bootstrap_executor.is_some();
-    self.install_dispatchers(dispatchers, given, prior_default_factory, waits);
-    if let Some(executor) = bootstrap_executor {
-      if let Some(pool) = self.manual.pool() {
-        pool.set_default_execution_context(executor);
-      }
+    let is_given = given.is_some();
+    self.install_dispatchers(dispatchers, given, waits);
+    if let Some((executor, pool)) = runs_default.zip(self.manual.pool()) {
+      pool.set_default_execution_context(executor);
     }
-    self.install_detour(given);
+    self.install_detour(is_given);
+  }
+
+  /// Returns whether the dispatcher `id` of a system with `dispatchers` shares an
+  /// executor and names one other than the `default-executor`.
+  fn names_executor_under(&self, id: &str, dispatchers: &Dispatchers) -> bool {
+    if !Self::inherits_default_executor(dispatchers.kind_of(id)) {
+      return false;
+    }
+    let settings = self.inner.with(|s| {
+      dispatchers.resolve_executor_settings(id, id, |id| fallback_settings::configured_settings(self, s, id))
+    });
+    names_executor(&settings)
   }
 
   /// Gives the dispatchers their [`Detour`]: to the threads of the internal dispatcher,
@@ -319,7 +331,7 @@ impl SharedTables {
           .map(|(_, throughput)| throughput)
           .or_else(|| {
             (s.pinned_factories.contains_key(terminal)
-              || (s.default_executor_factory.as_ref().is_some_and(|(_, _, pinned)| pinned.is_some())
+              || (s.default_executor_factory.as_ref().is_some_and(|fallback| fallback.pinned.is_some())
                 && kind == Some(DispatcherKind::Pinned)))
             .then(|| Throughput::new(u32::MAX))
           })
@@ -350,7 +362,8 @@ impl SharedTables {
       let existing_slot = s.place_of(terminal.as_str()).map(|(slot, _)| slot);
       let pinned = self.pinned_configurator_in(s, terminal.as_str(), existing_slot.is_some(), kind);
       let (ft, settings) = fallback_settings(self, s, terminal.as_str(), kind);
-      let default_fallback = s.default_executor_factory.as_ref().map(|(factory, _, _)| (Arc::clone(factory), ft));
+      let default_fallback =
+        s.default_executor_factory.as_ref().and_then(|fallback| fallback.factory_for(settings.as_ref())).zip(Some(ft));
       (kind, existing_slot, pinned, default_fallback, ft, settings)
     });
     let builtin_factory = self.builtin_factory_for(terminal.as_str());
@@ -412,20 +425,32 @@ impl SharedTables {
   /// Returns the factory with which the boundary runs the actors of the default
   /// dispatcher, if it does.
   fn boundary_default_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    let factory =
-      self.boundary.default_dispatcher_executor_factory().filter(|_| self.boundary.runs_default_dispatcher());
+    self.offered_default_factory().filter(|_| self.boundary.runs_default_dispatcher())
+  }
+
+  /// Returns the factory that the boundary has for the default dispatcher, also
+  /// when a caller drives that dispatcher.
+  fn offered_default_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
+    let factory = self.boundary.default_dispatcher_executor_factory();
     factory.map(|factory| self.platform().thread_factory().numbers().for_threads_of(factory))
   }
 
+  /// Returns the shared executor that `dispatchers` register for `default_id`, the
+  /// dispatcher that the default one resolves to, or else for the default one.
+  fn default_registration<'a>(
+    dispatchers: &'a Dispatchers,
+    default_id: &str,
+  ) -> Option<&'a DispatcherExecutorRegistration> {
+    let shared = |id: &str| {
+      dispatchers.executor_registrations().iter().find(|registration| !registration.pinned && registration.id == id)
+    };
+    let inherits = Self::inherits_default_executor(dispatchers.kind_of(default_id));
+    shared(default_id).or_else(|| shared(DEFAULT_DISPATCHER_ID).filter(|_| inherits))
+  }
+
   /// Installs the dispatcher registry that creation verifies against.
-  fn install_dispatchers(
-    &self,
-    dispatchers: Dispatchers,
-    bootstrap_context: bool,
-    prior_default_factory: Option<Arc<dyn DispatcherExecutorFactory>>,
-    waits: bool,
-  ) {
-    let pool = self.make_pool(&dispatchers, bootstrap_context, prior_default_factory, waits);
+  fn install_dispatchers(&self, dispatchers: Dispatchers, given: Option<GivenContext>, waits: bool) {
+    let pool = self.make_pool(&dispatchers, given, waits);
     let default_id = self.default_dispatcher_under(&dispatchers);
     self.dispatcher_execution_context.set_shutdown_timeout(dispatchers.shutdown_timeout_of(&default_id));
     let previous = self.inner.with(|s| mem::replace(&mut s.dispatchers, dispatchers));
@@ -460,19 +485,13 @@ impl SharedTables {
   ///
   /// Panics when the system's setup does not hold `DispatcherPrerequisites`:
   /// a pool thread that runs a mailbox must be able to wait for the permit.
-  fn make_pool(
-    &self,
-    dispatchers: &Dispatchers,
-    bootstrap_context: bool,
-    prior_default_factory: Option<Arc<dyn DispatcherExecutorFactory>>,
-    waits: bool,
-  ) -> Option<MadePool> {
+  fn make_pool(&self, dispatchers: &Dispatchers, given: Option<GivenContext>, waits: bool) -> Option<MadePool> {
     let registrations = dispatchers.executor_registrations();
     let has_builtin_boundary_factory = waits
       && (self.boundary.internal_dispatcher_executor_factory().is_some()
         || self.boundary.blocking_io_dispatcher_executor_factory().is_some()
         || self.boundary_default_factory().is_some());
-    if registrations.is_empty() && !has_builtin_boundary_factory {
+    if registrations.is_empty() && !has_builtin_boundary_factory && given.is_none() {
       return None;
     }
     let gate = self.self_handle.clone();
@@ -518,24 +537,19 @@ impl SharedTables {
     let default_id = self.default_dispatcher_under(dispatchers);
     let internal_id = self.internal_dispatcher_under(dispatchers);
     let inherits_default = Self::inherits_default_executor(dispatchers.kind_of(default_id.as_str()));
-    let default_fallback = registrations
-      .iter()
-      .find(|registration| !registration.pinned && registration.id == default_id)
-      .or_else(|| {
-        inherits_default
-          .then(|| {
-            registrations.iter().find(|registration| !registration.pinned && registration.id == DEFAULT_DISPATCHER_ID)
-          })
-          .flatten()
-      })
-      .map(|registration| {
-        let pinned_factory =
-          if bootstrap_context { prior_default_factory.clone() } else { Some(Arc::clone(&registration.factory)) };
-        (Arc::clone(&registration.factory), registration.throughput, pinned_factory)
+    let default_fallback = Self::default_registration(dispatchers, &default_id)
+      .map(|registration| match &given {
+        | Some(given) => given.fallback(registration.throughput),
+        | None => DefaultExecutorFallback::own(Arc::clone(&registration.factory), registration.throughput),
       })
       .or_else(|| {
-        let factory = self.boundary_default_factory().filter(|_| inherits_default)?;
-        Some((Arc::clone(&factory), Throughput::new(DEFAULT_THROUGHPUT), Some(factory)))
+        let throughput = Throughput::new(DEFAULT_THROUGHPUT);
+        // A system with a given context is not driven by hand, so a default
+        // dispatcher that names an executor of its own gets the boundary's.
+        given.as_ref().map(|given| given.fallback(throughput)).or_else(|| {
+          let factory = self.boundary_default_factory().filter(|_| inherits_default)?;
+          Some(DefaultExecutorFallback::own(factory, throughput))
+        })
       });
     for builtin_id in [default_id.as_str(), internal_id.as_str()] {
       let default_has_executor =
@@ -546,26 +560,18 @@ impl SharedTables {
         && Self::inherits_default_executor(dispatchers.kind_of(builtin_id))
       {
         let fallback = (builtin_id == default_id.as_str()).then_some(default_fallback.as_ref()).flatten();
+        let ds_settings = self.inner.with(|s| fallback_settings::configured_settings(self, s, builtin_id));
+        let (throughput, effective) = dispatchers.resolve_fallback_settings(
+          builtin_id,
+          builtin_id,
+          Self::builtin_default_throughput(builtin_id),
+          fallback.map(|fallback| fallback.throughput.messages()),
+          MANUAL_THROUGHPUT,
+          |_| ds_settings,
+        );
         if let Some(factory) =
-          self.builtin_factory_for(builtin_id).or_else(|| fallback.map(|(factory, _, _)| Arc::clone(factory)))
+          self.builtin_factory_for(builtin_id).or_else(|| fallback?.factory_for(effective.as_ref()))
         {
-          let ds_settings = self.inner.with(|s| {
-            [
-              s.dispatch_settings.dispatcher_executor_settings(builtin_id),
-              self.deployer.pool_dispatcher_settings(builtin_id),
-            ]
-            .into_iter()
-            .flatten()
-            .reduce(ExecutorSettings::with_fallback)
-          });
-          let (throughput, effective) = dispatchers.resolve_fallback_settings(
-            builtin_id,
-            builtin_id,
-            Self::builtin_default_throughput(builtin_id),
-            fallback.map(|(_, throughput, _)| throughput.messages()),
-            MANUAL_THROUGHPUT,
-            |_| ds_settings,
-          );
           instances.insert(builtin_id.to_string(), DispatcherInstance::placed(executors.len(), throughput));
           executors.push(lazy(builtin_id, &factory, effective, None));
         }
