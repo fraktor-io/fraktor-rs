@@ -38302,6 +38302,9 @@ nodes:
     - test: reject_automatic_wiring_when_every_output_is_already_connected
       kind: auxiliary
       reason: "#1891 の全出力が接続済みの場合の追加検査。原典は同じ Source の Outlet を二度接続する。"
+    - test: report_a_full_fan_out_before_the_error_of_a_disabled_reverse_arrow
+      kind: auxiliary
+      reason: "The order of the two errors of Graph.scala:1902-1911, which no case of the original checks (#3588)."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RunnableGraphSpec.scala
   name: stream-tests:RunnableGraphSpec

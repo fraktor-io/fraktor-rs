@@ -380,6 +380,19 @@ fn actor_ref_source_registers_in_each_materialization_env_supervisor() {
   assert!(err.to_string().contains("StreamSupervisor"), "unexpected error: {err}");
 }
 
+/// `<~ fanIn` wires the outlet and keeps every failure of the search for an inlet for the next arrow
+/// (`Graph.scala:1913-1919`). An inlet that the builder does not have is such a failure.
+#[test]
+fn unknown_inlet_of_a_fan_in_is_reported_at_the_next_reverse_arrow() {
+  let mut b = GraphDsl::new();
+  let [first, second] = [1, 2].map(|_| b.add(TypedFlow::new(MapStage::new(|x: i32| x))));
+  let fan_in = UniformFanInShape::new(vec![Inlet::<i32>::new(99, 0)], first.outlet());
+  let error = b.to(second.inlet()).from_fan_in(&fan_in).unwrap().from(second.outlet()).err();
+  assert_eq!(error, Some(GraphWiringError::UnknownPort));
+  assert!(b.is_outlet_wired(first.outlet()));
+  assert!(!b.is_outlet_wired(second.outlet()));
+}
+
 #[test]
 fn graph_dsl_rejects_open_port_mismatch_unknown_port_and_foreign_mat() {
   // Open-port mismatch in build_partial

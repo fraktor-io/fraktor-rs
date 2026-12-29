@@ -54,6 +54,9 @@ impl<'a, T> ReversePortOps<'a, T> {
 
   /// Wires the lowest free outlet of the fan-out to the target inlet.
   ///
+  /// The search for the outlet comes first, as in `inlet <~ fanOut` (`Graph.scala:1902-1911`): a
+  /// fan-out without a free outlet is reported even if this arrow has no inlet.
+  ///
   /// # Errors
   /// Returns a wiring error if no outlet is free or the inlet cannot connect to it.
   pub fn from_fan_out(self, fan_out: &UniformFanOutShape<T>) -> Result<Outlet<T>, GraphWiringError> {
@@ -64,8 +67,9 @@ impl<'a, T> ReversePortOps<'a, T> {
   /// Wires the outlet of the fan-in to the target inlet and continues at the lowest free inlet of the
   /// fan-in (`inlet <~ fanIn`, `Graph.scala:1913-1919`).
   ///
-  /// The outlet is wired even if the fan-in has no free inlet. Only the next arrow fails then, with
-  /// [`GraphWiringError::NoFreeInlet`].
+  /// The outlet is wired even if the search for an inlet fails. Only the next arrow fails then, with
+  /// [`GraphWiringError::NoFreeInlet`], or with [`GraphWiringError::UnknownPort`] if the shape names an
+  /// inlet that the builder does not have.
   ///
   /// # Errors
   /// Returns a wiring error if this arrow has no inlet, or if either port is unknown or already connected.
