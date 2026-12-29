@@ -24520,10 +24520,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorLoggingSpec
     test_cases_approx: 1
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: '4件を2つの設定で実行するSpec。fraktorの EventSourcedBehavior には「Handled command ... resulting effect」の内部ログ、persistencePhase / persistenceId の文脈情報、use-context-logger-for-internal-logging の設定がなく、別名のロガーへ出す手段が crates/actor/typed にも必要なため未移植（#949）。'
+    reason: 'EventSourcedBehaviorLoggingSpec.scala:78-128 has four cases, and two classes run them with different settings (lines 131-148). None is ported (#949). EventSourcedBehavior has no "Handled command ..., resulting effect" log, no internal logger with the persistencePhase and persistenceId context values, and no use-context-logger-for-internal-logging setting. Its command handler also gets no logger of the actor.'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -24531,9 +24531,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -24546,10 +24546,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorRecoveryTimeoutSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedBehaviorRecoveryTimeoutSpec.scala:80-117 has one case.'
   needs:
     testkit: ['actor-test-kit', 'expect-terminated', 'await-assert', 'expect-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -24557,14 +24557,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_recovery_timeout_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorReplySpec.scala
   name: persistence-typed-tests:EventSourcedBehaviorReplySpec
   kind: test
@@ -24778,10 +24779,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedEventAdapterSpec
     test_cases_approx: 7
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Four of the seven cases of EventSourcedEventAdapterSpec.scala:117-251 are ported and pass (#949). The last three (lines 183-251) read the events back with currentEventsByPersistenceId or currentEventsByTag of a read journal over the storage of the persistence test kit, which does not exist yet. "adapt and tag events" also needs TimestampOffset.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24789,13 +24790,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_event_adapter_spec.rs
+    tests_not_counted:
+    - test: adapt_events
+      kind: auxiliary
+      reason: 'Covers "adapt events" with a ReplayMessages request to the journal actor in place of the read journal of the original (#949).'
+    - test: adapter_multiple_events_with_persist_all
+      kind: auxiliary
+      reason: 'Covers "adapter multiple events with persist all" with a ReplayMessages request to the journal actor in place of the read journal of the original (#949).'
   goal: null
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedSequenceNumberSpec.scala
   name: persistence-typed-tests:EventSourcedSequenceNumberSpec
@@ -24804,10 +24812,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedSequenceNumberSpec
     test_cases_approx: 3
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedSequenceNumberSpec.scala:90-174 has three cases, and none is ported (#949). Each one reads lastSequenceNumber in the event handler and in the signal handler. Here only the command handler gets a handle with the sequence number, and the number does not advance for each event before its event handler runs (Running.scala:544,617).'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24815,9 +24823,9 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 0
+    passing: 0
     excluded: []
   rust:
     crate: null
@@ -24830,10 +24838,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedSnapshotAdapterSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedSnapshotAdapterSpec.scala:78-113 has one case.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24841,14 +24849,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_snapshot_adapter_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedStashOverflowSpec.scala
   name: persistence-typed-tests:EventSourcedStashOverflowSpec
   kind: test
@@ -24856,10 +24865,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedStashOverflowSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedStashOverflowSpec.scala:78-102 has one case.'
   needs:
     testkit: ['actor-test-kit', 'await-assert', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -24867,14 +24876,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_stash_overflow_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/LoggerSourceSpec.scala
   name: persistence-typed-tests:LoggerSourceSpec
   kind: test
