@@ -399,6 +399,90 @@ fn a_ticket_starts_the_end_its_own_run_asked_for() {
   assert!(executor.settle_attention.is_end_raised(), "the actor asked for the end of the system");
 }
 
+/// Observe the last wake before the worker returns to the pool, at the point
+/// where the caller can finish dropping the system.
+#[derive(Clone)]
+struct LastWake {
+  executor: Weak<Executor>,
+  owners: Arc<AtomicUsize>,
+}
+
+impl LastWake {
+  fn new(executor: &Arc<Executor>) -> Self {
+    Self { executor: Arc::downgrade(executor), owners: Arc::new(AtomicUsize::new(0)) }
+  }
+
+  fn register(&self) {
+    let executor = self.executor.upgrade().expect("the caller still holds the executor");
+    executor.reservations().register(&(Arc::new(self.clone()) as Arc<dyn WakeSignal>));
+  }
+
+  fn assert_released(&self) {
+    assert_eq!(self.owners.load(Ordering::SeqCst), 1, "the pool still holds the executor at the last wake");
+  }
+}
+
+impl WakeSignal for LastWake {
+  fn notify(&self) {
+    let executor = self.executor.upgrade().expect("the caller still holds the executor");
+    if executor.reservations().live() == 0 {
+      drop(executor);
+      self.owners.store(self.executor.strong_count(), Ordering::SeqCst);
+    } else {
+      self.register();
+    }
+  }
+
+  fn wait(&self, _: Duration) -> bool {
+    panic!("the caller observes the wake without sleeping")
+  }
+}
+
+#[test]
+fn the_last_wake_leaves_only_the_caller_holding_the_executor() {
+  let pool = HeldPool::default();
+  let executor = pooled_executor("LastWake", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(StdLockFactory));
+  while pool.run_next() {}
+  let wake = LastWake::new(&executor);
+  let callback = wake.clone();
+  Executor::register_on_termination(&executor, move || callback.register()).expect("register termination callback");
+
+  // Let the pool finish termination while a shutdown continuation is still on the stack.
+  let tickets = pool.clone();
+  executor
+    .internal_task_executor()
+    .execute(Box::new(move || while tickets.run_next() {}))
+    .expect("the internal dispatcher accepts the continuation");
+  executor.begin_termination();
+  while pool.run_next() {}
+  assert!(executor.termination_future().is_completed());
+  wake.assert_released();
+}
+
+#[test]
+fn a_mailbox_closed_during_its_run_releases_the_link_before_the_last_wake() {
+  struct ForceClose(LastWake);
+
+  impl Actor for ForceClose {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      self.0.register();
+      self.0.executor.upgrade().expect("the actor is running").force_release();
+      Ok(())
+    }
+  }
+
+  let pool = HeldPool::default();
+  let executor = pooled_executor("CloseInRun", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(StdLockFactory));
+  let wake = LastWake::new(&executor);
+  let on_close = wake.clone();
+  let actor = executor.try_spawn_user(Props::new(move || ForceClose(on_close.clone())), None).unwrap();
+  while pool.run_next() {}
+  actor.tell("close", actor.no_sender());
+  while pool.run_next() {}
+  assert!(executor.termination_future().is_completed());
+  wake.assert_released();
+}
+
 /// When a mailbox finishes one run with more messages waiting (`RunOutcome::Again`),
 /// it puts its cell back first and then hands the next ticket to the pool. A pool
 /// that unwinds on that hand-over reaches its thread with the cell already returned.
