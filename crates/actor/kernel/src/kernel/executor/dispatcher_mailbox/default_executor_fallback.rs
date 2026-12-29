@@ -22,13 +22,22 @@
 
 //! The executor of a dispatcher that registers none of its own.
 
+use alloc::{format, string::String};
+
 use fraktor_actor_domain::dispatch::DefaultDispatcherPolicy;
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings},
   DispatcherExecutorFactory,
 };
 
-use crate::kernel::{dispatch::Throughput, sync::Arc};
+use super::{
+  super::executor_value::{ExecutorState, SharedTables},
+  fallback_settings::dispatcher_section,
+};
+use crate::kernel::{
+  dispatch::{DispatcherKind, Throughput},
+  sync::Arc,
+};
 
 /// What makes the executor of a configured dispatcher that registers none of
 /// its own (#1753, #1754).
@@ -54,16 +63,90 @@ impl DefaultExecutorFallback {
     Self { own: Some(Arc::clone(&factory)), given: None, pinned: Some(factory), throughput }
   }
 
-  /// Returns what makes the executor of a dispatcher with `settings`, or `None`
-  /// when a caller drives it by hand.
-  pub(super) fn factory_for(&self, settings: Option<&ExecutorSettings>) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    DefaultDispatcherPolicy::fallback_factory(
-      settings.is_some_and(names_executor),
-      self.own.as_ref(),
-      self.given.as_ref(),
-    )
-    .cloned()
+  /// Returns what makes the shared executor of the dispatcher `id` with the
+  /// `section`. The platform may have a factory of its own for `id`, the
+  /// `builtin` one.
+  ///
+  /// # Errors
+  ///
+  /// Returns why `id` cannot be configured when nothing makes the executor that
+  /// the section names.
+  pub(super) fn factory_for(
+    &self,
+    id: &str,
+    section: &ExecutorSettings,
+    builtin: Option<&Arc<dyn DispatcherExecutorFactory>>,
+  ) -> Result<Arc<dyn DispatcherExecutorFactory>, String> {
+    executor_factory(id, section, builtin.or(self.own.as_ref()), self.given.as_ref()).cloned()
   }
+
+  /// Returns what makes the threads of the pinned dispatcher `id` with the
+  /// `section`, or `None` when a caller drives its actors by hand.
+  ///
+  /// # Errors
+  ///
+  /// Returns why `id` cannot be configured when nothing makes the executor that
+  /// the section names: `PinnedDispatcherConfigurator` configures it as every
+  /// dispatcher does (`Dispatchers.scala:383`).
+  pub(super) fn pinned_factory_for(
+    &self,
+    id: &str,
+    section: &ExecutorSettings,
+  ) -> Result<Option<Arc<dyn DispatcherExecutorFactory>>, String> {
+    if names_executor(section) {
+      executor_factory(id, section, self.pinned.as_ref().or(self.own.as_ref()), None).cloned().map(Some)
+    } else {
+      Ok(self.pinned.clone())
+    }
+  }
+}
+
+impl SharedTables {
+  /// Returns what makes the shared executor of the dispatcher `id`, which
+  /// registers none of its own, or `None` when a caller drives its mailboxes.
+  ///
+  /// The caller holds the lock of `state`, so this only copies.
+  ///
+  /// # Errors
+  ///
+  /// Returns why `id` cannot be configured when nothing makes the executor that
+  /// it names.
+  pub(super) fn shared_factory_in(
+    &self,
+    state: &ExecutorState,
+    id: &str,
+    kind: Option<DispatcherKind>,
+  ) -> Result<Option<Arc<dyn DispatcherExecutorFactory>>, String> {
+    if !Self::inherits_default_executor(kind) {
+      return Ok(None);
+    }
+    let builtin = state.builtin_factories.get(id);
+    match &state.default_executor_factory {
+      | Some(fallback) => fallback.factory_for(id, &dispatcher_section(self, state, id), builtin).map(Some),
+      | None => Ok(builtin.cloned()),
+    }
+  }
+}
+
+/// Returns what makes the executor of the dispatcher `id` with the `section`:
+/// the `given` execution context or a factory of its `own`.
+///
+/// # Errors
+///
+/// Returns the text of `AbstractDispatcher.scala:432-435` when there is neither.
+pub(super) fn executor_factory<T>(
+  id: &str,
+  section: &ExecutorSettings,
+  own: Option<T>,
+  given: Option<T>,
+) -> Result<T, String> {
+  DefaultDispatcherPolicy::fallback_factory(names_executor(section), own, given).map_err(|_| {
+    let executor = section.executor.unwrap_or(ExecutorKind::Default);
+    format!(
+      "Cannot instantiate ExecutorServiceConfigurator (\"executor = [{executor:?}]\"), defined in [{id}], make sure \
+       that the setup or the platform has an executor factory for it"
+    )
+  })
 }
 
 /// Returns whether `settings` name an executor other than the

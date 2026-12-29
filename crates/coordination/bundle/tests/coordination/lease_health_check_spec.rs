@@ -32,10 +32,12 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
+    dispatch_settings::DispatchSettings,
     logging::{LoggerSpec, LoggersSetup},
     scheduler::TaskExecutor,
     setup::{ActorSystemSetup, BootstrapSetup},
   },
+  dispatch::{DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   routing::AskTimeoutError,
 };
 use fraktor_actor_port::ExecutionFailure;
@@ -181,7 +183,11 @@ fn an_acquire_that_has_ended_is_judged_on_the_dispatcher_and_not_on_the_caller()
   let bootstrap = BootstrapSetup::new().with_default_execution_context(Arc::new(tasks.clone()));
   // The default logger answers from an actor, and nobody would run its task.
   let loggers = LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]);
-  let system = TestSystem::with_setup(ActorSystemSetup::empty().with_setup(bootstrap).with_setup(loggers));
+  // The host has no threads for the internal dispatcher.
+  let mut internal_is_default = DispatchSettings::new();
+  internal_is_default.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+  let setup = ActorSystemSetup::empty().with_setup(bootstrap).with_setup(loggers).with_setup(internal_is_default);
+  let system = TestSystem::with_setup(setup);
   let mut fixture = health_check_in(system, || Ok(true));
   tasks.run_all();
 

@@ -36,11 +36,23 @@ use crate::kernel::sync::Arc;
 /// `DispatcherPrerequisites` in its setup.
 ///
 /// The context stands for the `default-executor` alone
-/// (`AbstractDispatcher.scala:441-446`). A dispatcher whose settings name another
-/// executor in [`ExecutorSettings::executor`](fraktor_actor_port::executor::ExecutorSettings::executor)
+/// (`AbstractDispatcher.scala:441-446`). The settings of a dispatcher decide
+/// whether it takes the context, whatever the default dispatcher runs on, also
+/// when that one is pinned or an alias. One that names no executor takes the
+/// setting of the default dispatcher (`Dispatchers.scala:218-232`).
+///
+/// A dispatcher whose settings name another executor in
+/// [`ExecutorSettings::executor`](fraktor_actor_port::executor::ExecutorSettings::executor)
 /// runs on the factory that `Dispatchers` registers for the default dispatcher,
-/// or else on the one of the platform. Where neither exists, the caller
-/// drives its mailboxes by hand.
+/// or else on the one of the platform. Where neither exists, the dispatcher
+/// cannot be configured and never falls back to the context
+/// (`AbstractDispatcher.scala:426-438`). Its lookups and its actors fail, and
+/// for the default and the internal dispatcher the system does not start
+/// (`Dispatchers.scala:129, 136`).
+///
+/// The internal dispatcher names the `fork-join-executor`
+/// (`reference.conf:641-651`). On a platform without executors, make it an alias
+/// of the default dispatcher, so that it runs on the context too.
 ///
 /// When the default dispatcher is an alias of another dispatcher in the
 /// system's `DispatchSettings`, the context runs the dispatcher the alias

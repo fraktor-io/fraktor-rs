@@ -21,7 +21,7 @@
 
 use core::time::Duration;
 
-use super::{ActorExecutorPlacement, DispatcherKindTag, ExecutionContextTarget};
+use super::{ActorExecutorPlacement, DispatcherKindTag, ExecutionContextTarget, UnavailableExecutor};
 
 #[cfg(test)]
 #[path = "default_dispatcher_policy_test.rs"]
@@ -88,14 +88,16 @@ impl DefaultDispatcherPolicy {
     }
   }
 
-  /// Returns whether `BootstrapSetup::default_execution_context` runs a
-  /// dispatcher: the default one, or one that takes the executor of the default
-  /// one because the setup registers none for it.
+  /// Returns whether `BootstrapSetup::default_execution_context` runs the
+  /// dispatcher that `default-dispatcher` leads to, in place of the executor that
+  /// the setup may register for it.
   ///
   /// Pekko gives the context to the `default-executor` alone
   /// (`AbstractDispatcher.scala:441-446, 602-624`). So a dispatcher whose section
   /// names another executor (`names_executor`) never takes it, and neither does a
-  /// pinned one, which has a thread for each of its actors.
+  /// pinned one, which has a thread for each of its actors. The answer is about
+  /// this one dispatcher. [`fallback_factory`](Self::fallback_factory) decides for
+  /// every dispatcher without a registration, whatever the default one runs on.
   #[must_use]
   pub const fn allows_bootstrap_override(
     is_default_id: bool,
@@ -213,16 +215,26 @@ impl DefaultDispatcherPolicy {
     }
   }
 
-  /// Selects the factory for a shared dispatcher without a registration.
+  /// Selects what makes the executor of a dispatcher without a registration, from
+  /// its own section alone.
   ///
-  /// Only the `default-executor` accepts the given execution context
-  /// (`AbstractDispatcher.scala:441-447, 602-625`). A named executor with
-  /// no factory stays caller-driven even when the system has a context.
-  #[must_use]
-  pub fn fallback_factory<T>(names_executor: bool, own: Option<T>, bootstrap: Option<T>) -> Option<T> {
-    match (names_executor, bootstrap) {
-      | (false, Some(context)) => Some(context),
-      | _ => own,
+  /// The `default-executor` is the given execution context, or else its fallback,
+  /// which is a factory of the platform or the setup (`own`). Every other executor
+  /// comes from such a factory only (`AbstractDispatcher.scala:441-447, 602-625`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnavailableExecutor`] when nothing makes the executor. Pekko throws
+  /// there and never takes the context instead (`AbstractDispatcher.scala:426-438`).
+  pub fn fallback_factory<T>(
+    names_executor: bool,
+    own: Option<T>,
+    bootstrap: Option<T>,
+  ) -> Result<T, UnavailableExecutor> {
+    match (names_executor, bootstrap, own) {
+      | (false, Some(context), _) => Ok(context),
+      | (_, _, Some(factory)) => Ok(factory),
+      | _ => Err(UnavailableExecutor),
     }
   }
 }

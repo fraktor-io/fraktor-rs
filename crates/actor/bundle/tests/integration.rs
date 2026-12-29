@@ -21,6 +21,7 @@ mod support {
   mod held_dispatcher;
   mod idle_scheduler;
   mod joined_threads_factory;
+  mod no_catcher_boundary;
   mod signal;
   mod split_mix64;
   mod stepped_scheduler;
@@ -30,6 +31,7 @@ mod support {
   pub(super) use held_dispatcher::HeldDispatcher;
   pub(super) use idle_scheduler::IdleScheduler;
   pub(super) use joined_threads_factory::{JoinedThreadsFactory, THREADS};
+  pub(super) use no_catcher_boundary::NoCatcherBoundary;
   pub(super) use signal::Signal;
   pub(super) use split_mix64::SplitMix64;
   pub(super) use stepped_scheduler::SteppedScheduler;
@@ -158,6 +160,7 @@ mod dispatch_failure_reporting_spec;
 mod dispatcher_actor_spec;
 mod dispatcher_actors_spec;
 mod dispatcher_builtin_inheritance_test;
+mod dispatcher_executor_resolution_test;
 mod dispatcher_pool_bench;
 mod dispatcher_pool_test;
 mod dispatcher_shutdown_spec;

@@ -4483,7 +4483,7 @@ def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_kind
   | some _ => ok configured
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::allows_bootstrap_override]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 100:2-113:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 102:2-115:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
@@ -4501,7 +4501,7 @@ def
          else ok (¬ has_shared_executor)
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::actor_placement]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 118:2-126:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 120:2-128:3
     Visibility: public -/
 def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.actor_placement
   (has_shared_executor : Bool) (has_pinned_executor : Bool) :
@@ -4518,7 +4518,7 @@ def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.actor_placement
     else ok dispatch.actor_executor_placement.ActorExecutorPlacement.Manual
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::execution_context_target]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 137:2-167:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 139:2-169:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.execution_context_target
@@ -4622,7 +4622,7 @@ def
               dispatch.execution_context_target.ExecutionContextTarget.NoExecutor
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::resolve_fallback_throughput]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 179:2-197:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 181:2-199:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_fallback_throughput
@@ -4645,7 +4645,7 @@ def
   | some value => ok value
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::resolve_throughput_deadline]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 208:2-214:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 210:2-216:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline
@@ -4666,18 +4666,26 @@ def
     else ok none
 
 /-- [fraktor_actor_domain::dispatch::default_dispatcher_policy::{fraktor_actor_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::fallback_factory]:
-    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 222:2-227:3
+    Source: 'crates/actor/domain/src/dispatch/default_dispatcher_policy.rs', lines 229:2-239:3
     Visibility: public -/
 def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.fallback_factory
   {T : Type _} (names_executor : Bool) (own : Option T) (bootstrap : Option T)
   :
-  Result (Option T)
+  Result (core.result.Result T
+    dispatch.unavailable_executor.UnavailableExecutor)
   := do
   if names_executor
-  then ok own
-  else match bootstrap with
-       | none => ok own
-       | some _ => ok bootstrap
+  then
+    match own with
+    | none => ok (core.result.Result.Err ())
+    | some factory => ok (core.result.Result.Ok factory)
+  else
+    match bootstrap with
+    | none =>
+      match own with
+      | none => ok (core.result.Result.Err ())
+      | some factory => ok (core.result.Result.Ok factory)
+    | some context => ok (core.result.Result.Ok context)
 
 /-- [fraktor_actor_domain::dispatch::dispatcher_kind_tag::{impl core::clone::Clone for fraktor_actor_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}::clone]:
     Source: 'crates/actor/domain/src/dispatch/dispatcher_kind_tag.rs', lines 22:9-22:14
@@ -7964,6 +7972,78 @@ impl_def dispatch.shutdown_schedule.ShutdownSchedule.Insts.CoreCmpEq :
     dispatch.shutdown_schedule.ShutdownSchedule.Insts.CoreCmpPartialEqShutdownSchedule
   assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
     dispatch.shutdown_schedule.ShutdownSchedule.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dispatch::unavailable_executor::{impl core::clone::Clone for fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor}::clone]:
+    Source: 'crates/actor/domain/src/dispatch/unavailable_executor.rs', lines 25:9-25:14
+    Visibility: public -/
+def
+  dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCloneClone.clone
+  (self : dispatch.unavailable_executor.UnavailableExecutor) :
+  Result dispatch.unavailable_executor.UnavailableExecutor
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::unavailable_executor::{impl core::clone::Clone for fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor}]
+    Source: 'crates/actor/domain/src/dispatch/unavailable_executor.rs', lines 25:9-25:14 -/
+@[reducible]
+def dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCloneClone :
+  core.clone.Clone dispatch.unavailable_executor.UnavailableExecutor := {
+  clone :=
+    dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::unavailable_executor::{impl core::marker::Copy for fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor}]
+    Source: 'crates/actor/domain/src/dispatch/unavailable_executor.rs', lines 25:16-25:20 -/
+@[reducible]
+def dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreMarkerCopy :
+  core.marker.Copy dispatch.unavailable_executor.UnavailableExecutor := {
+  cloneInst :=
+    dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dispatch::unavailable_executor::{impl core::cmp::PartialEq<fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor> for fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor}::eq]:
+    Source: 'crates/actor/domain/src/dispatch/unavailable_executor.rs', lines 25:22-25:31
+    Visibility: public -/
+def
+  dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpPartialEqUnavailableExecutor.eq
+  (self : dispatch.unavailable_executor.UnavailableExecutor)
+  (other : dispatch.unavailable_executor.UnavailableExecutor) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::unavailable_executor::{impl core::cmp::PartialEq<fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor> for fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor}]
+    Source: 'crates/actor/domain/src/dispatch/unavailable_executor.rs', lines 25:22-25:31 -/
+@[reducible]
+impl_def
+  dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpPartialEqUnavailableExecutor
+  : core.cmp.PartialEq dispatch.unavailable_executor.UnavailableExecutor
+  dispatch.unavailable_executor.UnavailableExecutor := {
+  eq :=
+    dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpPartialEqUnavailableExecutor.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpPartialEqUnavailableExecutor
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::unavailable_executor::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor}]
+    Source: 'crates/actor/domain/src/dispatch/unavailable_executor.rs', lines 25:22-25:31 -/
+@[reducible]
+def
+  dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.unavailable_executor.UnavailableExecutor := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dispatch::unavailable_executor::{impl core::cmp::Eq for fraktor_actor_domain::dispatch::unavailable_executor::UnavailableExecutor}]
+    Source: 'crates/actor/domain/src/dispatch/unavailable_executor.rs', lines 25:33-25:35 -/
+@[reducible]
+impl_def dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpEq :
+  core.cmp.Eq dispatch.unavailable_executor.UnavailableExecutor := {
+  partialEqInst :=
+    dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpPartialEqUnavailableExecutor
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.unavailable_executor.UnavailableExecutor.Insts.CoreCmpEq
 }
 
 /-- [fraktor_actor_domain::event::cause_class::{impl core::clone::Clone for fraktor_actor_domain::event::cause_class::CauseClass}::clone]:

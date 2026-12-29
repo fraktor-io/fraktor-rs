@@ -71,6 +71,7 @@ use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use crate::kernel::dispatch::INTERNAL_DISPATCHER_ID;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
+use crate::kernel::executor::SharedTables;
 use crate::kernel::sync::Arc;
 use fraktor_actor_domain::actor::Address;
 
@@ -263,6 +264,7 @@ impl ActorSystem {
       dispatchers.validate_interceptors()?;
     }
     Self::validate_startup_dispatchers(&setup)?;
+    SharedTables::verify_startup_executors(&setup, &*boundary).map_err(ConfigurationError::new)?;
     Self::require_clock(&parts.platform, &setup)?;
     // Pekko makes the scheduler, and so starts its thread, before the
     // provider, dispatchers, guardians, loggers, and extensions

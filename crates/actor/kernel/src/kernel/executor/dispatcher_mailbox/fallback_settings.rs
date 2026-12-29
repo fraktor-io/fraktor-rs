@@ -30,7 +30,10 @@ use super::{
   DispatcherLookup,
 };
 use crate::kernel::{
-  actor::deploy::classify_dispatcher_ref,
+  actor::{
+    deploy::{classify_dispatcher_ref, Deployer},
+    dispatch_settings::DispatchSettings,
+  },
   dispatch::{DispatcherKind, Throughput, ThroughputDeadline},
 };
 
@@ -75,9 +78,9 @@ pub(super) fn fallback_settings(
   )
 }
 
-/// Returns the settings of the pinned dispatcher `terminal`
-/// (`Dispatchers.scala:218-232, 383-393`).
-pub(super) fn pinned_settings(tables: &SharedTables, state: &ExecutorState, terminal: &str) -> ExecutorSettings {
+/// Returns the section of the dispatcher `terminal`, whose executor it names even
+/// when only `reference.conf` does (`Dispatchers.scala:218-232`).
+pub(super) fn dispatcher_section(tables: &SharedTables, state: &ExecutorState, terminal: &str) -> ExecutorSettings {
   let default = resolved_default_id(tables, state);
   state.dispatchers.resolve_executor_settings(terminal, default, |id| configured_settings(tables, state, id))
 }
@@ -113,7 +116,16 @@ fn resolved_default_id<'a>(tables: &SharedTables, state: &'a ExecutorState) -> &
 
 /// Returns the settings that `DispatchSettings` and the deployment give `id`.
 pub(super) fn configured_settings(tables: &SharedTables, state: &ExecutorState, id: &str) -> Option<ExecutorSettings> {
-  [state.dispatch_settings.dispatcher_executor_settings(id), tables.deployer.pool_dispatcher_settings(id)]
+  settings_outside_the_table(&state.dispatch_settings, &tables.deployer, id)
+}
+
+/// Returns the settings that `settings` and the deployments of `deployer` give `id`.
+pub(super) fn settings_outside_the_table(
+  settings: &DispatchSettings,
+  deployer: &Deployer,
+  id: &str,
+) -> Option<ExecutorSettings> {
+  [settings.dispatcher_executor_settings(id), deployer.pool_dispatcher_settings(id)]
     .into_iter()
     .flatten()
     .reduce(ExecutorSettings::with_fallback)

@@ -43,6 +43,7 @@ use super::MessageDispatcherInterceptor;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, WeakScheduler};
 use crate::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
@@ -54,7 +55,7 @@ use crate::kernel::dispatch::{
   message_queue::UnboundedQueue,
   pool::{DispatcherPool, LazyDispatcherExecutor, LazyDispatcherPrerequisites},
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, RunLimits, SystemMessage, Throughput,
-  DEFAULT_DISPATCHER_ID,
+  DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::{Envelope, Message};
@@ -348,9 +349,13 @@ fn bootstrap_default_execution_context_preserves_default_interceptor() {
   let dispatchers = Dispatchers::with_defaults()
     .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(ThreadPerTaskFactory), Throughput::new(5))
     .with_interceptor(DEFAULT_DISPATCHER_ID, Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>);
+  // The logger of the internal dispatcher runs in place too, so the start needs no blocking wait.
+  let mut internal_is_default = DispatchSettings::new();
+  internal_is_default.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
     .with_setup(dispatchers)
+    .with_setup(internal_is_default)
     .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor::new())));
   let mut system = ActorSystem::with_setup("BootstrapInterceptorSpec", Arc::new(ChannelBoundary::new()), setup);
   let processed = Arc::new(AtomicU64::new(0));

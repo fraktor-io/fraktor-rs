@@ -35,11 +35,12 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::settings::{
   CoordinatedShutdownConfig, CoordinatedShutdownSettings,
 };
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
 use crate::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
-use crate::kernel::dispatch::DispatcherPrerequisites;
+use crate::kernel::dispatch::{DispatcherPrerequisites, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use crate::kernel::execution_host::{catch_unwind, context_id};
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, SpinLockFactory};
@@ -277,7 +278,14 @@ fn an_actor_whose_run_waited_behind_an_uncaught_panic_handles_its_next_message()
     let shutdown =
       CoordinatedShutdownConfig { close_actor_system_timeout: Duration::from_millis(1), ..Default::default() };
     let shutdown = CoordinatedShutdownSettings::try_from(shutdown).expect("a valid configuration");
-    let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(context).with_setup(shutdown);
+    // The boundary has no threads for the internal dispatcher.
+    let mut internal_is_default = DispatchSettings::new();
+    internal_is_default.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+    let setup = ActorSystemSetup::empty()
+      .with_setup(prerequisites)
+      .with_setup(context)
+      .with_setup(shutdown)
+      .with_setup(internal_is_default);
     let mut system = ActorSystem::with_setup("UncaughtContextPanic", Arc::new(ChannelBoundary::new()), setup);
     let mut start = |receivers: Vec<ActorRef>| {
       let (handled, failing) = (Arc::new(AtomicUsize::new(0)), Arc::clone(&failing));

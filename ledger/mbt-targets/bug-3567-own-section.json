@@ -1,0 +1,18 @@
+{
+  "issue": 3567,
+  "behavior": "A dispatcher on the default-executor takes the given context from its own section alone, also beside a default dispatcher that is pinned or an alias (Dispatchers.scala:212-232, AbstractDispatcher.scala:597-624)",
+  "spec": "crates/actor/kernel/specs/interface/default_executor_context_contract.qnt",
+  "module": "default_executor_context_contract",
+  "run": "registeredDefaultLeavesTheContextTest",
+  "replay": "default-executor-context",
+  "evidence": {
+    "operation": "Start a system with a given context whose default dispatcher is pinned, an alias of a dispatcher with an executor of its own, or an alias of a pinned one, and send a message to an actor of each dispatcher.",
+    "observation": "The default dispatcher runs on its registered executor, and the worker on the default-executor runs on the context.",
+    "pending": {
+      "quint": "All 14 local Quint tests pass, and mutantFollowsTheRegistrationTest breaks the invariant. No CI run is recorded yet.",
+      "reach": "default_executor_context_matches_the_recorded_walks passes locally with 49 of 200 walks beside a registered default dispatcher. No CI run is recorded yet.",
+      "rust": "default_executor_context_rejects_the_recorded_mutants names mutantTellFollowsTheRegistration for the worker, where the model has OwnThreads and the kernel GivenContext. No CI run is recorded yet.",
+      "before_fix": "Locally, on the kernel before the fix the replay stops with `no executor ran the actor of worker`. a_dispatcher_on_the_default_executor_takes_the_context_beside_any_default_dispatcher fails there with `the actor ran without a caller that drives it: Timeout`. No CI run is recorded."
+    }
+  }
+}
