@@ -46,7 +46,7 @@
   - `Executor::clock_now` は設定済みのクロックを読み、なければ `self.boundary.monotonic_time()` にフォールバックする（`crates/actor/kernel/src/kernel/executor/executor_value.rs:2549-2551`）。
   - `ActorSystem::uptime()` も `boundary.monotonic_time()` を直接読む（`crates/actor/kernel/src/kernel/actor/actor_system/platform.rs:37-40`）。
 - **`test-support` なしでのスケジューラ進行**:
-  - `ActorSystem::advance_scheduler_tick(&self) -> TickOutcome` は `#[cfg(feature = "test-support")]` でゲートされている（`crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410`）。
+  - `ActorSystem::advance_scheduler_tick(&self) -> TickOutcome` は `#[cfg(feature = "test-support")]` でゲートされている（`crates/actor/kernel/src/kernel/actor/actor_system.rs:440-444`）。
   - 一方で本番 API の `ActorSystem::run_one()`（`actor_system_value.rs:524-528`）および `ActorSystem::run_until_idle()`（`actor_system_value.rs:513-516`）は、`test-support` なしで `self.scheduler.fire_due_tasks()`（`light_array_revolver_scheduler.rs:783-789`）を呼ぶ。
   - 正の遅延を持つタスクの起算点は `ingest_queue` がホイールへ投入したティックになる（`light_array_revolver_scheduler.rs:617-621`、`crates/actor/kernel/src/kernel/actor/scheduler/wheel_state.rs:89-114`）。投入は `fire_due_tasks()` / `next_tick()` の中で行われる。
 - **次タイマーまでの待機時間取得はクレート内限定**:
@@ -88,9 +88,9 @@
 | G1 | 登録 | Wasm 向け名前付き拡張登録（`wasm_library_extensions!`、`fraktor.extensions.v1`、承認ローダ経路）が `b4b54800` 時点で未整備だった。`#751`（PR #815、`339beefb`）で `main` に反映済み。 | `crates/actor/kernel/src/kernel/actor/extension/library_extension.rs`、`crates/actor/kernel/src/kernel/actor/extension/wasm_manifest.rs` | `#751` で解消済み |
 | G2 | ホスト境界 | `wasm32-unknown-unknown` 用 `ExecutionHost` 実装がない。`fraktor-actor` の `NoopExecutionHost::random_u64()` はパニックし、`context_id()` は `None`。 | `crates/actor/bundle/src/lib.rs:43-84`、`crates/actor/port/src/host.rs:49-133` | ホスト／プロトタイプ |
 | G3 | ホスト境界 | ブラウザ単調時計と起床通知に接続された非ブロッキング単一スレッド `ShardBoundary` 実装がない。 | `crates/actor/kernel/src/kernel/executor/shard_boundary.rs:36-228` | ホスト／プロトタイプ |
-| G4 | 経過時間 | `ActorSystem::next_async_wait(&self) -> Option<Duration>` が `pub(super)` のため、外部ホストはポーリングなしでは、タイマー／スケジューラ・ティックの保留有無も、次のブラウザ・タイマーを設定する時期も取得できない。 | `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:547-552`、`light_array_revolver_scheduler.rs:791-805` | カーネル公開 API（要レビュー） |
+| G4 | 経過時間 | `ActorSystem::next_async_wait(&self) -> Option<Duration>` が `pub(super)` のため、外部ホストはポーリングなしでは、タイマー／スケジューラ・ティックの保留有無も、次のブラウザ・タイマーを設定する時期も取得できない。 | `crates/actor/kernel/src/kernel/actor/actor_system.rs:581-586`、`light_array_revolver_scheduler.rs:791-805` | カーネル公開 API（要レビュー） |
 | G5 | 有界ポンプ | `LightArrayRevolverScheduler::fire_due_tasks()` が `run_one()` 内で無界にティックを消費するため、タブ・スロットル復帰時に 1 ターンが長大化し得る。 | `crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:783-789` | カーネル挙動（要レビュー） |
-| G6 | 有界ポンプ | `ActorSystem::advance_scheduler_tick()` は `#[cfg(feature = "test-support")]`。本番では `ShardBoundary::monotonic_time()` + `run_one()` で進める方針を明文化する必要がある。 | `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:406-410, 524-528` | 設計・文書化 |
+| G6 | 有界ポンプ | `ActorSystem::advance_scheduler_tick()` は `#[cfg(feature = "test-support")]`。本番では `ShardBoundary::monotonic_time()` + `run_one()` で進める方針を明文化する必要がある。 | `crates/actor/kernel/src/kernel/actor/actor_system.rs:440-444, 558-562` | 設計・文書化 |
 | G7 | クリーンアップ | `ActorSystem::terminate_and_run()` は無界ドレインと、待機シグナルの無いホストでは `hint::spin_loop()` を含むため、ブラウザでは `terminate()` + 有界 `run_one()` で駆動する必要がある。 | `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:31-39` | ホスト／プロトタイプ |
 | G8 | 世代分離 | 終了時にホスト・コールバックを解放し、世代 `G` の古いコールバック／参照／タイマーが世代 `G+1` に影響しないことを示す、Wasm インスタンス単位の世代スロットと古いコールバックのゲートが存在しない。 | 該当なし（新規プロトタイプ／ホスト層） | ホスト／プロトタイプ |
 | G9 | 検証 | 同一 Wasm 成果物に対する Browser／Node 別レポート出力と、Rust `xtask` / `xtask-domain` による検証ロジックが未整備。 | 該当なし（新規プロトタイプ + `xtask` 層） | 検証・グルー |

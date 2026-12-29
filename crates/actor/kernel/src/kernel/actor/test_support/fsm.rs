@@ -21,16 +21,16 @@
 //! ([`FsmControl`]) to, which is how the port gives `TestFSMRef` its
 //! synchronous grip on the machine without handing out the actor itself.
 
-mod control;
-mod data_slot;
-mod handle;
-mod timer_kind;
+mod fsm_control;
+mod fsm_data_slot;
+mod fsm_handle;
+mod fsm_timer_kind;
 
-pub use control::FsmControl;
-pub(crate) use control::FsmSyncProbe;
-pub(crate) use control::SyncSetState;
-pub(crate) use control::SyncSetStateReply;
-pub use data_slot::FsmDataSlot;
-pub use handle::FsmDataCloner;
-pub use handle::FsmHandle;
-pub use timer_kind::FsmTimerKind;
+pub use fsm_control::FsmControl;
+pub(crate) use fsm_control::FsmSyncProbe;
+pub(crate) use fsm_control::SyncSetState;
+pub(crate) use fsm_control::SyncSetStateReply;
+pub use fsm_data_slot::FsmDataSlot;
+pub use fsm_handle::FsmDataCloner;
+pub use fsm_handle::FsmHandle;
+pub use fsm_timer_kind::FsmTimerKind;

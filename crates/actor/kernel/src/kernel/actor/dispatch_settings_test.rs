@@ -23,11 +23,8 @@ use alloc::{format, string::String};
 use core::{num::NonZeroUsize, time::Duration};
 
 use super::{
-  super::{
-    CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics,
-    PushTimeout,
-  },
-  DispatchSettings, DEFAULT_MAILBOX_ID,
+  CapacityLimit, DispatchResolutionError, DispatchSettings, MailboxDefinition, MailboxKind, MailboxRequirement,
+  MailboxSemantics, PushTimeout, DEFAULT_MAILBOX_ID,
 };
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 fn limited(bound: usize) -> CapacityLimit {

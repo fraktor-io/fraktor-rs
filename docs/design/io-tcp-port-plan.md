@@ -417,7 +417,7 @@ Prepare each wave's replay according to its `mode` in `mbt-replays/`. For fixtur
 [system-actor]: ../../crates/actor/kernel/src/kernel/actor/actor_system/guardians.rs#L103
 [watch]: ../../crates/actor/kernel/src/kernel/actor/actor_context.rs#L721
 [receive-timeout]: ../../crates/actor/kernel/src/kernel/actor/actor_context.rs#L875
-[scheduler]: ../../crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs#L73
+[scheduler]: ../../crates/actor/kernel/src/kernel/actor/scheduler.rs#L112
 [tell]: ../../crates/actor/kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs#L489
 [weak-actor]: ../../crates/actor/kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs#L48
 [lock-cell]: ../../crates/actor/kernel/src/kernel/sync/lock_cell.rs#L60

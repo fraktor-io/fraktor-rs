@@ -9,6 +9,8 @@
 //
 // Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
 //
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
 //
@@ -21,11 +23,51 @@ mod actor_system_setup;
 mod bootstrap_setup;
 mod clock_setup;
 mod scheduler_setup;
-mod setup_trait;
 
 pub use actor_protocol::ActorProtocol;
 pub use actor_system_setup::ActorSystemSetup;
 pub use bootstrap_setup::BootstrapSetup;
 pub use clock_setup::ClockSetup;
 pub use scheduler_setup::SchedulerSetup;
-pub use setup_trait::Setup;
+
+use core::any::Any;
+use core::fmt;
+
+use crate::kernel::dispatch::Dispatchers;
+
+/// A setup part that can be put inside an [`ActorSystemSetup`].
+///
+/// Mirrors `org.apache.pekko.actor.setup.Setup`. The concrete type of a setup
+/// is its key: an [`ActorSystemSetup`] holds at most one value of each type.
+/// No setup is mandatory, so a system created without one uses its defaults.
+///
+/// A setup is part of the configuration the system's
+/// [`Settings`](crate::kernel::actor::actor_system::configuration::Settings) render, and its
+/// `Debug` form is how it appears there.
+pub trait Setup: Any + Send + Sync + fmt::Debug {
+  /// Returns a setup holding this setup and `other`, which replaces this one
+  /// when both have the same concrete type.
+  ///
+  /// Mirrors `Setup.and`, which allows `a and b and c` together with
+  /// [`ActorSystemSetup::and`].
+  fn and<S: Setup>(self, other: S) -> ActorSystemSetup
+  where
+    Self: Sized,
+  {
+    ActorSystemSetup::empty().with_setup(self).with_setup(other)
+  }
+
+  /// Returns the dispatchers that the module of this setup brings along, or
+  /// `None` when it brings none, which is the default.
+  ///
+  /// They stand for the dispatcher sections of the module's `reference.conf`,
+  /// which Pekko merges into the configuration before it builds its `Dispatchers`
+  /// (`ActorSystem.scala:857`). A system adds them to its own [`Dispatchers`] when
+  /// it starts, and whatever the application defines there or in its
+  /// [`DispatchSettings`](crate::kernel::actor::dispatch_settings::DispatchSettings)
+  /// goes ahead, setting by setting. Two modules should not define the same dispatcher: which of them
+  /// goes ahead is not specified.
+  fn default_dispatchers(&self) -> Option<Dispatchers> {
+    None
+  }
+}

@@ -254,7 +254,7 @@ fraktor は、状態の持ち主だけでなく、実行モデルも Pekko に�
 | `CoordinatedShutdown` の段階 | ある | 無し |
 | 拡張、障害検知の登録簿、直列化 | ある | 無し |
 | ディスパッチャーとシステムアクター | ある。「内部用」、「既定」、ブロッキング I/O 用のディスパッチャー（`crates/actor/kernel/src/kernel/dispatch/dispatchers.rs:51-59`）、actor ごとにスレッドを持つディスパッチャー、`system_actor_of`（`crates/actor/kernel/src/kernel/actor/actor_system/guardians.rs:118`） | 無し |
-| 2 つ目のスケジューラー（3.1 節） | スケジューラーは自分の刻みの速さを答える（`crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs:129`）。しかし、そのスレッドを始められるのは、システムの開始の処理だけである（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:762`） | C5（9 節）：`Cluster` の拡張が、専用のものを始めて閉じられるようにする。まだ Issue が無い |
+| 2 つ目のスケジューラー（3.1 節） | スケジューラーは自分の刻みの速さを答える（`crates/actor/kernel/src/kernel/actor/scheduler.rs:168`）。しかし、そのスレッドを始められるのは、システムの開始の処理だけである（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:762`） | C5（9 節）：`Cluster` の拡張が、専用のものを始めて閉じられるようにする。まだ Issue が無い |
 | 待っているプールのスレッド（3.1 節） | std には #2715 からある。`blocking()` が fork-join の実行器に知らせ、実行器は別のスレッドを始められる（`5c40a3f9aa` の `crates/actor/adaptor-std/src/thread_pool/managed_blocking.rs:41`）。kernel は adaptor を呼べない。使えるのは `ExecutionHost` の合図だけで、その待ちには期限が無く、プールにも知らせない | C5 の前：9.8 節の 6。まだ Issue が無い |
 | actor が自分に送る、future の結果 | #2684 からある。future は、呼んだ側が指定したディスパッチャーで poll する。ふつうは、その actor のディスパッチャーである（`5c40a3f9aa` の `crates/actor/kernel/src/kernel/pattern/pipe.rs`）。core daemon は自分のディスパッチャーを使う（`ClusterDaemon.scala:426`、`:814`）。split brain resolver は「既定」で動くが、ここでは「内部用」を指定する（`sbr/SplitBrainResolver.scala:379-388`、`:640-644`） | 無し |
 | provider の選択 | `ProviderSelection` は、製品のコードがどこも読まない値である（`crates/actor/kernel/src/kernel/actor/provider_selection.rs:53`） | #453 の Sub-issue の #2500：actor の作り方を差し替えられるようにする |

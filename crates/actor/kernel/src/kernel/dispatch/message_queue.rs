@@ -18,9 +18,9 @@
 //! that implement it.
 
 mod blocking_bounded_queue;
-mod bounded;
-mod bounded_control_aware;
-mod bounded_priority;
+mod bounded_control_aware_queue;
+mod bounded_priority_queue;
+mod bounded_queue;
 mod classified_envelope;
 mod control_aware_queue;
 mod control_message;
@@ -42,9 +42,9 @@ use crate::kernel::sync::Arc;
 
 pub use blocking_bounded_queue::BlockingBoundedQueue;
 pub(crate) use blocking_bounded_queue::RoomSignal;
-pub use bounded::BoundedQueue;
-pub use bounded_control_aware::BoundedControlAwareQueue;
-pub use bounded_priority::BoundedPriorityQueue;
+pub use bounded_control_aware_queue::BoundedControlAwareQueue;
+pub use bounded_priority_queue::BoundedPriorityQueue;
+pub use bounded_queue::BoundedQueue;
 pub use classified_envelope::ClassifiedEnvelope;
 pub use control_aware_queue::ControlAwareQueue;
 pub use control_message::ControlMessage;

@@ -118,7 +118,7 @@
   },
   "actor-ref-provider-seam": {
     "exclude": "pending-issue:#2500",
-    "reason": "The addresses of a provider and its path resolution are checked by provider_trait_test, local_actor_ref_provider_test and the existing local provider specs. The Quint model of path resolution and its replay come with the remote provider, the first provider that decides differently from the local one."
+    "reason": "The addresses of a provider and its path resolution are checked by actor_ref_provider_test, local_actor_ref_provider_test and the existing local provider specs. The Quint model of path resolution and its replay come with the remote provider, the first provider that decides differently from the local one."
   },
   "actor-system-name": {
     "lean": [

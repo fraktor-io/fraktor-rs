@@ -18,7 +18,7 @@
 //! exposes (11.13.8). Each one fails on the stage 4a implementation it
 //! accompanies.
 //!
-//! The file is a submodule of `actor_system_value_test`, the crate's test
+//! The file is a submodule of `actor_system_test`, the crate's test
 //! module for `ActorSystem`, so the suspend read reaches the executor through
 //! the test-only `stage4b_suspend_counts` helper that module exposes. A child
 //! that inherits its parent's strategy is started through the executor's
@@ -36,10 +36,6 @@ use core::{
   any::Any,
   sync::atomic::{AtomicUsize, Ordering},
 };
-// The declaring module (`actor_system_value_test`) is itself loaded with
-// `#[path]`, so `cfg-std-forbid` cannot follow this file back to a `cfg(test)`
-// declaration; the `std` uses carry the test-only guard themselves.
-#[cfg(test)]
 use std::{panic as std_panic, sync::Mutex};
 
 use super::stage4b_suspend_counts;

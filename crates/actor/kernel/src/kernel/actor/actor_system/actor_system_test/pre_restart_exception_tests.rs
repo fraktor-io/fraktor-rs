@@ -24,16 +24,12 @@
 //! The test sits in the crate because the port's `Failed` is the
 //! crate-internal `Failure`, whose Rust type name the expected sentence is
 //! built from with `core::any::type_name`. The file is a submodule of
-//! `actor_system_value_test`, beside `stage4b_tests`, so it can start a child
+//! `actor_system_test`, beside `stage4b_tests`, so it can start a child
 //! that inherits its parent's strategy through the executor's
 //! `spawn_named_child`, the entry `ActorContext::actor_of` uses.
 
 use alloc::string::{String, ToString};
 use core::any::type_name;
-// The declaring module (`actor_system_value_test`) is itself loaded with
-// `#[path]`, so `cfg-std-forbid` cannot follow this file back to a `cfg(test)`
-// declaration; the one `std` use carries the test-only guard itself.
-#[cfg(test)]
 use std::sync::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;

@@ -36,7 +36,7 @@ use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
-#[path = "handle_test.rs"]
+#[path = "fsm_handle_test.rs"]
 mod tests;
 
 /// How a snapshot copies the machine's data, set up by the machine when

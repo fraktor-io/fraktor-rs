@@ -23,7 +23,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::sync::{LockCell, SpinLockFactory};
 
 #[cfg(test)]
-#[path = "data_slot_test.rs"]
+#[path = "fsm_data_slot_test.rs"]
 mod tests;
 
 /// A single-use slot carrying replacement data for
