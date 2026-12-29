@@ -41,6 +41,7 @@ mod serialization_support {
   pub(super) use fixture::{serializer, start, startup_failure};
 }
 
+mod abstract_actor_pre_restart_final_spec;
 mod abstract_fsm_actor_test;
 mod abstract_fsm_with_stash_actor_test;
 mod actor_configuration_verification_property_test;
