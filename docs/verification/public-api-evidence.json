@@ -7885,6 +7885,23 @@
     ],
     "scope": "QueueSource with backpressure and with the fail strategy: offers that wait or are refused, draining, offers from a callback, cancellation, stop and watchCompletion."
   },
+  "stream-split-handover": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Split.lean#failure_without_a_substream_ends_the_stage",
+      "tools/lean/product/StreamDomain/Split.lean#only_resume_drops_an_element",
+      "tools/lean/product/StreamDomain/Split.lean#handover_completes_iff_out_is_closed",
+      "tools/lean/product/StreamDomain/Split.lean#handover_waits_iff_nobody_asked",
+      "tools/lean/product/StreamDomain/Split.lean#handover_pushes_only_what_was_asked_for",
+      "tools/lean/product/StreamDomain/Split.lean#handover_behind_a_single_never_asks_for_an_element"
+    ],
+    "mbt": [
+      "stream-split-handover"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/split_handover_contract.qnt#invariant"
+    ],
+    "scope": "How splitWhen and splitAfter hand a substream over and who decides about a failed predicate, for every directive and every state of out: a failure without a substream ends the stage and only Resume drops an element, a closed out completes the stage, and a substream is pushed only on demand. The empty substream behind a Source.single waits for the next pull of out and for no element."
+  },
   "stream-stage-actor": {
     "lean": [
       "tools/lean/product/StreamStage9/Proofs.lean#only_idle_tell_schedules_drain",

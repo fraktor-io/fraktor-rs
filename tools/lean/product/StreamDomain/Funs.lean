@@ -3069,6 +3069,41 @@ def port.port_state.PortState.deliver_complete_or_fail
       else ok none
   else ok none
 
+/-- [fraktor_stream_domain::substream::split_failure::{fraktor_stream_domain::substream::split_failure::SplitFailure}::decide]:
+    Source: 'crates/stream/domain/src/substream/split_failure.rs', lines 36:2-41:3
+    Visibility: public -/
+def substream.split_failure.SplitFailure.decide
+  (directive : Option supervision.supervision_directive.SupervisionDirective) :
+  Result substream.split_failure.SplitFailure
+  := do
+  match directive with
+  | none => ok substream.split_failure.SplitFailure.FailStage
+  | some sd =>
+    match sd with
+    | supervision.supervision_directive.SupervisionDirective.Stop =>
+      ok substream.split_failure.SplitFailure.FailStage
+    | supervision.supervision_directive.SupervisionDirective.Resume =>
+      ok substream.split_failure.SplitFailure.DropElement
+    | supervision.supervision_directive.SupervisionDirective.Restart =>
+      ok substream.split_failure.SplitFailure.FailStage
+
+/-- [fraktor_stream_domain::substream::split_handover::{fraktor_stream_domain::substream::split_handover::SplitHandover}::decide]:
+    Source: 'crates/stream/domain/src/substream/split_handover.rs', lines 37:2-44:3
+    Visibility: public -/
+def substream.split_handover.SplitHandover.decide
+  (out_closed : Bool) (out_available : Bool) (holds_first : Bool) :
+  Result substream.split_handover.SplitHandover
+  := do
+  if out_closed
+  then ok substream.split_handover.SplitHandover.CompleteStage
+  else
+    if out_available
+    then
+      if holds_first
+      then ok substream.split_handover.SplitHandover.PushSubstream
+      else ok substream.split_handover.SplitHandover.PullElement
+    else ok substream.split_handover.SplitHandover.WaitForDemand
+
 /-- [fraktor_stream_domain::substream::timeout_length::NANOS_PER_MILLI]
     Source: 'crates/stream/domain/src/substream/timeout_length.rs', lines 24:0-24:40 -/
 @[global_simps, irreducible]

@@ -19,7 +19,10 @@
 use alloc::{boxed::Box, vec};
 use core::time::Duration;
 
-use fraktor_stream_domain::supervision::SupervisionDirective;
+use fraktor_stream_domain::{
+  substream::{SplitFailure, SplitHandover},
+  supervision::SupervisionDirective,
+};
 
 use super::{
   source::{SubSource, SubSourceOutlet, SubSourceOutletHandler},
@@ -45,10 +48,24 @@ const SUBSCRIPTION_TIMER: TimerKey = TimerKey::new(0);
 type PredDyn<T> = dyn Fn(&T) -> Result<bool, StreamError> + Send + Sync;
 type PredicateFn<T> = Arc<PredDyn<T>>;
 
+/// Where a stage splits. `splitAfter` emits an element that splits at once as a source of its own.
+enum Boundary<T> {
+  Before,
+  After { single: fn(T) -> SubSource<T> },
+}
+
+impl<T> Clone for Boundary<T> {
+  fn clone(&self) -> Self {
+    *self
+  }
+}
+
+impl<T> Copy for Boundary<T> {}
+
 /// Splits an incoming stream into consecutive substreams before or after elements matching a
 /// predicate, emitting each substream as a [`SubSource`] (`Split`, `StreamOfStreams.scala:580-775`).
 pub struct SplitStage<T> {
-  decision: SplitDecision,
+  boundary: Boundary<T>,
   predicate: PredicateFn<T>,
 }
 
@@ -57,39 +74,51 @@ impl<T> SplitStage<T> {
   #[must_use]
   pub fn when(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self {
     let f: Box<PredDyn<T>> = Box::new(predicate);
-    Self { decision: SplitDecision::SplitBefore, predicate: Arc::from(f) }
-  }
-
-  /// Splits after each element for which `predicate` returns `Ok(true)` (`Split.after`).
-  #[must_use]
-  pub fn after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self {
-    let f: Box<PredDyn<T>> = Box::new(predicate);
-    Self { decision: SplitDecision::SplitAfter, predicate: Arc::from(f) }
+    Self { boundary: Boundary::Before, predicate: Arc::from(f) }
   }
 
   /// Returns whether this stage splits before or after matching elements.
   #[must_use]
   pub const fn decision(&self) -> SplitDecision {
-    self.decision
+    match self.boundary {
+      | Boundary::Before => SplitDecision::SplitBefore,
+      | Boundary::After { .. } => SplitDecision::SplitAfter,
+    }
+  }
+}
+
+impl<T: Clone + Send + Sync + 'static> SplitStage<T> {
+  /// Splits after each element for which `predicate` returns `Ok(true)` (`Split.after`).
+  ///
+  /// An element that splits without an open substream becomes a source of its own, which can run more
+  /// than once like `Source.single` (`StreamOfStreams.scala:647`). It needs demand on the outlet:
+  /// without it the stage fails. If `predicate` fails there, the stage fails under every supervision
+  /// strategy.
+  #[must_use]
+  pub fn after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self {
+    let f: Box<PredDyn<T>> = Box::new(predicate);
+    Self { boundary: Boundary::After { single: SubSource::single }, predicate: Arc::from(f) }
   }
 }
 
 struct ActiveSplit<T> {
   id: u64,
   outlet: SubSourceOutlet<T>,
+  /// The first element until the substream asks for it (`firstElem`).
   first: Option<T>,
   complete_after_first: bool,
+  /// The substream waits for demand on `out` (`substreamWaitingToBePushed`).
+  waiting: bool,
   cancelled: bool,
 }
 
 struct Core<T> {
   timers: Option<StageTimers>,
   subscription_timeout: Duration,
-  decision: SplitDecision,
+  boundary: Boundary<T>,
   predicate: PredicateFn<T>,
   decider: SupervisionDecider,
   current: Option<ActiveSplit<T>>,
-  waiting: Option<SubSource<T>>,
   next_id: u64,
 }
 
@@ -114,7 +143,6 @@ impl<T: Send + 'static> Core<T> {
         | None => cur.outlet.complete(),
       }
     }
-    self.waiting = None;
   }
 
   fn fail_all(&mut self, cx: &mut StageContext<'_>, err: StreamError) {
@@ -122,91 +150,107 @@ impl<T: Send + 'static> Core<T> {
     cx.fail_stage(err);
   }
 
-  fn push_substream_source(&mut self, cx: &mut StageContext<'_>, source: SubSource<T>) -> Result<(), StreamError> {
-    cx.push(OUT, source).map_err(StreamError::from_protocol)?;
-    self.book_timeout();
+  /// `Split.pushSubstreamSource` (`StreamOfStreams.scala:677-681`).
+  fn push_substream_source(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if let Some(cur) = self.current.as_mut() {
+      cx.push(OUT, cur.outlet.source()).map_err(StreamError::from_protocol)?;
+      cur.waiting = false;
+      self.book_timeout();
+    }
     Ok(())
   }
 
+  /// `Split.handOver` (`StreamOfStreams.scala:662-675`) for a substream that holds `first`.
   fn hand_over(
     &mut self,
     cx: &mut StageContext<'_>,
     core: &SharedCore<Self>,
     first: Option<T>,
-    complete_after_first: bool,
   ) -> Result<(), StreamError> {
-    if cx.is_closed_out(OUT) {
+    let handover = SplitHandover::decide(cx.is_closed_out(OUT), cx.is_available_out(OUT), first.is_some());
+    if handover == SplitHandover::CompleteStage {
       cx.complete_stage();
       return Ok(());
     }
     let id = self.next_id;
     self.next_id = id.checked_add(1).ok_or_else(|| StreamError::from_message("id exhausted"))?;
     let outlet = SubSourceOutlet::new(cx, "SplitSource", SubHandler { id, core: core.clone() });
-    let source = outlet.source();
     cx.set_keep_going(first.is_some());
-    self.current = Some(ActiveSplit { id, outlet, first, complete_after_first, cancelled: false });
-    if cx.is_available_out(OUT) {
-      return self.push_substream_source(cx, source);
+    let waiting = handover == SplitHandover::WaitForDemand;
+    self.current = Some(ActiveSplit { id, outlet, first, complete_after_first: false, waiting, cancelled: false });
+    match handover {
+      | SplitHandover::PushSubstream => self.push_substream_source(cx),
+      | SplitHandover::PullElement => pull_in(cx, IN),
+      | SplitHandover::WaitForDemand | SplitHandover::CompleteStage => Ok(()),
     }
-    self.waiting = Some(source);
-    Ok(())
   }
 
-  fn eval_pred(&mut self, cx: &mut StageContext<'_>, elem: &T) -> Result<Option<bool>, StreamError> {
-    match StreamError::catching(|| (self.predicate)(elem)).unwrap_or_else(Err) {
-      | Ok(m) => Ok(Some(m)),
-      | Err(e) if self.decider.decide(&e) == SupervisionDirective::Resume => {
-        pull_in(cx, IN)?;
-        Ok(None)
-      },
-      | Err(e) => {
-        self.fail_all(cx, e);
-        Ok(None)
-      },
+  /// The answer of the predicate. If it fails, `None` says that the element is dropped, and an error
+  /// that the stage fails.
+  fn splits_at(&self, elem: &T) -> Result<Option<bool>, StreamError> {
+    let error = match StreamError::catching(|| (self.predicate)(elem)).unwrap_or_else(Err) {
+      | Ok(splits) => return Ok(Some(splits)),
+      | Err(error) => error,
+    };
+    let directive = self.current.is_some().then(|| self.decider.decide(&error));
+    match SplitFailure::decide(directive) {
+      | SplitFailure::DropElement => Ok(None),
+      | SplitFailure::FailStage => Err(error),
     }
+  }
+
+  /// `Split.onPush` (`StreamOfStreams.scala:642-660`): no substream is open.
+  fn open(&mut self, cx: &mut StageContext<'_>, core: &SharedCore<Self>, elem: T) -> Result<(), StreamError> {
+    if let Boundary::After { single } = self.boundary {
+      if self.splits_at(&elem)? == Some(true) {
+        cx.push(OUT, single(elem)).map_err(StreamError::from_protocol)?;
+        return self.hand_over(cx, core, None);
+      }
+    }
+    self.hand_over(cx, core, Some(elem))
+  }
+
+  /// `SubstreamHandler.onPush` (`StreamOfStreams.scala:729-755`).
+  fn go_on(&mut self, cx: &mut StageContext<'_>, core: &SharedCore<Self>, elem: T) -> Result<(), StreamError> {
+    let splits = match self.splits_at(&elem) {
+      | Ok(Some(splits)) => splits,
+      | Ok(None) => return pull_in(cx, IN),
+      | Err(error) => {
+        self.fail_all(cx, error);
+        return Ok(());
+      },
+    };
+    let cancelled = self.current.as_ref().is_some_and(|cur| cur.cancelled);
+    if !splits {
+      return match &self.current {
+        | Some(cur) if !cancelled => cur.outlet.push(elem),
+        | _ => pull_in(cx, IN),
+      };
+    }
+    let ended = self.current.take().filter(|_| !cancelled);
+    if matches!(self.boundary, Boundary::Before) {
+      if let Some(cur) = ended {
+        cur.outlet.complete();
+      }
+      return self.hand_over(cx, core, Some(elem));
+    }
+    if let Some(cur) = ended {
+      cur.outlet.push(elem)?;
+      cur.outlet.complete();
+    }
+    pull_in(cx, IN)
   }
 
   fn on_push(&mut self, cx: &mut StageContext<'_>, core: &SharedCore<Self>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(IN)?;
-    if self.current.is_none() {
-      let split_now = if self.decision == SplitDecision::SplitAfter {
-        let Some(m) = self.eval_pred(cx, &elem)? else { return Ok(()) };
-        m
-      } else {
-        false
-      };
-      return self.hand_over(cx, core, Some(elem), split_now);
+    if self.current.is_some() {
+      self.go_on(cx, core, elem)
+    } else {
+      self.open(cx, core, elem)
     }
-    let Some(matched) = self.eval_pred(cx, &elem)? else { return Ok(()) };
-    if matched {
-      if let Some(cur) = self.current.take() {
-        self.cancel_timeout();
-        if self.decision == SplitDecision::SplitAfter {
-          if !cur.cancelled {
-            cur.outlet.push(elem)?;
-            cur.outlet.complete();
-          }
-          if cx.is_closed_out(OUT) {
-            cx.complete_stage();
-            return Ok(());
-          }
-          return pull_in(cx, IN);
-        }
-        if !cur.cancelled {
-          cur.outlet.complete();
-        }
-      }
-      return self.hand_over(cx, core, Some(elem), false);
-    }
-    if self.current.as_ref().is_some_and(|c| c.cancelled) {
-      return pull_in(cx, IN);
-    }
-    if let Some(cur) = self.current.as_mut() {
-      cur.outlet.push(elem)?;
-    }
-    Ok(())
   }
 
+  /// `SubstreamHandler.onPull` (`StreamOfStreams.scala:706-717`).
   fn on_sub_pull(&mut self, cx: &mut StageContext<'_>, id: u64) -> Result<(), StreamError> {
     if !self.current.as_ref().is_some_and(|c| c.id == id) {
       return Ok(());
@@ -215,40 +259,33 @@ impl<T: Send + 'static> Core<T> {
     let Some(cur) = self.current.as_mut() else {
       return Ok(());
     };
-    if let Some(first) = cur.first.take() {
-      cur.outlet.push(first)?;
-      cx.set_keep_going(false);
-      if cur.complete_after_first {
-        cur.outlet.complete();
-        self.current = None;
-        if cx.is_closed_in(IN) || cx.is_closed_out(OUT) {
-          cx.complete_stage();
-        } else if cx.is_available_out(OUT) {
-          pull_in(cx, IN)?;
-        }
-      }
-      return Ok(());
+    let Some(first) = cur.first.take() else {
+      return pull_in(cx, IN);
+    };
+    cur.outlet.push(first)?;
+    cx.set_keep_going(false);
+    if cur.complete_after_first {
+      self.close_current(None);
+      cx.complete_stage();
     }
-    pull_in(cx, IN)
+    Ok(())
   }
 
+  /// `SubstreamHandler.onDownstreamFinish` (`StreamOfStreams.scala:719-727`): whether `out` is closed
+  /// does not count.
   fn on_sub_cancel(
     &mut self,
     cx: &mut StageContext<'_>,
     id: u64,
     cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    if !self.current.as_ref().is_some_and(|c| c.id == id) {
+    let Some(cur) = self.current.as_mut().filter(|cur| cur.id == id) else {
       return Ok(());
-    }
-    let fallback = StreamError::from_error(NoMoreElementsNeededError);
-    let eager = self.decider.decide(cause.as_ref().unwrap_or(&fallback)) == SupervisionDirective::Stop;
-    if let Some(cur) = self.current.as_mut() {
-      cur.cancelled = true;
-      cur.outlet.complete();
-    }
+    };
+    cur.cancelled = true;
     self.cancel_timeout();
-    if cx.is_closed_in(IN) || cx.is_closed_out(OUT) || eager {
+    let fallback = StreamError::from_error(NoMoreElementsNeededError);
+    if cx.is_closed_in(IN) || self.decider.decide(cause.as_ref().unwrap_or(&fallback)) == SupervisionDirective::Stop {
       self.close_current(None);
       cx.cancel_stage(cause);
       return Ok(());
@@ -320,24 +357,18 @@ impl<T: Send + 'static> InHandler for Handler<T> {
 
 impl<T: Send + 'static> OutHandler for Handler<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.run(|c| {
-      if let Some(source) = c.waiting.take() {
-        return c.push_substream_source(cx, source);
-      }
-      if c.current.is_none() {
-        pull_in(cx, IN)?;
-      }
-      Ok(())
+    self.0.run(|c| match &c.current {
+      | None => pull_in(cx, IN),
+      | Some(cur) if cur.waiting => c.push_substream_source(cx),
+      | Some(_) => Ok(()),
     })
   }
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     self.0.run(|c| {
-      if c.current.is_none() || c.waiting.is_some() || c.current.as_ref().is_some_and(|s| s.cancelled) {
+      if c.current.as_ref().is_none_or(|cur| cur.waiting || cur.cancelled) {
         c.close_current(None);
         cx.cancel_stage(cause);
-      } else {
-        cx.set_keep_going(true);
       }
       Ok(())
     })
@@ -381,7 +412,10 @@ impl<T: Send + 'static> SplitStage<T> {
     timers: Option<StageTimers>,
     attributes: &Attributes,
   ) -> (StageLogic, SharedCore<Core<T>>) {
-    let label = if self.decision == SplitDecision::SplitBefore { "splitWhen" } else { "splitAfter" };
+    let label = match self.boundary {
+      | Boundary::Before => "splitWhen",
+      | Boundary::After { .. } => "splitAfter",
+    };
     let timeout_ms = attributes
       .get::<SubscriptionTimeoutAttribute>()
       .map_or(SubscriptionTimeoutAttribute::DEFAULT_TIMEOUT_MILLIS, SubscriptionTimeoutAttribute::timeout_millis);
@@ -390,11 +424,10 @@ impl<T: Send + 'static> SplitStage<T> {
       Core {
         timers,
         subscription_timeout: Duration::from_millis(timeout_ms),
-        decision: self.decision,
+        boundary: self.boundary,
         predicate: self.predicate.clone(),
         decider: attributes.supervision_decider(),
         current: None,
-        waiting: None,
         next_id: 0,
       },
       label,
@@ -420,7 +453,7 @@ impl<T: Send + 'static> SplitStage<T> {
 
 impl<T> Clone for SplitStage<T> {
   fn clone(&self) -> Self {
-    Self { decision: self.decision, predicate: self.predicate.clone() }
+    Self { boundary: self.boundary, predicate: self.predicate.clone() }
   }
 }
 

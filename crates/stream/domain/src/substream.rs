@@ -19,6 +19,8 @@
 mod flat_map_prefix_cancel;
 mod flat_map_prefix_downstream_action;
 mod nested_cancel_policy;
+mod split_failure;
+mod split_handover;
 mod timeout_length;
 mod timeout_unit;
 mod timer_numbers;
@@ -30,6 +32,8 @@ mod tests;
 pub use flat_map_prefix_cancel::FlatMapPrefixCancel;
 pub use flat_map_prefix_downstream_action::FlatMapPrefixDownstreamAction;
 pub use nested_cancel_policy::NestedCancelPolicy;
+pub use split_failure::SplitFailure;
+pub use split_handover::SplitHandover;
 pub use timeout_length::TimeoutLength;
 pub use timeout_unit::TimeoutUnit;
 pub use timer_numbers::TimerNumbers;

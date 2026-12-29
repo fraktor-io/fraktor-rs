@@ -82,6 +82,8 @@ mod ring_buffer_readers_mbt_test;
 mod scan_partitioned_user_panic_mbt_test;
 mod source_as_subscriber_mbt_test;
 mod source_queue_mbt_test;
+mod split_bench;
+mod split_handover_mbt_test;
 mod stage_actor_cell_test;
 mod stage_emit_callback_mbt_test;
 mod stage_error_log_mbt_test;

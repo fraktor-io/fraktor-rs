@@ -2248,6 +2248,8 @@ pub const fn fraktor_stream_domain::port::PortChaseState::new() -> Self	gap-stre
 pub const fn fraktor_stream_domain::port::PortState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
+pub const fn fraktor_stream_domain::substream::SplitFailure::decide(directive: Option<SupervisionDirective>) -> Self	stream-split-handover
+pub const fn fraktor_stream_domain::substream::SplitHandover::decide(out_closed: bool, out_available: bool, holds_first: bool) -> Self	stream-split-handover
 pub const fn fraktor_stream_domain::substream::TimeoutLength::is_singular(&self) -> bool	stream-timeout-length
 pub const fn fraktor_stream_domain::substream::TimeoutLength::of_nanos(nanos: u128) -> Self	stream-timeout-length
 pub const fn fraktor_stream_domain::substream::TimerNumbers::new() -> Self	stream-timer-numbers
@@ -3506,6 +3508,8 @@ pub enum fraktor_stream_domain::port::PortPhase	stream-port-protocol
 pub enum fraktor_stream_domain::port::PortProtocolError	gap-stream-domain
 pub enum fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
 pub enum fraktor_stream_domain::substream::NestedCancelPolicy	stream-flat-map-prefix-cancel
+pub enum fraktor_stream_domain::substream::SplitFailure	stream-split-handover
+pub enum fraktor_stream_domain::substream::SplitHandover	stream-split-handover
 pub enum fraktor_stream_domain::substream::TimeoutUnit	stream-timeout-length
 pub enum fraktor_stream_domain::supervision::RecoverBudgetError	gap-stream-domain
 pub enum fraktor_stream_domain::supervision::SupervisionDirective	gap-stream-domain
@@ -12389,6 +12393,12 @@ pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::DeferAndPul
 pub fraktor_stream_domain::substream::FlatMapPrefixDownstreamAction::FailNeverMaterializedAndCancel	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::NestedCancelPolicy::EagerCancellation	stream-flat-map-prefix-cancel
 pub fraktor_stream_domain::substream::NestedCancelPolicy::PropagateToNested	stream-flat-map-prefix-cancel
+pub fraktor_stream_domain::substream::SplitFailure::DropElement	stream-split-handover
+pub fraktor_stream_domain::substream::SplitFailure::FailStage	stream-split-handover
+pub fraktor_stream_domain::substream::SplitHandover::CompleteStage	stream-split-handover
+pub fraktor_stream_domain::substream::SplitHandover::PullElement	stream-split-handover
+pub fraktor_stream_domain::substream::SplitHandover::PushSubstream	stream-split-handover
+pub fraktor_stream_domain::substream::SplitHandover::WaitForDemand	stream-split-handover
 pub fraktor_stream_domain::substream::TimeoutUnit::Microseconds	stream-timeout-length
 pub fraktor_stream_domain::substream::TimeoutUnit::Milliseconds	stream-timeout-length
 pub fraktor_stream_domain::substream::TimeoutUnit::Nanoseconds	stream-timeout-length

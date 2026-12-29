@@ -209,3 +209,9 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.only_stop_fails_the_stage
 #print axioms StreamDomain.Proofs.failure_goes_on_with_the_upstream
 #print axioms StreamDomain.Proofs.pull_needs_an_open_idle_inlet
+#print axioms StreamDomain.Proofs.failure_without_a_substream_ends_the_stage
+#print axioms StreamDomain.Proofs.only_resume_drops_an_element
+#print axioms StreamDomain.Proofs.handover_completes_iff_out_is_closed
+#print axioms StreamDomain.Proofs.handover_waits_iff_nobody_asked
+#print axioms StreamDomain.Proofs.handover_pushes_only_what_was_asked_for
+#print axioms StreamDomain.Proofs.handover_behind_a_single_never_asks_for_an_element

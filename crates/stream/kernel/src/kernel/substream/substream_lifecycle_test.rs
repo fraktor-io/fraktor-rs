@@ -232,7 +232,7 @@ impl Probe {
       | "bugAllowSecondMaterialization" => self.sources.push(Island::source(&self.outlet.source())),
       | "subSourceFailBeforeMat" | "bugFailureAsCompletion" => self.outlet.fail(StreamError::from_message("boom")),
       | "subSourceSubscriptionTimeout" | "bugTimeoutLeavesSourceOpen" => self.outlet.timeout(Duration::ZERO),
-      | "enqueueInFlightCallback" => self.outlet.source().request_one(),
+      | "enqueueInFlightCallback" => self.outlet.feed.request_one(),
       | "deliverInFlightCallbackSafe" | "bugDeliverCallbackAfterClose" => self.deliver_one(),
       | "reentrantCallbackCloseOutlet" => {
         self.log.lock().unwrap().close_on_pull = true;
@@ -268,7 +268,7 @@ impl Probe {
         child.pulled || child.cancel.is_some()
       }),
       sink_inlet_closed: self.inlet.is_closed(),
-      src_state: match self.outlet.source().phase() {
+      src_state: match self.outlet.feed.phase() {
         | SubSourcePhase::Uninitialized => 0,
         | SubSourcePhase::Materialized => 1,
         | SubSourcePhase::Completed => 2,

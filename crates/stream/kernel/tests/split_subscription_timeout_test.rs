@@ -73,6 +73,8 @@ impl OutHandler for OneThenNever {
 
 #[derive(Default)]
 struct Capture {
+  /// How many substreams go by before the one to keep.
+  passes_over: usize,
   substream: Option<SubSource<i32>>,
 }
 
@@ -81,7 +83,12 @@ struct GrabSubstream(Arc<Mutex<Capture>>);
 impl InHandler for GrabSubstream {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let source = cx.grab::<SubSource<i32>>(IN)?;
-    self.0.lock().expect("capture").substream = Some(source);
+    let mut capture = self.0.lock().expect("capture");
+    if capture.passes_over > 0 {
+      capture.passes_over -= 1;
+      return cx.pull(IN).map_err(StreamError::from_protocol);
+    }
+    capture.substream = Some(source);
     Ok(())
   }
 }
@@ -120,7 +127,7 @@ fn start_pooled(name: &str) -> ActorSystem {
   ActorSystem::with_setup(name, boundary, setup)
 }
 
-fn run_timeout_case(name: &str, stage: SplitStage<i32>) {
+fn run_timeout_case(name: &str, stage: SplitStage<i32>, passes_over: usize) {
   let timeout = TestTime::dilated(TIMEOUT);
   let mut system = start_pooled(name);
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
@@ -130,7 +137,7 @@ fn run_timeout_case(name: &str, stage: SplitStage<i32>) {
     u64::try_from(timeout.as_millis()).expect("millis"),
   ));
   let split_logic = stage.build_stage_logic(1, 0, 1, &registry, &attributes).expect("split logic");
-  let capture: Arc<Mutex<Capture>> = Arc::default();
+  let capture = Arc::new(Mutex::new(Capture { passes_over, substream: None }));
   let mut source = StageLogic::new(vec![], vec![0]);
   source.set_out_handler(0, Box::new(OneThenNever(false)));
   let mut sink = StageLogic::new(vec![1], vec![]);
@@ -176,14 +183,15 @@ fn run_timeout_case(name: &str, stage: SplitStage<i32>) {
 /// (`FlowSplitWhenSpec.scala:316-325`).
 #[test]
 fn split_when_fails_substream_if_not_materialized_in_time() {
-  run_timeout_case("SplitWhenTimeout", SplitStage::when(|_: &i32| Ok(true)));
+  run_timeout_case("SplitWhenTimeout", SplitStage::when(|_: &i32| Ok(true)), 0);
 }
 
 /// Port of `FlowSplitAfterSpec`: "fail stream if substream not materialized in time"
-/// (`FlowSplitAfterSpec.scala:301-310`).
+/// (`FlowSplitAfterSpec.scala:301-310`). The substream that times out is the empty one behind
+/// `Source.single(1)` (`StreamOfStreams.scala:646-654`).
 #[test]
 fn split_after_fails_substream_if_not_materialized_in_time() {
-  run_timeout_case("SplitAfterTimeout", SplitStage::after(|_: &i32| Ok(true)));
+  run_timeout_case("SplitAfterTimeout", SplitStage::after(|_: &i32| Ok(true)), 1);
 }
 
 /// Pulling a split substream in time cancels its timer and delivers its element without error.
