@@ -29,6 +29,7 @@ extern crate alloc;
 mod async_wake_signal;
 mod clock;
 mod completion_signal;
+pub mod compression;
 mod condition_ticket;
 mod dead_letter_trampoline;
 mod dispatcher_executor;
