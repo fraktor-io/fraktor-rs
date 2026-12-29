@@ -1,0 +1,22 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/default_dispatcher_concurrency_contract.qnt",
+  "source": "crates/actor/bundle/tests/default_dispatcher_concurrency_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/domain/src/executor/default_dispatcher_decision.rs",
+    "crates/actor/adaptor-tokio/src/dispatcher/tokio_dispatcher_executor.rs",
+    "crates/actor/adaptor-tokio/src/dispatcher/tokio_dispatcher_executor_factory.rs",
+    "crates/actor/bundle/src/adaptor/tokio_boundary.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "default-dispatcher-concurrency-flaws"
+  ],
+  "package": "fraktor-actor",
+  "target": "default_dispatcher_concurrency_mbt_test",
+  "test": "actors_of_the_default_dispatcher_run_together",
+  "job": "quint",
+  "step": "Actor bundle Tokio MBT"
+}

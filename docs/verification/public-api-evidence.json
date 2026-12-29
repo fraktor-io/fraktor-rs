@@ -9646,7 +9646,13 @@
       "tools/lean/product/DefaultDispatcherChoice/Proofs.lean#runs_on_workers_exactly_when_a_blocked_worker_leaves_another",
       "tools/lean/product/DefaultDispatcherChoice/Proofs.lean#runs_on_entered_threads_exactly_when_a_blocked_worker_leaves_none"
     ],
-    "scope": "Where a system on a Tokio runtime runs its default dispatcher. Lean proves for all usize values that its actors run on the workers of the runtime exactly when a worker that an actor blocks leaves another one, and on threads that have entered the runtime otherwise. TokioDispatcherExecutorFactory::for_default_dispatcher applies the decision to the workers of a runtime. Its unit test looks at runtimes with one, two and three workers."
+    "mbt": [
+      "default-dispatcher-concurrency"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/default_dispatcher_concurrency_contract.qnt#invariant"
+    ],
+    "scope": "Where a system on a Tokio runtime runs its default dispatcher. Lean proves for all usize values that its actors run on the workers of the runtime exactly when a worker that an actor blocks leaves another one, and on threads that have entered the runtime otherwise. TokioDispatcherExecutorFactory::for_default_dispatcher applies the decision to the workers of a runtime. The replay starts systems on a current-thread runtime and on one with one worker, and up to eight actors are inside receive together while the runtime runs the tasks that they spawn (#3601)."
   },
   "pattern-timeout": {
     "mbt": [

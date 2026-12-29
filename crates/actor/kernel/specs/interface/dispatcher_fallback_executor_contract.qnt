@@ -28,13 +28,6 @@
 // Before #88, config-only dispatchers and `pool-dispatcher` blindly inherited
 // the default dispatcher's parallelism (2) and throughput (5) instead of
 // applying their own settings first.
-//
-// CAUTION (2026-12-27, #2298): Pekko runs the default dispatcher on a pool of 8 to 64 threads without any
-// setting (`reference.conf:388-400, 478-486`). `spawn_system` on a Tokio runtime with one worker gives it no
-// executor unless the setup registers one: the driver runs its actors one at a time on Tokio's blocking threads,
-// so that an actor that blocks does not stop the only worker. A dispatcher that would inherit the executor of the
-// default one has none there either. This model is of a system whose default dispatcher has an executor
-// (`defaultHasPool`). Recorded in docs/pekko-differences/2298-tokio-single-worker-spawn-system.yaml.
 module dispatcher_fallback_executor {
   pure val DEFAULT_PARALLELISM = 2
   pure val DEFAULT_THROUGHPUT = 5
