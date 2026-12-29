@@ -1366,7 +1366,7 @@ nodes:
     module: actor-tests
     class: ActorSystemDispatcherSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -1377,14 +1377,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/actor_system_dispatcher_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/setup/ActorSystemSetupSpec.scala
   name: actor-tests:ActorSystemSetupSpec
   kind: test
