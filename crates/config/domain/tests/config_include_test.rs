@@ -2,10 +2,12 @@
 
 //! Unit tests for `fraktor-config-domain::include`.
 //!
-//! The expected answers are those of `WireConfig.parseString` (`WireConfig.scala:81`) of Apache Pekko v2.0.0
+//! The expected answers of `UrlRule` are those of `WireConfig.parseString` (`WireConfig.scala:81`) of Apache Pekko v2.0.0
 //! with `config` 1.4.9, observed from outside on JDK 21, 25, and 26.
 
-use fraktor_config_domain::include::{UrlRule, UrlVerdict};
+use fraktor_config_domain::include::{
+  IncludeBudget, IncludeError, IncludePathPolicy, PathVerdict, UrlRule, UrlVerdict,
+};
 
 fn assert_accepted(texts: &[&str]) {
   for text in texts {
@@ -214,4 +216,150 @@ fn a_text_that_is_not_utf_8_is_judged_without_a_panic() {
   {
     assert_eq!(UrlRule::judge(text), UrlVerdict::Accepted, "{text:?}");
   }
+}
+
+fn assert_paths(verdict: PathVerdict, paths: &[&str]) {
+  for path in paths {
+    assert_eq!(IncludePathPolicy::InsideRoot.judge(path.as_bytes()), verdict, "{path:?}");
+  }
+}
+
+#[test]
+fn a_relative_path_that_stays_below_the_root_is_accepted() {
+  assert_paths(PathVerdict::Accepted, &["a.conf", "conf/a.conf", "./a.conf", ".", "conf/", "a//b///c.conf"]);
+  assert_paths(PathVerdict::Accepted, &["a/..", "a/../b.conf", "a/b/../../c.conf", "a/./.././b", "a\\..\\b.conf"]);
+  assert_paths(PathVerdict::Accepted, &["...", "..a", "a..", ".../..", "ab:c", "1:x", ":x", "\u{e9}:/x", " /x"]);
+}
+
+#[test]
+fn a_path_that_climbs_above_the_root_is_rejected_wherever_it_does_so() {
+  assert_paths(
+    PathVerdict::AboveRoot,
+    &["..", "../", "../a.conf", "./../a.conf", ".//..", "..\\a.conf", "a/..\\../b.conf"],
+  );
+  assert_paths(
+    PathVerdict::AboveRoot,
+    &["a/../../b.conf", "a/../../a/b.conf", "a//../../b.conf", "a/./../../b.conf", "a/b/../../.."],
+  );
+}
+
+/// The backslash is part of a name on Unix, so there `a\b` is one directory and not two.
+#[test]
+fn a_backslash_hides_no_climb_on_any_platform() {
+  assert_paths(PathVerdict::AboveRoot, &["a\\b/../../c.conf", "a/x\\..\\..\\..\\c.conf"]);
+}
+
+#[test]
+fn an_absolute_path_is_rejected() {
+  assert_paths(
+    PathVerdict::Absolute,
+    &["/", "/etc/passwd", "//host/share", "/../x", "\\", "\\\\host\\share", "\\\\?\\C:\\x"],
+  );
+  assert_paths(PathVerdict::Absolute, &["C:", "C:\\x", "c:/x", "z:x", "Z:x", "A:.."]);
+}
+
+#[test]
+fn an_empty_path_and_a_nul_byte_are_invalid_under_every_policy() {
+  for policy in [IncludePathPolicy::InsideRoot, IncludePathPolicy::AllowOutsideRoot] {
+    for path in ["", "\0", "a.conf\0", "a\0/../..", "/etc\0"] {
+      assert_eq!(policy.judge(path.as_bytes()), PathVerdict::Invalid, "{policy:?} {path:?}");
+    }
+  }
+}
+
+#[test]
+fn only_the_opt_in_accepts_paths_outside_the_root() {
+  assert_eq!(IncludePathPolicy::default(), IncludePathPolicy::InsideRoot);
+  for path in ["/etc/passwd", "../a.conf", "C:\\x", "a/../../b", "a.conf"] {
+    assert_eq!(IncludePathPolicy::AllowOutsideRoot.judge(path.as_bytes()), PathVerdict::Accepted, "{path:?}");
+  }
+}
+
+/// Walks the path with a stack of names, once per platform.
+fn leaves_root(path: &str, separators: &[char]) -> bool {
+  let mut names = Vec::new();
+  for segment in path.split(separators) {
+    match segment {
+      | "" | "." => {},
+      | ".." => {
+        if names.pop().is_none() {
+          return true;
+        }
+      },
+      | name => names.push(name),
+    }
+  }
+  false
+}
+
+/// The 21,845 texts are all those of at most 7 parts.
+#[test]
+fn every_short_path_is_judged_as_a_walk_with_a_stack_of_names_does() {
+  let mut paths = vec![String::new()];
+  let mut index = 0;
+  while paths.len() < 21_845 {
+    for next in ["a", "..", "/", "\\"] {
+      paths.push(format!("{}{next}", paths[index]));
+    }
+    index += 1;
+  }
+  for path in &paths[1..] {
+    let expected = if path.starts_with(['/', '\\']) {
+      PathVerdict::Absolute
+    } else if leaves_root(path, &['/']) || leaves_root(path, &['/', '\\']) {
+      PathVerdict::AboveRoot
+    } else {
+      PathVerdict::Accepted
+    };
+    assert_eq!(IncludePathPolicy::InsideRoot.judge(path.as_bytes()), expected, "{path:?}");
+  }
+}
+
+#[test]
+fn include_depth_stops_at_its_maximum_and_comes_back_when_a_document_closes() {
+  let mut budget = IncludeBudget::new(2, 10);
+  let fresh = budget;
+  assert_eq!((budget.depth(), budget.max_depth(), budget.bytes(), budget.max_bytes()), (0, 2, 0, 10));
+  assert_eq!(budget.leave(), Err(IncludeError::DepthUnderflow));
+  assert_eq!(budget, fresh);
+  assert_eq!(budget.enter(), Ok(()));
+  assert_eq!(budget.enter(), Ok(()));
+  let full = budget;
+  assert_eq!(budget.enter(), Err(IncludeError::DepthExceeded));
+  assert_eq!((budget, budget.depth()), (full, 2));
+  assert_eq!(budget.leave(), Ok(()));
+  assert_eq!(budget.enter(), Ok(()));
+  assert_eq!(budget, full);
+  assert_eq!(IncludeBudget::new(0, 10).enter(), Err(IncludeError::DepthExceeded));
+}
+
+#[test]
+fn included_bytes_add_up_over_all_documents_and_stop_at_their_maximum() {
+  let mut budget = IncludeBudget::new(1, 10);
+  assert_eq!(budget.enter(), Ok(()));
+  assert_eq!(budget.consume(7), Ok(()));
+  assert_eq!(budget.leave(), Ok(()));
+  assert_eq!(budget.bytes(), 7);
+
+  let before = budget;
+  assert_eq!(budget.consume(4), Err(IncludeError::BytesExceeded));
+  assert_eq!(budget, before);
+  assert_eq!(budget.consume(3), Ok(()));
+  assert_eq!(budget.bytes(), 10);
+  assert_eq!(budget.consume(0), Ok(()));
+  assert_eq!(budget.consume(1), Err(IncludeError::BytesExceeded));
+}
+
+#[test]
+fn the_largest_numbers_do_not_wrap_around() {
+  let mut budget = IncludeBudget::new(u32::MAX, u64::MAX);
+  assert_eq!(budget.consume(u64::MAX), Ok(()));
+  assert_eq!(budget.consume(1), Err(IncludeError::BytesExceeded));
+  assert_eq!(budget.consume(u64::MAX), Err(IncludeError::BytesExceeded));
+  assert_eq!(budget.bytes(), u64::MAX);
+
+  let mut small = IncludeBudget::new(1, 5);
+  assert_eq!(small.consume(5), Ok(()));
+  assert_eq!(small.consume(u64::MAX - 4), Err(IncludeError::BytesExceeded));
+  assert_eq!(small.bytes(), 5);
 }

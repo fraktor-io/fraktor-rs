@@ -3,7 +3,11 @@
     "crates/config/domain/src/include/authority_rule.rs",
     "crates/config/domain/src/include/byte_scan.rs",
     "crates/config/domain/src/include/char_scan.rs",
+    "crates/config/domain/src/include/include_budget.rs",
+    "crates/config/domain/src/include/include_error.rs",
+    "crates/config/domain/src/include/include_path_policy.rs",
     "crates/config/domain/src/include/ipv6_rule.rs",
+    "crates/config/domain/src/include/path_verdict.rs",
     "crates/config/domain/src/include/url_rule.rs",
     "crates/config/domain/src/include/url_verdict.rs"
   ],
@@ -15,7 +19,7 @@
   "axioms_file": "product/ConfigInclude/Axioms.lean",
   "extract": {
     "crate_dir": "crates/config/domain",
-    "start_from": "crate::include::url_rule::UrlRule::judge",
+    "start_from": "crate::include::include_budget::IncludeBudget::new,crate::include::include_budget::IncludeBudget::enter,crate::include::include_budget::IncludeBudget::leave,crate::include::include_budget::IncludeBudget::consume,crate::include::include_path_policy::IncludePathPolicy::judge,crate::include::url_rule::UrlRule::judge",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ConfigInclude.llbc",
