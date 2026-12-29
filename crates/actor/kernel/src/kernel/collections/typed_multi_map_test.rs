@@ -19,7 +19,10 @@
 
 use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 use core::borrow::Borrow;
-use std::hash::{BuildHasher, RandomState};
+use std::{
+  hash::{BuildHasher, RandomState},
+  panic::{catch_unwind, AssertUnwindSafe},
+};
 
 use super::{TypeFunction, TypedMultiMap};
 
@@ -68,10 +71,26 @@ fn one_map_holds_values_of_several_types() {
 }
 
 #[test]
-fn an_equal_key_of_another_type_does_not_show_values_of_the_wrong_type() {
+fn get_fails_when_iteration_reaches_an_incompatible_value() {
   let map = Map::empty().inserted(&Number("k"), 1).inserted(&Text("k"), "a".to_owned());
-  assert_eq!(numbers(&map, "k"), [1]);
-  assert_eq!(map.get(&Text("k")).collect::<Vec<_>>(), ["a"]);
+  let mut numbers = map.get(&Number("k"));
+  assert_eq!(numbers.next(), Some(&1));
+  assert!(catch_unwind(AssertUnwindSafe(|| numbers.next())).is_err());
+
+  let mut texts = map.get(&Text("k"));
+  assert!(catch_unwind(AssertUnwindSafe(|| texts.next())).is_err());
+  let only_text = map.removed(&Number("k"), &1);
+  assert_eq!(only_text.get(&Text("k")).collect::<Vec<_>>(), ["a"]);
+  assert_eq!(map.value_removed(&"a".to_owned()).get(&Number("k")).copied().collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn removing_a_missing_value_preserves_both_empty_and_nonempty_entries() {
+  let map = Map::empty().set_all(&Number("empty"), []).inserted(&Number("other"), 1);
+  assert_eq!(map.removed(&Number("absent"), &2), map);
+  assert_eq!(map.removed(&Number("empty"), &2), map);
+  assert_eq!(map.removed(&Number("other"), &2), map);
+  assert_eq!(map.value_removed(&2), map);
 }
 
 #[test]
