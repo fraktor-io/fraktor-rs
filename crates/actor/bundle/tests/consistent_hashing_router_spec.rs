@@ -71,6 +71,18 @@ struct MappedMsg {
   key: String,
 }
 
+/// The original's `MsgKey`, a key that is neither bytes nor a string. Pekko
+/// writes it with Java serialization; here the key says how it is written.
+struct MsgKey {
+  name: &'static str,
+}
+
+impl From<MsgKey> for ConsistentHashKey {
+  fn from(key: MsgKey) -> Self {
+    Self::from(format!("MsgKey({})", key.name))
+  }
+}
+
 type TestWorld = (ActorSystem, ActorRef, Arc<Mutex<Vec<Message>>>, Arc<Mutex<Vec<DeadLetter>>>);
 
 fn new_system(name: &str, deployments: &[(&str, DeploymentSection)]) -> TestWorld {
@@ -261,4 +273,89 @@ fn consistent_hashing_unwraps_only_outer_envelope_preserving_inner_broadcast() {
 
   let got = replies.lock().unwrap().pop().expect("routee reply");
   assert_eq!(got.downcast_ref::<bool>(), Some(&true));
+}
+
+/// Asks `router` for its routees and returns how many it has.
+fn routee_count(system: &mut ActorSystem, router: &ActorRef, probe: &ActorRef, replies: &Mutex<Vec<Message>>) -> usize {
+  router.tell(GetRoutees, probe.clone());
+  system.run_until_idle();
+  let reply = replies.lock().unwrap().pop().expect("a reply to GetRoutees");
+  reply.downcast_ref::<Routees>().expect("Routees").routees().len()
+}
+
+/// Sends `message` to `router` and returns the routee that answers.
+fn destination(
+  system: &mut ActorSystem,
+  router: &ActorRef,
+  message: Message,
+  probe: &ActorRef,
+  replies: &Mutex<Vec<Message>>,
+) -> ActorRef {
+  router.tell(message, probe.clone());
+  system.run_until_idle();
+  let mut received = replies.lock().unwrap();
+  assert_eq!(received.len(), 1, "one routee answers");
+  let reply = received.pop().expect("one reply");
+  reply.downcast_ref::<ActorRef>().expect("the routee, not a report of an unexpected envelope").clone()
+}
+
+/// The system of the original's configuration with `router1`.
+fn upstream_world() -> (TestWorld, ActorRef) {
+  let section = |instances, virtual_nodes_factor| DeploymentSection {
+    router: RouterSelection::ConsistentHashingPool.into(),
+    nr_of_instances: NumberOfInstances::Value(instances).into(),
+    virtual_nodes_factor,
+    ..DeploymentSection::empty()
+  };
+  let deployments =
+    [("/router1", section(3, 17.into())), ("/router2", section(5, DeploymentSection::empty().virtual_nodes_factor))];
+  let mut world = new_system("ConsistentHashingRouterSpec", &deployments);
+  let props = Props::new(|| EchoActor).with_from_config(FromConfig::default());
+  let router1 = world.0.actor_of_named(props, "router1").expect("router1");
+  world.0.run_until_idle();
+  (world, router1)
+}
+
+/// The keys of the original, each with the message that its envelope carries.
+fn upstream_keys() -> [(ConsistentHashKey, &'static str); 3] {
+  [("a".into(), "AA"), (17.into(), "BB"), (MsgKey { name: "c" }.into(), "CC")]
+}
+
+// consistent hashing router must "create routees from configuration"
+#[test]
+fn create_routees_from_configuration() {
+  let ((mut system, probe, replies, _letters), router1) = upstream_world();
+  assert_eq!(routee_count(&mut system, &router1, &probe, &replies), 3);
+}
+
+// consistent hashing router must "select destination based on consistentHashKey of the message"
+#[test]
+fn select_destination_based_on_consistent_hash_key_of_the_message() {
+  let ((mut system, probe, replies, _letters), router1) = upstream_world();
+  for (key, data) in upstream_keys() {
+    let hashable = Message::from_hashable(KeyedMsg { key: key.clone() });
+    let expected = destination(&mut system, &router1, hashable, &probe, &replies);
+    let envelope = Message::new(ConsistentHashableEnvelope::new(data, key));
+    assert_eq!(destination(&mut system, &router1, envelope, &probe, &replies), expected, "{data}");
+  }
+}
+
+// consistent hashing router must "select destination with defined hashMapping"
+#[test]
+fn select_destination_with_defined_hash_mapping() {
+  struct Msg2 {
+    key: ConsistentHashKey,
+  }
+  let ((mut system, probe, replies, _letters), _router1) = upstream_world();
+  let mapping = ConsistentHashMapping::new(|message| message.downcast_ref::<Msg2>().map(|msg| msg.key.clone()));
+  let pool = RouterConfig::new(PoolKind::ConsistentHashing { virtual_nodes_factor: 0 }, 1).with_hash_mapping(mapping);
+  let router2 = system.actor_of_named(Props::new(|| EchoActor).with_router(pool), "router2").expect("router2");
+  system.run_until_idle();
+  assert_eq!(routee_count(&mut system, &router2, &probe, &replies), 5, "the configuration wins over the pool");
+
+  for (key, data) in upstream_keys() {
+    let expected = destination(&mut system, &router2, Message::new(Msg2 { key: key.clone() }), &probe, &replies);
+    let envelope = Message::new(ConsistentHashableEnvelope::new(data, key));
+    assert_eq!(destination(&mut system, &router2, envelope, &probe, &replies), expected, "{data}");
+  }
 }

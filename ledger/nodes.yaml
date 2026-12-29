@@ -3100,10 +3100,10 @@ nodes:
     module: actor-tests
     class: ConsistentHashingRouterSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'ConsistentHashingRouterSpec.scala:75-122 has three cases. The key type of the original is encoded by the test, because a router of fraktor takes a key as bytes.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'default-timeout', 'expect-msg']
     premise_flags: []
@@ -3111,14 +3111,34 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/consistent_hashing_router_spec.rs
+    tests_not_counted:
+    - test: consistent_hash_accepts_the_smallest_virtual_nodes_factor
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks the lower limit of the virtual nodes factor (ConsistentHash.scala:149). Added in #3040.'
+    - test: consistent_hash_is_order_independent_and_updates_on_add_remove
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks that a ring built in another order, and one changed by add and remove, chooses the same nodes. The router kinds are described in docs/design/issue-195-deployer.md.'
+    - test: consistent_hashing_pool_selects_by_hashable_and_unwraps_envelope
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks a pool with a message that carries its own key and with a ConsistentHashableEnvelope. The router kinds are described in docs/design/issue-195-deployer.md.'
+    - test: consistent_hashing_pool_uses_hash_mapping_and_deployment_fallback
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks that a deployment fills the virtual nodes factor and that the hash mapping of the code is used. The router kinds are described in docs/design/issue-195-deployer.md.'
+    - test: consistent_hashing_group_routes_and_broadcasts_and_from_config_works
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks a group, a Broadcast, and FromConfig. The router kinds are described in docs/design/issue-195-deployer.md.'
+    - test: consistent_hashing_unwraps_only_outer_envelope_preserving_inner_broadcast
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks that a Broadcast inside a ConsistentHashableEnvelope reaches its one routee unopened. The router kinds are described in docs/design/issue-195-deployer.md.'
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/util/ConstantFunJavaTest.java
   name: actor-tests:ConstantFunJavaTest
   kind: test
