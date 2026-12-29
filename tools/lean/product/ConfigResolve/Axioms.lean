@@ -52,3 +52,5 @@ import ConfigResolve
 #print axioms fraktor_config_domain.completing_mark_ends_no_stack_of_the_lookup
 #print axioms fraktor_config_domain.cycle_closes_iff_reference_since
 #print axioms fraktor_config_domain.cycle_end_spec
+#print axioms fraktor_config_domain.copied_entry_keeps_its_field_iff
+#print axioms fraktor_config_domain.copied_entry_closes_cycle_iff

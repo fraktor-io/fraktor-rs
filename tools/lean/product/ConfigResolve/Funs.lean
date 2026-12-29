@@ -68,6 +68,40 @@ def resolve.copy_form.CopyForm.decide
       then ok resolve.copy_form.CopyForm.Reference
       else ok resolve.copy_form.CopyForm.InItsField
 
+/-- [fraktor_config_domain::resolve::cycle::copied_entry::{fraktor_config_domain::resolve::cycle::copied_entry::CopiedEntry}::keeps_its_field]:
+    Source: 'crates/config/domain/src/resolve/cycle/copied_entry.rs', lines 23:2-25:3
+    Visibility: public -/
+def resolve.cycle.copied_entry.CopiedEntry.keeps_its_field
+  (is_reference : Bool) (is_inside : Bool) (looks_back : Bool)
+  (is_visited : Bool) :
+  Result Bool
+  := do
+  if is_reference
+  then
+    if is_inside
+    then if looks_back
+         then ok false
+         else ok is_visited
+    else ok false
+  else ok false
+
+/-- [fraktor_config_domain::resolve::cycle::copied_entry::{fraktor_config_domain::resolve::cycle::copied_entry::CopiedEntry}::decide]:
+    Source: 'crates/config/domain/src/resolve/cycle/copied_entry.rs', lines 31:2-37:3
+    Visibility: public -/
+def resolve.cycle.copied_entry.CopiedEntry.decide
+  (closes_cycle : Bool) (is_own_layer : Bool) (has_below : Bool) :
+  Result resolve.cycle.copied_entry.CopiedEntry
+  := do
+  if closes_cycle
+  then
+    if is_own_layer
+    then ok resolve.cycle.copied_entry.CopiedEntry.Missing
+    else
+      if has_below
+      then ok resolve.cycle.copied_entry.CopiedEntry.Missing
+      else ok resolve.cycle.copied_entry.CopiedEntry.ClosesCycle
+  else ok resolve.cycle.copied_entry.CopiedEntry.Missing
+
 /-- [fraktor_config_domain::resolve::cycle::cycle_end::{fraktor_config_domain::resolve::cycle::cycle_end::CycleEnd}::decide]:
     Source: 'crates/config/domain/src/resolve/cycle/cycle_end.rs', lines 24:2-32:3
     Visibility: public -/

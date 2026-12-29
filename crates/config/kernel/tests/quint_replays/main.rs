@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Quint MBT replay suite for `fraktor-config-kernel` (#1013, #1018, #1020, #3101, #3636) and `fraktor-config-domain`
-//! (#1017, #1019).
+//! Quint MBT replay suite for `fraktor-config-kernel` (#1013, #1018, #1020, #3101, #3632,
+//! #3636) and `fraktor-config-domain` (#1017, #1019).
 
+mod config_copied_object_mbt_test;
 mod config_force_overrides_mbt_test;
 mod config_include_cycle_mbt_test;
 mod config_include_mbt_test;
