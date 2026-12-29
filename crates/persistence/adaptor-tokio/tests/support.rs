@@ -138,6 +138,10 @@ impl JournalPort for TokioTimerJournal {
 }
 
 /// Creates a real actor system with the supplied persistence plugins.
+///
+/// # Panics
+///
+/// Panics when the system does not start.
 pub fn system_with_persistence(persistence: PersistenceSetup) -> ActorSystem {
   let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let setup = ActorSystemSetup::empty()
