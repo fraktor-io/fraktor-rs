@@ -3460,10 +3460,10 @@ nodes:
     module: actor-tests
     class: DispatchersSpec
     test_cases_approx: 22
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "原典22件のうち16件を移植した。actorOf の ConfigurationException で見る missing の2件（complain about missing config・complain about missing aliased dispatchers）と、deployment の節の dispatcher の2件（use dispatcher in deployment config・trumps code）と、get the correct types of dispatchers（原典の getClass の比較を、生成したアクターに系が解決した DispatcherKind の比較に置き換え、オーナーの整理）は #1268 で移した。lookup で見る5件（use defined properties・use specific id・have only one default dispatcher・provide lookup of dispatchers by id・provide lookup of aliased dispatchers）と、スレッド名の4件（fork-join・thread-pool・default・pinned）は、#256 で ActorSystem::lookup_dispatcher と dispatcher の実行器（プールの系）を入れて移した。スレッド名の balancing（#1753）と use pool-dispatcher router of deployment config（#1754）は、既定 executor 継承と deployment pool-dispatcher 解決を入れて移した。未移植：use balancing-pool router with special routees mailbox of deployment config は #258 待ち。Dispatchers.getConfig の4件と throw ConfigurationException if type does not exist の5件は、オーナーの承認で除外した（cases.excluded）"
+    reason: "原典22件のうち17件を移植した。残る5件はオーナーの承認で除外した。actorOf の ConfigurationException で見る missing の2件（complain about missing config・complain about missing aliased dispatchers）と、deployment の節の dispatcher の2件（use dispatcher in deployment config・trumps code）と、get the correct types of dispatchers（原典の getClass の比較を、生成したアクターに系が解決した DispatcherKind の比較に置き換え、オーナーの整理）は #1268 で移した。lookup で見る5件（use defined properties・use specific id・have only one default dispatcher・provide lookup of dispatchers by id・provide lookup of aliased dispatchers）と、スレッド名の4件（fork-join・thread-pool・default・pinned）は、#256 で ActorSystem::lookup_dispatcher と dispatcher の実行器（プールの系）を入れて移した。スレッド名の balancing（#1753）と use pool-dispatcher router of deployment config（#1754）は、既定 executor 継承と deployment pool-dispatcher 解決を入れて移した。use balancing-pool router with special routees mailbox of deployment config は、deployment の pool-dispatcher の mailbox を BalancingPool の dispatcher が読むようにして移した（Balancing.scala:126-141、Dispatchers.scala:333-356）。原典の DoublingMailbox は同じ Envelope を 2 回入れるが、Envelope は写せないので、移植は同じ問いの Envelope をもう 1 つ作って入れる。Dispatchers.getConfig の4件と throw ConfigurationException if type does not exist の5件は、オーナーの承認で除外した（cases.excluded）"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg']
     premise_flags: []
@@ -3472,8 +3472,8 @@ nodes:
     coverage: approx
   cases:
     total: 22
-    ported: 16
-    passing: 16
+    ported: 17
+    passing: 17
     excluded:
     - name: "get config for dispatcher"
       reason: "原典は Dispatchers.getConfig で Typesafe Config の木から節を引く。fraktor には Config の木が無く、dispatcher は DispatchSettings と Dispatchers の型で定義する。区分は対象が Rust に無い。承認：オーナー（2026-12-06、レビュー担当経由で伝達）。この記録はその転記"
@@ -3548,6 +3548,7 @@ nodes:
       kind: auxiliary
       reason: "#3010 の互換検証。ルーターの head か routee の dispatcher が実行器を作れないとき、原因を持つ ConfigurationError を返し、名前を空け、system が終われることを示す（ActorRefProvider.scala:752-762、Children.scala:322-337）。"
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/DnsClientSpec.scala
   name: actor-tests:DnsClientSpec
   kind: test
@@ -5355,7 +5356,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "The eight MailboxSpec cases run for each single-consumer kind in crates/actor/kernel/src/kernel/executor/dispatcher_mailbox_test.rs and count once each. Both dispatcher ping-pong cases pass. CustomMailboxSpec remains unported."
+    reason: "The eight MailboxSpec cases run for each single-consumer kind in crates/actor/kernel/src/kernel/executor/dispatcher_mailbox_test.rs and count once each. Both dispatcher ping-pong cases pass. One case remains unported: CustomMailboxSpec 'support custom mailboxType' (MailboxConfigSpec.scala:237-269). Its mailbox type throws when it gets no owner. MailboxType.create takes the owner and the system (Mailbox.scala:668-670), and Dispatcher.createMailbox passes both (Dispatcher.scala:123-124), but MessageQueueFactory::create_queue takes neither. Adding them changes every implementation of the trait, one of them in crates/actor-typed-testkit, which #3550 moves, so the case waits for a pull request of its own after #3550."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'expect-terminated', 'event-filter', 'within', 'await-cond']
     premise_flags: []

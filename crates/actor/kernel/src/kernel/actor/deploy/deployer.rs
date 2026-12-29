@@ -219,6 +219,12 @@ impl Deployer {
     self.pool_dispatcher_deploy(dispatcher_id).and_then(|deploy| deploy.section.read_pool_dispatcher())
   }
 
+  /// Returns the `mailbox` that the deployment `pool-dispatcher` section for
+  /// `dispatcher_id` names, when present.
+  pub(crate) fn pool_dispatcher_mailbox(&self, dispatcher_id: &str) -> Option<&str> {
+    self.pool_dispatcher_deploy(dispatcher_id).and_then(|deploy| deploy.section.read_pool_dispatcher_mailbox())
+  }
+
   /// Returns the deployment at the exact path named by `dispatcher_id`
   /// (`pekko.actor.deployment.<path>.pool-dispatcher`), without wildcard
   /// matching.
