@@ -14,9 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Lowest-index free port search of `~>` / `<~` auto allocation (`Graph.scala:1865-1920`).
+//! Lowest-index free port search of `~>` / `<~` auto allocation (`Graph.scala:1829-1843`).
 
-use super::{GraphWiringError, PortSlot};
+use super::PortSlot;
 
 /// Fold state that keeps the lowest-index unwired port offered so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,18 +42,14 @@ impl FreePortSearch {
     }
   }
 
-  /// Returns the chosen port index, or `NoFreePort` when every offered port is wired
-  /// (`Graph.scala:1962-1975`).
-  ///
-  /// # Errors
-  ///
-  /// Returns [`GraphWiringError::NoFreePort`] when no unwired port was offered, including when no
-  /// port was offered at all.
-  pub const fn result(self) -> Result<usize, GraphWiringError> {
+  /// Returns the chosen port index, or `None` when every offered port is wired, including when no
+  /// port was offered at all (`Graph.scala:1829-1843`).
+  #[must_use]
+  pub const fn result(self) -> Option<usize> {
     if self.found {
-      Ok(self.index)
+      Some(self.index)
     } else {
-      Err(GraphWiringError::NoFreePort)
+      None
     }
   }
 }

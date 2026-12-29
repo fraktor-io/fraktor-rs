@@ -1,14 +1,17 @@
 import StreamStage5
 #print axioms StreamStage5.Proofs.wire_rejects_already_wired
 #print axioms StreamStage5.Proofs.wire_marks_unwired_port
-#print axioms StreamStage5.Proofs.unexposed_unwired_port_is_unsettled
-#print axioms StreamStage5.Proofs.wired_exposed_port_is_unsettled
+#print axioms StreamStage5.Proofs.connect_succeeds_iff_both_ports_are_open
+#print axioms StreamStage5.Proofs.connect_wires_both_ports
+#print axioms StreamStage5.Proofs.failed_wiring_keeps_both_ports
+#print axioms StreamStage5.Proofs.failed_wiring_names_the_outlet_first
+#print axioms StreamStage5.Proofs.builder_stays_usable_after_failed_wiring
+#print axioms StreamStage5.Proofs.port_is_settled_iff_wired_or_exposed_alone
+#print axioms StreamStage5.Proofs.port_is_numbered_iff_it_has_siblings
+#print axioms StreamStage5.Proofs.ports_of_a_stage_have_different_names
 #print axioms StreamStage5.Proofs.free_port_search_picks_only_unwired
 #print axioms StreamStage5.Proofs.free_port_search_keeps_first
-#print axioms StreamStage5.Proofs.free_port_search_exhausted_rejects
-#print axioms StreamStage5.Proofs.finalize_built_iff_all_settled
-#print axioms StreamStage5.Proofs.failed_wiring_rejects_builder
-#print axioms StreamStage5.Proofs.rejected_builder_stays_rejected
+#print axioms StreamStage5.Proofs.free_port_search_exhausted_finds_nothing
 #print axioms StreamStage5.Proofs.broadcast_non_eager_requires_eager_cancel
 #print axioms StreamStage5.Proofs.broadcast_eager_cancel_respects_non_eager_mask
 #print axioms StreamStage5.Proofs.broadcast_eager_finish_cancels

@@ -18,6 +18,8 @@
 
 use alloc::vec::Vec;
 
+use fraktor_stream_domain::graph_ops::PortName;
+
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -44,6 +46,16 @@ pub trait GraphStage: Send + Sync + 'static {
 
   /// Number of outlets.
   fn outlet_count(&self) -> usize;
+
+  /// Returns the name of inlet `port`, which wiring errors show (`Shape.scala:89`).
+  fn inlet_name(&self, port: usize) -> PortName {
+    PortName::of_stage::<Self>("in", port, self.inlet_count())
+  }
+
+  /// Returns the name of outlet `port`, which wiring errors show (`Shape.scala:131`).
+  fn outlet_name(&self, port: usize) -> PortName {
+    PortName::of_stage::<Self>("out", port, self.outlet_count())
+  }
 
   /// Builds the shape of this stage added as stage `stage` of the builder.
   fn shape(&self, stage: usize) -> Self::Shape;

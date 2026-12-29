@@ -7432,15 +7432,6 @@
     "exclude": "test-harness",
     "reason": "\u8a66\u9a13\u306e\u4e2d\u3067 Future \u3092\u5916\u304b\u3089\u5b8c\u4e86\u3055\u305b\u308b\u3001\u307e\u305f\u306f 1 \u56de\u306e wake \u306e\u5f8c\u306b\u5b8c\u4e86\u3055\u305b\u308b\u9053\u5177\u3068\u3001probe \u304c\u975e\u540c\u671f\u306e\u5165\u529b\u3092\u6d41\u3057\u5207\u308b\u5165\u53e3\u3002\u5b9f\u884c\u3057\u305f stage \u306e\u516c\u958b\u7d4c\u8def\u306f\u500b\u5225\u306b\u8a18\u9332\u3059\u308b\u3002"
   },
-  "stream-graph-build-status": {
-    "mbt": [
-      "stream-graph-dsl-topology"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt#invariant"
-    ],
-    "scope": "The replay reads GraphDsl::status during wiring. After build_partial consumes the builder, its result distinguishes Built from Rejected. Mutants accept duplicate wiring or an unwired internal port."
-  },
   "stream-graph-dsl-async-islands": {
     "mbt": [
       "stream-graph-dsl-async-islands"
@@ -7454,7 +7445,10 @@
     "mbt": [
       "stream-graph-dsl-topology"
     ],
-    "scope": "GraphDsl::to selects an inlet and ReversePortOps::from wires the outlet. A second connection to the same ports is rejected."
+    "quint": [
+      "crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt#invariant"
+    ],
+    "scope": "Arrows between two sources, two sinks, a merge and a broadcast on a real GraphDsl, in both directions: which ports each arrow takes, the message of a refused one with the name of its port or junction, and that the builder goes on after every refusal and builds or refuses the graph by its open ports. Negative controls accept a second wire, stay refused after a failed wiring, name the inlet before the outlet, leave the merge unwired when it is full, and build with a hidden open port. The names of ports of other stages are outside this scope."
   },
   "stream-graph-fragment-composition": {
     "exclude": "pending-issue:#74",
@@ -10026,5 +10020,22 @@
       "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt#invariant"
     ],
     "scope": "SimpleDnsCache and the deadline of an entry. The proofs hold for every i64: an entry is answered exactly before its deadline, Never is not answered at the put nor later, Forever is answered before the largest time, and a deadline outside the range becomes the nearest time. The MBT puts answers for three requests with the policies Never, Forever and a TTL of 0 to 2 ms, moves the clock in both directions, sweeps, and compares the answer to every request after every step. It rejects a hit at the deadline, a sweep that takes a live entry, a Never that keeps the old entry, a request type that is ignored, and an index that has every or the last request of a deadline in place of the first."
+  },
+  "stream-graph-port-wiring": {
+    "lean": [
+      "tools/lean/product/StreamStage5/Proofs.lean#builder_stays_usable_after_failed_wiring",
+      "tools/lean/product/StreamStage5/Proofs.lean#connect_succeeds_iff_both_ports_are_open",
+      "tools/lean/product/StreamStage5/Proofs.lean#connect_wires_both_ports",
+      "tools/lean/product/StreamStage5/Proofs.lean#failed_wiring_keeps_both_ports",
+      "tools/lean/product/StreamStage5/Proofs.lean#failed_wiring_names_the_outlet_first",
+      "tools/lean/product/StreamStage5/Proofs.lean#free_port_search_exhausted_finds_nothing",
+      "tools/lean/product/StreamStage5/Proofs.lean#free_port_search_keeps_first",
+      "tools/lean/product/StreamStage5/Proofs.lean#free_port_search_picks_only_unwired",
+      "tools/lean/product/StreamStage5/Proofs.lean#port_is_numbered_iff_it_has_siblings",
+      "tools/lean/product/StreamStage5/Proofs.lean#ports_of_a_stage_have_different_names",
+      "tools/lean/product/StreamStage5/Proofs.lean#wire_marks_unwired_port",
+      "tools/lean/product/StreamStage5/Proofs.lean#wire_rejects_already_wired"
+    ],
+    "scope": "Which of two ports an edge takes, which one a refusal names, that a refusal changes neither port and nothing that is wired later, when a port has a number in its name, and that a search for a free port keeps the first open one and otherwise finds nothing. The proofs hold for every slot, name, index and number of ports. The text of a name is tested, not proved."
   }
 }

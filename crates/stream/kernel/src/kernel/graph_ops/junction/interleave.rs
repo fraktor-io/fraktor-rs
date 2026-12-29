@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_domain::graph_ops::InterleaveCursor;
+use fraktor_stream_domain::graph_ops::{InterleaveCursor, PortName};
 
 use super::JunctionConfigError;
 use crate::kernel::{
@@ -140,6 +140,10 @@ impl<T: Send + 'static> GraphStage for Interleave<T> {
 
   fn outlet_count(&self) -> usize {
     1
+  }
+
+  fn inlet_name(&self, port: usize) -> PortName {
+    PortName::numbered("Interleave", "in", port)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

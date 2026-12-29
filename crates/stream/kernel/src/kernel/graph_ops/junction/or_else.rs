@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_domain::graph_ops::OrElseInput;
+use fraktor_stream_domain::graph_ops::{OrElseInput, PortName};
 
 use crate::kernel::{
   error::StreamError,
@@ -113,6 +113,10 @@ impl<T: Send + 'static> GraphStage for OrElse<T> {
 
   fn outlet_count(&self) -> usize {
     1
+  }
+
+  fn inlet_name(&self, port: usize) -> PortName {
+    PortName::new("OrElse", if port == 0 { "primary" } else { "secondary" })
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

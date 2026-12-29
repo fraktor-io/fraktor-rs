@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::marker::PhantomData;
 
-use fraktor_stream_domain::graph_ops::ConcatCursor;
+use fraktor_stream_domain::graph_ops::{ConcatCursor, PortName};
 
 use super::JunctionConfigError;
 use crate::kernel::{
@@ -116,6 +116,10 @@ impl<T: Send + 'static> GraphStage for Concat<T> {
 
   fn outlet_count(&self) -> usize {
     1
+  }
+
+  fn inlet_name(&self, port: usize) -> PortName {
+    PortName::numbered("Concat", "in", port)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

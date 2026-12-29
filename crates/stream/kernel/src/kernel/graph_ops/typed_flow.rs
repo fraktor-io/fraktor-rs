@@ -20,6 +20,8 @@ use alloc::vec::Vec;
 use core::any::type_name;
 
 use super::{GraphStage, StageRef};
+use fraktor_stream_domain::graph_ops::PortName;
+
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -66,6 +68,14 @@ impl<S: TypedFlowStage> GraphStage for TypedFlow<S> {
 
   fn outlet_count(&self) -> usize {
     1
+  }
+
+  fn inlet_name(&self, _port: usize) -> PortName {
+    PortName::of_stage::<S>("in", 0, 1)
+  }
+
+  fn outlet_name(&self, _port: usize) -> PortName {
+    PortName::of_stage::<S>("out", 0, 1)
   }
 
   fn shape(&self, stage: usize) -> Self::Shape {

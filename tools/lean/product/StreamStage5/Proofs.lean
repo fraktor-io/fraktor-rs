@@ -4,16 +4,19 @@ stage 5A Quint specifications:
 
 | Theorem | Quint spec | Quint invariant / action |
 |---|---|---|
-| `wire_rejects_already_wired` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connectDuplicateRejected`, `noDoubleWireAccepted` |
-| `wire_marks_unwired_port` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connectEdge00` |
-| `unexposed_unwired_port_is_unsettled` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `finalizeGraph`, `builtGraphHasNoHiddenUnwiredPorts` |
-| `wired_exposed_port_is_unsettled` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `finalizeGraph` (`not(in1Wired and in1Exposed)`), `builtGraphHasNoHiddenUnwiredPorts` |
-| `free_port_search_picks_only_unwired` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connectAutoFanIn`, `autoAllocNeverPicksWiredPort` |
-| `free_port_search_keeps_first` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connectAutoFanIn` (lowest free index) |
-| `free_port_search_exhausted_rejects` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connectAutoExhaustedRejected` |
-| `finalize_built_iff_all_settled` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `finalizeGraph`, `builtGraphHasNoHiddenUnwiredPorts` |
-| `failed_wiring_rejects_builder` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connectDuplicateRejected` / `connectAutoExhaustedRejected` |
-| `rejected_builder_stays_rejected` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `buildStatus == 2` is terminal |
+| `wire_rejects_already_wired` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `addEdge`, `everyWireTakesTwoPorts` |
+| `wire_marks_unwired_port` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `addEdge` |
+| `connect_succeeds_iff_both_ports_are_open` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `addEdge`, `refusalsAreAboutTheirPorts` |
+| `connect_wires_both_ports` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `addEdge`, `everyWireTakesTwoPorts` |
+| `failed_wiring_keeps_both_ports` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `addEdge`, `refusalsAreAboutTheirPorts` |
+| `failed_wiring_names_the_outlet_first` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `addEdge`, `refusalsAreAboutTheirPorts` |
+| `builder_stays_usable_after_failed_wiring` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `wiringGoesOnAfterEveryRefusalTest`, `mutantPoisonedTest` |
+| `port_is_settled_iff_wired_or_exposed_alone` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `exposesTheOpenPorts`, `onlyOpenPortsAreExposed` |
+| `port_is_numbered_iff_it_has_siblings` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `Outlet`, `Inlet` (`MergeIn0`, `MergeIn1`) |
+| `ports_of_a_stage_have_different_names` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `Outcome` (`OutletTaken`, `InletTaken`) |
+| `free_port_search_picks_only_unwired` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `intoMerge`, `outOfBroadcast`, `theLowestFreePortIsTaken` |
+| `free_port_search_keeps_first` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `theLowestFreePortIsTaken` |
+| `free_port_search_exhausted_finds_nothing` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `searchesFailOnlyWithoutAFreePort` |
 | `broadcast_non_eager_requires_eager_cancel` | `crates/stream/kernel/specs/interface/fanout_routing_contract.qnt` | `init` (`port1NonEager` only with `eagerCancel`) |
 | `broadcast_eager_cancel_respects_non_eager_mask` | `crates/stream/kernel/specs/interface/fanout_routing_contract.qnt` | `bcastCancel1`, `bcastEagerCancelRespectsNonEagerMask` |
 | `broadcast_eager_finish_cancels` | `crates/stream/kernel/specs/interface/fanout_routing_contract.qnt` | `bcastCancel1`, `bcastEagerCancelRespectsNonEagerMask` |
@@ -43,8 +46,8 @@ stage 5A Quint specifications:
 | `or_else_open_primary_remains_selected` | `crates/stream/kernel/specs/interface/concat_interleave_orelse_contract.qnt` | `orElsePrimaryPush` |
 | `wire_tap_observer_does_not_control_upstream` | `crates/stream/kernel/specs/interface/fanout_routing_contract.qnt` | `wireTapTapCancel`, `wireTapNeverCancelsMainOnTapClose` |
 | `wire_tap_main_controls_upstream` | `crates/stream/kernel/specs/interface/fanout_routing_contract.qnt` | `wireTapMainPull` |
-| `port_bounds_accepts_in_range` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connectEdge00` (in-range stage/port bounds) |
-| `port_bounds_rejects_out_of_range` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `UnknownPort` out-of-range guard |
+| `port_bounds_accepts_in_range` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connect` (the ports of the builder only) |
+| `port_bounds_rejects_out_of_range` | `crates/stream/kernel/specs/interface/graph_dsl_topology_contract.qnt` | `connect` (a handle of another builder is outside `OUTLETS` and `INLETS`) |
 | `mat_owner_check_accepts_same_owner` | `crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt` | `createSlot0`, `mapSideBranch`, `discardSideBranch` (same builder owner) |
 | `mat_owner_check_rejects_foreign_owner` | `crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt` | `ForeignMatValue` cross-builder guard |
 | `mat_owner_reindex_shifts_by_offset` | `crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt` | `add_partial_with_attributes` slot/node offset preservation |
@@ -58,7 +61,7 @@ open Aeneas Aeneas.Std Result fraktor_stream_domain
 
 abbrev PortSlot := graph_ops.port_slot.PortSlot
 abbrev FreePortSearch := graph_ops.free_port_search.FreePortSearch
-abbrev GraphBuildStatus := graph_ops.graph_build_status.GraphBuildStatus
+abbrev PortName := graph_ops.port_name.PortName
 abbrev GraphWiringError := graph_ops.graph_wiring_error.GraphWiringError
 abbrev BroadcastCancelPolicy := graph_ops.broadcast_cancel_policy.BroadcastCancelPolicy
 abbrev BroadcastDemand := graph_ops.broadcast_demand.BroadcastDemand
@@ -71,29 +74,115 @@ abbrev ConcatCursor := graph_ops.concat_cursor.ConcatCursor
 abbrev InterleaveCursor := graph_ops.interleave_cursor.InterleaveCursor
 
 -- ============================================================================
--- 1. GraphDSL wiring (`graph_dsl_topology.qnt`)
+-- 1. GraphDSL wiring (`graph_dsl_topology_contract.qnt`)
 -- ============================================================================
 
-/- Informal: wiring a port that is already wired is rejected with `AlreadyWired`. -/
-theorem wire_rejects_already_wired (s : PortSlot) (h : s.wired = true) :
-    graph_ops.port_slot.PortSlot.wire s = ok (.Err .AlreadyWired) := by
+/- Informal: wiring a port that is already wired is refused, and the error names that port
+(`Graph.scala:1718-1721`). -/
+theorem wire_rejects_already_wired (s : PortSlot) (n : PortName) (h : s.wired = true) :
+    graph_ops.port_slot.PortSlot.wire s n = ok (.Err (.AlreadyWired n)) := by
   simp [graph_ops.port_slot.PortSlot.wire, h]
 
 /- Informal: wiring an unwired port marks it wired and keeps its exposure. -/
-theorem wire_marks_unwired_port (s : PortSlot) (h : s.wired = false) :
-    graph_ops.port_slot.PortSlot.wire s = ok (.Ok { s with wired := true }) := by
+theorem wire_marks_unwired_port (s : PortSlot) (n : PortName) (h : s.wired = false) :
+    graph_ops.port_slot.PortSlot.wire s n = ok (.Ok { s with wired := true }) := by
   simp [graph_ops.port_slot.PortSlot.wire, h]
 
-/- Informal: a port that is neither wired nor exposed blocks finalization. -/
-theorem unexposed_unwired_port_is_unsettled :
-    graph_ops.port_slot.PortSlot.is_settled { wired := false, exposed := false } = ok false := by
-  simp [graph_ops.port_slot.PortSlot.is_settled]
+/- Informal: an edge is added exactly when neither of its ports has one (`Graph.scala:1711-1723`). -/
+theorem connect_succeeds_iff_both_ports_are_open (o i : PortSlot) (on «in» : PortName) :
+    (∃ o' i', graph_ops.port_slot.PortSlot.connect (o, on) (i, «in») = ok (o', i', .Ok ())) ↔
+      o.wired = false ∧ i.wired = false := by
+  cases ho : o.wired <;> cases hi : i.wired <;>
+    simp [graph_ops.port_slot.PortSlot.connect, graph_ops.port_slot.PortSlot.wire, ho, hi]
 
-/- Informal: an exposed port that is also wired blocks finalization: the shape must expose open
-ports only. -/
-theorem wired_exposed_port_is_unsettled :
-    graph_ops.port_slot.PortSlot.is_settled { wired := true, exposed := true } = ok false := by
-  simp [graph_ops.port_slot.PortSlot.is_settled]
+/- Informal: an added edge takes both of its ports and changes nothing else about them
+(`Graph.scala:1713-1715`). -/
+theorem connect_wires_both_ports (o i o' i' : PortSlot) (on «in» : PortName)
+    (h : graph_ops.port_slot.PortSlot.connect (o, on) (i, «in») = ok (o', i', .Ok ())) :
+    o' = { o with wired := true } ∧ i' = { i with wired := true } := by
+  revert h
+  cases ho : o.wired <;> cases hi : i.wired <;>
+    simp [graph_ops.port_slot.PortSlot.connect, graph_ops.port_slot.PortSlot.wire, ho, hi]
+  intro h1 h2
+  exact ⟨h1.symm, h2.symm⟩
+
+/- Informal: a refused edge changes neither of its ports: Pekko assigns `traversalBuilder` only
+after `wire` returned (`Graph.scala:1713-1716`). -/
+theorem failed_wiring_keeps_both_ports (o i o' i' : PortSlot) (on «in» : PortName)
+    (e : GraphWiringError)
+    (h : graph_ops.port_slot.PortSlot.connect (o, on) (i, «in») = ok (o', i', .Err e)) :
+    o' = o ∧ i' = i := by
+  revert h
+  cases ho : o.wired <;> cases hi : i.wired <;>
+    simp [graph_ops.port_slot.PortSlot.connect, graph_ops.port_slot.PortSlot.wire, ho, hi] <;>
+    (intro h1 h2 _; exact ⟨h1.symm, h2.symm⟩)
+
+/- Informal: the refusal names the outlet if that is taken, and the inlet only otherwise
+(`Graph.scala:1718-1721`). -/
+theorem failed_wiring_names_the_outlet_first (o i o' i' : PortSlot) (on «in» : PortName)
+    (e : GraphWiringError)
+    (h : graph_ops.port_slot.PortSlot.connect (o, on) (i, «in») = ok (o', i', .Err e)) :
+    (o.wired = true ∧ e = .AlreadyWired on) ∨
+      (o.wired = false ∧ i.wired = true ∧ e = .AlreadyWired «in») := by
+  revert h
+  cases ho : o.wired <;> cases hi : i.wired <;>
+    simp [graph_ops.port_slot.PortSlot.connect, graph_ops.port_slot.PortSlot.wire, ho, hi] <;>
+    (intro _ _ h3; exact h3.symm)
+
+/- Informal: after a refused edge the builder goes on (`ReverseArrowSpec.scala:191-204`): whatever
+edge comes next at either port, to any other port, gives what it would have given without the
+refusal, and it is added whenever its two ports are open. -/
+theorem builder_stays_usable_after_failed_wiring (o i o' i' p : PortSlot)
+    (on «in» pn : PortName) (e : GraphWiringError)
+    (h : graph_ops.port_slot.PortSlot.connect (o, on) (i, «in») = ok (o', i', .Err e)) :
+    graph_ops.port_slot.PortSlot.connect (o', on) (p, pn) =
+        graph_ops.port_slot.PortSlot.connect (o, on) (p, pn) ∧
+      graph_ops.port_slot.PortSlot.connect (p, pn) (i', «in») =
+        graph_ops.port_slot.PortSlot.connect (p, pn) (i, «in») ∧
+      (o.wired = false → p.wired = false →
+        ∃ o'' p'', graph_ops.port_slot.PortSlot.connect (o', on) (p, pn) = ok (o'', p'', .Ok ())) ∧
+      (p.wired = false → i.wired = false →
+        ∃ p'' i'', graph_ops.port_slot.PortSlot.connect (p, pn) (i', «in») = ok (p'', i'', .Ok ())) := by
+  obtain ⟨rfl, rfl⟩ := failed_wiring_keeps_both_ports o i o' i' on «in» e h
+  exact ⟨rfl, rfl, fun ho hp => (connect_succeeds_iff_both_ports_are_open _ _ _ _).2 ⟨ho, hp⟩,
+    fun hp hi => (connect_succeeds_iff_both_ports_are_open _ _ _ _).2 ⟨hp, hi⟩⟩
+
+/- Informal: a port lets the graph be built exactly when it is wired or in the shape, and not both:
+the shape has the open ports and no others (`Graph.scala:1795-1821`). -/
+theorem port_is_settled_iff_wired_or_exposed_alone (s : PortSlot) :
+    graph_ops.port_slot.PortSlot.is_settled s = ok true ↔ (s.wired = true ↔ s.exposed = false) := by
+  rcases s with ⟨wired, exposed⟩
+  cases wired <;> cases exposed <;> simp [graph_ops.port_slot.PortSlot.is_settled]
+
+/- Informal: a port has a number in its name exactly when the stage has more such ports, as `Merge`
+does (`Graph.scala:106`) and `Map` does not (`Ops.scala:61-62`). -/
+theorem port_is_numbered_iff_it_has_siblings (owner port : Str) (index count : Usize) :
+    ∃ n, graph_ops.port_name.PortName.among owner port index count = ok n ∧
+      n.owner = owner ∧ n.port = port ∧
+      (1 < count.val → n.index = some index) ∧ (count.val ≤ 1 → n.index = none) := by
+  unfold graph_ops.port_name.PortName.among
+  by_cases h : count > 1#usize
+  · refine ⟨_, by simp [h, graph_ops.port_name.PortName.numbered]; rfl, rfl, rfl, ?_, ?_⟩
+    · intro _; rfl
+    · intro hle; scalar_tac
+  · refine ⟨_, by simp [h, graph_ops.port_name.PortName.new]; rfl, rfl, rfl, ?_, ?_⟩
+    · intro hlt; scalar_tac
+    · intro _; rfl
+
+/- Informal: no two ports of one stage share a name, so a refusal tells which port is taken. -/
+theorem ports_of_a_stage_have_different_names (owner port : Str) (i j count : Usize)
+    (hi : i.val < count.val) (hj : j.val < count.val) (hij : i ≠ j) :
+    graph_ops.port_name.PortName.among owner port i count ≠
+      graph_ops.port_name.PortName.among owner port j count := by
+  have hlt : 1 < count.val := by scalar_tac
+  obtain ⟨n, hn, -, -, hin, -⟩ := port_is_numbered_iff_it_has_siblings owner port i count
+  obtain ⟨m, hm, -, -, him, -⟩ := port_is_numbered_iff_it_has_siblings owner port j count
+  rw [hn, hm]
+  intro h
+  have hnm : n = m := by simpa using h
+  have := hin hlt
+  rw [hnm, him hlt] at this
+  exact hij (by simpa using this.symm)
 
 /- Informal: the first port a search picks is unwired, and its index is the offered one. -/
 theorem free_port_search_picks_only_unwired (s s' : FreePortSearch) (i : Usize) (slot : PortSlot)
@@ -110,31 +199,11 @@ theorem free_port_search_keeps_first (s : FreePortSearch) (i : Usize) (slot : Po
     graph_ops.free_port_search.FreePortSearch.offer s i slot = ok s := by
   simp [graph_ops.free_port_search.FreePortSearch.offer, h]
 
-/- Informal: when every offered port is wired, automatic allocation fails with `NoFreePort`. -/
-theorem free_port_search_exhausted_rejects (i : Usize) :
-    graph_ops.free_port_search.FreePortSearch.result { found := false, index := i } =
-      ok (.Err .NoFreePort) := by
+/- Informal: a search to which every offered port was wired finds nothing, whatever index it
+holds; the caller names the junction (`Graph.scala:1832,1840`). -/
+theorem free_port_search_exhausted_finds_nothing (i : Usize) :
+    graph_ops.free_port_search.FreePortSearch.result { found := false, index := i } = ok none := by
   simp [graph_ops.free_port_search.FreePortSearch.result]
-
-/- Informal: a building graph is built exactly when every port is settled. -/
-theorem finalize_built_iff_all_settled (b : Bool) :
-    graph_ops.graph_build_status.GraphBuildStatus.finalize .Building b = ok .Built ↔ b = true := by
-  cases b <;> simp [graph_ops.graph_build_status.GraphBuildStatus.finalize]
-
-/- Informal: a failed wiring step rejects a building graph. -/
-theorem failed_wiring_rejects_builder :
-    graph_ops.graph_build_status.GraphBuildStatus.after_step .Building false = ok .Rejected := by
-  simp [graph_ops.graph_build_status.GraphBuildStatus.after_step]
-
-/- Informal: a rejected builder stays rejected and refuses further wiring. -/
-theorem rejected_builder_stays_rejected (step finalized : Bool) :
-    graph_ops.graph_build_status.GraphBuildStatus.after_step .Rejected step = ok .Rejected ∧
-    graph_ops.graph_build_status.GraphBuildStatus.finalize .Rejected finalized = ok .Rejected ∧
-    graph_ops.graph_build_status.GraphBuildStatus.ensure_building .Rejected =
-      ok (.Err .BuilderRejected) := by
-  simp [graph_ops.graph_build_status.GraphBuildStatus.after_step,
-    graph_ops.graph_build_status.GraphBuildStatus.finalize,
-    graph_ops.graph_build_status.GraphBuildStatus.ensure_building]
 
 -- ============================================================================
 -- 2. Fan-out routing (`fanout_routing.qnt`)

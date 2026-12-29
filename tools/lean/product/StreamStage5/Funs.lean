@@ -305,70 +305,15 @@ def graph_ops.free_port_search.FreePortSearch.offer
        else ok { found := true, index }
 
 /-- [fraktor_stream_domain::graph_ops::free_port_search::{fraktor_stream_domain::graph_ops::free_port_search::FreePortSearch}::result]:
-    Source: 'crates/stream/domain/src/graph_ops/free_port_search.rs', lines 52:2-58:3
+    Source: 'crates/stream/domain/src/graph_ops/free_port_search.rs', lines 48:2-54:3
     Visibility: public -/
 def graph_ops.free_port_search.FreePortSearch.result
   (self : graph_ops.free_port_search.FreePortSearch) :
-  Result (core.result.Result Std.Usize
-    graph_ops.graph_wiring_error.GraphWiringError)
+  Result (Option Std.Usize)
   := do
   if self.found
-  then ok (core.result.Result.Ok self.index)
-  else
-    ok (core.result.Result.Err
-      graph_ops.graph_wiring_error.GraphWiringError.NoFreePort)
-
-/-- [fraktor_stream_domain::graph_ops::graph_build_status::{fraktor_stream_domain::graph_ops::graph_build_status::GraphBuildStatus}::ensure_building]:
-    Source: 'crates/stream/domain/src/graph_ops/graph_build_status.rs', lines 39:2-44:3
-    Visibility: public -/
-def graph_ops.graph_build_status.GraphBuildStatus.ensure_building
-  (self : graph_ops.graph_build_status.GraphBuildStatus) :
-  Result (core.result.Result Unit
-    graph_ops.graph_wiring_error.GraphWiringError)
-  := do
-  match self with
-  | graph_ops.graph_build_status.GraphBuildStatus.Building =>
-    ok (core.result.Result.Ok ())
-  | graph_ops.graph_build_status.GraphBuildStatus.Built =>
-    ok (core.result.Result.Err
-      graph_ops.graph_wiring_error.GraphWiringError.BuilderRejected)
-  | graph_ops.graph_build_status.GraphBuildStatus.Rejected =>
-    ok (core.result.Result.Err
-      graph_ops.graph_wiring_error.GraphWiringError.BuilderRejected)
-
-/-- [fraktor_stream_domain::graph_ops::graph_build_status::{fraktor_stream_domain::graph_ops::graph_build_status::GraphBuildStatus}::after_step]:
-    Source: 'crates/stream/domain/src/graph_ops/graph_build_status.rs', lines 48:2-60:3
-    Visibility: public -/
-def graph_ops.graph_build_status.GraphBuildStatus.after_step
-  (self : graph_ops.graph_build_status.GraphBuildStatus) (ok1 : Bool) :
-  Result graph_ops.graph_build_status.GraphBuildStatus
-  := do
-  match self with
-  | graph_ops.graph_build_status.GraphBuildStatus.Building =>
-    if ok1
-    then ok graph_ops.graph_build_status.GraphBuildStatus.Building
-    else ok graph_ops.graph_build_status.GraphBuildStatus.Rejected
-  | graph_ops.graph_build_status.GraphBuildStatus.Built =>
-    ok graph_ops.graph_build_status.GraphBuildStatus.Built
-  | graph_ops.graph_build_status.GraphBuildStatus.Rejected =>
-    ok graph_ops.graph_build_status.GraphBuildStatus.Rejected
-
-/-- [fraktor_stream_domain::graph_ops::graph_build_status::{fraktor_stream_domain::graph_ops::graph_build_status::GraphBuildStatus}::finalize]:
-    Source: 'crates/stream/domain/src/graph_ops/graph_build_status.rs', lines 64:2-76:3
-    Visibility: public -/
-def graph_ops.graph_build_status.GraphBuildStatus.finalize
-  (self : graph_ops.graph_build_status.GraphBuildStatus) (all_settled : Bool) :
-  Result graph_ops.graph_build_status.GraphBuildStatus
-  := do
-  match self with
-  | graph_ops.graph_build_status.GraphBuildStatus.Building =>
-    if all_settled
-    then ok graph_ops.graph_build_status.GraphBuildStatus.Built
-    else ok graph_ops.graph_build_status.GraphBuildStatus.Rejected
-  | graph_ops.graph_build_status.GraphBuildStatus.Built =>
-    ok graph_ops.graph_build_status.GraphBuildStatus.Built
-  | graph_ops.graph_build_status.GraphBuildStatus.Rejected =>
-    ok graph_ops.graph_build_status.GraphBuildStatus.Rejected
+  then ok (some self.index)
+  else ok none
 
 /-- [fraktor_stream_domain::graph_ops::interleave_cursor::{fraktor_stream_domain::graph_ops::interleave_cursor::InterleaveCursor}::new]:
     Source: 'crates/stream/domain/src/graph_ops/interleave_cursor.rs', lines 43:2-51:3
@@ -554,6 +499,40 @@ def graph_ops.port_bounds.PortBounds.check
     ok (core.result.Result.Err
       graph_ops.graph_wiring_error.GraphWiringError.UnknownPort)
 
+/-- [fraktor_stream_domain::graph_ops::port_name::{fraktor_stream_domain::graph_ops::port_name::PortName}::new]:
+    Source: 'crates/stream/domain/src/graph_ops/port_name.rs', lines 36:2-38:3
+    Visibility: public -/
+def graph_ops.port_name.PortName.new
+  (owner : Str) (port : Str) : Result graph_ops.port_name.PortName := do
+  ok { owner, port, index := none }
+
+/-- [fraktor_stream_domain::graph_ops::port_name::{fraktor_stream_domain::graph_ops::port_name::PortName}::numbered]:
+    Source: 'crates/stream/domain/src/graph_ops/port_name.rs', lines 42:2-44:3
+    Visibility: public -/
+def graph_ops.port_name.PortName.numbered
+  (owner : Str) (port : Str) (index : Std.Usize) :
+  Result graph_ops.port_name.PortName
+  := do
+  ok { owner, port, index := (some index) }
+
+/-- [fraktor_stream_domain::graph_ops::port_name::{fraktor_stream_domain::graph_ops::port_name::PortName}::among]:
+    Source: 'crates/stream/domain/src/graph_ops/port_name.rs', lines 48:2-54:3
+    Visibility: public -/
+def graph_ops.port_name.PortName.among
+  (owner : Str) (port : Str) (index : Std.Usize) (count : Std.Usize) :
+  Result graph_ops.port_name.PortName
+  := do
+  if count > 1#usize
+  then graph_ops.port_name.PortName.numbered owner port index
+  else graph_ops.port_name.PortName.new owner port
+
+/-- [fraktor_stream_domain::graph_ops::port_name::{fraktor_stream_domain::graph_ops::port_name::PortName}::owner]:
+    Source: 'crates/stream/domain/src/graph_ops/port_name.rs', lines 71:2-73:3
+    Visibility: public -/
+def graph_ops.port_name.PortName.impl.owner
+  (self : graph_ops.port_name.PortName) : Result Str := do
+  ok self.owner
+
 /-- [fraktor_stream_domain::graph_ops::port_slot::{fraktor_stream_domain::graph_ops::port_slot::PortSlot}::new]:
     Source: 'crates/stream/domain/src/graph_ops/port_slot.rs', lines 33:2-35:3
     Visibility: public -/
@@ -565,18 +544,41 @@ def graph_ops.port_slot.PortSlot.new
     Source: 'crates/stream/domain/src/graph_ops/port_slot.rs', lines 42:2-48:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.wire
-  (self : graph_ops.port_slot.PortSlot) :
+  (self : graph_ops.port_slot.PortSlot)
+  («name» : graph_ops.port_name.PortName) :
   Result (core.result.Result graph_ops.port_slot.PortSlot
     graph_ops.graph_wiring_error.GraphWiringError)
   := do
   if self.wired
   then
     ok (core.result.Result.Err
-      graph_ops.graph_wiring_error.GraphWiringError.AlreadyWired)
+      (graph_ops.graph_wiring_error.GraphWiringError.AlreadyWired «name»))
   else ok (core.result.Result.Ok { self with wired := true })
 
+/-- [fraktor_stream_domain::graph_ops::port_slot::{fraktor_stream_domain::graph_ops::port_slot::PortSlot}::connect]:
+    Source: 'crates/stream/domain/src/graph_ops/port_slot.rs', lines 55:2-63:3
+    Visibility: public -/
+def graph_ops.port_slot.PortSlot.connect
+  («from» : (graph_ops.port_slot.PortSlot × graph_ops.port_name.PortName))
+  («to» : (graph_ops.port_slot.PortSlot × graph_ops.port_name.PortName)) :
+  Result (graph_ops.port_slot.PortSlot × graph_ops.port_slot.PortSlot ×
+    (core.result.Result Unit graph_ops.graph_wiring_error.GraphWiringError))
+  := do
+  let (ps, pn) := «from»
+  let (ps1, pn1) := «to»
+  let r ← graph_ops.port_slot.PortSlot.wire ps pn
+  match r with
+  | core.result.Result.Ok outlet =>
+    let r1 ← graph_ops.port_slot.PortSlot.wire ps1 pn1
+    match r1 with
+    | core.result.Result.Ok inlet =>
+      ok (outlet, inlet, core.result.Result.Ok ())
+    | core.result.Result.Err error =>
+      ok (ps, ps1, core.result.Result.Err error)
+  | core.result.Result.Err error => ok (ps, ps1, core.result.Result.Err error)
+
 /-- [fraktor_stream_domain::graph_ops::port_slot::{fraktor_stream_domain::graph_ops::port_slot::PortSlot}::expose]:
-    Source: 'crates/stream/domain/src/graph_ops/port_slot.rs', lines 52:2-54:3
+    Source: 'crates/stream/domain/src/graph_ops/port_slot.rs', lines 67:2-69:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.expose
   (self : graph_ops.port_slot.PortSlot) :
@@ -585,7 +587,7 @@ def graph_ops.port_slot.PortSlot.expose
   ok { self with exposed := true }
 
 /-- [fraktor_stream_domain::graph_ops::port_slot::{fraktor_stream_domain::graph_ops::port_slot::PortSlot}::is_settled]:
-    Source: 'crates/stream/domain/src/graph_ops/port_slot.rs', lines 60:2-62:3
+    Source: 'crates/stream/domain/src/graph_ops/port_slot.rs', lines 75:2-77:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.is_settled
   (self : graph_ops.port_slot.PortSlot) : Result Bool := do

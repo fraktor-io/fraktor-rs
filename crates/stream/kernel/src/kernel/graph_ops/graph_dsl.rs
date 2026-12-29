@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 use core::any::type_name;
 
 use fraktor_stream_domain::graph_ops::{
-  FreePortSearch, GraphBuildStatus, GraphWiringError, MatOwnerCheck, PortBounds, PortSlot,
+  FreePortSearch, GraphWiringError, MatOwnerCheck, PortBounds, PortName, PortSlot,
 };
 use portable_atomic::{AtomicUsize, Ordering};
 
@@ -41,13 +41,15 @@ static NEXT_BUILDER_ID: AtomicUsize = AtomicUsize::new(1);
 
 /// Mutable builder that records stages, wiring, and deferred materialized-value operations as the
 /// steps of one traversal, then finalizes into a reusable [`PartialGraph`] or [`ClosedGraph`].
+///
+/// A wiring that fails returns its error and leaves every port and wire as it was, so the builder can go
+/// on after it (`Builder.addEdge`, `Graph.scala:1711-1723`).
 pub struct GraphDsl {
   builder_id: usize,
   nodes: Vec<StageNode>,
   /// Holds the [`MatSlots`] of this builder as its only materialized value.
   traversal: TraversalBuilder,
   slot_count: usize,
-  status: GraphBuildStatus,
   top_level_items: usize,
   root_attributes: Attributes,
 }
@@ -65,20 +67,9 @@ impl GraphDsl {
       nodes: Vec::new(),
       traversal,
       slot_count: 0,
-      status: GraphBuildStatus::Building,
       top_level_items: 0,
       root_attributes: Attributes::none(),
     }
-  }
-
-  /// Returns the build status.
-  #[must_use]
-  pub const fn status(&self) -> GraphBuildStatus {
-    self.status
-  }
-
-  pub(crate) fn reject(&mut self) {
-    self.status = self.status.after_step(false);
   }
 
   /// Returns the number of stages added so far.
@@ -93,7 +84,7 @@ impl GraphDsl {
     self
       .nodes
       .get(inlet.stage())
-      .is_some_and(|node| inlet.port() < node.inlet_count() && node.inlet_slot(inlet.port()).wired)
+      .is_some_and(|node| inlet.port() < node.inlet_count() && node.inlet(inlet.port()).0.wired)
   }
 
   /// Returns `true` when outlet `outlet` is wired.
@@ -102,7 +93,7 @@ impl GraphDsl {
     self
       .nodes
       .get(outlet.stage())
-      .is_some_and(|node| outlet.port() < node.outlet_count() && node.outlet_slot(outlet.port()).wired)
+      .is_some_and(|node| outlet.port() < node.outlet_count() && node.outlet(outlet.port()).0.wired)
   }
 
   /// Adds `stage`, records discarding its materialized value after creation, and returns its shape
@@ -155,7 +146,12 @@ impl GraphDsl {
     let index = self.nodes.len();
     let shape = stage_ref.shape(index);
     let (inlets, outlets) = (stage_ref.inlet_count(), stage_ref.outlet_count());
-    self.nodes.push(StageNode::new(inlets, outlets, self.traversal.in_slots(), self.traversal.out_slots()));
+    self.nodes.push(StageNode::new(
+      (0..inlets).map(|port| stage_ref.inlet_name(port)),
+      (0..outlets).map(|port| stage_ref.outlet_name(port)),
+      self.traversal.in_slots(),
+      self.traversal.out_slots(),
+    ));
     let mut atomic = TraversalBuilder::atomic(index, inlets, outlets, move |ins, outs, cx| {
       let (mut logic, mat) = stage_ref.create_logic_and_materialized_value(ins, outs, cx)?;
       logic.complete_with(type_name::<G>(), cx.inherited());
@@ -165,17 +161,17 @@ impl GraphDsl {
     (shape, self.import_module(atomic))
   }
 
-  /// Adds a source module, whose publisher emits elements of type `Out`.
-  pub(crate) fn add_source_module<Out, M>(&mut self, module: SourceModule) -> (Outlet<Out>, Mat<M>) {
+  /// Adds a source module, whose publisher emits elements of type `Out`, with the outlet `name`.
+  pub(crate) fn add_source_module<Out, M>(&mut self, name: PortName, module: SourceModule) -> (Outlet<Out>, Mat<M>) {
     let index = self.nodes.len();
-    self.nodes.push(StageNode::new(0, 1, self.traversal.in_slots(), self.traversal.out_slots()));
+    self.nodes.push(StageNode::new([], [name], self.traversal.in_slots(), self.traversal.out_slots()));
     (Outlet::new(index, 0), self.import_module(TraversalBuilder::source_module(module)))
   }
 
-  /// Adds a sink module, which takes a publisher of elements of type `In`.
-  pub(crate) fn add_sink_module<In, M>(&mut self, module: SinkModule) -> (Inlet<In>, Mat<M>) {
+  /// Adds a sink module, which takes a publisher of elements of type `In`, with the inlet `name`.
+  pub(crate) fn add_sink_module<In, M>(&mut self, name: PortName, module: SinkModule) -> (Inlet<In>, Mat<M>) {
     let index = self.nodes.len();
-    self.nodes.push(StageNode::new(1, 0, self.traversal.in_slots(), self.traversal.out_slots()));
+    self.nodes.push(StageNode::new([name], [], self.traversal.in_slots(), self.traversal.out_slots()));
     (Inlet::new(index, 0), self.import_module(TraversalBuilder::sink_module(module)))
   }
 
@@ -291,8 +287,7 @@ impl GraphDsl {
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError::BuilderRejected`] if an earlier error rejected the builder, and
-  /// [`GraphWiringError::ForeignMatValue`] if `mat` belongs to another builder.
+  /// Returns [`GraphWiringError::ForeignMatValue`] if `mat` belongs to another builder.
   pub fn materialized_value<M: Clone + Send + 'static>(
     &mut self,
     mat: Mat<M>,
@@ -326,12 +321,7 @@ impl GraphDsl {
     self.top_level_items += 1;
     self.root_attributes = if self.top_level_items == 1 { combined_attrs.clone() } else { Attributes::none() };
     let (in_slots, out_slots) = (self.traversal.in_slots(), self.traversal.out_slots());
-    for node in &graph.nodes {
-      match node.embedded(in_slots, out_slots) {
-        | Some(node) => self.nodes.push(node),
-        | None => self.reject(),
-      }
-    }
+    self.nodes.extend(graph.nodes.iter().map(|node| node.embedded(in_slots, out_slots)));
     let mut traversal = graph.traversal.clone();
     traversal.set_attributes(combined_attrs);
     let slot = self.import(traversal);
@@ -446,78 +436,96 @@ impl GraphDsl {
     ReversePortOps::new(self, inlet)
   }
 
-  /// Wires `from` to `to`, rejecting the builder when either port does not exist or is already
-  /// wired (`Graph.scala:1711-1725`).
+  /// Wires `from` to `to` (`Builder.addEdge`, `Graph.scala:1711-1723`).
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError`] if the builder was rejected, either port is out of bounds, or
-  /// either port is already wired.
+  /// Returns [`GraphWiringError::AlreadyWired`] with the name of the port that is already wired, the
+  /// outlet if both are, and [`GraphWiringError::UnknownPort`] for a port that this builder does not
+  /// have. No port changes then, and the builder accepts further wiring.
   pub fn connect<T>(&mut self, from: Outlet<T>, to: Inlet<T>) -> Result<(), GraphWiringError> {
-    self.status.ensure_building()?;
-    let wired = self.wire_pair(from.stage(), from.port(), to.stage(), to.port());
-    self.status = self.status.after_step(wired.is_ok());
+    self.check_outlet_bounds(from.stage(), from.port())?;
+    let outlet = self.nodes[from.stage()].outlet(from.port());
+    if let Err(unknown) = self.check_inlet_bounds(to.stage(), to.port()) {
+      return outlet.0.wire(outlet.1).and(Err(unknown));
+    }
+    let inlet = self.nodes[to.stage()].inlet(to.port());
+    let (out_slot, in_slot, wired) = PortSlot::connect(outlet, inlet);
+    if wired.is_ok() {
+      let wire = (self.nodes[from.stage()].out_slot(from.port()), self.nodes[to.stage()].in_slot(to.port()));
+      self.traversal.wire_out(wire.0, wire.1).map_err(|_| GraphWiringError::AlreadyWired(outlet.1))?;
+    }
+    self.nodes[from.stage()].set_outlet_slot(from.port(), out_slot);
+    self.nodes[to.stage()].set_inlet_slot(to.port(), in_slot);
     wired
   }
 
-  /// Wires `from` to the lowest free inlet of `junction` (`~>` auto allocation,
-  /// `Graph.scala:1865-1920`).
+  /// Wires `from` to the lowest free inlet of `junction` (`outlet ~> fanIn`,
+  /// `Graph.scala:1858-1867`).
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError`] if no free inlet exists or wiring fails.
+  /// Returns [`GraphWiringError::NoFreeInlet`] if every inlet of `junction` is wired, and otherwise
+  /// what [`connect`](Self::connect) returns. The builder accepts further wiring.
   pub fn connect_to_fan_in<T>(
     &mut self,
     from: Outlet<T>,
     junction: &UniformFanInShape<T>,
   ) -> Result<Inlet<T>, GraphWiringError> {
-    self.status.ensure_building()?;
-    let mut search = FreePortSearch::new();
-    for (index, inlet) in junction.inlets().iter().enumerate() {
-      if let Err(err) = self.check_inlet_bounds(inlet.stage(), inlet.port()) {
-        self.status = self.status.after_step(false);
-        return Err(err);
-      }
-      search = search.offer(index, self.nodes[inlet.stage()].inlet_slot(inlet.port()));
-    }
-    let picked = search.result().map(|index| junction.in_port(index));
-    let outcome =
-      picked.and_then(|inlet| self.wire_pair(from.stage(), from.port(), inlet.stage(), inlet.port()).map(|()| inlet));
-    self.status = self.status.after_step(outcome.is_ok());
-    outcome
+    let inlet = self.free_inlet(junction)?;
+    self.connect(from, inlet).map(|()| inlet)
   }
 
-  /// Wires the lowest free outlet of `junction` to `to` (`<~` auto allocation,
-  /// `Graph.scala:1865-1920`).
+  /// Wires the lowest free outlet of `junction` to `to` (`inlet <~ fanOut`,
+  /// `Graph.scala:1902-1911`).
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError`] if no free outlet exists or wiring fails.
+  /// Returns [`GraphWiringError::NoFreeOutlet`] if every outlet of `junction` is wired, and otherwise
+  /// what [`connect`](Self::connect) returns. The builder accepts further wiring.
   pub fn connect_from_fan_out<T>(
     &mut self,
     junction: &UniformFanOutShape<T>,
     to: Inlet<T>,
   ) -> Result<Outlet<T>, GraphWiringError> {
-    self.status.ensure_building()?;
+    let outlet = self.free_outlet(junction)?;
+    self.connect(outlet, to).map(|()| outlet)
+  }
+
+  /// Returns the lowest free inlet of `junction` (`findIn`, `Graph.scala:1838-1843`).
+  pub(super) fn free_inlet<T>(&self, junction: &UniformFanInShape<T>) -> Result<Inlet<T>, GraphWiringError> {
+    let mut search = FreePortSearch::new();
+    for (index, inlet) in junction.inlets().iter().enumerate() {
+      self.check_inlet_bounds(inlet.stage(), inlet.port())?;
+      search = search.offer(index, self.nodes[inlet.stage()].inlet(inlet.port()).0);
+    }
+    if let Some(index) = search.result() {
+      return Ok(junction.in_port(index));
+    }
+    let hub = junction.outlet();
+    self.check_outlet_bounds(hub.stage(), hub.port())?;
+    Err(GraphWiringError::NoFreeInlet(self.nodes[hub.stage()].outlet(hub.port()).1.owner()))
+  }
+
+  /// Returns the lowest free outlet of `junction` (`findOut`, `Graph.scala:1830-1835`).
+  pub(super) fn free_outlet<T>(&self, junction: &UniformFanOutShape<T>) -> Result<Outlet<T>, GraphWiringError> {
     let mut search = FreePortSearch::new();
     for (index, outlet) in junction.outlets().iter().enumerate() {
-      if let Err(err) = self.check_outlet_bounds(outlet.stage(), outlet.port()) {
-        self.status = self.status.after_step(false);
-        return Err(err);
-      }
-      search = search.offer(index, self.nodes[outlet.stage()].outlet_slot(outlet.port()));
+      self.check_outlet_bounds(outlet.stage(), outlet.port())?;
+      search = search.offer(index, self.nodes[outlet.stage()].outlet(outlet.port()).0);
     }
-    let picked = search.result().map(|index| junction.out(index));
-    let outcome =
-      picked.and_then(|outlet| self.wire_pair(outlet.stage(), outlet.port(), to.stage(), to.port()).map(|()| outlet));
-    self.status = self.status.after_step(outcome.is_ok());
-    outcome
+    if let Some(index) = search.result() {
+      return Ok(junction.out(index));
+    }
+    let hub = junction.inlet();
+    self.check_inlet_bounds(hub.stage(), hub.port())?;
+    Err(GraphWiringError::NoFreeOutlet(self.nodes[hub.stage()].inlet(hub.port()).1.owner()))
   }
 
   /// Finalizes a reusable [`PartialGraph`] exposing `shape` and materializing `root`.
   ///
   /// Every port in `shape` must exist, be unwired, and appear at most once; every other port in
-  /// the builder must be wired (`Graph.scala:1795-1818`).
+  /// the builder must be wired (`Graph.scala:1795-1821`).
   ///
   /// # Errors
   ///
@@ -528,27 +536,24 @@ impl GraphDsl {
     shape: S,
     root: Mat<M>,
   ) -> Result<PartialGraph<S, M>, GraphWiringError> {
-    self.status.ensure_building()?;
     MatOwnerCheck::check_owner(self.builder_id, root.owner())?;
     for (stage, port) in shape.inlet_ports() {
       self.check_inlet_bounds(stage, port)?;
-      let slot = self.nodes[stage].inlet_slot(port);
+      let (slot, name) = self.nodes[stage].inlet(port);
       if slot.wired || slot.exposed {
-        self.status = self.status.finalize(false);
-        return Err(GraphWiringError::AlreadyWired);
+        return Err(GraphWiringError::AlreadyWired(name));
       }
       self.nodes[stage].set_inlet_slot(port, slot.expose());
     }
     for (stage, port) in shape.outlet_ports() {
       self.check_outlet_bounds(stage, port)?;
-      let slot = self.nodes[stage].outlet_slot(port);
+      let (slot, name) = self.nodes[stage].outlet(port);
       if slot.wired || slot.exposed {
-        self.status = self.status.finalize(false);
-        return Err(GraphWiringError::AlreadyWired);
+        return Err(GraphWiringError::AlreadyWired(name));
       }
       self.nodes[stage].set_outlet_slot(port, slot.expose());
     }
-    self.finalize()?;
+    self.check_settled()?;
     self.keep_root(root.slot());
     Ok(PartialGraph::new(self.nodes, self.traversal, shape))
   }
@@ -559,9 +564,8 @@ impl GraphDsl {
   ///
   /// Returns [`GraphWiringError`] if `root` belongs to another builder or any port remains open.
   pub fn build<M: Send + 'static>(mut self, root: Mat<M>) -> Result<ClosedGraph<M>, GraphWiringError> {
-    self.status.ensure_building()?;
     MatOwnerCheck::check_owner(self.builder_id, root.owner())?;
-    self.finalize()?;
+    self.check_settled()?;
     self.keep_root(root.slot());
     self.traversal.complete().map_err(|_| GraphWiringError::UnwiredPort)?;
     let traversal = self.traversal.build_traversal().map_err(|_| GraphWiringError::UnwiredPort)?;
@@ -572,7 +576,7 @@ impl GraphDsl {
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError`] if the builder was rejected or any port remains open.
+  /// Returns [`GraphWiringError`] if any port remains open.
   pub fn build_closed(mut self) -> Result<ClosedGraph<NotUsed>, GraphWiringError> {
     let root = self.not_used();
     self.build(root)
@@ -620,32 +624,13 @@ impl GraphDsl {
     PortBounds::check(stage, port, self.nodes.len(), port_count)
   }
 
-  fn finalize(&mut self) -> Result<(), GraphWiringError> {
-    self.status.ensure_building()?;
-    let all_settled = self.nodes.iter().all(StageNode::all_settled);
-    self.status = self.status.finalize(all_settled);
-    match self.status {
-      | GraphBuildStatus::Built => Ok(()),
-      | GraphBuildStatus::Building | GraphBuildStatus::Rejected => Err(GraphWiringError::UnwiredPort),
+  /// Checks that the open ports are those of the resulting shape (`Graph.scala:1814-1818`).
+  fn check_settled(&self) -> Result<(), GraphWiringError> {
+    if self.nodes.iter().all(StageNode::all_settled) {
+      Ok(())
+    } else {
+      Err(GraphWiringError::UnwiredPort)
     }
-  }
-
-  fn wire_pair(
-    &mut self,
-    from_stage: usize,
-    from_port: usize,
-    to_stage: usize,
-    to_port: usize,
-  ) -> Result<(), GraphWiringError> {
-    self.check_outlet_bounds(from_stage, from_port)?;
-    self.check_inlet_bounds(to_stage, to_port)?;
-    let out_slot: PortSlot = self.nodes[from_stage].outlet_slot(from_port).wire()?;
-    let in_slot: PortSlot = self.nodes[to_stage].inlet_slot(to_port).wire()?;
-    let wire = (self.nodes[from_stage].out_slot(from_port), self.nodes[to_stage].in_slot(to_port));
-    self.traversal.wire_out(wire.0, wire.1).map_err(|_| GraphWiringError::AlreadyWired)?;
-    self.nodes[from_stage].set_outlet_slot(from_port, out_slot);
-    self.nodes[to_stage].set_inlet_slot(to_port, in_slot);
-    Ok(())
   }
 }
 

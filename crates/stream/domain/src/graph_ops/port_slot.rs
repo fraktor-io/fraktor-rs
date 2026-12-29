@@ -16,7 +16,7 @@
 
 //! Wiring state of a single GraphDSL port (`Graph.scala:1711-1745`).
 
-use super::GraphWiringError;
+use super::{GraphWiringError, PortName};
 
 /// Whether a port of a GraphDSL builder is wired and whether the resulting shape exposes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,16 +34,31 @@ impl PortSlot {
     Self { wired: false, exposed: false }
   }
 
-  /// Wires the port, rejecting a second wiring (`Graph.scala:1711-1725`).
+  /// Wires the port, whose name is `name` (`Graph.scala:1713-1721`).
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError::AlreadyWired`] when the port is already wired.
-  pub const fn wire(self) -> Result<Self, GraphWiringError> {
+  /// Returns [`GraphWiringError::AlreadyWired`] with `name` when the port is already wired.
+  pub const fn wire(self, name: PortName) -> Result<Self, GraphWiringError> {
     if self.wired {
-      Err(GraphWiringError::AlreadyWired)
+      Err(GraphWiringError::AlreadyWired(name))
     } else {
       Ok(Self { wired: true, exposed: self.exposed })
+    }
+  }
+
+  /// Wires the outlet `from` to the inlet `to` and returns both ports as they are after that
+  /// (`Builder.addEdge`, `Graph.scala:1711-1723`).
+  ///
+  /// The outlet is looked at first. When either port is already wired, the result is the error that
+  /// names it and both ports come back unchanged.
+  pub const fn connect(from: (Self, PortName), to: (Self, PortName)) -> (Self, Self, Result<(), GraphWiringError>) {
+    match from.0.wire(from.1) {
+      | Err(error) => (from.0, to.0, Err(error)),
+      | Ok(outlet) => match to.0.wire(to.1) {
+        | Err(error) => (from.0, to.0, Err(error)),
+        | Ok(inlet) => (outlet, inlet, Ok(())),
+      },
     }
   }
 

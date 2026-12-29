@@ -4,12 +4,10 @@
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
-  "mode": "fixture",
-  "fixtures": ["crates/stream/kernel/tests/graph_dsl_topology_bug_runs_traces.json", "crates/stream/kernel/tests/graph_dsl_topology_duplicate_accepted_traces.json"],
-  "generator": "scripts/quint_run_fixtures.py",
+  "mode": "quint-connect",
   "package": "fraktor-stream-kernel",
   "target": "graph_dsl_topology_mbt_test",
-  "job": "check",
-  "step": "cargo test",
+  "job": "quint",
+  "step": "Stream kernel MBT",
   "test": "graph_dsl_topology_rejects_broken_modes"
 }
