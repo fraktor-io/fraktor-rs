@@ -1930,7 +1930,7 @@ theorem inbound_delivery_is_delivered_iff (d : InboundDeliveryDecision) :
   cases d <;> simp [association_state.inbound_delivery_decision.InboundDeliveryDecision.is_delivered]
 
 -- ============================================================================
--- 10. Heavy hitters and Count-Min Sketch (`remote_heavy_hitters.qnt`)
+-- 10. Heavy hitters and Count-Min Sketch (`remote_heavy_hitters_boundary.qnt`)
 -- ============================================================================
 
 /- Informal: `SketchDimensions::new` admits only positive depth and positive power-of-two width. -/

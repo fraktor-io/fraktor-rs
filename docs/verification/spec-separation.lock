@@ -287,7 +287,6 @@ crates/remote/kernel/specs/interface/remote_death_watch_contract.qnt  # moved fr
 crates/remote/kernel/specs/interface/remote_death_watch_replies_contract.qnt  # moved from crates/remote/kernel/specs/remote_death_watch_replies.qnt
 crates/remote/kernel/specs/interface/remote_failure_detector_contract.qnt  # moved from crates/remote/kernel/specs/remote_failure_detector.qnt
 crates/remote/kernel/specs/interface/remote_framing_contract.qnt  # moved from crates/remote/kernel/specs/remote_framing.qnt
-crates/remote/kernel/specs/interface/remote_heavy_hitters_contract.qnt  # moved from crates/remote/kernel/specs/remote_heavy_hitters.qnt
 crates/remote/kernel/specs/interface/remote_inbound_connection_contract.qnt  # moved from crates/remote/kernel/specs/remote_inbound_connection.qnt
 crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt  # moved from crates/remote/kernel/specs/remote_inbound_deserialization.qnt
 crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt  # moved from crates/remote/kernel/specs/remote_outbound_framing.qnt

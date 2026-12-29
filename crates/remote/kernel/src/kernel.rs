@@ -17,10 +17,23 @@
 //! Remote kernel modules: artery utilities, framing, envelope, control, control junction,
 //! queue distribution, handshake, quarantine, compression, connection, failure detector,
 //! instruments.
+//!
+//! The sketch and the heavy hitters behind [`compression`] are internal, as in Pekko
+//! (`TopHeavyHitters.scala:22`, `CountMinSketch.java:21`). Another crate can name `compression`:
+//!
+//! ```no_run
+//! use fraktor_remote_kernel::kernel::compression as _;
+//! ```
+//!
+//! It cannot name `compress`:
+//!
+//! ```compile_fail,E0603
+//! use fraktor_remote_kernel::kernel::compress as _;
+//! ```
 
 pub mod artery;
 pub mod association;
-pub mod compress;
+pub(crate) mod compress;
 pub mod compression;
 pub mod connection;
 pub mod control;

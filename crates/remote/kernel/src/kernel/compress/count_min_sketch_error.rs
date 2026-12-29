@@ -21,7 +21,7 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 
 /// Errors produced when constructing or updating a [`super::CountMinSketch`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CountMinSketchError {
+pub(crate) enum CountMinSketchError {
   /// Depth must be positive and width must be a positive power of two.
   InvalidDimensions {
     /// Requested row count.

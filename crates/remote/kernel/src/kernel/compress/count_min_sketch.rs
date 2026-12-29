@@ -26,7 +26,7 @@ use super::sketch_hashable::{secondary_hash, SketchHashable};
 
 /// Non-thread-safe Count-Min Sketch data structure matching Pekko's `CountMinSketch`.
 #[derive(Debug, Clone)]
-pub struct CountMinSketch {
+pub(crate) struct CountMinSketch {
   dimensions: SketchDimensions,
   table: Vec<i64>,
   size: i64,
@@ -42,7 +42,7 @@ impl CountMinSketch {
   ///
   /// Returns [`CountMinSketchError::InvalidDimensions`] when `depth == 0` or `width` is not a
   /// positive power of two.
-  pub fn new(depth: u32, width: u32, _seed: i32) -> Result<Self, CountMinSketchError> {
+  pub(crate) fn new(depth: u32, width: u32, _seed: i32) -> Result<Self, CountMinSketchError> {
     let dimensions =
       SketchDimensions::new(depth, width).ok_or(CountMinSketchError::InvalidDimensions { depth, width })?;
     let cells =
@@ -61,42 +61,12 @@ impl CountMinSketch {
     })
   }
 
-  /// Returns the number of hash rows.
-  #[must_use]
-  pub const fn depth(&self) -> u32 {
-    self.dimensions.depth()
-  }
-
-  /// Returns the power-of-two width per row.
-  #[must_use]
-  pub const fn width(&self) -> u32 {
-    self.dimensions.width()
-  }
-
-  /// Returns the relative error (`epsilon = 2.0 / width`).
-  #[must_use]
-  pub const fn relative_error(&self) -> f64 {
-    self.eps
-  }
-
-  /// Returns the estimation confidence (`1 - 1 / 2^depth`).
-  #[must_use]
-  pub const fn confidence(&self) -> f64 {
-    self.confidence
-  }
-
-  /// Returns the total accumulated increment count across all items.
-  #[must_use]
-  pub const fn size(&self) -> i64 {
-    self.size
-  }
-
   /// Adds `count` to `item`'s buckets and returns the updated frequency estimate.
   ///
   /// # Errors
   ///
   /// Returns [`CountMinSketchError::NegativeIncrement`] when `count < 0`.
-  pub fn add_and_estimate<T: SketchHashable + ?Sized>(
+  pub(crate) fn add_and_estimate<T: SketchHashable + ?Sized>(
     &mut self,
     item: &T,
     count: i64,
@@ -114,13 +84,6 @@ impl CountMinSketch {
     Ok(self.estimate_from_buckets())
   }
 
-  /// Estimates the accumulated count of `item`.
-  #[must_use]
-  pub fn estimate_count<T: SketchHashable + ?Sized>(&mut self, item: &T) -> i64 {
-    self.fill_buckets(item);
-    self.estimate_from_buckets()
-  }
-
   fn fill_buckets<T: SketchHashable + ?Sized>(&mut self, item: &T) {
     let hash1 = item.sketch_hash();
     let hash2 = secondary_hash(hash1);
@@ -132,5 +95,48 @@ impl CountMinSketch {
   fn estimate_from_buckets(&self) -> i64 {
     let width = self.dimensions.width() as usize;
     self.recyclable_buckets.iter().enumerate().map(|(row, &b)| self.table[row * width + b]).min().unwrap_or(i64::MAX)
+  }
+}
+
+#[cfg_attr(
+  not(test),
+  expect(dead_code, reason = "the queries of Pekko's class, which the inbound compression does not call (#3491)")
+)]
+impl CountMinSketch {
+  /// Returns the number of hash rows.
+  #[must_use]
+  pub(crate) const fn depth(&self) -> u32 {
+    self.dimensions.depth()
+  }
+
+  /// Returns the power-of-two width per row.
+  #[must_use]
+  pub(crate) const fn width(&self) -> u32 {
+    self.dimensions.width()
+  }
+
+  /// Returns the relative error (`epsilon = 2.0 / width`).
+  #[must_use]
+  pub(crate) const fn relative_error(&self) -> f64 {
+    self.eps
+  }
+
+  /// Returns the estimation confidence (`1 - 1 / 2^depth`).
+  #[must_use]
+  pub(crate) const fn confidence(&self) -> f64 {
+    self.confidence
+  }
+
+  /// Returns the total accumulated increment count across all items.
+  #[must_use]
+  pub(crate) const fn size(&self) -> i64 {
+    self.size
+  }
+
+  /// Estimates the accumulated count of `item`.
+  #[must_use]
+  pub(crate) fn estimate_count<T: SketchHashable + ?Sized>(&mut self, item: &T) -> i64 {
+    self.fill_buckets(item);
+    self.estimate_from_buckets()
   }
 }

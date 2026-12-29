@@ -36,7 +36,7 @@ A module is public when one of these holds. Otherwise it is internal.
 | `fraktor_remote_kernel::kernel::connection` | public | The connection that a user wires to a transport without a bundle. Five examples do so. |
 | `fraktor_remote_kernel::kernel::control` | public | `UniqueAddress` and the control codec. The bundle, the fuzz workspace, and five examples use it. Its contracts stay `interface`. |
 | `fraktor_remote_kernel::kernel::framing` | public | The bundle and the fuzz and CodSpeed workspaces use the frame decoder. Its contracts stay `interface`. |
-| `fraktor_remote_kernel::kernel::compress` | internal | The count-min sketch and the heavy hitters behind `compression`. No public signature names them, and Pekko documents them as internal (`TopHeavyHitters.scala:22`, `CountMinSketch.java:21`). |
+| `fraktor_remote_kernel::kernel::compress` | internal, narrowed | The count-min sketch and the heavy hitters behind `compression`. No public signature names them, and Pekko documents them as internal (`TopHeavyHitters.scala:22`, `CountMinSketch.java:21`). |
 | `fraktor_remote_kernel::kernel::control_junction` | public | `RemoteAssociation` returns its types from public methods. |
 | `fraktor_remote_kernel::kernel::shutdown` | public | An example shuts a transport down with `ArteryTransportShutdown`. |
 | `fraktor_remote_kernel::kernel::flush` | public | `FlushedAssociation` is a supertrait of the public trait `TransportAssociation`. |

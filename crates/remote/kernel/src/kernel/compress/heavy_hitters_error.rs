@@ -21,7 +21,7 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 
 /// Errors produced when constructing [`super::HeavyHitters`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeavyHittersError {
+pub(crate) enum HeavyHittersError {
   /// Maximum count must be `0` (disabled) or a power of two at most `2^30`.
   InvalidMax {
     /// Rejected maximum heavy-hitter capacity.
