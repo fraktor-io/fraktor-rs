@@ -2777,6 +2777,9 @@ nodes:
     - test: a_failed_start_and_the_end_of_the_system_leave_no_calling_thread_dispatcher
       kind: auxiliary
       reason: "Rust-specific: an actor whose start fails leaves the dispatcher once, and nothing keeps the dispatcher after its system has gone (AbstractDispatcher.scala:204-206, docs/design/issue-234-multithread-executor.md)."
+    - test: the_default_execution_context_runs_on_the_caller_and_counts_the_task
+      kind: auxiliary
+      reason: "The default execution context runs tasks on the caller and counts them. This check is separate from the nine cases inherited from ActorModelSpec (docs/design/issue-234-multithread-executor.md)."
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/CapacityLimitSpec.scala
