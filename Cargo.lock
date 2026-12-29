@@ -786,6 +786,7 @@ dependencies = [
 name = "fraktor-remote-adaptor-std"
 version = "0.0.0"
 dependencies = [
+ "fraktor-remote-domain",
  "fraktor-remote-port",
  "miniz_oxide",
  "rcgen",

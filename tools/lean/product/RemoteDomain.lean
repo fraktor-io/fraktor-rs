@@ -3,3 +3,4 @@ import RemoteDomain.Funs
 import RemoteDomain.Proofs
 import RemoteDomain.VarintProofs
 import RemoteDomain.WireCodecProofs
+import RemoteDomain.TlsSettingsProofs

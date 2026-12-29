@@ -3301,6 +3301,93 @@ def restart_window.RestartWindow.record_restart
       ok (1#i32, i)
   ok ({ self with count, deadline_nanos }, count <= self.max_restarts)
 
+/-- [fraktor_remote_domain::settings::cipher_suite_choice::{fraktor_remote_domain::settings::cipher_suite_choice::CipherSuiteChoice}::of]: loop 0:
+    Source: 'crates/remote/domain/src/settings/cipher_suite_choice.rs', lines 34:4-41:3
+    Visibility: public -/
+@[rust_loop]
+def settings.cipher_suite_choice.CipherSuiteChoice.of_loop
+  (has_name : Slice Bool) (index : Std.Usize) :
+  Result settings.cipher_suite_choice.CipherSuiteChoice
+  := do
+  let i := Slice.len has_name
+  if index < i
+  then
+    let b ← Slice.index_usize has_name index
+    if b
+    then ok (settings.cipher_suite_choice.CipherSuiteChoice.Available index)
+    else
+      let index1 ← index + 1#usize
+      settings.cipher_suite_choice.CipherSuiteChoice.of_loop has_name index1
+  else ok settings.cipher_suite_choice.CipherSuiteChoice.Missing
+partial_fixpoint
+
+/-- [fraktor_remote_domain::settings::cipher_suite_choice::{fraktor_remote_domain::settings::cipher_suite_choice::CipherSuiteChoice}::of]:
+    Source: 'crates/remote/domain/src/settings/cipher_suite_choice.rs', lines 32:2-41:3
+    Visibility: public -/
+@[reducible]
+def settings.cipher_suite_choice.CipherSuiteChoice.of
+  (has_name : Slice Bool) :
+  Result settings.cipher_suite_choice.CipherSuiteChoice
+  := do
+  settings.cipher_suite_choice.CipherSuiteChoice.of_loop has_name 0#usize
+
+/-- [fraktor_remote_domain::settings::setting_name::{fraktor_remote_domain::settings::setting_name::SettingName<'a>}::is]: loop 0:
+    Source: 'crates/remote/domain/src/settings/setting_name.rs', lines 39:4-46:3
+    Visibility: public -/
+@[rust_loop]
+def settings.setting_name.SettingName.is_loop
+  (s : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len other
+  if index < i
+  then
+    let i1 ← Slice.index_usize s index
+    let i2 ← Slice.index_usize other index
+    if i1 != i2
+    then ok false
+    else
+      let index1 ← index + 1#usize
+      settings.setting_name.SettingName.is_loop s other index1
+  else ok true
+partial_fixpoint
+
+/-- [fraktor_remote_domain::settings::setting_name::{fraktor_remote_domain::settings::setting_name::SettingName<'a>}::is]:
+    Source: 'crates/remote/domain/src/settings/setting_name.rs', lines 34:2-46:3
+    Visibility: public -/
+def settings.setting_name.SettingName.is
+  (self : settings.setting_name.SettingName) (other : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len self.bytes
+  let i1 := Slice.len other
+  if i != i1
+  then ok false
+  else settings.setting_name.SettingName.is_loop self.bytes other 0#usize
+
+/-- [fraktor_remote_domain::settings::random_source::{fraktor_remote_domain::settings::random_source::RandomSource}::of]:
+    Source: 'crates/remote/domain/src/settings/random_source.rs', lines 33:2-39:3
+    Visibility: public -/
+def settings.random_source.RandomSource.of
+  («name» : settings.setting_name.SettingName) :
+  Result settings.random_source.RandomSource
+  := do
+  let s ← lift (Array.to_slice (Std.Array.empty Std.U8))
+  let b ← settings.setting_name.SettingName.is «name» s
+  if b
+  then ok settings.random_source.RandomSource.PlatformDefault
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 12#usize [
+          83#u8, 101#u8, 99#u8, 117#u8, 114#u8, 101#u8, 82#u8, 97#u8, 110#u8,
+          100#u8, 111#u8, 109#u8
+          ]))
+    let b1 ← settings.setting_name.SettingName.is «name» s1
+    if b1
+    then ok settings.random_source.RandomSource.PlatformDefault
+    else ok settings.random_source.RandomSource.Named
+
 /-- [fraktor_remote_domain::settings::setting_bound::{fraktor_remote_domain::settings::setting_bound::SettingBound}::admits]:
     Source: 'crates/remote/domain/src/settings/setting_bound.rs', lines 35:2-42:3
     Visibility: public -/
@@ -3316,6 +3403,37 @@ def settings.setting_bound.SettingBound.admits
     if least <= value
     then ok (value <= most)
     else ok false
+
+/-- [fraktor_remote_domain::settings::setting_name::{fraktor_remote_domain::settings::setting_name::SettingName<'a>}::new]:
+    Source: 'crates/remote/domain/src/settings/setting_name.rs', lines 28:2-30:3
+    Visibility: public -/
+def settings.setting_name.SettingName.new
+  (bytes : Slice Std.U8) : Result settings.setting_name.SettingName := do
+  ok { bytes }
+
+/-- [fraktor_remote_domain::settings::tls_protocol::{fraktor_remote_domain::settings::tls_protocol::TlsProtocol}::of]:
+    Source: 'crates/remote/domain/src/settings/tls_protocol.rs', lines 33:2-41:3
+    Visibility: public -/
+def settings.tls_protocol.TlsProtocol.of
+  («name» : settings.setting_name.SettingName) :
+  Result (Option settings.tls_protocol.TlsProtocol)
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 7#usize [ 84#u8, 76#u8, 83#u8, 118#u8, 49#u8, 46#u8, 51#u8 ]))
+  let b ← settings.setting_name.SettingName.is «name» s
+  if b
+  then ok (some settings.tls_protocol.TlsProtocol.Tls13)
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 7#usize [
+          84#u8, 76#u8, 83#u8, 118#u8, 49#u8, 46#u8, 50#u8
+          ]))
+    let b1 ← settings.setting_name.SettingName.is «name» s1
+    if b1
+    then ok (some settings.tls_protocol.TlsProtocol.Tls12)
+    else ok none
 
 /-- [fraktor_remote_domain::system_message::delivery_phase::{fraktor_remote_domain::system_message::delivery_phase::DeliveryPhase}::is_running]:
     Source: 'crates/remote/domain/src/system_message/delivery_phase.rs', lines 34:2-36:3

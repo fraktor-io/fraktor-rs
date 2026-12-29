@@ -20,14 +20,15 @@
 #[path = "ssl_settings_test.rs"]
 mod tests;
 
+use fraktor_remote_domain::settings::{CipherSuiteChoice, RandomSource, SettingName, TlsProtocol};
 use fraktor_remote_port::tls::TlsError;
 use rustls::{
   crypto::CryptoProvider,
   version::{TLS12, TLS13},
-  SupportedProtocolVersion,
+  SupportedCipherSuite, SupportedProtocolVersion,
 };
 
-use super::rustls_record_processor::{cipher_suite_name, protocol_name};
+use super::rustls_record_processor::cipher_suite_name;
 
 /// The settings of the TLS engines, which start as those of Pekko (`reference.conf:1223-1259`).
 ///
@@ -64,23 +65,34 @@ impl Default for SslSettings {
 
 impl SslSettings {
   pub(super) fn protocol_version(&self) -> Result<&'static SupportedProtocolVersion, TlsError> {
-    [&TLS13, &TLS12]
-      .into_iter()
-      .find(|version| protocol_name(version.version) == self.protocol)
-      .ok_or_else(|| TlsError::Failed(format!("protocol [{}] is not supported", self.protocol)))
+    match TlsProtocol::of(SettingName::new(self.protocol.as_bytes())) {
+      | Some(TlsProtocol::Tls13) => Ok(&TLS13),
+      | Some(TlsProtocol::Tls12) => Ok(&TLS12),
+      | None => Err(TlsError::Failed(format!("protocol [{}] is not supported", self.protocol))),
+    }
   }
 
   /// Returns `available` with nothing but the enabled cipher suites (`setEnabledCipherSuites`) and with the
   /// random number generator of the settings (`SecureRandomFactory.scala:44-55`).
   pub(super) fn cryptography(&self, available: &CryptoProvider) -> Result<CryptoProvider, TlsError> {
-    if !matches!(self.random_number_generator.as_str(), "" | "SecureRandom") {
-      let name = &self.random_number_generator;
-      return Err(TlsError::Failed(format!("random-number-generator [{name}] is not available")));
+    match RandomSource::of(SettingName::new(self.random_number_generator.as_bytes())) {
+      | RandomSource::PlatformDefault => {},
+      | RandomSource::Named => {
+        let name = &self.random_number_generator;
+        return Err(TlsError::Failed(format!("random-number-generator [{name}] is not available")));
+      },
     }
-    let suites = self.enabled_algorithms.iter().map(|name| {
-      let found = available.cipher_suites.iter().find(|suite| cipher_suite_name(suite.suite()) == *name);
-      found.copied().ok_or_else(|| TlsError::Failed(format!("cipher suite [{name}] is not supported")))
-    });
+    let suites = self.enabled_algorithms.iter().map(|name| cipher_suite(name, available));
     Ok(CryptoProvider { cipher_suites: suites.collect::<Result<_, _>>()?, ..available.clone() })
+  }
+}
+
+fn cipher_suite(name: &str, available: &CryptoProvider) -> Result<SupportedCipherSuite, TlsError> {
+  let enabled = SettingName::new(name.as_bytes());
+  let suites = &available.cipher_suites;
+  let has_name: Vec<_> = suites.iter().map(|suite| enabled.is(cipher_suite_name(suite.suite()).as_bytes())).collect();
+  match CipherSuiteChoice::of(&has_name) {
+    | CipherSuiteChoice::Available(place) => Ok(suites[place]),
+    | CipherSuiteChoice::Missing => Err(TlsError::Failed(format!("cipher suite [{name}] is not supported"))),
   }
 }

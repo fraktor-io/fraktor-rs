@@ -535,6 +535,28 @@ structure restart_window.RestartWindow where
   count : Std.I32
   deadline_nanos : Std.U64
 
+/-- [fraktor_remote_domain::settings::cipher_suite_choice::CipherSuiteChoice]
+    Source: 'crates/remote/domain/src/settings/cipher_suite_choice.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive settings.cipher_suite_choice.CipherSuiteChoice where
+| Available : Std.Usize → settings.cipher_suite_choice.CipherSuiteChoice
+| Missing : settings.cipher_suite_choice.CipherSuiteChoice
+
+/-- [fraktor_remote_domain::settings::random_source::RandomSource]
+    Source: 'crates/remote/domain/src/settings/random_source.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive settings.random_source.RandomSource where
+| PlatformDefault : settings.random_source.RandomSource
+| Named : settings.random_source.RandomSource
+
+/-- [fraktor_remote_domain::settings::setting_name::SettingName]
+    Source: 'crates/remote/domain/src/settings/setting_name.rs', lines 21:0-23:1
+    Visibility: public -/
+structure settings.setting_name.SettingName where
+  bytes : Slice Std.U8
+
 /-- [fraktor_remote_domain::settings::setting_bound::SettingBound]
     Source: 'crates/remote/domain/src/settings/setting_bound.rs', lines 21:0-30:1
     Visibility: public -/
@@ -544,6 +566,14 @@ inductive settings.setting_bound.SettingBound where
 | AtLeast : Std.U128 → settings.setting_bound.SettingBound
 | LessThan : Std.U128 → settings.setting_bound.SettingBound
 | Within : Std.U128 → Std.U128 → settings.setting_bound.SettingBound
+
+/-- [fraktor_remote_domain::settings::tls_protocol::TlsProtocol]
+    Source: 'crates/remote/domain/src/settings/tls_protocol.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive settings.tls_protocol.TlsProtocol where
+| Tls12 : settings.tls_protocol.TlsProtocol
+| Tls13 : settings.tls_protocol.TlsProtocol
 
 /-- [fraktor_remote_domain::system_message::delivery_phase::DeliveryPhase]
     Source: 'crates/remote/domain/src/system_message/delivery_phase.rs', lines 22:0-29:1

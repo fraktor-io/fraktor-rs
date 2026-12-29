@@ -35,7 +35,7 @@ fraktor-remote (バンドル) ──┬──> fraktor-remote-kernel ──┬�
                             │                            ├──> fraktor-config-kernel (メッセージで届く `Config` の HOCON 構文解析)
                             │                            ├──> fraktor-stream-kernel (段 5 以降、Artery TCP/TLS 配線時)
                             │                            └──> fraktor-stream-port (段 5 以降、TCP/TLS ステージの port 実装)
-                            ├──> fraktor-remote-adaptor-std ───> fraktor-remote-port
+                            ├──> fraktor-remote-adaptor-std ───> fraktor-remote-port, fraktor-remote-domain (TLS 設定の判定)
                             ├──> fraktor-remote-adaptor-tokio ─> fraktor-remote-port   (feature "tokio")
                             └──> fraktor-actor (バンドル) / fraktor-stream (バンドル、段 5 以降)
 fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
@@ -46,7 +46,7 @@ fraktor-remote-testkit ────> fraktor-remote-kernel, fraktor-testkit
 | `fraktor-remote-domain` | なし（外部・dev・build 依存ゼロ） | `no_std` | 段 1 | 純粋判定と値オブジェクト（§1.2）。`publish = false`・Lean 4 証明対象。状態・I/O・時刻取得・ロックを置かない |
 | `fraktor-remote-port` | なし（外部依存ゼロ） | `no_std` | 段 1 | sans-IO の境界トレイト群（`RemoteTransportPort`・`RemoteTcpConnectorPort`・`RemoteTcpIncomingPort`・`RemoteTcpConnectionPort`・`RemoteTimerPort`・`RemoteSerializerPort`・`RemoteTlsEnginePort`・`RemoteFlightRecorderPort`）。`std`・具体実装を置かない |
 | `fraktor-remote-kernel` | `remote-domain`, `remote-port`, `actor-kernel`, `actor-kernel-domain`（`actor` の公開値型）、`actor-port`, `config-kernel`（メッセージで届く `Config` の構文解析、#3101）（段 5 以降 `stream-kernel`・`stream-port`） | 既定は `no_std`＋`alloc`、`std` feature で標準ライブラリを使う | 段 1 | Artery 状態機械（Framing・Envelope・Handshake・Association・Quarantine・SystemMessageDelivery・Compression・Inbound/Outbound lanes）、`RemoteActorRefProvider` 核、`RemoteActorRef`、`RemoteWatcher`、`PhiAccrualFailureDetector`。状態機械は両構成で共通。OS ソケット・スレッド待機は adaptor が担う |
-| `fraktor-remote-adaptor-std` | `remote-port` | `std` | 段 5 | `std::net` TCP トランスポート、TLS エンジン実装（`#1900` 試行結果と統一）、OS 時刻・タイマ、`tracing` フライトレコーダ。`parking_lot` 禁止・状態機械を置かない |
+| `fraktor-remote-adaptor-std` | `remote-port`, `remote-domain`（TLS 設定の判定） | `std` | 段 5 | `std::net` TCP トランスポート、TLS エンジン実装（`#1900` 試行結果と統一）、OS 時刻・タイマ、`tracing` フライトレコーダ。`parking_lot` 禁止・状態機械を置かない |
 | `fraktor-remote-adaptor-tokio` | `remote-port` | `std` / `tokio` | 段 5（判断次第） | `tokio::net` 非同期 TCP/TLS アダプタ。状態機械を置かない |
 | `fraktor-remote`（バンドル） | `remote-kernel`, `remote-port`, `remote-adaptor-std`, `remote-adaptor-tokio`（feature）, `fraktor-actor` | 既定 `std` | 段 5 | adaptor の port を kernel に配線する利用者向け入口。再エクスポートは置かない（オーナー方針） |
 | `fraktor-remote-testkit` | `remote-kernel`, `fraktor-testkit` | `std` | 段 1（最小）→ 段 8（拡張） | 偽トランスポート（遅延・ドロップ・分断・並べ替え注入）と multi-node 試験ハーネス |

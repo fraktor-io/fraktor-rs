@@ -98,7 +98,8 @@ KERNEL_TEST_HOST = "kernel-test-host"
 # The remote crates enter the workspace in stages (docs/design/remote-port-plan.md:27).
 REMOTE_ALLOWED = {
     REMOTE_PORT: set(),
-    REMOTE_ADAPTOR_STD: {REMOTE_PORT},
+    # The settings of the TLS engines are judged in the domain (#457).
+    REMOTE_ADAPTOR_STD: {REMOTE_PORT, REMOTE_DOMAIN},
     REMOTE_ADAPTOR_TOKIO: {REMOTE_PORT},
     REMOTE_DOMAIN: set(),
     # The parser reads a `Config` that arrives in a message (`WireConfig.scala`).
@@ -297,7 +298,7 @@ DOMAIN_USERS = {
     KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
     TYPED_DOMAIN: {TYPED},
     EDGE_DOMAIN: {EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, EDGE_BUNDLE},
-    REMOTE_DOMAIN: {REMOTE_KERNEL},
+    REMOTE_DOMAIN: {REMOTE_KERNEL, REMOTE_ADAPTOR_STD},
     PERSISTENCE_DOMAIN: {PERSISTENCE_KERNEL},
     PERSISTENCE_TYPED_DOMAIN: {PERSISTENCE_TYPED},
 }

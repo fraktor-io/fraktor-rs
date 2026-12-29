@@ -238,3 +238,13 @@ import RemoteDomain
 #print axioms RemoteDomain.WireCodecProofs.compression_table_version_from_wire_spec
 #print axioms RemoteDomain.WireCodecProofs.compression_table_version_round_trip
 #print axioms RemoteDomain.WireCodecProofs.compression_table_version_rejects_iff
+#print axioms RemoteDomain.TlsSettingsProofs.setting_name_new_spec
+#print axioms RemoteDomain.TlsSettingsProofs.setting_name_loop_spec
+#print axioms RemoteDomain.TlsSettingsProofs.setting_name_is_iff
+#print axioms RemoteDomain.TlsSettingsProofs.tls_protocol_of_iff
+#print axioms RemoteDomain.TlsSettingsProofs.tls_protocol_rejects_iff
+#print axioms RemoteDomain.TlsSettingsProofs.random_source_default_iff
+#print axioms RemoteDomain.TlsSettingsProofs.random_source_named_iff
+#print axioms RemoteDomain.TlsSettingsProofs.cipher_suite_choice_loop_spec
+#print axioms RemoteDomain.TlsSettingsProofs.cipher_suite_choice_available_iff
+#print axioms RemoteDomain.TlsSettingsProofs.cipher_suite_choice_missing_iff
