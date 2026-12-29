@@ -338,7 +338,7 @@ checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
 name = "fraktor-actor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-adaptor-embassy",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-embassy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "critical-section",
  "embassy-time",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-std"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-port",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-tokio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-port",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
@@ -414,11 +414,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-actor-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-domain",
@@ -436,11 +436,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-port"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-actor-typed"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
@@ -453,11 +453,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-typed-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-actor-typed-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-kernel",
@@ -471,15 +471,15 @@ dependencies = [
 
 [[package]]
 name = "fraktor-cluster-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-cluster-sharding-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-config-adaptor-std"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-config-kernel",
  "fraktor-config-port",
@@ -487,11 +487,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-config-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-config-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-config-domain",
  "fraktor-config-port",
@@ -499,11 +499,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-config-port"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-coordination"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
@@ -516,15 +516,15 @@ dependencies = [
 
 [[package]]
 name = "fraktor-coordination-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-distributed-data-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-edge"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-edge-adaptor-tokio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -562,11 +562,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-edge-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-edge-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-edge-domain",
  "fraktor-edge-port",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-edge-port"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-examples"
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-persistence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-persistence-adaptor-std"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-persistence-adaptor-tokio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
@@ -675,11 +675,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-persistence-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-persistence-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
@@ -696,11 +696,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-persistence-port"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-persistence-query"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -719,7 +719,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-persistence-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-persistence-typed"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
@@ -756,11 +756,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-persistence-typed-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-persistence-typed-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-remote"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-remote-adaptor-std"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-remote-domain",
  "fraktor-remote-port",
@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-remote-adaptor-tokio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-remote-port",
  "serde_json",
@@ -827,11 +827,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-remote-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-remote-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-kernel",
@@ -851,11 +851,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-remote-port"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-remote-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor-domain",
  "fraktor-actor-kernel",
@@ -869,7 +869,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-adaptor-deflate"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -905,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-adaptor-std"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-stream-port",
  "serde",
@@ -914,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-adaptor-tokio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-stream-kernel",
@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-adaptor-zstd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-stream-port",
  "zstd",
@@ -935,11 +935,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-stream-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "critical-section",
  "fraktor-actor",
@@ -959,11 +959,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-port"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-stream-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -976,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-typed"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-stream-typed-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
@@ -1009,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
@@ -1043,7 +1043,7 @@ version = "0.0.0"
 
 [[package]]
 name = "fraktor-testkit-typed"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-domain",

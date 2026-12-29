@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-adaptor-embassy",
@@ -108,7 +108,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-adaptor-embassy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-kernel",
@@ -118,11 +118,11 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-domain"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "fraktor-actor-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "critical-section",
  "fraktor-actor-domain",
@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "fraktor-actor-port"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "linkme"
