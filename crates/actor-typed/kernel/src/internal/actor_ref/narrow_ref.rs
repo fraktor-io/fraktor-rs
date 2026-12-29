@@ -16,12 +16,12 @@
 
 //! A narrowed actor reference that accepts a subtype of the actor's messages.
 
-use alloc::{boxed::Box, sync::Arc};
-use core::{any::Any, marker::PhantomData};
+use alloc::sync::Arc;
+use core::marker::PhantomData;
 
 use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
 
-use crate::internal::actor_ref::ActorRefImpl;
+use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
 /// Wraps an [`ActorRefImpl<T>`] to accept messages of type `U` and deliver
 /// each one as `T::from(message)`.
@@ -41,7 +41,7 @@ impl<T: From<U> + 'static, U: 'static> ActorRefImpl<U> for NarrowRef<T, U> {
     self.inner.tell(T::from(message));
   }
 
-  fn tell_any(&self, message: Box<dyn Any + Send>) {
+  fn tell_any(&self, message: ErasedMessage) {
     self.inner.tell_any(message);
   }
 

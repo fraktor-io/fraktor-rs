@@ -140,7 +140,7 @@ impl<M: MessageEnvelope> Payload for EnvelopePayload<M> {
   }
 
   fn unwrapped_type_name(&self) -> &'static str {
-    any::type_name::<M::Message>()
+    self.0.as_ref().map_or_else(any::type_name::<M::Message>, MessageEnvelope::message_type_name)
   }
 
   fn as_any(&self) -> Option<&dyn Any> {

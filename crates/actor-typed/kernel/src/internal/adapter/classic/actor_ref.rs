@@ -16,12 +16,14 @@
 
 //! A typed reference to an actor of the kernel.
 
-use alloc::boxed::Box;
-use core::{any::Any, marker::PhantomData};
+use core::marker::PhantomData;
 
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
 
-use crate::internal::{actor_ref::ActorRefImpl, adapter::carried::CarriedMessage};
+use crate::internal::{
+  actor_ref::{ActorRefImpl, ErasedMessage},
+  adapter::carried::CarriedMessage,
+};
 
 /// The typed reference to an actor that runs in a kernel system.
 ///
@@ -46,8 +48,8 @@ impl<T: Send + 'static> ActorRefImpl<T> for ClassicRef<T> {
     self.target.tell(CarriedMessage::new(message).into_message(), self.target.no_sender());
   }
 
-  fn tell_any(&self, message: Box<dyn Any + Send>) {
-    self.target.tell(CarriedMessage::new(message).into_message(), self.target.no_sender());
+  fn tell_any(&self, message: ErasedMessage) {
+    message.deliver(&self.target);
   }
 
   fn path(&self) -> &ActorPath {

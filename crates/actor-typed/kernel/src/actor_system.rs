@@ -293,9 +293,6 @@ impl<T: Send + 'static> ActorSystem<T> {
       let service_key_id =
         cx.identifier_from_config(ServiceKeySerializer::NAME).unwrap_or(ServiceKeySerializer::DEFAULT_ID);
 
-      // The guardian receives Start through an erased reference, so only its type id survives the send.
-      cx.types()
-        .register::<GuardianStart>("org.apache.pekko.actor.typed.internal.adapter.GuardianStartupBehavior$Start$");
       let actor_ref_any = cx.types().register::<ActorRef<Box<dyn Any + Send>>>("org.apache.pekko.actor.typed.ActorRef");
       let actor_ref_nothing =
         cx.types().register::<ActorRef<Infallible>>("org.apache.pekko.actor.typed.internal.adapter.ActorRefAdapter");

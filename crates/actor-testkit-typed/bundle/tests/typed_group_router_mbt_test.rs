@@ -18,6 +18,7 @@
 //! (#134) against `Routers::group` on `ActorTestKit`, plus negative controls.
 
 use std::{
+  any::type_name,
   collections::BTreeMap,
   sync::{mpsc, Arc},
 };
@@ -27,11 +28,13 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
     actor_ref::ActorRef as ClassicActorRef,
+    setup::ActorSystemSetup,
     supervision::ActorError,
     Actor as ClassicActor, ActorContext as ClassicActorContext, Dropped as ClassicDropped, Props as ClassicProps,
   },
   event::EventClass,
   message::Message,
+  serialization::SerializationSettings,
 };
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
@@ -267,7 +270,13 @@ fn apply_observed_event(state: &mut Observed, event: ObservedEvent, delivered_pa
 }
 
 fn replay_run(run_name: &str, frames: &[Frame]) -> Result<(), Box<ReplayMismatch>> {
-  let kit = ActorTestKit::new(&format!("TypedGroupRouterMbt-{run_name}"));
+  let settings = SerializationSettings::default()
+    .with_serialize_messages(true)
+    .with_no_verification_prefixes(&[type_name::<String>()]);
+  let kit = ActorTestKit::with_setup(
+    &format!("TypedGroupRouterMbt-{run_name}"),
+    ActorSystemSetup::empty().with_setup(settings),
+  );
   let events_probe = kit.create_test_probe::<ObservedEvent>();
   let (events_tx, events_rx) = mpsc::channel();
   let warmup_probe = attach_dropped_forwarder(&kit, events_probe.actor_ref().clone(), events_tx.clone());

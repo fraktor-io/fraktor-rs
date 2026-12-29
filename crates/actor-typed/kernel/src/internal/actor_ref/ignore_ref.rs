@@ -16,12 +16,11 @@
 
 //! Typed actor reference implementation that ignores all incoming messages.
 
-use alloc::boxed::Box;
-use core::{any::Any, marker::PhantomData};
+use core::marker::PhantomData;
 
 use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
 
-use crate::internal::actor_ref::ActorRefImpl;
+use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
 /// A typed reference backed by the singleton kernel ignore reference.
 ///
@@ -47,7 +46,7 @@ impl<T> IgnoreRef<T> {
 impl<T> ActorRefImpl<T> for IgnoreRef<T> {
   fn tell(&self, _message: T) {}
 
-  fn tell_any(&self, _message: Box<dyn Any + Send>) {}
+  fn tell_any(&self, _message: ErasedMessage) {}
 
   fn path(&self) -> &ActorPath {
     &self.path

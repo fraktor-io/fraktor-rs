@@ -16,7 +16,7 @@
 
 //! A payload that carries another message to an actor.
 
-use core::any::{Any, TypeId};
+use core::any::{type_name, Any, TypeId};
 
 use super::MessageTransport;
 
@@ -34,6 +34,11 @@ pub trait MessageEnvelope: Any + Send + Sync {
 
   /// Returns the type of the message.
   fn message_type_id(&self) -> TypeId;
+
+  /// Returns the name of the concrete message, even when its declared type is erased.
+  fn message_type_name(&self) -> &'static str {
+    type_name::<Self::Message>()
+  }
 
   /// Returns the transport when the serializer should see the enclosed message.
   fn transport(&self) -> Option<&dyn MessageTransport> {
