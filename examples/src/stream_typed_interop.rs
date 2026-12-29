@@ -57,6 +57,7 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
   error::StreamError,
   graph_ops::GraphFragment,
+  io::IllegalArgumentError,
   materializer::StreamMaterializer,
   operators::{
     sink::{ForeachSink, SinkCompletion},
@@ -92,6 +93,15 @@ fn elements<M: Send + 'static>(element: impl Fn(M) -> Option<String> + Send + Sy
   })
 }
 
+/// Checks the strategy before the constructors of the sources, which panic (`Source.scala:759`).
+fn require_no_backpressure(overflow_strategy: OverflowStrategy) -> Result<(), StreamError> {
+  if overflow_strategy == OverflowStrategy::Backpressure {
+    let error = IllegalArgumentError::requirement_failed("Backpressure overflowStrategy not supported");
+    return Err(StreamError::from_error(error));
+  }
+  Ok(())
+}
+
 /// Sends each element to `output`, and materializes the end of the stream (`Sink.foreach`).
 #[must_use]
 pub fn report_to(output: ActorRef<String>) -> Sink<String, SinkCompletion> {
@@ -100,11 +110,15 @@ pub fn report_to(output: ActorRef<String>) -> Sink<String, SinkCompletion> {
 
 /// Emits the text of each [`Protocol::Message`] sent to the materialized actor (`#actor-source-ref`).
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `overflow_strategy` is [`OverflowStrategy::Backpressure`], which an actor cannot follow.
-#[must_use]
-pub fn message_source(buffer_size: u32, overflow_strategy: OverflowStrategy) -> Source<String, ActorRef<Protocol>> {
+/// Returns an [`IllegalArgumentError`], as a [`StreamError`], if `overflow_strategy` is
+/// [`OverflowStrategy::Backpressure`], which an actor cannot follow.
+pub fn message_source(
+  buffer_size: u32,
+  overflow_strategy: OverflowStrategy,
+) -> Result<Source<String, ActorRef<Protocol>>, StreamError> {
+  require_no_backpressure(overflow_strategy)?;
   let source = ActorSource::actor_ref(
     |message| matches!(message, Protocol::Complete),
     |message| match message {
@@ -114,10 +128,10 @@ pub fn message_source(buffer_size: u32, overflow_strategy: OverflowStrategy) -> 
     buffer_size,
     overflow_strategy,
   );
-  source_of(source).via_stage(elements(|message| match message {
+  Ok(source_of(source).via_stage(elements(|message| match message {
     | Protocol::Message(text) => Some(text),
     | _ => None,
-  }))
+  })))
 }
 
 /// Emits the text of each [`FeederEvent::Element`], and sends [`Emitted`] to `ack_to` for each one
@@ -276,16 +290,17 @@ pub fn ask_with_status_flow(
 
 /// Emits what is published to `topic` after the subscription of each materialization.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `overflow_strategy` is [`OverflowStrategy::Backpressure`], which a topic cannot follow.
-#[must_use]
+/// Returns an [`IllegalArgumentError`], as a [`StreamError`], if `overflow_strategy` is
+/// [`OverflowStrategy::Backpressure`], which a topic cannot follow.
 pub fn topic_source(
   topic: ActorRef<TopicCommand<String>>,
   buffer_size: u32,
   overflow_strategy: OverflowStrategy,
-) -> Source<String, NotUsed> {
-  source_of(PubSub::source(topic, buffer_size, overflow_strategy))
+) -> Result<Source<String, NotUsed>, StreamError> {
+  require_no_backpressure(overflow_strategy)?;
+  Ok(source_of(PubSub::source(topic, buffer_size, overflow_strategy)))
 }
 
 /// Publishes each element to `topic`.
