@@ -24,3 +24,4 @@ import SerializationVerdicts.Proofs
 #print axioms SerializationVerdicts.DecompressionProofs.following_refines
 #print axioms SerializationVerdicts.DecompressionProofs.trailer_valid_iff
 #print axioms SerializationVerdicts.DecompressionProofs.complete_header_fits
+#print axioms SerializationVerdicts.Proofs.verification_refines

@@ -21,8 +21,10 @@ mod binding_choice;
 pub mod decompression;
 mod serializer_id_verdict;
 mod serializer_warnings;
+mod verification_verdict;
 
 pub use binding_candidates::BindingCandidates;
 pub use binding_choice::BindingChoice;
 pub use serializer_id_verdict::SerializerIdVerdict;
 pub use serializer_warnings::SerializerWarnings;
+pub use verification_verdict::VerificationVerdict;

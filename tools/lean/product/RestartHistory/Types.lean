@@ -1412,6 +1412,14 @@ structure serialization.serializer_warnings.SerializerWarnings where
   java_usage : Bool
   no_verification : Bool
 
+/-- [fraktor_actor_domain::serialization::verification_verdict::VerificationVerdict]
+    Source: 'crates/actor/domain/src/serialization/verification_verdict.rs', lines 30:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive serialization.verification_verdict.VerificationVerdict where
+| AsItIs : serialization.verification_verdict.VerificationVerdict
+| RoundTrip : serialization.verification_verdict.VerificationVerdict
+
 /-- [fraktor_actor_domain::supervision::hook_outcome_resolution::HookOutcomeResolution]
     Source: 'crates/actor/domain/src/supervision/hook_outcome_resolution.rs', lines 33:0-42:1
     Visibility: public -/

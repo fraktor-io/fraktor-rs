@@ -12,7 +12,8 @@
     "crates/actor/domain/src/serialization/decompression/gzip_header.rs",
     "crates/actor/domain/src/serialization/decompression/gzip_trailer.rs",
     "crates/actor/domain/src/serialization/serializer_id_verdict.rs",
-    "crates/actor/domain/src/serialization/serializer_warnings.rs"
+    "crates/actor/domain/src/serialization/serializer_warnings.rs",
+    "crates/actor/domain/src/serialization/verification_verdict.rs"
   ],
   "src_dir": "product",
   "lean_paths": [

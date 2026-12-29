@@ -71,4 +71,17 @@ def JavaIsDue (usage noVerification java exemptName marked : Bool) : Prop :=
 def ForeignIsDue (pekkoClass pekkoSerializer : Bool) : Prop :=
   pekkoClass = true ∧ pekkoSerializer = false
 
+/-!
+The rule below is that of `isExempt` and `staysLocal` in
+`crates/actor/kernel/specs/interface/serialize_messages_verification_contract.qnt`.
+-/
+
+/-- A message is written and read back when it lacks the marker and an exempt name
+(`actor/dungeon/Dispatch.scala:189-193`), and its serializer is not a disabled Java serializer that
+`shouldWarnAboutJavaSerializer` says nothing about (`:211-213`).
+A `Set` of prefixes exempts a name when one of them starts it. -/
+def IsWrittenAndReadBack (marked : Bool) (startsName : List Bool) (disabledJava : Bool)
+    (javaIsDue : Prop) : Prop :=
+  marked = false ∧ (∀ starts ∈ startsName, starts = false) ∧ (disabledJava = true → javaIsDue)
+
 end SerializationVerdicts.Spec
