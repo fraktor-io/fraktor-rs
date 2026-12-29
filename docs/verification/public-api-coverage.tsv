@@ -5689,6 +5689,7 @@ pub fn fraktor_config_domain::include::IncludeBudget::max_bytes(self) -> u64	sto
 pub fn fraktor_config_domain::include::IncludeBudget::max_depth(self) -> u32	stored-value
 pub fn fraktor_config_domain::include::IncludeBudget::new(max_depth: u32, max_bytes: u64) -> Self	config-include-limits
 pub fn fraktor_config_domain::include::IncludePathPolicy::judge(self, path: &[u8]) -> PathVerdict	config-include-limits
+pub fn fraktor_config_domain::include::UrlRule::file_path_start(input: &[u8]) -> Option<usize>	config-include-domain
 pub fn fraktor_config_domain::include::UrlRule::judge(input: &[u8]) -> UrlVerdict	config-include-domain
 pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
 pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain

@@ -13,6 +13,8 @@ use core::{
   slice::from_ref,
 };
 
+use fraktor_config_domain::include::UrlRule;
+
 /// Most sources that a merged origin lists, so that repeated merges keep it small.
 const MAX_MERGED_SOURCES: usize = 32;
 
@@ -107,8 +109,9 @@ impl Origin {
     if let OriginSource::File(path) = self.source.as_ref() {
       return Some(path);
     }
-    let path = self.url()?.strip_prefix("file:")?;
-    path.strip_prefix("//").map_or(Some(path), |rest| rest.find('/').map(|start| &rest[start..]))
+    let url = self.url()?;
+    let start = UrlRule::file_path_start(url.as_bytes())?;
+    Some(&url[start..])
   }
 
   /// Returns the name of the resource.

@@ -987,9 +987,10 @@
     "lean": [
       "tools/lean/product/ConfigInclude/Proofs.lean#url_judge_meets_spec",
       "tools/lean/product/ConfigInclude/Proofs.lean#port_taken_iff",
-      "tools/lean/product/ConfigInclude/Proofs.lean#literal_taken_iff"
+      "tools/lean/product/ConfigInclude/Proofs.lean#literal_taken_iff",
+      "tools/lean/product/ConfigInclude/FilePath.lean#file_path_start_spec"
     ],
-    "scope": "The URL texts that `include url()` takes: protocol, `jar:` archive, fragment, user information, host characters, IPv6 address and zone, port, and `mailto:` (#3101, #3160)."
+    "scope": "The URL texts that `include url()` takes: protocol, `jar:` archive, fragment, user information, host characters, IPv6 address and zone, port, and `mailto:` (#3101, #3160). The path named by a file URL origin (#1024)."
   },
   "config-include-limits": {
     "lean": [
@@ -1026,6 +1027,7 @@
       "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
       "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
       "tools/lean/product/ConfigMerge/Proofs.lean#origin_sources",
+      "tools/lean/product/ConfigInclude/FilePath.lean#file_path_start_spec",
       "tools/lean/product/ConfigUnits/Proofs.lean#memory_size_narrow_iff_le_u64_max",
       "tools/lean/product/ConfigUnits/Proofs.lean#fraction_truncates_toward_zero",
       "tools/lean/product/ConfigUnits/Proofs.lean#negative_duration_rejected"

@@ -2,12 +2,26 @@
 
 //! Unit tests for `fraktor-config-domain::include`.
 //!
-//! The expected answers of `UrlRule` are those of `WireConfig.parseString` (`WireConfig.scala:81`) of Apache Pekko v2.0.0
-//! with `config` 1.4.9, observed from outside on JDK 21, 25, and 26.
+//! The expected answers of `UrlRule::judge` are those of `WireConfig.parseString` (`WireConfig.scala:81`) of Apache
+//! Pekko v2.0.0 with `config` 1.4.9, observed from outside on JDK 21, 25, and 26.
 
 use fraktor_config_domain::include::{
   IncludeBudget, IncludeError, IncludePathPolicy, PathVerdict, UrlRule, UrlVerdict,
 };
+
+#[test]
+fn file_origin_paths_start_at_a_byte_boundary() {
+  for (url, expected) in [
+    ("https://host/path", None),
+    ("file:", Some(5)),
+    ("file:設定", Some(5)),
+    ("file://host", None),
+    ("file:///path", Some(7)),
+    ("file://例/設定", Some(10)),
+  ] {
+    assert_eq!(UrlRule::file_path_start(url.as_bytes()), expected, "{url:?}");
+  }
+}
 
 fn assert_accepted(texts: &[&str]) {
   for text in texts {

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which texts are a URL to config 1.4.9, which makes a `java.net.URL` before it asks the includer.
+//! URL rules for config includes and source origins.
 
 use crate::include::{authority_rule::AuthorityRule, byte_scan::ByteScan, char_scan::CharScan, UrlVerdict};
 
-/// Takes a URL with a protocol that the JDK handles, and with a well-formed host and port.
+/// Classifies URLs for includes and locates the filename of a file URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UrlRule;
 
@@ -96,5 +96,26 @@ impl UrlRule {
       || ByteScan::is_word(input, start, end, b"file")
       || ByteScan::is_word(input, start, end, b"jrt")
       || ByteScan::is_word(input, start, end, b"jmod")
+  }
+
+  /// Returns the byte offset of the path suffix in a `file:` origin.
+  /// A bare `file:` has an empty path. An authority needs a following slash to name a file.
+  pub fn file_path_start(input: &[u8]) -> Option<usize> {
+    if !Self::has_file_scheme(input) {
+      return None;
+    }
+    if input.len() < 7 || input[5] != b'/' || input[6] != b'/' {
+      return Some(5);
+    }
+    let slash = ByteScan::find(input, 7, input.len(), b'/');
+    if slash == input.len() {
+      None
+    } else {
+      Some(slash)
+    }
+  }
+
+  fn has_file_scheme(input: &[u8]) -> bool {
+    input.len() >= 5 && input[0] == b'f' && input[1] == b'i' && input[2] == b'l' && input[3] == b'e' && input[4] == b':'
   }
 }

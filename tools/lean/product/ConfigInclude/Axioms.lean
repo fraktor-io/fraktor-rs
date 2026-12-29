@@ -75,6 +75,7 @@ import ConfigInclude
 #print axioms fraktor_config_domain.is_zone_spec
 #print axioms fraktor_config_domain.is_literal_spec
 #print axioms fraktor_config_domain.url_judge_meets_spec
+#print axioms fraktor_config_domain.file_path_start_spec
 #print axioms fraktor_config_domain.port_taken_iff
 #print axioms fraktor_config_domain.literal_taken_iff
 #print axioms fraktor_config_domain.path_judge_meets_spec
