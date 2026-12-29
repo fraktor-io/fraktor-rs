@@ -13,6 +13,7 @@ use core::mem;
 
 use fraktor_actor_kernel::kernel::{actor::scheduler::Cancellable, sync::Arc as KernelArc};
 use fraktor_actor_typed_kernel::{behavior::Behavior, stash::EffectorUnstash};
+use fraktor_persistence_typed_domain::effector::EffectorSequenceNumbers;
 use spin::Mutex;
 
 use crate::{
@@ -54,11 +55,7 @@ enum CellState<S> {
 
 struct CellMeta<E, M: 'static> {
   phase: EffectorPhaseState<E, M>,
-  /// The number of the state, from which a write and a snapshot take theirs.
-  seq_nr: u64,
-  /// The number that the handlers read (`_currentSequenceNumber`, `Running.scala:255-256`). There is
-  /// none before the replay of the events (`ReplayingEvents.scala:91`).
-  current_seq_nr: Option<u64>,
+  numbers: EffectorSequenceNumbers,
   current: Option<Behavior<M>>,
   unstashes: Vec<EffectorUnstash>,
   holding_recovery_permit: bool,
@@ -83,20 +80,11 @@ pub(crate) struct EffectorCell<S, E, M: 'static> {
   meta: Mutex<CellMeta<E, M>>,
 }
 
-impl<E, M: 'static> CellMeta<E, M> {
-  /// Moves the state to `seq_nr`, together with the number that the handlers read.
-  const fn move_to(&mut self, seq_nr: u64) {
-    self.seq_nr = seq_nr;
-    self.current_seq_nr = Some(seq_nr);
-  }
-}
-
 impl<S, E, M: 'static> EffectorCell<S, E, M> {
   pub(crate) fn new(setup: BehaviorSetup<S, E>, stash: Arc<SharedStash<M>>, initial_state: S) -> Self {
     let meta = CellMeta {
       phase: EffectorPhaseState::RequestingRecoveryPermit,
-      seq_nr: 0,
-      current_seq_nr: None,
+      numbers: EffectorSequenceNumbers::initial(),
       current: None,
       unstashes: Vec::new(),
       holding_recovery_permit: false,
@@ -180,26 +168,25 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   }
 
   pub(crate) fn seq_nr(&self) -> u64 {
-    self.meta.lock().seq_nr
+    self.meta.lock().numbers.state()
   }
 
   pub(crate) fn current_seq_nr(&self) -> Option<u64> {
-    self.meta.lock().current_seq_nr
+    self.meta.lock().numbers.current()
   }
 
   /// Moves the number that the handlers read, and leaves the one of the state. A write moves it to each
   /// event before the event handler runs, and a failure does not take it back (`Running.scala:544,617`).
   pub(crate) fn set_current_seq_nr(&self, seq_nr: u64) {
-    self.meta.lock().current_seq_nr = Some(seq_nr);
+    let mut meta = self.meta.lock();
+    meta.numbers = meta.numbers.with_current(seq_nr);
   }
 
   /// Gives the handlers the number of the state again, unless a write or a snapshot is open
   /// (`Running.scala:258-262`).
   pub(crate) fn settle_seq_nr(&self) {
     let mut meta = self.meta.lock();
-    if matches!(meta.phase, EffectorPhaseState::HandlingCommands) {
-      meta.current_seq_nr = Some(meta.seq_nr);
-    }
+    meta.numbers = meta.numbers.settled(meta.phase.lifecycle());
   }
 
   pub(crate) fn current(&self) -> Option<Behavior<M>> {
@@ -321,7 +308,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     if !matches!(meta.phase, EffectorPhaseState::ReplayingSnapshot) {
       return false;
     }
-    meta.move_to(seq_nr);
+    meta.numbers = EffectorSequenceNumbers::at(seq_nr);
     meta.phase = EffectorPhaseState::ReplayingEvents { events_replayed: 0, event_seen_in_interval: false };
     true
   }
@@ -330,13 +317,13 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   /// adapter filters it out. Only an applied event or a finished batch is progress for the recovery
   /// timeout (`ReplayingEvents.scala:145-200`).
   pub(crate) fn mark_replayed_message(&self, seq_nr: u64) {
-    self.meta.lock().move_to(seq_nr);
+    self.meta.lock().numbers = EffectorSequenceNumbers::at(seq_nr);
   }
 
   /// Records a replayed event in Phase 3 (`ReplayingEvents`).
   pub(crate) fn record_replayed_event(&self, seq_nr: u64) {
     let mut meta = self.meta.lock();
-    meta.move_to(seq_nr);
+    meta.numbers = EffectorSequenceNumbers::at(seq_nr);
     if let EffectorPhaseState::ReplayingEvents { events_replayed, event_seen_in_interval } = &mut meta.phase {
       *events_replayed += 1;
       *event_seen_in_interval = true;
@@ -370,9 +357,8 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     let EffectorPhaseState::ReplayingEvents { events_replayed, .. } = meta.phase else {
       return None;
     };
-    let highest = highest_journal_seq_nr.max(meta.seq_nr);
-    meta.move_to(highest);
-    Some((highest, events_replayed))
+    meta.numbers = meta.numbers.recovered(highest_journal_seq_nr);
+    Some((meta.numbers.state(), events_replayed))
   }
 
   /// Transitions into Phase 4a (`HandlingCommands`).
@@ -393,7 +379,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     if !matches!(meta.phase, EffectorPhaseState::HandlingCommands) {
       return Err(EffectorError::NotReady);
     }
-    meta.move_to(new_seq_nr);
+    meta.numbers = EffectorSequenceNumbers::at(new_seq_nr);
     meta.phase = EffectorPhaseState::PersistingEvents {
       expected_events,
       confirmed_events: 0,
@@ -408,9 +394,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   /// returns `Some((should_snapshot, events, continuation))`.
   pub(crate) fn on_write_message_success(&self, sequence_nr: u64) -> Option<CompletedPersist<E, M>> {
     let mut meta = self.meta.lock();
-    if sequence_nr > meta.seq_nr {
-      meta.seq_nr = sequence_nr;
-    }
+    meta.numbers = meta.numbers.confirmed(sequence_nr);
     let done = if let EffectorPhaseState::PersistingEvents { expected_events, confirmed_events, .. } = &mut meta.phase {
       *confirmed_events += 1;
       *confirmed_events >= *expected_events
@@ -440,7 +424,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     if snapshot_reason == SnapshotAfterPersist::SnapshotWithRetention {
       meta.retention_in_progress = true;
     }
-    let expected_seq_nr = meta.seq_nr;
+    let expected_seq_nr = meta.numbers.state();
     meta.phase =
       EffectorPhaseState::StoringSnapshot { expected_seq_nr, snapshot_reason, in_flight_events, continuation };
   }

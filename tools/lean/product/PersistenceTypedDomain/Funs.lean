@@ -119,6 +119,95 @@ def effector.effector_lifecycle.EffectorLifecycle.catches_teardown_failure
     effector.effector_lifecycle.EffectorLifecycle.has_reached_running self
   ok (¬ b)
 
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::initial]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 40:2-42:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.initial
+  : Result effector.effector_sequence_numbers.EffectorSequenceNumbers := do
+  ok { state := 0#u64, current := none }
+
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::at]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 47:2-49:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.at
+  (sequence_nr : Std.U64) :
+  Result effector.effector_sequence_numbers.EffectorSequenceNumbers
+  := do
+  ok { state := sequence_nr, current := (some sequence_nr) }
+
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::with_current]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 54:2-56:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.with_current
+  (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
+  (sequence_nr : Std.U64) :
+  Result effector.effector_sequence_numbers.EffectorSequenceNumbers
+  := do
+  ok { self with current := (some sequence_nr) }
+
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::confirmed]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 61:2-67:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.confirmed
+  (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
+  (sequence_nr : Std.U64) :
+  Result effector.effector_sequence_numbers.EffectorSequenceNumbers
+  := do
+  if sequence_nr > self.state
+  then ok { self with state := sequence_nr }
+  else ok self
+
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::recovered]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 72:2-78:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.recovered
+  (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
+  (highest_journal_sequence_nr : Std.U64) :
+  Result effector.effector_sequence_numbers.EffectorSequenceNumbers
+  := do
+  if highest_journal_sequence_nr > self.state
+  then
+    effector.effector_sequence_numbers.EffectorSequenceNumbers.at
+      highest_journal_sequence_nr
+  else effector.effector_sequence_numbers.EffectorSequenceNumbers.at self.state
+
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::settled]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 84:2-89:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.settled
+  (self : effector.effector_sequence_numbers.EffectorSequenceNumbers)
+  (phase : effector.effector_lifecycle.EffectorLifecycle) :
+  Result effector.effector_sequence_numbers.EffectorSequenceNumbers
+  := do
+  match phase with
+  | effector.effector_lifecycle.EffectorLifecycle.RequestingRecoveryPermit =>
+    ok self
+  | effector.effector_lifecycle.EffectorLifecycle.ReplayingSnapshot => ok self
+  | effector.effector_lifecycle.EffectorLifecycle.ReplayingEvents => ok self
+  | effector.effector_lifecycle.EffectorLifecycle.HandlingCommands =>
+    effector.effector_sequence_numbers.EffectorSequenceNumbers.at self.state
+  | effector.effector_lifecycle.EffectorLifecycle.PersistingEvents => ok self
+  | effector.effector_lifecycle.EffectorLifecycle.StoringSnapshot => ok self
+  | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok self
+
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::state]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 93:2-95:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.impl.state
+  (self : effector.effector_sequence_numbers.EffectorSequenceNumbers) :
+  Result Std.U64
+  := do
+  ok self.state
+
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::{fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers}::current]:
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 99:2-101:3
+    Visibility: public -/
+def effector.effector_sequence_numbers.EffectorSequenceNumbers.impl.current
+  (self : effector.effector_sequence_numbers.EffectorSequenceNumbers) :
+  Result (Option Std.U64)
+  := do
+  ok self.current
+
 /-- [fraktor_persistence_typed_domain::effector::stash_overflow_strategy::{fraktor_persistence_typed_domain::effector::stash_overflow_strategy::StashOverflowStrategy}::stops_actor]:
     Source: 'crates/persistence-typed/domain/src/effector/stash_overflow_strategy.rs', lines 35:2-37:3
     Visibility: public -/

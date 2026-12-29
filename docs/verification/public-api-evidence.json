@@ -3278,6 +3278,15 @@
     "scope": "Compare typed command effects with direct effector writes, committed replies, callback order, user stash draining and termination. Prove journal and command dispositions for every batch length and terminal directive."
   },
   "persistence-event-sourced-behavior-sequence-number": {
+    "lean": [
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#sequence_number_unreadable_before_replay",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#sequence_number_readable_at_replay",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#sequence_number_settles_only_in_handling_commands",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#refused_event_number_stays_until_settled",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#confirmed_event_never_lowers_state",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#recovery_ends_at_highest_number",
+      "tools/lean/product/PersistenceTypedDomain/Proofs.lean#readable_sequence_number_stays_readable"
+    ],
     "mbt": [
       "persistence-event-sourced-behavior-sequence-number"
     ],

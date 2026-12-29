@@ -33,6 +33,13 @@ inductive effector.effector_lifecycle.EffectorLifecycle where
 | StoringSnapshot : effector.effector_lifecycle.EffectorLifecycle
 | Stopped : Bool → effector.effector_lifecycle.EffectorLifecycle
 
+/-- [fraktor_persistence_typed_domain::effector::effector_sequence_numbers::EffectorSequenceNumbers]
+    Source: 'crates/persistence-typed/domain/src/effector/effector_sequence_numbers.rs', lines 31:0-34:1
+    Visibility: public -/
+structure effector.effector_sequence_numbers.EffectorSequenceNumbers where
+  state : Std.U64
+  current : Option Std.U64
+
 /-- [fraktor_persistence_typed_domain::effector::stash_overflow_strategy::StashOverflowStrategy]
     Source: 'crates/persistence-typed/domain/src/effector/stash_overflow_strategy.rs', lines 22:0-29:1
     Visibility: public -/

@@ -6,7 +6,7 @@ namespace PersistenceTypedDomain.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_persistence_typed_domain
 open event_sourcing.retention_criteria persistence_mode
-open effector.effector_lifecycle effector.stash_overflow_strategy
+open effector.effector_lifecycle effector.effector_sequence_numbers effector.stash_overflow_strategy
 open effector.typed_stash_overflow_strategy effector.typed_stash_overflow_outcome
 
 private theorem u64_saturating_sub_val (x y : U64) :
@@ -242,5 +242,89 @@ theorem effector_lifecycle_end_preserves_teardown_verdict (p : EffectorLifecycle
   | _ =>
     simp [RecoveryPhase, RunningPhase, EffectorLifecycle.ended, EffectorLifecycle.has_reached_running,
       EffectorLifecycle.catches_teardown_failure, EffectorLifecycle.is_running]
+
+/- No number is readable in the states before the replay. Only `ReplayingEvents` and `Running` are
+`WithSeqNrAccessible`, and `lastSequenceNumber` throws in the others (`EventSourcedBehavior.scala:116-128`,
+`ReplayingEvents.scala:91`, `Running.scala:260,740,905`). A signal that arrives while the permit is
+requested or the snapshot is loaded makes none readable. -/
+theorem sequence_number_unreadable_before_replay (p : EffectorLifecycle)
+    (h : p = .RequestingRecoveryPermit ∨ p = .ReplayingSnapshot) :
+    (do let s ← EffectorSequenceNumbers.initial
+        let r ← s.settled p
+        EffectorSequenceNumbers.impl.current r) = ok none := by
+  rcases h with rfl | rfl <;>
+    simp [EffectorSequenceNumbers.initial, EffectorSequenceNumbers.settled,
+      EffectorSequenceNumbers.impl.current]
+
+/- The replay starts at the number of the snapshot (`ReplayingSnapshot.scala:171,190`), so an empty journal
+has the readable number 0. Each replayed event moves the number that the handlers read together with the
+state (`ReplayingEvents.scala:91,146,336-337`). -/
+theorem sequence_number_readable_at_replay (n : U64) :
+    EffectorSequenceNumbers.at n ⦃ r =>
+      EffectorSequenceNumbers.impl.state r = ok n ∧
+      EffectorSequenceNumbers.impl.current r = ok (some n) ⦄ := by
+  simp [EffectorSequenceNumbers.at, EffectorSequenceNumbers.impl.state, EffectorSequenceNumbers.impl.current]
+
+/- A new `HandlingCommands` sets `_currentSequenceNumber = state.seqNr` (`Running.scala:262,290,1010`).
+`PersistingEvents` and `StoringSnapshot` only read it (`Running.scala:740,905`), and the recovery phases
+and an ended incarnation create no `HandlingCommands`. No phase changes the number of the state. This
+covers every phase and every pair of numbers, readable or not. -/
+theorem sequence_number_settles_only_in_handling_commands (s : EffectorSequenceNumbers)
+    (p : EffectorLifecycle) :
+    EffectorSequenceNumbers.settled s p ⦃ r =>
+      r.state = s.state ∧
+      (p = .HandlingCommands → r.current = some s.state) ∧
+      (p = .PersistingEvents ∨ p = .StoringSnapshot ∨ RecoveryPhase p ∨ (∃ b, p = .Stopped b) →
+        r.current = s.current) ⦄ := by
+  cases p <;> simp [RecoveryPhase, EffectorSequenceNumbers.settled, EffectorSequenceNumbers.at]
+
+/- The number moves to an event before its handler runs (`Running.scala:544,617`). A failure does not take
+it back (`Running.scala:541-589`), and a signal keeps the same `HandlingCommands` (`Running.scala:292`), so
+the handlers read the refused event until the next `HandlingCommands` returns to the state. The state
+never counts the refused event. -/
+theorem refused_event_number_stays_until_settled (s : EffectorSequenceNumbers) (n : U64)
+    (p : EffectorLifecycle) :
+    EffectorSequenceNumbers.with_current s n ⦃ refused =>
+      refused.state = s.state ∧ refused.current = some n ∧
+      EffectorSequenceNumbers.settled refused p ⦃ r =>
+        r.state = s.state ∧
+        (p = .HandlingCommands → r.current = some s.state) ∧
+        (p ≠ .HandlingCommands → r.current = some n) ⦄ ⦄ := by
+  cases p <;>
+    simp [EffectorSequenceNumbers.with_current, EffectorSequenceNumbers.settled, EffectorSequenceNumbers.at]
+
+/- `updateLastSequenceNr` takes the higher number (`Running.scala:128-129,798`) and leaves
+`_currentSequenceNumber` alone. -/
+theorem confirmed_event_never_lowers_state (s : EffectorSequenceNumbers) (n : U64) :
+    EffectorSequenceNumbers.confirmed s n ⦃ r =>
+      r.state.val = Nat.max s.state.val n.val ∧ r.current = s.current ⦄ := by
+  unfold EffectorSequenceNumbers.confirmed
+  split <;> simp only [WP.spec_ok, and_true] <;> scalar_tac
+
+/- The recovery ends at `Math.max(highestJournalSeqNr, state.seqNr)`, and the handlers read that number
+(`ReplayingEvents.scala:204-208,336-337`). -/
+theorem recovery_ends_at_highest_number (s : EffectorSequenceNumbers) (n : U64) :
+    EffectorSequenceNumbers.recovered s n ⦃ r =>
+      r.state.val = Nat.max s.state.val n.val ∧ r.current = some r.state ⦄ := by
+  unfold EffectorSequenceNumbers.recovered EffectorSequenceNumbers.at
+  split <;> simp only [WP.spec_ok, and_true] <;> scalar_tac
+
+/- Every state after the start of the replay is `WithSeqNrAccessible` (`ReplayingEvents.scala:91`,
+`Running.scala:260,740,905`), so no later step makes the number unreadable again. -/
+theorem readable_sequence_number_stays_readable (s : EffectorSequenceNumbers) (n : U64)
+    (p : EffectorLifecycle) (h : s.current ≠ none) :
+    EffectorSequenceNumbers.at n ⦃ r => r.current ≠ none ⦄ ∧
+    EffectorSequenceNumbers.with_current s n ⦃ r => r.current ≠ none ⦄ ∧
+    EffectorSequenceNumbers.confirmed s n ⦃ r => r.current ≠ none ⦄ ∧
+    EffectorSequenceNumbers.recovered s n ⦃ r => r.current ≠ none ⦄ ∧
+    EffectorSequenceNumbers.settled s p ⦃ r => r.current ≠ none ⦄ := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · simp [EffectorSequenceNumbers.at]
+  · simp [EffectorSequenceNumbers.with_current]
+  · unfold EffectorSequenceNumbers.confirmed
+    split <;> simpa using h
+  · unfold EffectorSequenceNumbers.recovered EffectorSequenceNumbers.at
+    split <;> simp
+  · cases p <;> simp [EffectorSequenceNumbers.settled, EffectorSequenceNumbers.at, h]
 
 end PersistenceTypedDomain.Proofs
