@@ -301,6 +301,12 @@ module substream_prefix_tail_contract {
     lastAction' = LateDownstreamCancel,
   }
 
+  // fraktor-added: a nested flow that fails while it is materialized leaves the value to the abrupt stop.
+  action bugNestedFailureEndsAbruptly: bool = all {
+    state' = { ...handOver({ ...state, prefixLeft: 0 }), value: AbruptlyStopped },
+    lastAction' = PushPrefixElement,
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:65-73
   val prefixLeftNonNegative: bool = state.prefixLeft >= 0 and state.prefixLeft <= MAX_PREFIX
 
@@ -328,11 +334,16 @@ module substream_prefix_tail_contract {
   val openUpstreamKeepsNestedInput: bool =
     state.value == Materialized implies (state.nestedInput == Open iff not(state.upstreamClosed))
 
+  // One `try` covers the factory and the materialization of the nested flow.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:168-179
+  val failedHandoverIsNeverMaterialized: bool =
+    (state.operator == Failing and state.handovers > 0) implies state.value == NeverMaterialized
+
   // fraktor-added: conjunction checked at each step.
   val invariant: bool = and {
     prefixLeftNonNegative, deferredCancelAppliedOnMaterialize, matPromiseResolvedOnFlatMapStop,
     subscriptionTimeoutClosesTail, noReentrantDoubleMaterialize, propagatedCancelWaitsForPrefix,
-    openUpstreamKeepsNestedInput,
+    openUpstreamKeepsNestedInput, failedHandoverIsNeverMaterialized,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala:57-66
@@ -479,4 +490,8 @@ module substream_prefix_tail_contract {
   // fraktor-added: the nested flow keeps consuming behind a late cancellation.
   run bugCancelStopsNestedInputTest = start(Propagating, 0).then(downstreamPull)
     .then(bugCancelStopsNestedInput).expect(not(openUpstreamKeepsNestedInput) and not(invariant))
+
+  // fraktor-added: the cause of a failed materialization is not lost.
+  run bugNestedFailureEndsAbruptlyTest = start(Failing, 2).then(downstreamPull).then(pushPrefixElement)
+    .then(bugNestedFailureEndsAbruptly).expect(not(failedHandoverIsNeverMaterialized) and not(invariant))
 }

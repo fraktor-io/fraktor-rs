@@ -812,4 +812,8 @@ fn substream_prefix_tail_rejects_mutants() {
   ] {
     assert_eq!(replay(run), Err(difference.to_owned()), "{run}");
   }
+  assert_eq!(
+    replay_with("bugNestedFailureEndsAbruptlyTest", Thrower::NestedMaterialization),
+    Err("step 3 PushPrefixElement: value: expected AbruptlyStopped, got NeverMaterialized".to_owned()),
+  );
 }
