@@ -405,6 +405,42 @@ fn entered_threads_run_their_tasks_at_the_same_time_and_leave_the_runtime_its_wo
 }
 
 #[test]
+fn a_later_task_unblocks_an_entered_worker_after_the_runtime_ends() {
+  wait_for_later_task(false);
+}
+
+#[test]
+fn a_later_task_unblocks_an_entered_worker_during_shutdown() {
+  wait_for_later_task(true);
+}
+
+fn wait_for_later_task(shutdown: bool) {
+  for runtime in one_worker_runtimes() {
+    let executor = entered(&runtime, 2);
+    let (started, starts) = channel();
+    let (release, released) = channel();
+    let (done, ends) = channel();
+    submit(&executor, move || {
+      started.send(()).expect("the test listens");
+      done.send(released.recv_timeout(dilated(WAIT))).ok();
+    });
+    receive(&starts, "the first worker waits for the next task");
+    let busy = shutdown.then(|| hold(&executor, 1));
+    drop(runtime);
+    submit(&executor, move || {
+      release.send(()).ok();
+    });
+    if shutdown {
+      executor.shutdown();
+    }
+    drop(busy);
+    assert_eq!(ends.recv_timeout(dilated(WAIT * 2)), Ok(Ok(())), "shutdown during retirement: {shutdown}");
+    executor.shutdown();
+    wait_until("all workers leave", || executor.queue.is_over());
+  }
+}
+
+#[test]
 fn the_end_of_the_runtime_retires_the_entered_threads_and_starts_one_other() {
   const WORKERS: usize = 3;
   const TASKS: usize = 100;
