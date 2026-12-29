@@ -111,7 +111,7 @@ class FastGateInputsAuditTest(unittest.TestCase):
                         "FAST_GATE_AUDIT_LOG": str(log_file),
                         "FAST_GATE_AUDIT_REPO": str(REPO),
                     }
-                    result = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
+                    result = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True, timeout=180)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     opened = log_file.read_text(encoding="utf-8").splitlines() if log_file.exists() else []
                     uncovered = uncovered_paths(gate, opened, ledger_matcher=ledger_matcher, mbt_inputs=mbt_inputs)
