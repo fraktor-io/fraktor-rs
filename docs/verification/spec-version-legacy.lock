@@ -350,7 +350,6 @@ crates/actor/testkit/specs/boundary/test_actor_watch_boundary.qnt
 crates/actor/testkit/specs/interface/console_reporter_contract.qnt
 crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt
 crates/actor/testkit/specs/interface/event_filter_intercept_contract.qnt
-crates/actor/testkit/specs/interface/event_filter_match_contract.qnt
 crates/actor/testkit/specs/interface/explicitly_triggered_scheduler_contract.qnt
 crates/actor/testkit/specs/interface/file_descriptor_contract.qnt
 crates/actor/testkit/specs/interface/injected_scheduler_timers_contract.qnt

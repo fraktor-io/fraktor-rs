@@ -218,7 +218,7 @@ struct Check {
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct CheckState {
-  check: Check,
+  state: Check,
 }
 
 struct World {
@@ -282,9 +282,9 @@ struct MatchDriver(Option<World>);
 
 impl State<MatchDriver> for CheckState {
   fn from_driver(driver: &MatchDriver) -> Result<Self> {
-    let check =
+    let state =
       driver.0.as_ref().and_then(|world| world.last).ok_or_else(|| io::Error::other("no event has been checked"))?;
-    Ok(Self { check })
+    Ok(Self { state })
   }
 }
 
@@ -360,7 +360,7 @@ fn event_filter_match_rejects_the_pre_null_matching() {
       to: "if (text == log::Missing) log::Empty else text",
       at: "step",
       differs: |model, rust| {
-        model.check.event_filter == rust.check.event_filter && model.check.matched != rust.check.matched
+        model.state.event_filter == rust.state.event_filter && model.state.matched != rust.state.matched
       },
     },
     MbtMutant {
@@ -368,21 +368,21 @@ fn event_filter_match_rejects_the_pre_null_matching() {
       from: "      isError(eventFilter.level) and fastThrow(event),\n",
       to: "      false,\n",
       at: "step",
-      differs: |model, rust| !model.check.matched && rust.check.matched,
+      differs: |model, rust| !model.state.matched && rust.state.matched,
     },
     MbtMutant {
       name: "event_filter_ignores_the_stack_trace",
       from: "event.message == log::Missing and event.causeMessage == log::Missing and noStackTrace(event.cause)",
       to: "event.message == log::Missing and event.causeMessage == log::Missing",
       at: "step",
-      differs: |model, rust| model.check.matched && !rust.check.matched,
+      differs: |model, rust| model.state.matched && !rust.state.matched,
     },
     MbtMutant {
       name: "event_filter_checks_the_source_before_the_no_stack_trace_rule",
       from: "      isError(eventFilter.level) and fastThrow(event),\n",
       to: "      isError(eventFilter.level) and fastThrow(event) and sourceMatches(eventFilter, event),\n",
       at: "step",
-      differs: |model, rust| !model.check.matched && rust.check.matched,
+      differs: |model, rust| !model.state.matched && rust.state.matched,
     },
   ];
   assert_rejects_mutants::<MatchDriver>(SPEC, SEED, SAMPLES, STEPS, &mutants);
