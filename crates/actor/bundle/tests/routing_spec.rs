@@ -22,6 +22,9 @@
 
 use core::error::Error;
 use core::time::Duration;
+use fraktor_testkit::event_filter::EventFilter;
+use fraktor_testkit::fraktorspec::FraktorSpec;
+use fraktor_testkit::test_kit::TestProbe;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
@@ -36,6 +39,7 @@ use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
 use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
 use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::Directive;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
@@ -44,6 +48,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::RestartWindow;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
+use fraktor_actor_kernel::kernel::actor::Kill;
 use fraktor_actor_kernel::kernel::actor::PoisonPill;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated;
@@ -93,18 +98,23 @@ fn round_robin_pool(nr_of_instances: i32) -> DeploymentSection {
   }
 }
 
-fn system_with(name: &str, sections: Vec<(&str, DeploymentSection)>) -> ActorSystem {
+fn setup_with(sections: Vec<(&str, DeploymentSection)>) -> ActorSystemSetup {
   let deployer = Deployer::from_sections(sections.into_iter().map(|(path, section)| (path.to_string(), section)))
     .expect("the deployments are valid");
-  let setup = ActorSystemSetup::empty().with_setup(deployer);
-  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
+  ActorSystemSetup::empty().with_setup(deployer)
+}
+
+fn system_with(name: &str, sections: Vec<(&str, DeploymentSection)>) -> ActorSystem {
+  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup_with(sections))
+}
+
+/// The deployments of `RoutingSpec.config`.
+fn deployments() -> Vec<(&'static str, DeploymentSection)> {
+  vec![("/router1", round_robin_pool(3)), ("/router2", round_robin_pool(3)), ("/router3", round_robin_pool(0))]
 }
 
 fn system() -> ActorSystem {
-  system_with(
-    "RoutingSpec",
-    vec![("/router1", round_robin_pool(3)), ("/router2", round_robin_pool(3)), ("/router3", round_robin_pool(0))],
-  )
+  system_with("RoutingSpec", deployments())
 }
 
 fn test_actor() -> Props {
@@ -268,6 +278,54 @@ fn evict_terminated_routees() {
   system.stop(&c1);
   system.run_until_idle();
   assert_eq!(take(&received), [Received::Terminated(router, true)]);
+}
+
+/// Original: `OneForOneStrategy() { case e => testActor ! e; SupervisorStrategy.Escalate }`
+fn escalator(test_actor: ActorRef) -> SupervisorStrategy {
+  SupervisorStrategy::one_for_one_with_window(RestartLimit::unlimited(), RestartWindow::Unbounded).with_decider(
+    move |_, cause| {
+      test_actor.tell(cause.clone(), test_actor.clone());
+      Directive::Escalate
+    },
+  )
+}
+
+/// Kills the first routee of `router`, and checks that the router's strategy
+/// saw the failure and that it was logged once, by the guardian it escalated to.
+fn expect_kill_to_reach_the_strategy(spec: &mut FraktorSpec, test_actor: &mut TestProbe, router: &ActorRef) {
+  test_actor.send(router, GetRoutees);
+  spec.filter_events(&[EventFilter::of::<ActorKilledError>().with_occurrences(1)], |_| {
+    let routees = test_actor.expect_msg_type::<Routees>();
+    routees.routees()[0].send(Message::new(Kill), test_actor.ref_handle());
+  });
+  let cause = test_actor.expect_msg_type::<FailureCause>();
+  assert!(cause.is::<ActorKilledError>(), "{cause:?}");
+}
+
+#[test]
+fn set_supplied_supervisor_strategy() {
+  let mut spec = FraktorSpec::with_setup("RoutingSpec", setup_with(deployments()));
+  let mut test_actor = TestProbe::new(spec.system_mut());
+  let escalator = escalator(test_actor.ref_handle());
+  // The original sets the strategy as a constructor argument for one router and
+  // with `withSupervisorStrategy` for the other. `RouterConfig` has only the
+  // latter, so both routers are configured the same way.
+  let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_supervisor_strategy(escalator);
+  for _ in 0..2 {
+    let router = spec.system_mut().actor_of(self::test_actor().with_router(pool.clone()));
+    expect_kill_to_reach_the_strategy(&mut spec, &mut test_actor, &router);
+  }
+  spec.terminate();
+}
+
+#[test]
+fn set_supplied_supervisor_strategy_for_from_config() {
+  let mut spec = FraktorSpec::with_setup("RoutingSpec", setup_with(deployments()));
+  let mut test_actor = TestProbe::new(spec.system_mut());
+  let from_config = FromConfig::default().with_supervisor_strategy(escalator(test_actor.ref_handle()));
+  let router = spec.system_mut().actor_of_named(self::test_actor().with_from_config(from_config), "router1").unwrap();
+  expect_kill_to_reach_the_strategy(&mut spec, &mut test_actor, &router);
+  spec.terminate();
 }
 
 // Original: `class Supervisor(override val supervisorStrategy: SupervisorStrategy)`

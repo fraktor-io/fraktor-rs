@@ -6176,10 +6176,10 @@ nodes:
     module: actor-tests
     class: RoutingSpec
     test_cases_approx: 12
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "原典12件のうち、deployment の節のルーターに関わる4件（use configured nr-of-instances when FromConfig・use configured nr-of-instances when router is specified・throw suitable exception when not configured・allow external configuration）を移植した（#1168）。evict terminated routees・start in-line for context.actorOf()・send message to connection の3件を移植した（#1267）。default to all-for-one-always-escalate strategy を移植した（#1355）。原典の restarter が testActor へ送る例外は、文面を probe の受信列へ記録する。原典の EventFilter はログを読まない。原典の testActor は probe のアクターで受ける。context.actorOf(props) は名前を取る ActorContext::actor_of に名前を与える。NoRouter.props(routeeProps) は router の無い Props そのもの。未移植：set supplied supervisorStrategy・set supplied supervisorStrategy for FromConfig は #1217 待ち。not terminate when resizer is used・use specified resizer when resizer not configured を移植した（#1357）。原典の匿名の Resizer は試験の中の Resizer の実装で、TestLatch は resize の回数で見る。expectNoMessage(2.seconds) は run_until_idle の後に probe が Terminated を受けていないことで見る"
+    reason: "原典12件のうち、deployment の節のルーターに関わる4件（use configured nr-of-instances when FromConfig・use configured nr-of-instances when router is specified・throw suitable exception when not configured・allow external configuration）を移植した（#1168）。evict terminated routees・start in-line for context.actorOf()・send message to connection の3件を移植した（#1267）。default to all-for-one-always-escalate strategy を移植した（#1355）。原典の restarter が testActor へ送る例外は、文面を probe の受信列へ記録する。原典の EventFilter はログを読まない。原典の testActor は probe のアクターで受ける。context.actorOf(props) は名前を取る ActorContext::actor_of に名前を与える。NoRouter.props(routeeProps) は router の無い Props そのもの。set supplied supervisorStrategy・set supplied supervisorStrategy for FromConfig を移植した。原典の EventFilter[ActorKilledException](occurrences = 1) は testkit の EventFilter で数え、testActor へ送る例外は FailureCause のまま TestProbe で受ける。原典の構築子の引数と withSupervisorStrategy は、RouterConfig::with_supervisor_strategy の1つに当たる。not terminate when resizer is used・use specified resizer when resizer not configured を移植した（#1357）。原典の匿名の Resizer は試験の中の Resizer の実装で、TestLatch は resize の回数で見る。expectNoMessage(2.seconds) は run_until_idle の後に probe が Terminated を受けていないことで見る"
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'expect-no-message', 'expect-terminated', 'event-filter', 'test-latch', 'await-cond', 'receive-while']
     premise_flags: []
@@ -6188,13 +6188,14 @@ nodes:
     coverage: approx
   cases:
     total: 12
-    ported: 10
-    passing: 10
+    ported: 12
+    passing: 12
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/routing_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/SWARUtilSpec.scala
   name: actor-tests:SWARUtilSpec
   # v2.0.0 追加（#556）。
