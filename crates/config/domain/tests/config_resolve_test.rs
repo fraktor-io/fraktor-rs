@@ -4,7 +4,7 @@
 //! #3531, #3541, #3568, #3631, #3632, #3649).
 
 use fraktor_config_domain::resolve::{
-  cycle::{CopiedEntry, CopiedReading, CycleEnd, ReferenceVisits},
+  cycle::{BackReference, CopiedEntry, CopiedReading, CycleEnd, ReferenceVisits, WholeReading},
   omission::ValueShape,
   AroundLayer, CopyForm, CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupPlace,
   LookupStep, LookupVisibility, NamedField, ObjectCarriers, PathWalk, ReferenceChain, ResolveVerdict, StackExhaustion,
@@ -550,4 +550,59 @@ fn an_entry_reuses_a_value_that_was_made_of_the_same_append() {
   lower.observe(0, true, true, true);
   let reuses = [(false, false), (true, false), (false, true), (true, true)].map(|(f, s)| lower.reuses_entry(f, s));
   assert_eq!(reuses, [false, true, true, true], "another definition below a reference is evaluated for itself");
+}
+
+/// `a = {x = 1, z = ${?b.x}}, b = {y = 1} ${?a}`: `${?a}` leads back to the object around `a.z`.
+#[test]
+fn a_reference_to_an_object_being_resolved_is_missing_or_fails() {
+  assert_eq!(BackReference::to_whole_value(true, true, false), BackReference::Missing);
+  assert_eq!(BackReference::to_whole_value(false, true, false), BackReference::Fails);
+  for is_optional in [false, true] {
+    for (is_around, looks_back) in [(false, false), (false, true), (true, true)] {
+      let end = BackReference::to_whole_value(is_optional, is_around, looks_back);
+      assert_eq!(end, BackReference::Reads, "{is_optional} {is_around} {looks_back}");
+    }
+  }
+}
+
+#[test]
+fn a_required_reference_hands_the_cycle_on_only_as_the_value_of_a_field() {
+  let ends = [(true, false), (true, true), (false, false), (false, true)].map(|(o, i)| BackReference::behind(o, i));
+  assert_eq!(ends, [BackReference::Missing, BackReference::Missing, BackReference::Fails, BackReference::HandsOn]);
+  let stays = [(false, false), (false, true), (true, false), (true, true)];
+  assert_eq!(stays.map(|(keeps, active)| BackReference::stays_failed(keeps, active)), [true, true, true, false]);
+}
+
+/// `0 = ${?b}, a.x = ${?b.y}, b = {y = 1} ${?a}`: the path `b.y` meets the concatenation that waits for it.
+#[test]
+fn a_path_that_met_its_start_closes_a_cycle_when_nothing_below_has_a_value() {
+  assert_eq!(WholeReading::default(), WholeReading::new());
+  let (start, met) = (WholeReading::new(), WholeReading::new().meet_start(true));
+  assert_eq!([start, met].map(WholeReading::closes_cycle), [false, true]);
+  assert_eq!([start.find(false), met.find(true)].map(WholeReading::closes_cycle), [false, false]);
+}
+
+/// `b = {y = 1} ${?a}, b = {w = 2}`: the value of `b.w` stands above the concatenation, which is read all the same.
+#[test]
+fn a_concatenation_below_a_complete_value_is_read_and_can_take_it_back() {
+  let complete = WholeReading::new().find(true);
+  assert_eq!([complete.reads(false), complete.reads(true)], [false, true]);
+  assert_eq!([false, true].map(|is_whole| WholeReading::new().find(false).reads(is_whole)), [true, true]);
+  assert!(complete.find(false).is_complete());
+
+  let taken_back = complete.meet_start(true);
+  assert!(taken_back.closes_cycle() && taken_back.reads(false) && !taken_back.has_value());
+  let kept = complete.meet_start(false);
+  assert!(!kept.closes_cycle() && kept.is_complete() && kept.has_value());
+}
+
+/// The layers from before a walk belong to the merge stack that the walk has read already.
+#[test]
+fn a_whole_value_reads_no_layer_from_before_the_walk() {
+  let whole = StackScope::copied(1).walk(3).whole();
+  assert_eq!(whole, StackScope::copied(3));
+  for has_below in [false, true] {
+    assert_eq!(whole.around(2, true, false, has_below), AroundLayer::Skipped);
+    assert_eq!(whole.around(3, true, false, has_below), AroundLayer::Adds);
+  }
 }

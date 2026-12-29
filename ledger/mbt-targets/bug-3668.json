@@ -1,0 +1,18 @@
+{
+  "issue": 3668,
+  "behavior": "A path that leads through the concatenation `b = {y = 1} ${?a}` resolves all of `b`. `${?a}` leads back to the object around the reader then, so it is missing, and `${a}` is an error. When `b` is resolved first, or the path names the object around the reader, the reference in `a` is the one that closes the cycle (HOCON.md:331-346,669-678,714-717,849-853)",
+  "spec": "crates/config/kernel/specs/interface/config_whole_concat_contract.qnt",
+  "module": "config_whole_concat_contract",
+  "run": "optionalReferenceBackIsMissingTest",
+  "replay": "config-whole-concat",
+  "evidence": {
+    "operation": "Resolve `a = {o = {x = 1, z = ${?b.o.x}}}, b = {y = 1} ${?a}` in one pass, in two passes and from the text of the first pass, with each reference required and optional, with `b.y`, `b.w`, `b.o.x` and `b.o`, with two definitions of `b` in place of the concatenation, and with and without `0 = ${?b}` before all other keys",
+    "observation": "The optional reference that closes the cycle is missing, the required one is an error, and two definitions of `b` close a cycle only for the object around the reader",
+    "pending": {
+      "quint": "Locally, quint test passes 5 runs, and mutantsBreakTheInvariantTest breaks the invariant three times; no CI run is recorded yet",
+      "reach": "Locally, whole_concatenations_match_the_cached_walks reaches all 54 documents on the cached traces; the live run has not run locally, and no CI run is recorded yet",
+      "rust": "Locally, whole_concatenations_reject_the_cached_mutants names the document, the mode and the field that differ; no CI run is recorded yet",
+      "before_fix": "Locally, on the resolver before the fix, the cached walks stop at `a = {o = {x = 1, z = ${?b.o.x}}}, b = {y = 1} ${?a}`, one pass, reader: expected LeftOut, got Written; no CI run is recorded"
+    }
+  }
+}

@@ -6,7 +6,7 @@ import ConfigResolve.Spec
 `LookupVisibility`, #1015; `ReferenceChain`, #3501; `PathWalk`, #3512;
 `ObjectCarriers`, #3513; `StackExhaustion`, #3531; `StackScope`, `CopyForm`, #3541;
 `NamedField`, `CycleEnd`, `ReferenceVisits`, `ValueShape`, #3568; `CopiedEntry`, #3632;
-`CopiedReading`, #3631, #3649).
+`CopiedReading`, #3631, #3649; `BackReference`, `WholeReading`, #3668).
 
 The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
 `lookBack`, `selfRefReadsBelow`, `pathReadsFinal`, `pathKeepsLookBack`, `entryAddsItsElementOnce`,
@@ -744,7 +744,8 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.around_layer resolve.copy_form resolve.cycle.copied_entry resolve.cycle.copied_reading
+open resolve.around_layer resolve.copy_form resolve.cycle.back_reference resolve.cycle.copied_entry
+  resolve.cycle.copied_reading resolve.cycle.whole_reading
   resolve.cycle.cycle_end
   resolve.lookup_visibility resolve.named_field resolve.object_carriers resolve.path_walk
   resolve.cycle.reference_visits resolve.stack_exhaustion resolve.stack_scope resolve.reference_chain Visibility
@@ -1156,6 +1157,192 @@ theorem copied_reading_answers_as_last_reference (reads : List (Option Bool)) (e
   cases reading <;> cases entered <;> cases inCycle <;> cases mayBeOmitted <;>
     simp [hreading, CopiedReading.ends_cycle, CopiedReading.needs_value, CopiedReading.is_optional_in_text]
 
+/-- A reference to `target` closes a cycle exactly when a field at `target` or inside it is being resolved and nothing is
+    left below the reference. It is missing then when it is optional, and fails when it is required
+    (`optionalCycleIsMissing` and `requiredCycleIsAnError` in `config_whole_concat_contract.qnt`,
+    HOCON.md:669-678,714-717,849-853). In every other case it reads its target. -/
+theorem reference_to_whole_value_spec {α : Type} (isOptional : Bool) (target : List String)
+    (visited : List (List String)) (below : List α) :
+    ∃ last, BackReference.to_whole_value isOptional (decide (∃ field ∈ visited, target <+: field)) (!below.isEmpty) =
+        ok last ∧
+      (last = BackReference.Missing ↔ isOptional = true ∧ (∃ field ∈ visited, target <+: field) ∧ below = []) ∧
+      (last = BackReference.Fails ↔ isOptional = false ∧ (∃ field ∈ visited, target <+: field) ∧ below = []) ∧
+      (last = BackReference.Reads ↔ (∀ field ∈ visited, ¬ target <+: field) ∨ below ≠ []) := by
+  by_cases around : ∃ field ∈ visited, target <+: field
+  · have some_field : ¬ ∀ field ∈ visited, ¬ target <+: field := fun none =>
+      around.elim fun field h => none field h.1 h.2
+    rw [decide_eq_true around]
+    cases isOptional <;> cases below <;>
+      simp only [BackReference.to_whole_value, BackReference.behind, List.isEmpty] <;> simp [around, some_field]
+  · have no_field : ∀ field ∈ visited, ¬ target <+: field := fun field h inside => around ⟨field, h, inside⟩
+    rw [decide_eq_false around]
+    refine ⟨BackReference.Reads, by simp [BackReference.to_whole_value], ?_, ?_, ?_⟩
+    · exact ⟨nofun, fun h => absurd h.2.1 around⟩
+    · exact ⟨nofun, fun h => absurd h.2.1 around⟩
+    · exact ⟨fun _ => Or.inl no_field, fun _ => rfl⟩
+
+/-- Behind a reference on the way of a path, a value that is being resolved makes an optional reference missing. A
+    required one fails, unless it is the value of the field `owner` that is being resolved itself: whoever reads that
+    field closes the cycle then (`requiredCycleIsAnError` in `config_whole_concat_contract.qnt`,
+    HOCON.md:714-717,849-853). -/
+theorem reference_behind_spec (isOptional : Bool) (owner : List String) (visited : List (List String)) :
+    ∃ last, BackReference.behind isOptional (decide (owner ∈ visited)) = ok last ∧
+      (last = BackReference.Missing ↔ isOptional = true) ∧
+      (last = BackReference.HandsOn ↔ isOptional = false ∧ owner ∈ visited) ∧
+      (last = BackReference.Fails ↔ isOptional = false ∧ owner ∉ visited) := by
+  by_cases h : owner ∈ visited <;> cases isOptional <;> simp [BackReference.behind, h]
+
+/-- An optional reference further out takes the failure of a required one back in one case alone: a partial resolve, in
+    which the target itself is being resolved (`requiredCycleIsAnError` in `config_whole_concat_contract.qnt`,
+    HOCON.md:714-717). -/
+theorem failure_is_taken_back_iff (keepsUnresolved : Bool) (target : List String) (visited : List (List String)) :
+    ∃ stays, BackReference.stays_failed keepsUnresolved (decide (target ∈ visited)) = ok stays ∧
+      (stays = false ↔ keepsUnresolved = true ∧ target ∈ visited) := by
+  by_cases h : target ∈ visited <;> cases keepsUnresolved <;> simp [BackReference.stays_failed, h]
+
+/-- What a path finds in one layer: the layer is being resolved already, it has nothing for the path, or it has a value.
+    `isComplete` tells whether nothing below merges with that value. -/
+inductive WayOutcome where
+  | active
+  | nothing
+  | value (isComplete : Bool)
+
+/-- A layer on the way of a path. `isWhole` tells whether it is a concatenation. -/
+structure WayLayer where
+  isWhole : Bool
+  outcome : WayOutcome
+
+/-- The layer is being resolved already. -/
+def WayLayer.isActive (layer : WayLayer) : Bool :=
+  match layer.outcome with
+  | .active => true
+  | _ => false
+
+/-- The layer has a value for the path. -/
+def WayLayer.isFound (layer : WayLayer) : Bool :=
+  match layer.outcome with
+  | .value _ => true
+  | _ => false
+
+/-- The path has met its own start: a concatenation that is being resolved already. -/
+def WayLayer.isStart (layer : WayLayer) : Bool :=
+  layer.isWhole && layer.isActive
+
+/-- The layers that count, which are the ones below the last start, or all of them without a start. -/
+def belowStart : List WayLayer → List WayLayer
+  | [] => []
+  | layer :: below =>
+    if below.any WayLayer.isStart then belowStart below else if layer.isStart then below else layer :: below
+
+/-- Read the layers from the highest one down with the extracted transitions. -/
+def readWay (reading : WholeReading) : List WayLayer → Result WholeReading
+  | [] => ok reading
+  | layer :: below => do
+    let reads ← reading.reads layer.isWhole
+    if reads then
+      match layer.outcome with
+      | .active => do
+        let next ← reading.meet_start layer.isWhole
+        readWay next below
+      | .nothing => readWay reading below
+      | .value isComplete => do
+        let next ← reading.find isComplete
+        readWay next below
+    else readWay reading below
+
+theorem start_is_active (layers : List WayLayer) (h : layers.any WayLayer.isStart = true) :
+    layers.any WayLayer.isActive = true := by
+  rw [List.any_eq_true] at h ⊢
+  obtain ⟨layer, hmem, hstart⟩ := h
+  exact ⟨layer, hmem, (Bool.and_eq_true _ _ ▸ hstart).2⟩
+
+theorem below_start_without_start (layers : List WayLayer) (h : layers.any WayLayer.isStart = false) :
+    belowStart layers = layers := by
+  cases layers with
+  | nil => rfl
+  | cons layer below =>
+    rw [List.any_cons, Bool.or_eq_false_iff] at h
+    simp [belowStart, h.1, h.2]
+
+/-- The state after any layers, from any state in which a complete value is a value. -/
+theorem read_way_from (layers : List WayLayer) (reading : WholeReading)
+    (complete : reading.is_complete = true → reading.has_value = true) :
+    ∃ last, readWay reading layers = ok last ∧
+      last.has_value = ((belowStart layers).any WayLayer.isFound ||
+        (reading.has_value && !layers.any WayLayer.isStart)) ∧
+      (last.met_start && !last.has_value) = ((reading.met_start || layers.any WayLayer.isActive) &&
+        !((belowStart layers).any WayLayer.isFound || (reading.has_value && !layers.any WayLayer.isStart))) := by
+  induction layers generalizing reading with
+  | nil => exact ⟨reading, rfl, by simp [belowStart], by simp [belowStart]⟩
+  | cons layer below ih =>
+    obtain ⟨met, has, comp⟩ := reading
+    obtain ⟨whole, outcome⟩ := layer
+    have next : ∃ next : WholeReading, readWay ⟨met, has, comp⟩ (⟨whole, outcome⟩ :: below) = readWay next below ∧
+        (next.is_complete = true → next.has_value = true) ∧
+        next.has_value = (match outcome with
+          | .active => has && !whole
+          | .nothing => has
+          | .value _ => true) ∧
+        ((next.met_start && !next.has_value) = ((met || (WayLayer.mk whole outcome).isActive) && !next.has_value)) := by
+      refine ⟨if comp && !whole then ⟨met, has, comp⟩ else match outcome with
+        | .active => ⟨true, has && !whole, comp && !whole⟩
+        | .nothing => ⟨met, has, comp⟩
+        | .value isComplete => ⟨met, true, comp || isComplete⟩, ?_⟩
+      cases comp <;> cases has <;> first
+        | exact absurd (complete rfl) Bool.false_ne_true
+        | cases whole <;> cases outcome <;> cases met <;>
+            simp [readWay, WholeReading.reads, WholeReading.meet_start, WholeReading.find, WayLayer.isActive]
+    obtain ⟨next, hread, hcomplete, hhas, hmet⟩ := next
+    obtain ⟨last, hlast, hvalue, hcloses⟩ := ih next hcomplete
+    refine ⟨last, hread.trans hlast, ?_⟩
+    rw [hcloses, hvalue]
+    obtain ⟨nextMet, nextHas, nextComplete⟩ := next
+    simp only at hhas hmet ⊢
+    subst hhas
+    cases hs : below.any WayLayer.isStart with
+    | true =>
+      have ha := start_is_active below hs
+      cases outcome <;> simp [belowStart, hs, ha]
+    | false =>
+      have hcount : (belowStart (⟨whole, outcome⟩ :: below)).any WayLayer.isFound =
+          ((WayLayer.mk whole outcome).isFound || below.any WayLayer.isFound) := by
+        rw [belowStart, hs, ite_eq_right Bool.false_ne_true]
+        cases whole <;> cases outcome <;> rfl
+      rw [hcount, below_start_without_start below hs, List.any_cons, List.any_cons, hs]
+      generalize below.any WayLayer.isFound = found
+      generalize below.any WayLayer.isActive = active
+      clear ih hread hlast hcomplete hcloses hvalue complete hs hcount
+      revert hmet
+      rcases outcome with _ | _ | (_ | _) <;> cases whole <;> cases met <;> cases has <;> cases nextMet <;>
+        cases found <;> cases active <;> decide
+
+/-- For every list of layers, a path closes a cycle exactly when some layer is being resolved already, and no layer
+    below the last start has a value for it (`optionalCycleIsMissing`, `requiredCycleIsAnError` and
+    `layersCloseNoCycle` in `config_whole_concat_contract.qnt`, HOCON.md:669-678,684-694,849-853). A value above a
+    start counts no more, even when nothing merges with it. -/
+theorem path_through_whole_values_closes_cycle_iff (layers : List WayLayer) :
+    ∃ start last closes, WholeReading.new = ok start ∧ readWay start layers = ok last ∧
+      last.closes_cycle = ok closes ∧
+      (closes = true ↔ (∃ layer ∈ layers, layer.isActive = true) ∧
+        ∀ layer ∈ belowStart layers, layer.isFound = false) := by
+  obtain ⟨last, hread, -, hcloses⟩ :=
+    read_way_from layers { met_start := false, has_value := false, is_complete := false } nofun
+  refine ⟨_, last, last.met_start && !last.has_value, rfl, hread, ?_, ?_⟩
+  · cases h : last.met_start <;> simp [WholeReading.closes_cycle, h]
+  · rw [hcloses, Bool.false_or, Bool.false_and, Bool.or_false, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true,
+      List.any_eq_false]
+    simp only [Bool.not_eq_true]
+
+/-- For every list of layers, a value counts exactly when it stands below the last start (`objectAroundIsNeverRead` and
+    `optionalCycleIsMissing` in `config_whole_concat_contract.qnt`, HOCON.md:669-678,684-694). -/
+theorem path_through_whole_values_has_value_iff (layers : List WayLayer) :
+    ∃ start last, WholeReading.new = ok start ∧ readWay start layers = ok last ∧
+      (last.has_value = true ↔ ∃ layer ∈ belowStart layers, layer.isFound = true) := by
+  obtain ⟨last, hread, hvalue, -⟩ :=
+    read_way_from layers { met_start := false, has_value := false, is_complete := false } nofun
+  refine ⟨_, last, rfl, hread, ?_⟩
+  rw [hvalue, Bool.false_and, Bool.or_false, List.any_eq_true]
+
 /-- Apply the extracted transitions from the root of a document inward. -/
 def carriersAt : List Std.Usize → Result ObjectCarriers
   | [] => ObjectCarriers.new
@@ -1449,6 +1636,16 @@ theorem copied_value_reads_its_own_stack {α : Type} (depth : Std.Usize) (below 
 def walkScope (copy start : Std.Usize) : Result StackScope := do
   let scope ← StackScope.copied copy
   scope.walk start
+
+/-- A whole value that a lookup has met is evaluated with the layers of the walk alone, whatever was active before and
+    whether something stands below the reference or not. So nothing that the walk has read already comes a second time
+    (`copiedAppendClosesNoCycle`; HOCON.md:331-346,738-746). -/
+theorem whole_value_reads_no_layer_from_before {α : Type} (copy start : Std.Usize) (below : List α)
+    (outer : List (OuterLayer α)) :
+    ∃ scope whole, walkScope copy start = ok scope ∧ scope.whole = ok whole ∧
+      addOuter whole below outer = ok (wholeStack below (outer.filter fun layer => start ≤ layer.place)) := by
+  obtain ⟨own, hown, hread⟩ := copied_value_reads_its_own_stack start below outer
+  exact ⟨⟨copy, start⟩, own, by simp [walkScope, StackScope.copied, StackScope.walk], hown, hread⟩
 
 /-- A lookup that has found something below the reference reads it with the layers of the walk alone. So it reads no
     layer twice, whatever was active before (`copiedAppendClosesNoCycle`). -/

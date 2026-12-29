@@ -68,6 +68,45 @@ def resolve.copy_form.CopyForm.decide
       then ok resolve.copy_form.CopyForm.Reference
       else ok resolve.copy_form.CopyForm.InItsField
 
+/-- [fraktor_config_domain::resolve::cycle::back_reference::{fraktor_config_domain::resolve::cycle::back_reference::BackReference}::behind]:
+    Source: 'crates/config/domain/src/resolve/cycle/back_reference.rs', lines 38:2-46:3
+    Visibility: public -/
+def resolve.cycle.back_reference.BackReference.behind
+  (is_optional : Bool) (is_resolved_itself : Bool) :
+  Result resolve.cycle.back_reference.BackReference
+  := do
+  if is_optional
+  then ok resolve.cycle.back_reference.BackReference.Missing
+  else
+    if is_resolved_itself
+    then ok resolve.cycle.back_reference.BackReference.HandsOn
+    else ok resolve.cycle.back_reference.BackReference.Fails
+
+/-- [fraktor_config_domain::resolve::cycle::back_reference::{fraktor_config_domain::resolve::cycle::back_reference::BackReference}::to_whole_value]:
+    Source: 'crates/config/domain/src/resolve/cycle/back_reference.rs', lines 27:2-33:3
+    Visibility: public -/
+def resolve.cycle.back_reference.BackReference.to_whole_value
+  (is_optional : Bool) (is_around : Bool) (looks_back : Bool) :
+  Result resolve.cycle.back_reference.BackReference
+  := do
+  if is_around
+  then
+    if looks_back
+    then ok resolve.cycle.back_reference.BackReference.Reads
+    else resolve.cycle.back_reference.BackReference.behind is_optional false
+  else ok resolve.cycle.back_reference.BackReference.Reads
+
+/-- [fraktor_config_domain::resolve::cycle::back_reference::{fraktor_config_domain::resolve::cycle::back_reference::BackReference}::stays_failed]:
+    Source: 'crates/config/domain/src/resolve/cycle/back_reference.rs', lines 52:2-54:3
+    Visibility: public -/
+def resolve.cycle.back_reference.BackReference.stays_failed
+  (keeps_unresolved : Bool) (is_target_active : Bool) : Result Bool := do
+  let is_target_active1 ←
+    if keeps_unresolved
+    then ok is_target_active
+    else ok false
+  ok (¬ is_target_active1)
+
 /-- [fraktor_config_domain::resolve::cycle::copied_entry::{fraktor_config_domain::resolve::cycle::copied_entry::CopiedEntry}::keeps_its_field]:
     Source: 'crates/config/domain/src/resolve/cycle/copied_entry.rs', lines 23:2-25:3
     Visibility: public -/
@@ -216,6 +255,69 @@ def resolve.cycle.reference_visits.ReferenceVisits.closes_cycle
   Result Bool
   := do
   ok (place < self.start)
+
+/-- [fraktor_config_domain::resolve::cycle::whole_reading::{fraktor_config_domain::resolve::cycle::whole_reading::WholeReading}::new]:
+    Source: 'crates/config/domain/src/resolve/cycle/whole_reading.rs', lines 21:2-23:3
+    Visibility: public -/
+def resolve.cycle.whole_reading.WholeReading.new
+  : Result resolve.cycle.whole_reading.WholeReading := do
+  ok { met_start := false, has_value := false, is_complete := false }
+
+/-- [fraktor_config_domain::resolve::cycle::whole_reading::{fraktor_config_domain::resolve::cycle::whole_reading::WholeReading}::reads]:
+    Source: 'crates/config/domain/src/resolve/cycle/whole_reading.rs', lines 28:2-30:3
+    Visibility: public -/
+def resolve.cycle.whole_reading.WholeReading.reads
+  (self : resolve.cycle.whole_reading.WholeReading) (is_whole : Bool) :
+  Result Bool
+  := do
+  if is_whole
+  then ok true
+  else ok (¬ self.is_complete)
+
+/-- [fraktor_config_domain::resolve::cycle::whole_reading::{fraktor_config_domain::resolve::cycle::whole_reading::WholeReading}::find]:
+    Source: 'crates/config/domain/src/resolve/cycle/whole_reading.rs', lines 34:2-36:3
+    Visibility: public -/
+def resolve.cycle.whole_reading.WholeReading.find
+  (self : resolve.cycle.whole_reading.WholeReading) (is_complete : Bool) :
+  Result resolve.cycle.whole_reading.WholeReading
+  := do
+  if self.is_complete
+  then ok { self with has_value := true }
+  else ok { self with has_value := true, is_complete }
+
+/-- [fraktor_config_domain::resolve::cycle::whole_reading::{fraktor_config_domain::resolve::cycle::whole_reading::WholeReading}::meet_start]:
+    Source: 'crates/config/domain/src/resolve/cycle/whole_reading.rs', lines 40:2-46:3
+    Visibility: public -/
+def resolve.cycle.whole_reading.WholeReading.meet_start
+  (self : resolve.cycle.whole_reading.WholeReading) (is_whole : Bool) :
+  Result resolve.cycle.whole_reading.WholeReading
+  := do
+  if is_whole
+  then ok { met_start := true, has_value := false, is_complete := false }
+  else ok { self with met_start := true }
+
+/-- [fraktor_config_domain::resolve::cycle::whole_reading::{fraktor_config_domain::resolve::cycle::whole_reading::WholeReading}::has_value]:
+    Source: 'crates/config/domain/src/resolve/cycle/whole_reading.rs', lines 50:2-52:3
+    Visibility: public -/
+def resolve.cycle.whole_reading.WholeReading.impl.has_value
+  (self : resolve.cycle.whole_reading.WholeReading) : Result Bool := do
+  ok self.has_value
+
+/-- [fraktor_config_domain::resolve::cycle::whole_reading::{fraktor_config_domain::resolve::cycle::whole_reading::WholeReading}::is_complete]:
+    Source: 'crates/config/domain/src/resolve/cycle/whole_reading.rs', lines 56:2-58:3
+    Visibility: public -/
+def resolve.cycle.whole_reading.WholeReading.impl.is_complete
+  (self : resolve.cycle.whole_reading.WholeReading) : Result Bool := do
+  ok self.is_complete
+
+/-- [fraktor_config_domain::resolve::cycle::whole_reading::{fraktor_config_domain::resolve::cycle::whole_reading::WholeReading}::closes_cycle]:
+    Source: 'crates/config/domain/src/resolve/cycle/whole_reading.rs', lines 62:2-64:3
+    Visibility: public -/
+def resolve.cycle.whole_reading.WholeReading.closes_cycle
+  (self : resolve.cycle.whole_reading.WholeReading) : Result Bool := do
+  if self.met_start
+  then ok (¬ self.has_value)
+  else ok false
 
 /-- [fraktor_config_domain::resolve::cycle_cut::{fraktor_config_domain::resolve::cycle_cut::CycleCut}::new]:
     Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 17:2-19:3
@@ -759,8 +861,17 @@ def resolve.stack_scope.StackScope.walk
   := do
   ok { self with walk_start := depth }
 
+/-- [fraktor_config_domain::resolve::stack_scope::{fraktor_config_domain::resolve::stack_scope::StackScope}::whole]:
+    Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 43:2-45:3
+    Visibility: public -/
+def resolve.stack_scope.StackScope.whole
+  (self : resolve.stack_scope.StackScope) :
+  Result resolve.stack_scope.StackScope
+  := do
+  ok { self with copy_start := self.walk_start }
+
 /-- [fraktor_config_domain::resolve::stack_scope::{fraktor_config_domain::resolve::stack_scope::StackScope}::around]:
-    Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 44:2-52:3
+    Source: 'crates/config/domain/src/resolve/stack_scope.rs', lines 51:2-59:3
     Visibility: public -/
 def resolve.stack_scope.StackScope.around
   (self : resolve.stack_scope.StackScope) (place : Std.Usize)
