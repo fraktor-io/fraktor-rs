@@ -9688,7 +9688,7 @@ nodes:
     module: actor-typed-tests
     class: FaultToleranceDocSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -9699,14 +9699,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/fault_tolerance_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/FunctionWildcardBoundsTest.java
   name: actor-typed-tests:FunctionWildcardBoundsTest
   # v2.0.0 追加（#556）。
