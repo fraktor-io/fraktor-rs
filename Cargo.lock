@@ -690,6 +690,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-port",
+ "fraktor-persistence-testkit",
  "fraktor-stream",
  "fraktor-stream-kernel",
  "fraktor-stream-testkit",
