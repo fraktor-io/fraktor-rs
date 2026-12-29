@@ -1,0 +1,12 @@
+category: Temporary (to be brought back to upstream; owner approval 2026-12-30)
+topic: '`Serialization.currentTransportInformation` during the round trip of `serialize-messages`'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:215-222`'
+current_behavior: >-
+  Pekko sets `Serialization.currentTransportInformation` to the information of the actor system while it writes
+  a message and reads it back, unless a value is set already. A serializer can read it to write an `ActorRef`
+  with the address of the system. fraktor has no such value yet, so the round trip sets none.
+issue: '#3675'
+resolution_plan: >-
+  Approved by the owner as temporary (2026-12-30, #3675). When the serialization of remote `ActorRef`s brings
+  `currentTransportInformation` (#446), #3675 sets it around `SerializationCheck::verify` and removes this file.
+status: open

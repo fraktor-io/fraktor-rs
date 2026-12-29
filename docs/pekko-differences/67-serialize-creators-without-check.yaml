@@ -1,0 +1,16 @@
+category: Environment difference (`Props` holds a Rust closure; owner approval 2026-12-30)
+topic: The setting `serialize-creators` has no effect
+pekko_source: >-
+  `actor/src/main/resources/reference.conf:133-136`,
+  `actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:284-306`
+current_behavior: >-
+  With `pekko.actor.serialize-creators = on`, Pekko serializes each argument of `Props(classOf[...], args)` and
+  reads it back before it creates the actor. `Props` in fraktor holds a closure and no list of arguments, so
+  there is no value to serialize. `SerializationSettings::with_serialize_creators` stores the setting and
+  `serialize_creators` reads it (`SerializeSpec.scala:336`), and nothing checks a creator. The cases of the check
+  (`SerializeSpec.scala:341-352` and `:354-362`) are excluded in the ledger, as approved on 2026-12-29.
+  The contract `serialize_messages_verification_contract.qnt` covers `serialize-messages` alone.
+issue: '#67'
+resolution_plan: >-
+  Approved by the owner (2026-12-30, #67). The reason ends when `Props` can hold a list of arguments.
+status: —

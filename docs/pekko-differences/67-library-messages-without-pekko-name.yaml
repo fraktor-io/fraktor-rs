@@ -1,0 +1,21 @@
+category: Structural difference (kernel messages have no Pekko name; owner approval 2026-12-30)
+topic: Which messages of the library `serialize-messages` does not verify
+pekko_source: >-
+  `actor/src/main/resources/reference.conf:140`,
+  `actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:189-193` and `:208-213`
+current_behavior: >-
+  Pekko exempts the classes whose name starts with `org.apache.pekko.`, the only default prefix. When the list
+  is empty, it looks up a serializer for each of its own classes too, and a class that is not
+  `java.io.Serializable` fails the check. Most messages of the fraktor kernel are not registered under a Pekko
+  name, and a Rust type does not show its supertypes at run time, so such a message is known by its crate path
+  alone. Therefore two things differ. The default prefixes are `org.apache.pekko.` and `fraktor_`. And a type
+  whose path starts with `fraktor_` and that has no serializer arrives as it is, whatever the prefixes are,
+  even when the list is empty. A type of another crate without a serializer fails the check as in Pekko,
+  unless the name of that crate also starts with `fraktor_`. The contract is
+  `serialize_messages_verification_contract.qnt`.
+issue: '#67'
+resolution_plan: >-
+  Approved by the owner (2026-12-30, #67). The reason ends when every internal message of the kernel is
+  registered under its Pekko name. Then remove `fraktor_` from the default prefixes, the rule for library types
+  without a serializer in `SerializationCheck`, this file, and the `CAUTION` of the contract.
+status: —
