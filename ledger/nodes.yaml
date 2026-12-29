@@ -10018,10 +10018,10 @@ nodes:
     module: actor-typed-tests
     class: IntroSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported both cases. IntroSpec.scala:248-261 ("say hello") sleeps 500 ms and asserts nothing; the port waits for the last greeting of each bot instead.'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: ['thread-sleep']
@@ -10029,14 +10029,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/intro_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/IntroTest.java
   name: actor-typed-tests:IntroTest
   kind: test
@@ -10420,7 +10421,7 @@ nodes:
     module: actor-typed-tests
     class: OOIntroSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -10431,14 +10432,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/oo_intro_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/OOIntroTest.java
   name: actor-typed-tests:OOIntroTest
   kind: test
