@@ -258,9 +258,10 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         && check["outputs"]["full-check"] == "${{ steps.syn_checker.outcome == 'success' && 'true' || 'false' }}"
     },
     | Layout::B2 => {
-      expected.extend(["check-tests", "check-lints", "check-tools"]);
+      expected.extend(["check-tests", "check-loom", "check-lints", "check-tools"]);
       structural::check_tests_structural(&jobs["check-tests"])
         && structural::check_tests_workspace_structural(&jobs["check-tests-workspace"])
+        && structural::check_loom_structural(&jobs["check-loom"])
         && structural::merge_group_pipeline_structural(jobs)
         && structural::check_lints_structural(&jobs["check-lints"])
         && check_tools::check_tools_job(&jobs["check-tools"])
@@ -911,7 +912,8 @@ fn events(name: &str, doc: &Value) -> bool {
   }
   let mut rows = Map::new();
   for (id, job) in jobs {
-    if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-lints" | "check-tools") {
+    if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-loom" | "check-lints" | "check-tools")
+    {
       continue;
     }
     if name == "lean-verify.yml" && id == "veil-verify" {

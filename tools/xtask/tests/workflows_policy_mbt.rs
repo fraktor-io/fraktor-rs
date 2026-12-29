@@ -1240,6 +1240,7 @@ fn rejects_increased_cargo_parallelism() {
   for job_name in [
     "check-tests",
     "check-tests-workspace",
+    "check-loom",
     "check-lints",
     "check-tools",
     "merge-group-preflight",

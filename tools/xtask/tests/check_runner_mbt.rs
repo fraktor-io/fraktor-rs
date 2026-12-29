@@ -112,7 +112,7 @@ fn requires_current_complete_uncancelled_receipts() {
   let dir = scratch("verify");
   let tests = json!({"event":"merge_group","attempt":1,"run":2,"sha":"a".repeat(40),"status":"pass","lane":"tests",
  "notifications":["inventory","start","tests"],
- "steps":["Inventory","Nextest","Port","Tracing","Replays"]});
+ "steps":["Inventory","Nextest","Replays"]});
   let publish = |steps: &Value| {
     cli()
       .env("GITHUB_EVENT_NAME", "merge_group")
@@ -131,7 +131,7 @@ fn requires_current_complete_uncancelled_receipts() {
   let pass = publish(&outcomes);
   assert!(pass.status.success());
   assert_eq!(serde_json::from_slice::<Value>(&pass.stdout).unwrap(), tests);
-  outcomes["Tracing"]["outcome"] = json!("failure");
+  outcomes["Replays"]["outcome"] = json!("failure");
   assert!(!publish(&outcomes).status.success());
   let mut lints = tests.clone();
   lints["lane"] = json!("lints");

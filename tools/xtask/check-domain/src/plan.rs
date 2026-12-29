@@ -5,9 +5,7 @@ pub struct CheckPlan;
 impl CheckPlan {
   pub fn lane(step: Obligation) -> LaneAssignment {
     match step {
-      | Obligation::Inventory | Obligation::Nextest | Obligation::Port | Obligation::Tracing | Obligation::Replays => {
-        LaneAssignment::Tests
-      },
+      | Obligation::Inventory | Obligation::Nextest | Obligation::Replays => LaneAssignment::Tests,
       | Obligation::Draft | Obligation::Workflow | Obligation::Shards | Obligation::SynTests => LaneAssignment::Tools,
       | Obligation::Docs
       | Obligation::Clippy
@@ -26,11 +24,9 @@ impl CheckPlan {
       | Obligation::Syn => LaneAssignment::Lints,
     }
   }
-  pub const REQUIRED: [Obligation; 24] = [
+  pub const REQUIRED: [Obligation; 22] = [
     Obligation::Inventory,
     Obligation::Nextest,
-    Obligation::Port,
-    Obligation::Tracing,
     Obligation::Draft,
     Obligation::Workflow,
     Obligation::Shards,

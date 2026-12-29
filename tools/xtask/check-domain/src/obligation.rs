@@ -3,8 +3,6 @@
 pub enum Obligation {
   Inventory,
   Nextest,
-  Port,
-  Tracing,
   Draft,
   Workflow,
   Shards,

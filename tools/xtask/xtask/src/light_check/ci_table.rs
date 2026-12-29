@@ -31,6 +31,7 @@ const fn queued(id: &'static str) -> Job {
 pub(super) const FAST_GATES: Job = Job { draft_pr: true, merge_group: true, ..ready("fast-gates") };
 const CHECK_TESTS: Job = ready("check-tests");
 const CHECK_TESTS_WORKSPACE: Job = ready("check-tests-workspace");
+const CHECK_LOOM: Job = ready("check-loom");
 const CHECK_LINTS: Job = ready("check-lints");
 const CHECK_TOOLS: Job = selected("check-tools");
 const KERNEL_NO_STD: Job = selected("kernel-no-std");
@@ -136,10 +137,10 @@ pub(super) const HEAVY_CHECKS: &[HeavyCheck] = &[
     "feature tests (tokio port contracts, tracing logger, edge) and loom tests",
     Inputs::Product,
     &[
-      (CHECK_TESTS, "cargo test (port contracts with tokio)"),
-      (CHECK_TESTS, "cargo test (tracing logger)"),
-      (CHECK_TESTS, "cargo test (edge client and gateway)"),
-      (CHECK_TESTS, "kernel loom tests (#1915)"),
+      (CHECK_TESTS_WORKSPACE, "cargo test (port contracts with tokio)"),
+      (CHECK_TESTS_WORKSPACE, "cargo test (tracing logger)"),
+      (CHECK_TESTS_WORKSPACE, "cargo test (edge client and gateway)"),
+      (CHECK_LOOM, "kernel loom tests (#1915)"),
     ],
   ),
   left("doctests", Inputs::Product, &[(CHECK_LINTS, "Workspace doctests")]),

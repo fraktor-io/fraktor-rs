@@ -20,6 +20,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "fast-gates", Job::FastGates),
   ("ci.yml", "check-tests-workspace", Job::Heavy),
   ("ci.yml", "check-tests", Job::Heavy),
+  ("ci.yml", "check-loom", Job::Heavy),
   ("ci.yml", "merge-group-preflight", Job::Heavy),
   ("ci.yml", "merge-group-tests", Job::Heavy),
   ("ci.yml", "check-lints", Job::Heavy),
@@ -70,32 +71,6 @@ pub const SELECT: &str = r#"${{ !cancelled() && github.event_name != 'merge_grou
 pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently
 // checked action revision.
-pub const CHECK_TESTS: &[(&str, &str)] = &[
-  ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
-  ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
-  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
-  ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
-  ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
-  (
-    "Ignored tests name no issue this PR closes (#1557)",
-    "eb4c1b1bbb3d3ed2bb3fb41b0e1f25375f4104aba26c63ae570a98f8b5f57e29",
-  ),
-  ("Report Quint and MBT gaps", "14ff6ff4d49fdff7d2c7334b7714427c695495a830a7c25b6885d063c0dc49f7"),
-  ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
-  ("Swatinem/rust-cache", "94566edcbfddb87b7c32b06b0fb6d5d86be615cfed66c327c5e5e98f89768423"),
-  ("./.github/actions/cargo-make", "4103de1d2e29199ee298beada4c42174786d66e16faa4c3e23cddce4b717edd9"),
-  ("Download nextest archive", "50e897066918e3419b5cd05a0cb7aa005948a951e1009334723e230bc4b1df63"),
-  ("install-nextest", "7850101a3bb817db087405b33fd8b60f0b5ea888737944f3050b0e66532d0aaf"),
-  ("check-inventory", "b72574950bb387d4fd82f63905340c2950fe335bcea132a9b82585a0660af1d3"),
-  ("check-run", "27e54e5946e2f88346c5a07da6135143a1aab0dc07ccfcf6d911487d00a83823"),
-  ("cargo test (port contracts with tokio)", "4094b01a09e6942550aa4b3a2a8a271a9894b42c6a44c058e4c5274de917e60a"),
-  ("cargo test (tracing logger)", "4866934572b859ec695d46d3cbc3824dc96dab7ac593100069312db4e7e92c4a"),
-  ("kernel loom tests (#1915)", "52630391e8bc64440af31e3c05fda9f6fb2d46066efc4b114f69c86cdcfbf521"),
-  ("MBT replays are selected", "a940d8f24e4ac038480cf6afc3a3049df2b390d5230c5bbf28f07b1963ce8278"),
-  ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),
-  ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),
-  ("Record tests evidence", "572506b19386be15875a7def5e3172e72bd5cbf4795a63bff4123684d2eb16e2"),
-];
 pub const CHECK: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
   ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
@@ -104,7 +79,7 @@ pub const CHECK: &[(&str, &str)] = &[
   ("Verify check evidence", "681ed9996e910c59a0a4b127b1f9e95562caf791a0fd996f7cc1cdc02f2b8e7d"),
   ("Publish verified completion", "e86b6776dbfee0182983164a90944c15efea4d47dc67ac6563d9395472d8d4ee"),
 ];
-pub const TESTS: &[&str] = &["Inventory", "Nextest", "Port", "Tracing", "Replays"];
+pub const TESTS: &[&str] = &["Inventory", "Nextest", "Replays"];
 /// The steps each shard of `check-tools` records in its receipt.
 pub const TOOLS_SHARDS: [&[&str]; 2] =
   [&["Draft", "Workflow", "Replays"], &["Crates", "Shards", "SynTests", "Replays"]];
