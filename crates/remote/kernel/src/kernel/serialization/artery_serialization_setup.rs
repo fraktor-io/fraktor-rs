@@ -66,6 +66,9 @@ use crate::kernel::{
   remote_watcher::heartbeat_message::{RemoteWatcherHeartbeat, RemoteWatcherHeartbeatRsp},
 };
 
+/// The parent of the control messages (`Control.scala:36`).
+const ARTERY_MESSAGE: &str = "org.apache.pekko.remote.artery.ArteryMessage";
+
 /// Builds a [`SerializationSetup`] that installs the serializers of remoting: the one of the Artery
 /// control messages, and those of system messages, selections, remote deployments, the small messages
 /// of the actor module, and Protobuf messages.
@@ -137,9 +140,7 @@ impl ArterySerializationSetup {
       let system_id = id(cx, SystemMessageSerializer::NAME, SystemMessageSerializer::DEFAULT_ID);
       let protobuf_id = id(cx, ProtobufSerializer::NAME, ProtobufSerializer::DEFAULT_ID);
       let registry = cx.system().setup().get::<ProtobufTypeRegistry>().cloned().unwrap_or_default();
-      let mut protobuf_types = registry.register_in(cx.types());
-      // A setting for the same class replaces the binding of `reference.conf:37-46`.
-      protobuf_types.retain(|class| cx.binding_from_config(class.name()).is_none());
+      let protobuf_types = registry.register_in(cx.types());
       let throwables = cx.system().setup().get::<ThrowableTypeRegistry>().cloned().unwrap_or_default();
       throwables.register_in(cx.types());
       let caches = cx
@@ -184,7 +185,7 @@ impl ArterySerializationSetup {
           Self::shared(system_messages.with_resolve_caches(caches)),
           Self::register_system_types(cx),
         ),
-        SerializerDetails::new("proto", Self::shared(protobuf), protobuf_types),
+        SerializerDetails::new("proto", Self::shared(protobuf), Self::without_settings(cx, protobuf_types)),
       ]
     })
   }
@@ -193,23 +194,32 @@ impl ArterySerializationSetup {
     Arc::from(Box::new(serializer) as Box<dyn Serializer>)
   }
 
+  /// Leaves out the types that have a setting, which replaces the row of `reference.conf:30-113`.
+  fn without_settings(cx: &SerializerFactoryContext<'_>, mut types: Vec<SerializableType>) -> Vec<SerializableType> {
+    types.retain(|class| cx.binding_from_config(class.name()).is_none());
+    types
+  }
+
   fn register_container_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
-    vec![cx.types().register::<ActorSelectionMessage>("org.apache.pekko.actor.ActorSelectionMessage")]
+    let types = vec![cx.types().register::<ActorSelectionMessage>("org.apache.pekko.actor.ActorSelectionMessage")];
+    Self::without_settings(cx, types)
   }
 
   fn register_deployment_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
-    vec![cx.types().register::<DaemonMsgCreate>("org.apache.pekko.remote.DaemonMsgCreate")]
+    let types = vec![cx.types().register::<DaemonMsgCreate>("org.apache.pekko.remote.DaemonMsgCreate")];
+    Self::without_settings(cx, types)
   }
 
   fn register_system_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
-    vec![cx.types().register::<SystemMessage>("org.apache.pekko.dispatch.sysmsg.SystemMessage")]
+    let types = vec![cx.types().register::<SystemMessage>("org.apache.pekko.dispatch.sysmsg.SystemMessage")];
+    Self::without_settings(cx, types)
   }
 
   /// Binds the types of `reference.conf` that the workspace has. One Rust type stands for the
   /// subclasses of `Status`, `Option` and the pools, so it has the name of their common parent.
   fn register_misc_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
     let types = cx.types();
-    vec![
+    let types = vec![
       types.register::<Identify>("org.apache.pekko.actor.Identify"),
       types.register::<ActorIdentity>("org.apache.pekko.actor.ActorIdentity"),
       types.register::<Option<Message>>("scala.Option"),
@@ -239,12 +249,14 @@ impl ArterySerializationSetup {
       types.register::<DefaultResizer>("org.apache.pekko.routing.DefaultResizer"),
       types.register::<RouterConfig>("org.apache.pekko.routing.Pool"),
       types.register::<StatusReply>("org.apache.pekko.pattern.StatusReply"),
-    ]
+    ];
+    Self::without_settings(cx, types)
   }
 
+  /// Binds the parent of the control messages alone, so that a binding of one of them is more specific.
   fn register_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
     let types = cx.types();
-    vec![
+    let control_messages = [
       types.register::<Quarantined>("org.apache.pekko.remote.artery.Quarantined"),
       types.register::<ActorSystemTerminating>("org.apache.pekko.remote.artery.ActorSystemTerminating"),
       types.register::<ActorSystemTerminatingAck>("org.apache.pekko.remote.artery.ActorSystemTerminatingAck"),
@@ -271,6 +283,11 @@ impl ArterySerializationSetup {
       types.register::<SystemMessageDeliveryNack>("org.apache.pekko.remote.artery.SystemMessageDelivery$Nack"),
       types.register::<ArteryHeartbeat>("org.apache.pekko.remote.RemoteWatcher$ArteryHeartbeat$"),
       types.register::<ArteryHeartbeatRsp>("org.apache.pekko.remote.RemoteWatcher$ArteryHeartbeatRsp"),
-    ]
+    ];
+    let artery_message = types.register_abstract(ARTERY_MESSAGE);
+    for control_message in &control_messages {
+      types.declare_subclass(control_message.name(), ARTERY_MESSAGE);
+    }
+    Self::without_settings(cx, vec![artery_message])
   }
 }

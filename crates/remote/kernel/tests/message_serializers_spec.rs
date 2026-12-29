@@ -46,6 +46,7 @@ mod support {
 }
 
 mod message_serializer {
+  mod configured_bindings_test;
   mod kernel_failure_spec;
   mod message_container_serializer_spec;
   mod message_serializer_spec;
