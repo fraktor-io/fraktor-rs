@@ -57,12 +57,12 @@ impl DefaultExecutorFallback {
   /// Returns what makes the executor of a dispatcher with `settings`, or `None`
   /// when a caller drives it by hand.
   pub(super) fn factory_for(&self, settings: Option<&ExecutorSettings>) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    let names_executor = self.own.is_some() && settings.is_some_and(names_executor);
-    let given = self
-      .given
-      .as_ref()
-      .filter(|_| DefaultDispatcherPolicy::allows_bootstrap_override(false, false, false, names_executor));
-    given.or(self.own.as_ref()).cloned()
+    DefaultDispatcherPolicy::fallback_factory(
+      settings.is_some_and(names_executor),
+      self.own.as_ref(),
+      self.given.as_ref(),
+    )
+    .cloned()
   }
 }
 

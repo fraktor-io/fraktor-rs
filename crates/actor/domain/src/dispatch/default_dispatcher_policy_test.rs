@@ -76,6 +76,16 @@ fn a_dispatcher_that_names_an_executor_never_takes_the_bootstrap_context() {
 }
 
 #[test]
+fn only_the_default_executor_can_use_the_given_context() {
+  for own in [None, Some("dispatcher")] {
+    for given in [None, Some("bootstrap")] {
+      assert_eq!(DefaultDispatcherPolicy::fallback_factory(true, own, given), own);
+      assert_eq!(DefaultDispatcherPolicy::fallback_factory(false, own, given), given.or(own));
+    }
+  }
+}
+
+#[test]
 fn actor_placement_chooses_dedicated_pinned_when_default_is_pinned() {
   assert_eq!(DefaultDispatcherPolicy::actor_placement(true, false), ActorExecutorPlacement::SharedPoolSlot);
   assert_eq!(DefaultDispatcherPolicy::actor_placement(true, true), ActorExecutorPlacement::SharedPoolSlot);

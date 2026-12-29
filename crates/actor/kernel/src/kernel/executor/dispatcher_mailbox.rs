@@ -170,10 +170,9 @@ impl SharedTables {
       let own = Self::default_registration(&dispatchers, &default)
         .map(|registration| Arc::clone(&registration.factory))
         .or_else(|| self.offered_default_factory());
-      let names_executor = own.is_some() && self.names_executor_under(&default, &dispatchers);
       GivenContext {
         executor: Arc::new(ExecutionContextExecutor::new(Arc::clone(context), &*self.locks)),
-        runs_default: allows_given(names_executor),
+        runs_default: allows_given(self.names_executor_under(&default, &dispatchers)),
         registered,
         own,
       }
