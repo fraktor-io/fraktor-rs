@@ -409,6 +409,15 @@ impl Drop for Hosted {
   }
 }
 
+/// What throws for the operator `Failing`. One `try` covers both, so the contract does not tell them
+/// apart (`FlatMapPrefix.scala:168-179`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Thrower {
+  Factory,
+  /// The function that maps the value of the created flow while that flow is materialized.
+  NestedMaterialization,
+}
+
 enum Host {
   Turned(Box<Turned>),
   Hosted(Box<Hosted>),
@@ -424,9 +433,9 @@ struct Harness {
 }
 
 impl Harness {
-  fn new(operator: Operator, prefix: usize) -> Self {
+  fn new(operator: Operator, prefix: usize, thrower: Thrower) -> Self {
     let mut harness =
-      if operator == Operator::PrefixAndTail { Self::turned(prefix) } else { Self::hosted(operator, prefix) };
+      if operator == Operator::PrefixAndTail { Self::turned(prefix) } else { Self::hosted(operator, prefix, thrower) };
     harness.settle();
     harness
   }
@@ -456,7 +465,7 @@ impl Harness {
     Self { world, operator: Operator::PrefixAndTail, prefix, signals, demand, host }
   }
 
-  fn hosted(operator: Operator, prefix: usize) -> Self {
+  fn hosted(operator: Operator, prefix: usize, thrower: Thrower) -> Self {
     let world = World::default();
     let (source, signals) = upstream(&world);
     let (sink, demand) = consumer(
@@ -468,10 +477,14 @@ impl Harness {
     let calls = world.clone();
     let stage = FlatMapPrefixStage::new(prefix, move |elements| {
       calls.seen().prefixes.push(elements);
-      if operator == Operator::Failing {
-        return Err(StreamError::from_message("factory failed"));
+      let flow = Flow::from_graph(GraphFlow::from_flow_stage(nested.clone()));
+      match (operator, thrower) {
+        | (Operator::Failing, Thrower::Factory) => Err(StreamError::from_message("factory failed")),
+        | (Operator::Failing, Thrower::NestedMaterialization) => {
+          Ok(flow.map_materialized_value(|()| panic!("nested materialization failed")))
+        },
+        | _ => Ok(flow),
       }
-      Ok(Flow::from_graph(GraphFlow::from_flow_stage(nested.clone())))
     });
     let policy = if operator == Operator::Eager {
       NestedMaterializationCancellationPolicy::EAGER_CANCELLATION
@@ -662,6 +675,7 @@ fn plain(value: &serde_json::Value) -> String {
 }
 
 struct PrefixDriver {
+  thrower: Thrower,
   harness: Option<Harness>,
   progress: Rc<RefCell<Progress>>,
 }
@@ -680,7 +694,7 @@ impl ReplayDriver for PrefixDriver {
     if step.action_taken() == "Init" {
       let operator = Operator::deserialize(step.nondet_pick("operator").expect("an operator").clone())?;
       let prefix = usize::deserialize(step.nondet_pick("prefix").expect("a prefix").clone())?;
-      self.harness = Some(Harness::new(operator, prefix));
+      self.harness = Some(Harness::new(operator, prefix, self.thrower));
       return Ok(());
     }
     self.harness.as_mut().expect("a started operator").drive(step.action_taken());
@@ -712,6 +726,10 @@ impl Driver for PrefixDriver {
 }
 
 fn replay(run: &str) -> Result<usize, String> {
+  replay_with(run, Thrower::Factory)
+}
+
+fn replay_with(run: &str, thrower: Thrower) -> Result<usize, String> {
   let config = TestRunner {
     test_name: run.into(),
     gen_config: TestConfig {
@@ -723,7 +741,7 @@ fn replay(run: &str) -> Result<usize, String> {
     },
   };
   let progress = Rc::new(RefCell::new(Progress::default()));
-  let driver = PrefixDriver { harness: None, progress: progress.clone() };
+  let driver = PrefixDriver { thrower, harness: None, progress: progress.clone() };
   let result = match ReplayMode::from_env().expect("a replay mode") {
     | ReplayMode::Cache => ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver),
     | ReplayMode::Live => run_test(driver, config),
@@ -764,6 +782,9 @@ fn substream_prefix_tail_replays_all_runs() {
     ("flatMapPrefixAbruptTerminationAfterMatTest", 6),
   ] {
     assert_eq!(replay(run), Ok(states), "{run}");
+  }
+  for run in ["flatMapPrefixFactoryFailureTest", "flatMapPrefixFactoryFailureAfterCancelTest"] {
+    assert_eq!(replay_with(run, Thrower::NestedMaterialization), Ok(4), "{run} with a failing nested materialization");
   }
 }
 
