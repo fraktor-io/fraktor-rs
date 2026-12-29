@@ -62,3 +62,9 @@ requirements:
     text: If a required self-reference has no layer below it, or stands inside a list or an object, then the resolver shall fail with the cycle that it closes.
     status: forward-draft
     sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceUndefined@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceInArray@v1.4.9]
+  - id: EARS-CRES-011
+    parent: SRS-CRES-005
+    pattern: event_driven
+    text: When a field is defined with `+=`, the resolver shall read it as the concatenation of an optional self-reference and a list of one element, and shall fail with WrongType if the value below is no list.
+    status: forward-draft
+    sources: [HOCON.md#the--field-separator@v1.4.9, ConcatenationTest.scala::missingArrayPlusEquals@v1.4.9, ConcatenationTest.scala::numberPlusEquals@v1.4.9]

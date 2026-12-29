@@ -32,6 +32,12 @@ requirements:
     description: When a field refers to its own path, directly or through other fields, the resolver reads the value defined below it in the merge stack, and a required reference with nothing below fails as a cycle.
     status: forward-draft
     sources: [HOCON.md#self-referential-substitutions@v1.4.9, HOCON.md#examples-of-self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReference@v1.4.9]
+  - id: SRS-CRES-005
+    parent: SRS-CRES-000
+    title: Append separator
+    description: When a field is defined with the separator `+=`, the field resolves to the list that is defined below it with the new element at its end, and to a list of that element alone when nothing is defined below.
+    status: forward-draft
+    sources: [HOCON.md#the--field-separator@v1.4.9, ConcatenationTest.scala::plusEqualsMultipleTimes@v1.4.9]
   - id: SRS-CRES-006
     parent: SRS-CRES-000
     title: Delayed merge
