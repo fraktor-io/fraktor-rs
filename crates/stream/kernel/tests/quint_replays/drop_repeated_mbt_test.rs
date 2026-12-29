@@ -93,9 +93,19 @@ fn repeats(previous: u32, element: u32) -> bool {
   element <= previous + TOLERANCE
 }
 
-#[derive(Default)]
 struct Repeated {
+  threads: bool,
   bench: Option<SupervisedBench>,
+}
+
+impl Repeated {
+  const fn on_this_thread() -> Self {
+    Self { threads: false, bench: None }
+  }
+
+  const fn on_threads() -> Self {
+    Self { threads: true, bench: None }
+  }
 }
 
 impl ReplayDriver for Repeated {
@@ -107,7 +117,7 @@ impl ReplayDriver for Repeated {
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     if step.action_taken() == "Start" {
-      let system = RestingSystem::on_this_thread();
+      let system = if self.threads { RestingSystem::on_threads() } else { RestingSystem::on_this_thread() };
       self.bench = Some(SupervisedBench::start(system, pick(step, "strategy"), |numbers| {
         numbers.drop_repeated_with(|previous, element| repeats(*previous, *element))
       }));
@@ -140,14 +150,29 @@ impl State<Repeated> for Seen {
   }
 }
 
+impl Drop for Repeated {
+  /// A run on threads says nothing about threads if they have done nothing.
+  fn drop(&mut self) {
+    if let Some(bench) = &self.bench {
+      assert_eq!(bench.pooled_runs() > 0, self.threads, "the actors run where the test wants them to");
+    }
+  }
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn drop_repeated_replays_the_runs() {
-  replay_mbt(SPEC, RUNS, Repeated::default);
+  replay_mbt(SPEC, RUNS, Repeated::on_this_thread);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn drop_repeated_replays_the_runs_on_threads() {
+  replay_mbt(SPEC, RUNS, Repeated::on_threads);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn drop_repeated_rejects_the_mutants() {
-  assert_rejects_mutants(SPEC, MUTANTS, Repeated::default);
+  assert_rejects_mutants(SPEC, MUTANTS, Repeated::on_this_thread);
 }
