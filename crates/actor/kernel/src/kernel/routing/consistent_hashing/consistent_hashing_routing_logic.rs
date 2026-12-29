@@ -124,11 +124,10 @@ impl ConsistentHashingRoutingLogic {
     message.consistent_hash_key().map(Cow::Owned)
   }
 
-  /// Returns the ring of `routees`, or `None` when the system is gone.
+  /// Returns the ring of `routees`, or `None` while the system has no address and when it is gone.
   ///
-  /// Pekko routes no message until the transport has an address, and tries again with the next one
-  /// (`ConsistentHashing.scala:173-184`). Here the provider gives its local address until then, so the ring is
-  /// built again when the address is another one.
+  /// No message is routed until the transport has an address, and the next message tries again
+  /// (`ConsistentHashing.scala:173-183`). A ring is built again when the address is another one.
   fn ring_for(&self, routees: &[Routee]) -> Option<Arc<RingCache>> {
     let current = self.cache.with(|slot| slot.clone());
     if let Some(cached) = current {

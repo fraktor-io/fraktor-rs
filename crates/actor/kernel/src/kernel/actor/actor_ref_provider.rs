@@ -94,11 +94,14 @@ pub trait ActorRefProvider: Send + Sync {
   /// Mirrors `ActorRefProvider.rootPath`.
   fn root_path(&self) -> &ActorPath;
 
-  /// Returns the address other systems reach this system at.
+  /// Returns the address other systems reach this system at, or `None` while the
+  /// transport of the provider has none yet.
   ///
-  /// Mirrors `ActorRefProvider.getDefaultAddress`. Without a transport it is the
-  /// address of [`root_path`](Self::root_path).
-  fn default_address(&self) -> &Address;
+  /// Mirrors `ActorRefProvider.getDefaultAddress`, which gives `null` until the
+  /// transport listens (`ArteryTransport.scala:328`). A provider without a transport
+  /// always gives the address of [`root_path`](Self::root_path)
+  /// (`ActorRefProvider.scala:768`).
+  fn default_address(&self) -> Option<&Address>;
 
   /// Returns the address a reference of this system carries when it is sent to
   /// `address`, or `None` when this system cannot reach `address`.
@@ -144,11 +147,13 @@ pub trait ActorRefProvider: Send + Sync {
     None
   }
 
-  /// Returns the text of [`default_address`](Self::default_address).
+  /// Returns the text of [`default_address`](Self::default_address), and that of the address of
+  /// [`root_path`](Self::root_path) while there is none.
   ///
   /// Mirrors `ActorRefProvider.addressString`.
   fn address_string(&self) -> String {
-    format!("{}", AddressDisplay::new(self.default_address()))
+    let address = self.default_address().unwrap_or_else(|| self.root_path().root().address());
+    format!("{}", AddressDisplay::new(address))
   }
 
   /// Returns what takes the messages out of the envelopes of this provider before they become dead letters.

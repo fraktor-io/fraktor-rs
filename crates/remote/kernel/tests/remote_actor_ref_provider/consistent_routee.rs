@@ -80,7 +80,7 @@ fn a_local_routee_has_the_same_place_in_the_ring_of_another_system() {
   let texts = |routees: &[Routee], address: &Address| -> Vec<String> {
     routees.iter().map(|routee| ConsistentRoutee::new(routee.clone(), address.clone()).to_string()).collect()
   };
-  let own = host.provider().default_address().clone();
+  let own = host.provider().default_address().expect("the transport listens").clone();
   assert_eq!(texts(&here, &own)[0], LOCAL_ECHO);
   assert_eq!(texts(&here[1..], &own), texts(&[far(&peer, "a"), far(&peer, "b")], &client("client2")));
 

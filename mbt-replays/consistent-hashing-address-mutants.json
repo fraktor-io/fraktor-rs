@@ -7,7 +7,7 @@
   "mode": "quint-connect",
   "package": "fraktor-remote-kernel",
   "target": "remote_consistent_hashing_address_mbt_test",
-  "test": "consistent_hashing_address_rejects_the_stale_ring",
+  "test": "consistent_hashing_address_rejects_each_mutant",
   "job": "quint",
   "step": "Remote kernel MBT"
 }

@@ -81,7 +81,7 @@ impl ActorRefProvider for RecordingProvider {
     self.local.root_path()
   }
 
-  fn default_address(&self) -> &Address {
+  fn default_address(&self) -> Option<&Address> {
     self.local.default_address()
   }
 
@@ -281,7 +281,7 @@ fn the_local_provider_answers_with_the_address_of_the_system() {
   let answers = Arc::new(Mutex::new(None));
   let slot = Arc::clone(&answers);
   let factory = move |local: LocalActorRefProvider| {
-    let own = local.default_address().clone();
+    let own = local.default_address().expect("a local provider has its address").clone();
     let foreign = Address::new("fraktor", "Elsewhere");
     *slot.lock().unwrap() = Some((
       local.root_path().to_string(),

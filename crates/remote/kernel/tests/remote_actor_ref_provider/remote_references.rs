@@ -192,7 +192,7 @@ fn a_selection_below_the_daemon_finds_nobody() {
 fn the_provider_answers_with_the_addresses_and_the_uid_of_the_transport() {
   let (host, _) = start(false);
   let provider = host.provider();
-  assert_eq!(provider.default_address(), &ProviderHost::own_address());
+  assert_eq!(provider.default_address(), Some(&ProviderHost::own_address()));
   assert_eq!(provider.address_string(), format!("fraktor://own@{HOST}:{PORT}"));
   assert_eq!(host.system.uid(), UID);
   let without_port = Address::with_optional_host_port("fraktor", "peer", Some(HOST), None);

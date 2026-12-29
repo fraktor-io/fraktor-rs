@@ -17,8 +17,8 @@
 //! Replay of the actor kernel's `specs/boundary/consistent_hashing_address_boundary.qnt` on a consistent-hashing pool
 //! in a system with the remote provider.
 //!
-//! The provider gives the address of its transport once the transport listens. The transport of the test waits in its
-//! start until the walk lets it listen, so a walk can route before and after that.
+//! The provider has an address once its transport listens. The transport of the test waits in its start until the walk
+//! lets it listen, so a walk can route before and after that. Later the walk can move it to another address.
 
 extern crate fraktor_remote_testkit;
 
@@ -35,7 +35,8 @@ mod support {
 }
 
 use std::{
-  cell::Cell,
+  cell::RefCell,
+  collections::BTreeSet,
   future::{ready, Future},
   mem,
   num::NonZeroU32,
@@ -56,11 +57,13 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_ref_provider::{ActorRefProvider, ActorRefProviderFactory, LocalActorRefProvider},
     actor_system::{ActorSystem, WeakActorSystem},
+    dead_letter::DeadLetter,
     setup::{ActorSystemSetup, BootstrapSetup, ClockSetup},
     supervision::ActorError,
     Actor, ActorContext, Props, ProviderSelection,
   },
   dispatch::{SystemMessage, INTERNAL_DISPATCHER_ID},
+  event::EventClass,
   message::Message,
   routing::{
     consistent_hashing::ConsistentHashableEnvelope,
@@ -84,9 +87,15 @@ use support::{drive, is_cache_mode, replay_cached, Picks, Replayed, TestBoundary
 const LIMIT: Duration = Duration::from_secs(10);
 const VIRTUAL_NODES: u32 = 10;
 const ROUTEES: [&str; 4] = ["$a", "$b", "$c", "$d"];
-/// The start of each path in the system, by the address that the provider gives.
-const LOCAL: &str = "fraktor://own";
-const TRANSPORT: &str = "fraktor://own@127.0.0.1:25520";
+/// Where the transport listens first, and where it moves to.
+const PORTS: [u16; 2] = [25520, 25521];
+/// The addresses of the model, and the start of each path in a ring of them.
+const ADDRESSES: [(&str, &str); 3] = [
+  ("LocalAddress", "fraktor://own"),
+  ("FirstAddress", "fraktor://own@127.0.0.1:25520"),
+  ("SecondAddress", "fraktor://own@127.0.0.1:25521"),
+];
+const TEXT: &str = "a message";
 
 struct StoppedClock;
 
@@ -96,13 +105,31 @@ impl Clock for StoppedClock {
   }
 }
 
+/// Who got the messages: the name of a routee, or `None` for the dead letters.
+type Receivers = Arc<Mutex<Vec<Option<String>>>>;
+
 /// Notes its name for each message.
-struct Named(Arc<Mutex<Vec<String>>>);
+struct Named(Receivers);
 
 impl Actor for Named {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    self.0.lock().expect("no panic").push(context.self_ref().path().name().to_owned());
+    self.0.lock().expect("no panic").push(Some(context.self_ref().path().name().to_owned()));
     Ok(())
+  }
+}
+
+/// The addresses of a transport, each empty until the transport has it. The last one counts.
+#[derive(Default)]
+struct Listening([OnceLock<Address>; 2]);
+
+impl Listening {
+  fn begin(&self, place: usize) {
+    let address = Address::with_host_port("fraktor", "own", "127.0.0.1", PORTS[place]);
+    self.0[place].set(address).expect("the transport gets each address once");
+  }
+
+  fn current(&self) -> Option<&Address> {
+    self.0.iter().rev().find_map(OnceLock::get)
   }
 }
 
@@ -111,7 +138,7 @@ struct HeldTransport {
   system: WeakActorSystem,
   starts: Sender<WeakActorSystem>,
   released: Mutex<Receiver<()>>,
-  listening: OnceLock<Address>,
+  listening: Arc<Listening>,
 }
 
 impl RemoteTransport for HeldTransport {
@@ -119,16 +146,16 @@ impl RemoteTransport for HeldTransport {
     let ended = || RemoteTransportError::new("the walk has ended".to_owned());
     self.starts.send(self.system.clone()).map_err(|_| ended())?;
     self.released.lock().expect("no panic").recv().map_err(|_| ended())?;
-    self.listening.get_or_init(|| Address::with_host_port("fraktor", "own", "127.0.0.1", 25520));
+    self.listening.begin(0);
     Ok(())
   }
 
   fn addresses(&self) -> &[Address] {
-    self.listening.get().map_or(&[], slice::from_ref)
+    self.listening.current().map_or(&[], slice::from_ref)
   }
 
   fn default_address(&self) -> Option<&Address> {
-    self.listening.get()
+    self.listening.current()
   }
 
   fn local_address_for_remote(&self, _remote: &Address) -> Result<Address, RemoteTransportError> {
@@ -162,7 +189,8 @@ struct Host {
   system: WeakActorSystem,
   provider: Weak<dyn ActorRefProvider>,
   pool: ActorRef,
-  told: Arc<Mutex<Vec<String>>>,
+  listening: Arc<Listening>,
+  told: Receivers,
 }
 
 impl Host {
@@ -172,10 +200,12 @@ impl Host {
     let (release, released) = mpsc::channel();
     let (made, provider) = mpsc::channel();
     let released = Mutex::new(Some(released));
+    let listening = Arc::new(Listening::default());
+    let heard = Arc::clone(&listening);
     let factory = RemoteActorRefProviderFactory::new(Self::settings(), move |system| {
       let released = released.lock().expect("no panic").take().expect("the provider makes one transport");
-      let (starts, released) = (starts.clone(), Mutex::new(released));
-      Ok(Arc::new(HeldTransport { system, starts, released, listening: OnceLock::new() }) as Arc<dyn RemoteTransport>)
+      let (starts, released, listening) = (starts.clone(), Mutex::new(released), Arc::clone(&heard));
+      Ok(Arc::new(HeldTransport { system, starts, released, listening }) as Arc<dyn RemoteTransport>)
     });
     let factory = move |local: LocalActorRefProvider| {
       let provider = factory.create(local)?;
@@ -190,12 +220,13 @@ impl Host {
     let limit = TestTime::dilated(LIMIT);
     let provider = provider.recv_timeout(limit).expect("the provider is made");
     let system = started.recv_timeout(limit).expect("the transport starts");
-    let told = Arc::new(Mutex::new(Vec::new()));
+    let told = Receivers::default();
+    note_dead_letters(&system, &told);
     let noted = Arc::clone(&told);
     let hashing = PoolKind::ConsistentHashing { virtual_nodes_factor: VIRTUAL_NODES };
     let pool = Props::new(move || Named(Arc::clone(&noted))).with_router(RouterConfig::new(hashing, ROUTEES.len()));
     let pool = system.system_actor_of(pool, "pool").expect("a free name");
-    Self { start: Some((start, release)), running: None, system, provider, pool, told }
+    Self { start: Some((start, release)), running: None, system, provider, pool, listening, told }
   }
 
   fn settings() -> RemoteSettings {
@@ -213,24 +244,27 @@ impl Host {
     self.running = Some(start.join().expect("the system starts"));
   }
 
-  /// Sends one message with `key`, and returns the name of the routee that got it.
-  fn route(&self, key: &str) -> String {
-    self.pool.tell(ConsistentHashableEnvelope::new((), key), self.pool.no_sender());
+  /// Sends one message with `key`, and returns the name of the routee that got it, or `None` when it became a dead
+  /// letter.
+  fn route(&self, key: &str) -> Option<String> {
+    self.pool.tell(ConsistentHashableEnvelope::new(TEXT.to_owned(), key), self.pool.no_sender());
     self.system.run_until_idle();
     let told = mem::take(&mut *self.told.lock().expect("no panic"));
-    let [name] = told.as_slice() else { panic!("one routee gets the message, not {told:?}") };
-    name.clone()
+    let [receiver] = told.as_slice() else { panic!("the message has one receiver, not {told:?}") };
+    receiver.clone()
   }
 
-  /// The start of the paths that the address of the provider gives.
+  /// The address of the provider, as the model names it.
   fn address(&self) -> Value {
     let provider = self.provider.upgrade().expect("the system has its provider");
-    let address = provider.default_address();
-    match (address.host(), address.port()) {
-      | (None, None) => unit("LocalAddress"),
-      | (Some("127.0.0.1"), Some(25520)) => unit("TransportAddress"),
+    let Some(address) = provider.default_address() else { return unit("Unavailable") };
+    let name = match (address.host(), address.port()) {
+      | (None, None) => "LocalAddress",
+      | (Some("127.0.0.1"), Some(port)) if port == PORTS[0] => "FirstAddress",
+      | (Some("127.0.0.1"), Some(port)) if port == PORTS[1] => "SecondAddress",
       | other => panic!("nobody has the address {other:?}"),
-    }
+    };
+    tagged("Available", &unit(name))
   }
 }
 
@@ -244,12 +278,33 @@ impl Drop for Host {
   }
 }
 
+/// Notes each of the messages of the walk that becomes a dead letter from now on.
+fn note_dead_letters(system: &WeakActorSystem, told: &Receivers) {
+  let noted = Arc::clone(told);
+  let subscriber = system.function_ref("dead-letters-of-the-walk", move |_, message| {
+    let letter = message.downcast_ref::<DeadLetter>();
+    if letter.and_then(|letter| letter.message().downcast_ref::<String>()).is_some_and(|text| text == TEXT) {
+      noted.lock().expect("no panic").push(None);
+    }
+  });
+  let events = system.event_stream().expect("the system runs");
+  assert!(events.subscribe(Some(subscriber), EventClass::of::<DeadLetter>()));
+}
+
 fn unit(variant: &str) -> Value {
-  json!({ "tag": variant, "value": null })
+  tagged(variant, &Value::Null)
+}
+
+fn tagged(variant: &str, value: &Value) -> Value {
+  json!({ "tag": variant, "value": value })
+}
+
+fn unrouted() -> Value {
+  tagged("Answered", &unit("NoRoutee"))
 }
 
 fn placed_by(address: &str) -> Value {
-  json!({ "tag": "PlacedBy", "value": unit(address) })
+  tagged("Answered", &tagged("PlacedBy", &unit(address)))
 }
 
 /// The routee that has `key` in a ring of the full texts below `address`, built apart from the router.
@@ -260,26 +315,30 @@ fn routee_of(key: &str, address: &str) -> &'static str {
   ROUTEES.into_iter().find(|name| text.ends_with(name)).expect("a routee of the pool")
 }
 
-/// A key that has another routee in the ring of the local address than in the ring of the transport's.
+/// A key that has another routee in the ring of each address.
 fn telling_key() -> String {
-  let mut keys = (0..100).map(|number| format!("key-{number}"));
-  keys.find(|key| routee_of(key, LOCAL) != routee_of(key, TRANSPORT)).expect("the two rings differ")
+  let mut keys = (0..1000).map(|number| format!("key-{number}"));
+  let differs = |key: &String| {
+    ADDRESSES.iter().map(|(_, start)| routee_of(key, start)).collect::<BTreeSet<_>>().len() == ADDRESSES.len()
+  };
+  keys.find(differs).expect("the rings differ")
 }
 
 struct Walk {
   key: String,
   host: Option<Host>,
   placement: Value,
-  /// Whether the pool routed before the transport listened, in this walk.
-  routed_early: bool,
-  /// Whether any walk routed before and after that.
-  crossed: Rc<Cell<bool>>,
+  /// What the messages of this walk got, without repetitions.
+  answers: Vec<String>,
+  /// The `answers` of all walks.
+  seen: Seen,
 }
 
+type Seen = Rc<RefCell<BTreeSet<Vec<String>>>>;
+
 impl Walk {
-  fn new(crossed: &Rc<Cell<bool>>) -> Self {
-    let placement = unit("NotRouted");
-    Self { key: telling_key(), host: None, placement, routed_early: false, crossed: Rc::clone(crossed) }
+  fn new(seen: &Seen) -> Self {
+    Self { key: telling_key(), host: None, placement: unit("NotAsked"), answers: Vec::new(), seen: Rc::clone(seen) }
   }
 
   fn host(&mut self) -> &mut Host {
@@ -288,32 +347,34 @@ impl Walk {
 
   fn route(&mut self) {
     let key = self.key.clone();
-    let name = self.host().route(&key);
-    self.placement = if name == routee_of(&key, LOCAL) {
-      placed_by("LocalAddress")
-    } else {
-      assert_eq!(name, routee_of(&key, TRANSPORT), "`{key}` has a place in one of the two rings");
-      placed_by("TransportAddress")
+    let (answer, placement) = match self.host().route(&key) {
+      | None => ("NoRoutee", unrouted()),
+      | Some(name) => {
+        let ring = ADDRESSES.iter().find(|(_, start)| routee_of(&key, start) == name);
+        let (address, _) = ring.unwrap_or_else(|| panic!("no ring gives `{key}` to {name}"));
+        (*address, placed_by(address))
+      },
     };
-    if self.host().start.is_some() {
-      self.routed_early = true;
-    } else if self.routed_early {
-      self.crossed.set(true);
+    self.placement = placement;
+    if self.answers.last().is_none_or(|last| last != answer) {
+      self.answers.push(answer.to_owned());
+      self.seen.borrow_mut().insert(self.answers.clone());
     }
   }
 }
 
 impl Replayed for Walk {
-  /// The mutant changes what the walk expects. The router gets the same message.
+  /// A mutant changes what the walk expects. The router gets the same message.
   fn apply(&mut self, action: &str, _picks: &Picks<'_>) {
     match action {
       | "init" => {
         self.host = Some(Host::starting());
-        self.placement = unit("NotRouted");
-        self.routed_early = false;
+        self.placement = unit("NotAsked");
+        self.answers.clear();
       },
-      | "route" | "mutantRouteByStaleRing" => self.route(),
+      | "route" | "mutantRouteByStaleRing" | "mutantRouteBeforeTransport" => self.route(),
       | "transportListens" => self.host().listen(),
+      | "transportMoves" => self.host().listening.begin(1),
       | other => panic!("the driver does not know the action `{other}`"),
     }
   }
@@ -341,39 +402,44 @@ fn config(step: &str) -> Config<RunConfig> {
 }
 
 const SAMPLES: usize = 20;
-const STEPS: usize = 8;
+const STEPS: usize = 10;
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn consistent_hashing_address_matches_quint_spec() {
-  let crossed = Rc::default();
-  let (driver, log) = drive("step", Walk::new(&crossed));
+  let seen = Seen::default();
+  let (driver, log) = drive("step", Walk::new(&seen));
   let outcome = if is_cache_mode() {
     replay_cached(driver, "consistent_hashing_address_boundary/step")
   } else {
     run_test(driver, config("step"))
   };
-  let actions = ["init", "route", "transportListens"];
+  let actions = ["init", "route", "transportListens", "transportMoves"];
   assert_eq!(log.assert_followed(outcome), actions.map(str::to_owned).into());
-  assert!(crossed.get(), "a walk routes before and after the transport listens");
+  let whole = ["NoRoutee", "FirstAddress", "SecondAddress"].map(str::to_owned);
+  assert!(seen.borrow().contains(whole.as_slice()), "a walk routes before, between and after the changes");
 }
 
-/// The mutant keeps the ring from before the transport listened. The replay must stop at the first message after that,
-/// where the model still places it by the local address and the router by the transport's.
+/// The stale ring outlives a move of the transport, and the early ring has the local address. The replay must stop at
+/// the message that the model places by that ring, where the router takes the new address, or no routee at all.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
-fn consistent_hashing_address_rejects_the_stale_ring() {
-  let action = "mutantRouteByStaleRing";
-  let crossed = Rc::default();
-  let (driver, log) = drive("mutantRouteByStaleRingStep", Walk::new(&crossed));
-  let outcome = if is_cache_mode() {
-    replay_cached(driver, "consistent_hashing_address_boundary/mutantRouteByStaleRingStep")
-  } else {
-    run_test(driver, config("mutantRouteByStaleRingStep"))
-  };
-  log.assert_rejected(outcome, &[action], &["state.placement"]);
-  let (at, model, code) = log.first_mismatch.take().expect("a mismatch");
-  assert_eq!(at, action);
-  let (model, code) = (&model["state"]["placement"], &code["state"]["placement"]);
-  assert_eq!((model, code), (&placed_by("LocalAddress"), &placed_by("TransportAddress")));
+fn consistent_hashing_address_rejects_each_mutant() {
+  for (action, model, router) in [
+    ("mutantRouteByStaleRing", placed_by("FirstAddress"), placed_by("SecondAddress")),
+    ("mutantRouteBeforeTransport", placed_by("LocalAddress"), unrouted()),
+  ] {
+    let step = format!("{action}Step");
+    let (driver, log) = drive(&step, Walk::new(&Seen::default()));
+    let outcome = if is_cache_mode() {
+      replay_cached(driver, &format!("consistent_hashing_address_boundary/{step}"))
+    } else {
+      run_test(driver, config(&step))
+    };
+    log.assert_rejected(outcome, &[action], &["state.placement"]);
+    let (at, expected, observed) = log.first_mismatch.take().expect("a mismatch");
+    assert_eq!(at, action);
+    let (expected, observed) = (&expected["state"]["placement"], &observed["state"]["placement"]);
+    assert_eq!((expected, observed), (&model, &router), "`{action}`");
+  }
 }

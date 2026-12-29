@@ -3604,7 +3604,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorOfRequest::
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::actor_of(&self, request: ActorOfRequest<'_>) -> Result<ActorRef, ActorCreationError>	actor-ref-provider-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::address_string(&self) -> String	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::dead_letter_unwrapper(&self) -> Option<Arc<dyn DeadLetterUnwrapper>>	remote-actor-ref-provider
-pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::default_address(&self) -> &Address	actor-ref-provider-seam
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::default_address(&self) -> Option<&Address>	actor-ref-provider-seam
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::external_address_for(&self, address: &Address) -> Option<Address>	actor-ref-provider-seam
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::init(&self, _system: &ActorSystem) -> Result<(), ConfigurationError>	remote-actor-ref-provider
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	actor-ref-provider-seam
