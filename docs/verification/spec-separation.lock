@@ -355,7 +355,6 @@ crates/stream/kernel/specs/interface/substream_flatten_concat_contract.qnt  # mo
 crates/stream/kernel/specs/interface/substream_groupby_split_contract.qnt  # moved from crates/stream/kernel/specs/substream_groupby_split.qnt
 crates/stream/kernel/specs/interface/supervision_recovery_contract.qnt  # moved from crates/stream/kernel/specs/supervision_recovery.qnt
 crates/stream/kernel/specs/interface/supervisor_interpreter_abort_contract.qnt  # moved from crates/stream/kernel/specs/supervisor_interpreter_abort.qnt
-crates/stream/kernel/specs/interface/switch_map_contract.qnt  # moved from crates/stream/kernel/specs/switch_map.qnt
 crates/stream/kernel/specs/interface/throttle_token_bucket_contract.qnt  # moved from crates/stream/kernel/specs/throttle_token_bucket.qnt
 crates/stream/kernel/specs/interface/traversal_builder_contract.qnt  # moved from crates/stream/kernel/specs/traversal_builder.qnt
 crates/stream/kernel/specs/interface/with_context_propagation_contract.qnt  # moved from crates/stream/kernel/specs/with_context_propagation.qnt
