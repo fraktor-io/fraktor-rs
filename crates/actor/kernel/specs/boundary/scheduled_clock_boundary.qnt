@@ -19,7 +19,7 @@
 // the next update, which Pekko allows (Clock.scala:73-75).
 //
 // `ScheduledClock` is `private[pekko]` in Pekko and `pub(crate)` in the kernel, so the replay runs inside
-// the crate: crates/actor/kernel/src/kernel/timing/scheduled_clock_mbt_test.rs.
+// the crate: crates/actor/kernel/src/kernel/actor/scheduler/scheduled_clock_mbt_test.rs.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/util/Clock.scala:69-121

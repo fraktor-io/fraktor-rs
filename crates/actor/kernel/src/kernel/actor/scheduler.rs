@@ -28,6 +28,11 @@ mod repeat_control;
 mod repeating_message_task;
 mod round_up;
 mod schedule_error;
+#[cfg_attr(
+  not(test),
+  expect(dead_code, reason = "a port of a Pekko utility that no production code of the kernel uses yet (#1203)")
+)]
+mod scheduled_clock;
 mod scheduled_tasks;
 mod scheduler_log_event;
 mod scheduler_task;

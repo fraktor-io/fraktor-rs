@@ -6367,7 +6367,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-actor-kernel
-    test_file: crates/actor/kernel/src/kernel/timing/scheduled_clock_test.rs
+    test_file: crates/actor/kernel/src/kernel/actor/scheduler/scheduled_clock_test.rs
     tests_not_counted:
     - test: an_earlier_time_counts_from_the_last_time_and_adds_nothing
       kind: auxiliary
