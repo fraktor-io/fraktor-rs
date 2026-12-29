@@ -303,3 +303,26 @@ fn reject_automatic_wiring_when_every_output_is_already_connected() {
   let error = b.to(targets[2]).from_fan_out(&stage).unwrap_err();
   assert_eq!(error.to_string(), "no more outlets free on UniformFanOutShape(Broadcast)");
 }
+
+/// `<~ fanOut` looks for a free outlet before it asks the arrow for its inlet (`Graph.scala:1903-1909`),
+/// so a full fan-out hides the error of a disabled arrow (`Graph.scala:1973-1975`).
+#[test]
+fn report_a_full_fan_out_before_the_error_of_a_disabled_reverse_arrow() {
+  for (full, message) in [
+    (true, "no more outlets free on UniformFanOutShape(Broadcast)"),
+    (false, "no more inlets free on UniformFanInShape(Merge)"),
+  ] {
+    let mut b = GraphDsl::new();
+    let merge = b.add(Merge::<i32>::new(1, false).unwrap());
+    let broadcast = b.add(Broadcast::<i32>::new(1, false).unwrap());
+    let targets = [b.add(GraphSeqSink::new()), b.add(GraphSeqSink::new())];
+    let source = b.add(GraphVecSource::new([1, 2, 3]));
+    b.from(source).to_fan_in(&merge).unwrap();
+    if full {
+      b.to(targets[1]).from_fan_out(&broadcast).unwrap();
+    }
+    let error = b.to(targets[0]).from_fan_in(&merge).unwrap().from_fan_out(&broadcast).unwrap_err();
+    assert_eq!(error.to_string(), message);
+    assert_eq!(b.is_outlet_wired(broadcast.out(0)), full);
+  }
+}
