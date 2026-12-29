@@ -64,3 +64,45 @@ fn the_text_of_an_operand_beside_a_list_has_the_value_of_one_pass() {
   let document = "c.x = ${late}, c = {x = ${b.x}}, b = {x = [2]} ${c}";
   has_in_every_mode(document, "late = {z = 3}", r#"{"b":{"x":{"z":3}},"c":{"x":{"z":3}}}"#);
 }
+
+/// An object that has replaced `[1]` merges with nothing below that value, and neither does its copy
+/// (`HOCON.md:207-212,228-238`). The first document is the second one of #3631.
+#[test]
+fn a_copy_of_an_object_that_has_replaced_a_value_merges_with_nothing_below() {
+  let late = "late = {z = 3}";
+  for (document, expected) in [
+    ("a.x = [1], a.x = ${late}, a = {x = {x = 2}} ${a}", r#"{"a":{"x":{"z":3}}}"#),
+    ("a = [1], a = {z = 3}, b = {x = 2} ${a}", r#"{"a":{"z":3},"b":{"z":3}}"#),
+    ("a.x = 1, a.x = {z = 3}, b.x = {x = 2}, b.x = ${a.x}", r#"{"a":{"x":{"z":3}},"b":{"x":{"z":3}}}"#),
+    (
+      "a.x = [1], a.x = {z = 3}, b = ${a}, c.x = {x = 2}, c.x = ${b.x}",
+      r#"{"a":{"x":{"z":3}},"b":{"x":{"z":3}},"c":{"x":{"z":3}}}"#,
+    ),
+    // The entry of such an object has replaced nothing.
+    ("a = [1], a = {x = {z = 3}}, b.x = {x = 2}, b.x = ${a.x}", r#"{"a":{"x":{"z":3}},"b":{"x":{"x":2,"z":3}}}"#),
+    ("a.x = [1], a.x = {z = 3}, b = ${a}, b.x.x = 2", r#"{"a":{"x":{"z":3}},"b":{"x":{"x":2,"z":3}}}"#),
+  ] {
+    has_in_every_mode(document, late, expected);
+  }
+}
+
+/// The text of an operand cannot say that its object has replaced a value, so the operands are joined before
+/// (`HOCON.md:207-212,228-238`, #3631).
+#[test]
+fn operands_that_wait_for_an_entry_are_joined_with_an_object_that_has_replaced_a_value() {
+  let late = "late = {z = 3}";
+  for (document, expected) in [
+    ("a = [1], a = {x = {z = 3}}, b = {y = ${late}, x = {x = 2}} ${a}", r#"{"a":{"x":{"z":3}},"b":{"x":{"z":3}}}"#),
+    (
+      "a.x = [1], a.x = {z = 3}, b = {y = ${late}, x = {x = 2}} ${a}",
+      r#"{"a":{"x":{"z":3}},"b":{"x":{"z":3},"y":{"z":3}}}"#,
+    ),
+    ("a = [1], a = {x = {z = 3}}, a = {y = ${late}, x = {x = 2}} ${a}", r#"{"a":{"x":{"z":3}}}"#),
+    (
+      "a = [1], a = {x = {z = 3}}, b = {y = ${late}, x = {x = 2}} ${a} {w = 1}",
+      r#"{"a":{"x":{"z":3}},"b":{"w":1,"x":{"z":3}}}"#,
+    ),
+  ] {
+    has_in_every_mode(document, late, expected);
+  }
+}

@@ -20,17 +20,14 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
-/-- [fraktor_config_domain::merge::merge_decision::MergeDecision]
-    Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 9:0-22:1
+/-- [fraktor_config_domain::merge::fallback_rule::FallbackRule]
+    Source: 'crates/config/domain/src/merge/fallback_rule.rs', lines 13:0-20:1
     Visibility: public -/
 @[discriminant isize]
-inductive merge.merge_decision.MergeDecision where
-| KeepAbsent : merge.merge_decision.MergeDecision
-| KeepWinner : merge.merge_decision.MergeDecision
-| CloseWinner : merge.merge_decision.MergeDecision
-| TakeFallback : merge.merge_decision.MergeDecision
-| MergeObjects : merge.merge_decision.MergeDecision
-| DelayMerge : merge.merge_decision.MergeDecision
+inductive merge.fallback_rule.FallbackRule where
+| Merge : merge.fallback_rule.FallbackRule
+| HiddenFromLookup : merge.fallback_rule.FallbackRule
+| Ignore : merge.fallback_rule.FallbackRule
 
 /-- [fraktor_config_domain::merge::value_kind::ValueKind]
     Source: 'crates/config/domain/src/merge/value_kind.rs', lines 7:0-20:1
@@ -43,6 +40,26 @@ inductive merge.value_kind.ValueKind where
 | Object : merge.value_kind.ValueKind
 | ClosedObject : merge.value_kind.ValueKind
 | Unresolved : merge.value_kind.ValueKind
+
+/-- [fraktor_config_domain::merge::merge_decision::MergeDecision]
+    Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 9:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge.merge_decision.MergeDecision where
+| KeepAbsent : merge.merge_decision.MergeDecision
+| KeepWinner : merge.merge_decision.MergeDecision
+| CloseWinner : merge.merge_decision.MergeDecision
+| TakeFallback : merge.merge_decision.MergeDecision
+| MergeObjects : merge.merge_decision.MergeDecision
+| DelayMerge : merge.merge_decision.MergeDecision
+
+/-- [fraktor_config_domain::merge::operand_join::OperandJoin]
+    Source: 'crates/config/domain/src/merge/operand_join.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge.operand_join.OperandJoin where
+| Now : merge.operand_join.OperandJoin
+| Later : merge.operand_join.OperandJoin
 
 /-- [fraktor_config_domain::merge::origin_decision::OriginDecision]
     Source: 'crates/config/domain/src/merge/origin_decision.rs', lines 7:0-14:1

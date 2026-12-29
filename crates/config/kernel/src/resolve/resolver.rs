@@ -11,7 +11,7 @@ use core::mem::replace;
 use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind},
   env::{EnvLookup, FieldOrder},
-  merge::ValueKind,
+  merge::{OperandJoin, ValueKind},
   resolve::{
     cycle::{CopiedEntry, CopiedReading, CycleEnd, ReferenceVisits},
     CycleCut, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain,
@@ -603,16 +603,12 @@ impl Resolver<'_> {
       },
       | ResolvedSlot::Value(v) => {
         self.consume_budget(v.estimated_bytes(), 0)?;
-        let copy = match v {
-          | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
-          | other => other,
-        };
         // A partial resolve leaves layers behind that are evaluated later.
         if self.options.allow_unresolved() {
-          let copy = copy.copied_from(&mut reference.target().segments().to_vec())?;
+          let copy = v.copied_from(&mut reference.target().segments().to_vec())?;
           return Ok(ResolvedSlot::Value(copy.read_by(reading)));
         }
-        Ok(ResolvedSlot::Value(copy))
+        Ok(ResolvedSlot::Value(v))
       },
     }
   }
@@ -674,7 +670,9 @@ impl Resolver<'_> {
     for part in parts {
       slots.push((part, self.eval_value(current_path, part.value(), false)?));
     }
-    if slots.iter().any(|(_, slot)| matches!(slot, ResolvedSlot::Value(v) if !v.is_resolved())) {
+    if slots.iter().any(|(_, slot)| matches!(slot, ResolvedSlot::Value(v) if !v.is_resolved()))
+      && join_of(&slots, current_path) == OperandJoin::Later
+    {
       let kept = slots.into_iter().map(|(part, slot)| match slot {
         | ResolvedSlot::Value(value) => part.evaluated(value),
         | ResolvedSlot::Omitted => part.clone(),
@@ -869,6 +867,16 @@ fn unresolved_error(reference: Reference<'_>) -> ConfigError {
     origin: reference.origin.clone(),
     path: [&reference.path.render(), suffix].concat(),
   }
+}
+
+/// Whether the operands of the field at `path`, some of which are not resolved, become one value now.
+fn join_of(slots: &[(&ConcatPart, ResolvedSlot)], path: &ConfigPath) -> OperandJoin {
+  let are_objects = slots.iter().all(|(_, slot)| matches!(slot, ResolvedSlot::Value(ConfigValue::Object(_))));
+  let has_replaced = slots
+    .iter()
+    .any(|(_, slot)| matches!(slot, ResolvedSlot::Value(ConfigValue::Object(object)) if object.has_replaced_a_value()));
+  let leads_back = slots.iter().any(|(_, slot)| matches!(slot, ResolvedSlot::Value(v) if v.leads_to(path.segments())));
+  OperandJoin::decide(are_objects, has_replaced, leads_back)
 }
 
 fn value_to_concat_string(value: &ConfigValue) -> String {

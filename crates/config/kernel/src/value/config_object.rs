@@ -13,7 +13,7 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 use fraktor_config_domain::{
   concat::IndexKey,
   literal::RenderKey,
-  merge::{MergeDecision, OriginDecision, ValueKind},
+  merge::{FallbackRule, MergeDecision, OriginDecision, ValueKind},
 };
 
 use crate::value::{config_value::write_json_string, delay_merge, ConfigValue, Origin, Unresolved};
@@ -23,48 +23,50 @@ use crate::value::{config_value::write_json_string, delay_merge, ConfigValue, Or
 pub struct ConfigObject {
   entries: BTreeMap<String, ConfigValue>,
   origin: Origin,
-  ignores_fallbacks: bool,
+  fallback_rule: FallbackRule,
 }
 
 impl ConfigObject {
   /// Creates an object from its entries map and source origin.
   pub fn new(entries: BTreeMap<String, ConfigValue>, origin: Origin) -> Self {
-    Self { entries, origin, ignores_fallbacks: false }
+    Self { entries, origin, fallback_rule: FallbackRule::Merge }
   }
 
-  pub(crate) fn from_parts(entries: BTreeMap<String, ConfigValue>, origin: Origin, ignores_fallbacks: bool) -> Self {
-    Self { entries, origin, ignores_fallbacks }
+  pub(crate) fn from_parts(
+    entries: BTreeMap<String, ConfigValue>,
+    origin: Origin,
+    fallback_rule: FallbackRule,
+  ) -> Self {
+    Self { entries, origin, fallback_rule }
   }
 
   pub(crate) fn value_kind(&self) -> ValueKind {
-    if self.ignores_fallbacks {
-      ValueKind::ClosedObject
-    } else {
-      ValueKind::Object
-    }
+    self.fallback_rule.value_kind()
   }
 
-  /// Drops the marks left by values that were hidden where this object was defined, so that a copy
-  /// of it merges with the fallbacks of the place it is copied to.
-  pub(crate) fn reopened(self) -> Self {
-    let entries = self
-      .entries
-      .into_iter()
-      .map(|(key, value)| match value {
-        | ConfigValue::Object(child) => (key, ConfigValue::Object(child.reopened())),
-        | other => (key, other),
-      })
-      .collect();
-    Self::new(entries, self.origin)
+  /// This object as a lookup hands it on when a field around it hides the rest.
+  pub(crate) fn hidden_from_lookup(self) -> Self {
+    Self { fallback_rule: self.fallback_rule.hide_from_lookup(), ..self }
+  }
+
+  /// This object after the lookup that found it.
+  pub(crate) fn after_lookup(self) -> Self {
+    Self { fallback_rule: self.fallback_rule.end_lookup(), ..self }
+  }
+
+  /// Whether this object, or one inside it, has replaced a value of another kind.
+  pub(crate) fn has_replaced_a_value(&self) -> bool {
+    self.value_kind() == ValueKind::ClosedObject
+      || self.entries.values().any(|value| matches!(value, ConfigValue::Object(child) if child.has_replaced_a_value()))
   }
 
   pub(crate) fn with_ignores_fallbacks(&self) -> Self {
-    Self { entries: self.entries.clone(), origin: self.origin.clone(), ignores_fallbacks: true }
+    Self { fallback_rule: FallbackRule::Ignore, ..self.clone() }
   }
 
   /// Replaces the entries and keeps the origin and whether this object ignores fallbacks.
   pub(crate) fn with_entries(&self, entries: BTreeMap<String, ConfigValue>) -> Self {
-    Self { entries, origin: self.origin.clone(), ignores_fallbacks: self.ignores_fallbacks }
+    Self { entries, origin: self.origin.clone(), fallback_rule: self.fallback_rule }
   }
 
   /// Merges this object with `fallback`, letting this object win on key conflicts.
@@ -199,7 +201,7 @@ fn merged_origin(winner: &ConfigObject, fallback: &ConfigObject) -> Origin {
 
 struct FallbackFrame<'a> {
   origin: Origin,
-  ignores_fallbacks: bool,
+  fallback_rule: FallbackRule,
   winner: &'a ConfigObject,
   fallback: &'a ConfigObject,
   keys: Vec<&'a str>,
@@ -218,7 +220,7 @@ impl<'a> FallbackFrame<'a> {
     }
     Self {
       origin: merged_origin(winner, fallback),
-      ignores_fallbacks: winner.ignores_fallbacks || fallback.ignores_fallbacks,
+      fallback_rule: winner.fallback_rule.merge(fallback.fallback_rule),
       winner,
       fallback,
       keys,
@@ -276,7 +278,7 @@ fn merge_objects_iter(winner: &ConfigObject, fallback: &ConfigObject) -> ConfigO
     let Some(done) = stack.pop() else {
       continue;
     };
-    let merged = ConfigObject::from_parts(done.out, done.origin, done.ignores_fallbacks);
+    let merged = ConfigObject::from_parts(done.out, done.origin, done.fallback_rule);
     let Some(parent) = stack.last_mut() else {
       return merged;
     };

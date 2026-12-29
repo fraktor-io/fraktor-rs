@@ -1368,9 +1368,12 @@
       "tools/lean/product/ConfigMerge/Proofs.lean#resolved_non_object_idempotent",
       "tools/lean/product/ConfigMerge/Proofs.lean#list_never_merges",
       "tools/lean/product/ConfigMerge/Proofs.lean#origin_decide_total",
-      "tools/lean/product/ConfigMerge/Proofs.lean#origin_sources"
+      "tools/lean/product/ConfigMerge/Proofs.lean#origin_sources",
+      "tools/lean/product/ConfigMerge/Proofs.lean#object_is_closed_iff_replaced_or_hidden",
+      "tools/lean/product/ConfigMerge/Proofs.lean#copy_is_closed_iff_its_object_has_replaced_a_value",
+      "tools/lean/product/ConfigMerge/Proofs.lean#kept_operands_lose_no_replaced_value"
     ],
-    "scope": "HOCON 1.0 with_fallback value kinds, merge decisions and the choice of origin for merged objects (#1011, #1024)."
+    "scope": "HOCON 1.0 with_fallback value kinds, merge decisions, the choice of origin for merged objects (#1011, #1024), when a copied object merges with what stands below it, and when operands with waiting references are joined (#3631)."
   },
   "config-path-domain": {
     "lean": [

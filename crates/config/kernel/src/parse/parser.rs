@@ -13,6 +13,7 @@ use core::ops::Range;
 use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   literal::FieldSeparator,
+  merge::FallbackRule,
   text::NestingBudget,
 };
 use fraktor_config_port::ConfigSource;
@@ -768,7 +769,7 @@ fn next_materialize_child(frame: &mut MaterializeFrame) -> Option<ParsedValue> {
 fn finish_materialize_frame(frame: MaterializeFrame) -> ConfigValue {
   match frame {
     | MaterializeFrame::Object { origin, replaced, out, .. } => {
-      ConfigValue::Object(ConfigObject::from_parts(out, origin, replaced))
+      ConfigValue::Object(ConfigObject::from_parts(out, origin, FallbackRule::of_definition(replaced)))
     },
     | MaterializeFrame::List { origin, out, .. } => ConfigValue::List(out, origin),
   }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Exhaustive tests for value and origin decisions in object merges.
+//! Exhaustive tests for value and origin decisions in object merges, and for what a copied object merges with (#3631).
 
-use fraktor_config_domain::merge::{MergeDecision, OriginDecision, ValueKind};
+use fraktor_config_domain::merge::{FallbackRule, MergeDecision, OperandJoin, OriginDecision, ValueKind};
 
 const KINDS: [ValueKind; 6] = [
   ValueKind::Absent,
@@ -76,6 +76,38 @@ fn resolved_non_objects_are_idempotent_and_lists_never_merge() {
       }
       if winner == ValueKind::List || fallback == ValueKind::List {
         assert_ne!(decision, MergeDecision::MergeObjects);
+      }
+    }
+  }
+}
+
+#[test]
+fn a_copy_merges_with_nothing_below_only_when_its_object_has_replaced_a_value() {
+  use FallbackRule::{HiddenFromLookup, Ignore, Merge};
+  assert_eq!([false, true].map(FallbackRule::of_definition), [Merge, Ignore]);
+  let rules = [Merge, HiddenFromLookup, Ignore];
+  let kinds = [ValueKind::Object, ValueKind::ClosedObject, ValueKind::ClosedObject];
+  assert_eq!(rules.map(FallbackRule::value_kind), kinds);
+  assert_eq!(rules.map(FallbackRule::hide_from_lookup), [HiddenFromLookup, HiddenFromLookup, Ignore]);
+  assert_eq!(rules.map(FallbackRule::end_lookup), [Merge, Merge, Ignore]);
+  for (index, rule) in rules.into_iter().enumerate() {
+    for (below_index, below) in rules.into_iter().enumerate() {
+      assert_eq!(rule.merge(below), rules[index.max(below_index)], "{rule:?} above {below:?}");
+    }
+  }
+}
+
+#[test]
+fn operands_are_joined_early_only_to_keep_a_replaced_value() {
+  let bools = [false, true];
+  for are_objects in bools {
+    for has_replaced in bools {
+      for leads_back in bools {
+        let expected = match (are_objects, has_replaced, leads_back) {
+          | (true, true, false) => OperandJoin::Now,
+          | _ => OperandJoin::Later,
+        };
+        assert_eq!(OperandJoin::decide(are_objects, has_replaced, leads_back), expected);
       }
     }
   }

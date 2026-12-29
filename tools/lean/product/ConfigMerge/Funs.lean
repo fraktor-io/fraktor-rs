@@ -21,6 +21,88 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::merge::fallback_rule::{fraktor_config_domain::merge::fallback_rule::FallbackRule}::of_definition]:
+    Source: 'crates/config/domain/src/merge/fallback_rule.rs', lines 25:2-31:3
+    Visibility: public -/
+def merge.fallback_rule.FallbackRule.of_definition
+  (has_replaced : Bool) : Result merge.fallback_rule.FallbackRule := do
+  if has_replaced
+  then ok merge.fallback_rule.FallbackRule.Ignore
+  else ok merge.fallback_rule.FallbackRule.Merge
+
+/-- [fraktor_config_domain::merge::fallback_rule::{fraktor_config_domain::merge::fallback_rule::FallbackRule}::merge]:
+    Source: 'crates/config/domain/src/merge/fallback_rule.rs', lines 35:2-41:3
+    Visibility: public -/
+def merge.fallback_rule.FallbackRule.merge
+  (self : merge.fallback_rule.FallbackRule)
+  (below : merge.fallback_rule.FallbackRule) :
+  Result merge.fallback_rule.FallbackRule
+  := do
+  match self with
+  | merge.fallback_rule.FallbackRule.Merge =>
+    match below with
+    | merge.fallback_rule.FallbackRule.Merge =>
+      ok merge.fallback_rule.FallbackRule.Merge
+    | merge.fallback_rule.FallbackRule.HiddenFromLookup =>
+      ok merge.fallback_rule.FallbackRule.HiddenFromLookup
+    | merge.fallback_rule.FallbackRule.Ignore =>
+      ok merge.fallback_rule.FallbackRule.Ignore
+  | merge.fallback_rule.FallbackRule.HiddenFromLookup =>
+    match below with
+    | merge.fallback_rule.FallbackRule.Merge =>
+      ok merge.fallback_rule.FallbackRule.HiddenFromLookup
+    | merge.fallback_rule.FallbackRule.HiddenFromLookup =>
+      ok merge.fallback_rule.FallbackRule.HiddenFromLookup
+    | merge.fallback_rule.FallbackRule.Ignore =>
+      ok merge.fallback_rule.FallbackRule.Ignore
+  | merge.fallback_rule.FallbackRule.Ignore =>
+    ok merge.fallback_rule.FallbackRule.Ignore
+
+/-- [fraktor_config_domain::merge::fallback_rule::{fraktor_config_domain::merge::fallback_rule::FallbackRule}::hide_from_lookup]:
+    Source: 'crates/config/domain/src/merge/fallback_rule.rs', lines 45:2-50:3
+    Visibility: public -/
+def merge.fallback_rule.FallbackRule.hide_from_lookup
+  (self : merge.fallback_rule.FallbackRule) :
+  Result merge.fallback_rule.FallbackRule
+  := do
+  match self with
+  | merge.fallback_rule.FallbackRule.Merge =>
+    ok merge.fallback_rule.FallbackRule.HiddenFromLookup
+  | merge.fallback_rule.FallbackRule.HiddenFromLookup =>
+    ok merge.fallback_rule.FallbackRule.HiddenFromLookup
+  | merge.fallback_rule.FallbackRule.Ignore =>
+    ok merge.fallback_rule.FallbackRule.Ignore
+
+/-- [fraktor_config_domain::merge::fallback_rule::{fraktor_config_domain::merge::fallback_rule::FallbackRule}::end_lookup]:
+    Source: 'crates/config/domain/src/merge/fallback_rule.rs', lines 54:2-59:3
+    Visibility: public -/
+def merge.fallback_rule.FallbackRule.end_lookup
+  (self : merge.fallback_rule.FallbackRule) :
+  Result merge.fallback_rule.FallbackRule
+  := do
+  match self with
+  | merge.fallback_rule.FallbackRule.Merge =>
+    ok merge.fallback_rule.FallbackRule.Merge
+  | merge.fallback_rule.FallbackRule.HiddenFromLookup =>
+    ok merge.fallback_rule.FallbackRule.Merge
+  | merge.fallback_rule.FallbackRule.Ignore =>
+    ok merge.fallback_rule.FallbackRule.Ignore
+
+/-- [fraktor_config_domain::merge::fallback_rule::{fraktor_config_domain::merge::fallback_rule::FallbackRule}::value_kind]:
+    Source: 'crates/config/domain/src/merge/fallback_rule.rs', lines 63:2-68:3
+    Visibility: public -/
+def merge.fallback_rule.FallbackRule.value_kind
+  (self : merge.fallback_rule.FallbackRule) :
+  Result merge.value_kind.ValueKind
+  := do
+  match self with
+  | merge.fallback_rule.FallbackRule.Merge =>
+    ok merge.value_kind.ValueKind.Object
+  | merge.fallback_rule.FallbackRule.HiddenFromLookup =>
+    ok merge.value_kind.ValueKind.ClosedObject
+  | merge.fallback_rule.FallbackRule.Ignore =>
+    ok merge.value_kind.ValueKind.ClosedObject
+
 /-- [fraktor_config_domain::merge::merge_decision::{fraktor_config_domain::merge::merge_decision::MergeDecision}::decide]:
     Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 27:2-45:3
     Visibility: public -/
@@ -107,6 +189,23 @@ def merge.merge_decision.MergeDecision.result_kind
       ok merge.value_kind.ValueKind.Object
   | merge.merge_decision.MergeDecision.DelayMerge =>
     ok merge.value_kind.ValueKind.Unresolved
+
+/-- [fraktor_config_domain::merge::operand_join::{fraktor_config_domain::merge::operand_join::OperandJoin}::decide]:
+    Source: 'crates/config/domain/src/merge/operand_join.rs', lines 19:2-25:3
+    Visibility: public -/
+def merge.operand_join.OperandJoin.decide
+  (are_objects : Bool) (has_replaced : Bool) (leads_back : Bool) :
+  Result merge.operand_join.OperandJoin
+  := do
+  if are_objects
+  then
+    if has_replaced
+    then
+      if leads_back
+      then ok merge.operand_join.OperandJoin.Later
+      else ok merge.operand_join.OperandJoin.Now
+    else ok merge.operand_join.OperandJoin.Later
+  else ok merge.operand_join.OperandJoin.Later
 
 /-- [fraktor_config_domain::merge::origin_decision::{fraktor_config_domain::merge::origin_decision::OriginDecision}::decide]:
     Source: 'crates/config/domain/src/merge/origin_decision.rs', lines 18:2-24:3
