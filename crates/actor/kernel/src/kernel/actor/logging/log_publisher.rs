@@ -24,6 +24,7 @@ use core::any::Any;
 use core::fmt;
 use core::mem;
 
+use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::filter::DefaultLoggingFilter;
 use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::{
@@ -137,6 +138,18 @@ impl LogPublisher {
       actor_mdc: None,
       filter: Some(filter),
     }
+  }
+
+  /// Creates the publisher of a part of `system` that is no actor.
+  ///
+  /// Mirrors `Logging.withMarker(system, source)`, which names the system behind the source and asks the
+  /// filter of the system. The publisher does not keep the system alive.
+  pub(crate) fn for_system(system: &ActorSystem, source: &str) -> Self {
+    let guardian = system.guardian();
+    let path = guardian.path();
+    let log_source = format!("{source}({}://{})", path.root().address().protocol(), system.name());
+    let event_stream = system.event_stream();
+    Self::with_filter(&event_stream, &log_source, LogClass::new(0), event_stream.logging_filter())
   }
 
   /// Creates the publisher of the running actor, as `ActorLogging` gives one to an actor.

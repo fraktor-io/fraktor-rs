@@ -16,7 +16,7 @@
 
 //! The synchronous calls of a string-manifest async serializer.
 
-use alloc::{borrow::Cow, boxed::Box, format, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, string::String, vec::Vec};
 use core::{
   future::Future,
   pin::Pin,
@@ -35,7 +35,7 @@ use crate::kernel::sync::Arc;
 use crate::kernel::{
   actor::{
     actor_system::ActorSystem,
-    logging::{LogClass, LogLevel, LogPublisher},
+    logging::{LogLevel, LogPublisher},
   },
   message::Message,
 };
@@ -49,9 +49,6 @@ use super::{
 
 /// The simple name of Pekko's class, which its log source carries.
 const LOG_SOURCE: &str = "AsyncSerializerWithStringManifest";
-
-/// The class the warnings carry, which is not an actor's.
-const LOG_CLASS: LogClass = LogClass::new(0);
 
 const TO_BINARY_WARNING: &str =
   "Async serializer called synchronously. This will block. Async serializers should only \
@@ -88,11 +85,7 @@ impl<S: AsyncSerializerWithStringManifest> AsyncDelegatingSerializer<S> {
   /// `Logging(system, classOf[AsyncSerializerWithStringManifest])`. The
   /// serializer keeps no reference that keeps the system alive.
   pub fn new(system: &ActorSystem, serializer: S) -> Self {
-    let guardian = system.guardian();
-    let path = guardian.path();
-    let protocol = path.root().address().protocol();
-    let source = format!("{LOG_SOURCE}({protocol}://{})", system.name());
-    Self { serializer, log: LogPublisher::new(&system.event_stream(), &source, LOG_CLASS) }
+    Self { serializer, log: LogPublisher::for_system(system, LOG_SOURCE) }
   }
 
   #[cfg(feature = "blocking-api")]
