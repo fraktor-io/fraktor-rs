@@ -1,13 +1,13 @@
 import TokenBucket.Funs
 
 /-! Properties of `TokenBucket::offer` in
-`crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs`, for the invariants
+`crates/actor/kernel/src/kernel/timing/token_bucket.rs`, for the invariants
 of `crates/actor/kernel/specs/interface/token_bucket_contract.qnt` (#1148). -/
 
 namespace TokenBucket.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_kernel
-open kernel.timing.token_bucket.token_bucket_value
+open kernel.timing.token_bucket
 
 theorem sat_add_val (x y : I64) :
     (core.num.I64.saturating_add x y).val = max I64.min (min I64.max (x.val + y.val)) := by

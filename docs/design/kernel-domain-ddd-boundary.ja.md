@@ -824,12 +824,12 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/routing/management/add_routee.rs:27` | `AddRoutee` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
 | `crates/actor/kernel/src/kernel/routing/management/adjust_pool_size.rs:26` | `AdjustPoolSize` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/actor/kernel/src/kernel/routing/ask_timeout_error.rs:30` | `AskTimeoutError` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
-| `crates/actor/kernel/src/kernel/routing/broadcast.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/actor/kernel/src/kernel/routing/broadcast/subscribe.rs:26` | `Subscribe` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
-| `crates/actor/kernel/src/kernel/routing/broadcast/subscriber_registry.rs:46` | `Subscribers` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_context`、`actor_ref`、`message`、`subscribe`ほか |
-| `crates/actor/kernel/src/kernel/routing/broadcast/unsubscribe.rs:26` | `Unsubscribe` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
-| `crates/actor/kernel/src/kernel/routing/broadcast/with_subscribers.rs:28` | `WithSubscribers` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/routing/broadcast_envelope.rs:28` | `Broadcast` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message` |
+| `crates/actor/kernel/src/kernel/routing/listeners.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/routing/listeners/subscribe.rs:26` | `Subscribe` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
+| `crates/actor/kernel/src/kernel/routing/listeners/subscribers.rs:46` | `Subscribers` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_context`、`actor_ref`、`message`、`subscribe`ほか |
+| `crates/actor/kernel/src/kernel/routing/listeners/unsubscribe.rs:26` | `Unsubscribe` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
+| `crates/actor/kernel/src/kernel/routing/listeners/with_subscribers.rs:28` | `WithSubscribers` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/routing/broadcast.rs:28` | `Broadcast` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message` |
 | `crates/actor/kernel/src/kernel/routing/broadcast_routing_logic.rs:27` | `BroadcastRoutingLogic` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message`、`routee`、`routing_logic` |
 | `crates/actor/kernel/src/kernel/routing/custom_routee.rs:32` | `CustomRoutee` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/routing/management/get_routees.rs:27` | `GetRoutees` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
@@ -845,7 +845,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/routing/management/routees.rs:28` | `Routees` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
 | `crates/actor/kernel/src/kernel/routing/router.rs:35` | `Router` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/routing/routing_logic.rs:25` | `RoutingLogic` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/actor/kernel/src/kernel/routing/scatter_gather/routing_logic.rs:33` | `ScatterGatherFirstCompletedRoutingLogic` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/actor/kernel/src/kernel/routing/scatter_gather/scatter_gather_first_completed_routing_logic.rs:33` | `ScatterGatherFirstCompletedRoutingLogic` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/reply.rs:33` | `GatherSink`、`PendingReply`、`ScatterGatherReply` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/request.rs:24` | `Phase`、`ScatterGatherRequest` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/routees.rs:35` | `ScatterGatherRoutees` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
@@ -861,10 +861,10 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/sync/reentrant_cell.rs:45` | `LeaveSignal`、`ReentrantCell`、`Holder`、`Place`、`Entered`、`Suspended`、`Borrowed` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/sync/set_once.rs:38` | `SetOnce` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック |
 | `crates/actor/kernel/src/kernel/sync/spin_lock_factory.rs:36` | `SpinLockFactory`、`SpinRawLock` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/sync/switch.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/sync/switch.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `Switch`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/sync/switch/locked_switch.rs:35` | `LockedSwitch` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/actor/kernel/src/kernel/sync/switch/revert_guard.rs:31` | `RevertGuard` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
-| `crates/actor/kernel/src/kernel/sync/switch/switch_value.rs:49` | `Switch` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック |
+| `crates/actor/kernel/src/kernel/sync/switch.rs:54` | `Switch` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック |
 
 ### 8.25 `kernel/text`（12 ファイル）
 
@@ -875,13 +875,13 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/text/helpers.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/text/helpers/current_time_millis_to_utc_string.rs:1` | 関数のみ | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当）、alloc 依存（判断 B） |
 | `crates/actor/kernel/src/kernel/text/helpers/timestamp.rs:1` | 関数のみ | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当）、port 依存（判断 D） |
-| `crates/actor/kernel/src/kernel/text/version.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/text/version.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `Version`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/text/version/fraktor_version.rs:30` | `FraktorVersion` | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当）、alloc 依存（判断 B） |
 | `crates/actor/kernel/src/kernel/text/version/pre_release_kind.rs:26` | `PreReleaseKind` | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当） |
 | `crates/actor/kernel/src/kernel/text/version/release_version.rs:29` | `ReleaseVersion` | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当） |
 | `crates/actor/kernel/src/kernel/text/version/unsupported_fraktor_version.rs:34` | `UnsupportedFraktorVersion` | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当）、alloc 依存（判断 B） |
 | `crates/actor/kernel/src/kernel/text/version/version_parse_error.rs:32` | `VersionParseError` | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当） |
-| `crates/actor/kernel/src/kernel/text/version/version_value.rs:44` | `Version` | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当）、alloc 依存（判断 B） |
+| `crates/actor/kernel/src/kernel/text/version.rs:52` | `Version` | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当）、alloc 依存（判断 B） |
 
 ### 8.26 `kernel/timing`（8 ファイル）
 
@@ -890,10 +890,10 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/timing/pretty_duration.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/timing/pretty_duration/pretty_duration_format.rs:1` | 関数のみ | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当）、alloc 依存（判断 B） |
 | `crates/actor/kernel/src/kernel/timing/pretty_duration/pretty_duration_input.rs:34` | `PrettyDurationInput` | 汎用部品 | 要オーナー判断 C | — | — | — | アクターモデルのドメイン外（Pekko の `util`・`io` 相当）、alloc 依存（判断 B） |
-| `crates/actor/kernel/src/kernel/timing/timeout.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/actor/kernel/src/kernel/timing/timeout/timeout_value.rs:31` | `Timeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の包みで判定を持たない。判定を切り出す Wave で一緒に移す |
-| `crates/actor/kernel/src/kernel/timing/token_bucket.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs:43` | `TokenBucket` | エンティティ | 要オーナー判断 D（W6） | `fraktor_actor_domain::timing::token_bucket` | fraktor-actor-kernel、fraktor-actor、tools/lean | TokenBucket（抽出元を kernel-domain へ）：`offer_negative`・`offer_keeps_state`・`offer_step`・`offer_qnt_invariants`。`Clock` トレイト（port）を外し、`now: i64` を引数で受ける形に直す | 核の切り出し（公開型） |
+| `crates/actor/kernel/src/kernel/timing/timeout.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `Timeout`。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/timing/timeout.rs:33` | `Timeout` | VO（判定なし） | kernel 残置 | — | — | — | 時間の包みで判定を持たない。判定を切り出す Wave で一緒に移す |
+| `crates/actor/kernel/src/kernel/timing/token_bucket.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `TokenBucket`。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/timing/token_bucket.rs:45` | `TokenBucket` | エンティティ | 要オーナー判断 D（W6） | `fraktor_actor_domain::timing::token_bucket` | fraktor-actor-kernel、fraktor-actor、tools/lean | TokenBucket（抽出元を kernel-domain へ）：`offer_negative`・`offer_keeps_state`・`offer_step`・`offer_qnt_invariants`。`Clock` トレイト（port）を外し、`now: i64` を引数で受ける形に直す | 核の切り出し（公開型） |
 
 ## 9. この文書の範囲外
 

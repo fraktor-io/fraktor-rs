@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/interface/listeners_order_contract.qnt",
-  "source": "crates/actor/kernel/src/kernel/routing/broadcast/listeners_order_mbt_test.rs",
+  "source": "crates/actor/kernel/src/kernel/routing/listeners/listeners_order_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -12,5 +12,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::routing::broadcast::subscriber_registry::tests::listeners_order_mbt_test::listeners_order_matches_quint_spec"
+  "test": "kernel_crate::kernel::routing::listeners::subscribers::tests::listeners_order_mbt_test::listeners_order_matches_quint_spec"
 }

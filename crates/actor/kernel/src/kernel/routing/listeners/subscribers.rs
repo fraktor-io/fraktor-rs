@@ -21,14 +21,14 @@ use alloc::vec::Vec;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
-use crate::kernel::routing::broadcast::Subscribe;
-use crate::kernel::routing::broadcast::Unsubscribe;
-use crate::kernel::routing::broadcast::WithSubscribers;
+use crate::kernel::routing::listeners::Subscribe;
+use crate::kernel::routing::listeners::Unsubscribe;
+use crate::kernel::routing::listeners::WithSubscribers;
 
 use core::any::Any;
 
 #[cfg(test)]
-#[path = "subscriber_registry_test.rs"]
+#[path = "subscribers_test.rs"]
 mod tests;
 
 /// The actors a broadcaster delivers to, in the order of

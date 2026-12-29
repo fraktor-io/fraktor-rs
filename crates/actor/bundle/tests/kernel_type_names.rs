@@ -53,7 +53,7 @@ fn the_termination_wait_error_is_named_after_its_definition_in_the_kernel() {
 #[test]
 fn kernel_messages_are_named_after_their_definitions() {
   let identify = kernel_name("actor::identify::Identify");
-  let timeout = kernel_name("timing::timeout::timeout_value::Timeout");
+  let timeout = kernel_name("timing::timeout::Timeout");
 
   assert_eq!(type_name::<Identify>(), identify);
   assert_eq!(Message::new(Identify::new(7_u32)).payload_type_name(), identify);
@@ -80,7 +80,7 @@ fn a_dead_letter_line_names_a_kernel_payload_after_its_definition() {
   let terminated: Terminated = spec.expect_msg_type();
   assert_eq!(terminated.target(), &dead_actor);
 
-  let payload = kernel_name("timing::timeout::timeout_value::Timeout");
+  let payload = kernel_name("timing::timeout::Timeout");
   let expected =
     format!("Message [{payload}] from {test_actor} to {dead_actor} was not delivered. [1] dead letters encountered");
   let system = spec.system_mut();

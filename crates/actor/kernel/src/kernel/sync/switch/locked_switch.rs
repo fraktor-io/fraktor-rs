@@ -19,7 +19,7 @@
 use core::marker::PhantomData;
 use portable_atomic::Ordering;
 
-use super::switch_value::Switch;
+use super::Switch;
 
 /// A window into a [`Switch`] whose monitor is already held by the current
 /// call, handed to the closure of [`Switch::locked`].

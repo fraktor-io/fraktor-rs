@@ -44,11 +44,10 @@ inductive kernel.timing.token_bucket.token_bucket_error.TokenBucketError where
   Std.I64 →
   kernel.timing.token_bucket.token_bucket_error.TokenBucketError
 
-/-- [fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::TokenBucket]
-    Source: 'crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 43:0-49:1
+/-- [fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket]
+    Source: 'crates/actor/kernel/src/kernel/timing/token_bucket.rs', lines 45:0-51:1
     Visibility: public -/
-structure kernel.timing.token_bucket.token_bucket_value.TokenBucket (C :
-  Type _) where
+structure kernel.timing.token_bucket.TokenBucket (C : Type _) where
   capacity : Std.I64
   nanos_between_tokens : Std.I64
   available_tokens : Std.I64

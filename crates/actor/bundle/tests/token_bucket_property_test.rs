@@ -25,7 +25,7 @@
 //
 // The design's property 2 (the invariants T1, T2, T3 and T9) reads the
 // bucket's private state, so it is a unit test next to the value:
-// src/kernel/token_bucket/token_bucket_value_test.rs (design re-review
+// crates/actor/kernel/src/kernel/timing/token_bucket_test.rs (design re-review
 // N1). These tests here are not ports of Pekko cases and are not counted
 // in the ledger. The inputs come from a fixed-seed SplitMix64, so a
 // failure repeats; every failure message names the seed.

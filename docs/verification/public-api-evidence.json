@@ -2458,6 +2458,21 @@
     ],
     "scope": "LendCell built with new lends its value to one reader at a time through Lent, whose drop gives it back and wakes whoever waits, on an unwinding too, and take hands it out once. empty builds a cell whose value has been taken."
   },
+  "listeners-gossip": {
+    "pbt": [
+      "crates/actor/bundle/tests/listeners_contract_test.rs#gossip_reaches_exactly_the_current_listeners_after_every_management_sequence"
+    ],
+    "scope": "After every sequence of up to three Subscribe and Unsubscribe messages for two listeners, Subscribers::broadcast and broadcast_with_sender reach each current listener exactly once and nobody else, with the broadcaster or the given actor as the sender. A list instead of a set and an ignored Unsubscribe are told apart."
+  },
+  "listeners-order": {
+    "mbt": [
+      "listeners-order"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/listeners_order_contract.qnt#invariant"
+    ],
+    "scope": "Subscribers::handle_management takes Subscribe, Unsubscribe, and WithSubscribers as management messages. Subscribe adds a listener once, Unsubscribe removes it, and WithSubscribers visits the current listeners in the order of ActorRef::compare_to, whatever the order they registered in."
+  },
   "log-marker-adapter-info": {
     "mbt": [
       "logging-filter-marker",

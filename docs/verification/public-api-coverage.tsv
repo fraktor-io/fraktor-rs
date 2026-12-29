@@ -4735,15 +4735,6 @@ pub fn fraktor_actor_kernel::kernel::routing::Router::with_routees(&self, routee
 pub fn fraktor_actor_kernel::kernel::routing::RoutingLogic::select<'a>(&self, message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a>	router-selection
 pub fn fraktor_actor_kernel::kernel::routing::TimeoutError::message(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::TimeoutError::new(message: impl Into<String>) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribe::actor(&self) -> &ActorRef	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribe::new(actor: ActorRef) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribers::broadcast<M>(&self, message: M, context: &mut ActorContext<'_>) where M: Any + Send + Sync	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribers::broadcast_with_sender<M>(&self, message: M, sender: ActorRef) where M: Any + Send + Sync	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribers::handle_management(&mut self, message: &Message) -> bool	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribers::new() -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::Unsubscribe::actor(&self) -> &ActorRef	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::Unsubscribe::new(actor: ActorRef) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::broadcast::WithSubscribers::new<F>(operation: F) -> Self where F: Fn(&ActorRef) + Send + Sync + 'static	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::hash_value(&self) -> i32	consistent-hashing-routing
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::is_empty(&self) -> bool	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping::map(&self, message: &Message) -> Option<ConsistentHashKey>	consistent-hashing-routing
@@ -4756,6 +4747,15 @@ pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHash
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::new(virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self	consistent-hashing-routing
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::listeners::Subscribe::actor(&self) -> &ActorRef	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::listeners::Subscribe::new(actor: ActorRef) -> Self	listeners-order
+pub fn fraktor_actor_kernel::kernel::routing::listeners::Subscribers::broadcast<M>(&self, message: M, context: &mut ActorContext<'_>) where M: Any + Send + Sync	listeners-gossip
+pub fn fraktor_actor_kernel::kernel::routing::listeners::Subscribers::broadcast_with_sender<M>(&self, message: M, sender: ActorRef) where M: Any + Send + Sync	listeners-gossip
+pub fn fraktor_actor_kernel::kernel::routing::listeners::Subscribers::handle_management(&mut self, message: &Message) -> bool	listeners-order
+pub fn fraktor_actor_kernel::kernel::routing::listeners::Subscribers::new() -> Self	listeners-order
+pub fn fraktor_actor_kernel::kernel::routing::listeners::Unsubscribe::actor(&self) -> &ActorRef	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::listeners::Unsubscribe::new(actor: ActorRef) -> Self	listeners-order
+pub fn fraktor_actor_kernel::kernel::routing::listeners::WithSubscribers::new<F>(operation: F) -> Self where F: Fn(&ActorRef) + Send + Sync + 'static	listeners-order
 pub fn fraktor_actor_kernel::kernel::routing::management::AddRoutee::into_routee(self) -> Routee	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::management::AddRoutee::new(routee: Routee) -> Self	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::management::AddRoutee::routee(&self) -> &Routee	stored-value
@@ -11856,8 +11856,8 @@ pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker::error	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker::registry	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::detached	namespace
 pub mod fraktor_actor_kernel::kernel::routing	namespace
-pub mod fraktor_actor_kernel::kernel::routing::broadcast	namespace
 pub mod fraktor_actor_kernel::kernel::routing::consistent_hashing	namespace
+pub mod fraktor_actor_kernel::kernel::routing::listeners	namespace
 pub mod fraktor_actor_kernel::kernel::routing::management	namespace
 pub mod fraktor_actor_kernel::kernel::routing::router_config	namespace
 pub mod fraktor_actor_kernel::kernel::routing::scatter_gather	namespace
@@ -12543,13 +12543,13 @@ pub struct fraktor_actor_kernel::kernel::routing::Router	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic	smallest-mailbox-routing
 pub struct fraktor_actor_kernel::kernel::routing::TimeoutError	data-value
 pub struct fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak	data-value
-pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribe	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribers	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::broadcast::Unsubscribe	gap-actor-routing
-pub struct fraktor_actor_kernel::kernel::routing::broadcast::WithSubscribers	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping	consistent-hashing-routing
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashableEnvelope	consistent-hashing-routing
 pub struct fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic	consistent-hashing-routing
+pub struct fraktor_actor_kernel::kernel::routing::listeners::Subscribe	listeners-order
+pub struct fraktor_actor_kernel::kernel::routing::listeners::Subscribers	listeners-order
+pub struct fraktor_actor_kernel::kernel::routing::listeners::Unsubscribe	listeners-order
+pub struct fraktor_actor_kernel::kernel::routing::listeners::WithSubscribers	listeners-order
 pub struct fraktor_actor_kernel::kernel::routing::management::AddRoutee	data-value
 pub struct fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize	data-value
 pub struct fraktor_actor_kernel::kernel::routing::management::GetRoutees	data-value

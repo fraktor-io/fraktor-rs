@@ -25,7 +25,7 @@ use std::sync::Arc;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::broadcast::{Subscribe, Subscribers, Unsubscribe, WithSubscribers};
+use fraktor_actor_kernel::kernel::routing::listeners::{Subscribe, Subscribers, Unsubscribe, WithSubscribers};
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 
@@ -258,5 +258,132 @@ fn with_listeners_traverses_in_actor_ref_tree_set_order() {
 
   let order = visited.lock().expect("visited lock").clone();
   assert_eq!(order, vec![actor_a.path().to_string(), actor_b.path().to_string()]);
+  spec.terminate();
+}
+
+/// A management message for the listener at `index`.
+#[derive(Clone, Copy)]
+enum Management {
+  Listen(usize),
+  Deafen(usize),
+}
+
+/// Every sequence of up to `max` management messages for `listeners` listeners.
+fn management_sequences(listeners: usize, max: usize) -> Vec<Vec<Management>> {
+  let mut sequences = vec![Vec::new()];
+  let mut start = 0;
+  for _ in 0..max {
+    let end = sequences.len();
+    for index in start..end {
+      for listener in 0..listeners {
+        for step in [Management::Listen(listener), Management::Deafen(listener)] {
+          let mut longer = sequences[index].clone();
+          longer.push(step);
+          sequences.push(longer);
+        }
+      }
+    }
+    start = end;
+  }
+  sequences
+}
+
+/// How often one gossip reaches each of `listeners` listeners after `steps`.
+fn deliveries_of_the_set(steps: &[Management], listeners: usize) -> Vec<usize> {
+  let mut deliveries = vec![0; listeners];
+  for step in steps {
+    match *step {
+      | Management::Listen(index) => deliveries[index] = 1,
+      | Management::Deafen(index) => deliveries[index] = 0,
+    }
+  }
+  deliveries
+}
+
+/// The same for a broken broadcaster that keeps a list and not a set.
+fn deliveries_of_a_list(steps: &[Management], listeners: usize) -> Vec<usize> {
+  let mut deliveries: Vec<usize> = vec![0; listeners];
+  for step in steps {
+    match *step {
+      | Management::Listen(index) => deliveries[index] += 1,
+      | Management::Deafen(index) => deliveries[index] = deliveries[index].saturating_sub(1),
+    }
+  }
+  deliveries
+}
+
+/// The same for a broken broadcaster that ignores `Deafen`.
+fn deliveries_without_deafen(steps: &[Management], listeners: usize) -> Vec<usize> {
+  let mut deliveries = vec![0; listeners];
+  for step in steps {
+    if let Management::Listen(index) = *step {
+      deliveries[index] = 1;
+    }
+  }
+  deliveries
+}
+
+// Pekko v2.0.0 Listeners.scala:40, 48-61
+// After any sequence of Listen and Deafen, both forms of `gossip` reach each current listener
+// exactly once with the right sender, and nobody else.
+#[test]
+fn gossip_reaches_exactly_the_current_listeners_after_every_management_sequence() {
+  const LISTENERS: usize = 2;
+  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
+  let mut fence = TestProbe::new(spec.system_mut());
+  let explicit_sender = TestProbe::new(spec.system_mut()).ref_handle();
+  let mut probes: Vec<TestProbe> = (0..LISTENERS).map(|_| TestProbe::new(spec.system_mut())).collect();
+  let listeners: Vec<ActorRef> =
+    probes.iter().map(|probe| spawn_recording_listener(&mut spec, probe.ref_handle())).collect();
+  let sender = spec.test_actor();
+  let (mut list_differs, mut no_deafen_differs) = (0, 0);
+
+  for steps in management_sequences(LISTENERS, 3) {
+    let broadcaster = spawn_broadcaster(&mut spec, Arc::new(AtomicUsize::new(0)));
+    for step in &steps {
+      match *step {
+        | Management::Listen(index) => {
+          broadcaster.tell(Subscribe::new(listeners[index].clone()), sender.clone());
+        },
+        | Management::Deafen(index) => {
+          broadcaster.tell(Unsubscribe::new(listeners[index].clone()), sender.clone());
+        },
+      }
+    }
+    broadcaster.tell("implicit", sender.clone());
+    broadcaster.tell(GossipWithSender { payload: "explicit", sender: explicit_sender.clone() }, sender.clone());
+    broadcaster.tell("ping", fence.ref_handle());
+    fence.expect_msg_within(expect_timeout(), "pong");
+
+    let mut observed = Vec::new();
+    for (probe, listener) in probes.iter_mut().zip(&listeners) {
+      listener.tell("end", sender.clone());
+      let (mut implicit, mut explicit) = (0, 0);
+      loop {
+        let (text, from) = probe.expect_msg_type::<(&'static str, ActorRef)>();
+        match text {
+          | "implicit" => {
+            assert_eq!(from, broadcaster, "gossip names the broadcaster as the sender");
+            implicit += 1;
+          },
+          | "explicit" => {
+            assert_eq!(from, explicit_sender, "gossip keeps the sender it is given");
+            explicit += 1;
+          },
+          | _ => break,
+        }
+      }
+      assert_eq!(implicit, explicit, "both forms of gossip reach the same listeners");
+      observed.push(implicit);
+    }
+
+    assert_eq!(observed, deliveries_of_the_set(&steps, LISTENERS));
+    list_differs += usize::from(observed != deliveries_of_a_list(&steps, LISTENERS));
+    no_deafen_differs += usize::from(observed != deliveries_without_deafen(&steps, LISTENERS));
+    spec.system_mut().stop(&broadcaster);
+  }
+
+  assert!(list_differs > 0, "a broadcaster that keeps a list is told apart");
+  assert!(no_deafen_differs > 0, "a broadcaster that ignores Deafen is told apart");
   spec.terminate();
 }
