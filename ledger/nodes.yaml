@@ -24673,10 +24673,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorSpec
     test_cases_approx: 27
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedBehaviorSpec.scala:344-819 has 29 cases, of which 22 are ported and pass (#949). Lines 371-389 need FilteredPayload, which does not exist here. Lines 391-400 and 402-414 use the actor context in the command handler (lines 225-246), and the handler of EventSourcedBehavior gets no context. Lines 599-615, 617-641, and 810-819 query a read journal over the storage of the persistence test kit, which does not exist yet, and the first two also check a TimestampOffset. Lines 707-720 pass null as the persistence id, which a Rust string cannot be.'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-terminated', 'await-assert', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep', 'eventually']
@@ -24684,13 +24684,29 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 29
+    ported: 22
+    passing: 22
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/event_sourced_behavior_counter_spec.rs
+    tests_not_counted:
+    - test: handle_terminated_signal
+      kind: auxiliary
+      reason: 'Covers lines 391-400 with an interceptor that uses the context in place of the command handler (#949).'
+    - test: handle_receive_timeout
+      kind: auxiliary
+      reason: 'Covers lines 402-414 with an interceptor that uses the context in place of the command handler (#949).'
+    - test: tag_events
+      kind: auxiliary
+      reason: 'Covers lines 599-615 with the in-memory read journal, but for the timestamp and the offset (#949).'
+    - test: tag_events_based_on_state
+      kind: auxiliary
+      reason: 'Covers lines 617-641 with the in-memory read journal, but for the offset (#949).'
+    - test: allow_enumerating_all_ids
+      kind: auxiliary
+      reason: 'Covers lines 810-819 with the in-memory read journal (#949).'
   goal: null
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorStashSpec.scala
   name: persistence-typed-tests:EventSourcedBehaviorStashSpec
