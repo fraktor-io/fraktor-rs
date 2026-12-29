@@ -140,6 +140,7 @@ mod coordinated_shutdown_wiring_test;
 mod cross_system_death_watch_test;
 mod custom_guardian_test;
 mod custom_queue_own_actor_test;
+mod custom_queue_owner_test;
 mod custom_router_lock_test;
 mod dead_letter_listener_shutdown_spec;
 mod dead_letter_log_metadata_test;

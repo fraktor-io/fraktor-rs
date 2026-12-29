@@ -33,6 +33,8 @@ use portable_atomic::{AtomicBool, Ordering};
 use super::UnstartedQueue;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::dispatch::message_queue::{
   ClassifiedEnvelope, MessagePriority, MessageQueue, UnboundedQueue, UnstartedOffer,
 };
@@ -133,7 +135,7 @@ fn external_sender_times_out_while_move_holds_reentrant_lock() {
   let mover = {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
-      unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
+      unstarted.build_and_move(&ActorRef::ignore(), || false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
     })
   };
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered real queue");
@@ -226,7 +228,9 @@ fn non_blocking_shared_early_drain_refuses_send_without_spinning() {
     };
     assert_eq!(number(&refused), 2);
 
-    assert!(unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {}).is_none());
+    assert!(unstarted
+      .build_and_move(&ActorRef::ignore(), || false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {})
+      .is_none());
     assert!(unstarted.is_settled());
 
     let after = unstarted.enqueue_while_unstarted(unstarted.classify(envelope(3)), true);
@@ -254,7 +258,7 @@ fn non_blocking_move_drains_late_sends_in_order_and_settles() {
   let mover = {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
-      unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
+      unstarted.build_and_move(&ActorRef::ignore(), || false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
     })
   };
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered real queue");
@@ -313,7 +317,7 @@ fn non_blocking_enqueue_preserves_priority_when_racing_move_settle() {
       hint::spin_loop();
     }
     go.store(true, Ordering::Release);
-    unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
+    unstarted.build_and_move(&ActorRef::ignore(), || false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
     sender.join().unwrap();
   }
 }
@@ -337,7 +341,14 @@ fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
       let mut refused = Vec::new();
       let moved = catch_unwind(AssertUnwindSafe(|| {
         let refuse = |kept: Envelope| refused.push(number(&kept));
-        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), refuse, |_| {});
+        unstarted.build_and_move(
+          &ActorRef::ignore(),
+          || false,
+          || false,
+          |q, e| q.enqueue_classified(e),
+          refuse,
+          |_| {},
+        );
       }));
       (moved.is_err(), refused)
     })
@@ -382,7 +393,14 @@ fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
       let mut refused = Vec::new();
       let moved = catch_unwind(AssertUnwindSafe(|| {
         let refuse = |kept: Envelope| refused.push(number(&kept));
-        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), refuse, |_| {});
+        unstarted.build_and_move(
+          &ActorRef::ignore(),
+          || false,
+          || false,
+          |q, e| q.enqueue_classified(e),
+          refuse,
+          |_| {},
+        );
       }));
       (moved.is_err(), refused)
     })
@@ -420,6 +438,7 @@ fn move_unwind_while_closed_marks_closed_without_settling() {
 
     let unwound = catch_unwind(AssertUnwindSafe(|| {
       queue.build_and_move(
+        &ActorRef::ignore(),
         || mailbox_closed.load(Ordering::SeqCst),
         || false,
         |q, e| q.enqueue_classified(e),
@@ -493,6 +512,7 @@ fn classify_panic_surfaces_payload_and_migrates_remaining_envelopes() {
 
     let mut classify_errors = Vec::new();
     let factory_failure = queue.build_and_move(
+      &ActorRef::ignore(),
       || false,
       || false,
       |q, e| q.enqueue_classified(e),
@@ -544,6 +564,7 @@ fn reports_of_move(
   let reports = RefCell::new(Vec::new());
   let moved = catch_unwind(AssertUnwindSafe(|| {
     queue.build_and_move(
+      &ActorRef::ignore(),
       || false,
       || false,
       put,
@@ -633,7 +654,12 @@ fn unstarted_classify_panic_reports_failed_send_error_on_event_stream() {
 
   struct PanickingClassifyFactory;
   impl MessageQueueFactory for PanickingClassifyFactory {
-    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    fn create_queue(
+      &self,
+      _owner: Option<&ActorRef>,
+      _system: Option<&WeakActorSystem>,
+      locks: &dyn LockFactory,
+    ) -> Arc<dyn MessageQueue> {
       Arc::new(PanickingClassifyReal { inner: UnboundedQueue::new(locks), bad_value: 2 })
     }
   }
@@ -728,7 +754,14 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
     let look = || (queue.has_messages(), queue.has_own_messages(), queue.number_of_messages());
     assert!(queue.enqueue(envelope(1)).is_ok(), "{name}: the queue keeps a message");
     assert_eq!(look(), (true, true, 1), "{name}: before the takeover");
-    drop(queue.build_and_move(|| false, || false, |real, kept| real.enqueue_classified(kept), |_| {}, |_| {}));
+    drop(queue.build_and_move(
+      &ActorRef::ignore(),
+      || false,
+      || false,
+      |real, kept| real.enqueue_classified(kept),
+      |_| {},
+      |_| {},
+    ));
     let sections = locks.count();
     assert_eq!(look(), (true, true, 1), "{name}: after the takeover");
     assert_eq!(queue.dequeue().as_ref().map(number), Some(1), "{name}: the real queue has the message");
@@ -757,7 +790,14 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
     };
     let mut refused = Vec::new();
     let moved = catch_unwind(AssertUnwindSafe(|| {
-      drop(queue.build_and_move(|| false, || false, put, |kept| refused.push(number(&kept)), |_| {}));
+      drop(queue.build_and_move(
+        &ActorRef::ignore(),
+        || false,
+        || false,
+        put,
+        |kept| refused.push(number(&kept)),
+        |_| {},
+      ));
     }));
     let thrown = moved.expect_err("the unwind of `put` goes on");
     assert_eq!(thrown.downcast_ref::<&str>(), Some(&"put throws for 2"), "{name}");
@@ -790,7 +830,7 @@ fn a_send_from_the_move_is_kept_on_a_host_that_answers_usize_max() {
       }
       queue.enqueue_classified(moved)
     };
-    assert!(unstarted.build_and_move(|| false, || false, put, |_| {}, |_| {}).is_none());
+    assert!(unstarted.build_and_move(&ActorRef::ignore(), || false, || false, put, |_| {}, |_| {}).is_none());
     assert_eq!(real.drain().iter().map(number).collect::<Vec<_>>(), [1, 2]);
   });
 }

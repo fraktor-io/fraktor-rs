@@ -32,6 +32,7 @@ use alloc::{
 };
 
 use fraktor_actor_domain::routing::effective_pool_size_change;
+use fraktor_actor_port::PanicPayload;
 
 use super::{
   child_names::ChildNames,
@@ -141,10 +142,10 @@ pub(super) struct PoolPlan {
   count: usize,
 }
 
-/// A first routee of a pool whose deployed props were verified and whose
-/// mailbox was built before the head was registered.
+/// A first routee of a pool whose deployed props were verified and which got its
+/// mailbox before the head was registered.
 struct PreparedRoutee {
-  path: ActorPath,
+  self_ref: ActorRef,
   props: Props,
   mailbox: BuiltMailbox,
 }
@@ -505,8 +506,10 @@ impl SharedTables {
         move || RouterHeadActor { routed: Some(Arc::clone(&routed)), mode: RouterHeadMode::Group }
       });
       let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-      let head_ref =
-        ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed)).with_kind(ActorRefKind::RouterHead);
+      let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed));
+      let head_ref = self
+        .finish_new_head(head_ref, &routed, parent.as_ref(), origin)
+        .map_err(|payload| Self::refuse_queue(Self::router_queue_problem(name.path(), &props), payload))?;
       // The head has its routees before it starts (`routing/RoutedActorCell.scala:114-128`), which its
       // parent may do before this creation goes on.
       let group_routees = paths
@@ -518,9 +521,10 @@ impl SharedTables {
       let head_ref_for_abort = head_ref.clone();
       let head = NewActor::new(name, head_ref, ActorRefKind::RouterHead, head_props, (setup, mailbox));
       let installed = RouterPartFailure::of(|| self.install_actor(head, parent, strategy, origin, recheck_parent));
-      return installed.map_err(|failure| {
-        // A routee may hold the head, which holds its routees.
+      let started = installed.map_err(|failure| {
+        // A routee may hold the head, which holds its routees and what it was sent.
         routed.set_routees(Vec::new());
+        routed.abandon_holding();
         match failure {
           | RouterPartFailure::Thrown(payload) => {
             self.abort_rejected_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
@@ -529,6 +533,14 @@ impl SharedTables {
           },
           | RouterPartFailure::Refused(error) => error,
         }
+      })?;
+      // What the mailbox type sent to the head goes on once the head has started
+      // (`RepointableActorRef.scala:129-131, 224-250`).
+      return ActorError::catch(|| routed.started()).map(|()| started).map_err(|payload| {
+        routed.abandon_holding();
+        self.leave_started_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
+        let problem = Self::router_queue_problem(&head_ref_for_abort.path(), &props);
+        Self::refuse_queue(problem, payload).into()
       });
     }
 
@@ -560,24 +572,29 @@ impl SharedTables {
       | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
     };
     let count = router_config.nr_of_instances;
-    let routees = if origin.is_deferred() {
-      Vec::new()
-    } else {
-      match self.prepare_pool_routees(&path, head_dispatcher, &routee_props, count) {
-        | Ok(routees) => routees,
-        | Err(routee) => {
-          drop(mailbox.close());
-          let problem = Self::router_queue_problem(&path, &props);
-          return Err(ConfigurationError::with_source(problem, routee).into());
-        },
-      }
-    };
     let endpoint = RoutedEndpoint::new(Arc::clone(&mailbox), Router::new(logic, Vec::new()), self.dead_letters());
     let routed = match router_config.shared_resizer() {
       | Some(resizer) => endpoint.with_resizer(Arc::clone(resizer)),
       | None => endpoint,
     };
     let routed = Arc::new(routed);
+    let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path.clone(), Arc::clone(&routed));
+    let head_ref = self
+      .finish_new_head(head_ref, &routed, parent.as_ref(), origin)
+      .map_err(|payload| Self::refuse_queue(Self::router_queue_problem(&path, &props), payload))?;
+    let routees = if origin.is_deferred() {
+      Vec::new()
+    } else {
+      match self.prepare_pool_routees(&head_ref, head_dispatcher, &routee_props, count) {
+        | Ok(routees) => routees,
+        | Err(routee) => {
+          routed.abandon_holding();
+          drop(mailbox.close());
+          let problem = Self::router_queue_problem(&path, &props);
+          return Err(ConfigurationError::with_source(problem, routee).into());
+        },
+      }
+    };
     // A parent that starts the head later finds the plan in the head's entry.
     let (waiting, first) = if origin.is_deferred() {
       let plan = PoolPlan {
@@ -599,8 +616,6 @@ impl SharedTables {
       }
     });
     let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-    let head_ref =
-      ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed)).with_kind(ActorRefKind::RouterHead);
     let head = NewActor::new(name, head_ref, ActorRefKind::RouterHead, head_props, (setup, mailbox))
       .with_pool(waiting)
       // A routee that the head adds later goes on after the first ones, including those
@@ -615,6 +630,34 @@ impl SharedTables {
       | RouterPartFailure::Thrown(payload) => Self::refuse_queue(problem(&head), payload).into(),
       | RouterPartFailure::Refused(error) => error,
     })
+  }
+
+  /// Finishes the reference of a new router head and makes its queue, as
+  /// [`finish_new_ref`](Self::finish_new_ref) does. What the mailbox type of the user's
+  /// sends to the head is held until the start is over, as the `UnstartedCell` of every
+  /// router keeps it (`RepointableActorRef.scala:95-104,112-133`). A head that its parent
+  /// starts later keeps it in its mailbox.
+  ///
+  /// # Errors
+  ///
+  /// Returns what the queue factory threw. The mailbox is closed then.
+  fn finish_new_head(
+    &self,
+    head: ActorRef,
+    routed: &RoutedEndpoint,
+    parent: Option<&ActorRef>,
+    origin: SpawnOrigin,
+  ) -> Result<ActorRef, PanicPayload> {
+    let head = head.with_kind(ActorRefKind::RouterHead).with_parent(parent.unwrap_or_else(|| self.user_guardian()));
+    let mailbox = routed.head_mailbox();
+    if mailbox.awaits_queue() {
+      routed.hold_until_started(&head);
+    }
+    mailbox.make_queue(&head).inspect_err(|_| routed.abandon_holding())?;
+    if origin.is_deferred() {
+      routed.return_held_to_head();
+    }
+    Ok(head)
   }
 
   /// Starts a pool that nobody can find yet: its routees are made and watched on the cell
@@ -650,6 +693,7 @@ impl SharedTables {
     let head = match attached {
       | Ok(head) => head,
       | Err(error) => {
+        first.endpoint.abandon_holding();
         first.abandon();
         return Err((own, RouterPartFailure::Refused(error)));
       },
@@ -726,9 +770,9 @@ impl SharedTables {
     })
   }
 
-  /// Names the first routees of a pool at `head_path`, lets the deployment
+  /// Names the first routees of the pool `head`, lets the deployment
   /// for each routee's path override `routee_props`, verifies the result and
-  /// builds the routee's mailbox, before the head is registered.
+  /// gives the routee its reference and its mailbox, before the head is registered.
   ///
   /// The original creates the routees with the head's `context.actorOf`,
   /// which refuses a routee whose configuration does not verify or whose
@@ -737,23 +781,23 @@ impl SharedTables {
   /// parent of an attached pool fails with the refusal itself.
   fn prepare_pool_routees(
     &self,
-    head_path: &ActorPath,
+    head: &ActorRef,
     head_dispatcher: &str,
     routee_props: &Props,
     count: usize,
   ) -> Result<Vec<PreparedRoutee>, ConfigurationError> {
     let routees = (0_u64..).take(count).map(|number| {
-      let path = head_path.child(ChildNames::child_name(number));
+      let path = head.path().child(ChildNames::child_name(number));
       let deployed =
         self.resolve_deployed_props_with_parent_dispatcher(routee_props.clone(), &path, Some(head_dispatcher))?;
-      self
-        .verify_configuration(&deployed, &path)
-        .and_then(|plan| {
-          self
-            .build_mailbox(plan, false, false)
-            .map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &deployed), payload))
-        })
-        .map(|mailbox| PreparedRoutee { path, props: deployed, mailbox })
+      let plan = self.verify_configuration(&deployed, &path)?;
+      let created = self.build_mailbox(plan, false, false).and_then(|mailbox| {
+        let routee = ActorRef::for_mailbox(self.spawn_actor_id(&path), path.clone(), Arc::clone(&mailbox.1));
+        Ok((self.finish_new_ref(routee, ActorRefKind::Child, Some(head), &mailbox.1)?, mailbox))
+      });
+      created
+        .map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &deployed), payload))
+        .map(|(self_ref, mailbox)| PreparedRoutee { self_ref, props: deployed, mailbox })
     });
     let mut prepared = Vec::with_capacity(count);
     for routee in routees {
@@ -789,11 +833,10 @@ impl SharedTables {
   fn start_held_pool_routees(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), RouterPartFailure> {
     let mut initial_routees = Vec::with_capacity(pool.routees.len());
     let mut pending = pool.routees.into_iter();
-    while let Some(PreparedRoutee { path, props, mailbox }) = pending.next() {
-      let routee_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path.clone(), Arc::clone(&mailbox.1));
-      let installed = match self.reserve_child(head, path) {
+    while let Some(PreparedRoutee { self_ref, props, mailbox }) = pending.next() {
+      let installed = match self.reserve_child(head, self_ref.path()) {
         | Ok(name) => {
-          let routee = NewActor::new(name, routee_ref, ActorRefKind::Child, props, mailbox);
+          let routee = NewActor::new(name, self_ref, ActorRefKind::Child, props, mailbox);
           let strategy = SupervisorStrategy::default_strategy();
           RouterPartFailure::of(|| {
             self.install_actor(routee, Some(head.clone()), strategy, SpawnOrigin::Inherited, false)
@@ -911,9 +954,8 @@ impl SharedTables {
     plan: PoolPlan,
   ) -> Result<Arc<RoutedEndpoint>, StartFailure> {
     let PoolPlan { endpoint, head_dispatcher, routee_props, count } = plan;
-    let routees = self
-      .prepare_pool_routees(&head.path(), &head_dispatcher, &routee_props, count)
-      .map_err(StartFailure::Configuration)?;
+    let routees =
+      self.prepare_pool_routees(head, &head_dispatcher, &routee_props, count).map_err(StartFailure::Configuration)?;
     let pool = PoolRoutees { endpoint: Arc::clone(&endpoint), routees, routee_props: Box::new(routee_props) };
     if let Err(failure) = self.start_pool_routees_holding(head, pool) {
       endpoint.return_held_to_head();

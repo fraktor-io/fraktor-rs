@@ -88,14 +88,12 @@ impl SharedTables {
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { name, props, mailbox: plan } = draft;
     let path = name.path().clone();
-    let mailbox = match self.build_spawn_mailbox(plan, origin) {
-      | Ok(built) => built,
-      | Err(payload) => {
-        let problem = Self::queue_problem(&path, &props);
-        return Err(Self::refuse_queue(problem, payload).into());
-      },
-    };
-    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
+    let created = self.build_spawn_mailbox(plan, origin).and_then(|mailbox| {
+      let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path.clone(), Arc::clone(&mailbox.1));
+      Ok((self.finish_new_ref(self_ref, ActorRefKind::TestActor, parent.as_ref(), &mailbox.1)?, mailbox))
+    });
+    let (self_ref, mailbox) =
+      created.map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &props), payload))?;
     let actor = NewActor::new(name, self_ref, ActorRefKind::TestActor, props, mailbox).with_handle(handle);
     self.install_actor(actor, parent, strategy, origin, recheck_parent)
   }

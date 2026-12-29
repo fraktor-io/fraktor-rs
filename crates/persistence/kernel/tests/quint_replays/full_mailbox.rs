@@ -30,7 +30,7 @@ use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{coordinated_shutdown::settings::CoordinatedShutdownSettings, ActorSystem},
+    actor_system::{coordinated_shutdown::settings::CoordinatedShutdownSettings, ActorSystem, WeakActorSystem},
     dead_letter::DeadLetter,
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     setup::ActorSystemSetup,
@@ -58,7 +58,12 @@ struct Overflow;
 struct IdentifyFirst(Mutex<Sender<()>>);
 
 impl MessageQueueFactory for IdentifyFirst {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     let ranked = Mutex::new(self.0.lock().expect("marker sender").clone());
     let priority = move |message: &Message| {
       if !message.is::<Identify>() {

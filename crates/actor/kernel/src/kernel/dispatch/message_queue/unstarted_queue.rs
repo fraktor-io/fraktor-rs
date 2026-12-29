@@ -28,7 +28,10 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
 use portable_atomic::{fence, AtomicBool, Ordering};
 
+use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;
+use crate::kernel::dispatch::message_queue::CustomQueue;
+use crate::kernel::dispatch::message_queue::CustomQueueUse;
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::message_queue::UnstartedOffer;
@@ -73,7 +76,7 @@ pub(crate) struct UnstartedQueue {
   buffer: UnboundedQueue,
   late: LockCell<VecDeque<Envelope>>,
   move_lock: ReentrantCell<()>,
-  build: Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>,
+  source: QueueSource,
   /// Whether others take from the real queue too (a balancing team).
   shares_real: bool,
   /// Whether the execution host supports context-aware blocking waits.
@@ -94,25 +97,26 @@ impl UnstartedQueue {
   /// A queue that waits to build its real queue with `build`, which may
   /// throw when it calls a queue factory of the user's.
   pub(crate) fn new(build: Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>, locks: &dyn LockFactory) -> Self {
-    Self::with_real(build, false, locks)
+    Self::with_real(QueueSource::Kernel(build), false, locks)
+  }
+
+  /// A queue that waits for `custom`, which the user's mailbox type makes for the actor.
+  pub(crate) fn custom(custom: Arc<CustomQueue>, locks: &dyn LockFactory) -> Self {
+    Self::with_real(QueueSource::Custom(custom), false, locks)
   }
 
   /// A queue that waits to hand over to `team_queue`, the queue the actor
   /// shares with its balancing team. What it kept is all it ever drains.
   pub(crate) fn shared(team_queue: Arc<dyn MessageQueue>, locks: &dyn LockFactory) -> Self {
-    Self::with_real(Box::new(move || Arc::clone(&team_queue)), true, locks)
+    Self::with_real(QueueSource::Kernel(Box::new(move || Arc::clone(&team_queue))), true, locks)
   }
 
-  fn with_real(
-    build: Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>,
-    shares_real: bool,
-    locks: &dyn LockFactory,
-  ) -> Self {
+  fn with_real(source: QueueSource, shares_real: bool, locks: &dyn LockFactory) -> Self {
     Self {
       buffer: UnboundedQueue::new(locks),
       late: LockCell::new(locks.new_lock(), "UnstartedQueue::late", VecDeque::new()),
       move_lock: ReentrantCell::new(locks.new_lock(), "UnstartedQueue::move_lock", ()),
-      build,
+      source,
       shares_real,
       can_block: host_can_block(),
       real: SetOnce::new(),
@@ -144,8 +148,8 @@ impl UnstartedQueue {
   /// Builds the real queue with the factory. A factory that throws leaves a
   /// queue without bound and hands back what it threw, as `initWithFailure`
   /// gives the cell an `UnboundedMailbox` (`dungeon/Dispatch.scala:117-125`).
-  fn build(&self) -> (Arc<dyn MessageQueue>, Option<PanicPayload>) {
-    match catch_unwind(|| (self.build)()) {
+  fn build(&self, owner: &ActorRef) -> (Arc<dyn MessageQueue>, Option<PanicPayload>) {
+    match catch_unwind(|| self.source.make(owner)) {
       | Ok(queue) => (queue, None),
       | Err(payload) => {
         self.failed.store(true, Ordering::Release);
@@ -295,7 +299,8 @@ impl UnstartedQueue {
   /// Builds the real queue and moves what was kept into it, in order, before
   /// it takes over (`UnstartedCell.replaceWith`,
   /// `RepointableActorRef.scala:211-250`). Does nothing once the real queue
-  /// has taken over.
+  /// has taken over. `owner` is the actor, which the queue factory gets
+  /// (`Dispatcher.scala:123-124`).
   ///
   /// Calls `refused` outside `move_lock` for each envelope rejected or closed,
   /// and calls `classify_failed` outside `move_lock` for each panic caught
@@ -311,6 +316,7 @@ impl UnstartedQueue {
   /// Returns what the factory threw, for the actor's `Create` to raise.
   pub(crate) fn build_and_move(
     &self,
+    owner: &ActorRef,
     mailbox_is_closed: impl Fn() -> bool,
     mailbox_is_drained: impl Fn() -> bool,
     put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
@@ -320,7 +326,10 @@ impl UnstartedQueue {
     if self.has_real() {
       return None;
     }
-    let (real, failure) = self.build();
+    let (real, failure) = self.build(owner);
+    // A close meanwhile leaves the queue here until the move has reported everything,
+    // so that nothing is lost with it and it goes outside `move_lock`.
+    let _in_use = self.source.enter();
     let mut outcomes = MoveOutcomes::default();
     let moved = catch_unwind(|| {
       if self.can_block {
@@ -540,6 +549,34 @@ impl MessageQueue for UnstartedQueue {
       return Err(envelopes);
     }
     self.current().enqueue_first(envelopes)
+  }
+}
+
+/// Where an [`UnstartedQueue`] gets its real queue from.
+enum QueueSource {
+  /// A queue that knows no actor.
+  Kernel(Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>),
+  /// The queue that the user's mailbox type makes for the actor.
+  Custom(Arc<CustomQueue>),
+}
+
+impl QueueSource {
+  fn make(&self, owner: &ActorRef) -> Arc<dyn MessageQueue> {
+    match self {
+      | Self::Kernel(make) => make(),
+      | Self::Custom(custom) => {
+        custom.make(owner);
+        Arc::from(Box::new(Arc::clone(custom)) as Box<dyn MessageQueue>)
+      },
+    }
+  }
+
+  /// Keeps a queue of the user's until the returned use ends.
+  fn enter(&self) -> Option<CustomQueueUse<'_>> {
+    match self {
+      | Self::Kernel(_) => None,
+      | Self::Custom(custom) => custom.enter(),
+    }
   }
 }
 

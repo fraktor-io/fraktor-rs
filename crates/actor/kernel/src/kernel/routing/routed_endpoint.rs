@@ -209,7 +209,8 @@ impl RoutedEndpoint {
   /// An error of the pool's resizer is raised in the sender, which the
   /// original's exception from `ResizablePoolCell.sendMessage` reaches too.
   pub(crate) fn send_message(&self, recipient: &ActorRef, message: Message, sender: ActorRef) {
-    let (message, sender) = if Self::is_management_message(&message) {
+    // A head whose queue is still being made holds these too.
+    let (message, sender) = if Self::is_management_message(&message) && !self.head_mailbox.awaits_queue() {
       (message, sender)
     } else {
       let unheld = self.starting.with(|starting| match starting {
@@ -235,11 +236,15 @@ impl RoutedEndpoint {
   /// Mirrors the `UnstartedCell` that queues what is sent to a router until
   /// `RoutedActorCell.start` has returned, `preSuperStart` included, and
   /// `replaceWith` hands the queue to the started cell
-  /// (`RepointableActorRef.scala:112-133`).
+  /// (`RepointableActorRef.scala:112-133`). A router that holds already goes on.
   pub(crate) fn hold_until_started(&self, pool: &ActorRef) {
-    let held = HeldMessages::new(pool.clone());
-    let previous = self.starting.with(|starting| starting.replace(held));
-    drop(previous);
+    let mut held = Some(HeldMessages::new(pool.clone()));
+    self.starting.with(|starting| {
+      if starting.is_none() {
+        *starting = held.take();
+      }
+    });
+    drop(held);
   }
 
   /// Sends on, in their order, the messages held since

@@ -211,7 +211,12 @@ impl MessageQueue for Queue {
 struct Factory(Arc<Plan>);
 
 impl MessageQueueFactory for Factory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(Queue { inner: UnboundedQueue::new(locks), plan: Arc::clone(&self.0) })
   }
 }

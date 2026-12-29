@@ -270,6 +270,7 @@ impl ClosingDriver {
     self.built_late = self.closer != Closer::Open;
     let mut handed_back = Vec::new();
     let thrown = self.mailbox.build_unstarted_queue(
+      &ActorRef::ignore(),
       |refused| handed_back.push(name_of(&refused)),
       |_| panic!("no executor refuses a run"),
       |_| {},

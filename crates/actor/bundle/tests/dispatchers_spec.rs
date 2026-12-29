@@ -39,7 +39,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::deploy::{
   DefaultResizer, Deployer, DeploymentSection, DeploymentValue, GroupKind, NumberOfInstances, RouterSelection,
 };
@@ -470,7 +470,12 @@ struct OneShotMailboxType {
 }
 
 impl MessageQueueFactory for OneShotMailboxType {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     assert!(!self.created.swap(true, Ordering::SeqCst), "I've already created the mailbox.");
     Arc::new(DoublingMailbox { queue: UnboundedQueue::new(locks), pool: Arc::clone(&self.pool) })
   }
@@ -537,7 +542,12 @@ fn use_balancing_pool_router_with_special_routees_mailbox_of_deployment_config()
 struct CountedMailbox(Arc<AtomicUsize>);
 
 impl MessageQueueFactory for CountedMailbox {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     self.0.fetch_add(1, Ordering::SeqCst);
     Arc::new(UnboundedQueue::new(locks))
   }

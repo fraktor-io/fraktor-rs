@@ -26,6 +26,8 @@ use std::{
   thread::{self, ThreadId},
 };
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::{
   dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
   message::Envelope,
@@ -38,7 +40,12 @@ pub(crate) struct WakeLosingMailboxes {
 }
 
 impl MessageQueueFactory for WakeLosingMailboxes {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(WakeLosingQueue { walk: self.walk, kept: UnboundedQueue::new(locks) })
   }
 }

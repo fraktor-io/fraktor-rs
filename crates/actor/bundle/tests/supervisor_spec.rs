@@ -46,6 +46,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
@@ -1014,7 +1015,12 @@ const ERROR_MAILBOX: &str = "error-mailbox";
 struct ThrowingQueue;
 
 impl MessageQueueFactory for ThrowingQueue {
-  fn create_queue(&self, _: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    _: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     panic_any(FAILURE)
   }
 }

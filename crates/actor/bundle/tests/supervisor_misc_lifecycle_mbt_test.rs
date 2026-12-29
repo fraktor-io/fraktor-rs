@@ -36,7 +36,7 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory, UnwindCatcher};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics;
@@ -199,7 +199,12 @@ struct Difference {
 struct ThrowingQueue;
 
 impl MessageQueueFactory for ThrowingQueue {
-  fn create_queue(&self, _: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    _: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     panic_any(FAILURE)
   }
 }

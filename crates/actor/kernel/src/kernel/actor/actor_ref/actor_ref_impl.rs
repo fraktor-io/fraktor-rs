@@ -597,6 +597,9 @@ impl ActorRef {
   /// fatal, so this catches every panic. Without a failure catcher the kernel
   /// cannot catch, and the panic unwinds to the sender.
   pub(crate) fn catch_send(&self, mailbox: &Mailbox<ActorCell>, send: impl FnOnce()) {
+    if mailbox.awaits_queue() {
+      return self.report_send_without_queue(mailbox);
+    }
     let Some(catcher) = mailbox.failure_catcher() else {
       return mailbox.refuse_late_on_unwind(self, send);
     };
@@ -609,6 +612,17 @@ impl ActorRef {
     if matches!(outcome, RunOutcome::Failed { .. }) {
       mailbox.refuse_late(self);
       self.report_failed_send(mailbox, outcome, catcher);
+    }
+  }
+
+  /// Logs a message for an actor whose queue is still being made, which only the queue
+  /// factory can send. The cell of such an actor has no mailbox yet, so the send throws
+  /// in Pekko, and the cell swallows the message and logs that
+  /// (`actor/dungeon/Dispatch.scala:78-115,136-179`).
+  #[cold]
+  fn report_send_without_queue(&self, mailbox: &Mailbox<ActorCell>) {
+    if let Some(shared) = mailbox.executor().and_then(|executor| executor.system_tables()) {
+      shared.report_failed_send_payload(self, Box::new("the mailbox of the actor has no queue yet"));
     }
   }
 

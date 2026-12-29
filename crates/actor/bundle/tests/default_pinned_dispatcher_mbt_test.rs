@@ -35,7 +35,7 @@ use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::Thre
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::ActorSystem,
+    actor_system::{ActorSystem, WeakActorSystem},
     dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics},
     logging::{EventSink, LogEvent},
@@ -225,7 +225,12 @@ impl TaskExecutor for BootstrapNamedThreads {
 struct PanickingQueueFactory;
 
 impl MessageQueueFactory for PanickingQueueFactory {
-  fn create_queue(&self, _locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    _locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     panic!("injected queue build failure");
   }
 }

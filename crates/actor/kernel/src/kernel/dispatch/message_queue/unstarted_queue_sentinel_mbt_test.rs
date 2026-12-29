@@ -25,6 +25,7 @@
 //! | `otherSends` | `enqueue` of message 3 on another thread |
 //! | `moveEnds` | the real queue lets the move go on, and the thread ends |
 
+use crate::kernel::actor::actor_ref::ActorRef;
 use alloc::{
   format,
   rc::Rc,
@@ -192,7 +193,14 @@ impl Start {
   fn begin(&mut self) -> MbtResult {
     let queue = Arc::clone(&self.queue);
     self.mover = Some(spawn_on_a_host_that_answers_usize_max(move || {
-      queue.build_and_move(|| false, || false, |real, moved| real.enqueue_classified(moved), |_| {}, |_| {});
+      queue.build_and_move(
+        &ActorRef::ignore(),
+        || false,
+        || false,
+        |real, moved| real.enqueue_classified(moved),
+        |_| {},
+        |_| {},
+      );
     }));
     Ok(self.held.entered.recv_timeout(dilated(LIMIT))?)
   }

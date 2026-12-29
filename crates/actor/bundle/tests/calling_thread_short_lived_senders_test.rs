@@ -25,7 +25,7 @@ use std::thread;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -102,7 +102,12 @@ impl MessageQueue for CountedQueue {
 struct CountedFactory(Arc<Kept>);
 
 impl MessageQueueFactory for CountedFactory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     self.0.made.fetch_add(1, Ordering::SeqCst);
     let now = self.0.now.fetch_add(1, Ordering::SeqCst) + 1;
     self.0.most.fetch_max(now, Ordering::SeqCst);

@@ -36,6 +36,7 @@ use spin::Mutex;
 
 use super::{catching_executor_with_clock, ActorKey, Executor, Guardian};
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::dispatch_settings::MailboxKind;
@@ -183,7 +184,12 @@ impl TimeoutEnqueues {
 struct TimeoutQueueFactory(Arc<Mutex<TimeoutEnqueues>>);
 
 impl MessageQueueFactory for TimeoutQueueFactory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(TimeoutQueue { queue: UnboundedQueue::new(locks), enqueues: self.0.clone() })
   }
 }

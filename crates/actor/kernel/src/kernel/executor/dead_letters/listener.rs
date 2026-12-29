@@ -42,7 +42,6 @@ use crate::kernel::{
     Actor, ActorContext, Props,
   },
   event::{self, DeadLetterListener, DeadLetterShutdownRun, EventStreamBusWeak},
-  execution_host,
   message::Message,
   sync::{Arc, LockCell},
 };
@@ -164,18 +163,7 @@ impl SharedTables {
     self.ensure_running().unwrap_or_else(|error| panic!("{error}"));
     let capacities = (CapacityLimit::Unlimited, CapacityLimit::Unlimited);
     let (place, deadline) = self.default_place();
-    let mailbox =
-      match self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, (place, deadline), false) {
-        | Ok(built) => built,
-        | Err(payload) => {
-          if let Some((slot, _, true)) = place {
-            if let Some(pool) = self.manual.pool() {
-              pool.remove(slot);
-            }
-          }
-          execution_host::resume_panic(payload)
-        },
-      };
+    let mailbox = self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, (place, deadline), false);
     let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
     // The strategy of `/system`, which every `systemActorOf` gets
     // (`ActorSystem.scala:1100`).

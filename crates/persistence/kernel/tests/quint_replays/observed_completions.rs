@@ -18,6 +18,8 @@
 
 use std::sync::{mpsc::Sender, Arc, Mutex};
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::{
   actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
   dispatch::message_queue::{ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue},
@@ -43,7 +45,12 @@ struct ObservedCompletions {
 }
 
 impl MessageQueueFactory for ObservedCompletions {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(ObservedQueue {
       inner: PriorityQueue::new(rank, true, locks),
       places: self.places,

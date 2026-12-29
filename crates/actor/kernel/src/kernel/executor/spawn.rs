@@ -422,12 +422,35 @@ impl SharedTables {
   ) -> Result<ActorRef, ActorCreationError> {
     let Draft { name, props, mailbox: plan } = draft;
     let path = name.path().clone();
-    let mailbox = match self.build_spawn_mailbox(plan, origin) {
-      | Ok(built) => built,
-      | Err(payload) => return Err(Self::refuse_queue(Self::queue_problem(&path, &props), payload).into()),
-    };
-    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
+    let created = self.build_spawn_mailbox(plan, origin).and_then(|mailbox| {
+      let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path.clone(), Arc::clone(&mailbox.1));
+      Ok((self.finish_new_ref(self_ref, kind, parent.as_ref(), &mailbox.1)?, mailbox))
+    });
+    let (self_ref, mailbox) =
+      created.map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &props), payload))?;
     self.install_actor(NewActor::new(name, self_ref, kind, props, mailbox), parent, strategy, origin, recheck_parent)
+  }
+
+  /// Finishes the reference of a new actor below `parent`, or below `/user` without one,
+  /// and then makes the queue that a mailbox type of the user's names for it
+  /// (`dungeon/Dispatch.scala:78-115`). No reference changes once somebody else has it,
+  /// and the queue factory may keep it.
+  ///
+  /// # Errors
+  ///
+  /// Returns what the queue factory threw. The mailbox is closed then.
+  pub(super) fn finish_new_ref(
+    &self,
+    self_ref: ActorRef,
+    kind: ActorRefKind,
+    parent: Option<&ActorRef>,
+    mailbox: &Mailbox<ActorCell>,
+  ) -> Result<ActorRef, PanicPayload> {
+    // A top-level actor is created without a parent handle; the user
+    // guardian is the parent that creates it.
+    let self_ref = self_ref.with_kind(kind).with_parent(parent.unwrap_or_else(|| self.user_guardian()));
+    mailbox.make_queue(&self_ref)?;
+    Ok(self_ref)
   }
 
   /// Builds the mailbox `plan` chose for an actor created through `origin`.
@@ -558,10 +581,13 @@ impl SharedTables {
     (mailbox, node)
   }
 
-  /// Queues `Create` for an actor that starts at once, while nobody else knows
-  /// it (`dungeon/Dispatch.scala:78-115`).
+  /// Queues `Create` for an actor that starts at once (`dungeon/Dispatch.scala:78-115`).
+  /// Nobody else knows it, unless its queue has handed out its reference. Its mailbox
+  /// takes no run before this, so `Create` still comes first.
   fn queue_create(&self, mailbox: &Mailbox<ActorCell>, parent: Option<&ActorRef>, self_ref: &ActorRef) {
-    mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
+    if !mailbox.point() {
+      mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
+    }
     self.tell_parent_of_child(parent, self_ref);
   }
 
@@ -662,15 +688,12 @@ impl SharedTables {
     parent: ActorRef,
     handle: ActorHandle,
   ) -> Result<ActorRef, ActorCreationError> {
-    let mailbox = match self.build_spawn_mailbox(plan, SpawnOrigin::Inherited) {
-      | Ok(built) => built,
-      | Err(payload) => {
-        let problem = Self::queue_problem(&path, &props);
-        return Err(Self::refuse_queue(problem, payload).into());
-      },
-    };
-    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
-    let self_ref = self_ref.with_kind(ActorRefKind::TestActor).with_parent(&parent);
+    let created = self.build_spawn_mailbox(plan, SpawnOrigin::Inherited).and_then(|mailbox| {
+      let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path.clone(), Arc::clone(&mailbox.1));
+      Ok((self.finish_new_ref(self_ref, ActorRefKind::TestActor, Some(&parent), &mailbox.1)?, mailbox))
+    });
+    let (self_ref, mailbox) =
+      created.map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &props), payload))?;
     let strategy = SupervisorStrategy::default_strategy();
     let (mailbox, node) =
       self.attach_cell_and_node(&self_ref, Some(parent.clone()), &parent, props, mailbox, None, 0, false, &strategy);

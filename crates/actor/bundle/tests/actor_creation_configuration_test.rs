@@ -28,7 +28,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::deploy::{
   CustomRouterRegistry, Deployer, DeploymentSection, GroupKind, RouterSelection,
@@ -1370,7 +1370,12 @@ const FAILURE: DeliberateFailure = DeliberateFailure("deliberate test failure");
 struct ThrowingQueue;
 
 impl MessageQueueFactory for ThrowingQueue {
-  fn create_queue(&self, _: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    _: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     panic::panic_any(FAILURE)
   }
 }
@@ -1706,7 +1711,12 @@ fn weak_handle_child_of_a_router_head_whose_mailbox_throws_is_refused_with_the_t
 struct ThrowsAfter(AtomicUsize);
 
 impl MessageQueueFactory for ThrowsAfter {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     if self.0.fetch_sub(1, Ordering::SeqCst) == 0 {
       panic::panic_any(FAILURE);
     }
@@ -1801,7 +1811,12 @@ fn child_pool_whose_routee_mailbox_throws_is_refused_to_its_parent() {
 struct CountingQueue(Arc<AtomicUsize>);
 
 impl MessageQueueFactory for CountingQueue {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     self.0.fetch_add(1, Ordering::SeqCst);
     Arc::new(UnboundedQueue::new(locks))
   }
@@ -1871,7 +1886,12 @@ fn attached_actor_of_a_system_that_ends_first_never_builds_its_queue() {
 struct OddFirstQueue;
 
 impl MessageQueueFactory for OddFirstQueue {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(PriorityQueue::new(
       |message: &Message| {
         MessagePriority::new(if message.downcast_ref::<u32>().is_some_and(|number| number % 2 == 1) { 0 } else { 1 })
@@ -1902,7 +1922,12 @@ fn kept_messages_are_ordered_by_the_queue_the_guardian_builds() {
 struct RoomForOne;
 
 impl MessageQueueFactory for RoomForOne {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(BoundedQueue::new(1, locks))
   }
 }
@@ -2050,7 +2075,12 @@ fn a_send_from_a_dead_letter_subscriber_during_the_move_goes_on_after_it() {
 struct SendingWhileOrdering(Arc<Mutex<Option<ActorRef>>>);
 
 impl MessageQueueFactory for SendingWhileOrdering {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     let target = Arc::clone(&self.0);
     Arc::new(PriorityQueue::new(
       move |message: &Message| {

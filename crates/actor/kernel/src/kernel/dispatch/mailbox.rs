@@ -40,7 +40,7 @@ mod status;
 mod waiting_run;
 
 use alloc::{boxed::Box, vec::Vec};
-use core::{cell::Cell, hint, mem};
+use core::{hint, mem};
 
 use portable_atomic::{fence, AtomicBool, AtomicUsize, Ordering};
 
@@ -49,7 +49,7 @@ use crate::kernel::{
   dispatch::{
     balancing_dispatcher::BalancingTeam,
     calling_thread::ManualExecutor,
-    message_queue::{ClassifiedEnvelope, MessageQueue, UnstartedQueue},
+    message_queue::{ClassifiedEnvelope, CustomQueue, MessageQueue, UnstartedQueue},
     pool::{DispatcherPool, ExecutorLink, LazyDispatcherExecutor, PoolAttachment, SecondRefusal},
     RunLimits, SystemMessage,
   },
@@ -63,7 +63,6 @@ use crate::kernel::{
 };
 use fraktor_actor_domain::executor::CallingThreadLockDecision;
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::PanicPayload;
 
 pub(crate) use acquire_cell::AcquireCell;
 pub(crate) use cell::MailboxCell;
@@ -193,6 +192,9 @@ pub(crate) struct Mailbox<C> {
   /// reads it without a lock and without a way back to the system.
   failure_catcher: Option<Arc<dyn FailureCatcher>>,
   unstarted: Option<Arc<UnstartedQueue>>,
+  /// The queue that the user's mailbox type makes for this actor alone. `queue` or
+  /// `unstarted` leads to it.
+  custom: Option<Arc<CustomQueue>>,
   /// The actor that created this mailbox's actor, which outlives its cell.
   pub(crate) creator: CreatorKey,
   /// Per-actor metadata and children container attached when the actor is installed.
@@ -286,6 +288,7 @@ impl<C: MailboxCell> Mailbox<C> {
       refused_system_route: None,
       failure_catcher: None,
       unstarted: None,
+      custom: None,
       creator: CreatorKey::new(),
       node: SetOnce::new(),
     }
@@ -307,55 +310,6 @@ impl<C: MailboxCell> Mailbox<C> {
   pub(crate) fn with_unstarted_queue(mut self, unstarted: Arc<UnstartedQueue>) -> Self {
     self.unstarted = Some(unstarted);
     self
-  }
-
-  /// Returns the queue of an attached actor that waits for its guardian.
-  pub(crate) fn unstarted_queue(&self) -> Option<&Arc<UnstartedQueue>> {
-    self.unstarted.as_ref()
-  }
-
-  /// Builds an attached actor's real queue ([`UnstartedQueue::build_and_move`]).
-  ///
-  /// The enqueues are not noted for a router's head: the head has not started,
-  /// and only this thread opens its routing before that.
-  ///
-  /// A balancing team is told of each message moved to its queue, as the
-  /// `replaceWith` of Pekko's `UnstartedCell` sends each to the new cell.
-  /// `rejected` is called, outside every lock, for each of them whose run the
-  /// executor refused twice, as that send reports its receiver
-  /// (`RepointableActorRef.scala:242-243`, `Dispatch.scala:172-179`).
-  pub(crate) fn build_unstarted_queue(
-    &self,
-    mut refused: impl FnMut(Envelope),
-    mut rejected: impl FnMut(SecondRefusal),
-    classify_failed: impl FnMut(PanicPayload),
-  ) -> Option<PanicPayload> {
-    let moved = Cell::new(0_usize);
-    let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
-      let put = match &self.team {
-        | Some(team) => team.put(classified),
-        | None => real.enqueue_classified(classified),
-      };
-      moved.set(moved.get() + usize::from(put.is_ok()));
-      put
-    };
-    let failure = self.unstarted.as_ref()?.build_and_move(
-      || self.status.is_closed(),
-      || self.final_drain.has_run(),
-      put,
-      &mut refused,
-      classify_failed,
-    );
-    if let Some(team) = &self.team {
-      team.take_late().into_iter().for_each(&mut refused);
-    }
-    for _ in 0..moved.get() {
-      let Some(run) = self.reserve_teammate() else { break };
-      if let Some(refusal) = run.hand_over() {
-        rejected(refusal);
-      }
-    }
-    failure
   }
 
   /// Marks a router's head before any sender reaches it: its normal sends
@@ -508,6 +462,8 @@ impl<C: MailboxCell> Mailbox<C> {
   /// allowing same-thread reentrant sends both from the resuming context and
   /// from an already-admitted sender context.
   pub(super) fn with_calling_enqueue_admission<R>(&self, work: impl FnOnce() -> R) -> R {
+    // The guard below leaves the same queue that it entered.
+    let _in_use = self.hold_queue();
     let context = self.queue.calling_context_key();
     if self.queue.is_calling_context_admitted(context) {
       let _guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &self.queue, context);

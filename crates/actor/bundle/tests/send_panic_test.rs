@@ -38,7 +38,7 @@ use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{configuration::FatalErrorSettings, ActorSystem},
+    actor_system::{configuration::FatalErrorSettings, ActorSystem, WeakActorSystem},
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics},
     logging::{Error, EventSink, LogEvent, LogLevel},
     setup::ActorSystemSetup,
@@ -130,7 +130,12 @@ impl MessageQueue for Panicking {
 struct Factory(At);
 
 impl MessageQueueFactory for Factory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     let at = self.0;
     Arc::new(Panicking { queue: PriorityQueue::new(move |message| rank(at, message), true, locks) })
   }

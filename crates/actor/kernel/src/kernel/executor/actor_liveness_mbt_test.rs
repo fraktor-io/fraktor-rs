@@ -60,6 +60,7 @@ use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use super::{ActorCell, Executor, SharedTables};
+use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
@@ -175,7 +176,12 @@ impl MessageQueue for StoppingQueue {
 struct StoppingQueues;
 
 impl MessageQueueFactory for StoppingQueues {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(StoppingQueue(UnboundedQueue::new(locks)))
   }
 }

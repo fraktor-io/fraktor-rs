@@ -16,6 +16,7 @@
 
 //! Message processing loops and close/drain lifecycle for [`Mailbox`].
 
+mod actor_queue;
 mod task;
 
 use alloc::vec::Vec;
@@ -79,7 +80,7 @@ impl<C: MailboxCell> Mailbox<C> {
     self.observer.unregister();
     mem::forget(detach);
     self.leave_executor();
-    CloseDrain { messages, system: system.reversed().collect(), cell }
+    CloseDrain { messages, system: system.reversed().collect(), cell, queue: self.release_queue() }
   }
 
   /// Ends the use of the executor by the closed mailbox
@@ -184,7 +185,7 @@ impl<C: MailboxCell> Drop for LendingRun<'_, C> {
   }
 }
 
-// Takes a mailbox off its executor when its close unwinds, as the `finally` of
+// Takes a mailbox off its executor and off a queue of the user's when its close unwinds, as the `finally` of
 // Pekko's `MessageDispatcher.detach` does (`AbstractDispatcher.scala:201-206`).
 // A second panic here would abort, so it is dropped in favor of the first.
 struct DetachOnUnwind<'a, C: MailboxCell>(&'a Mailbox<C>);
@@ -192,5 +193,6 @@ struct DetachOnUnwind<'a, C: MailboxCell>(&'a Mailbox<C>);
 impl<C: MailboxCell> Drop for DetachOnUnwind<'_, C> {
   fn drop(&mut self) {
     execution_host::ignore_unwind(|| self.0.leave_executor());
+    execution_host::ignore_unwind(|| drop(self.0.release_queue()));
   }
 }

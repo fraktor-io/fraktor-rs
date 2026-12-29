@@ -39,6 +39,8 @@ pub mod cell_frame;
 #[cfg(loom)]
 pub mod close_during_hand_over;
 #[cfg(loom)]
+pub mod custom_queue;
+#[cfg(loom)]
 pub mod default_queue;
 #[cfg(loom)]
 pub mod end_waits;

@@ -338,7 +338,12 @@ impl MessageQueue for HoldingQueue {
 struct HoldingFactory(NextHold);
 
 impl MessageQueueFactory for HoldingFactory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(HoldingQueue { inner: UnboundedQueue::new(locks), hold: Arc::clone(&self.0) })
   }
 }

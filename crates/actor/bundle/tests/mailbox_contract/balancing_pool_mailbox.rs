@@ -30,6 +30,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
+    actor_system::WeakActorSystem,
     deploy::{Deployer, DeploymentSection, DeploymentValue, NumberOfInstances, RouterSelection},
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     setup::ActorSystemSetup,
@@ -244,7 +245,12 @@ struct Doubling {
 }
 
 impl MessageQueueFactory for Doubling {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     self.queues.fetch_add(1, Ordering::SeqCst);
     Arc::new(DoublingQueue { queue: UnboundedQueue::new(locks), nobody: Arc::clone(&self.nobody) })
   }

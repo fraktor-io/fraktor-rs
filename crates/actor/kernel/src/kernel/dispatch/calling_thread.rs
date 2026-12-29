@@ -41,7 +41,7 @@ pub(crate) use handed::Handed;
 pub(crate) use lock::CallingThreadLock;
 pub(crate) use manual_executor::{ManualExecutor, ReadyTask};
 pub(crate) use manual_task::ManualTask;
-pub(crate) use per_thread_queue::CallingThreadQueue;
+pub(crate) use per_thread_queue::{CallingThreadQueue, ContextKeyFn};
 pub(crate) use queue_visit::QueueVisit;
 pub(crate) use queued::Queued;
 pub(crate) use runner::CallingThreadRunner;
