@@ -139,6 +139,9 @@ impl LoopbackSocket {
 
 impl TcpConnectionPort for LoopbackSocket {
   fn write(&mut self, bytes: Vec<u8>) -> Result<(), PortIoError> {
+    if self.close == Some(TcpCloseCommand::Abort) {
+      return Err(PortIoError::new(IoErrorKind::Other, "the connection was reset"));
+    }
     if self.ended || self.close.is_some() {
       return Err(PortIoError::new(IoErrorKind::Closed, "the connection is closed"));
     }
@@ -147,6 +150,10 @@ impl TcpConnectionPort for LoopbackSocket {
   }
 
   fn close(&mut self, command: TcpCloseCommand) {
+    // A connection that has ended or was reset takes no more commands (`TcpConnection.scala:346-348,388-394`).
+    if self.ended || self.close == Some(TcpCloseCommand::Abort) {
+      return;
+    }
     self.close = Some(command);
     if command == TcpCloseCommand::Abort {
       self.reset();

@@ -18,7 +18,7 @@
 //! (`StreamTcpDocSpec.scala:49-68`).
 
 use std::{
-  io::Read,
+  io::{ErrorKind, Read},
   net::{Ipv4Addr, TcpListener, TcpStream},
   sync::Arc,
   thread,
@@ -111,20 +111,102 @@ fn a_refused_connection_fails_the_client() {
   assert_eq!(answers.elements(), Vec::<String>::new());
 }
 
+/// A socket and the plain stream of its peer, whose reads fail after a time limit.
+fn connected() -> (LoopbackSocket, TcpStream) {
+  let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
+  let stream = TcpStream::connect(listener.local_addr().expect("an address")).expect("a connection");
+  let (peer, _) = listener.accept().expect("a peer");
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
+  peer.set_read_timeout(Some(limit)).expect("a timeout");
+  (LoopbackSocket::new(stream).expect("a socket"), peer)
+}
+
+/// The kind of the error that refuses a write.
+fn refusal(socket: &mut LoopbackSocket) -> IoErrorKind {
+  socket.write(b"late".to_vec()).expect_err("no write after a close command").kind()
+}
+
+#[test]
+fn an_abort_drops_the_write_and_resets_the_peer() {
+  let (mut socket, mut peer) = connected();
+  socket.write(b"dropped".to_vec()).expect("an open connection");
+  socket.close(TcpCloseCommand::Abort);
+  assert_eq!(refusal(&mut socket), IoErrorKind::Other, "a reset is no ordinary close");
+  socket.resume_reading();
+
+  assert_eq!(socket.poll_event(), Some(TcpConnectionEvent::Aborted));
+  assert_eq!(socket.poll_event(), None);
+  assert_eq!(refusal(&mut socket), IoErrorKind::Other, "the reset outlasts its event");
+  let error = peer.read(&mut [0; 16]).expect_err("neither bytes nor an ordinary end");
+  assert_eq!(error.kind(), ErrorKind::ConnectionReset);
+}
+
+#[test]
+fn a_graceful_close_sends_the_write_and_ends_the_output() {
+  let (mut socket, mut peer) = connected();
+  socket.write(b"sent".to_vec()).expect("an open connection");
+  socket.close(TcpCloseCommand::Close);
+  assert_eq!(refusal(&mut socket), IoErrorKind::Closed);
+
+  assert_eq!(socket.poll_event(), Some(TcpConnectionEvent::WriteAck));
+  assert_eq!(socket.poll_event(), Some(TcpConnectionEvent::Closed));
+  assert_eq!(socket.poll_event(), None);
+  let mut received = Vec::new();
+  peer.read_to_end(&mut received).expect("an ordinary end");
+  assert_eq!(received, b"sent");
+}
+
+#[test]
+fn an_abort_overrides_a_graceful_close_that_still_waits() {
+  for command in [TcpCloseCommand::Close, TcpCloseCommand::ConfirmedClose] {
+    let (mut socket, mut peer) = connected();
+    socket.write(b"dropped".to_vec()).expect("an open connection");
+    socket.close(command);
+    socket.close(TcpCloseCommand::Abort);
+
+    assert_eq!(socket.poll_event(), Some(TcpConnectionEvent::Aborted), "after {command:?}");
+    let error = peer.read(&mut [0; 16]).expect_err("neither bytes nor an ordinary end");
+    assert_eq!(error.kind(), ErrorKind::ConnectionReset, "after {command:?}");
+  }
+}
+
+#[test]
+fn a_later_close_does_not_turn_an_abort_into_an_ordinary_end() {
+  for command in [TcpCloseCommand::Close, TcpCloseCommand::ConfirmedClose] {
+    let (mut socket, _peer) = connected();
+    socket.close(TcpCloseCommand::Abort);
+    socket.close(command);
+
+    assert_eq!(socket.poll_event(), Some(TcpConnectionEvent::Aborted), "before {command:?}");
+    assert_eq!(socket.poll_event(), None);
+  }
+}
+
+#[test]
+fn an_abort_after_the_end_of_a_close_does_not_reset_the_peer() {
+  let (mut socket, mut peer) = connected();
+  socket.write(b"sent".to_vec()).expect("an open connection");
+  socket.close(TcpCloseCommand::Close);
+  assert_eq!(socket.poll_event(), Some(TcpConnectionEvent::WriteAck));
+  assert_eq!(socket.poll_event(), Some(TcpConnectionEvent::Closed));
+  socket.close(TcpCloseCommand::Abort);
+
+  assert_eq!(socket.poll_event(), None);
+  assert_eq!(refusal(&mut socket), IoErrorKind::Closed);
+  let mut received = Vec::new();
+  peer.read_to_end(&mut received).expect("an ordinary end");
+  assert_eq!(received, b"sent");
+}
+
 /// The model of the socket leaves out a write that fills the buffers of the platform.
 #[test]
 fn a_close_waits_for_a_write_that_the_peer_holds_up() {
   const SIZE: usize = 32 * 1024 * 1024;
-  let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
-  let stream = TcpStream::connect(listener.local_addr().expect("an address")).expect("a connection");
-  let (mut peer, _) = listener.accept().expect("a peer");
-  let mut socket = LoopbackSocket::new(stream).expect("a socket");
+  let (mut socket, mut peer) = connected();
   socket.write(vec![7; SIZE]).expect("an open connection");
   socket.close(TcpCloseCommand::Close);
   assert_eq!(socket.poll_event(), None, "the peer has read nothing yet");
 
-  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
-  peer.set_read_timeout(Some(limit)).expect("a timeout");
   let reader = thread::spawn(move || {
     let mut received = Vec::new();
     peer.read_to_end(&mut received).map(|_| received.len())
