@@ -34,8 +34,9 @@
 // Deliberate differences from Pekko: none.
 //
 // Left out:
-// - The empty substream that `splitAfter` opens behind a first element that splits
-//   (`StreamOfStreams.scala:646-655`). The port does not open it yet.
+// - What a split does with an element that finds no substream, and with a substream that is cancelled
+//   while the strategy resumes or `out` is closed (`StreamOfStreams.scala:637-675`, `:719-755`):
+//   `split_handover_contract.qnt` models both, the empty substream behind a `Source.single` included.
 // - A substream that is recreated beside a forgotten one of the same key, and the demand of `out` while
 //   the stage holds an element for a forgotten substream. `substream_edges_test.rs` tests both.
 // - While a substream waits for demand on `out`, only the timers, the abort, that demand and, once `out`
@@ -288,8 +289,10 @@ module substream_groupby_split_contract {
       { ...timerBooked(opened(s, 0), 0), splitRolloverCount: s.splitRolloverCount + 1, outPulled: false }),
   }
 
-  // `:484-493`: the key function or the predicate fails and the decider resumes.
+  // `:484-493`, `:748-753`: the key function or the predicate fails and the decider resumes. A split asks
+  // the decider only while it has a substream.
   action resumeSkipOnError: bool = all {
+    s.opMode == 0 or s.sub0 != SUB_CLOSED,
     not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1, elementCanArrive(s),
     goesTo(ResumeSkipOnError, { ...s, parentInPulled: true, outPulled: not(s.downstreamClosed) }),
   }
@@ -390,7 +393,7 @@ module substream_groupby_split_contract {
     val takesFirst = slot(g, i) == SUB_FIRST_PENDING
     val open = timerCancelled(withSlot(g, i, SUB_ACTIVE), i)
     val served =
-      if (takesFirst) { ...open, keepGoing: g.upstreamClosed or g.downstreamClosed }
+      if (takesFirst) { ...open, keepGoing: false }
       else if (g.nextElemOwner == i) withoutHeldElement(open)
       else withDemand(pulledIfNeeded(open), i, true)
     if (g.upstreamClosed and served.nextElemOwner == -1) completed(withSlot(served, i, SUB_CLOSED)) else served
@@ -419,16 +422,15 @@ module substream_groupby_split_contract {
     else if (g.upstreamClosed) triedToComplete(rest)
     else pulledIfNeeded(rest)
 
-  // `:719-728`: the cancellation of a split's substream.
+  // `:719-727`: the cancellation of a split's substream under `Stop`.
   pure def splitCancelled(raw: Stage, at: int): Stage =
     val g = raw
     val i = at
-    val rest = timerCancelled(withSlot(if (g.nextElemOwner == i) withoutHeldElement(g) else g, i, SUB_CLOSED), i)
-    if (g.eagerCancel or g.downstreamClosed or g.upstreamClosed) completed(rest) else rest
+    completed(timerCancelled(withSlot(if (g.nextElemOwner == i) withoutHeldElement(g) else g, i, SUB_CLOSED), i))
 
   // Slot 1 first, so that slot 0 can hold an element meanwhile.
   action substreamCancel: bool = all {
-    s.waiting == -1 or s.downstreamClosed,
+    s.waiting == -1 or s.downstreamClosed, s.opMode == 0 or s.eagerCancel,
     val i = if (s.sub1 != SUB_CLOSED and s.waiting != 1) 1 else 0
     all {
       slot(s, i) != SUB_CLOSED, slot(s, i) != SUB_TIMED_OUT, s.waiting != i,
@@ -461,11 +463,12 @@ module substream_groupby_split_contract {
     goesTo(OnUpstreamFinish, after),
   }
 
-  // `:466`, `:637-640`: the open substreams outlive `out`.
+  // `:466`, `:637-640`: the open substreams outlive `out`. A split keeps going only for a first element.
   action onMasterDownstreamCancel: bool = all {
     not(s.downstreamClosed), s.waiting == -1,
     goesTo(OnMasterDownstreamCancel,
-      if (activeCount(s) == 0) completed(s) else { ...s, keepGoing: true, outPulled: false, downstreamClosed: true }),
+      if (activeCount(s) == 0) completed(s)
+      else { ...s, keepGoing: s.opMode == 0 or s.keepGoing, outPulled: false, downstreamClosed: true }),
   }
 
   action onUpstreamFailureAbort: bool = all { not(s.upstreamClosed), goesTo(OnUpstreamFailureAbort, failed(s)) }

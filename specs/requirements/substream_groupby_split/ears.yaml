@@ -21,7 +21,7 @@ requirements:
 - id: EARS-SGS-003
   parent: SRS-SGS-001
   pattern: event_driven
-  text: 上流失敗・サブストリーム eagerCancel・またはマスター閉鎖後の最終サブストリームキャンセルが発生したとき、ステージは全稼働サブストリームと保持要素を解放して終了しなければならない。
+  text: 上流失敗・サブストリーム eagerCancel・または GroupBy のマスター閉鎖後の最終サブストリームキャンセルが発生したとき、ステージは全稼働サブストリームと保持要素を解放して終了しなければならない。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462-467
