@@ -665,6 +665,18 @@ const PLAYED: [&str; 14] = [
 ];
 
 #[test]
+fn dispatcher_shutdown_does_not_add_an_fsm_timer() {
+  let mut world = World::new(0, None);
+  world.start("a", false);
+  assert_eq!(world.see(false).named, BTreeSet::from([0]));
+
+  world.tell(Event::Stop { replies: false });
+  assert!(!world.is_alive());
+  assert_eq!(world.see(false).named, BTreeSet::new());
+  assert!(world.state_timeouts().is_empty());
+}
+
+#[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn fsm_timing_replays_random_walks() {
   play_walks(Replay::default());
