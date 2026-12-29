@@ -2,9 +2,9 @@
 
 [English](unified-actor-system-api.md) | 日本語
 
-状態：2026-12-29 にオーナーが承認（#3601）。この文書の内容は、まだ何も実装していない。
+オーナーは 2026-12-29 に D1 から D5 までを承認した（#3601）。以降の節では、その実装と検証の方法を提案する。API はまだ実装していない。
 
-アプリケーションは、どの実行アダプタでも同じ書き方でアクターシステムを起動する。`ActorSystem::create` か `ActorSystem::create_with_setup` を呼び、ランタイムは setup として渡し、戻り値として `ActorSystem` を受け取る。Classic の API（`fraktor-actor`）と Typed の API（`fraktor-actor-typed`）のどちらも、`std`、`tokio`、`embassy`、`wasm`、手動のランタイムと、独自の `ShardBoundary` ポートで同じ形になる。
+アプリケーションは、どの実行アダプタでも同じ書き方でアクターシステムを起動する。`ActorSystem::create` か `ActorSystem::create_with_setup` を呼び、ランタイムは setup として渡し、起動に成功すると `Ok(system)` を受け取る。Classic の API（`fraktor-actor`）と Typed の API（`fraktor-actor-typed`）のどちらも、`std`、`tokio`、`embassy`、`wasm`、手動のランタイムと、独自の `ShardBoundary` ポートで同じ形になる。
 
 いまはアダプタごとに書き方が違う。`std` の `TypedActorBundle::create` は guardian の behavior を受け取るが、default dispatcher は呼び出し側が動かす。Tokio の `spawn_system` はシステムをドライバのタスクへ move し、`ActorSystem` の代わりに `SpawnedActorSystem` を返す。`TypedActorBundle::spawn_on_tokio` が起動するのは guardian でなく子アクターである。
 
@@ -22,7 +22,7 @@
 | D4 | `SystemDropDecision` と `SystemRunner::classify` を `fraktor-actor-domain` に置き、すべての入力について Lean 4 で証明する。非同期ランタイムの中で `ActorSystem` を drop したときは、終了処理を引き渡し、ワーカースレッドをブロックしない。この動作は `docs/pekko-differences/2778-drop-of-a-system.yaml` に `(2026-12-29, #3601)` を引用して記録する。 |
 | D5 | boundary を受け取るコンストラクタ（`ActorSystem::new` と `with_setup`）と `ChannelBoundary::new()` は変えない。ランタイムを選ぶ setup を一緒に渡すと、`ConfigurationError` で拒否する。バックグラウンドで動くシステムで `run_until_idle()` か `run_one()` を呼ぶと、`ManualRuntimeSetup` を案内するメッセージで panic する。 |
 
-**前提の確認。** この設計は、すべての dispatcher がスレッドプールで動くシステムなら、誰も動かさなくても最後まで進むことを前提にしている。PR-4a では、最初に `unattended_progress_mbt_test` でこの前提を確かめる。最後まで進めないと分かったときに限り、PR-4a は Plan B（8 節）を採る。公開 API はどちらでも同じである。
+**前提の確認。** この設計は、すべての dispatcher がスレッドプールで動くシステムなら、誰も動かさなくても最後まで進むことを前提にしている。PR-4a では、最初に `unattended_progress_mbt_test` でこの前提を確かめる。PR-6a では同じテストに `StdRuntimeSetup` を追加する。ドライバが必要と分かったランタイムには、その PR で Plan B（8 節）を適用する。公開 API はどちらでも同じである。
 
 ## 2. Pekko の動作
 
@@ -61,10 +61,11 @@ use std::time::Duration;
 
 use fraktor_actor::adaptor::StdRuntimeSetup;
 
-fn main() {
-  let system = ActorSystem::create_with_setup(hello_world(), "main", StdRuntimeSetup);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+  let system = ActorSystem::create_with_setup(hello_world(), "main", StdRuntimeSetup)?;
   system.tell("World".into());
   system.when_terminated().await_result(Duration::from_secs(10));
+  Ok(())
 }
 ```
 
@@ -74,14 +75,15 @@ Tokio では次のように書く。
 use fraktor_actor::adaptor::TokioRuntimeSetup;
 
 #[tokio::main]
-async fn main() {
-  let system = ActorSystem::create_with_setup(hello_world(), "main", TokioRuntimeSetup::current());
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+  let system = ActorSystem::create_with_setup(hello_world(), "main", TokioRuntimeSetup::try_current()?)?;
   system.tell("World".into());
   system.when_terminated().await;
+  Ok(())
 }
 ```
 
-2 つのプログラムで違うのは、setup と終了の待ち方だけである。PR-6b の後は `std` が既定になり、`ActorSystem::create(hello_world(), "main")` で 1 つ目のプログラムと同じシステムが起動する。それまでは、サンプルとガイドで `StdRuntimeSetup` を明示する。
+2 つのプログラムで違うのは、setup と終了の待ち方だけである。PR-6b までは `StdRuntimeSetup` を明示する。PR-6b の後は、`std` のバンドルをリンクしたバイナリなら `ActorSystem::create(hello_world(), "main")?` で同じランタイムを選べる（4.1 節）。
 
 サンプルとガイドでは、必ず `when_terminated` を待つ。`tell` の直後にシステムを drop すると、メッセージが処理されないことがある。終了処理はシステムメッセージを使い、システムメッセージは通常のメッセージより先に処理されるためである。Pekko でも、`tell` の直後に `terminate()` を呼ぶと同じことが起きる。
 
@@ -92,20 +94,19 @@ Typed は `crates/actor-typed/kernel/src/actor_system.rs` に置く。
 ```rust
 impl<T: Send + 'static> ActorSystem<T> {
   /// Typed ActorSystem.scala:265-266
-  pub fn create(guardian_behavior: Behavior<T>, name: &str) -> Self;
+  pub fn create(guardian_behavior: Behavior<T>, name: &str) -> Result<Self, ExtensionError>;
 
   /// Typed ActorSystem.scala:284-285
   pub fn create_with_setup(
     guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>,
-  ) -> Self;
+  ) -> Result<Self, ExtensionError>;
 
   /// Typed ActorSystem.scala:247-253
   pub fn create_with_setup_and_props(
     guardian_behavior: Behavior<T>, name: &str,
     setup: impl Into<ActorSystemSetup>, guardian_props: impl Into<Props>,
-  ) -> Self;
+  ) -> Result<Self, ExtensionError>;
 
-  /// Returns a startup failure as a value.
   pub fn try_create_with_setup(
     guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>,
   ) -> Result<Self, ExtensionError>;
@@ -117,19 +118,20 @@ Classic は `crates/actor/kernel/src/kernel/actor/actor_system/startup.rs` に�
 ```rust
 impl ActorSystem {
   /// Classic ActorSystem.scala:201
-  pub fn create(name: &str) -> Self;
+  pub fn create(name: &str) -> Result<Self, ConfigurationError>;
 
   /// Classic ActorSystem.scala:207
-  pub fn create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Self;
+  pub fn create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ConfigurationError>;
 
-  /// Returns a startup failure as a value.
   pub fn try_create_with_setup(
     name: &str, setup: impl Into<ActorSystemSetup>,
   ) -> Result<Self, ConfigurationError>;
 }
 ```
 
-起動に失敗すると、`create*` は panic し、`try_create_with_setup` はエラーを返す。カーネルには `impl<S: Setup> From<S> for ActorSystemSetup` を追加するので、setup は 1 つだけでも、`.and(...)` でつないだ複数でも渡せる。Pekko には `BootstrapSetup` を受け取るオーバーロードもあるが（Typed の `ActorSystem.scala:291-292`、Classic の `ActorSystem.scala:213-214`）、`BootstrapSetup` は `Setup` なので、専用の関数は要らない。
+`try_create_with_setup` を含む新しいコンストラクタは、すべて同じ起動処理でエラーを返す。Classic では `ConfigurationError` を返す。Typed では `ExtensionError` を返し、設定エラーは `try_with_guardian_init` と同じ方法で変換する（`crates/actor/kernel/src/kernel/actor/actor_system/guardians.rs:79-90`）。起動前に名前と guardian の初期 behavior を検証する。入力に誤りがある場合や、ランタイムの選択、準備、初期化に失敗した場合は `Err` を返す。起動途中のシステムは、エラーを返す前に終了処理を始める（5.4 節）。
+
+カーネルには `impl<S: Setup> From<S> for ActorSystemSetup` を追加するので、setup は 1 つだけでも、`.and(...)` でつないだ複数でも渡せる。Pekko には `BootstrapSetup` を受け取るオーバーロードもあるが（Typed の `ActorSystem.scala:291-292`、Classic の `ActorSystem.scala:213-214`）、`BootstrapSetup` は `Setup` なので、専用の関数は要らない。
 
 Pekko の `Config` に当たるものは、これまでどおり型付きの setup である（`crates/actor-typed/kernel/src/actor_system.rs:103-106`）。HOCON の読み込みは、この設計に含めない。
 
@@ -154,7 +156,7 @@ Pekko の `Config` に当たるものは、これまでどおり型付きの set
 
 | 削除するもの | 置き換え |
 |---|---|
-| `spawn_system`、`SpawnedActorSystem` | `ActorSystem::create_with_setup(name, TokioRuntimeSetup::new(handle))` |
+| `spawn_system`、`SpawnedActorSystem` | `ActorSystem::create_with_setup(name, TokioRuntimeSetup::new(handle))?` |
 | `TypedActorBundle::create`、`TypedActorBundle::create_with_setup` | `ActorSystem::create`、`ActorSystem::create_with_setup` |
 | `TypedActorBundle::spawn_on_tokio` | guardian の中で `ctx.spawn` を呼ぶ |
 | `ActorSystem::drive_async(self, ..)`、`DrivenSystem` | `SystemDriver`（4.3 節） |
@@ -163,6 +165,8 @@ Pekko の `Config` に当たるものは、これまでどおり型付きの set
 `spawn_on_tokio` はアクターを `/user` の子として起動していたので、そのアクターが止まってもシステムは動き続けた。新しい API ではアクターが guardian になり、Pekko と同じく、guardian が止まるとシステムも終わる。
 
 boundary を受け取るコンストラクタは、多くのテストが使っているので残す。`create*` はこれらを呼ばない。どちらも内部の起動関数（`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:238`、`crates/actor-typed/kernel/src/actor_system.rs:196`）を共有し、ランタイムを選ぶ setup を拒否するのは、boundary を受け取る公開コンストラクタだけである。
+
+いまの `try_start` は、呼び出し元に戻る前に公開メソッド `run_until_idle()` を呼び、dead letter listener と event stream unsubscriber の初期処理を済ませる（`startup.rs:375-385`）。PR-1 でこの処理を非公開のメソッドに移す。手動モードと boundary を明示した場合は、これまでどおりシステムを返す前に起動時の処理を済ませる。`std` と Tokio のランタイムでは各 dispatcher のプールに任せる。Classic でも Typed でも、起動時に公開の手動実行メソッドを呼ばない。Typed は Classic の起動に成功してから `GuardianStart` を 1 回だけ送る（Typed の `ActorSystem.scala:321-324`）。
 
 `ChannelBoundary::new()` の意味は変えず、呼び出し側がシステムを動かす。これを使うテストは編集しなくてよい。上記のコミットで `git grep -l 'ChannelBoundary::new' | wc -l` を実行すると、文書とサンプルも含めて 710 ファイルになる。
 
@@ -182,15 +186,32 @@ pub trait SystemRuntime: Send + Sync {
 
 pub struct PreparedRuntime { boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup }
 
+impl PreparedRuntime {
+  pub fn new(boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self {
+    Self { boundary, setup }
+  }
+}
+
 pub trait Setup: Any + Send + Sync + fmt::Debug {
   /// The runtime that this setup selects, if any.
   fn system_runtime(&self) -> Option<&dyn SystemRuntime> { None }
 }
 ```
 
+Embassy や Wasm のようにカーネルの外で `SystemRuntime` を実装する場合は、既定の設定を加えて `Ok(PreparedRuntime::new(boundary, setup))` を返す。フィールドは非公開のままにする。
+
 **`ActorSystemSetup` が持つランタイムは 1 つまでとする。** マップのキーは具象型なので（`crates/actor/kernel/src/kernel/actor/setup/actor_system_setup.rs:39-41`）、そのままでは `StdRuntimeSetup` と `TokioRuntimeSetup` を両方入れられてしまう。そこで `with_setup` は、ランタイムを選ぶ setup を受け取ると、先に入っていたランタイムを取り除いてから追加する。`from_setups` も同じ規則に従う。後から入れたランタイムが残るので、同じクラスの setup に対する Pekko の規則を、すべてのランタイムに広げた形になる。テストでは、本番用の setup に `.and(ManualRuntimeSetup::new())` を付ければランタイムを差し替えられる。
 
 **既定のランタイムはリンク時に登録する。** カーネルは `no_std` なので、`std` のランタイムを名前で参照できない。そこで、`LIBRARY_EXTENSIONS`（`crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:43-49`）と同じ作りの `linkme::distributed_slice` を `DEFAULT_RUNTIMES` という名前で宣言する。PR-6b で `fraktor-actor` の `std` feature が登録するものが、唯一の要素になる。`tokio` feature を有効にしても既定は変わらない。依存先のどれかが feature を有効にしただけで、既存のプログラムの動作が変わってはいけないからである。`LIBRARY_EXTENSIONS` は `wasm32-unknown-unknown` には存在せず、`DEFAULT_RUNTIMES` もそれに合わせる。このターゲットには既定のランタイムがない。
+
+カーネルの型しか使わないプログラムでは、バンドルを明示的にリンクする。対応する依存クレートの `std` を有効にし、`ActorSystem` は定義元から import する（D1）。
+
+| API | 型の import | バンドルのリンク |
+|---|---|---|
+| Classic | `use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;` | `use fraktor_actor as _;` |
+| Typed | `use fraktor_actor_typed_kernel::actor_system::ActorSystem;` | `use fraktor_actor_typed as _;` |
+
+Typed のバンドルは `fraktor-actor` をリンクする（`crates/actor-typed/bundle/src/lib.rs`）。PR-6b で `TypedActorBundle` を削除した後も、このリンクを残す。
 
 どれを使うかは、`fraktor-actor-domain` の純粋関数 `RuntimeChoice` が決める。
 
@@ -225,7 +246,12 @@ pub trait Setup: Any + Send + Sync + fmt::Debug {
 
 `DefaultDispatcherDecision` 自体は残る。ワーカーが 2 つ以上あれば、アクターはこれまでどおりランタイムのワーカーで動く。
 
-**Tokio のランタイムがシステムより先に終わる場合。** ランタイムのワーカーで動く executor は、ランタイムが終わるとワーカーを失う。いまの `RunQueue::leave` は、そのときにキューを閉じて残りのタスクを捨てる（`crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs:163-176`）。すると `/user` の子が止まれず、システムは期限まで待つことになる。新しい設計では、`leave` が `shutdown()` の呼び出しが済んでいるかを確かめる。済んでいなければ、最後のワーカーが救済スレッドを 1 本起動し、残りのタスクと以後のタスクをすべてそのスレッドで実行する。スレッドを起動できなければ、いまと同じ動作になる。
+**Tokio のランタイムが先に終わる場合。** いまは最後のワーカーが `RunQueue::leave` を呼ぶと、キューを閉じて残りのタスクを捨てる（`crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs:163-176`）。PR-3 では、ワーカーがキューを離れるまでの処理を次のように分ける。
+
+- `RunOnWorkers` では、[Tokio の終了時](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Runtime.html#shutdown)にワーカーの future が drop される。各ワーカーの `Worker::drop` が `leave` を呼ぶ（`crates/actor/adaptor-tokio/src/dispatcher/worker.rs:118-120`）。
+- `RunOnEnteredThreads` では、専用スレッドが [`Handle::enter`](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Handle.html#method.enter) でランタイムのコンテキストに入る。スレッドを所有するのは executor である。終了を通知するため、`on_threads` はキューへの弱参照を持つガードを作り、待機する Tokio タスクに渡す。最初の poll より前にキャンセルされても通知できるよう、ガードはタスクの起動前に用意する。ガードが drop されると、専用スレッドのワーカーに終了を指示し、待機中のワーカーを起こす。各ワーカーは実行中の処理を終え、新たなタスクを取らずにキューを離れる。救済用にキューは開いたままにする。
+
+どちらの場合も、キューが開いていれば、最後のワーカーがキューのロックを保持したまま救済スレッド 1 本の起動を予約する。ロックを放してから起動し、残りのタスクと以後のタスクを Tokio に頼らず実行する。executor の `shutdown()` が先なら、キューを閉じてからガードのタスクをキャンセルする。ガードは閉じたキューには何もしない。ワーカーは受け付けたタスクを実行してから終了し、救済スレッドは起動しない。救済スレッドを起動できなければ、これまでどおり `leave` がキューを閉じて残りのタスクを解放する。
 
 ### 4.3 ドライバは弱参照だけを持つ
 
@@ -236,7 +262,7 @@ pub trait Setup: Any + Send + Sync + fmt::Debug {
 ```
 
 ```rust
-let system = ActorSystem::create_with_setup(guardian(), "main", EmbassyRuntimeSetup::new(host));
+let system = ActorSystem::create_with_setup(guardian(), "main", EmbassyRuntimeSetup::new(host))?;
 let mut pump = EmbassyPump::attach(&system)?;
 // In the host task
 while pump.pump().is_pending() {
@@ -265,31 +291,32 @@ while pump.pump().is_pending() {
 
 ### 5.2 `SystemDropDecision`
 
-まず `SystemRunner::classify` が、システムを動かしているものを判定する。ドライバが付いていれば `Host` になる。ドライバがなく、すべての dispatcher がプールで動き、終了処理も呼び出しスレッドの外で進むなら `Pool` になる。それ以外は `Caller` になる。ポンプを付けていない Embassy のシステムは `Caller` なので、存在しないドライバに終了処理を引き渡すことはない。
+`SystemRunner::classify` は、誰が終了処理を完了できるかを判定する。ドライバが付いていれば `Host` になる。ドライバがなく、すべての dispatcher がプールで動き、呼び出しスレッドの外で終了できれば `Pool` になる。それ以外は呼び出し側が動かす。呼び出し側が待てない場合やシステム自身の処理中なら、実行ホストに終了処理を 1 回だけ依頼する。ホストが予約を受け付けた場合に限り `Host` とする。誰も引き受けられなければ `Caller` になる。たとえば、まだ接続していない Embassy のポンプには引き渡せない。
 
 | `runner` | `caller_may_block` | `inside_own_work` | 判定 |
 |---|---|---|---|
-| `Caller` | 任意 | 任意 | `DriveHere`：drop したスレッドが、進められるところまで終了処理を進める |
+| `Caller` | `true` | `false` | `DriveHere` で期限まで終了処理を進める |
+| `Caller` | `false` | 任意 | `DriveHere` でブロックせずにできる後始末だけを行う |
+| `Caller` | `true` | `true` | `DriveHere` でブロックせずにできる後始末だけを行う |
 | `Pool` | `true` | `false` | `WaitForPool`：`close()` と同じ期限まで待つ |
 | `Pool` | `true` | `true` | `HandOver` |
 | `Pool` | `false` | 任意 | `HandOver` |
 | `Host` | 任意 | 任意 | `HandOver` |
 
-`HandOver` は終了処理を始め、既存の `self_keep_alive` フィールド（`crates/actor/kernel/src/kernel/executor/executor_value.rs:454, 6670`）に強参照を入れてすぐに戻る。終了処理が終わると、このフィールドは空になる。
+`HandOver` は終了を要求し、既存の `self_keep_alive` フィールド（`crates/actor/kernel/src/kernel/executor/executor_value.rs:454, 6670`）に executor の強参照を保存して戻る。強参照を保存してから、終了処理を引き受けた側を起こす。終了処理の完了時や強制解放時に強参照を外す。ホストが処理を拒否した場合は、終了を待たず、呼び出し元で利用者のコールバックを実行せずに、残った処理と強参照を解放する（5.4 節）。
 
-- `caller_may_block` は、新しいメソッド `ShardBoundary::may_block_caller()` から得る。既定値は `true` である。`TokioBoundary` は、Tokio のランタイムに入っているスレッドで `false` を返す。Embassy と Wasm は `false` を返す。カーネルが Tokio を知る必要はない。
+- `caller_may_block` はシステムを作成したスレッドに関係なく、drop するスレッドで判定する。実行ホストが待機できると確認し、かつ `ShardBoundary::may_block_caller()` が許可した場合にだけ、domain が `true` と判定する。boundary 側の既定値は `true` である。非同期処理中や実行環境が不明な場合は必ず `false` とする。boundary の許可だけでは待てない。
 - `inside_own_work` は、アクターが自分のシステムを drop したときに `true` になる。カーネルは `pool_drain_decision` のために、これを既に計算している（`crates/actor/kernel/src/kernel/executor/executor_value.rs:2049-2063`）。
 
-`HandOver` はブロックしないので、`current_thread` のランタイムでも、複数ワーカーのランタイムでも、`Drop` で処理が止まることはない。`tokio::task::block_in_place` は `current_thread` のランタイムで panic するので使わない。
+バンドルは `ChannelBoundary` と `TokioBoundary` のどちらでも、現在の実行環境を調べる。`tokio` feature が有効なら、[`Handle::try_current()`](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Handle.html#method.try_current) の成功で `block_on` や起動したタスクを含む Tokio の実行環境を判別する。待機が可能だと確認できるのは、呼び出しスレッドを管理するホストだけである。確認できず、判別手段がないか取得に失敗した場合は `Unknown` とする。`std` だけでビルドした場合も同じである。Embassy と Wasm では常に待機を禁止する。カーネルにはホストの判定結果と boundary の許可の有無だけを渡す。
 
-アプリケーションには次の 2 つの影響がある。PR-9 で両方を利用者向けの文書に書く。
+たとえば、Tokio タスクが `StdRuntimeSetup` で起動したプール上のシステムを drop すると、`Pool` かつ `caller_may_block == false` になる。アプリケーションがバンドルの `tokio` feature を有効にせずに Tokio を使う場合も、`Drop` は `HandOver` を選ぶ。同期処理で終了を明示的に待つには `close()` を使う。
 
-- `post_stop` が実行される前にプロセスが終了することがある。Pekko では、デーモンでないスレッド（`daemonic = off`、`reference.conf:86`）が JVM を終了させない。非同期のプログラムは `system.when_terminated().await` で終える。この違いは PR-2 で `2778-drop-of-a-system.yaml` に記録する。
-- `StdRuntimeSetup` で起動したシステムは Tokio を知らない。Tokio のタスクの中で drop すると、終了を待つ間ワーカーをブロックする。Tokio のプログラムでは `TokioRuntimeSetup` を使う。
+`HandOver` の後、`post_stop` が実行される前にプロセスが終了することがある。Pekko では、デーモンでないスレッド（`daemonic = off`、`reference.conf:86`）が JVM を終了させない。非同期のプログラムでは終了前に `system.when_terminated().await` で完了を待つ。この違いを PR-2 で `2778-drop-of-a-system.yaml` に記録し、PR-9 でガイドに書く。
 
 ### 5.3 所有者とドライバが同時にいなくなる場合
 
-所有者がドライバの有無を確かめてから引き渡すまでの間に、ドライバがいなくなることがある。確認と引き渡しが別々の処理だと、システムは誰にも終わらせてもらえずに残り続ける。そこで、どちらの側も既存のロック `Executor::inner` の 1 つのクリティカルセクションの中で決める。所有者は、その時点でドライバが付いていれば引き渡し、付いていなければ `DriveHere` を選ぶ。`SystemDriver::drop` は、同じセクションで自分がいなくなったことを記録し、入っている強参照を取り出す。終了処理とシステムの drop は、ロックを放してから行う。
+所有者は既存のロック `Executor::inner` を 1 回取得し、ドライバの有無の確認と強参照の引き渡しをまとめて行う。既にドライバが外れていれば、ドライバなしで 5.2 節の判定を行う。`SystemDriver::drop` は同じロックを取得し、ドライバを外して保存済みの強参照を取り出す。ロックを放した後、残りの終了処理に同じ規則を適用する。どちらもロックを保持したまま相手を待ったり、ホストを呼んだりしない。
 
 ### 5.4 ほかの終了経路
 
@@ -299,6 +326,7 @@ PR-2 では、通常の drop だけでなく、システムが終わる経路を
 - 作成後に、拡張の準備、logger、provider のどれかで起動に失敗したシステム（`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:348-371`）
 - root guardian が失敗したシステム
 - 期限を過ぎて、バックグラウンドで終了処理を続けるシステム
+- 最後のドライバが外れた後にホストが終了処理を拒否したシステム
 
 ## 6. 手動モード
 
@@ -307,7 +335,11 @@ PR-2 では、通常の drop だけでなく、システムが終わる経路を
 - `ManualRuntimeSetup::new()` は、いまの `ChannelBoundary::new()` と同じ動作をする。scheduler は専用のスレッドで動く。
 - `ManualRuntimeSetup::with_clock(clock)` は scheduler のスレッドを起動しない。タイマーも呼び出し側の呼び出しの中でだけ進むので、手動の時計を渡せば時間も決定的になる。
 
-バックグラウンドで動くシステムで `run_until_idle()` や `run_one()` を呼ぶと panic する。バックグラウンドで動くシステムとは、作成に使ったランタイムが、呼び出し側に頼らずに動かすシステムを指す。`StdRuntimeSetup` か `TokioRuntimeSetup` で作ったシステムと、ドライバを付けたシステムがこれに当たる。boundary を明示して作ったシステムは、default dispatcher に executor を登録していてもこれに当たらず、2 つのメソッドはこれまでどおり使える。何もせずに戻ると、テストが処理の終わる前に結果を確かめ、偶然成功してしまうことがあるためである。`SystemDriver` と、待っている `Drop` が内部で進めるステップは、この 2 つのメソッドを通らない。
+D5 では、`run_until_idle()` と `run_one()` は呼び出し側がシステムを動かす場合に使う。`StdRuntimeSetup` や `TokioRuntimeSetup` で作成したシステム、またはドライバが付いたシステムでこの公開メソッドを呼ぶと、`ManualRuntimeSetup` を案内するメッセージで panic する。何もせずに戻ると、処理が終わる前にテストが偶然成功することがある。boundary を明示した場合は、setup で default dispatcher に executor を登録していても、これまでどおり使える。
+
+設定に応じてランタイムを選ぶ場合は、`run_until_idle_checked() -> Result<(), ManualRuntimeRequired>` か `run_one_checked() -> Result<bool, ManualRuntimeRequired>` を使える。バックグラウンドで動くシステムでは、処理を始める前に `Err(ManualRuntimeRequired)` を返す。エラーは `ManualRuntimeSetup` を案内する。どちらの形式でも同じ判定を使い、手動で処理している間はドライバを接続できないようにする。
+
+起動処理（3.4 節）、`SystemDriver`、`close()`、ドライバを接続した待機処理、`Drop` は、公開の手動実行メソッドを呼ばない。担当する処理だけを非公開のメソッドで進める。`crates/actor/kernel/src/kernel/actor/actor_system/blocking/waits.rs:67-68` の `self.run_one()` の呼び出しを置き換え、プールで動くシステムの `close()` は終了を待つだけにする。
 
 `ActorTestKit` は、渡された setup のランタイムを使う。setup がランタイムを選んでいなければ `ManualRuntimeSetup` を使うので、既存のテストは決定的なままである。
 
@@ -321,7 +353,7 @@ PR-2 では、通常の drop だけでなく、システムが終わる経路を
 
 Plan B を採るのは、前提の確認に失敗したとき、つまり、すべての dispatcher がプールで動くシステムにもドライバの必要な処理が残っていたときだけである。その場合、ランタイムは `SystemDrive` をバックグラウンドで起動する。`SystemDrive` は `SystemDriver` と同じく弱参照しか持たないので、`ActorSystem` を所有するのはアプリケーションのままである。
 
-公開 API と、D3、D4、D5 の決定は変わらない。非同期ランタイムの中の `Drop` も、やはり待たない。PR-4a には、ドライバが必要だった処理と、それを示したテストの名前を記録する。
+公開 API と、D3、D4、D5 の決定は変わらない。非同期ランタイムの中の `Drop` も、やはり待たない。Plan B を採る PR には、ドライバが必要だった処理と、それを示したテストの名前を記録する。
 
 ## 9. 検証
 
@@ -338,7 +370,7 @@ Plan B を採るのは、前提の確認に失敗したとき、つまり、す�
 
 `system_driver_lifetime_boundary.qnt` の不変条件は次のとおりである。
 
-- `noStrandedSystem`：強参照で残しているシステムには、終了処理を終わらせるプールかドライバがある。
+- `noStrandedSystem`：強参照を保持するシステムでは、プール、接続中のドライバ、ホストが引き受けたジョブのいずれかが終了処理を完了する。
 - `ownerNeverWaitsOnSelf`：ランタイムやアクターの中で drop しても待たない。
 - `driverHoldsNoSystem`：ドライバだけではシステムは残らない。
 - `rootFailureStaysOpen`：`/` が失敗した後、`when_terminated` は完了しない。
@@ -351,17 +383,17 @@ Plan B を採るのは、前提の確認に失敗したとき、つまり、す�
 | リプレイ | 実行するもの | 負例 |
 |---|---|---|
 | `unattended_progress_mbt_test` | 1 ワーカーと 4 ワーカーの Tokio、および `std`。テストはシステムを一度も動かさない。PR-4a の最初に、dispatcher をプールで動かすシステムで実行し、PR-6a で `StdRuntimeSetup` の場合を追加する。 | `runs_default_dispatcher()` が `false` を返す：メッセージが 1 つも処理されない |
-| `actor_system_creation_mbt_test` | 利用できるランタイムでの `create_with_setup` | 先に入れたランタイムが残る、または guardian が 2 回起動する |
+| `actor_system_creation_mbt_test` | Classic と Typed の起動、不正な入力、すべてのランタイム選択を試す。手動モードで起動時の処理が完了すること、プールでの起動と `close()` が公開の手動実行メソッドを呼ばないことを確かめる。Rust の境界で D5 の panic とエラーを返す形式を別々に試す。 | 先に入れたランタイムが残る、guardian が 2 回起動する、起動失敗で panic する、または起動中や `close()` 中に公開メソッドが手動実行を拒否する |
 | `system_driver_lifetime_mbt_test` | テスト用のホストで動かす `EmbassyPump` と `WasmPump` | いなくなるドライバが強参照を捨てる、または強制解放がドライバを起こさない |
-| `system_drop_mbt_test` | ランタイムの外、`block_on` の中、タスクの中、`receive` の中での drop と、5.4 節の経路 | drop が常に待つ |
-| `tokio_dispatcher_boundary.qnt` の既存のリプレイ | システムより先にランタイムを終わらせる | 救済スレッドが起動しない：アクターが止まらない |
+| `system_drop_mbt_test` | ランタイム外、`receive` 内、Tokio の `block_on` とタスク内で drop する。Tokio は 1 ワーカーと複数ワーカーを試す。PR-6a ではバンドルの `tokio` feature の有無にかかわらず `StdRuntimeSetup` でも試す。5.4 節の経路も含める。 | 同じランタイムでしか再開できない `post_stop` をワーカーが待つ、または引き渡しを拒否されても強参照が残る |
+| `tokio_dispatcher_boundary.qnt` の既存のリプレイ | `RunOnWorkers` と `RunOnEnteredThreads` の両方で先に Tokio を終了し、キューに残っていた停止メッセージと後続の停止メッセージを各 1 回処理することを確かめる。executor を先に終了する場合も試す。 | ガードが専用スレッドのワーカーを起こさない、最後のワーカーが停止メッセージを捨てる、または通常の終了時に救済スレッドを起動する |
 
 ### 9.3 Lean 4
 
 証明はすべての入力を対象とし、境界の入力を除く仮定を置かない。定理は、抽出したコードの言い換えにせず、4.1 節と 5.2 節の表から書く。
 
 - `RuntimeChoice`：4.1 節の 6 行を、登録された既定の数がいくつの場合についても証明する。拒否以外の結果は、ランタイムをちょうど 1 つ指す。
-- `SystemDropDecision`：判定の 12 通りの入力について `waits_iff`、`never_waits_in_runtime`、`hand_over_has_runner`、`caller_drives_here` を証明する。`classify` の 8 通りの入力については、結果ごとに `iff` の定理を証明する。
+- `SystemDropDecision` では 12 通りの入力について `waits_iff`、`never_waits_in_runtime`、`hand_over_has_runner`、`caller_drives_here` を証明する。`classify` の 8 通りの入力については、結果ごとに `iff` の定理を証明する。別に、ホストの実行環境と boundary の許可の全組み合わせについて、待機できると確認して許可を得た場合にだけ `caller_may_block` が真になることを証明する。両者から、非同期処理中や実行環境が不明な場合は `WaitForPool` を選ばず、`DriveHere` でも待たないことを導く。実際のホストが正しい実行環境を通知することはリプレイで確かめる。
 - `DefaultDispatcherChoice`（更新）：`RunOnWorkers` になるのは、ワーカーが 2 つ以上のとき、かつそのときに限る。0 と最大値も含める。
 
 setup が持つランタイムは 1 つまで、という規則は trait オブジェクトのマップに依存する。そのため Lean の対象にせず、Quint とプロパティベーステストで確かめる。
@@ -372,10 +404,10 @@ setup が持つランタイムは 1 つまで、という規則は trait オブ�
 |---|---|
 | dispatcher をすべてプールで動かすシステムが、`tell`、`ask` の期限切れ、receive timeout、`terminate()`、終了コールバックを、誰も動かさずに終えられること（前提の確認） | PR-4a |
 | `impl<S: Setup> From<S> for ActorSystemSetup` が、標準の包括的な `From` の実装と衝突せずにコンパイルできること | PR-1 |
-| `current_thread` と複数ワーカーのどちらのランタイムでも、終了時に残りのワーカーが drop され、`RunQueue::leave` が呼ばれること | PR-3 |
+| `current_thread` と 1 ワーカーのマルチスレッド版では、最初の poll より前でもガードのタスクをキャンセルすると専用スレッドが終了すること。2 ワーカー以上ではワーカーの future が drop されること。どちらも executor が開いていれば、最後の `RunQueue::leave` が救済スレッドを 1 本だけ起動すること。 | PR-3 |
 | `RunOnEnteredThreads` のときに `uses_async_pool_for_drop` が `true` になること | PR-3 |
 | 1 ワーカーの Tokio で多数のアクターを作るコストの、変更前と変更後の値。#2321 は、#2446 が終わる前にアクターをスレッドへ移すと作成が遅くなると報告している。 | PR-3 |
-| `ActorSystem::create` だけを使うプログラムには、バンドルのクレートの名前が出てこない。その場合 Rust はバンドルをリンクしないので、`use fraktor_actor_typed as _;` が必要になる。ガイドにこの行を載せる。 | PR-6b |
+| 4.1 節の import を使い、setup を明示しない Classic と Typed のバイナリを別々に実行する。どちらの `create` でも `std` の既定が 1 件だけ見つかること。ガイドには両方のリンク方法を載せる。 | PR-6b |
 
 ## 10. PR の順序
 
@@ -385,12 +417,12 @@ setup が持つランタイムは 1 つまで、という規則は trait オブ�
 |---|---|---|
 | PR-0 | この文書 | |
 | PR-1 | domain に `RuntimeChoice`、`SystemDropDecision` とその証明を追加する。カーネルに `SystemRuntime`、`PreparedRuntime`、`BoundaryRuntimeSetup`、`DEFAULT_RUNTIMES`、`Setup::system_runtime`、`From<S: Setup>`、コンストラクタ、`actor_system_creation_contract.qnt` とそのリプレイを追加する。domain とカーネルに分けてもよい。 | PR-0 |
-| PR-2 | `ShardBoundary::may_block_caller`、3 通りの `Drop`、ほかの終了経路、`system_drop_mbt_test`、`2778-drop-of-a-system.yaml` | PR-1 |
+| PR-2 | 呼び出し元の実行環境、`ShardBoundary::may_block_caller`、3 通りの `Drop`、ホストへの引き渡しとほかの終了経路、`system_drop_mbt_test`、`2778-drop-of-a-system.yaml` | PR-1 |
 | PR-3 | `RunOnEnteredThreads`、救済スレッド、証明の更新、性能の測定、#2298 の YAML ファイルと `CAUTION` の削除 | PR-0 |
 | PR-4a | 最初に `unattended_progress_mbt_test`、続けて `TokioRuntimeSetup` と `actor` のテストの移行 | PR-1、PR-2、PR-3 |
 | PR-4b | `edge` と `stream` のテストの移行と、`SpawnedActorSystem`、`spawn_system`、`spawn_on_tokio` の削除 | PR-4a |
 | PR-5 | `SystemDriver`、Embassy と Wasm の setup とポンプ、`system_driver_lifetime_boundary.qnt` とそのリプレイ、`drive_async(self, ..)`、`DrivenSystem`、`detached_dropper` の削除 | PR-4b |
-| PR-6a | 明示して選ぶ `StdRuntimeSetup` と `ManualRuntimeSetup`、`ActorTestKit` の対応 | PR-1、PR-2 |
+| PR-6a | 明示して選ぶ `StdRuntimeSetup` と `ManualRuntimeSetup`、`ActorTestKit` の対応。PR-4a のリプレイに `StdRuntimeSetup` を追加し、自力で終了まで進めない場合は Plan B を採る。 | PR-1、PR-2、PR-4a |
 | PR-6b | `std` の既定の登録、バックグラウンドで動く `ActorSystem::create`、`TypedActorBundle` の削除 | PR-6a、**#2446** |
 | PR-8 | 同じ guardian を使う `std` と Tokio の Typed のサンプル（`examples/examples/actor/adaptor/typed_adaptor_{std,tokio}_hello.rs`）と、Classic のサンプルの更新 | PR-4a、PR-6a |
 | PR-9 | `website/docs/user/{guides,getting-started,api-reference}` とルートの `README`（英語と日本語） | PR-8 |

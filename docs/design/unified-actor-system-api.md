@@ -2,9 +2,9 @@
 
 English | [日本語](unified-actor-system-api.ja.md)
 
-Status: approved by the owner on 2026-12-29 (#3601). Nothing in this document is implemented yet.
+The owner approved D1 through D5 on 2026-12-29 (#3601). The sections that follow propose how to implement and verify them. The API is not yet implemented.
 
-An application starts an actor system the same way on every execution adaptor. It calls `ActorSystem::create` or `ActorSystem::create_with_setup`, passes the runtime as a setup, and gets an `ActorSystem` back. This holds for the classic API (`fraktor-actor`) and the typed API (`fraktor-actor-typed`), and for the `std`, `tokio`, `embassy`, `wasm`, and manual runtimes as well as custom `ShardBoundary` ports.
+An application starts an actor system the same way on every execution adaptor. It calls `ActorSystem::create` or `ActorSystem::create_with_setup`, passes the runtime as a setup, and receives `Ok(system)` on success. This holds for the classic API (`fraktor-actor`) and the typed API (`fraktor-actor-typed`), and for the `std`, `tokio`, `embassy`, `wasm`, and manual runtimes as well as custom `ShardBoundary` ports.
 
 Today the adaptors differ. `TypedActorBundle::create` takes a guardian behavior on `std` but leaves the caller to drive the default dispatcher. On Tokio, `spawn_system` moves the system into a driver task and returns a `SpawnedActorSystem` instead of an `ActorSystem`, and `TypedActorBundle::spawn_on_tokio` starts a child actor, not a guardian.
 
@@ -22,7 +22,7 @@ The owner made these decisions on 2026-12-29 (#3601). They are final.
 | D4 | `fraktor-actor-domain` holds `SystemDropDecision` and `SystemRunner::classify`, with Lean 4 proofs over every input. Dropping an `ActorSystem` inside an async runtime hands the termination off and does not block a worker thread. `docs/pekko-differences/2778-drop-of-a-system.yaml` records this and cites `(2026-12-29, #3601)`. |
 | D5 | The constructors that take a boundary (`ActorSystem::new` and `with_setup`) and `ChannelBoundary::new()` stay as they are. They reject a setup that also selects a runtime with a `ConfigurationError`. Calling `run_until_idle()` or `run_one()` on a background-driven system panics, and the message points to `ManualRuntimeSetup`. |
 
-**Premise gate.** The design assumes that a system whose dispatchers all run on pools finishes without anyone driving it. PR-4a tests this first with `unattended_progress_mbt_test`. If the test shows that such a system cannot finish unattended, PR-4a takes Plan B (section 8), which has the same public API.
+**Premise gate.** The design assumes that a system whose dispatchers all run on pools finishes without anyone driving it. PR-4a tests this first with `unattended_progress_mbt_test`. PR-6a extends that test to `StdRuntimeSetup`. If either runtime needs a driver, its pull request implements Plan B (section 8) with the same public API.
 
 ## 2. What Pekko does
 
@@ -61,10 +61,11 @@ use std::time::Duration;
 
 use fraktor_actor::adaptor::StdRuntimeSetup;
 
-fn main() {
-  let system = ActorSystem::create_with_setup(hello_world(), "main", StdRuntimeSetup);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+  let system = ActorSystem::create_with_setup(hello_world(), "main", StdRuntimeSetup)?;
   system.tell("World".into());
   system.when_terminated().await_result(Duration::from_secs(10));
+  Ok(())
 }
 ```
 
@@ -74,14 +75,15 @@ On Tokio:
 use fraktor_actor::adaptor::TokioRuntimeSetup;
 
 #[tokio::main]
-async fn main() {
-  let system = ActorSystem::create_with_setup(hello_world(), "main", TokioRuntimeSetup::current());
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+  let system = ActorSystem::create_with_setup(hello_world(), "main", TokioRuntimeSetup::try_current()?)?;
   system.tell("World".into());
   system.when_terminated().await;
+  Ok(())
 }
 ```
 
-The two programs differ in the setup and in how they wait. After PR-6b, `std` is the default and `ActorSystem::create(hello_world(), "main")` starts the same system as the first program. Until then, examples and guides pass `StdRuntimeSetup` explicitly.
+The two programs differ in the setup and in how they wait. Until PR-6b, pass `StdRuntimeSetup` explicitly. After PR-6b, `ActorSystem::create(hello_world(), "main")?` selects the same default when the binary links the `std` bundle (section 4.1).
 
 Examples and guides always wait for `when_terminated`. If a program calls `tell` and drops the system at once, the message may stay unprocessed, because termination uses system messages and these overtake user messages. Calling `terminate()` right after `tell` has the same effect in Pekko.
 
@@ -92,20 +94,19 @@ Typed, in `crates/actor-typed/kernel/src/actor_system.rs`:
 ```rust
 impl<T: Send + 'static> ActorSystem<T> {
   /// Typed ActorSystem.scala:265-266
-  pub fn create(guardian_behavior: Behavior<T>, name: &str) -> Self;
+  pub fn create(guardian_behavior: Behavior<T>, name: &str) -> Result<Self, ExtensionError>;
 
   /// Typed ActorSystem.scala:284-285
   pub fn create_with_setup(
     guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>,
-  ) -> Self;
+  ) -> Result<Self, ExtensionError>;
 
   /// Typed ActorSystem.scala:247-253
   pub fn create_with_setup_and_props(
     guardian_behavior: Behavior<T>, name: &str,
     setup: impl Into<ActorSystemSetup>, guardian_props: impl Into<Props>,
-  ) -> Self;
+  ) -> Result<Self, ExtensionError>;
 
-  /// Returns a startup failure as a value.
   pub fn try_create_with_setup(
     guardian_behavior: Behavior<T>, name: &str, setup: impl Into<ActorSystemSetup>,
   ) -> Result<Self, ExtensionError>;
@@ -117,19 +118,20 @@ Classic, in `crates/actor/kernel/src/kernel/actor/actor_system/startup.rs`:
 ```rust
 impl ActorSystem {
   /// Classic ActorSystem.scala:201
-  pub fn create(name: &str) -> Self;
+  pub fn create(name: &str) -> Result<Self, ConfigurationError>;
 
   /// Classic ActorSystem.scala:207
-  pub fn create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Self;
+  pub fn create_with_setup(name: &str, setup: impl Into<ActorSystemSetup>) -> Result<Self, ConfigurationError>;
 
-  /// Returns a startup failure as a value.
   pub fn try_create_with_setup(
     name: &str, setup: impl Into<ActorSystemSetup>,
   ) -> Result<Self, ConfigurationError>;
 }
 ```
 
-`create*` panics on a startup failure, and `try_create_with_setup` returns it. The kernel adds `impl<S: Setup> From<S> for ActorSystemSetup`, so a caller can pass one setup alone or several joined with `.and(...)`. Pekko's overload that takes a `BootstrapSetup` (typed `ActorSystem.scala:291-292`, classic `ActorSystem.scala:213-214`) needs no separate function, because `BootstrapSetup` is a `Setup`.
+Every new constructor, including `try_create_with_setup`, uses the same fallible startup path. Classic returns `ConfigurationError`. Typed returns `ExtensionError` and reports configuration failures through the same mapping as `try_with_guardian_init` (`crates/actor/kernel/src/kernel/actor/actor_system/guardians.rs:79-90`). Validate the name and initial guardian before starting the system. Return `Err` for invalid input, runtime selection or preparation errors, and failures during initialization. Start cleanup of a partially initialized system before returning the error (section 5.4).
+
+The kernel adds `impl<S: Setup> From<S> for ActorSystemSetup`, so a caller can pass one setup alone or several joined with `.and(...)`. Pekko's overload that takes a `BootstrapSetup` (typed `ActorSystem.scala:291-292`, classic `ActorSystem.scala:213-214`) needs no separate function, because `BootstrapSetup` is a `Setup`.
 
 The typed setups keep standing for Pekko's `Config` (`crates/actor-typed/kernel/src/actor_system.rs:103-106`). Loading HOCON is not part of this design.
 
@@ -154,7 +156,7 @@ The pull request that migrates the last caller deletes the old API. There is no 
 
 | Removed | Replacement |
 |---|---|
-| `spawn_system`, `SpawnedActorSystem` | `ActorSystem::create_with_setup(name, TokioRuntimeSetup::new(handle))` |
+| `spawn_system`, `SpawnedActorSystem` | `ActorSystem::create_with_setup(name, TokioRuntimeSetup::new(handle))?` |
 | `TypedActorBundle::create`, `TypedActorBundle::create_with_setup` | `ActorSystem::create`, `ActorSystem::create_with_setup` |
 | `TypedActorBundle::spawn_on_tokio` | `ctx.spawn` inside the guardian |
 | `ActorSystem::drive_async(self, ..)`, `DrivenSystem` | `SystemDriver` (section 4.3) |
@@ -163,6 +165,8 @@ The pull request that migrates the last caller deletes the old API. There is no 
 `spawn_on_tokio` started a child of `/user`, so the system outlived that actor. With the new API the actor is the guardian, and the system ends when it stops, as in Pekko.
 
 The constructors that take a boundary stay, because many tests use them. `create*` does not call them. Both share the internal start functions (`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:238`, `crates/actor-typed/kernel/src/actor_system.rs:196`), and only the public constructors that take a boundary refuse a setup that selects a runtime.
+
+Before returning, `try_start` currently calls the public `run_until_idle()` to process the dead letter listener and event stream unsubscriber (`startup.rs:375-385`). PR-1 moves this work to a private startup step. Manual and explicit-boundary systems still drain pending startup work before publication. The `std` and Tokio runtimes leave it to the dispatcher pools. Neither classic nor typed startup calls a public drive method. Typed startup sends `GuardianStart` once, after classic startup succeeds (typed `ActorSystem.scala:321-324`).
 
 `ChannelBoundary::new()` keeps its meaning: the caller drives the system. The tests that use it need no edit. At the pinned commit, `git grep -l 'ChannelBoundary::new' | wc -l` prints 710 files, including documents and examples.
 
@@ -182,15 +186,32 @@ pub trait SystemRuntime: Send + Sync {
 
 pub struct PreparedRuntime { boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup }
 
+impl PreparedRuntime {
+  pub fn new(boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self {
+    Self { boundary, setup }
+  }
+}
+
 pub trait Setup: Any + Send + Sync + fmt::Debug {
   /// The runtime that this setup selects, if any.
   fn system_runtime(&self) -> Option<&dyn SystemRuntime> { None }
 }
 ```
 
+`SystemRuntime` implementations outside the kernel, including Embassy and Wasm, return `Ok(PreparedRuntime::new(boundary, setup))` after adding their defaults. The fields stay private.
+
 **An `ActorSystemSetup` holds at most one runtime.** The map is keyed by concrete type (`crates/actor/kernel/src/kernel/actor/setup/actor_system_setup.rs:39-41`), so `StdRuntimeSetup` and `TokioRuntimeSetup` could otherwise sit side by side. When `with_setup` receives a setup that selects a runtime, it first removes the one that is there. `from_setups` applies the same rule. The later runtime wins, which extends Pekko's rule for setups of the same class to all runtimes. A test can therefore take the production setup and add `.and(ManualRuntimeSetup::new())`.
 
 **The default runtime is registered at link time.** The kernel is `no_std` and cannot name the `std` runtime. It declares a `linkme::distributed_slice` named `DEFAULT_RUNTIMES`, built like `LIBRARY_EXTENSIONS` (`crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:43-49`). In PR-6b the `std` feature of `fraktor-actor` adds the only entry. Enabling the `tokio` feature does not change the default, because a feature that some dependency turns on must not change how an existing program runs. `LIBRARY_EXTENSIONS` does not exist on `wasm32-unknown-unknown`, and `DEFAULT_RUNTIMES` follows it. That target has no default runtime.
+
+When a program names only kernel types, link the bundle explicitly. Enable `std` on the corresponding dependency and keep importing `ActorSystem` from its defining crate (D1).
+
+| API | Import | Bundle link |
+|---|---|---|
+| Classic | `use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;` | `use fraktor_actor as _;` |
+| Typed | `use fraktor_actor_typed_kernel::actor_system::ActorSystem;` | `use fraktor_actor_typed as _;` |
+
+The typed bundle links `fraktor-actor` (`crates/actor-typed/bundle/src/lib.rs`). PR-6b keeps that link when it removes `TypedActorBundle`.
 
 The pure function `RuntimeChoice` in `fraktor-actor-domain` makes the choice:
 
@@ -225,7 +246,12 @@ Every refusal is a `ConfigurationError`. The "no runtime" message names the runt
 
 `DefaultDispatcherDecision` itself stays. With two or more workers, the actors still run on the workers of the runtime.
 
-**A Tokio runtime that ends before the system.** The executor on the workers of a runtime loses its workers when the runtime ends. `RunQueue::leave` then closes the queue and drops the remaining tasks (`crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs:163-176`), so the children of `/user` cannot stop and the system waits until its limit. In the new design, `leave` checks whether `shutdown()` was called. If it was not, the last worker starts one rescue thread that takes the remaining tasks and all later ones. If the thread cannot start, `leave` behaves as it does today.
+**When Tokio shuts down first.** Today the last worker to call `RunQueue::leave` closes the queue and discards pending tasks (`crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs:163-176`). PR-3 distinguishes two ways workers leave.
+
+- With `RunOnWorkers`, [Tokio shutdown](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Runtime.html#shutdown) drops the worker futures. Each `Worker::drop` calls `leave` (`crates/actor/adaptor-tokio/src/dispatcher/worker.rs:118-120`).
+- With `RunOnEnteredThreads`, [`Handle::enter`](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Handle.html#method.enter) gives each dedicated thread a runtime context. The executor owns those threads. To signal shutdown, `on_threads` spawns a pending Tokio task that holds a guard with a weak queue reference. Capture the guard before spawning so cancellation works even before the first poll. Dropping the guard marks the entered workers for retirement and wakes them. They finish their current calls, take no further tasks, and leave the queue open for rescue.
+
+In either case, the last worker to leave an open queue reserves one rescue thread under the queue lock and starts it after releasing the lock. It runs queued and later work independently of Tokio. If executor `shutdown()` wins the race, it closes the queue before cancelling the guard task. The guard ignores closed queues. The workers drain accepted tasks and exit without rescue. If the rescue thread cannot start, `leave` closes the queue and releases the remaining tasks as it does today.
 
 ### 4.3 Drivers hold a weak reference
 
@@ -236,7 +262,7 @@ application --owns--> ActorSystem --Arc--> Executor <--Weak-- SystemDriver <--ow
 ```
 
 ```rust
-let system = ActorSystem::create_with_setup(guardian(), "main", EmbassyRuntimeSetup::new(host));
+let system = ActorSystem::create_with_setup(guardian(), "main", EmbassyRuntimeSetup::new(host))?;
 let mut pump = EmbassyPump::attach(&system)?;
 // In the host task
 while pump.pump().is_pending() {
@@ -265,31 +291,32 @@ The driver ends in one of two ways. `DriveEnd::Terminated` means that `when_term
 
 ### 5.2 `SystemDropDecision`
 
-`SystemRunner::classify` first says who runs the system. An attached driver gives `Host`. Without a driver, a fully pooled system that ends off the calling thread gives `Pool`. Everything else gives `Caller`. An Embassy system without a pump is therefore `Caller`, and its termination is never handed to a driver that does not exist.
+`SystemRunner::classify` identifies who can finish termination. An attached driver gives `Host`. Without a driver, a fully pooled system that can terminate off the calling thread gives `Pool`. Otherwise the system is caller-driven. If that caller cannot wait or is inside its own work, request a one-shot shutdown job from the execution host. Only a confirmed reservation counts as `Host`. With no runner the result is `Caller`. For example, a system cannot hand work to an Embassy pump that has yet to attach.
 
 | `runner` | `caller_may_block` | `inside_own_work` | Decision |
 |---|---|---|---|
-| `Caller` | Any | Any | `DriveHere`: the dropping thread drives the termination as far as it goes |
+| `Caller` | `true` | `false` | `DriveHere` up to the shutdown limit |
+| `Caller` | `false` | Any | `DriveHere` for nonblocking cleanup only |
+| `Caller` | `true` | `true` | `DriveHere` for nonblocking cleanup only |
 | `Pool` | `true` | `false` | `WaitForPool`: wait up to the limit of `close()` |
 | `Pool` | `true` | `true` | `HandOver` |
 | `Pool` | `false` | Any | `HandOver` |
 | `Host` | Any | Any | `HandOver` |
 
-`HandOver` starts the termination, stores a strong reference in the existing `self_keep_alive` field (`crates/actor/kernel/src/kernel/executor/executor_value.rs:454, 6670`), and returns. The end of the termination clears the field.
+`HandOver` requests termination, keeps the executor alive through `self_keep_alive` (`crates/actor/kernel/src/kernel/executor/executor_value.rs:454, 6670`), and returns. Publish the reference before waking the runner. The runner clears it on completion or forced release. If the host refuses the job, release the remaining work without waiting, running user callbacks inline, or retaining a reference that no runner can clear (section 5.4).
 
-- `caller_may_block` comes from a new method, `ShardBoundary::may_block_caller()`, whose default is `true`. `TokioBoundary` returns `false` on a thread that has entered a Tokio runtime. Embassy and Wasm return `false`. The kernel does not have to know about Tokio.
+- Determine `caller_may_block` on the dropping thread, even if another thread created the system. The domain sets it to `true` exactly when the host confirms the caller can block and `ShardBoundary::may_block_caller()` permits it. The boundary flag defaults to `true`. An async or unknown context always gives `false`. The boundary alone cannot grant permission.
 - `inside_own_work` is `true` when an actor drops its own system. The kernel already computes this for `pool_drain_decision` (`crates/actor/kernel/src/kernel/executor/executor_value.rs:2049-2063`).
 
-`HandOver` never blocks, so neither a `current_thread` runtime nor a runtime with several workers can stall in `Drop`. `tokio::task::block_in_place` is not used, because it panics on a `current_thread` runtime.
+The bundle checks the current context for both `ChannelBoundary` and `TokioBoundary`. With the `tokio` feature, a successful [`Handle::try_current()`](https://docs.rs/tokio/1.54.1/tokio/runtime/struct.Handle.html#method.try_current) identifies a Tokio context, including `block_on` and spawned tasks. Only a host that controls the calling thread can positively identify a blocking context. Otherwise a missing probe or a failed lookup gives `Unknown`, including in a `std`-only build. Embassy and Wasm always disallow waiting. The kernel sees only the host verdict and the boundary flag.
 
-The choice has two consequences for applications, and PR-9 documents both:
+For example, a Tokio task that drops a pooled `StdRuntimeSetup` system gets `Pool` and `caller_may_block == false`. `Drop` chooses `HandOver` even if the application uses Tokio without enabling the bundle's `tokio` feature. A synchronous caller that needs to wait explicitly can use `close()`.
 
-- The process can exit before `post_stop` has run. In Pekko, non-daemon threads (`daemonic = off`, `reference.conf:86`) keep the JVM alive. Asynchronous programs end with `system.when_terminated().await`. PR-2 records this in `2778-drop-of-a-system.yaml`.
-- A system on `StdRuntimeSetup` does not know about Tokio. If a Tokio task drops such a system, the drop waits and blocks the worker. Programs on Tokio use `TokioRuntimeSetup`.
+After `HandOver`, the process can exit before `post_stop` runs. In Pekko, non-daemon threads (`daemonic = off`, `reference.conf:86`) keep the JVM alive. Asynchronous programs wait for `system.when_terminated().await` before exiting. PR-2 records this in `2778-drop-of-a-system.yaml`, and PR-9 explains it in the guides.
 
 ### 5.3 The owner and the driver can leave at the same time
 
-If the owner looked for a driver and handed over in two steps, the driver could leave in between and the system would stay alive forever. Both sides therefore decide in one critical section of the existing lock, `Executor::inner`. The owner hands over only if a driver is attached at that moment, and otherwise takes `DriveHere`. `SystemDriver::drop` marks itself as gone in the same section and takes the stored reference out. It finishes the termination and drops the system after it has released the lock.
+The owner checks for a driver and transfers the reference in one critical section of `Executor::inner`. If the driver has already left, the owner applies section 5.2 without it. `SystemDriver::drop` detaches and takes any stored reference under the same lock. After unlocking, it applies the same rules to the remaining termination work. Neither side waits for the other or calls the host under the lock.
 
 ### 5.4 Sibling paths
 
@@ -299,6 +326,7 @@ PR-2 checks and covers every path that ends a system, not only the normal drop:
 - a system whose startup fails after creation, in extension preparation, in the loggers, or in the provider (`crates/actor/kernel/src/kernel/actor/actor_system/startup.rs:348-371`)
 - a system whose root guardian failed
 - a system that passed the limit and went to the background
+- a host that rejects the termination job after the last driver leaves
 
 ## 6. Manual mode
 
@@ -307,7 +335,11 @@ PR-2 checks and covers every path that ends a system, not only the normal drop:
 - `ManualRuntimeSetup::new()` behaves as `ChannelBoundary::new()` does today. The scheduler has its own thread.
 - `ManualRuntimeSetup::with_clock(clock)` starts no scheduler thread. Timers also advance only in the calls of the caller, so a manual clock makes time deterministic.
 
-`run_until_idle()` and `run_one()` panic on a background-driven system. A system is background-driven if the runtime that created it runs it without the caller: `StdRuntimeSetup`, `TokioRuntimeSetup`, or a runtime with an attached driver. A system on an explicit boundary is never background-driven in this sense, even if its setup registers an executor for the default dispatcher, so these calls keep working there. Doing nothing instead would let a test check its result before the work is done and pass by chance. The internal steps that a `SystemDriver` and a waiting `Drop` take do not go through these two methods.
+D5 reserves `run_until_idle()` and `run_one()` for caller-driven systems. On a system created with `StdRuntimeSetup` or `TokioRuntimeSetup`, or one with an attached driver, these public methods panic with guidance to use `ManualRuntimeSetup`. A silent return could let a test pass before the work runs. An explicit-boundary system keeps its existing behavior even if the setup supplies a default dispatcher executor.
+
+Callers that choose a runtime from configuration can use `run_until_idle_checked() -> Result<(), ManualRuntimeRequired>` or `run_one_checked() -> Result<bool, ManualRuntimeRequired>`. On a background system these return `Err(ManualRuntimeRequired)` before doing any work. The error names `ManualRuntimeSetup`. Both forms share one check that excludes concurrent driver attachment during a manual turn.
+
+Startup (section 3.4), `SystemDriver`, `close()`, attached waits, and `Drop` never call the public drive methods. They use private steps only for work they own. Replace the `self.run_one()` call in `crates/actor/kernel/src/kernel/actor/actor_system/blocking/waits.rs:67-68` so that `close()` on a pooled system only waits for termination.
 
 `ActorTestKit` uses the runtime of the setup it receives and falls back to `ManualRuntimeSetup`, so existing tests stay deterministic.
 
@@ -321,7 +353,7 @@ PR-2 checks and covers every path that ends a system, not only the normal drop:
 
 Plan B applies only if the premise gate fails, that is, if some work of a fully pooled system still needs a driver. The runtime then starts a `SystemDrive` in the background. Like `SystemDriver`, it holds only a weak reference, so the application still owns the `ActorSystem`.
 
-The public API and decisions D3, D4, and D5 stay the same. In particular, `Drop` inside an async runtime still does not wait. PR-4a records the work that needed the driver and names the test that showed it.
+The public API and decisions D3, D4, and D5 stay the same. In particular, `Drop` inside an async runtime still does not wait. The pull request that adopts Plan B records the work that needed the driver and names the test that showed it.
 
 ## 9. Verification
 
@@ -338,7 +370,7 @@ New specs, and existing ones that change, use `// spec-version: 0.2.0`.
 
 `system_driver_lifetime_boundary.qnt` has these invariants:
 
-- `noStrandedSystem`: a system that is kept alive has a pool or an attached driver to finish it.
+- `noStrandedSystem`: a retained system has a pool, an attached driver, or an accepted host job to finish termination.
 - `ownerNeverWaitsOnSelf`: a drop inside a runtime or inside an actor never waits.
 - `driverHoldsNoSystem`: a driver alone does not keep a system alive.
 - `rootFailureStaysOpen`: after a failure of `/`, `when_terminated` does not complete.
@@ -351,17 +383,17 @@ All replays use `"mode": "quint-connect"` and the real code path. Each negative 
 | Replay | Runs | Negative control |
 |---|---|---|
 | `unattended_progress_mbt_test` | Tokio with 1 and 4 workers, and `std`. The test never drives the system. PR-4a starts with this replay on pooled systems, and PR-6a adds the `StdRuntimeSetup` case. | `runs_default_dispatcher()` returns `false`: no message is handled |
-| `actor_system_creation_mbt_test` | `create_with_setup` on the available runtimes | The first runtime wins, or the guardian starts twice |
+| `actor_system_creation_mbt_test` | Classic and typed startup, invalid inputs, and every runtime choice. Check that manual startup drains pending work. Exercise pooled startup and `close()` without public drive calls. Test the D5 panic and the checked error separately at the Rust boundary. | The first runtime wins, the guardian starts twice, a startup failure panics, or a public drive guard fires during startup or `close()` |
 | `system_driver_lifetime_mbt_test` | `EmbassyPump` and `WasmPump` with a test host | A leaving driver discards the stored reference, or a forced release does not wake the driver |
-| `system_drop_mbt_test` | Drops outside a runtime, in `block_on`, in a task, and in `receive`, and the paths in section 5.4 | The drop always waits |
-| The existing replay of `tokio_dispatcher_boundary.qnt` | Ends the runtime before the system | No rescue thread starts: the actors never stop |
+| `system_drop_mbt_test` | Drop outside a runtime, in `receive`, and in both `block_on` and spawned tasks on single- and multi-worker Tokio. Include `StdRuntimeSetup` with and without the bundle's `tokio` feature in PR-6a, plus section 5.4. | A worker waits for `post_stop` that only the same runtime can unblock, or a rejected handoff retains the system |
+| The existing replay of `tokio_dispatcher_boundary.qnt` | Shut down Tokio first with `RunOnWorkers` and `RunOnEnteredThreads`. Check that queued and later stop messages run exactly once. Also shut down the executor first. | The guard fails to wake the entered workers, the last worker loses a stop message, or normal shutdown starts a rescue thread |
 
 ### 9.3 Lean 4
 
 The proofs cover every input and add no hypothesis that excludes an edge case. The theorems restate the tables of sections 4.1 and 5.2, not the extracted code.
 
 - `RuntimeChoice`: the six rows of section 4.1, for every number of registered defaults. Every result that is not a refusal names exactly one runtime.
-- `SystemDropDecision`: `waits_iff`, `never_waits_in_runtime`, `hand_over_has_runner`, and `caller_drives_here` over the 12 inputs of the decision, and an `iff` for each result of `classify` over its 8 inputs.
+- `SystemDropDecision` proves `waits_iff`, `never_waits_in_runtime`, `hand_over_has_runner`, and `caller_drives_here` over all 12 decision inputs, plus an `iff` for each `classify` result over all 8 inputs. Prove separately for every host context and boundary flag that only a known blocking context with permission can yield `caller_may_block`. Together these proofs exclude `WaitForPool` and a blocking `DriveHere` for async and unknown callers. The replay checks that real hosts supply the right context.
 - `DefaultDispatcherChoice` (updated): `RunOnWorkers` if and only if there are 2 or more workers, including 0 and the maximum.
 
 The rule that a setup holds at most one runtime depends on a map of trait objects, so Quint and property-based tests check it instead of Lean.
@@ -372,10 +404,10 @@ The rule that a setup holds at most one runtime depends on a map of trait object
 |---|---|
 | A fully pooled system finishes `tell`, `ask` timeouts, receive timeouts, `terminate()`, and the termination callbacks unattended (the premise gate) | PR-4a |
 | `impl<S: Setup> From<S> for ActorSystemSetup` compiles next to the blanket `From` implementations | PR-1 |
-| The remaining workers are dropped when a `current_thread` or a multi-threaded runtime ends, so that `RunQueue::leave` runs | PR-3 |
+| On `current_thread` and one-worker multi-thread Tokio, cancellation of the guard retires the entered threads even before its first poll. With two or more workers, cancellation drops the worker futures. In both cases the last `RunQueue::leave` starts exactly one rescue thread if the executor is still open. | PR-3 |
 | `uses_async_pool_for_drop` is `true` with `RunOnEnteredThreads` | PR-3 |
 | The cost of creating many actors on one-worker Tokio, before and after. #2321 reports that moving actors to threads slows down creation until #2446 is done. | PR-3 |
-| A program that uses only `ActorSystem::create` names no item of a bundle crate. Rust then does not link the bundle, so the program needs `use fraktor_actor_typed as _;`. The guides show this line. | PR-6b |
+| Run separate classic and typed binaries with the imports in section 4.1 and no explicit setup. Each `create` must find exactly one `std` default. Include both link lines in the guides. | PR-6b |
 
 ## 10. Pull request sequence
 
@@ -385,12 +417,12 @@ Each pull request keeps `main` green on its own. The target size is 600 to 1,400
 |---|---|---|
 | PR-0 | This document | |
 | PR-1 | Domain: `RuntimeChoice`, `SystemDropDecision`, and their proofs. Kernel: `SystemRuntime`, `PreparedRuntime`, `BoundaryRuntimeSetup`, `DEFAULT_RUNTIMES`, `Setup::system_runtime`, `From<S: Setup>`, the constructors, and `actor_system_creation_contract.qnt` with its replay. It can be split into a domain part and a kernel part. | PR-0 |
-| PR-2 | `ShardBoundary::may_block_caller`, the three-way `Drop`, the sibling paths, `system_drop_mbt_test`, and `2778-drop-of-a-system.yaml` | PR-1 |
+| PR-2 | Caller context, `ShardBoundary::may_block_caller`, the three-way `Drop`, host handoff and sibling paths, `system_drop_mbt_test`, and `2778-drop-of-a-system.yaml` | PR-1 |
 | PR-3 | `RunOnEnteredThreads`, the rescue thread, the updated proofs, measurements, and the removal of the #2298 YAML file and `CAUTION` | PR-0 |
 | PR-4a | `unattended_progress_mbt_test` first, then `TokioRuntimeSetup` and the migration of the `actor` tests | PR-1, PR-2, PR-3 |
 | PR-4b | Migration of the `edge` and `stream` tests, and removal of `SpawnedActorSystem`, `spawn_system`, and `spawn_on_tokio` | PR-4a |
 | PR-5 | `SystemDriver`, the Embassy and Wasm setups and pumps, `system_driver_lifetime_boundary.qnt` with its replay, and removal of `drive_async(self, ..)`, `DrivenSystem`, and `detached_dropper` | PR-4b |
-| PR-6a | `StdRuntimeSetup` and `ManualRuntimeSetup` as an explicit choice, and `ActorTestKit` support | PR-1, PR-2 |
+| PR-6a | Explicit `StdRuntimeSetup` and `ManualRuntimeSetup`, and `ActorTestKit` support. Extend the PR-4a replay to `StdRuntimeSetup` and apply Plan B if it cannot finish unattended. | PR-1, PR-2, PR-4a |
 | PR-6b | Registration of the `std` default, `ActorSystem::create` with background execution, and removal of `TypedActorBundle` | PR-6a, **#2446** |
 | PR-8 | Typed examples for `std` and Tokio with the same guardian (`examples/examples/actor/adaptor/typed_adaptor_{std,tokio}_hello.rs`), and updated classic examples | PR-4a, PR-6a |
 | PR-9 | `website/docs/user/{guides,getting-started,api-reference}` and the root `README`, in both languages | PR-8 |
