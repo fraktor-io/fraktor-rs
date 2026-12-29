@@ -22,6 +22,7 @@ mod byte_buffer;
 mod byte_buffer_error;
 pub mod byte_iterator;
 pub mod byte_string;
+mod swar;
 
 pub use byte_buffer::ByteBuffer;
 pub use byte_buffer_error::ByteBufferError;

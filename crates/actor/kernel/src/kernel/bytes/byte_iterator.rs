@@ -25,7 +25,10 @@ pub use byte_order::ByteOrder;
 use alloc::{vec, vec::Vec};
 
 use crate::kernel::{
-  bytes::byte_string::{ByteChunk, ByteString},
+  bytes::{
+    byte_string::{ByteChunk, ByteString},
+    swar,
+  },
   sync::Arc,
 };
 
@@ -244,7 +247,7 @@ impl ByteIterator {
   /// bytes are left it returns `None` and consumes nothing, as Pekko's
   /// `ByteArrayIterator` throws `NoSuchElementException` before it reads.
   pub fn get_short(&mut self, byte_order: ByteOrder) -> Option<i16> {
-    self.read_number(byte_order).map(i16::from_be_bytes)
+    self.read_bytes::<2>().map(|bytes| swar::get_short(&bytes, 0, byte_order))
   }
 
   /// Reads the next four bytes as an `i32` in `byte_order`.
@@ -252,7 +255,7 @@ impl ByteIterator {
   /// Corresponds to Pekko's `getInt(implicit byteOrder)`. When fewer than four
   /// bytes are left it returns `None` and consumes nothing.
   pub fn get_int(&mut self, byte_order: ByteOrder) -> Option<i32> {
-    self.read_number(byte_order).map(i32::from_be_bytes)
+    self.read_bytes::<4>().map(|bytes| swar::get_int(&bytes, 0, byte_order))
   }
 
   /// Reads the next eight bytes as an `i64` in `byte_order`.
@@ -260,7 +263,7 @@ impl ByteIterator {
   /// Corresponds to Pekko's `getLong(implicit byteOrder)`. When fewer than
   /// eight bytes are left it returns `None` and consumes nothing.
   pub fn get_long(&mut self, byte_order: ByteOrder) -> Option<i64> {
-    self.read_number(byte_order).map(i64::from_be_bytes)
+    self.read_bytes::<8>().map(|bytes| swar::get_long(&bytes, 0, byte_order))
   }
 
   /// Reads the next four bytes as an `f32` in `byte_order`.
@@ -268,7 +271,7 @@ impl ByteIterator {
   /// Corresponds to Pekko's `getFloat(implicit byteOrder)`. When fewer than
   /// four bytes are left it returns `None` and consumes nothing.
   pub fn get_float(&mut self, byte_order: ByteOrder) -> Option<f32> {
-    self.read_number(byte_order).map(f32::from_be_bytes)
+    self.get_int(byte_order).map(|bits| f32::from_bits(bits as u32))
   }
 
   /// Reads the next eight bytes as an `f64` in `byte_order`.
@@ -276,7 +279,7 @@ impl ByteIterator {
   /// Corresponds to Pekko's `getDouble(implicit byteOrder)`. When fewer than
   /// eight bytes are left it returns `None` and consumes nothing.
   pub fn get_double(&mut self, byte_order: ByteOrder) -> Option<f64> {
-    self.read_number(byte_order).map(f64::from_be_bytes)
+    self.get_long(byte_order).map(|bits| f64::from_bits(bits as u64))
   }
 
   /// Reads `dest.len()` numbers of 2 bytes each, in `byte_order`, into
@@ -289,7 +292,7 @@ impl ByteIterator {
       return None;
     }
     for slot in dest {
-      *slot = self.read_number(byte_order).map(i16::from_be_bytes)?;
+      *slot = self.get_short(byte_order)?;
     }
     Some(())
   }
@@ -304,7 +307,7 @@ impl ByteIterator {
       return None;
     }
     for slot in dest {
-      *slot = self.read_number(byte_order).map(i32::from_be_bytes)?;
+      *slot = self.get_int(byte_order)?;
     }
     Some(())
   }
@@ -319,7 +322,7 @@ impl ByteIterator {
       return None;
     }
     for slot in dest {
-      *slot = self.read_number(byte_order).map(i64::from_be_bytes)?;
+      *slot = self.get_long(byte_order)?;
     }
     Some(())
   }
@@ -334,7 +337,7 @@ impl ByteIterator {
       return None;
     }
     for slot in dest {
-      *slot = self.read_number(byte_order).map(f32::from_be_bytes)?;
+      *slot = self.get_float(byte_order)?;
     }
     Some(())
   }
@@ -349,22 +352,19 @@ impl ByteIterator {
       return None;
     }
     for slot in dest {
-      *slot = self.read_number(byte_order).map(f64::from_be_bytes)?;
+      *slot = self.get_double(byte_order)?;
     }
     Some(())
   }
 
-  // Reads the next `N` bytes, most significant first, across array boundaries.
-  // Leaves the iterator untouched when fewer than `N` bytes are left.
-  fn read_number<const N: usize>(&mut self, byte_order: ByteOrder) -> Option<[u8; N]> {
+  // Reads the next `N` bytes across array boundaries. Leaves the iterator
+  // untouched when fewer than `N` bytes are left.
+  fn read_bytes<const N: usize>(&mut self) -> Option<[u8; N]> {
     let mut bytes = [0_u8; N];
     let (current, offset) = (self.current, self.offset);
     if self.copy_into(&mut bytes) < N {
       (self.current, self.offset) = (current, offset);
       return None;
-    }
-    if byte_order == ByteOrder::LittleEndian {
-      bytes.reverse();
     }
     Some(bytes)
   }
