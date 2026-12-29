@@ -142,7 +142,7 @@ fn a_suite_names_the_group_of_its_crate() {
       let module = directory.strip_suffix("-testkit").or(directory.strip_suffix("-query")).unwrap_or(directory);
       let name = match (module, role.starts_with("adaptor-")) {
         | ("actor", true) => "actoradaptor",
-        | ("actor-typed", _) => "actortyped",
+        | ("actor-typed" | "actor-testkit-typed", _) => "actortyped",
         | _ => module.strip_suffix("-typed").unwrap_or(module),
       };
       groups.insert(package, name.to_owned());

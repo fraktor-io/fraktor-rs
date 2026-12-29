@@ -27,7 +27,7 @@ GRAPH = {
     "fraktor-actor": ("crates/actor/bundle", {"fraktor-actor-kernel", "fraktor-actor-port", "fraktor-testkit"}),
     "fraktor-testkit": ("crates/actor-testkit/bundle", {"fraktor-actor", "fraktor-actor-kernel"}),
     "fraktor-testkit-typed": (
-        "crates/actor-typed-testkit/bundle",
+        "crates/actor-testkit-typed/bundle",
         {"fraktor-actor-kernel", "fraktor-actor-typed-kernel"},
     ),
 }

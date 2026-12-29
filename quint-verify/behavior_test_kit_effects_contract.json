@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor-typed-testkit/bundle/specs/interface/behavior_test_kit_effects_contract.qnt",
+  "spec": "crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_effects_contract.qnt",
   "main": "behavior_test_kit_effects",
   "invariant": "invariant",
   "max_steps": 6,

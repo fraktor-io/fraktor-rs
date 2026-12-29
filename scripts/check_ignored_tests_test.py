@@ -8,7 +8,7 @@ three issues and removed the six ignores; the tree before it, read against
 the issues it closes, is the negative control of the `pr` rule.
 
 The second replayed change is #1770 (3fa0910b0) as it added
-crates/actor-typed-testkit/bundle/tests/stash_spec.rs:583, an ignore for
+crates/actor-testkit-typed/bundle/tests/stash_spec.rs:583, an ignore for
 #1713 that #1806 had closed hours before the merge (#1923). Read against
 #1713 as CLOSED it fails the `pr` and `merge-group` rules; as OPEN it passes.
 """
@@ -63,7 +63,7 @@ fn unstashing_must_signal_post_stop_to_the_latest_unstashed_behavior_on_failure(
 }
 """
 )
-STASH_SPEC = "crates/actor-typed-testkit/bundle/tests/stash_spec.rs"
+STASH_SPEC = "crates/actor-testkit-typed/bundle/tests/stash_spec.rs"
 
 
 def reasons(text: str) -> list[str | None]:

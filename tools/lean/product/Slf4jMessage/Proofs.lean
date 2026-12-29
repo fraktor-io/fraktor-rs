@@ -1,7 +1,7 @@
 /-
 Proofs that the message rules satisfy the invariants of the Quint models
 `crates/actor/bundle/specs/interface/tracing_logger_message_contract.qnt` and
-`crates/actor-typed-testkit/bundle/specs/interface/logging_event_message_contract.qnt` (#1408), for every event and every
+`crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt` (#1408), for every event and every
 set of test kit conditions:
 
 | `.qnt`                                             | theorem                                   |

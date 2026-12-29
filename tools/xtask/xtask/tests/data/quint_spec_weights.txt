@@ -316,11 +316,11 @@ crates/stream/kernel/specs/interface/with_context_propagation_contract.qnt 6000
 crates/stream/kernel/specs/interface/zip_unzip_alignment_contract.qnt 16000
 crates/stream-testkit/bundle/specs/interface/script_runner_contract.qnt 7000
 crates/stream-testkit/bundle/specs/interface/test_sink_probe_contract.qnt 16000
-crates/actor-typed-testkit/bundle/specs/interface/failure_description_contract.qnt 12000
-crates/actor-typed-testkit/bundle/specs/interface/logging_event_message_contract.qnt 60000
-crates/actor-typed-testkit/bundle/specs/interface/logging_test_kit_contract.qnt 12000
-crates/actor-typed-testkit/bundle/specs/interface/manual_time_contract.qnt 14000
-crates/actor-typed-testkit/bundle/specs/interface/typed_test_probe_fishing_contract.qnt 11000
+crates/actor-testkit-typed/bundle/specs/interface/failure_description_contract.qnt 12000
+crates/actor-testkit-typed/bundle/specs/interface/logging_event_message_contract.qnt 60000
+crates/actor-testkit-typed/bundle/specs/interface/logging_test_kit_contract.qnt 12000
+crates/actor-testkit-typed/bundle/specs/interface/manual_time_contract.qnt 14000
+crates/actor-testkit-typed/bundle/specs/interface/typed_test_probe_fishing_contract.qnt 11000
 crates/actor-typed/kernel/specs/interface/watch_with_failure_text_contract.qnt 6000
 crates/actor-testkit/bundle/specs/interface/console_reporter_contract.qnt 31000
 crates/actor-testkit/bundle/specs/interface/dead_letter_warning_subscription_contract.qnt 11000

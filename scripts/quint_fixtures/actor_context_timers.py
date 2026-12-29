@@ -15,7 +15,7 @@ def project(_field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/actor_context_timers_contract.qnt",
-    out="crates/actor-typed-testkit/bundle/tests/actor_context_timers_traces.json",
+    out="crates/actor-testkit-typed/bundle/tests/actor_context_timers_traces.json",
     runs=(
         "singleTimerDeactivatesOnSendTest",
         "periodicTimerStaysActiveAndOverridesTest",

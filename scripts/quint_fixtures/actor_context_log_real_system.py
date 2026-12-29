@@ -28,7 +28,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/actor_context_log_real_system_contract.qnt",
-    out="crates/actor-typed-testkit/bundle/tests/actor_context_log_real_system_traces.json",
+    out="crates/actor-testkit-typed/bundle/tests/actor_context_log_real_system_traces.json",
     runs=(
         "defaultInfoAndFilterTest",
         "setLoggerNamePersistsAcrossMessagesAndPostStopTest",

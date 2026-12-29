@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor-typed-testkit/bundle/specs/interface/typed_test_probe_fishing_contract.qnt",
+  "spec": "crates/actor-testkit-typed/bundle/specs/interface/typed_test_probe_fishing_contract.qnt",
   "main": "typed_test_probe_fishing",
   "invariant": "invariant",
   "max_steps": 4,

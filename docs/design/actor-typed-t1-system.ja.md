@@ -102,7 +102,7 @@ kernel の `sync::Arc` は、ポインタの幅の atomic がある target で�
 
 ## 試験と MBT
 
-- S1・S2：adapter とテストキットの試験を `crates/actor-typed-testkit/bundle/tests/actor_test_kit_test.rs` に置く（原典の Spec ではない補助の試験）。テストキットの確かめが落ちる場面（別のメッセージ、時間切れ、届いたのに `expect_no_message`、止まらない actor、別の actor の停止）を原典の文言で確かめる。behavior が捕まえた `Arc` は、系を終えた後に `Weak::upgrade` が `None` になることを確かめる（CLAUDE.md の `Arc` の行）。
+- S1・S2：adapter とテストキットの試験を `crates/actor-testkit-typed/bundle/tests/actor_test_kit_test.rs` に置く（原典の Spec ではない補助の試験）。テストキットの確かめが落ちる場面（別のメッセージ、時間切れ、届いたのに `expect_no_message`、止まらない actor、別の actor の停止）を原典の文言で確かめる。behavior が捕まえた `Arc` は、系を終えた後に `Weak::upgrade` が `None` になることを確かめる（CLAUDE.md の `Arc` の行）。
 - S3：`tests/stash_spec.rs`。台帳の StashSpec は ported 8、残り11件は #1397（T4）・#1395（T5）・#1396（T7）を待つので red のまま。
 - MBT：adapter の生存の流れ（stopped の後の PostStop の届き先）は状態に関わる。.qnt と Rust の再生は、Spec の移植の後に足す（オーナー 2026-12-06）。
 

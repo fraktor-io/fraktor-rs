@@ -30,7 +30,7 @@ fraktor-actor = { path = "../../actor/bundle" }
 fraktor-stream-testkit = { path = "../../stream-testkit/bundle" }
 fraktor-testkit = { path = "../../actor-testkit/bundle" }
 fraktor-testkit-itf = { workspace = true }
-fraktor-testkit-typed = { path = "../../actor-typed-testkit/bundle" }
+fraktor-testkit-typed = { path = "../../actor-testkit-typed/bundle" }
 quint-connect = "0.1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

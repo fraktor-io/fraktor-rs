@@ -463,7 +463,7 @@ class RepositoryLayoutTests(unittest.TestCase):
     def test_every_temporary_package_name_is_pinned(self) -> None:
         pinned = set(check_crate_packaging.PINNED_PACKAGE_NAMES)
         self.assertLessEqual(set(check_crate_packaging.TEMPORARY_PACKAGE_NAMES), pinned)
-        permanent = {"crates/actor-testkit/bundle", "crates/actor-typed-testkit/bundle"}
+        permanent = {"crates/actor-testkit/bundle", "crates/actor-testkit-typed/bundle"}
         self.assertEqual(pinned - set(check_crate_packaging.TEMPORARY_PACKAGE_NAMES), permanent)
 
 

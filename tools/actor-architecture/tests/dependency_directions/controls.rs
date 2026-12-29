@@ -147,7 +147,7 @@ fn typed_and_remote_crates_can_use_public_kernel_domain_values() {
     fixture.write(package, "src/lib.rs", use_decision);
   }
   assert_eq!(fixture.violations(), [
-    "crates/actor-typed-testkit/bundle/src/lib.rs:1: fraktor_actor_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
+    "crates/actor-testkit-typed/bundle/src/lib.rs:1: fraktor_actor_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
     "crates/actor-typed/kernel/src/lib.rs:1: fraktor_actor_domain::executor::Decision (typed crates may only use public kernel domain value objects)",
     "crates/actor/bundle/src/lib.rs:1: fraktor_actor_domain::actor::Value (forbidden actor crate dependency)",
     "crates/remote/kernel/src/lib.rs:1: fraktor_actor_domain::executor::Decision (remote kernel may only use public kernel domain value objects)",
@@ -190,7 +190,7 @@ fn typed_crates_reaching_an_adaptor_or_the_bundle_are_rejected() {
   assert_eq!(
     fixture.violations(),
     [
-      "crates/actor-typed-testkit/bundle/src/lib.rs:1: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
+      "crates/actor-testkit-typed/bundle/src/lib.rs:1: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
       "crates/actor-typed/kernel/src/lib.rs:2: fraktor_actor_adaptor_std::notify_input (forbidden actor crate dependency)",
       "crates/actor-typed/kernel/src/lib.rs:3: fraktor_actor::start (forbidden actor crate dependency)",
     ]
@@ -556,7 +556,7 @@ impl Fixture {
       | BUNDLE => "crates/actor/bundle".to_owned(),
       | TYPED => "crates/actor-typed/kernel".to_owned(),
       | TYPED_DOMAIN => "crates/actor-typed/domain".to_owned(),
-      | TESTKIT_TYPED => "crates/actor-typed-testkit/bundle".to_owned(),
+      | TESTKIT_TYPED => "crates/actor-testkit-typed/bundle".to_owned(),
       | REMOTE_KERNEL => "crates/remote/kernel".to_owned(),
       | STREAM_KERNEL => "crates/stream/kernel".to_owned(),
       | STREAM_TESTKIT => "crates/stream-testkit/bundle".to_owned(),

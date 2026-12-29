@@ -26,7 +26,7 @@ def project(field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_props_spawn_contract.qnt",
-    out="crates/actor-typed-testkit/bundle/tests/typed_props_spawn_traces.json",
+    out="crates/actor-testkit-typed/bundle/tests/typed_props_spawn_traces.json",
     runs=("defaultAndOverridePropsTest", "interleavedMailboxAndDispatcherTest", "emptyPropsSpawnTest"),
     fields=("currentProps", "effects"),
     project=project,

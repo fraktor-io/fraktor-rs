@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor-typed/kernel/specs/interface/actor_context_log_real_system_contract.qnt",
-  "source": "crates/actor-typed-testkit/bundle/tests/actor_context_log_real_system_mbt_test.rs",
+  "source": "crates/actor-testkit-typed/bundle/tests/actor_context_log_real_system_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed-kernel",
   "role": "negative",
@@ -10,6 +10,6 @@
   "test": "actor_context_log_real_system_rejects_ignoring_stream_level",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/actor-typed-testkit/bundle/tests/actor_context_log_real_system_ignores_stream_level_traces.json",
+  "fixture": "crates/actor-testkit-typed/bundle/tests/actor_context_log_real_system_ignores_stream_level_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

@@ -3,7 +3,6 @@ members = [
     "crates/actor-typed/bundle",
     "crates/actor-typed/domain",
     "crates/actor-typed/kernel",
-    "crates/actor-typed-testkit/bundle",
     "crates/actor/adaptor-embassy",
     "crates/actor/adaptor-std",
     "crates/actor/adaptor-tokio",
@@ -13,6 +12,7 @@ members = [
     "crates/actor/kernel",
     "crates/actor/port",
     "crates/actor-testkit/bundle",
+    "crates/actor-testkit-typed/bundle",
     "crates/cluster-sharding/domain",
     "crates/cluster/domain",
     "crates/config/domain",
@@ -125,7 +125,7 @@ fraktor-stream-typed-kernel = { version = "0.1.0", path = "crates/stream-typed/k
 fraktor-testkit = { version = "0.1.0", path = "crates/actor-testkit/bundle" }
 fraktor-testkit-itf = { version = "0.0.0", path = "tools/fraktor-testkit-itf" }
 fraktor-testkit-pbt = { version = "0.0.0", path = "tools/fraktor-testkit-pbt" }
-fraktor-testkit-typed = { version = "0.1.0", path = "crates/actor-typed-testkit/bundle" }
+fraktor-testkit-typed = { version = "0.1.0", path = "crates/actor-testkit-typed/bundle" }
 
 [workspace.lints.rust]
 dropping_copy_types = "deny"
