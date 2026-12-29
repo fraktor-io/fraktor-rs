@@ -24,6 +24,7 @@ use std::{
   collections::BTreeSet,
   io,
   panic::{self, AssertUnwindSafe},
+  result::Result as StdResult,
   sync::{Arc, Mutex},
 };
 
@@ -126,7 +127,7 @@ impl Answer {
 pub struct FreshBoundaries(pub Place);
 
 impl RuntimeSource for FreshBoundaries {
-  fn prepare(&self, setup: ActorSystemSetup) -> std::result::Result<PreparedBoundary, ConfigurationError> {
+  fn prepare(&self, setup: ActorSystemSetup) -> StdResult<PreparedBoundary, ConfigurationError> {
     Ok(PreparedBoundary::new(boundary_for(self.0), setup))
   }
 }
@@ -242,7 +243,7 @@ impl Creation {
     boundary: Option<Arc<dyn ShardBoundary>>,
     setup: ActorSystemSetup,
     is_fallible: bool,
-  ) -> std::result::Result<ClassicActorSystem, String> {
+  ) -> StdResult<ClassicActorSystem, String> {
     match (boundary, is_fallible) {
       | (Some(boundary), true) => ClassicActorSystem::try_with_setup(name, boundary, setup),
       | (Some(boundary), false) => Ok(ClassicActorSystem::with_setup(name, boundary, setup)),
@@ -258,7 +259,7 @@ impl Creation {
     boundary: Option<Arc<dyn ShardBoundary>>,
     setup: ActorSystemSetup,
     is_fallible: bool,
-  ) -> std::result::Result<ActorSystem<()>, String> {
+  ) -> StdResult<ActorSystem<()>, String> {
     match (boundary, is_fallible) {
       | (Some(boundary), true) => ActorSystem::try_with_setup(guardian, name, boundary, setup),
       | (Some(boundary), false) => Ok(ActorSystem::with_setup(guardian, name, boundary, setup)),
