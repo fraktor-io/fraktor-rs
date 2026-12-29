@@ -23,6 +23,8 @@ use core::{
   hash::{Hash, Hasher},
 };
 
+use fraktor_actor_domain::collections::MappingRemoval;
+
 use super::erased_value::ErasedValue;
 use crate::kernel::sync::Arc;
 
@@ -39,13 +41,8 @@ impl ValueSet {
     })
   }
 
-  pub(super) fn contains(&self, value: &dyn Any) -> bool {
+  fn contains(&self, value: &dyn Any) -> bool {
     self.0.iter().any(|held| held.is_equal_to(value))
-  }
-
-  /// Whether `value` is the one value of this set.
-  pub(super) fn is_only(&self, value: &dyn Any) -> bool {
-    matches!(self.0.as_slice(), [held] if held.is_equal_to(value))
   }
 
   pub(super) fn inserted<V: ErasedValue>(self, value: V) -> Self {
@@ -57,11 +54,16 @@ impl ValueSet {
     Self(Arc::new(values))
   }
 
-  pub(super) fn removed(&self, value: &dyn Any) -> Self {
-    if !self.contains(value) {
-      return self.clone();
+  /// Returns the entry after removal. `None` means the key is absent.
+  pub(super) fn without_value(entry: Option<&Self>, value: &dyn Any) -> Option<Self> {
+    let facts = entry.map(|set| (set.0.len(), set.contains(value)));
+    match MappingRemoval::decide(facts) {
+      | MappingRemoval::Unchanged => entry.cloned(),
+      | MappingRemoval::RemoveKey => None,
+      | MappingRemoval::RemoveValue => {
+        entry.map(|set| Self(Arc::new(set.0.iter().filter(|held| !held.is_equal_to(value)).cloned().collect())))
+      },
     }
-    Self(Arc::new(self.0.iter().filter(|held| !held.is_equal_to(value)).cloned().collect()))
   }
 }
 

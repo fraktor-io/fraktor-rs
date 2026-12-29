@@ -9111,13 +9111,17 @@
     "scope": "RemoteWatcher::terminated removes all observers of the target, forwards confirmation once per observer and suppresses notifications on address loss. The replay checks effects, active bindings and watch counts across two nodes."
   },
   "typed-multi-map": {
+    "lean": [
+      "tools/lean/product/MappingRemoval/Proofs.lean#decision_refines",
+      "tools/lean/product/MappingRemoval/Proofs.lean#entry_refines"
+    ],
     "mbt": [
       "typed-multi-map"
     ],
     "quint": [
       "crates/actor/kernel/specs/interface/typed_multi_map_contract.qnt#invariant"
     ],
-    "scope": "TypedMultiMap: one run per case of Pekko's TypedMultiMapSpec that has a state, plus runs for set_all without a value and for concat. The replay compares the keys and values of the map that each operation gives, and of the map that it was called on. The unit tests cover values of several types, Eq, Hash and Debug, and the compile_fail examples cover the two cases about a value of the wrong type."
+    "scope": "TypedMultiMap replays the stateful cases of Pekko's TypedMultiMapSpec, set_all with an empty set and concat. It checks the receiver and result of every operation. Lean proves the removal decision for every size and membership and relates it to finite set subtraction. Unit tests cover incompatible values during iteration, Eq, Hash and Debug. The compile_fail examples cover invalid insertions and removals."
   },
   "wildcard-index": {
     "mbt": [

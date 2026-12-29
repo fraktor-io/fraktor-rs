@@ -4003,6 +4003,53 @@ def bytes.written_length_verdict.WrittenLengthVerdict.decide
     ok (bytes.written_length_verdict.WrittenLengthVerdict.Fits i3)
   else ok bytes.written_length_verdict.WrittenLengthVerdict.Overflow
 
+/-- [fraktor_actor_domain::collections::mapping_removal::{impl core::clone::Clone for fraktor_actor_domain::collections::mapping_removal::MappingRemoval}::clone]:
+    Source: 'crates/actor/domain/src/collections/mapping_removal.rs', lines 27:9-27:14
+    Visibility: public -/
+def collections.mapping_removal.MappingRemoval.Insts.CoreCloneClone.clone
+  (self : collections.mapping_removal.MappingRemoval) :
+  Result collections.mapping_removal.MappingRemoval
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::collections::mapping_removal::{impl core::clone::Clone for fraktor_actor_domain::collections::mapping_removal::MappingRemoval}]
+    Source: 'crates/actor/domain/src/collections/mapping_removal.rs', lines 27:9-27:14 -/
+@[reducible]
+def collections.mapping_removal.MappingRemoval.Insts.CoreCloneClone :
+  core.clone.Clone collections.mapping_removal.MappingRemoval := {
+  clone :=
+    collections.mapping_removal.MappingRemoval.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::collections::mapping_removal::{impl core::marker::Copy for fraktor_actor_domain::collections::mapping_removal::MappingRemoval}]
+    Source: 'crates/actor/domain/src/collections/mapping_removal.rs', lines 27:16-27:20 -/
+@[reducible]
+def collections.mapping_removal.MappingRemoval.Insts.CoreMarkerCopy :
+  core.marker.Copy collections.mapping_removal.MappingRemoval := {
+  cloneInst := collections.mapping_removal.MappingRemoval.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::collections::mapping_removal::{fraktor_actor_domain::collections::mapping_removal::MappingRemoval}::decide]:
+    Source: 'crates/actor/domain/src/collections/mapping_removal.rs', lines 42:2-48:3
+    Visibility: public -/
+def collections.mapping_removal.MappingRemoval.decide
+  (entry : Option (Std.Usize × Bool)) :
+  Result collections.mapping_removal.MappingRemoval
+  := do
+  match entry with
+  | none => ok collections.mapping_removal.MappingRemoval.Unchanged
+  | some p =>
+    let (i, b) := p
+    match i.val with
+    | 0 => ok collections.mapping_removal.MappingRemoval.Unchanged
+    | _ =>
+      if b
+      then
+        match i.val with
+        | 1 => ok collections.mapping_removal.MappingRemoval.RemoveKey
+        | _ => ok collections.mapping_removal.MappingRemoval.RemoveValue
+      else ok collections.mapping_removal.MappingRemoval.Unchanged
+
 /-- [fraktor_actor_domain::dispatch::actor_executor_placement::{impl core::clone::Clone for fraktor_actor_domain::dispatch::actor_executor_placement::ActorExecutorPlacement}::clone]:
     Source: 'crates/actor/domain/src/dispatch/actor_executor_placement.rs', lines 21:9-21:14
     Visibility: public -/
