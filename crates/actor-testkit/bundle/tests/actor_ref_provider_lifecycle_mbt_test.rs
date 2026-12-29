@@ -260,7 +260,7 @@ impl ActorRefProvider for GivenProvider {
     self.local.root_path()
   }
 
-  fn default_address(&self) -> &Address {
+  fn default_address(&self) -> Option<&Address> {
     self.local.default_address()
   }
 

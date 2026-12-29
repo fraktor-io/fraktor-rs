@@ -64,11 +64,15 @@ impl LocalActorRefProvider {
     self.system.get().cloned().unwrap_or_default()
   }
 
+  fn own_address(&self) -> &Address {
+    self.root_path.root().address()
+  }
+
   fn system(&self) -> Arc<SharedTables> {
     self
       .owner()
       .upgrade()
-      .unwrap_or_else(|| panic!("the actor system {} is gone or not built yet", self.default_address().system()))
+      .unwrap_or_else(|| panic!("the actor system {} is gone or not built yet", self.own_address().system()))
   }
 
   /// Returns the root guardian of the system.
@@ -153,12 +157,12 @@ impl ActorRefProvider for LocalActorRefProvider {
     &self.root_path
   }
 
-  fn default_address(&self) -> &Address {
-    self.root_path.root().address()
+  fn default_address(&self) -> Option<&Address> {
+    Some(self.own_address())
   }
 
   fn external_address_for(&self, address: &Address) -> Option<Address> {
-    (address == self.default_address()).then(|| address.clone())
+    (address == self.own_address()).then(|| address.clone())
   }
 
   fn actor_of(&self, request: ActorOfRequest<'_>) -> Result<ActorRef, ActorCreationError> {

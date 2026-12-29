@@ -6380,6 +6380,20 @@
       "qnt_closure_hash": "3edccef7ba287acbed5aa6bed416609b303eb5e04a439f447448224f5e6b20ac",
       "itf_json_hash": "b8d25b713ecc768b893781c6df37c0aa1d69e1d07e35a2b3e50ac17e44a67836"
     },
+    "consistent_hashing_address_boundary/mutantRouteBeforeTransportStep": {
+      "spec": "crates/actor/kernel/specs/boundary/consistent_hashing_address_boundary.qnt",
+      "trace": "itf-cache/traces/consistent_hashing_address_boundary/mutantRouteBeforeTransportStep.itf.json",
+      "kind": "run",
+      "main": "consistent_hashing_address_boundary",
+      "init": "init",
+      "step": "mutantRouteBeforeTransportStep",
+      "seed": "0x455",
+      "max_samples": 20,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "d8e590c145411f76d330cb93f774edb52e5504e5f2d5ac0ead28e953bcf7bd13",
+      "itf_json_hash": "64567107127e55fcc8f666b41b9bd19df8a60d9f5d3b53f3f73e0a3c6ebd2f21"
+    },
     "consistent_hashing_address_boundary/mutantRouteByStaleRingStep": {
       "spec": "crates/actor/kernel/specs/boundary/consistent_hashing_address_boundary.qnt",
       "trace": "itf-cache/traces/consistent_hashing_address_boundary/mutantRouteByStaleRingStep.itf.json",
@@ -6389,10 +6403,10 @@
       "step": "mutantRouteByStaleRingStep",
       "seed": "0x455",
       "max_samples": 20,
-      "max_steps": 8,
+      "max_steps": 10,
       "mbt": true,
-      "qnt_closure_hash": "2809f1782cd2a3af7965d463832b2b8c72e0b4fab85923e9cdaa220da6c7d561",
-      "itf_json_hash": "aa9a4e4f14c1b8ceb5b5a76406f6a529f44ec7c27fab67b4e0687bcf0c4fdb77"
+      "qnt_closure_hash": "d8e590c145411f76d330cb93f774edb52e5504e5f2d5ac0ead28e953bcf7bd13",
+      "itf_json_hash": "93fce05871bf02857b1a72635819b2cf0c9a714446214c10aa3c77632e6a5442"
     },
     "consistent_hashing_address_boundary/step": {
       "spec": "crates/actor/kernel/specs/boundary/consistent_hashing_address_boundary.qnt",
@@ -6403,10 +6417,10 @@
       "step": "step",
       "seed": "0x455",
       "max_samples": 20,
-      "max_steps": 8,
+      "max_steps": 10,
       "mbt": true,
-      "qnt_closure_hash": "2809f1782cd2a3af7965d463832b2b8c72e0b4fab85923e9cdaa220da6c7d561",
-      "itf_json_hash": "3c0d7b5adbb0d17d02072c51f2be48c70b9870d335b8c7b6d7e6dcabf77c3fd8"
+      "qnt_closure_hash": "d8e590c145411f76d330cb93f774edb52e5504e5f2d5ac0ead28e953bcf7bd13",
+      "itf_json_hash": "9c93f7dd87e12406f6370d7299403d00b24f9b6cf73f0626cd27018af7ff3e7d"
     },
     "constructor_children_contract/constructor_children_reject-first-child": {
       "spec": "crates/actor/kernel/specs/interface/constructor_children_contract.qnt",

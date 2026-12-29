@@ -86,8 +86,9 @@ impl ActorRefProvider for RemoteActorRefProvider {
     self.internals.local.root_path()
   }
 
-  fn default_address(&self) -> &Address {
-    self.internals.start.get().map_or_else(|| self.internals.local.default_address(), |start| &start.default_address)
+  /// The address of the transport, once it listens (`RemoteActorRefProvider.scala:664`).
+  fn default_address(&self) -> Option<&Address> {
+    self.internals.transport.get().and_then(|transport| transport.default_address())
   }
 
   fn external_address_for(&self, address: &Address) -> Option<Address> {

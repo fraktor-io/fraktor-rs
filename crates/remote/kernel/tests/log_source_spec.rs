@@ -129,7 +129,8 @@ fn system_with_remoting() -> ProviderHost {
 fn should_include_host_and_port_for_local_log_source() {
   let mut host = system_with_remoting();
   let info = log_once(&mut host.system, Props::new(Reporter::default));
-  let default_address = AddressDisplay::new(host.provider().default_address()).to_string();
+  let provider = host.provider();
+  let default_address = AddressDisplay::new(provider.default_address().expect("the transport listens")).to_string();
   assert!(default_address.ends_with("@127.0.0.1:25520"), "{default_address}");
   assert!(info.log_source().contains(&default_address), "{}", info.log_source());
   assert_eq!(info.actor_log_class(), Some(ActorLogClass::of::<Reporter>()));

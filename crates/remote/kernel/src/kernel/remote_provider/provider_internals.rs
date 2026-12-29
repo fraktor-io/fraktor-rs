@@ -99,9 +99,14 @@ impl ProviderInternals {
     self.start.get()?.remote_watcher.as_ref()
   }
 
+  /// The address without a host, which every reference of this system carries here (`local.rootPath.address`).
+  fn own_address(&self) -> &Address {
+    self.local.root_path().root().address()
+  }
+
   /// `hasAddress`: the local address answers before the transport is asked (`:681-682`).
   fn has_address(&self, address: &Address) -> bool {
-    address == self.local.default_address()
+    address == self.own_address()
       || self.transport.get().is_some_and(|transport| transport.addresses().contains(address))
   }
 
@@ -111,7 +116,7 @@ impl ProviderInternals {
   fn judge(&self, path: &ActorPath, local_address: Option<&Address>) -> Judged {
     let address = path.root().address();
     if self.has_address(address) {
-      return (AddressMatch::decide(true, true, true, true), Ok(self.local.default_address().clone()));
+      return (AddressMatch::decide(true, true, true, true), Ok(self.own_address().clone()));
     }
     let known = match local_address {
       | Some(known) => Ok(known.clone()),
@@ -219,7 +224,7 @@ impl ProviderInternals {
       self.transport.get().and_then(|transport| transport.local_address_for_remote(address).ok())
     };
     match ExternalAddressRoute::decide(is_own, has_host, has_port, known.is_some()) {
-      | ExternalAddressRoute::Local => Some(self.local.default_address().clone()),
+      | ExternalAddressRoute::Local => Some(self.own_address().clone()),
       | ExternalAddressRoute::OfTransport => known,
       | ExternalAddressRoute::Unreachable => None,
     }

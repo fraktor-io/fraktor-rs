@@ -143,8 +143,8 @@ impl LogPublisher {
   ///
   /// Mirrors `Logging(context.system, this)` (`Actor.scala:348`). The source is the path of the actor with the
   /// default address of the provider (`LogSource.fromActorRef`, `Logging.scala:339-347`), so the events of a
-  /// system with remoting name its host and port. A provider whose transport has not started yet gives the
-  /// local address, which has neither. The publisher asks the filter of the system.
+  /// system with remoting name its host and port. While the transport of the provider has no address yet, the
+  /// source is the plain path, which has neither. The publisher asks the filter of the system.
   ///
   /// The log of a [`DiagnosticActorLogging`](crate::kernel::actor::DiagnosticActorLogging) actor stands for
   /// `Logging(this)` instead, whose source is the path without that address (`Logging.scala:655-659`).
@@ -156,7 +156,9 @@ impl LogPublisher {
   /// Panics when the actor system is gone, because the context does not keep it alive.
   pub fn for_actor(context: &ActorContext<'_>) -> Self {
     let executor = context.system().upgrade();
-    let log_source = context.self_ref().path().to_string_with_address(executor.provider().default_address());
+    let path = context.self_ref().path();
+    let address = executor.provider().default_address();
+    let log_source = address.map_or_else(|| path.to_string(), |address| path.to_string_with_address(address));
     let Some(event_stream) = context.event_stream() else {
       return Self { log_source, ..Self::unbound() };
     };

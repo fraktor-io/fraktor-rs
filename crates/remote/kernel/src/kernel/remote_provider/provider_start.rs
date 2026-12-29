@@ -21,7 +21,6 @@ use alloc::{
   string::{String, ToString},
 };
 
-use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -50,7 +49,6 @@ use crate::kernel::{
 
 /// What is known once the transport listens.
 pub(super) struct ProviderStart {
-  pub(super) default_address: Address,
   /// `addressString`, which is asked for often (`:696-704`).
   pub(super) address_string: String,
   /// The actor that watches on behalf of all others. `None` when remote watches are off.
@@ -85,8 +83,9 @@ impl ProviderStart {
     Self::warn(provider, system);
     transport.start().map_err(|error| failure("start", &error))?;
 
-    let default_address = transport.default_address().unwrap_or_else(|| provider.local.default_address()).clone();
-    let address_string = AddressDisplay::new(&default_address).to_string();
+    let address_string = transport
+      .default_address()
+      .map_or_else(|| provider.local.address_string(), |address| AddressDisplay::new(address).to_string());
     let remote_watcher = if provider.policy.starts_watchers {
       let props = factory.remote_watcher_props().ok_or_else(|| {
         ConfigurationError::new(String::from("remote watches are on, and the provider has no remote watcher"))
@@ -95,7 +94,7 @@ impl ProviderStart {
     } else {
       None
     };
-    provider.start.call_once(|| Self { default_address, address_string, remote_watcher });
+    provider.start.call_once(|| Self { address_string, remote_watcher });
     Ok(())
   }
 
