@@ -55,7 +55,7 @@ The kernel passes timestamps, received byte slices, and candidate IDs as plain v
 
 - The cache key is the pair of original name and `RequestType`. `Resolved.name` can hold the candidate name that succeeded. When answers are non-empty, use `min(positive policy, all answer TTLs)`. Ordering is `Never < Ttl(shorter first) < Forever`. A wire TTL of 0 maps to `Never`. Additional record TTLs do not participate in the comparison. Store an empty successful response when the negative policy is not `Never`. Errors returned on timeout or all-server failure write zero entries to the cache. [Upstream `dns/internal/package.scala:35-47`][cache-order] [Upstream `dns/internal/AsyncDnsResolver.scala:135-150`][resolver-cache] [Upstream `dns/CachePolicy.scala:45-70`][cache-policy]
 - `CacheLifetime` provides the ordering across `Never`, finite, and infinite lifetimes, along with deadline computation and liveness checks. The clock is anchored at cache construction time, and both elapsed time and finite TTLs are truncated to milliseconds. Finite deadlines add in a wide integer type and hit only when `now < deadline`. A finite TTL under 1 ms expires at the current timestamp. Overwriting the same key with `Never` removes hits on the previous value as well. [Upstream `SimpleDnsCache.scala:45-55,90-105,122-123`][cache]
-- The kernel updates the value map and the expiration index together. The index is ordered ascending by `(deadline, key)`, and overwrites remove the old index entry. Cleanup pops due entries from the front using `CacheLifetime` expiration checks and verifies the current deadline before removal. Distinct keys sharing the same deadline can all be swept. Upstream's `SortedSet` compares deadlines only, which can differ in physical eviction when equal deadlines collide. Under a monotonic clock, `cached` returns `None` at and after the deadline in both implementations. Verify any difference with comparative tests covering equal deadlines and overwrites. [Upstream `SimpleDnsCache.scala:86-140`][cache-sweep]
+- The kernel updates the value map and the expiration index together. As upstream, the index is ordered by the deadline alone and keeps the first key of each deadline, and an overwrite leaves the old index entry in place. Cleanup pops due entries from the front using `CacheDeadline` expiration checks and verifies the current deadline before removal. It does not find a second key with the same deadline, whose value stays until it is overwritten. `cached` returns `None` for it at and after the deadline all the same. The Quint model and its negative controls cover equal deadlines and overwrites. [Upstream `SimpleDnsCache.scala:86-140`][cache-sweep]
 - `LockCell::with` wraps only operations on cache values and the expiration index. Call the clock outside the lock, and drop extracted references outside the lock. `get` uses the timestamp captured for that operation. Zero actor waiters or arbitrary callbacks are stored in the cache. [fraktor `lock_cell.rs:118-147`](../../crates/actor/kernel/src/kernel/sync/lock_cell.rs#L118-L147)
 
 ### Candidate names and query progression
@@ -98,7 +98,7 @@ The `.qnt` files below live in `crates/actor/bundle/specs/`. MBT path prefixes: 
 
 | Quint spec and observed actions | Rust MBT and production path | Initial finite-model bounds | Negative controls and first divergence |
 |---|---|---|---|
-| `dns_cache.qnt`. `put`, `get`, `advance`, `sweep`. Exact-deadline miss, overwrites, equal-deadline sweeps. | `K/cache/dns_cache_mbt_test.rs`. `SimpleDnsCache::put`, `cached`, `cleanup` with manual clock. | 2 keys, timestamps 0..4, 3 policies, 2 writes per key. | Changing `get` boundary to `<=` returns `Some` at the deadline. Removing by stale index drops the new value on `sweep`. |
+| `crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt`. `putAnswer`, `setClock`, `cleanup`. Exact-deadline miss, overwrites, equal-deadline sweeps. | `A/simple_dns_cache_mbt_test.rs`. `SimpleDnsCache::put`, `cached`, `cleanup` with manual clock. | 3 keys, timestamps 0..4, 3 policies. | Changing `get` boundary to `<=` returns `Some` at the deadline. Removing by stale index drops the new value on `sweep`. |
 | `dns_resolution.qnt`. `resolve`, `join`, `answer`, `timeout`, `retry_server`, `complete`. Candidate order, empty-success vs failure branches, A/AAAA join. | `K/resolver/dns_resolution_mbt_test.rs`. `AsyncDnsResolver` and `DnsResolutionActor` mailboxes, client queries, timers, replies. | 2 keys, 2 waiters each, 2 servers, 2 extra candidates, A/AAAA/SRV. | Treating empty success as failover sends to the next server after `answer`. Omitting table removal on failure sends zero queries on the next `resolve`. |
 | `dns_request_ids.qnt`. `draw`, `reserve`, `duplicate`, `complete`, `request_drop`, `dropped`, `drop_timeout`. Reservation uniqueness and generation matching. | `K/resolver/dns_request_ids_mbt_test.rs`. `RequestIdInjector`, real ask/timeout/drop messages, controlled ID sequence. | 3 IDs, 2 concurrent queries, 3 generations, attempt times 0..4. | Releasing immediately on `duplicate` reuses a colliding ID on the next `reserve`. Releasing on `drop_timeout` reuses an unconfirmed ID. |
 | `dns_tcp_client.qnt`. `submit`, `connect`, `register`, `fragment`, `peer_closed`, `terminated`, `backoff_elapsed`. Connection states, frame boundaries, reconnect. | `K/client/dns_tcp_client_mbt_test.rs`. IO events into `TcpDnsClient` and real Connect, Register, Write, and Answer messages. | 2 connection generations, 2 concurrent frames, body lengths 1..4, 3 fragments. | Parsing partial bodies on `fragment` replies before a full frame arrives. Keeping the previous connection's buffer corrupts the first response after reconnect. |
@@ -149,7 +149,7 @@ In the table below, Wave 1-4 Rust paths are relative to `crates/actor/kernel/src
 
 | Upstream spec and declaration lines | Cases | Planned Rust test file | Wave |
 |---|---:|---|---:|
-| [`SimpleDnsCacheSpec.scala`][cache-spec] | 2 | `cache/simple_dns_cache_test.rs` | 1 |
+| [`SimpleDnsCacheSpec.scala`][cache-spec] | 2 | `crates/actor/bundle/tests/simple_dns_cache_spec.rs` | 1 |
 | [`dns/internal/AsyncDnsResolverSpec.scala`][resolver-spec] | 22 | `resolver/async_dns_resolver_test.rs` | 2 |
 | [`dns/internal/TcpDnsClientSpec.scala`][tcp-spec] | 8 | `client/tcp_dns_client_test.rs` | 3 |
 | [`dns/internal/DnsClientSpec.scala`][udp-spec] | 7 | `client/dns_client_test.rs` | 4 |
@@ -276,9 +276,9 @@ Per the design decision (owner-approved, 2026-12-11), Waves 3, 4, and 6 (which d
 
 ### Wave 1 · Cache and DNS protocol
 
-- [ ] Starting from `main`, add kernel value types `dns/protocol*` and `dns/records*`, `dns/cache/`, and domain `dns/cache*`. Reuse existing TTL settings types and the raw parser.
-- [ ] Verify `SimpleDnsCache` reads and sweeps with a manual clock covering multiple keys, overwrites, equal deadlines, and exact boundaries. Pass the 2 `SimpleDnsCacheSpec` cases, `dns_cache.qnt` MBT, and cache Lean theorems.
-- [ ] Verify in public value and `cached` tests that reading a live entry invokes zero port calls beyond the clock and repeated overwrites of a key keep only one current deadline in the index.
+- [x] Starting from `main`, add kernel value types `dns/dns_protocol*` and `dns/dns_resource_records*`, `dns/simple_dns_cache.rs`, and domain `dns/cache*`. Reuse existing TTL settings types and the raw parser.
+- [x] Verify `SimpleDnsCache` reads and sweeps with a manual clock covering multiple keys, overwrites, equal deadlines, and exact boundaries. Pass the 2 `SimpleDnsCacheSpec` cases, `simple_dns_cache_contract.qnt` MBT, and cache Lean theorems.
+- [ ] Verify in public value and `cached` tests that reading a live entry invokes zero port calls beyond the clock and a sweep takes every due deadline of an overwritten key out of the index.
 
 ### Wave 2 · Resolver and ID reservation
 
