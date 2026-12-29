@@ -21,6 +21,8 @@
 
 mod support {
   mod replay_trail;
+  mod replay_walks;
+  mod simple_dns_cache_snapshot_mbt_test;
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
 
