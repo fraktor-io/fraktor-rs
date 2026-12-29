@@ -9024,10 +9024,10 @@ nodes:
     module: actor-typed-tests
     class: AdapterTest
     test_cases_approx: 12
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'stopSelfWillCauseError checks the panic text of context.stop in place of the class IllegalArgumentException. shouldConvertScheduler checks the private SchedulerAdapter by the scheduler that comes back out of it, as in AdapterSpec.'
   needs:
     testkit: ['pekko-spec', 'test-kit', 'expect-msg', 'expect-no-message', 'log-capturing']
     premise_flags: []
@@ -9036,14 +9036,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 12
+    passing: 12
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/adapter_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala
   name: actor-typed-tests:AggregatorSpec
   kind: test
