@@ -46,6 +46,7 @@ mod hosted_boundary;
 mod hosted_island;
 mod hub_audience;
 mod idle_scheduler;
+mod idle_timeout_bidi_mbt_test;
 mod io_tls_mbt_test;
 mod io_tls_session_test;
 mod io_tls_threads_test;

@@ -7947,6 +7947,7 @@ pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::with_interp
 pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::with_timers(mut self, timers: StageTimerRegistry) -> Self	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::atop<A: 'static, B: 'static, N: Send + 'static>(self, next: BidiFlow<O1, A, B, I2, N>) -> BidiFlow<I1, A, B, O2, M>	stream-bidi-atop-identity
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::atop_mat<A: 'static, B: 'static, N: Send + 'static, R: Send + 'static>(self, next: BidiFlow<O1, A, B, I2, N>, combine: impl Fn(M, N) -> R + Send + Sync + 'static) -> BidiFlow<I1, A, B, O2, R>	stream-bidi-atop-identity
+pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::bidirectional_idle_timeout(timeout: Duration) -> Self	stream-idle-timeout-bidi
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::coupled() -> Self	stream-bidi-coupled-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::from_flows<L: Send + 'static, R: Send + 'static>(top: GraphFlow<I1, O1, L>, bottom: GraphFlow<I2, O2, R>) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::from_flows_mat<L: Send + 'static, R: Send + 'static>(top: GraphFlow<I1, O1, L>, bottom: GraphFlow<I2, O2, R>, combine: impl Fn(L, R) -> M + Send + Sync + 'static) -> Self	stream-blueprint-reuse

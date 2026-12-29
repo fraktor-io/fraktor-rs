@@ -7191,6 +7191,16 @@
     ],
     "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
   },
+  "stream-idle-timeout-bidi": {
+    "mbt": [
+      "stream-idle-timeout-bidi",
+      "stream-idle-timeout-bidi-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/idle_timeout_bidi_contract.qnt#invariant"
+    ],
+    "scope": "BidiFlow::bidirectional_idle_timeout fails both directions at the first check after the joint deadline, which an element of either direction moves, and otherwise each direction completes and cancels on its own."
+  },
   "stream-in-out-handler": {
     "mbt": [
       "stream-linear-transform-fold"
