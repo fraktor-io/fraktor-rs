@@ -30712,7 +30712,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 3 件を actor_graph_interpreter_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "11 of 13 cases ported. Not ported: ActorGraphInterpreterSpec.scala:322-349 and :351-379 expect an IllegalStateException whose cause is a SpecViolation whose cause is the error of the violating Publisher or Subscriber (ActorGraphInterpreter.scala:889-890). fraktor-rs hands on the error itself, and its IllegalStateError and SpecViolationError have no cause. Two auxiliary tests check the rest of the two cases."
   needs:
     testkit: ['extends-stream-spec', 'event-filter', 'test-latch', 'stream-testkit']
     premise_flags: []
@@ -30721,12 +30721,28 @@ nodes:
     coverage: approx
   cases:
     total: 13
-    ported: 3
-    passing: 3
+    ported: 11
+    passing: 11
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/actor_graph_interpreter_spec.rs
+    tests_not_counted:
+    - test: a_publisher_that_violates_the_specification_ends_the_stream_on_both_sides
+      kind: auxiliary
+      reason: "The part of ActorGraphInterpreterSpec.scala:322-349 that holds today: the error reaches the downstream and the other upstream is cancelled. The chain of causes is missing, so the case does not count as ported (#1888)."
+    - test: a_subscriber_that_violates_the_specification_ends_the_other_branch_and_the_upstream
+      kind: auxiliary
+      reason: "The part of ActorGraphInterpreterSpec.scala:351-379 that holds today: the error reaches the other branch and the upstream is cancelled. The chain of causes is missing, so the case does not count as ported (#1888)."
+    - test: subfused_shell_keeps_actor_alive_after_initial_shell_completes
+      kind: auxiliary
+      reason: "Unit test of the interpreter state behind ActorGraphInterpreterSpec.scala:457-492. Not an upstream case (#1888)."
+    - test: abrupt_post_stop_aborts_both_active_and_uninitialized_shells
+      kind: auxiliary
+      reason: "Unit test of the abrupt stop of the shells (ActorGraphInterpreter.scala:1063). Not an upstream case (#1888)."
+    - test: output_boundary_rejects_second_subscriber
+      kind: auxiliary
+      reason: "Unit test of the output boundary behind ActorGraphInterpreterSpec.scala:416-437. Not an upstream case (#1888)."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
   name: stream-tests:ActorMaterializerSpec
@@ -30996,7 +31012,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 5 件を attributes_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "27 of 32 cases ported (upstream declares 33, and the total leaves out :379-397, which is pendingUntilFixed). Not ported: AttributesSpec.scala:367-377 has no async(dispatcher) to call (Graph.scala:70-71); :448-482, :484-517 and :519-557 read the attributes of the logics and the 'fill=' of the input boundary from the snapshot, which LogicSnapshot does not hold (MaterializerState.scala:213, ActorGraphInterpreter.scala:327), and need async(dispatcher) or async(dispatcher, inputBufferSize) (Graph.scala:70-82); :721-735 has no system-wide setting pekko.stream.materializer.dispatcher (ActorMaterializer.scala:208)."
   needs:
     testkit: ['extends-stream-spec', 'test-kit', 'await-assert', 'stream-testkit']
     premise_flags: []
@@ -31005,12 +31021,28 @@ nodes:
     coverage: approx
   cases:
     total: 32
-    ported: 5
-    passing: 5
+    ported: 27
+    passing: 27
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/attributes_spec.rs
+    tests_not_counted:
+    - test: filtered_lists_the_most_specific_attribute_first
+      kind: auxiliary
+      reason: "Order of Attributes::filtered. Not an upstream case (#1888)."
+    - test: the_defaults_hold_every_mandatory_attribute
+      kind: auxiliary
+      reason: "Default values of the mandatory attributes. Not an upstream case (#1888)."
+    - test: name_lifted_joins_outermost_to_innermost
+      kind: auxiliary
+      reason: "Joined name of nested name attributes. Not an upstream case (#1888)."
+    - test: is_async_detects_async_boundary_or_dispatcher_only
+      kind: auxiliary
+      reason: "Which attributes make a boundary asynchronous. Not an upstream case (#1888)."
+    - test: stage_specific_attributes_win_over_outer_graph_attributes
+      kind: auxiliary
+      reason: "Unit test of the merge of attributes behind AttributesSpec.scala:273-287. Not an upstream case (#1888)."
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/AttributesTest.java
   name: stream-tests:AttributesTest
@@ -35368,7 +35400,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 2B (#1886) で emitMultiple・空イテレータ・ライフサイクル順・ハンドラ欠落検査を移植。readN/SubSource ケースは後続段で拡充する。"
+    reason: "2 of 17 cases ported: GraphStageLogicSpec.scala:219-241 and :243-299. The count was 4 before, which was too high: it held :193-205 and :207-211 without their follow-ups, and detect_missing_in_and_out_handlers, which matches no upstream case. Not ported: :193-205 and :207-211 need the andThen of emit and emitMultiple (GraphStage.scala:1192, :1241); :166-168, :170-172, :174-182 and :184-191 have no readN (GraphStage.scala:1021, :1052); :213-217 has no emitMultiple for a Java Spliterator (GraphStage.scala:1213); :301-312 and :314-325 cannot be written, because a StageLogic has no push or pull before it runs (GraphStage.scala:620-621), and whether to exclude them is a decision of the owner; :327-346, :348-373, :375-398, :400-424 and :426-450 have no check of a missing handler at materialization (PhasedFusingActorMaterializer.scala:884), and such a stream starts in fraktor-rs; :452-457 fails with another message than 'Cannot push port (SubSourceOutlet(subOut)) twice, or before it being pulled' (GraphStage.scala:1842)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -35377,12 +35409,22 @@ nodes:
     coverage: approx
   cases:
     total: 17
-    ported: 4
-    passing: 4
+    ported: 2
+    passing: 2
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/graph_stage_logic_spec.rs
+    tests_not_counted:
+    - test: emit_all_things_before_completing
+      kind: auxiliary
+      reason: "The part of GraphStageLogicSpec.scala:193-205 that holds today: the queued elements go out before the completion. The andThen of emit (GraphStage.scala:1241) is missing, so the case does not count as ported (#1886)."
+    - test: emit_properly_after_empty_iterable
+      kind: auxiliary
+      reason: "The part of GraphStageLogicSpec.scala:207-211 that holds today: an emit after an empty emit_multiple goes out. The andThen of emitMultiple (GraphStage.scala:1192) is missing, so the case does not count as ported (#1886)."
+    - test: detect_missing_in_and_out_handlers
+      kind: auxiliary
+      reason: "A StageLogic knows which handlers are missing. The upstream cases (GraphStageLogicSpec.scala:327-450) need the error at materialization, which is not there yet (#1886)."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
   name: stream-tests:GraphStageTimersSpec
