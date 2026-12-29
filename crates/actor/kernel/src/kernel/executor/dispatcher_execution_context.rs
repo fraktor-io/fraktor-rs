@@ -106,8 +106,9 @@ enum Bound {
   Dispatcher(Arc<LazyDispatcherExecutor>),
   /// The calling-thread dispatcher, which runs each task on the thread that
   /// hands it over (`CallingThreadDispatcher.executeTask`,
-  /// `testkit/.../CallingThreadDispatcher.scala:248`).
-  CallingThread,
+  /// `testkit/.../CallingThreadDispatcher.scala:248`). Each task is an
+  /// inhabitant of the dispatcher, when there is one to count it.
+  CallingThread(Option<Arc<LazyDispatcherExecutor>>),
 }
 
 impl DispatcherExecutionContext {
@@ -174,11 +175,11 @@ impl DispatcherExecutionContext {
     self.on_dispatcher(dispatcher)
   }
 
-  /// The execution context of the calling-thread dispatcher: a task runs on
+  /// The execution context of a calling-thread `dispatcher`: a task runs on
   /// the thread that hands it over, and its failure is reported where this
   /// context reports.
-  pub(super) fn on_calling_thread(&self) -> Self {
-    self.bound_to(Bound::CallingThread)
+  pub(super) fn on_calling_thread(&self, dispatcher: Option<Arc<LazyDispatcherExecutor>>) -> Self {
+    self.bound_to(Bound::CallingThread(dispatcher))
   }
 
   fn bound_to(&self, bound: Bound) -> Self {
@@ -214,6 +215,9 @@ impl DispatcherExecutionContext {
   /// The threads of this dispatcher as an execution context, when it has any. It holds
   /// them, and not the detour of the system, which holds this context.
   pub(super) fn threads(&self) -> Option<Self> {
+    if matches!(self.bound, Some(Bound::CallingThread(_))) {
+      return None;
+    }
     match self.resolve_executor() {
       | ResolvedExecutor::Dispatcher(dispatcher) => {
         Some(Self { detour: Arc::new(SetOnce::new()), ..self.on_dispatcher(dispatcher) })
@@ -299,8 +303,10 @@ impl DispatcherExecutionContext {
 
   fn resolve_executor(&self) -> ResolvedExecutor {
     match &self.bound {
-      | Some(Bound::Dispatcher(dispatcher)) => return ResolvedExecutor::Dispatcher(Arc::clone(dispatcher)),
-      | Some(Bound::CallingThread) => return ResolvedExecutor::Inline,
+      | Some(Bound::Dispatcher(dispatcher) | Bound::CallingThread(Some(dispatcher))) => {
+        return ResolvedExecutor::Dispatcher(Arc::clone(dispatcher));
+      },
+      | Some(Bound::CallingThread(None)) => return ResolvedExecutor::Inline,
       | None => {},
     }
     if let Some(dispatcher) = self.default_dispatcher.get() {

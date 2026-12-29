@@ -296,6 +296,52 @@ fn an_executor_of_the_module_does_not_lift_the_refusal_of_an_interceptor() {
   assert!(Dispatchers::with_defaults().with_fallback(&early).validate_interceptors().is_err());
 }
 
+/// Returns the calling-thread dispatchers of `table`, and what each reports to.
+fn callers(table: &Dispatchers) -> Vec<(&str, Option<Arc<dyn MessageDispatcherInterceptor>>)> {
+  table.calling_thread_dispatchers().collect()
+}
+
+/// `CallingThreadDispatcherModelSpec.scala:52-64` mixes the interceptor into a dispatcher without an executor.
+#[test]
+fn a_calling_thread_dispatcher_takes_an_interceptor_without_an_executor() {
+  let (first, last) = (interceptor(), interceptor());
+  let plain = Dispatchers::new(vec![config(POOL, DispatcherKind::CallingThread)]);
+  assert!(matches!(callers(&plain)[..], [(POOL, None)]));
+
+  let table = plain.clone().with_interceptor(POOL, first).with_interceptor(POOL, Arc::clone(&last));
+  assert_eq!(table.validate_interceptors(), Ok(()));
+  assert!(matches!(&callers(&table)[..], [(POOL, Some(own))] if Arc::ptr_eq(own, &last)), "the last one counts");
+  assert_eq!(table, table.clone());
+  assert_ne!(table, plain.clone().with_interceptor(POOL, interceptor()));
+
+  let pooled = table.with_executor(POOL, factory(), Throughput::new(3));
+  assert!(callers(&pooled).is_empty(), "its actors run on the executor now");
+  assert!(pooled.interceptor_of(POOL).is_none(), "the registration drops the interceptor");
+}
+
+#[test]
+fn an_interceptor_of_a_module_falls_back_with_its_calling_thread_dispatcher() {
+  let (of_module, of_application) = (interceptor(), interceptor());
+  let calling = || Dispatchers::new(vec![config(POOL, DispatcherKind::CallingThread)]);
+  let module = calling().with_interceptor(POOL, Arc::clone(&of_module));
+  let reports_to = |own: Dispatchers| {
+    let merged = own.with_fallback(&module);
+    assert_eq!(merged.validate_interceptors(), Ok(()));
+    merged.interceptor_of(POOL)
+  };
+  for own in [Dispatchers::with_defaults(), calling()] {
+    assert!(reports_to(own).is_some_and(|taken| Arc::ptr_eq(&taken, &of_module)));
+  }
+  let own = calling().with_interceptor(POOL, Arc::clone(&of_application));
+  assert!(reports_to(own).is_some_and(|taken| Arc::ptr_eq(&taken, &of_application)));
+  let pooled = Dispatchers::with_defaults().with_executor(POOL, factory(), Throughput::new(3));
+  assert!(reports_to(pooled).is_none());
+
+  // The application makes another kind of it, which has no executor to report on.
+  let forked = Dispatchers::new(vec![config(POOL, DispatcherKind::ForkJoin)]);
+  assert!(forked.with_fallback(&module).validate_interceptors().is_err());
+}
+
 /// `Dispatchers.scala:218-232`: the section of a dispatcher falls back to the one of the default dispatcher.
 #[test]
 fn a_dispatcher_takes_the_throughput_deadline_of_the_default_one_unless_it_gives_its_own() {

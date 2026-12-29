@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/calling_thread_dispatcher_model_contract.qnt",
+  "source": "crates/actor/bundle/tests/calling_thread_dispatcher_model_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "calling_thread_dispatcher_model_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "negative",
+  "test": "calling_thread_dispatcher_model_rejects_broken_lifecycles"
+}

@@ -234,6 +234,10 @@ name = "calling_thread_dispatch_mbt_test"
 path = "tests/calling_thread_dispatch_mbt_test.rs"
 
 [[test]]
+name = "calling_thread_dispatcher_model_mbt_test"
+path = "tests/calling_thread_dispatcher_model_mbt_test.rs"
+
+[[test]]
 name = "calling_thread_sender_panic_mbt_test"
 path = "tests/calling_thread_sender_panic_mbt_test.rs"
 

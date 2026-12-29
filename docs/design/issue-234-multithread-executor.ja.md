@@ -7132,8 +7132,8 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 
 | 写す（#259） | #257 に残す |
 | --- | --- |
-| 場面 1・1'・2・3 の配送。`register` の生成の処理（場面 1 の道で起きる） | dispatcher の住人の数・自動停止・作り直し・システムの終了で止める口。CallingThread では何もしない（:172・:176-179）ので、#257 が入っても配送の振る舞いは変わらない |
-| testkit の test actor（#1213）と `TestActorRef`・`TestFsmRef` を CallingThread の dispatcher に載せる | `CallingThreadDispatcherModelSpec`（`ActorModelSpec` の共通のケース。dispatcher の stops・registers の数を数える口が要る、§8 の表） |
+| 場面 1・1'・2・3 の配送。`register` の生成の処理（場面 1 の道で起きる） | dispatcher の住人の数・自動停止・作り直し・システムの終了で止める口。CallingThread では何もしない（:172・:176-179）ので、#257 が入っても配送の振る舞いは変わらない。`CallingThreadDispatcherModelSpec` と一緒に入れた。原典で何もしないのは `shutdown` だけで、`register`（:184）・`detach`・`executeTask` は `MessageDispatcher` の住人の数と停止の予約（`AbstractDispatcher.scala:196-305`）を保つ。そのため、渡したスレッドで仕事をその場で動かす executor を持つ、同じ `LazyDispatcherExecutor` を使う |
+| testkit の test actor（#1213）と `TestActorRef`・`TestFsmRef` を CallingThread の dispatcher に載せる | `CallingThreadDispatcherModelSpec`（`ActorModelSpec` の共通のケース。dispatcher の stops・registers の数を数える口が要る、§8 の表）。移した：`Dispatchers::with_interceptor` が CallingThread の dispatcher を受け取る |
 
 #### 別のスレッドの CallingThread の run が許可を持つ間の待ち（運用判断、案A）
 
@@ -7150,7 +7150,7 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
 #### 残るずれ（`docs/pekko-differences.md` に書く）
 
 - 場面 1'：許可を別のスレッドが持つ間に届いた tell は、届いたスレッドで処理されず、積まれて次に系を駆動するスレッドが回す。原典は送ったスレッドが `ctdLock` を待って自分で処理する（:144-150・:310-330）。許可を持つのが送り手のスレッドの CallingThread の run でも、その run は自分の mailbox しか回さない。この延期で予約が残ったアクターは、suspend の後の resume でも resume したスレッドで回らず、次の drive まで残る（原典は resume したスレッドが走らせる、:152-160。仕様の `resumeAfterDeferralWaitsForADriveTest`）。CallingThread の test actor の生成の間は、系のすべての CallingThread の run を止めて生成の後に回すので、生成の途中の別の CallingThread のアクターへの送りは受信の前に戻る（原典の `dispatch` は送ったスレッドで回す、:232-246）。3点とも系に許可が 1 つしか無い所有権の決め（`docs/guides/porting-rules.md`）と #1257 から来る。#1831 で追い、#259 の実装 PR で行を足す。戻す段は #1224（#234 段5c：系の permit をなくす）。台帳ではその行に当たるノードを移植済みに数えない。観測する原典の Spec のケースは無い。
-- `CallingThreadDispatcherModelSpec` は #257 の口が入るまで移さない。台帳ではそのノードを移植済みに数えない。
+- 解消：`CallingThreadDispatcherModelSpec` は #257 の口を待っていたが、移した（`crates/actor/bundle/tests/calling_thread_dispatcher_model_spec.rs`）。
 
 #### 行103・行186 を閉じる条件
 

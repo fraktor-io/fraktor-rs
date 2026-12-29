@@ -41,7 +41,7 @@ use super::{
 };
 use crate::kernel::{
   actor::dispatch_settings::{CapacityLimit, MailboxKind, MailboxLimits, DEFAULT_BOUNDED_MAILBOX_CAPACITY},
-  dispatch::{balancing_dispatcher::BalancingTeam, Throughput},
+  dispatch::{balancing_dispatcher::BalancingTeam, pool::LazyDispatcherExecutor, Throughput},
   execution_host::catch_unwind,
   sync::Arc,
 };
@@ -59,6 +59,8 @@ pub(crate) struct DispatcherInstance {
   pub(crate) place: Option<(usize, Throughput)>,
   /// What the actors of a balancing dispatcher share, once it has had one.
   pub(crate) team: Option<TeamPlace>,
+  /// The dispatcher itself, when it runs its actors on the calling thread.
+  pub(crate) calling_thread: Option<Arc<LazyDispatcherExecutor>>,
   /// Whether an actor or a task has looked the pinned dispatcher up.
   pub(crate) is_pinned_looked_up: bool,
 }

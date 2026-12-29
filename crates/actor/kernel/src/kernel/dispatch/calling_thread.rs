@@ -17,6 +17,8 @@
 //! The dispatcher an actor's caller drives by hand: the manual executor, its
 //! task queue, and the per-actor `ctdLock` with the run it guards.
 
+mod caller_executor;
+mod caller_interceptor;
 mod context_queues;
 mod counted_task;
 mod handed;
@@ -31,6 +33,8 @@ mod runner;
 mod turn;
 mod work_share;
 
+pub(crate) use caller_executor::CallerExecutor;
+pub(crate) use caller_interceptor::CallerInterceptor;
 pub(crate) use context_queues::ContextQueues;
 pub(crate) use counted_task::CountedTask;
 pub(crate) use handed::Handed;

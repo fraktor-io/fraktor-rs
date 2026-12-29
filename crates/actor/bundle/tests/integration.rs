@@ -113,6 +113,7 @@ mod byte_string_spec;
 mod byte_string_test;
 mod calling_thread_alias_spawn_test;
 mod calling_thread_child_suspend_test;
+mod calling_thread_dispatcher_model_spec;
 mod calling_thread_drive_test;
 mod calling_thread_issue_1831_spec;
 mod calling_thread_nested_hook_test;

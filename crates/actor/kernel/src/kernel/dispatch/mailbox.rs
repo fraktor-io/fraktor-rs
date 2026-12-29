@@ -18,6 +18,7 @@
 
 mod acquire_cell;
 mod actor_in_slot;
+mod calling_thread;
 mod cell;
 mod cell_slot;
 mod close_drain;
@@ -920,7 +921,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Returns the dispatcher with threads that this mailbox runs on. A pinned
   /// mailbox still has it after it has closed (`actor/ActorCell.scala:177`).
   pub(crate) fn dispatcher(&self) -> Option<Arc<LazyDispatcherExecutor>> {
-    self.attachment.as_ref().and_then(PoolAttachment::dispatcher)
+    self.pool_slot.and(self.attachment.as_ref()).and_then(PoolAttachment::dispatcher)
   }
 
   /// Returns the executor of the system's pools this mailbox runs on.
