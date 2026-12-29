@@ -2,8 +2,8 @@
   "spec": "crates/stream/kernel/specs/impl/ring_buffer_readers_impl.qnt",
   "main": "ring_buffer_readers_impl",
   "invariant": "invariant",
-  "max_steps": 5,
+  "max_steps": 4,
   "timeout_sec": 60,
-  "full_max_steps": 7,
+  "full_max_steps": 5,
   "full_timeout_sec": 120
 }

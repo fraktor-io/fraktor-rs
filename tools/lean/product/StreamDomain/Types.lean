@@ -99,6 +99,21 @@ structure buffer.modulo_rebase.ModuloRebase where
   read_idx : Std.U64
   write_idx : Std.U64
 
+/-- [fraktor_stream_domain::buffer::oldest_readers::OldestReaders]
+    Source: 'crates/stream/domain/src/buffer/oldest_readers.rs', lines 23:0-26:1
+    Visibility: public -/
+structure buffer.oldest_readers.OldestReaders where
+  position : Std.U64
+  readers : Std.Usize
+
+/-- [fraktor_stream_domain::buffer::readers_at_read_ix::ReadersAtReadIx]
+    Source: 'crates/stream/domain/src/buffer/readers_at_read_ix.rs', lines 25:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive buffer.readers_at_read_ix.ReadersAtReadIx where
+| Unknown : buffer.readers_at_read_ix.ReadersAtReadIx
+| Known : Std.Usize → buffer.readers_at_read_ix.ReadersAtReadIx
+
 /-- [fraktor_stream_domain::buffer::ring_buffer_bounds::RingBufferBounds]
     Source: 'crates/stream/domain/src/buffer/ring_buffer_bounds.rs', lines 22:0-27:1
     Visibility: public -/

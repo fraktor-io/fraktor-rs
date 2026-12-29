@@ -22,14 +22,14 @@ module ring_buffer_readers_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:89-92
   pure def joins(c: Contract, reader: int): Contract =
-    { ...c, present: c.present.union(Set(reader)), passed: c.passed.set(reader, c.freed) }
+    { ...c, present: c.passed.keys().filter(r => r == reader or r.in(c.present)), passed: c.passed.set(reader, c.freed) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:130-138
   pure def reads(c: Contract, reader: int): Contract = { ...c, passed: c.passed.set(reader, c.passed.get(reader) + 1) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:140-143
   pure def leaves(c: Contract, reader: int): Contract =
-    { ...c, present: c.present.exclude(Set(reader)), passed: c.passed.set(reader, 0) }
+    { ...c, present: c.present.filter(r => r != reader), passed: c.passed.set(reader, 0) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:161-164
   pure def frees(c: Contract, count: int): Contract = { ...c, freed: c.freed + count }

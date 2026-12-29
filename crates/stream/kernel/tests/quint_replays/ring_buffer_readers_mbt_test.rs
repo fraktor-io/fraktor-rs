@@ -35,7 +35,7 @@ const CACHE: &str = "ring_buffer_readers_impl";
 const READERS: [u8; 3] = [0, 1, 2];
 
 /// The runs of the spec, with their numbers of states.
-const RUNS: &[(&str, usize)] = &[("onlyTheLastReaderScansTest", 12), ("joiningLeavingAndGrowthKeepTheCountTest", 23)];
+const RUNS: &[(&str, usize)] = &[("onlyTheLastReaderScansTest", 13), ("joiningLeavingAndGrowthKeepTheCountTest", 23)];
 
 const MUTANTS: &[(&str, &str)] = &[
   ("mutantReadAlwaysScansTest", "step 6 Read.looks: expected 4, got 1"),
@@ -139,6 +139,7 @@ impl ReplayDriver for SharedBuffer {
       | "Write" => self.write(),
       | "Read" => self.read(pick(step, "reader")),
       | "Leave" => self.leave(pick(step, "reader")),
+      | "Idle" => {},
       | other => panic!("unknown action {other}"),
     }
     Ok(())
