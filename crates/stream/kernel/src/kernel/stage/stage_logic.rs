@@ -17,7 +17,6 @@
 //! Type-erased stage logic owned by `GraphInterpreter` (`GraphStageLogic`).
 
 use alloc::{borrow::Cow, boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
-use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, logging::LogLevel, FunctionRef};
 use fraktor_stream_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
@@ -25,8 +24,8 @@ use fraktor_stream_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
 use super::{
   callback::{AsyncCallback, StageAsync, StageSharedEnv},
   deferred_cancel::DeferredCancel,
-  AsyncBinding, CancellationStrategy, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler, PortSlots,
-  StageContext,
+  AsyncBinding, CancellationStrategy, Emission, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler,
+  PortSlots, StageContext,
 };
 use crate::kernel::{
   attributes::{Attributes, LogLevelsAttribute, NameAttribute},
@@ -42,14 +41,12 @@ type PostStopHook = Box<dyn FnOnce() -> Result<(), StreamError> + Send>;
 pub(crate) type BoundaryAbortHook = Box<dyn FnOnce(StreamError) -> Result<(), StreamError> + Send>;
 pub(crate) type BoundaryFlushHook = Box<dyn Fn() + Send + Sync>;
 pub(crate) type InputAbortHook = Box<dyn FnOnce(&mut StageContext<'_>, StreamError) -> Result<(), StreamError> + Send>;
-pub(crate) type EmitIter = Box<dyn Iterator<Item = Box<dyn Any + Send>> + Send>;
 pub(crate) type StagePartsMut<'a> = (
   &'a [usize],
   &'a [usize],
   &'a mut ShutdownCounter,
   &'a mut [EmittingLifecycleState],
-  &'a mut [Option<Box<dyn Any + Send>>],
-  &'a mut [VecDeque<EmitIter>],
+  &'a mut [VecDeque<Emission>],
   CancellationStrategy,
   &'a mut Vec<DeferredCancel>,
   &'a mut StageAsync,
@@ -80,8 +77,7 @@ pub struct StageLogic {
   /// The same for `on_pull`.
   silent_stop_on_pull: bool,
   emitting: PortSlots<EmittingLifecycleState>,
-  emit_heads: PortSlots<Option<Box<dyn Any + Send>>>,
-  emit_iters: PortSlots<VecDeque<EmitIter>>,
+  emissions: PortSlots<VecDeque<Emission>>,
   shutdown: ShutdownCounter,
   supervision_decider: SupervisionDecider,
   cancellation_strategy: CancellationStrategy,
@@ -118,8 +114,7 @@ impl StageLogic {
       silent_stop_on_push: false,
       silent_stop_on_pull: false,
       emitting: PortSlots::from_fn(outlets, |_| EmittingLifecycleState::new()),
-      emit_heads: PortSlots::from_fn(outlets, |_| None),
-      emit_iters: PortSlots::from_fn(outlets, |_| VecDeque::new()),
+      emissions: PortSlots::from_fn(outlets, |_| VecDeque::new()),
       shutdown: ShutdownCounter::new(total_ports),
       supervision_decider: SupervisionDecider::stopping(),
       cancellation_strategy: CancellationStrategy::PropagateFailure,
@@ -511,8 +506,7 @@ impl StageLogic {
       &*self.out_connections,
       &mut self.shutdown,
       &mut *self.emitting,
-      &mut *self.emit_heads,
-      &mut *self.emit_iters,
+      &mut *self.emissions,
       self.cancellation_strategy,
       &mut self.deferred_cancels,
       &mut self.async_parts,
@@ -525,7 +519,7 @@ impl StageLogic {
   }
 
   pub(crate) fn has_pending_emit(&self, out_idx: usize) -> bool {
-    self.emit_heads[out_idx].is_some()
+    !self.emissions[out_idx].is_empty()
   }
 
   pub(crate) fn take_pre_start(&mut self) -> Option<PreStartHook> {
@@ -594,11 +588,8 @@ impl StageLogic {
     for slot in self.out_handlers.iter_mut() {
       *slot = None;
     }
-    for head in self.emit_heads.iter_mut() {
-      *head = None;
-    }
-    for iters in self.emit_iters.iter_mut() {
-      iters.clear();
+    for emissions in self.emissions.iter_mut() {
+      emissions.clear();
     }
     self.deferred_cancels.clear();
     self.async_parts.close();

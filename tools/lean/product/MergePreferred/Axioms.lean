@@ -1,0 +1,16 @@
+import MergePreferred
+#print axioms MergePreferred.Proofs.one_more
+#print axioms MergePreferred.Proofs.one_less
+#print axioms MergePreferred.Proofs.start_follows_the_limit
+#print axioms MergePreferred.Proofs.emitted_chooses_the_next_input
+#print axioms MergePreferred.Proofs.secondary_is_blocked_iff_a_preferred_is_emitting
+#print axioms MergePreferred.Proofs.count_is_the_waiting_preferred_elements
+#print axioms MergePreferred.Proofs.secondary_goes_only_after_every_preferred
+#print axioms MergePreferred.Proofs.emits_unique
+#print axioms MergePreferred.Proofs.emits_elements
+#print axioms MergePreferred.Proofs.emits_after_elements
+#print axioms MergePreferred.Proofs.emits_elements_then_completion
+#print axioms MergePreferred.Proofs.emits_moved_completion
+#print axioms MergePreferred.Proofs.emits_plain_follow_up
+#print axioms MergePreferred.Proofs.emits_completing_follow_up
+#print axioms MergePreferred.Proofs.follow_ups_kept_is_what_the_queue_emits

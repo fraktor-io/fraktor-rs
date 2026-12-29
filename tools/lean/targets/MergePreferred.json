@@ -1,0 +1,41 @@
+{
+  "rust_paths": [
+    "crates/stream/domain/Cargo.toml",
+    "crates/stream/domain/src/lib.rs",
+    "crates/stream/domain/src/graph_ops.rs",
+    "crates/stream/domain/src/graph_ops/merge_preferred.rs",
+    "crates/stream/domain/src/graph_ops/merge_preferred/after_preferred.rs",
+    "crates/stream/domain/src/graph_ops/merge_preferred/preferred_emissions.rs",
+    "crates/stream/domain/src/lifecycle.rs",
+    "crates/stream/domain/src/lifecycle/emitting_lifecycle_state.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/MergePreferred.lean",
+    "tools/lean/product/MergePreferred/*"
+  ],
+  "axioms_file": "product/MergePreferred/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/stream/domain",
+    "start_from": "crate::graph_ops::merge_preferred::preferred_emissions::PreferredEmissions::new,crate::graph_ops::merge_preferred::preferred_emissions::PreferredEmissions::start,crate::graph_ops::merge_preferred::preferred_emissions::PreferredEmissions::on_emitted,crate::graph_ops::merge_preferred::preferred_emissions::PreferredEmissions::blocks_secondary,crate::lifecycle::emitting_lifecycle_state::EmittingLifecycleState::follow_ups_kept",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "MergePreferred.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/MergePreferred/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/MergePreferred/Funs.lean"
+      }
+    ]
+  }
+}

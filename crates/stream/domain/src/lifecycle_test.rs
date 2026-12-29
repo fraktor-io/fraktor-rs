@@ -139,3 +139,11 @@ fn maximum_shutdown_count_decrements_without_triggering_finalization() {
   assert!(!finalize);
   assert!(!counter.is_completed());
 }
+
+#[test]
+fn a_waiting_completion_keeps_only_the_first_follow_up() {
+  let waiting = EmittingLifecycleState::new().start_emitting().unwrap();
+  assert_eq!(waiting.follow_ups_kept(3), 3);
+  let completing = waiting.on_complete_stage();
+  assert_eq!([0, 1, 2, 3].map(|added| completing.follow_ups_kept(added)), [0, 1, 1, 1]);
+}
