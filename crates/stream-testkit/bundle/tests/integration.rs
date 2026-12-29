@@ -98,6 +98,7 @@ mod runnable_graph_spec;
 mod scaladsl_pub_sub;
 mod scaladsl_window;
 mod script_runner_test;
+mod scripted_test;
 mod side_sink;
 mod sink_fold_spec;
 mod source_spec;
