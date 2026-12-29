@@ -1,0 +1,24 @@
+category: Environment (JVM mechanism, `java.util.concurrent.ForkJoinTask`)
+topic: A `ForkJoinTask` that is submitted to the pool as a `Runnable`
+pekko_source: >-
+  actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxTaskSubmissionSpec.scala:80-104,
+  actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:61-70
+current_behavior: >-
+  `PekkoForkJoinPool.execute` wraps a `Runnable` in a new `ForkJoinTask`, and hands a `Runnable` that
+  is a `ForkJoinTask` already to the pool as it is, so that a cancelled task never runs and a finished
+  one says that it has completed. Rust has no `ForkJoinTask`: a class of the JVM that is a unit of work
+  and also keeps its own completion and cancellation. The executors of fraktor take a
+  `fraktor_actor_port::Runnable`, which stands for one run. It has no state to cancel or to ask, and its
+  type allows no second run. Owner-approved exclusion (2026-12-29, #3571) of two cases of
+  `MailboxTaskSubmissionSpec`: "not run a cancelled ForkJoinTask submitted as a Runnable" (80-91) and
+  "complete a ForkJoinTask submitted as a Runnable" (93-104). In their place,
+  `a_task_runs_once_and_is_never_dropped_by_the_pool` in
+  `crates/actor/bundle/tests/mailbox_task_submission_spec.rs` checks that `ForkJoinExecutor` takes a
+  task of `Runnable::from_raw` as it is, runs it once, and gives it back unrun after a shutdown. The
+  other two cases of the spec are ported.
+issue: '#3571'
+resolution_plan: >-
+  None as long as an executor takes a `Runnable` that is one run. If the port ever gets a task that keeps
+  its own completion or cancellation, port both cases and delete this entry.
+status: —
+api_visible: false

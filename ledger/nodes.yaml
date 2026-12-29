@@ -5674,7 +5674,7 @@ nodes:
     module: actor-tests
     class: MailboxTaskSubmissionSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -5685,14 +5685,29 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 4
+    ported: 2
+    passing: 2
+    excluded:
+    - name: "not run a cancelled ForkJoinTask submitted as a Runnable"
+      reason: "MailboxTaskSubmissionSpec.scala:80-91. Rust has no java.util.concurrent.ForkJoinTask, a unit of work that keeps its own cancellation. A fraktor_actor_port::Runnable is one run without such a state (#3571, docs/pekko-differences/3571-fork-join-task-state.yaml)."
+      alternative: "a_task_runs_once_and_is_never_dropped_by_the_pool in crates/actor/bundle/tests/mailbox_task_submission_spec.rs"
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: "complete a ForkJoinTask submitted as a Runnable"
+      reason: "MailboxTaskSubmissionSpec.scala:93-104. Rust has no java.util.concurrent.ForkJoinTask, a unit of work that keeps its own completion. A fraktor_actor_port::Runnable is one run without such a state (#3571, docs/pekko-differences/3571-fork-join-task-state.yaml)."
+      alternative: "a_task_runs_once_and_is_never_dropped_by_the_pool in crates/actor/bundle/tests/mailbox_task_submission_spec.rs"
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/mailbox_task_submission_spec.rs
+    tests_not_counted:
+    - test: a_task_runs_once_and_is_never_dropped_by_the_pool
+      kind: auxiliary
+      reason: "Stands in for the two excluded cases: the pool takes a task as it is and runs it once (#3571, docs/pekko-differences/3571-fork-join-task-state.yaml)."
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/ManifestInfoSpec.scala
   name: actor-tests:ManifestInfoSpec
   kind: test
