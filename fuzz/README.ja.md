@@ -21,6 +21,9 @@
 | `actor_path_and_byte_string` | `fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::from_string` と `ByteString::{decode_string, decode_base64}` |
 | `stream_json_framing` | 分割入力に対する `fraktor_stream_kernel::kernel::framing::JsonObjectParser` |
 | `stream_inflate` | `fraktor_stream_adaptor_deflate::MinizInflater` を使う `fraktor_stream_kernel::kernel::compression::InflateDecoderStep`（gzip と deflate） |
+| `config_parse` | `fraktor_config_kernel::Config::parse_str_with_budget` と `value::ConfigValue::parse_str_with_budget` |
+| `config_resolve` | 置換を含む生成文書に対する `fraktor_config_kernel::Config::resolve_with` |
+| `config_include` | 互いに include する生成文書のグラフに対する `fraktor_config_kernel::Config::parse_source`、続けて `Config::resolve_with` |
 
 各ターゲットは上限を超える入力を捨てます。フレーム・オブジェクト・チャンクの上限は、ワークフローが生成する
 4 KiB の入力より小さくしてあるので、実行は上限のエラー経路まで届き、メモリを使い果たしません。
@@ -64,6 +67,3 @@ cargo +nightly-2026-11-25 fuzz run --sanitizer address --debug-assertions remote
    `fuzz/Cargo.lock` も同じ PR で更新します。
 3. 上の表にターゲットを追加します。`.github/workflows/fuzz.yml` は `cargo metadata` で `[[bin]]` を読むので、
    ワークフローを変える必要はありません。
-
-`fraktor-config`（#974）の HOCON レキサ・パーサ・置換リゾルバも、クレートができた時点でこの手順でターゲットを追加します。
-このパッケージはまだそのクレートに依存していません。

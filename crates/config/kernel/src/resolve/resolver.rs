@@ -18,7 +18,7 @@ use fraktor_config_domain::{
   env::{EnvLookup, FieldOrder},
   merge::ValueKind,
   resolve::{
-    CycleCut, ExpansionBudget, ExpansionError, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain,
+    CycleCut, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain,
     ResolveVerdict, StackScope, StackWindow, VisitError, VisitStack,
   },
 };
@@ -61,13 +61,38 @@ struct EnteredObject {
 /// The number of segments of the field that looks back, and the number of its layers below the current one.
 type LayersLeft = (usize, usize);
 
-/// A substitution as it is written.
+/// A substitution as it is written, and the place at which it is looked up.
 #[derive(Clone, Copy)]
 struct Reference<'a> {
   path: &'a ConfigPath,
+  /// See [`Unresolved::Substitution`].
+  include_keys: usize,
+  /// The path from the root, once an included reference has found nothing at `path`.
+  from_root: Option<&'a ConfigPath>,
   optional: bool,
   list_suffix: bool,
   origin: &'a Origin,
+}
+
+impl<'a> Reference<'a> {
+  /// The place at which the reference is looked up now.
+  fn place(self) -> LookupPlace {
+    if self.from_root.is_some() {
+      LookupPlace::Root
+    } else {
+      LookupPlace::first(self.include_keys)
+    }
+  }
+
+  /// The path at that place.
+  fn target(self) -> &'a ConfigPath {
+    self.from_root.unwrap_or(self.path)
+  }
+
+  fn path_from_root(self) -> Result<ConfigPath, ConfigError> {
+    let skipped = LookupPlace::Root.skipped_keys(self.include_keys);
+    ConfigPath::from_segments(self.path.segments().iter().skip(skipped).cloned().collect())
+  }
 }
 
 /// Resolves `root`. Without `env`, nothing falls back to the environment.
@@ -94,6 +119,7 @@ pub(crate) fn resolve_object(
     scope: StackScope::document(),
     chain: ReferenceChain::new(),
     cycle_cut: CycleCut::new(),
+    cut_links: 0,
   };
   let mut prefix = Vec::new();
   resolver.resolve_entries(root, &mut prefix, true)
@@ -127,6 +153,8 @@ struct Resolver<'a> {
   /// The fields that an optional reference read as omitted while they were being evaluated. A field above one of
   /// them which is omitted for this reason is evaluated again later.
   cycle_cut: CycleCut,
+  /// How many links were read as missing because they were being followed already.
+  cut_links: u64,
 }
 
 impl Resolver<'_> {
@@ -368,8 +396,15 @@ impl Resolver<'_> {
     unresolved: &Unresolved,
   ) -> Result<ResolvedSlot, ConfigError> {
     match unresolved {
-      | Unresolved::Substitution { path, optional, list_suffix, origin } => {
-        self.eval_substitution(Reference { path, optional: *optional, list_suffix: *list_suffix, origin })
+      | Unresolved::Substitution { path, include_keys, optional, list_suffix, origin } => {
+        self.eval_substitution(Reference {
+          path,
+          include_keys: *include_keys,
+          from_root: None,
+          optional: *optional,
+          list_suffix: *list_suffix,
+          origin,
+        })
       },
       | Unresolved::Concatenation(parts, origin) => self.eval_concat(current_path, parts, origin),
       | Unresolved::DelayedMerge(layers, origin) => self.eval_delayed_merge(current_path, layers, origin),
@@ -395,12 +430,19 @@ impl Resolver<'_> {
     }
     self.finish_substitution(
       result?,
-      Reference { path: field, optional: true, list_suffix: false, origin: value.origin() },
+      Reference {
+        path: field,
+        include_keys: 0,
+        from_root: None,
+        optional: true,
+        list_suffix: false,
+        origin: value.origin(),
+      },
     )
   }
 
   fn eval_substitution(&mut self, reference: Reference<'_>) -> Result<ResolvedSlot, ConfigError> {
-    let Reference { path: target_path, optional, .. } = reference;
+    let (target_path, optional) = (reference.target(), reference.optional);
     let visibility = self.visibility(target_path.segments(), self.chain.start());
     let place = visibility.looks_back_from();
     // An object around a field that is being evaluated holds what stands below the current layer of that field.
@@ -418,6 +460,10 @@ impl Resolver<'_> {
       | Lookup::Tree(value) => Some(value),
       | Lookup::Environment(value) => return self.finish_substitution(ResolvedSlot::Value(value), reference),
       | Lookup::Missing => None,
+      | Lookup::NotAtInclude => {
+        let path = reference.path_from_root()?;
+        return self.eval_substitution(Reference { from_root: Some(&path), ..reference });
+      },
       | Lookup::Unresolvable => return self.unresolved_or_err(reference),
     };
     // The field that is being evaluated is entered once more below its current layer. Each time fewer layers are left.
@@ -521,7 +567,7 @@ impl Resolver<'_> {
         };
         // A partial resolve leaves layers behind that are evaluated later.
         if self.options.allow_unresolved() {
-          return copy.copied_from(&mut reference.path.segments().to_vec()).map(ResolvedSlot::Value);
+          return copy.copied_from(&mut reference.target().segments().to_vec()).map(ResolvedSlot::Value);
         }
         Ok(ResolvedSlot::Value(copy))
       },
@@ -532,6 +578,7 @@ impl Resolver<'_> {
     if self.options.allow_unresolved() {
       Ok(ResolvedSlot::Value(ConfigValue::Unresolved(Unresolved::Substitution {
         path: reference.path.clone(),
+        include_keys: reference.include_keys,
         optional: reference.optional,
         list_suffix: reference.list_suffix,
         origin: reference.origin.clone(),

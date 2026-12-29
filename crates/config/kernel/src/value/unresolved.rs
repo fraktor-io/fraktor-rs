@@ -12,8 +12,13 @@ use crate::value::{ConcatPart, ConfigPath, ConfigValue, Origin};
 pub enum Unresolved {
   /// `${path}` or `${?path}` substitution reference, or one with the suffix `[]`.
   Substitution {
-    /// Target path expression to look up from the configuration root.
+    /// Path to look up from the configuration root. In a document that is included, it begins with the path of the
+    /// object that has the `include` statement.
     path: ConfigPath,
+    /// Number of keys at the start of `path` that name the object with the `include` statement. When nothing is found
+    /// at `path`, the rest of it is looked up from the configuration root (`HOCON.md:1008-1049`). It is 0 outside of
+    /// included documents.
+    include_keys: usize,
     /// Whether the substitution is optional (`${?path}`).
     optional: bool,
     /// Whether the environment fallback reads a list (`${path[]}`).
@@ -68,9 +73,9 @@ impl PartialEq for Unresolved {
   fn eq(&self, other: &Self) -> bool {
     match (self, other) {
       | (
-        Self::Substitution { path: a_path, optional: a_opt, list_suffix: a_list, .. },
-        Self::Substitution { path: b_path, optional: b_opt, list_suffix: b_list, .. },
-      ) => a_path == b_path && a_opt == b_opt && a_list == b_list,
+        Self::Substitution { path: a_path, include_keys: a_keys, optional: a_opt, list_suffix: a_list, .. },
+        Self::Substitution { path: b_path, include_keys: b_keys, optional: b_opt, list_suffix: b_list, .. },
+      ) => a_path == b_path && a_keys == b_keys && a_opt == b_opt && a_list == b_list,
       | (Self::Concatenation(a, _), Self::Concatenation(b, _)) => a == b,
       | (Self::DelayedMerge(a, _), Self::DelayedMerge(b, _)) => a == b,
       | (Self::Copied { field: a_field, value: a }, Self::Copied { field: b_field, value: b }) => {

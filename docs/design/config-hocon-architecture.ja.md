@@ -86,15 +86,17 @@ crates/config/domain/src/
   units/       duration_unit.rs, memory_unit.rs, memory_size.rs, decimal_quantity.rs, unit_error.rs,
                unit_suffix.rs
   merge/       merge_decision.rs, value_kind.rs
-  resolve/     visit_stack.rs, resolve_verdict.rs, stack_window.rs, expansion_budget.rs,
-               cycle_verdict.rs
+  resolve/     visit_stack.rs, visit_error.rs, resolve_verdict.rs, field_outcome.rs, cycle_verdict.rs,
+               cycle_cut.rs, expansion_budget.rs, expansion_error.rs, stack_window.rs, stack_scope.rs,
+               stack_exhaustion.rs, around_layer.rs, lookup_visibility.rs, lookup_place.rs, lookup_step.rs,
+               path_walk.rs, reference_chain.rs, object_carriers.rs, copy_form.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
                include_finding.rs, target_base.rs, url_rule.rs, url_verdict.rs, authority_rule.rs,
                byte_scan.rs, char_scan.rs, ipv6_rule.rs
 ```
 
-いちばん大きいディレクトリは `resolve/` の 17 葉で、同じ接頭辞の繰り返しは最大 4（`include_`）である。
+いちばん大きいディレクトリは `resolve/` の 19 葉で、同じ接頭辞の繰り返しは最大 4（`include_`）である。
 
 ### 3.3 値オブジェクトと証明の対象
 
@@ -120,6 +122,7 @@ crates/config/domain/src/
 | `PathWalk` | パスを引く途中で子へ進むとき、どのマージの層を後に残すかを決める。その先の参照は別のフィールドのものなので、残した層から後ろを見ない | `ConfigResolve` | 後に残すのは、子へ入る前にその探索が積んだ層だけである。探索の前からある層は、探索が無いときと同じに見える。 |
 | `ObjectCarriers` | オブジェクトがどのマージの層の値であるかを決める。`a = ${b}` のとき、エントリ `b.l` はフィールド `a.l` の値でもあるので、その中の `${a.l}` はそこから後ろを見る | `ConfigResolve` | エントリが後ろを見る層は、そこまでの経路にある最後の 2 つのリストまたはオブジェクトの間で積んだ層である。1 本の経路では、1 つの層が受け持つのは 1 つのオブジェクトのエントリだけである。 |
 | `StackExhaustion` | 自分への参照が最後まで読んだマージのスタックを指す。`a = ${a}` は下にある `a` の層をすべて読むので、パスを引くときにその層をもう一度足さない | `ConfigResolve` | マージは、自分のフィールドの自己参照で止まる。下に何があっても変わらない。途中にある別のマージのスタックと連結は、すべての値を読む。 |
+| `LookupPlace`, `LookupStep` | include した文書の置換のパスを引く順序。`include` 文のそば、根、環境変数の順に引く。値が見つかると終わり、`include` 文のそばで循環になったときも終わる（`HOCON.md:1008-1049`） | `ConfigResolve` | どの設定、環境変数、位置、パスでも、3 つのうち最初に値があるものを読む。キーの数がいくつでも、引く処理は終わる。 |
 | `CopyForm` | 参照の先で見つけた値を、どの形で渡すか。値そのもの、そのフィールドへの参照、値とフィールドの組の 3 つがある | `ConfigResolve` | どこから読んでも、値は、それが書いてあるフィールドでの値と同じになる。 |
 | `StackScope`、`AroundLayer` | フィールドを囲む層が、そのマージのスタックの一番下に何を足すか | `ConfigResolve` | 写した値は、自分のマージのスタックだけを読む。参照の下に値を見つけたパスの検索は、検索より前の層を足さない。だから、同じ層を 2 回読まない。 |
 | `StackWindow` | 自分を参照するフィールドについて、マージのスタックのうち今の定義より厳密に下の部分を選ぶ | `ConfigResolve` | 窓は今の添字を含まないので、自己参照がそれ自身の循環になることはない。 |
@@ -179,7 +182,7 @@ pub enum ConfigValue {
 }
 
 pub enum Unresolved {
-  Substitution { path: ConfigPath, optional: bool, list_suffix: bool, origin: Origin },
+  Substitution { path: ConfigPath, include_keys: usize, optional: bool, list_suffix: bool, origin: Origin },
   Concatenation(Vec<ConfigValue>, Origin),
   DelayedMerge(Vec<ConfigValue>, Origin),   // merge stack, first element wins
   Copied { field: ConfigPath, value: Box<ConfigValue> },   // evaluated in the field that it is written in
@@ -206,7 +209,7 @@ pub struct Config { root: ConfigObject }   // the query surface
 - 自分を参照するフィールド（`path = ${path}":/bin"`）は、マージのスタックのうち自分の定義より下の部分である `StackWindow` に対して解決する。`a += b` は `a = ${?a} [b]` に読み替える（`HOCON.md` の "Self-Referential Substitutions"、"The `+=` field separator"）。`ReferenceChain` は、オブジェクトと、参照でたどり着いたリストの中で新しく始まる。その中は最後の値を読むので、元のフィールドへ戻る参照は循環になる。`PathWalk` は、パスについて同じことをする。`${a.k.z}` は `a.k` が参照する先の最後の値を読み、途中で後ろを見るのは、評価中のフィールドだけである。参照先のオブジェクトのエントリは、参照元のフィールドに書いてあるものとして評価する。`a = ${b}` と `b.l` は `a.l = ${b.l}` と同じ意味になる。そのフィールドの層は `ObjectCarriers` が見つけるので、エントリは下の値を 1 回だけ読む。`b = ${a}` と `a = ${a}` があるときの `${b.x}` のように、パスを引く途中で自己参照を通ることがある。`StackExhaustion` はそこで `a` のマージだけを終えるので、`b.x` には `b` の下の層も入る。`a = ${c}` があるとき、`a.x` を引くと、追記 `c.x.z += 6` がフィールドの外へ写される。その中の参照は、写した先でも `c.x.z` を指す。`CopyForm` は、こうした値にフィールドを付けて渡す（`Unresolved::Copied`）。`StackScope` は、読む側の層をそこへ混ぜない。だから、追記は要素を 1 回だけ足す。
 - 木に無い置換は、`ResolveOptions::use_env_fallback` を設定したとき `EnvProvider` を通して環境変数に頼る。木にある値は、`null` であっても環境変数に頼ることを止める（`HOCON.md` の "Substitution fallback to environment variables"）。
 - `ResolveOptions::allow_unresolved` は、解決できない置換を失敗させずにそのまま残す。
-- include の処理は、`HOCON.md` の "Include semantics: substitution" のとおり、読み込んだオブジェクトの置換を include した位置に合わせて相対化する。
+- include した文書の中の置換は、`HOCON.md` の "Include semantics: substitution" のとおり、include した位置から見る。構文解析は、`include` 文を持つオブジェクトのパスを置換のパスの前に付け、そのキーの数を `include_keys` に持つ。リゾルバーは、まずパス全体を、次にそのキーを除いたパスを、どちらも根から引く。環境変数は最後で、文書に書かれた名前で引く。最初の位置で循環の一部になった置換は、2 番目の位置へ進まない。これは公開されている 1.4.9 の jar で観察した動作である。
 
 ### 5.4 問い合わせ API
 

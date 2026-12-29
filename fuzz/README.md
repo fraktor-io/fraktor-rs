@@ -21,6 +21,9 @@ libFuzzer. `deny.toml` allows NCSA for that one crate only.
 | `actor_path_and_byte_string` | `fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::from_string`, and `ByteString::{decode_string, decode_base64}` |
 | `stream_json_framing` | `fraktor_stream_kernel::kernel::framing::JsonObjectParser` over chunked input |
 | `stream_inflate` | `fraktor_stream_kernel::kernel::compression::InflateDecoderStep` (gzip and deflate) over `fraktor_stream_adaptor_deflate::MinizInflater` |
+| `config_parse` | `fraktor_config_kernel::Config::parse_str_with_budget` and `value::ConfigValue::parse_str_with_budget` |
+| `config_resolve` | `fraktor_config_kernel::Config::resolve_with` over a generated document with substitutions |
+| `config_include` | `fraktor_config_kernel::Config::parse_source` over a generated graph of documents that include each other, then `Config::resolve_with` |
 
 Each target rejects inputs above a size cap. The frame, object, and chunk
 limits are smaller than the 4 KiB inputs that the workflow generates, so runs
@@ -70,7 +73,3 @@ both flags. You can also start it with `workflow_dispatch`. It never runs on
    the package does not have one yet. Update `fuzz/Cargo.lock` in the same PR.
 3. Add the target to the table above. `.github/workflows/fuzz.yml` reads the
    `[[bin]]` entries with `cargo metadata`, so the workflow needs no change.
-
-The HOCON lexer, parser, and substitution resolver of `fraktor-config` (#974)
-will get targets this way once that crate exists. This package does not depend
-on it yet.

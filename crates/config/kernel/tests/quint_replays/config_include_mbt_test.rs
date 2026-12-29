@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_include_contract.qnt` against
-//! `fraktor_config_kernel::Config::parse_source` with an in-memory `IncludeResolver` (#1020).
+//! `fraktor_config_kernel::Config::parse_source` with an in-memory `IncludeResolver` (#1020, #1021).
 //!
-//! Every document of a walk becomes text, and each load that is over in the walk is run once from its start.
+//! Every document of a walk becomes text. Each load that is over in the walk is run once from its start, with
+//! `Config::resolve` after it when the load succeeds.
 
 use std::cell::Cell;
 
@@ -81,7 +82,8 @@ fn flag(value: &ConfigValue, key: &str) -> bool {
   }
 }
 
-/// Each document has a field with its own name, which tells that it was read, and the field `k` that all of them share.
+/// Each document has a field with its own name, which tells that it was read, the field `k` that all of them share, and a
+/// field for its reference to `x`.
 fn document_text(name: &str, document: &ConfigValue) -> String {
   let target = match variant(member(document, "target")).as_str() {
     | "Missing" => "Absent",
@@ -93,12 +95,18 @@ fn document_text(name: &str, document: &ConfigValue) -> String {
     | other => panic!("unknown target `{other}`"),
   };
   let statement = if flag(document, "required") { format!("required(\"{target}\")") } else { format!("\"{target}\"") };
-  let field = format!("k = {name}");
-  match tag(member(document, "place")) {
-    | "BeforeInclude" => format!("{name} = 1\n{field}\ninclude {statement}"),
-    | "AfterInclude" => format!("{name} = 1\ninclude {statement}\n{field}"),
+  let include = if flag(document, "nested") {
+    format!("in{name} {{ include {statement} }}")
+  } else {
+    format!("include {statement}")
+  };
+  let own_x = if flag(document, "hasX") { format!("x = {name}") } else { String::new() };
+  let (before, after) = match tag(member(document, "place")) {
+    | "BeforeInclude" => (format!("k = {name}"), String::new()),
+    | "AfterInclude" => (String::new(), format!("k = {name}")),
     | other => panic!("unknown place `{other}`"),
-  }
+  };
+  [format!("{name} = 1"), format!("read{name} = ${{?x}}"), own_x, before, include, after].join("\n")
 }
 
 fn documents_of(state: &ConfigValue) -> Documents {
@@ -124,13 +132,47 @@ fn outcome_of(result: &Result<Config, ConfigError>) -> &'static str {
   }
 }
 
-/// What the spec says that the loaded configuration holds.
-fn expected_json(state: &ConfigValue) -> String {
-  let mut fields: Vec<String> =
-    field_list(state, "opened").iter().map(|document| format!(r#""{}":1"#, tag(document))).collect();
-  fields.push(format!(r#""k":"{}""#, tag(member(member(state, "winner"), "value"))));
-  fields.sort_unstable();
-  format!("{{{}}}", fields.join(","))
+/// The path of the object that has the include statement for `document`, with a dot behind each key.
+fn object_path(state: &ConfigValue, document: &ConfigValue) -> String {
+  let around = field_list(member(state, "at"), "#map").iter().find_map(|pair| match pair {
+    | ConfigValue::List(pair, _) if tag(&pair[0]) == tag(document) => match &pair[1] {
+      | ConfigValue::List(around, _) => Some(around),
+      | other => panic!("expected the objects around a document, got {other:?}"),
+    },
+    | _ => None,
+  });
+  around.expect("a document of the walk").iter().map(|includer| format!("in{}.", tag(includer))).collect()
+}
+
+/// The document whose `x` a reference reads.
+fn read_of(state: &ConfigValue, document: &ConfigValue) -> String {
+  let read = field_list(member(state, "reads"), "#map").iter().find_map(|pair| match pair {
+    | ConfigValue::List(pair, _) if tag(&pair[0]) == tag(document) => Some(&pair[1]),
+    | _ => None,
+  });
+  let read = read.expect("a document of the walk");
+  match tag(read) {
+    | "AtInclude" | "AtRoot" => tag(member(read, "value")).to_owned(),
+    | "Nowhere" => "nothing".to_owned(),
+    | other => panic!("unknown read `{other}`"),
+  }
+}
+
+/// The value at `path`, or `nothing`.
+fn text_at(config: &Config, path: &str) -> String {
+  match config.get_string(path) {
+    | Err(ConfigError::Missing { .. }) => "nothing".to_owned(),
+    | value => value.unwrap_or_else(|error| panic!("{path}: {error}")),
+  }
+}
+
+/// The paths of the fields that tell which documents were read, and where.
+fn documents_read(config: &Config) -> Vec<String> {
+  let own_fields = ["Root", "First", "Second", "Outside"];
+  let mut paths: Vec<String> = config.entries().into_iter().map(|(path, _)| path).collect();
+  paths.retain(|path| own_fields.contains(&path.rsplit('.').next().unwrap_or(path)));
+  paths.sort_unstable();
+  paths
 }
 
 fn check(field: &'static str, expected: String, actual: String) -> Result<(), Mismatch> {
@@ -149,10 +191,22 @@ fn replay_load(state: &ConfigValue) -> Result<(), Mismatch> {
   let result = Config::parse_source(&root, &documents, options);
   check("outcome", variant(member(state, "outcome")), outcome_of(&result).to_owned())?;
   check("asked", field_bigint(state, "asked").to_string(), documents.asked.get().to_string())?;
-  match result {
-    | Ok(config) => check("fields", expected_json(state), config.to_string()),
-    | Err(_) => Ok(()),
-  }
+  let Ok(config) = result else {
+    return Ok(());
+  };
+  let opened = field_list(state, "opened");
+  let mut expected: Vec<String> =
+    opened.iter().map(|document| format!("{}{}", object_path(state, document), tag(document))).collect();
+  expected.sort_unstable();
+  check("documents", expected.join(" "), documents_read(&config).join(" "))?;
+  check("k", tag(member(member(state, "winner"), "value")).to_owned(), text_at(&config, "k"))?;
+  let config = config.resolve().unwrap_or_else(|error| panic!("only optional references: {error}"));
+  let reads = |read: &dyn Fn(&ConfigValue) -> String| {
+    opened.iter().map(|document| format!("{}: {}", tag(document), read(document))).collect::<Vec<_>>().join(", ")
+  };
+  let actual =
+    |document: &ConfigValue| text_at(&config, &format!("{}read{}", object_path(state, document), tag(document)));
+  check("reads", reads(&|document| read_of(state, document)), reads(&actual))
 }
 
 /// Returns the number of loads that were compared.
@@ -200,4 +254,18 @@ fn includes_reject_ignoring_required() {
   )
   .expect_err("a required document that is missing and does not fail must diverge");
   assert_eq!((mismatch.field, mismatch.actual.as_str()), ("outcome", "Failed(RequiredMissing)"), "{mismatch:?}");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn includes_reject_looking_at_the_root_only() {
+  let mismatch = run_mbt(
+    SPEC,
+    walks("mutantStepRootOnlyLookup"),
+    "config_include_mbt_test::includes_reject_looking_at_the_root_only",
+    replay_traces,
+  )
+  .expect_err("a reference that does not look beside its include statement must diverge");
+  assert_eq!(mismatch.field, "reads", "{mismatch:?}");
+  assert_ne!(mismatch.expected, mismatch.actual);
 }

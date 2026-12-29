@@ -92,3 +92,27 @@ requirements:
     text: If the include path policy refuses a target, then the parser shall fail and shall not ask the include resolver for it.
     status: forward-draft
     sources: []
+  - id: EARS-CINC-016
+    parent: SRS-CINC-003
+    pattern: event_driven
+    text: When a substitution of an included document is resolved, the resolver shall look up its path in the object that has the include statement, at every layer of a merge stack and with the look back of a self-reference.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-substitution@v1.4.9, ConfigSubstitutionTest.scala::useRelativeToSameFileWhenRelativized@v1.4.9, ConfigTest.scala::test10DelayedMergeRelativizing@v1.4.9]
+  - id: EARS-CINC-017
+    parent: SRS-CINC-003
+    pattern: event_driven
+    text: When the object with the include statement has no value at the path of the substitution, the resolver shall look up the path from the root, and shall not ask the objects in between.
+    status: forward-draft
+    sources: [HOCON.md#include-semantics-substitution@v1.4.9, ConfigSubstitutionTest.scala::useRelativeToRootWhenRelativized@v1.4.9]
+  - id: EARS-CINC-018
+    parent: SRS-CINC-003
+    pattern: event_driven
+    text: When neither place has a value, the resolver shall read the environment variable with the name that the substitution has in its document.
+    status: forward-draft
+    sources: [HOCON.md#substitution-fallback-to-environment-variables@v1.4.9, ConfigSubstitutionTest.scala::fallbackToEnvWhenRelativized@v1.4.9]
+  - id: EARS-CINC-019
+    parent: SRS-CINC-003
+    pattern: unwanted
+    text: If a substitution is part of a cycle in the object with the include statement, then the resolver shall not look up its path from the root.
+    status: forward-draft
+    sources: []

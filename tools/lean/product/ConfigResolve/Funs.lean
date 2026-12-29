@@ -212,6 +212,45 @@ def resolve.field_outcome.FieldOutcome.is_memoized
   | resolve.field_outcome.FieldOutcome.Unresolved => ok false
   | resolve.field_outcome.FieldOutcome.Omitted => ok omission_is_final
 
+/-- [fraktor_config_domain::resolve::lookup_place::{fraktor_config_domain::resolve::lookup_place::LookupPlace}::first]:
+    Source: 'crates/config/domain/src/resolve/lookup_place.rs', lines 19:2-25:3
+    Visibility: public -/
+def resolve.lookup_place.LookupPlace.first
+  (include_keys : Std.Usize) : Result resolve.lookup_place.LookupPlace := do
+  if include_keys > 0#usize
+  then ok resolve.lookup_place.LookupPlace.IncludeSite
+  else ok resolve.lookup_place.LookupPlace.Root
+
+/-- [fraktor_config_domain::resolve::lookup_place::{fraktor_config_domain::resolve::lookup_place::LookupPlace}::skipped_keys]:
+    Source: 'crates/config/domain/src/resolve/lookup_place.rs', lines 29:2-34:3
+    Visibility: public -/
+def resolve.lookup_place.LookupPlace.skipped_keys
+  (self : resolve.lookup_place.LookupPlace) (include_keys : Std.Usize) :
+  Result Std.Usize
+  := do
+  match self with
+  | resolve.lookup_place.LookupPlace.IncludeSite => ok 0#usize
+  | resolve.lookup_place.LookupPlace.Root => ok include_keys
+
+/-- [fraktor_config_domain::resolve::lookup_place::{fraktor_config_domain::resolve::lookup_place::LookupPlace}::after]:
+    Source: 'crates/config/domain/src/resolve/lookup_place.rs', lines 40:2-47:3
+    Visibility: public -/
+def resolve.lookup_place.LookupPlace.after
+  (self : resolve.lookup_place.LookupPlace) (is_found : Bool)
+  (closes_cycle : Bool) :
+  Result resolve.lookup_step.LookupStep
+  := do
+  if is_found
+  then ok resolve.lookup_step.LookupStep.Value
+  else
+    match self with
+    | resolve.lookup_place.LookupPlace.IncludeSite =>
+      if closes_cycle
+      then ok resolve.lookup_step.LookupStep.Missing
+      else ok resolve.lookup_step.LookupStep.Root
+    | resolve.lookup_place.LookupPlace.Root =>
+      ok resolve.lookup_step.LookupStep.Environment
+
 /-- [fraktor_config_domain::resolve::lookup_visibility::{fraktor_config_domain::resolve::lookup_visibility::LookupVisibility}::new]:
     Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 20:2-22:3
     Visibility: public -/

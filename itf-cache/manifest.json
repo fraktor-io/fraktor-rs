@@ -6079,8 +6079,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c068d8fd3c84e21bbb1952f8e149a15180c242a6a95f7961fa7ade9ceacfe16",
-      "itf_json_hash": "b0e197746602f9376dff50f0e04ed0c0b2c3a23fc677f9b245586db2877115ce"
+      "qnt_closure_hash": "8e5c67ed25cabba780cffb98c494a715a14049e22e3b0cc69c07d29209059527",
+      "itf_json_hash": "0be38199fa67a231945794ba238b569629ba27fe16a21c44688bf1a69b48d7a4"
     },
     "config_include_contract/mutantStepAcceptEscapeByDefault": {
       "spec": "crates/config/kernel/specs/interface/config_include_contract.qnt",
@@ -6092,8 +6092,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c068d8fd3c84e21bbb1952f8e149a15180c242a6a95f7961fa7ade9ceacfe16",
-      "itf_json_hash": "af03c996dee130b33e93b65307ad8816b3dd9b5850167adf19e549da075fa08d"
+      "qnt_closure_hash": "8e5c67ed25cabba780cffb98c494a715a14049e22e3b0cc69c07d29209059527",
+      "itf_json_hash": "36604b1b4780004b4df701b7f275a31917a9c3151bae1c8b9757f6f6a5d7a293"
     },
     "config_include_contract/mutantStepIgnoreRequired": {
       "spec": "crates/config/kernel/specs/interface/config_include_contract.qnt",
@@ -6105,8 +6105,21 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "5c068d8fd3c84e21bbb1952f8e149a15180c242a6a95f7961fa7ade9ceacfe16",
-      "itf_json_hash": "ba990e2fb6cf041392633fbf3b5e31c668aeeb4f8e4c2f960204b46029ee84f0"
+      "qnt_closure_hash": "8e5c67ed25cabba780cffb98c494a715a14049e22e3b0cc69c07d29209059527",
+      "itf_json_hash": "fc1cc0233ab7a8d8b1113bf2a1088aff400902d34d4b3109d849827c56d6beb5"
+    },
+    "config_include_contract/mutantStepRootOnlyLookup": {
+      "spec": "crates/config/kernel/specs/interface/config_include_contract.qnt",
+      "trace": "itf-cache/traces/config_include_contract/mutantStepRootOnlyLookup.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepRootOnlyLookup",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "8e5c67ed25cabba780cffb98c494a715a14049e22e3b0cc69c07d29209059527",
+      "itf_json_hash": "3f4d461c58b5e16a3f6983fb00a64995e88980f598f84ca7ef403f41238429d7"
     },
     "config_resolution_contract/init": {
       "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186, #3512, #3513,
+//! Unit and property tests for the judgments of `resolve` (#1012, #1015, #1021, #3128, #3186, #3512, #3513,
 //! #3531, #3541).
 
 use fraktor_config_domain::resolve::{
-  AroundLayer, CopyForm, CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility,
-  ObjectCarriers, PathWalk, ReferenceChain, ResolveVerdict, StackExhaustion, StackScope, StackWindow, VisitError,
-  VisitStack,
+  AroundLayer, CopyForm, CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupPlace,
+  LookupStep, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain, ResolveVerdict, StackExhaustion, StackScope,
+  StackWindow, VisitError, VisitStack,
 };
 
 #[test]
@@ -381,4 +381,27 @@ fn a_value_that_depends_on_its_field_never_leaves_it_without_the_field() {
     assert!(!CopyForm::is_free_reference(is_around, is_inside));
   }
   assert!(CopyForm::is_free_reference(false, false));
+}
+
+#[test]
+fn an_included_reference_is_looked_up_at_the_include_site_then_at_the_root_then_in_the_environment() {
+  let read = |include_keys: usize, at_site: bool, at_root: bool, closes_cycle: bool| {
+    let mut place = LookupPlace::first(include_keys);
+    let mut skipped = Vec::new();
+    loop {
+      skipped.push(place.skipped_keys(include_keys));
+      let is_found = if place == LookupPlace::IncludeSite { at_site } else { at_root };
+      match place.after(is_found, closes_cycle) {
+        | LookupStep::Root => place = LookupPlace::Root,
+        | end => return (skipped, end),
+      }
+    }
+  };
+  assert_eq!(read(2, true, true, false), (vec![0], LookupStep::Value));
+  assert_eq!(read(2, false, true, false), (vec![0, 2], LookupStep::Value));
+  assert_eq!(read(2, false, false, false), (vec![0, 2], LookupStep::Environment));
+  assert_eq!(read(2, false, true, true), (vec![0], LookupStep::Missing), "a cycle has found its field");
+  assert_eq!(read(0, false, true, false), (vec![0], LookupStep::Value));
+  assert_eq!(read(0, false, false, true), (vec![0], LookupStep::Environment));
+  assert_eq!(read(usize::MAX, false, true, false), (vec![0, usize::MAX], LookupStep::Value));
 }

@@ -10,7 +10,7 @@ quint:
     - spec: crates/config/domain/specs/boundary/include_budget_boundary.qnt
       model_internal: [init, record, enter, leave, consume, step, mutantEnter, mutantLeave, mutantConsume, mutantStep]
     - spec: crates/config/kernel/specs/interface/config_include_contract.qnt
-      model_internal: [init, load, follow, close, step, mutantAcceptEscapeByDefault, mutantIgnoreRequired, mutantNoCycleCheck, mutantIncludedOverridesIncluder, mutantStepAcceptEscapeByDefault, mutantStepIgnoreRequired]
+      model_internal: [init, load, follow, close, step, mutantAcceptEscapeByDefault, mutantIgnoreRequired, mutantNoCycleCheck, mutantIncludedOverridesIncluder, mutantRootOnlyLookup, mutantStepAcceptEscapeByDefault, mutantStepIgnoreRequired, mutantStepRootOnlyLookup]
 scenarios:
   SCN-CINC-001:
     quint_excluded_reason: pure function; covered by Lean target ConfigInclude and conformance tests
@@ -68,6 +68,7 @@ scenarios:
     mbt_replays: [mbt-replays/config-include.json]
     rust_tests: [crates/config/kernel/tests/config_include_resolver_test.rs::a_document_that_includes_itself_is_a_cycle, crates/config/kernel/tests/config_include_resolver_test.rs::included_documents_have_a_limit_on_depth_and_bytes, crates/config/kernel/tests/config_include_resolver_test.rs::the_number_of_includes_is_bounded_when_the_text_is_short, crates/config/kernel/tests/config_include_resolver_test.rs::nesting_counts_across_documents]
     lean_theorems: [fraktor_config_domain.include_enter_iff, fraktor_config_domain.include_depth_le_max]
+    fuzz_targets: [config_include]
     upstream_sources: [PublicApiTest.scala::detectIncludeCycle@v1.4.9]
   SCN-CINC-010:
     quint_runs: [escapeTest]
@@ -75,11 +76,25 @@ scenarios:
     mbt_replays: [mbt-replays/config-include.json]
     rust_tests: [crates/config/kernel/tests/config_include_resolver_test.rs::a_path_that_leaves_the_base_root_is_refused_unless_the_policy_allows_it]
     lean_theorems: [fraktor_config_domain.accepted_never_above_root, fraktor_config_domain.absolute_rejected_default, fraktor_config_domain.opt_in_accepts_valid]
+    fuzz_targets: [config_include]
     upstream_sources: []
+  SCN-CINC-011:
+    quint_runs: [besideTheIncludeFirstTest, rootSecondTest]
+    quint_invariants: [includedSubstitutionRelativized]
+    mbt_replays: [mbt-replays/config-include.json]
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::an_included_reference_is_looked_up_at_the_include_site_then_at_the_root_then_in_the_environment, crates/config/kernel/tests/config_include_substitution_test.rs::a_partial_resolve_drops_a_definition_without_a_value, crates/config/kernel/tests/config_include_substitution_test.rs::a_copied_value_keeps_the_place_of_its_statement, crates/config/kernel/tests/config_include_substitution_test.rs::a_number_of_keys_that_the_path_does_not_have_is_an_error, crates/config/kernel/tests/config_include_substitution_test.rs::a_value_beside_the_reference_wins_over_the_root, crates/config/kernel/tests/config_include_substitution_test.rs::a_reference_falls_back_to_the_root, crates/config/kernel/tests/config_include_substitution_test.rs::nested_includes_look_at_their_own_place_and_at_the_root_only, crates/config/kernel/tests/config_include_substitution_test.rs::a_definition_without_a_value_hides_the_root, crates/config/kernel/tests/config_include_substitution_test.rs::a_self_reference_looks_back_at_its_own_place, crates/config/kernel/tests/config_include_substitution_test.rs::a_cycle_beside_the_statement_is_no_reason_to_ask_the_root, crates/config/kernel/tests/config_include_substitution_test.rs::every_layer_of_a_merge_stack_keeps_its_own_place, crates/config/kernel/tests/config_include_substitution_test.rs::a_reference_that_stays_unresolved_can_be_resolved_later, crates/config/kernel/tests/config_include_substitution_test.rs::a_path_that_gets_too_deep_at_its_place_is_an_error]
+    lean_theorems: [fraktor_config_domain.included_lookup_order, fraktor_config_domain.lookup_ends_for_every_number_of_keys]
+    fuzz_targets: [config_include]
+    upstream_sources: [HOCON.md#include-semantics-substitution@v1.4.9, ConfigSubstitutionTest.scala::useRelativeToSameFileWhenRelativized@v1.4.9, ConfigSubstitutionTest.scala::useRelativeToRootWhenRelativized@v1.4.9, ConfigTest.scala::test10DelayedMergeRelativizing@v1.4.9]
+  SCN-CINC-012:
+    quint_excluded_reason: the environment is outside of the include contract; the resolution contract and the tests cover it
+    rust_tests: [crates/config/kernel/tests/config_include_substitution_test.rs::the_environment_comes_last_under_the_name_in_the_document]
+    lean_theorems: [fraktor_config_domain.included_lookup_order]
+    upstream_sources: [HOCON.md#substitution-fallback-to-environment-variables@v1.4.9, ConfigSubstitutionTest.scala::fallbackToEnvWhenRelativized@v1.4.9]
 negative_control_runs:
   - run: mutantsBreakContractTest
     breaks: [invariant]
     ears: [EARS-CINC-005, EARS-CINC-006, EARS-CINC-007]
   - run: mutantsBreakTheInvariantTest
-    breaks: [escapeRejectedUnlessOptIn, requiredMissingFails, cycleReported, includerOverridesIncluded]
-    ears: [EARS-CINC-011, EARS-CINC-013, EARS-CINC-014, EARS-CINC-015]
+    breaks: [escapeRejectedUnlessOptIn, requiredMissingFails, cycleReported, includerOverridesIncluded, includedSubstitutionRelativized]
+    ears: [EARS-CINC-011, EARS-CINC-013, EARS-CINC-014, EARS-CINC-015, EARS-CINC-016]

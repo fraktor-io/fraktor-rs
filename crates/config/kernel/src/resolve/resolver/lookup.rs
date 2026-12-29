@@ -8,7 +8,7 @@ use core::mem::replace;
 use fraktor_config_domain::{
   env::EnvLookup,
   merge::ValueKind,
-  resolve::{AroundLayer, CopyForm, CycleCut, CycleVerdict, PathWalk, ResolveVerdict, StackExhaustion},
+  resolve::{AroundLayer, CopyForm, CycleCut, CycleVerdict, LookupStep, PathWalk, ResolveVerdict, StackExhaustion},
 };
 
 use super::{unresolved_error, Reference, Resolver, Visit};
@@ -32,6 +32,8 @@ pub(super) enum Lookup {
   Tree(ConfigValue),
   Environment(ConfigValue),
   Missing,
+  /// Nothing stands at the place of the `include` statement, so the path from the root is next.
+  NotAtInclude,
   /// See [`ExtractOutcome::Unresolvable`].
   Unresolvable,
 }
@@ -96,15 +98,24 @@ impl Resolver<'_> {
     false
   }
 
-  /// Looks `reference` up in the tree, and then in the environment. Every value at its path blocks the second lookup,
-  /// `null` as well (`HOCON.md:614-622,1534-1554`).
+  /// Looks `reference` up in the tree at its current place, and after the last place in the environment. Every value at
+  /// its path ends the lookup, `null` as well (`HOCON.md:614-622,1008-1049,1534-1554`).
   pub(super) fn lookup(&mut self, reference: Reference<'_>, seen_links: &mut Vec<Link>) -> Result<Lookup, ConfigError> {
-    let tree_value = match self.lookup_raw(reference.path, seen_links)? {
+    let path = reference.target();
+    let back = self.visibility(path.segments(), self.chain.start()).looks_back_from();
+    let cut_links = self.cut_links;
+    let tree_value = match self.lookup_raw(path, seen_links)? {
       | ExtractOutcome::Found(value, _) => Some(value),
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => None,
       | ExtractOutcome::Unresolvable => return Ok(Lookup::Unresolvable),
     };
-    let from_env = if tree_value.is_none() { self.read_env(reference)? } else { None };
+    let closes_cycle = self.cut_links != cut_links || back.is_some_and(|place| self.is_reached_by_look_back(place));
+    let from_env = match reference.place().after(tree_value.is_some(), closes_cycle) {
+      | LookupStep::Root => return Ok(Lookup::NotAtInclude),
+      | LookupStep::Missing => return Ok(Lookup::Missing),
+      | LookupStep::Environment => self.read_env(reference, back)?,
+      | LookupStep::Value => None,
+    };
     let verdict =
       ResolveVerdict::decide(reference.optional, tree_value.is_some(), self.env.is_some(), from_env.is_some());
     Ok(match verdict {
@@ -186,20 +197,22 @@ impl Resolver<'_> {
     result
   }
 
-  /// Reads the environment for `reference`.
+  /// Whether the field of the layer at `place` was itself entered by a look back.
+  fn is_reached_by_look_back(&self, place: usize) -> bool {
+    let field = &self.active_layers[place].field;
+    self.active_layers[..place].iter().any(|above| above.field == *field)
+  }
+
+  /// Reads the environment for `reference`, which looks back from the layer at `back`.
   ///
   /// Nothing is read when the reference closes a cycle: the field that it looks back in was itself entered by a look
   /// back, or a field around its path is a reference that is still being evaluated.
-  fn read_env(&mut self, reference: Reference<'_>) -> Result<Option<ConfigValue>, ConfigError> {
+  fn read_env(&mut self, reference: Reference<'_>, back: Option<usize>) -> Result<Option<ConfigValue>, ConfigError> {
     let Some(env) = self.env else {
       return Ok(None);
     };
-    let path = reference.path;
-    let back = self.visibility(path.segments(), self.chain.start()).looks_back_from();
-    let repeated = back.map(|place| {
-      let layer = &self.active_layers[place];
-      self.active_layers[..place].iter().any(|above| above.field == layer.field)
-    });
+    let path = reference.target();
+    let repeated = back.map(|place| self.is_reached_by_look_back(place));
     let literal_dot = path.segments().iter().any(|key| key.contains('.'));
     let lookup = EnvLookup::for_path(path.len(), literal_dot, reference.list_suffix);
     match lookup.in_chain(repeated, self.active_reference_around(path.segments())) {
@@ -268,14 +281,22 @@ impl Resolver<'_> {
           resolver.extract_path(part, path, depth, seen_links)
         })
       },
-      | ConfigValue::Unresolved(Unresolved::Substitution { path: sub_path, optional, list_suffix, origin }) => {
-        let reference = Reference { path: sub_path, optional: *optional, list_suffix: *list_suffix, origin };
-        match self.extract_from_substitution(reference, &path[depth..], seen_links) {
-          | Err(ConfigError::Cycle { chain }) if decide_cycle(*optional, sub_path, &chain) == CycleVerdict::OmitLink => {
-            Ok(ExtractOutcome::MissingInObject)
-          },
-          | outcome => outcome,
-        }
+      | ConfigValue::Unresolved(Unresolved::Substitution {
+        path: target,
+        include_keys,
+        optional,
+        list_suffix,
+        origin,
+      }) => {
+        let reference = Reference {
+          path: target,
+          include_keys: *include_keys,
+          from_root: None,
+          optional: *optional,
+          list_suffix: *list_suffix,
+          origin,
+        };
+        self.follow_substitution(reference, &path[depth..], seen_links)
       },
       | ConfigValue::Unresolved(Unresolved::Copied { field, value }) => {
         let path = [field.segments(), &path[depth..]].concat();
@@ -353,19 +374,43 @@ impl Resolver<'_> {
     Ok(found.map_or(ExtractOutcome::MissingInObject, |value| ExtractOutcome::Found(value, read_to_end)))
   }
 
-  /// Follows `rest` in the value that the substitution `reference` stands for.
-  fn extract_from_substitution(
+  /// Follows `rest` in the value that the substitution `reference` stands for, at one place after the other.
+  fn follow_substitution(
     &mut self,
     reference: Reference<'_>,
     rest: &[String],
     seen_links: &mut Vec<Link>,
   ) -> Result<ExtractOutcome, ConfigError> {
-    let Reference { path: sub_path, optional: sub_opt, .. } = reference;
+    let target = reference.target();
+    match self.extract_from_substitution(reference, rest, seen_links) {
+      | Ok(Some(outcome)) => Ok(outcome),
+      | Ok(None) => {
+        let path = reference.path_from_root()?;
+        self.follow_substitution(Reference { from_root: Some(&path), ..reference }, rest, seen_links)
+      },
+      | Err(ConfigError::Cycle { chain })
+        if decide_cycle(reference.optional, target, &chain) == CycleVerdict::OmitLink =>
+      {
+        Ok(ExtractOutcome::MissingInObject)
+      },
+      | Err(err) => Err(err),
+    }
+  }
+
+  /// Follows `rest` at the current place of `reference`. Returns nothing when the path from the root is next.
+  fn extract_from_substitution(
+    &mut self,
+    reference: Reference<'_>,
+    rest: &[String],
+    seen_links: &mut Vec<Link>,
+  ) -> Result<Option<ExtractOutcome>, ConfigError> {
+    let (sub_path, sub_opt) = (reference.target(), reference.optional);
     let layers_left = self.layers_left(self.visibility(sub_path.segments(), self.chain.start()).looks_back_from());
     let link = Link { visit: Visit { path: sub_path.clone(), layers_left }, rest: rest.to_vec() };
     if seen_links.contains(&link) {
       if sub_opt {
-        return Ok(ExtractOutcome::MissingInObject);
+        self.cut_links += 1;
+        return Ok(Some(ExtractOutcome::MissingInObject));
       }
       return Err(ConfigError::Cycle { chain: build_seen_cycle_chain(seen_links, &link) });
     }
@@ -379,7 +424,7 @@ impl Resolver<'_> {
     self.walk_cut = around.join(self.walk_cut);
     seen_links.pop();
     match outcome? {
-      | ExtractOutcome::Found(value, exhausted) => {
+      | Some(ExtractOutcome::Found(value, exhausted)) => {
         let mut path = [sub_path.segments(), rest].concat();
         let names_field =
           matches!(value, ConfigValue::Unresolved(Unresolved::Substitution { .. } | Unresolved::Copied { .. }));
@@ -388,7 +433,7 @@ impl Resolver<'_> {
           | CopyForm::Reference => reference_to(path, sub_opt, value.origin())?,
           | CopyForm::InItsField => value.copied_from(&mut path)?,
         };
-        Ok(ExtractOutcome::Found(copy, exhausted))
+        Ok(Some(ExtractOutcome::Found(copy, exhausted)))
       },
       | outcome => Ok(outcome),
     }
@@ -399,11 +444,12 @@ impl Resolver<'_> {
     reference: Reference<'_>,
     rest: &[String],
     seen_links: &mut Vec<Link>,
-  ) -> Result<ExtractOutcome, ConfigError> {
+  ) -> Result<Option<ExtractOutcome>, ConfigError> {
     match self.lookup(reference, seen_links)? {
-      | Lookup::Unresolvable => Ok(ExtractOutcome::Unresolvable),
-      | Lookup::Missing if reference.optional => Ok(ExtractOutcome::MissingInObject),
-      | Lookup::Missing if self.options.allow_unresolved() => Ok(ExtractOutcome::Unresolvable),
+      | Lookup::NotAtInclude => Ok(None),
+      | Lookup::Unresolvable => Ok(Some(ExtractOutcome::Unresolvable)),
+      | Lookup::Missing if reference.optional => Ok(Some(ExtractOutcome::MissingInObject)),
+      | Lookup::Missing if self.options.allow_unresolved() => Ok(Some(ExtractOutcome::Unresolvable)),
       | Lookup::Missing => Err(unresolved_error(reference)),
       // What this lookup has read to its end is another path than the one that goes on with `rest`.
       | Lookup::Tree(raw_sub) | Lookup::Environment(raw_sub) => {
@@ -411,19 +457,19 @@ impl Resolver<'_> {
           | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
           | other => other,
         };
-        let sub_path = reference.path;
+        let sub_path = reference.target();
         let path = [sub_path.segments(), rest].concat();
         let found = self.extract_path(&reopened, &path, sub_path.len(), seen_links)?;
         let place = self.visibility(sub_path.segments(), self.chain.start()).looks_back_from();
         let own = place.filter(|&place| !rest.is_empty() && self.active_layers[place].field == sub_path.segments());
-        Ok(match (found, own) {
+        Ok(Some(match (found, own) {
           // `a = ${a}` has read all layers below the current one.
           | (ExtractOutcome::Found(value, mut exhausted), Some(place)) => {
             exhausted.push(StackExhaustion::below(place));
             ExtractOutcome::Found(value, exhausted)
           },
           | (other, _) => other,
-        })
+        }))
       },
     }
   }
@@ -431,7 +477,13 @@ impl Resolver<'_> {
 
 fn reference_to(path: Vec<String>, optional: bool, origin: &Origin) -> Result<ConfigValue, ConfigError> {
   let path = ConfigPath::from_segments(path)?;
-  Ok(ConfigValue::Unresolved(Unresolved::Substitution { path, optional, list_suffix: false, origin: origin.clone() }))
+  Ok(ConfigValue::Unresolved(Unresolved::Substitution {
+    path,
+    include_keys: 0,
+    optional,
+    list_suffix: false,
+    origin: origin.clone(),
+  }))
 }
 
 fn build_seen_cycle_chain(seen: &[Link], repeated: &Link) -> Vec<String> {

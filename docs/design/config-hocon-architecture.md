@@ -86,15 +86,17 @@ crates/config/domain/src/
   units/       duration_unit.rs, memory_unit.rs, memory_size.rs, decimal_quantity.rs, unit_error.rs,
                unit_suffix.rs
   merge/       merge_decision.rs, value_kind.rs
-  resolve/     visit_stack.rs, resolve_verdict.rs, stack_window.rs, expansion_budget.rs,
-               cycle_verdict.rs
+  resolve/     visit_stack.rs, visit_error.rs, resolve_verdict.rs, field_outcome.rs, cycle_verdict.rs,
+               cycle_cut.rs, expansion_budget.rs, expansion_error.rs, stack_window.rs, stack_scope.rs,
+               stack_exhaustion.rs, around_layer.rs, lookup_visibility.rs, lookup_place.rs, lookup_step.rs,
+               path_walk.rs, reference_chain.rs, object_carriers.rs, copy_form.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
                include_finding.rs, target_base.rs, url_rule.rs, url_verdict.rs, authority_rule.rs,
                byte_scan.rs, char_scan.rs, ipv6_rule.rs
 ```
 
-The largest directory holds 17 leaves (`resolve/`), and no prefix repeats more than 4 times (`include_`).
+The largest directory holds 19 leaves (`resolve/`), and no prefix repeats more than 4 times (`include_`).
 
 ### 3.3 Value objects and proof targets
 
@@ -120,6 +122,7 @@ The largest directory holds 17 leaves (`resolve/`), and no prefix repeats more t
 | `PathWalk` | Decides which merge layers the lookup of a path leaves behind when it goes on into a child. A reference there belongs to another field and does not look back from them | `ConfigResolve` | A walk leaves behind exactly the layers that it added before it entered a child. The layers from before the walk are seen as without it. |
 | `ObjectCarriers` | Decides which merge layers an object is the value of. With `a = ${b}`, the entry `b.l` is the value of the field `a.l` as well, so `${a.l}` in it looks back from there | `ConfigResolve` | An entry looks back from the layers that were added between the last two lists or objects on the way to it. On one way, a layer carries the entries of one object only. |
 | `StackExhaustion` | Names the merge stack that a self-reference has read to its end. `a = ${a}` reads all layers of `a` below it, so a lookup adds none of them again | `ConfigResolve` | A merge stops at the self-reference of its own field, whatever stands below. Every other merge stack on the way, and every concatenation, reads all its values. |
+| `LookupPlace`, `LookupStep` | The order in which the path of an included substitution is looked up: beside the `include` statement, from the root, and in the environment. A value ends the lookup, and so does a cycle beside the statement (`HOCON.md:1008-1049`) | `ConfigResolve` | For every configuration, environment, place, and path, the lookup reads the first of the three that has a value, and it ends for every number of keys. |
 | `CopyForm` | The form in which a lookup hands on what it found behind a reference: the value itself, a reference to its field, or the value together with its field | `ConfigResolve` | Every reader has the value as it is in the field that it is written in. |
 | `StackScope`, `AroundLayer` | What a layer around a field adds to the bottom of its merge stack | `ConfigResolve` | A copied value reads its own merge stack alone. A lookup that has found something below the reference adds no layer from before it, so no layer is read twice. |
 | `StackWindow` | For a self-referential field, selects the slice of the merge stack strictly below the current definition | `ConfigResolve` | The window never contains the current index, so a self-reference cannot be its own cycle. |
@@ -179,7 +182,7 @@ pub enum ConfigValue {
 }
 
 pub enum Unresolved {
-  Substitution { path: ConfigPath, optional: bool, list_suffix: bool, origin: Origin },
+  Substitution { path: ConfigPath, include_keys: usize, optional: bool, list_suffix: bool, origin: Origin },
   Concatenation(Vec<ConfigValue>, Origin),
   DelayedMerge(Vec<ConfigValue>, Origin),   // merge stack, first element wins
   Copied { field: ConfigPath, value: Box<ConfigValue> },   // evaluated in the field that it is written in
@@ -206,7 +209,7 @@ One `Config` type serves both resolved and unresolved trees. A getter fails with
 - A self-referential field (`path = ${path}":/bin"`) is resolved against `StackWindow`, the part of the merge stack below its own definition. `a += b` desugars to `a = ${?a} [b]` (`HOCON.md` "Self-Referential Substitutions", "The `+=` field separator"). `ReferenceChain` starts anew in an object and in a referenced list, so what is inside reads final values, and a reference back to the field is a cycle. `PathWalk` does the same for a path: `${a.k.z}` reads the final value of what `a.k` refers to, and only the field that is being evaluated still looks back on the way. An entry of a referenced object is evaluated as if it stood in the referring field: `a = ${b}` with `b.l` means `a.l = ${b.l}`. `ObjectCarriers` finds the layers of that field, so an entry reads what stands below it once. A lookup such as `${b.x}` with `b = ${a}` and `a = ${a}` goes through a self-reference. `StackExhaustion` ends the merge of `a` there, and `b.x` still gets the lower layers of `b`. With `a = ${c}`, a lookup of `a.x` copies the append `c.x.z += 6` out of its field, but its reference means `c.x.z`. `CopyForm` keeps the field with such a value (`Unresolved::Copied`), and `StackScope` keeps the layers of the reader away from it, so the append adds its element once.
 - A substitution missing from the tree falls back to the environment through `EnvProvider` when `ResolveOptions::use_env_fallback` is set. A value present in the tree, including `null`, blocks the fallback (`HOCON.md` "Substitution fallback to environment variables").
 - `ResolveOptions::allow_unresolved` leaves unresolvable substitutions in place instead of failing.
-- Include processing relativizes the included object's substitutions to the include location, as `HOCON.md` "Include semantics: substitution" requires.
+- A substitution in an included document is relative to the include location, as `HOCON.md` "Include semantics: substitution" requires. The parser puts the path of the object with the `include` statement before the path of the substitution and counts these keys in `include_keys`. The resolver looks up the whole path first and the path without these keys second, both from the root. The environment comes last and is asked for the name in the document. A substitution that is part of a cycle at the first place does not go on to the second one, as observed on the published 1.4.9 jar.
 
 ### 5.4 Query API
 

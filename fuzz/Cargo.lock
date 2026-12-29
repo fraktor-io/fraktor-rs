@@ -111,6 +111,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-config-domain",
  "fraktor-config-kernel",
+ "fraktor-config-port",
  "fraktor-remote-domain",
  "fraktor-remote-kernel",
  "fraktor-stream-adaptor-deflate",
