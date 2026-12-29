@@ -235,8 +235,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// dispatcher has an executor, and hands that executor a ticket for it.
   ///
   /// When the executor refuses the ticket twice, the envelope stays in the
-  /// list and the slot keeps the ticket. Only the refusal itself is reported
-  /// (`docs/pekko-differences/2446-rejected-send-to-guardian.yaml`).
+  /// list and the slot keeps the ticket. Only the refusal itself is reported,
+  /// as the recipient is no actor.
   ///
   /// # Errors
   ///
