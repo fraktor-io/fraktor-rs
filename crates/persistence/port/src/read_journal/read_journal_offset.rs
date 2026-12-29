@@ -16,8 +16,10 @@
 
 //! Cursor offset representation for read-journal event and state-change queries.
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, format};
 use core::fmt;
+
+use crate::read_journal::ReadJournalError;
 
 /// Offset cursor passed to and returned by [`crate::read_journal::ReadJournalPort`] queries.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
@@ -31,6 +33,31 @@ pub enum ReadJournalOffset {
   TimeBasedUuid(Box<str>),
   /// Backend-defined opaque cursor token.
   Opaque(Box<str>),
+}
+
+impl ReadJournalOffset {
+  /// The offset of a row of a store that numbers its rows from one. Zero stands for no row.
+  #[must_use]
+  pub const fn from_position(position: u64) -> Self {
+    match position {
+      | 0 => Self::NoOffset,
+      | position => Self::Sequence(position),
+    }
+  }
+
+  /// The number that [`Self::from_position`] takes, for a store that accepts the same offsets as the
+  /// one of the Pekko testkit (`PersistenceTestKitDurableStateStore.scala:102-107`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ReadJournalError::InvalidOffset`] for a time-based or an opaque offset.
+  pub fn position(&self) -> Result<u64, ReadJournalError> {
+    match self {
+      | Self::NoOffset => Ok(0),
+      | Self::Sequence(position) => Ok(*position),
+      | other => Err(ReadJournalError::InvalidOffset(format!("{other:?} is not a sequence offset").into_boxed_str())),
+    }
+  }
 }
 
 impl fmt::Debug for ReadJournalOffset {
