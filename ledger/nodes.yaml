@@ -35026,7 +35026,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 2B (#1886) で chasing=false/true 双方の基本遷移・未取得要素破棄・終端優先順の 3 群を移植。#2418 と #2419 で取り消し中の push、取り消しによる未取得要素の破棄、配送前に取り消した push の終端の 3 群を追加。残余ポートエッジケースは後続で拡充する。"
+    reason: "Ported all 31 case declarations (GraphInterpreterPortsSpec.scala:29-1200). As at line 27, each test runs its case with chasing = false and chasing = true. The probes set keepGoing, because a stage that has ended has no context to call its ports with; keep_ungrabbed_element_after_both_stages_ended_both_chasing_modes runs without it. The reader of the requirements trace does not match a fixture with arguments, `in new PortTestSetup(chasing) {`, and lists 0 cases, so cases.total stays null and the row stays red."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -35035,8 +35035,8 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 6
-    passing: 6
+    ported: 31
+    passing: 31
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -35045,6 +35045,9 @@ nodes:
     - test: keep_ungrabbed_element_when_cancelled_after_the_upstream_ended_both_chasing_modes
       kind: auxiliary
       reason: "#2419 で足した、上流が終わった後の取り消しが届いた要素を残すこと（GraphInterpreter.scala:920-935、GraphStage.scala:839-860）を確かめる自前の試験。原典のケースではない。"
+    - test: keep_ungrabbed_element_after_both_stages_ended_both_chasing_modes
+      kind: auxiliary
+      reason: "Checks that an element that has arrived stays in the port after the stages of both ends have stopped (GraphInterpreter.scala:813-816, docs/design/stream-port-plan.md), without the keepGoing of the ported cases. Not an upstream case."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
   name: stream-tests:GraphInterpreterSpec
@@ -35056,7 +35059,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 2B (#1886) で identity・eventLimit・finish 参照解放・カスケード完了に加え Zip・Broadcast・Merge・Balance 演算子と境界回帰ケースの計 11 件を移植・通過済み。pekko-cases-snapshot のケース抽出対象外のため cases.total=null で追跡する。"
+    reason: "13 of 14 cases are ported on the production operators. GraphInterpreterSpec.scala:318 is open: line 337 expects activeStage to still name the stage that ran last while the interpreter is suspended. Pekko resets it at the next event, in finish or when that stage is released (GraphInterpreter.scala:394,650,821); GraphInterpreter::finish_port_event resets it after each event."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: ['eventually']
@@ -35064,13 +35067,29 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: 11
-    passing: 11
+    total: 14
+    ported: 13
+    passing: 13
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/graph_interpreter_spec.rs
+    tests_not_counted:
+    - test: release_all_stage_references_when_finishing_an_active_interpreter
+      kind: auxiliary
+      reason: "Checks the open case GraphInterpreterSpec.scala:318-368 without line 337 (docs/design/stream-port-plan.md). Not counted while that assertion does not hold."
+    - test: suspend_and_resume_on_event_limit
+      kind: auxiliary
+      reason: "Checks that the event limit suspends a chain of identities and that it resumes (docs/design/stream-port-plan.md). GraphInterpreterSpec has no case for it."
+    - test: enforce_fuzzing_zero_chase_and_reject_init_after_finish
+      kind: auxiliary
+      reason: "Checks that fuzzing turns chasing off and that init after finish does nothing (docs/design/stream-port-plan.md). GraphInterpreterSpec has no case for it."
+    - test: reclaim_chased_pull_on_close_and_isolate_panicking_push_hook
+      kind: auxiliary
+      reason: "Checks a chased pull whose port closes, and a push hook that panics (docs/design/stream-port-plan.md). GraphInterpreterSpec has no case for it."
+    - test: consume_emit_multiple_lazily_and_release_custom_decider_on_finish
+      kind: auxiliary
+      reason: "Checks emit_multiple and the release of the decider in finish (docs/design/stream-port-plan.md). GraphInterpreterSpec has no case for it."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
   name: stream-tests:GraphMatValueSpec
@@ -36043,7 +36062,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 2B (#1886) で長鎖 map・take カスケード完了の 2 ケースを interpreter_stress_spec.rs へ移植・緑化済み。"
+    reason: "3 of 5 cases are ported on the production operators with the chain lengths of the original. InterpreterStressSpec.scala:60 and 90 are open: lines 83 and 97 expect Cancel(StageWasCompleted) (GraphStage.scala:925-926); complete_stage cancels with None, which also stands for NoMoreElementsNeeded. The reader of the requirements trace does not match a fixture with arguments, `in new OneBoundedSetup[Int](...) {`, and lists 1 of the 5 cases, so cases.total stays null."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: ['nano-time']
@@ -36052,12 +36071,19 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 2
-    passing: 2
+    ported: 3
+    passing: 3
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/interpreter_stress_spec.rs
+    tests_not_counted:
+    - test: work_with_a_chain_of_maps_with_early_complete_without_the_cancel_cause
+      kind: auxiliary
+      reason: "Checks the events of the open case InterpreterStressSpec.scala:60-88 on 1000 maps without the cause of the cancellation (docs/design/stream-port-plan.md). Not counted while the cause cannot be told."
+    - test: work_with_a_massive_chain_of_takes_without_the_cancel_cause
+      kind: auxiliary
+      reason: "Checks the events of the open case InterpreterStressSpec.scala:90-99 without the cause of the cancellation (docs/design/stream-port-plan.md). Not counted while the cause cannot be told."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala
   name: stream-tests:InterpreterSupervisionSpec
