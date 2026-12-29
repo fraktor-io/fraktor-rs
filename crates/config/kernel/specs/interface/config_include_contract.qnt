@@ -65,8 +65,12 @@ module config_include_contract {
   // fraktor-added: names the step for the replay.
   var lastAction: Action
 
+  // fraktor-added: whether a document in the list satisfies the predicate.
+  pure def anyDoc(docs: List[Doc], matches: Doc => bool): bool =
+    docs.foldl(false, (found, doc) => found or matches(doc))
+
   // fraktor-added: whether `docs` has `doc`.
-  pure def has(docs: List[Doc], doc: Doc): bool = docs.select(d => d == doc).length() > 0
+  pure def has(docs: List[Doc], doc: Doc): bool = anyDoc(docs, d => d == doc)
 
   // fraktor-added: the last one of `docs`, which is not empty.
   pure def lastOf(docs: List[Doc]): Doc = docs.nth(docs.length() - 1)
@@ -161,7 +165,7 @@ module config_include_contract {
     s.outcome == Loading,
     not(s.unread),
     s.open.length() == 1,
-    s.opened.select(doc => s.at.get(doc) != List() and readOf(s, doc) != readAtRoot(s)).length() > 0,
+    anyDoc(s.opened, doc => s.at.get(doc) != List() and readOf(s, doc) != readAtRoot(s)),
   }
 
   // fraktor-added: what `doc` includes when nothing stops the load.
@@ -172,12 +176,22 @@ module config_include_contract {
     | Absolute => if (s.optIn) OneDoc(Outside) else NoDoc
   }
 
-  // fraktor-added: the documents that the statements lead to from the root, each one once.
-  pure def reachable(s: State): List[Doc] = range(1, DOCUMENTS).foldl(List(Root), (docs, _) =>
-    match includedBy(s, lastOf(docs)) {
-      | NoDoc => docs
-      | OneDoc(doc) => if (has(docs, doc)) docs else docs.append(doc)
+  // fraktor-added: follow a fixed number of statements from the root. A missing target ends the walk.
+  // With one target per document, a walk still going after DOCUMENTS edges must have repeated a document.
+  pure def afterIncludes(s: State, count: int): MaybeDoc =
+    range(0, count).foldl(OneDoc(Root), (current, _) => match current {
+      | NoDoc => NoDoc
+      | OneDoc(doc) => includedBy(s, doc)
     })
+
+  // fraktor-added: the complete path starts at the root, follows every edge in order and ends without a target.
+  pure def completePath(s: State): bool = and {
+    s.opened.head() == Root,
+    s.opened.indices().forall(i => {
+      val successor = if (i + 1 < s.opened.length()) OneDoc(s.opened.nth(i + 1)) else NoDoc
+      includedBy(s, s.opened.nth(i)) == successor
+    }),
+  }
 
   // fraktor-added: a document of the scenarios below, which includes its target in place and has no `x`.
   pure def document(target: Target, required: bool, place: Place): Document =
@@ -293,20 +307,21 @@ module config_include_contract {
   // fraktor-added: walks with the negative control of the same name, which few loads give a chance to.
   action mutantStepRootOnlyLookup: bool = if (endsWithRelativeRead(state)) mutantRootOnlyLookup else step
 
-  // fraktor-added: OD-12 of the design, the limit holds for every document that is open at once.
+  // fraktor-added: OD-12 of the design. One more include than the limit visits all four documents.
+  // The fourth must be Outside, which has no target. A repeating walk is a cycle instead.
   val depthBound: bool = and {
     state.open.length() <= MAX_DEPTH + 1,
-    state.outcome == Failed(DepthExceeded) implies reachable(state).length() > MAX_DEPTH + 1,
+    state.outcome == Failed(DepthExceeded) implies
+      (afterIncludes(state, MAX_DEPTH + 1) != NoDoc and afterIncludes(state, DOCUMENTS) == NoDoc),
   }
 
   // fraktor-added: `PublicApiTest.detectIncludeCycle` of config v1.4.9. No document is open inside itself, and a load
   // that is over failed for a cycle exactly when the statements lead back to a document.
   val cycleReported: bool = and {
-    Set(Root, First, Second, Outside).forall(doc => state.open.select(d => d == doc).length() <= 1),
-    state.outcome != Loading implies {
-      val leadsBack = includedBy(state, lastOf(reachable(state))) != NoDoc and reachable(state).length() < DOCUMENTS
-      (state.outcome == Failed(IncludeCycle)) iff leadsBack
-    },
+    Set(Root, First, Second, Outside).forall(doc =>
+      state.open.foldl(0, (count, d) => if (d == doc) count + 1 else count) <= 1),
+    state.outcome != Loading implies
+      ((state.outcome == Failed(IncludeCycle)) iff (afterIncludes(state, DOCUMENTS) != NoDoc)),
   }
 
   // fraktor-added: OD-12 of the design, nothing outside the root is read without the opt-in, and it is refused.
@@ -317,21 +332,21 @@ module config_include_contract {
     not(has(state.opened, Outside)),
     state.outcome != Loading implies (
       (state.outcome == Failed(PathAboveRoot)
-        iff state.opened.select(doc => state.documents.get(doc).target == AboveRoot).length() > 0)
+        iff anyDoc(state.opened, doc => state.documents.get(doc).target == AboveRoot))
       and (state.outcome == Failed(PathAbsolute)
-        iff state.opened.select(doc => state.documents.get(doc).target == Absolute).length() > 0)),
+        iff anyDoc(state.opened, doc => state.documents.get(doc).target == Absolute))),
   }
 
   // fraktor-added: `HOCON.md:1057-1059` of config v1.4.9, a required document that was looked for has to exist.
   val requiredMissingFails: bool = state.outcome != Loading implies (
-    state.outcome == Failed(RequiredMissing) iff state.opened.select(doc =>
-      state.documents.get(doc).target == Missing and state.documents.get(doc).required).length() > 0)
+    state.outcome == Failed(RequiredMissing) iff anyDoc(state.opened, doc =>
+      state.documents.get(doc).target == Missing and state.documents.get(doc).required))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/WireConfig.scala:61-73
   val optionalMissingEmpty: bool = state.outcome != Loading implies (
-    state.opened.select(doc =>
-      state.documents.get(doc).target == Missing and not(state.documents.get(doc).required)).length() > 0
-      implies (state.outcome == Loaded and state.opened == reachable(state)))
+    anyDoc(state.opened, doc =>
+      state.documents.get(doc).target == Missing and not(state.documents.get(doc).required))
+      implies (state.outcome == Loaded and completePath(state)))
 
   // fraktor-added: `HOCON.md:1000-1006` of config v1.4.9. Of the documents without an object around them, the
   // outermost one with its field below the include wins, and without one the innermost document does.
@@ -343,17 +358,19 @@ module config_include_contract {
 
   // fraktor-added: `HOCON.md:1008-1011` of config v1.4.9. A reference reads the root only when no `x` stands beside its
   // include statement, reads nothing only when the root has no `x` either, and reads no `x` that another one overrides.
-  val includedSubstitutionRelativized: bool = state.outcome == Loaded implies state.opened.indices().forall(i => {
-    val around = state.at.get(state.opened.nth(i))
-    val beside = state.opened.select(doc => state.documents.get(doc).hasX and state.at.get(doc) == around)
+  val includedSubstitutionRelativized: bool = state.outcome == Loaded implies {
     val atRoot = state.opened.select(doc => state.documents.get(doc).hasX and state.at.get(doc) == List())
-    match state.reads.get(state.opened.nth(i)) {
-      | NotYet => false
-      | AtInclude(owner) => beside != List() and owner == lastOf(beside)
-      | AtRoot(owner) => beside == List() and atRoot != List() and owner == lastOf(atRoot)
-      | Nowhere => beside == List() and atRoot == List()
-    }
-  })
+    Set(Root, First, Second, Outside).forall(doc => has(state.opened, doc) implies {
+      val around = state.at.get(doc)
+      val beside = state.opened.select(d => state.documents.get(d).hasX and state.at.get(d) == around)
+      match state.reads.get(doc) {
+        | NotYet => false
+        | AtInclude(owner) => beside != List() and owner == lastOf(beside)
+        | AtRoot(owner) => beside == List() and atRoot != List() and owner == lastOf(atRoot)
+        | Nowhere => beside == List() and atRoot == List()
+      }
+    })
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/resources/reference.conf:11
   val invariant: bool = and {
