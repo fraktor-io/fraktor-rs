@@ -40,8 +40,8 @@
 // have been missed by Int arithmetic" cases call `FrequencySketch.Bits`, which
 // is `private[pekko]` in the original and crate-private in the port, so they
 // are in the unit tests next to the sketches:
-// src/kernel/frequency_sketch/frequency_sketch_value_test.rs and
-// src/kernel/frequency_sketch/fast_frequency_sketch_test.rs.
+// src/kernel/collections/frequency_sketch_test.rs and
+// src/kernel/collections/frequency_sketch/fast_frequency_sketch_test.rs.
 //
 // Rust has no default arguments. The original's
 // `FrequencySketch[String](capacity, widthMultiplier = 4, resetMultiplier = 10,

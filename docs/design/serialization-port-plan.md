@@ -232,7 +232,7 @@ B2 の前例は fraktor の中にすでにある。`EventStream` は、Pekko の
 
 ### 3.1 直列化器の trait の形
 
-原典の `Serializer` と `SerializerWithStringManifest` はクラスの継承で、`ByteBufferSerializer` と `AsyncSerializer` は混ぜ込む trait である。Rust では、直列化器を `Arc<dyn Serializer>` で持ち、能力は `as_string_manifest`・`as_byte_buffer`・`as_async` の問い合わせで返す（`Message` の中の値の振る舞いを問い合わせる既存の形、`crates/actor/kernel/src/kernel/message/message_value.rs:44-48` と同じ考え方）。`SerializerWithStringManifest` を実装した型の `include_manifest()` は常に真を返す（原典 `Serializer.scala:148`）。この決まりは、manifest の扱いの判定が `SerializerManifestKind` を見る形にして型で守る（§4）。
+原典の `Serializer` と `SerializerWithStringManifest` はクラスの継承で、`ByteBufferSerializer` と `AsyncSerializer` は混ぜ込む trait である。Rust では、直列化器を `Arc<dyn Serializer>` で持ち、能力は `as_string_manifest`・`as_byte_buffer`・`as_async` の問い合わせで返す（`Message` の中の値の振る舞いを問い合わせる既存の形、`crates/actor/kernel/src/kernel/message.rs:55-59` と同じ考え方）。`SerializerWithStringManifest` を実装した型の `include_manifest()` は常に真を返す（原典 `Serializer.scala:148`）。この決まりは、manifest の扱いの判定が `SerializerManifestKind` を見る形にして型で守る（§4）。
 
 `class_name()` は原典の `getClass.getName` に当たる。警告の文面（`Serialization.scala:342`、`:364`、`:489-492`）と、`ByteArraySerializer` の失敗の文面（`Serializer.scala:452-454`、`serialization/SerializeSpec.scala:268-270`）に使う。組み込みの直列化器は原典の完全修飾名を返す。
 

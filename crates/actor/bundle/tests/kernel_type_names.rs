@@ -60,7 +60,7 @@ fn kernel_messages_are_named_after_their_definitions() {
   assert_eq!(type_name::<Timeout>(), timeout);
   assert_eq!(Message::new(Timeout::new(Duration::from_millis(1))).payload_type_name(), timeout);
 
-  let byte_string = kernel_name("bytes::byte_string::byte_string_value::ByteString");
+  let byte_string = kernel_name("bytes::byte_string::ByteString");
   assert_eq!(type_name::<fraktor_actor_kernel::kernel::bytes::byte_string::ByteString>(), byte_string);
   assert_eq!(
     Message::new(fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::empty()).payload_type_name(),

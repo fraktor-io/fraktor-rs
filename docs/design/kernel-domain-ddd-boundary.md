@@ -272,7 +272,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/executor.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/id_allocator.rs:32` | `IdAllocator` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/io.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/message.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/message.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `Message`. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/pattern.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/routing.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/sync.rs:45` | `Arc`, `Arc`, `Weak`, `Weak` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak) |
@@ -287,7 +287,7 @@ Column definitions:
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/actor_context.rs:73` | `ActorContext`, `RunningRestore` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/error/actor_creation_error.rs:39` | `ActorCreationError` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `configuration_error` |
-| `crates/actor/kernel/src/kernel/actor/actor_identity.rs:28` | `ActorIdentity` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/actor/actor_identity.rs:28` | `ActorIdentity` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/actor/error/actor_killed_error.rs:27` | `ActorKilledError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/actor_selection/actor_not_found.rs:33` | `ActorNotFound` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/actor_path.rs:33` | `ActorPath` | VO candidate (alloc) | Needs owner decision B | — | — | — | The child module implements the path structure and validation. |
@@ -298,12 +298,12 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor.rs:159` | `BeforeInstallToken`, `DeliveryToken`, `Actor` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/address.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/all_dead_letters.rs:28` | `AllDeadLetters` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
-| `crates/actor/kernel/src/kernel/actor/dead_letter/any_dead_letter.rs:32` | `AnyDeadLetter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/actor/dead_letter/any_dead_letter.rs:32` | `AnyDeadLetter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/actor/behavior_stack.rs:32` | `Frame`, `Running`, `BehaviorStack` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/error/configuration_error.rs:37` | `ConfigurationError` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `error_cause` |
 | `crates/actor/kernel/src/kernel/actor/fsm/current_state.rs:25` | `CurrentState` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/routing/router_config/custom_router_config.rs:31` | `CustomRouterConfig` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
-| `crates/actor/kernel/src/kernel/actor/dead_letter.rs:47` | `DeadLetter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/actor/dead_letter.rs:47` | `DeadLetter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_log_limit.rs:29` | `DeadLetterLogLimit` | VO (no decision) | Keep in kernel | — | — | — | Config enum without decision logic (counting logic lives in runtime listener). Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_settings.rs:48` | `DeadLetterSettings` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `setup` |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_suppression.rs:31` | `DeadLetterSuppression` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
@@ -314,16 +314,16 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/diagnostic_actor_adapter.rs:38` | `DiagnosticActorAdapter` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
 | `crates/actor/kernel/src/kernel/actor/diagnostic_actor_logging.rs:40` | `DiagnosticActorLogging` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `DispatchSettings`. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/actor/dropped.rs:33` | `Dropped` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/actor/dropped.rs:33` | `Dropped` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/actor/extension.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and the `Extension` marker trait. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/routing/router_config/from_config.rs:34` | `FromConfig` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/fsm.rs:111` | `StateFunction`, `PlainTransitionHandler`, `ViewTransitionHandler`, `TransitionHandler`, `ListenerTerminated`, `Fsm` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/construction.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/actor/kernel/src/kernel/actor/fsm/logging/fsm_log_entry.rs:29` | `FsmLogEntry` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
+| `crates/actor/kernel/src/kernel/actor/fsm/logging/fsm_log_entry.rs:29` | `FsmLogEntry` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message` |
 | `crates/actor/kernel/src/kernel/actor/fsm/logging/fsm_log_reader.rs:31` | `SharedEntries`, `FsmLogReader` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/actor/fsm/logging.rs:34` | `LogRecorder` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/fsm_state.rs:28` | `UnhandledFunction`, `FsmStateParts`, `UnhandledChange`, `FsmState` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/actor/fsm/fsm_stop_reason.rs:29` | `FsmStopReason` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
+| `crates/actor/kernel/src/kernel/actor/fsm/fsm_stop_reason.rs:29` | `FsmStopReason` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message` |
 | `crates/actor/kernel/src/kernel/actor/fsm/fsm_timeout.rs:28` | `FsmTimeout` | VO (no decision) | Keep in kernel | — | — | — | Time enum without decision logic. Consuming logic is embedded in FSM runtime (`fsm.rs`). Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/actor/fsm/named_timers.rs:46` | `TimerWatcher`, `NamedTimer`, `NamedTimers` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/state_timer.rs:34` | `StateTimer` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
@@ -332,9 +332,9 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/fsm/fsm_transform_helper.rs:33` | `FsmTransformHelper` | Runtime mechanism | Keep in kernel | — | — | — | Holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs:39` | `TerminationHandler`, `StateEntry` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/fsm_view.rs:50` | `FsmView` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
-| `crates/actor/kernel/src/kernel/actor/function_ref.rs:51` | `FunctionRef` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/actor/function_ref.rs:51` | `FunctionRef` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/routing/router_config/group_router_config.rs:31` | `GroupRouterConfig` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
-| `crates/actor/kernel/src/kernel/actor/identify.rs:27` | `Identify` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
+| `crates/actor/kernel/src/kernel/actor/identify.rs:27` | `Identify` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message` |
 | `crates/actor/kernel/src/kernel/actor/error/illegal_state_error.rs:34` | `IllegalStateError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/timer/influence_receive_timeout_timer_msg.rs:26` | `InfluenceReceiveTimeoutTimerMsg` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `timer_msg_header` |
 | `crates/actor/kernel/src/kernel/actor/error/invalid_actor_name_error.rs:32` | `InvalidActorNameError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
@@ -365,7 +365,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/status.rs:35` | `Status`, `StatusRepr` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/actor/fsm/subscribe_transition_call_back.rs:25` | `SubscribeTransitionCallBack` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/actor/supervision.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/actor/dead_letter/suppressed_dead_letter.rs:39` | `SuppressedDeadLetter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/actor/dead_letter/suppressed_dead_letter.rs:39` | `SuppressedDeadLetter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/actor/terminated.rs:35` | `Terminated` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/actor/system_guardian/termination_hook.rs:24` | `TerminationHook` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/actor/system_guardian/termination_hook_done.rs:24` | `TerminationHookDone` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
@@ -377,10 +377,10 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/timer/timer_scheduler.rs:29` | `TimerScheduler` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/timer/scheduler_impl.rs:38` | `NotInfluenceCheck`, `TimerSchedulerImpl` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/transition.rs:25` | `Transition` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
-| `crates/actor/kernel/src/kernel/actor/unhandled_message.rs:29` | `UnhandledMessage` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/actor/unhandled_message.rs:29` | `UnhandledMessage` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/actor/fsm/unsubscribe_transition_call_back.rs:25` | `UnsubscribeTransitionCallBack` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/actor/error/unsupported_operation_error.rs:33` | `UnsupportedOperationError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
-| `crates/actor/kernel/src/kernel/actor/watch_notice.rs:34` | `WatchNotice` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/actor/watch_notice.rs:34` | `WatchNotice` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 
 ### 8.3 `kernel/actor/actor_path` (2 files)
 
@@ -548,7 +548,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:48` | `ClockCorrection`, `InstalledClock`, `ClockBase`, `SchedulerClock`, `TimerTaskLog`, `SchedulerInner`, `FixedDelayTask`, `FixedRateTask`, `LightArrayRevolverScheduler` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/scheduler/not_cancellable.rs:27` | `NotCancellable` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `cancellable` |
 | `crates/actor/kernel/src/kernel/actor/scheduler/repeat_control.rs:25` | `RepeatControl` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
-| `crates/actor/kernel/src/kernel/actor/scheduler/repeating_message_task.rs:26` | `RepeatingMessageTask` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value`, `scheduler_task` |
+| `crates/actor/kernel/src/kernel/actor/scheduler/repeating_message_task.rs:26` | `RepeatingMessageTask` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message`, `scheduler_task` |
 | `crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs:1` | Functions only | Domain service candidate | Needs owner decision E | `fraktor_actor_domain::scheduler::tick_duration` (if wrapped as VO) | fraktor-actor-kernel | RoundUp (repoint extraction to `kernel-domain`): `round_up_spec`, `ceil_bounds` | Free functions belonging to no type (Section 6.1) |
 | `crates/actor/kernel/src/kernel/actor/scheduler/schedule_error.rs:28` | `ScheduleError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_task.rs:27` | `SchedulerTask` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
@@ -599,16 +599,16 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/bytes/byte_iterator.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/bytes/byte_iterator/byte_iterator_input_stream.rs:29` | `ByteIteratorInputStream` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `byte_iterator_value` |
-| `crates/actor/kernel/src/kernel/bytes/byte_iterator/byte_iterator_value.rs:39` | `ByteIterator` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
+| `crates/actor/kernel/src/kernel/bytes/byte_iterator.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `ByteIterator`. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/bytes/byte_iterator/byte_iterator_input_stream.rs:29` | `ByteIteratorInputStream` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `byte_iterator` |
+| `crates/actor/kernel/src/kernel/bytes/byte_iterator.rs:44` | `ByteIterator` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/bytes/byte_iterator/byte_order.rs:25` | `ByteOrder` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
-| `crates/actor/kernel/src/kernel/bytes/byte_string.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/bytes/byte_string.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `ByteString`. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_builder.rs:37` | `ByteStringBuilder` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_builder_output_stream.rs:26` | `ByteStringBuilderOutputStream` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `byte_string_builder` |
-| `crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_input_stream.rs:42` | `ByteStringInputStream` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `byte_iterator_value` |
+| `crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_input_stream.rs:42` | `ByteStringInputStream` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `byte_iterator` |
 | `crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_search.rs:1` | — | Wiring | Keep in kernel | — | — | — | Contains no items |
-| `crates/actor/kernel/src/kernel/bytes/byte_string/byte_string_value.rs:42` | `ByteChunk`, `Backing`, `ByteString` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
+| `crates/actor/kernel/src/kernel/bytes/byte_string.rs:59` | `ByteChunk`, `Backing`, `ByteString` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/bytes/byte_string/end_of_stream_error.rs:27` | `EndOfStreamError` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/bytes/byte_string/index_out_of_bounds_error.rs:29` | `IndexOutOfBoundsError` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/bytes/byte_string/mark_not_supported_error.rs:28` | `MarkNotSupportedError` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
@@ -617,19 +617,19 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `BoundedBlockingQueue`. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/backing_queue.rs:28` | `BackingQueue` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures, trait definition (extension point / port) |
-| `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/blocking_queue.rs:57` | `BoundedBlockingQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
+| `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue.rs:72` | `BoundedBlockingQueue` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, trait objects |
 | `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/drain_target.rs:24` | `DrainTarget` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/priority_backing_queue.rs:33` | `PriorityBackingQueue`, `Ranked` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/snapshot_iterator.rs:27` | `BoundedBlockingQueueIterator` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `backing_queue`, `blocking_queue`, `tagged` |
+| `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/bounded_blocking_queue_iterator.rs:26` | `BoundedBlockingQueueIterator` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `backing_queue`, `bounded_blocking_queue`, `tagged` |
 | `crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/tagged.rs:39` | `Tagged` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/actor/kernel/src/kernel/collections/double_linked_list.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/collections/double_linked_list/double_linked_list_value.rs:73` | `DoubleLinkedList`, `SlotIndex`, `Slot`, `Node`, `NodeArena` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/actor/kernel/src/kernel/collections/double_linked_list/node_id.rs:30` | `NodeId` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/collections/frequency_list.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/collections/frequency_list/frequency_list_value.rs:71` | `FrequencyList`, `BucketId`, `BucketSlot`, `Bucket`, `Node`, `Accesses`, `Age`, `Priority`, `OverallRecency`, `Stamped`, `FrequencyBuckets` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
-| `crates/actor/kernel/src/kernel/collections/frequency_sketch.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/collections/frequency_sketch.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `FrequencySketch`. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/bits.rs:42` | `Bits` | Generic utility | Needs owner decision C | — | — | FraktorBits (existing, extracted from kernel) | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/counter_bits.rs:36` | `CounterBits` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/counter_matrix.rs:47` | `CounterMatrix` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
@@ -637,7 +637,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/fast_frequency_sketch_settings.rs:40` | `FastFrequencySketchSettings` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/frequency_sketch_hasher.rs:136` | `FrequencySketchHasher` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/frequency_sketch_settings.rs:40` | `FrequencySketchSettings` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
-| `crates/actor/kernel/src/kernel/collections/frequency_sketch/frequency_sketch_value.rs:68` | `FrequencySketch` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `frequency_sketch_hasher` |
+| `crates/actor/kernel/src/kernel/collections/frequency_sketch.rs:96` | `FrequencySketch` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `frequency_sketch_hasher` |
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/hasher_seal.rs:42` | `HasherSeal` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/murmur3.rs:45` | `Murmur3` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/reset_size.rs:36` | `ResetSize` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`) |
@@ -647,18 +647,18 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/collections/frequency_sketch/string_hasher.rs:57` | `StringHasher` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `frequency_sketch_hasher`, `hasher_seal` |
 | `crates/actor/kernel/src/kernel/collections/immutable_int_map.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/collections/immutable_int_map/immutable_int_map_value.rs:38` | `ImmutableIntMap` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
-| `crates/actor/kernel/src/kernel/collections/index.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/collections/index/index_value.rs:58` | `Index`, `Table`, `Comparator`, `ConcurrentMultiMap` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/collections/message_buffer.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_map_value.rs:34` | `MessageBufferMap` | Runtime mechanism | Keep in kernel | — | — | — | Holds closures |
-| `crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_value.rs:31` | `MessageBuffer` | Runtime mechanism | Keep in kernel | — | — | — | Holds closures |
+| `crates/actor/kernel/src/kernel/collections/index.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `Index`. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/collections/index.rs:64` | `Index`, `Table`, `Comparator`, `ConcurrentMultiMap` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
+| `crates/actor/kernel/src/kernel/collections/message_buffer.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `MessageBuffer`. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/collections/message_buffer/message_buffer_map.rs:34` | `MessageBufferMap` | Runtime mechanism | Keep in kernel | — | — | — | Holds closures |
+| `crates/actor/kernel/src/kernel/collections/message_buffer.rs:39` | `MessageBuffer` | Runtime mechanism | Keep in kernel | — | — | — | Holds closures |
 | `crates/actor/kernel/src/kernel/collections/recency_list.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/collections/recency_list/recency_list_value.rs:47` | `RecencyList`, `Entry` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/collections/segmented_recency_list.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/collections/segmented_recency_list/segmented_recency_list_value.rs:51` | `SegmentedRecencyList`, `Node`, `SegmentLimits`, `OverallRecency`, `Stamped` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
-| `crates/actor/kernel/src/kernel/collections/wildcard_index.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/actor/kernel/src/kernel/collections/wildcard_index.rs:1` | — | Wiring | Keep in kernel | — | — | — | `mod` / `use` wiring and `WildcardIndex`. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/collections/wildcard_index/wildcard_index_error.rs:30` | `WildcardIndexError` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
-| `crates/actor/kernel/src/kernel/collections/wildcard_index/wildcard_index_value.rs:55` | `WildcardIndex`, `WildcardTree` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
+| `crates/actor/kernel/src/kernel/collections/wildcard_index.rs:62` | `WildcardIndex`, `WildcardTree` | Generic utility | Needs owner decision C | — | — | — | Outside actor-model domain (equivalent to Pekko `util` / `io`), depends on alloc (Decision B) |
 
 ### 8.17 `kernel/dispatch` (45 files)
 
@@ -740,7 +740,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/executor/end_stage.rs:21` | `SystemDown`, `EndStage` | VO | Migration target W4 | `fraktor_actor_domain::executor::end_stage` | fraktor-actor-kernel | New SystemLifecycle: `end_stage_reaches_finish` (under either order, at most 6 `next` calls from `first` reach `Finish`, then `None`), `user_first_runs_hooks_before_system_branch`, `system_first_never_runs_hooks` | Whole move (crate-internal) |
 | `crates/actor/kernel/src/kernel/executor/executor_id.rs:28` | `ExecutorId` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/actor/kernel/src/kernel/executor/executor_value.rs`, `ActorKey` | `ActorKey`, `ActorEntry`, `WaitReason`, `ParentEntry`, `DecisionInputs`, `AllForOne`, `Decision`, `GuardianReceipt`, `FailurePayload`, `HookFailure`, `DeciderFailure`, `LocalDirective`, `TerminationFunction`, `TerminationCallback`, `SystemTerminationCallback`, `SystemTerminationCallbacks`, `StopChild`, `DeadLetterListenerActor`, `NonCellWatch`, `UnsubscriberFollowUp`, `DebugRecipients`, `DebugLane`, `UnsubscriberDeaths`, `PendingUnsubscriberDebug`, `PublicationGuard`, `CtdLockGuard`, `SyncFrameEntry`, `ExecutorState`, `ExecutorTimer`, `SharedTables`, `Executor`, `TerminationCallbackDriver`, `ForgetFailureOnUnwind`, `TerminationCallbackFailureOnUnwind`, `TerminationCallbackLoan`, `DeathReleaseGuard`, `InRunGuard`, `FrameGuard`, `SyncFrameGuard`, `CompleteOnUnwind`, `FatalOnUnwind`, `FinishOnDrop` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/executor/failed_message.rs:30` | `FailedMessage` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/executor/failed_message.rs:30` | `FailedMessage` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/executor/function_boundary.rs:33` | `Handler`, `FunctionBoundary` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/executor/gated_executor.rs:78` | `GatedExecutor`, `CallingThreadContextGuard`, `CallingThreadRun`, `CallingThreadWaiter`, `Retake`, `ReuseRecord`, `WaitingPermit`, `WaitingState`, `Waiter`, `Permit`, `HolderRecord` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/executor/internal_task_executor.rs:47` | `ExecuteGuard`, `InternalTaskState`, `InFlightGuard`, `DeferredCompletionGuard`, `InternalTaskExecutor` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), trait objects, holds closures |
@@ -791,8 +791,8 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/actor/kernel/src/kernel/message/envelope.rs:31` | `Envelope` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
-| `crates/actor/kernel/src/kernel/message/message_value.rs:42` | `Payload`, `PlainPayload`, `DisplayPayload`, `DisplayAdapter`, `Message` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, trait definition (extension point / port) |
+| `crates/actor/kernel/src/kernel/message/envelope.rs:31` | `Envelope` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
+| `crates/actor/kernel/src/kernel/message.rs:53` | `Payload`, `PlainPayload`, `DisplayPayload`, `DisplayAdapter`, `Message` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, trait definition (extension point / port) |
 
 ### 8.22 `kernel/pattern` (18 files)
 
@@ -803,15 +803,15 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/pattern/ask_future.rs:46` | `AskFuture` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/pattern/ask_protocol.rs:59` | `TimerJob`, `TimerCancel`, `TimerDecision`, `AskTimer`, `AskFailure`, `AskSlot`, `AskReply`, `CompletedAsk`, `AskState`, `AskDeadline`, `AskOutcome`, `PipedRecipient`, `Piped`, `AskSink`, `AskDeadlineWithSystem`, `ReplyHold`, `ArmedDeadline`, `AskSettle`, `AskHandle` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, atomics, shared ownership (Arc/Weak), Future/Waker, trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/pattern/error_message.rs:25` | `ErrorMessage` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
-| `crates/actor/kernel/src/kernel/pattern/graceful_stop.rs:1` | Functions only | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `ask_protocol`, `message_value`, `poison_pill`, and others |
-| `crates/actor/kernel/src/kernel/pattern/graceful_stop_future.rs:35` | `GracefulStopFuture` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `ask_error`, `ask_protocol`, `message_value`, and others |
+| `crates/actor/kernel/src/kernel/pattern/graceful_stop.rs:1` | Functions only | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `ask_protocol`, `message`, `poison_pill`, and others |
+| `crates/actor/kernel/src/kernel/pattern/graceful_stop_future.rs:35` | `GracefulStopFuture` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `ask_error`, `ask_protocol`, `message`, and others |
 | `crates/actor/kernel/src/kernel/pattern/non_positive_ask_timeout_error.rs:31` | `NonPositiveAskTimeoutError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/pattern/pipe.rs:1` | Functions only | Runtime mechanism | Keep in kernel | — | — | — | Future/Waker |
-| `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_outcome.rs:22` | `ReplyOutcome` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `ask_timeout_error`, `message_value` |
+| `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_outcome.rs:22` | `ReplyOutcome` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `ask_timeout_error`, `message` |
 | `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_sink.rs:20` | `ReplySink` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures, trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/pattern/retry.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/pattern/status_ask_error.rs:11` | `StatusAskError` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
-| `crates/actor/kernel/src/kernel/pattern/status_ask_future.rs:15` | `StatusAskFuture` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `ask_future`, `message_value`, `status_ask_error`, and others |
+| `crates/actor/kernel/src/kernel/pattern/status_ask_future.rs:15` | `StatusAskFuture` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `ask_future`, `message`, `status_ask_error`, and others |
 | `crates/actor/kernel/src/kernel/pattern/status_reply.rs:47` | `StatusReply` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), Future/Waker |
 | `crates/actor/kernel/src/kernel/pattern/status_reply_ack.rs:25` | `StatusReplyAck` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/pattern/temporary_reply.rs:34` | `ReplyWatchers`, `TemporaryReply` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
@@ -826,14 +826,14 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/routing/ask_timeout_error.rs:30` | `AskTimeoutError` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/routing/broadcast.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/routing/broadcast/subscribe.rs:26` | `Subscribe` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
-| `crates/actor/kernel/src/kernel/routing/broadcast/subscriber_registry.rs:46` | `Subscribers` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_context`, `actor_ref`, `message_value`, `subscribe`, and others |
+| `crates/actor/kernel/src/kernel/routing/broadcast/subscriber_registry.rs:46` | `Subscribers` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_context`, `actor_ref`, `message`, `subscribe`, and others |
 | `crates/actor/kernel/src/kernel/routing/broadcast/unsubscribe.rs:26` | `Unsubscribe` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/routing/broadcast/with_subscribers.rs:28` | `WithSubscribers` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |
-| `crates/actor/kernel/src/kernel/routing/broadcast_envelope.rs:28` | `Broadcast` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
-| `crates/actor/kernel/src/kernel/routing/broadcast_routing_logic.rs:27` | `BroadcastRoutingLogic` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value`, `routee`, `routing_logic` |
+| `crates/actor/kernel/src/kernel/routing/broadcast_envelope.rs:28` | `Broadcast` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message` |
+| `crates/actor/kernel/src/kernel/routing/broadcast_routing_logic.rs:27` | `BroadcastRoutingLogic` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message`, `routee`, `routing_logic` |
 | `crates/actor/kernel/src/kernel/routing/custom_routee.rs:32` | `CustomRoutee` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/routing/management/get_routees.rs:27` | `GetRoutees` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
-| `crates/actor/kernel/src/kernel/routing/routed_endpoint/held_messages.rs:29` | `HeldMessages` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
+| `crates/actor/kernel/src/kernel/routing/routed_endpoint/held_messages.rs:29` | `HeldMessages` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message` |
 | `crates/actor/kernel/src/kernel/routing/random_routing_logic.rs:35` | `RandomRoutingLogic` | Runtime mechanism | Keep in kernel | — | — | — | Atomics |
 | `crates/actor/kernel/src/kernel/routing/management/remove_routee.rs:29` | `RemoveRoutee` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
 | `crates/actor/kernel/src/kernel/routing/routed_endpoint/resizable_pool.rs:31` | `ResizablePool`, `EndResize` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
@@ -849,7 +849,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/reply.rs:33` | `GatherSink`, `PendingReply`, `ScatterGatherReply` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/request.rs:24` | `Phase`, `ScatterGatherRequest` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/routees.rs:35` | `ScatterGatherRoutees` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
-| `crates/actor/kernel/src/kernel/routing/smallest_mailbox_routing_logic.rs:38` | `SmallestMailboxRoutingLogic` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value`, `random_routing_logic`, `routee`, `routing_logic` |
+| `crates/actor/kernel/src/kernel/routing/smallest_mailbox_routing_logic.rs:38` | `SmallestMailboxRoutingLogic` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message`, `random_routing_logic`, `routee`, `routing_logic` |
 | `crates/actor/kernel/src/kernel/routing/timeout_error.rs:22` | `TimeoutError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 
 ### 8.24 `kernel/sync` (9 files)

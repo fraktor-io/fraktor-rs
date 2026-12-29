@@ -19,7 +19,7 @@
 use alloc::boxed::Box;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::message::message_value::Message;
+use crate::kernel::message::Message;
 
 /// One delivery: what the message is, who sent it, and, when it travels
 /// without a mailbox, who receives it.

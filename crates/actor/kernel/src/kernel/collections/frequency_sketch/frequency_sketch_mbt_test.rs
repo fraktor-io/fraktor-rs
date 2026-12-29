@@ -16,7 +16,7 @@
 
 //! Model-based tests that replay `crates/actor/kernel/specs/impl/frequency_sketch_test_impl.qnt`
 //! (`main = "narrow"` and `main = "wide"`) traces against
-//! [`CounterMatrix`](super::super::counter_matrix::CounterMatrix) via `quint-connect`.
+//! [`CounterMatrix`](super::counter_matrix::CounterMatrix) via `quint-connect`.
 
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
@@ -24,7 +24,7 @@ use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use super::super::super::{
+use super::{
   counter_bits::CounterBits, counter_matrix::CounterMatrix, reset_size::ResetSize, sketch_depth::SketchDepth,
   sketch_width::SketchWidth, FrequencySketch, FrequencySketchHasher, FrequencySketchSettings, StringHasher,
 };

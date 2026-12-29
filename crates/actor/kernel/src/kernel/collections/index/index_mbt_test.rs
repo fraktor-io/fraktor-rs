@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based tests that replay `specs/index_reentry.qnt` traces against
-//! [`Index`](super::super::Index) via `quint-connect` (#1283).
+//! [`Index`](super::Index) via `quint-connect` (#1283).
 //!
 //! A worker thread makes the outer writes. Its comparator is the model's user
 //! code: once armed, the first call reports whether the worker holds the
@@ -33,7 +33,7 @@ use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use super::super::Index;
+use super::Index;
 use crate::kernel::{
   sync::{Arc, Weak},
   tests::{assert_rejects_mutants, pick_enum, pick_value, run_mbt, TraceMutant},

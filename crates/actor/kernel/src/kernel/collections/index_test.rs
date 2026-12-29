@@ -27,8 +27,6 @@
 use crate::kernel::tests::dilated;
 use alloc::{string::String, vec::Vec};
 
-mod index_mbt_test;
-
 use super::Index;
 
 use core::cmp;

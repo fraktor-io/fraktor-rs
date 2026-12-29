@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the runs of `specs/wildcard_index.qnt` against the real
-//! [`WildcardIndex`](super::super::WildcardIndex) (#1922).
+//! [`WildcardIndex`](super::WildcardIndex) (#1922).
 //!
 //! The first eight runs are the cases of Pekko v2.0.0's
 //! `WildcardIndexSpec.scala:22-98`. After every step the replay compares what
@@ -30,7 +30,7 @@ use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayM
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
-use super::super::{WildcardIndex, WildcardIndexError};
+use super::{WildcardIndex, WildcardIndexError};
 use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::tests::{assert_rejects_run_mutants, named_mbt_config, pick_i64, pick_value, RunMutant};
 

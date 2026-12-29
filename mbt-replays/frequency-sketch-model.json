@@ -10,7 +10,7 @@
   ],
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",
-  "test": "kernel_crate::kernel::collections::frequency_sketch::frequency_sketch_value::tests::frequency_sketch_mbt_test::frequency_sketch_model_matches_rust",
+  "test": "kernel_crate::kernel::collections::frequency_sketch::frequency_sketch_mbt_test::frequency_sketch_model_matches_rust",
   "job": "quint",
   "step": "quint-connect MBT"
 }

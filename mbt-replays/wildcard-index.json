@@ -12,5 +12,5 @@
   "negative_controls": [
     "wildcard-index-mutants"
   ],
-  "test": "kernel_crate::kernel::collections::wildcard_index::wildcard_index_value::tests::wildcard_index_mbt_test::wildcard_index_follows_each_run_of_its_model"
+  "test": "kernel_crate::kernel::collections::wildcard_index::wildcard_index_mbt_test::wildcard_index_follows_each_run_of_its_model"
 }

@@ -27,8 +27,6 @@
 use super::WildcardIndex;
 use crate::kernel::sync::Arc;
 
-mod wildcard_index_mbt_test;
-
 fn insert(index: &WildcardIndex<i32>, elems: &[&str], value: i32) -> WildcardIndex<i32> {
   index.insert(elems, value).expect("the probes insert no double wildcard suffix")
 }
