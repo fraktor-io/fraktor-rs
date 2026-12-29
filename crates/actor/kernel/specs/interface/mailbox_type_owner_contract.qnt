@@ -145,7 +145,8 @@ module mailbox_type_owner_contract {
   pure def started(s: State): State =
     if (s.stopping) { ...s, life: Closed, answer: Returned, queue: false, waiting: List() }
     else s.waiting.foldl(
-      { ...s, life: Alive, answer: Returned, waiting: List(), routees: count(isRouter(s.way)) }, handled)
+      { ...s, life: Alive, answer: Returned, waiting: List(), routees: count(isRouter(s.way)) },
+      (acc, sent) => handled(acc, sent))
 
   // The mailbox type has returned the queue.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:78-134
