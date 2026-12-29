@@ -755,6 +755,13 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(4),
+    group:  Group::ActorTyped,
+    step:   "Work pulling MBT",
+    args:   &["-p", "fraktor-actor-typed-kernel", "--test", "work_pulling_mbt_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::Each,
     group:  Group::KernelSource,
     step:   "quint-connect MBT",

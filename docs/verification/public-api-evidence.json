@@ -8986,6 +8986,9 @@
       "tools/lean/product/TypedDelivery/WorkPulling.lean#every_worker_can_be_chosen",
       "tools/lean/product/TypedDelivery/WorkPulling.lean#confirmation_splits_the_messages"
     ],
+    "mbt": [
+      "work-pulling-producer-controller"
+    ],
     "quint": [
       "crates/actor-typed/kernel/specs/interface/work_pulling_producer_controller_contract.qnt#invariant"
     ],

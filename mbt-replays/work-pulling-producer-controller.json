@@ -1,0 +1,39 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/work_pulling_producer_controller_contract.qnt",
+  "source": "crates/actor-typed/kernel/tests/work_pulling_mbt_test/main.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "target_files": [
+    "crates/actor-typed/domain/src/durable_queue_attempt.rs",
+    "crates/actor-typed/domain/src/work_pulling_request.rs",
+    "crates/actor-typed/domain/src/work_pulling_route.rs",
+    "crates/actor-typed/domain/src/work_pulling_worker.rs",
+    "crates/actor-typed/kernel/src/delivery/delivery_argument_error.rs",
+    "crates/actor-typed/kernel/src/delivery/delivery_state_error.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/command.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/controller.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/hand_over.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/job.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/message_with_confirmation.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/origin.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/request_next.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/settings.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/storing.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/unconfirmed.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/waiting.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/work.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/worker.rs",
+    "crates/actor-typed/kernel/src/delivery/work_pulling_producer_controller/worker_stats.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "work-pulling-producer-controller-mutants"
+  ],
+  "package": "fraktor-actor-typed-kernel",
+  "target": "work_pulling_mbt_test",
+  "test": "work_pulling_matches_quint_spec",
+  "job": "quint",
+  "step": "Work pulling MBT"
+}

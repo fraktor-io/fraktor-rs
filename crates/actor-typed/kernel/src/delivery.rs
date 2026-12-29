@@ -31,6 +31,9 @@
 //!
 //! A producer controller can keep its messages in a [`durable_producer_queue`],
 //! which gives back the unconfirmed ones after a crash.
+//!
+//! A [`work_pulling_producer_controller`] spreads the messages of one producer over several
+//! consumer controllers.
 
 use alloc::{format, string::String};
 
@@ -56,6 +59,7 @@ mod producer_controller_settings;
 mod remaining_chunks;
 mod request_next;
 mod sequenced_message;
+pub mod work_pulling_producer_controller;
 
 use chunked_message::serialization;
 pub use chunked_message::ChunkedMessage;

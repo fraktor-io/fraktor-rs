@@ -47,6 +47,15 @@ pub enum DeliveryStateError {
     /// Sequence numbers of the messages that the controller keeps.
     unconfirmed: Vec<u64>,
   },
+  /// A work pulling producer controller got a message that it did not ask for
+  /// (`WorkPullingProducerControllerImpl.scala:313-314`).
+  NotRequested,
+  /// A work pulling producer controller does not know for which worker a message was stored
+  /// (`WorkPullingProducerControllerImpl.scala:327-328`).
+  NoPreselectedWorker {
+    /// Sequence number of the message in the durable queue.
+    seq_nr: u64,
+  },
 }
 
 impl fmt::Display for DeliveryStateError {
@@ -63,6 +72,8 @@ impl fmt::Display for DeliveryStateError {
       | Self::FirstChunkNotFound { unconfirmed } => {
         write!(f, "First chunk not found in unconfirmed: {unconfirmed:?}")
       },
+      | Self::NotRequested => f.write_str("Unexpected message, wasn't requested nor unstashed."),
+      | Self::NoPreselectedWorker { seq_nr } => write!(f, "Expected preselected worker for seqNr [{seq_nr}]."),
     }
   }
 }
