@@ -30,8 +30,8 @@ mod tests;
 
 /// A thread-safe multi-map from keys to sets of values.
 ///
-/// Mirrors `org.apache.pekko.util.Index` (marked `@InternalApi` in Pekko),
-/// which Pekko's `ConcurrentMultiMap` type alias names. Each key maps to a
+/// Mirrors `org.apache.pekko.util.Index`, a public class that Pekko's
+/// `ConcurrentMultiMap` extends. Each key maps to a
 /// set of values ordered by the comparator given to [`new`](Self::new); two
 /// values are the same set member when the comparator calls them equal, which
 /// need not agree with `Eq`.

@@ -20,8 +20,7 @@ use alloc::collections::VecDeque;
 
 /// A first-in-first-out buffer of `(message, sender)` pairs.
 ///
-/// Mirrors `org.apache.pekko.util.MessageBuffer` (marked `@InternalApi` in
-/// Pekko), the buffer Pekko's stash and dead-letter code hold undeliverable
+/// Mirrors the public class `org.apache.pekko.util.MessageBuffer`, the buffer Pekko's stash and dead-letter code hold undeliverable
 /// mail in. The original buffers `(Any, ActorRef)` pairs behind a hand-rolled
 /// linked list; the port is generic over the message and the sender and sits
 /// on a `VecDeque`, so the original's manual link keeping has no counterpart
