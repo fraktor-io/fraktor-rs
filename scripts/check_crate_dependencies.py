@@ -221,8 +221,8 @@ DEV_ONLY = {
     # The test of the outbound streams names them by the `StreamId` of the remote domain (#2802).
     REMOTE_BUNDLE: {KERNEL, REMOTE_DOMAIN, STREAM_KERNEL, TESTKIT_ITF},
     PERSISTENCE_KERNEL: {BUNDLE, ADAPTOR_STD, TESTKIT, TESTKIT_ITF},
-    PERSISTENCE_QUERY: {BUNDLE, STREAM_BUNDLE, STREAM_TESTKIT, TESTKIT, TESTKIT_ITF},
-    # The projection tests of the file read journal run the public queries as streams (#952).
+    PERSISTENCE_QUERY: {BUNDLE, PERSISTENCE_TESTKIT, STREAM_BUNDLE, STREAM_TESTKIT, TESTKIT, TESTKIT_ITF},
+    # The projection tests of the file and in-memory read journals run the public queries as streams (#952).
     PERSISTENCE_ADAPTOR_STD: {BUNDLE, ADAPTOR_STD, PERSISTENCE_TESTKIT, TESTKIT, TESTKIT_ITF}
     | {PERSISTENCE_QUERY, STREAM_KERNEL, STREAM_TESTKIT},
     PERSISTENCE_TESTKIT: {TESTKIT},

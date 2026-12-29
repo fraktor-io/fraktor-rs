@@ -14,12 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Durable state change queries of both lookup routes over a store that keeps one change per state.
+//! Durable state change queries of both lookup routes over the in-memory plugins of the testkit.
 
 use std::{
-  collections::BTreeMap,
-  future::{ready, Ready},
+  future::{ready, Future, Ready},
   num::NonZeroUsize,
+  pin::Pin,
   sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc::{channel, Receiver, Sender},
@@ -36,6 +36,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
 };
 use fraktor_persistence_port::{
+  durable_state::{DurableStateRecord, DurableStateStorePort},
   read_journal::{
     QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort,
   },
@@ -45,6 +46,10 @@ use fraktor_persistence_port::{
 use fraktor_persistence_query::{
   DurableStateChange, DurableStateStoreQuery, Offset, PersistenceId, PersistenceQuery, PortReadJournal,
   ReadJournalSettings,
+};
+use fraktor_persistence_testkit::{
+  memory::{InMemoryDurableStateStore, InMemoryJournal, InMemoryReadJournal},
+  tck::drive_port_future,
 };
 use fraktor_stream_kernel::kernel::{
   boundary::{Subscriber, Subscription},
@@ -63,13 +68,10 @@ use serde::{Deserialize, Serialize};
 use crate::durable_state_store_query::mbt_support_test::run_mbt;
 
 type Page<T, M = ReadJournalOffset> = Result<QueryPage<T, M>, ReadJournalError>;
+type Upper<'a> = Option<&'a ReadJournalOffset>;
 
 fn sequence(offset: &ReadJournalOffset) -> u64 {
-  match offset {
-    | ReadJournalOffset::NoOffset => 0,
-    | ReadJournalOffset::Sequence(n) => *n,
-    | other => panic!("unexpected offset {other:?}"),
-  }
+  offset.position().expect("a sequence offset")
 }
 
 /// How a broken store departs from the port contract.
@@ -86,35 +88,60 @@ enum Fault {
   IgnoresUpperOffset,
 }
 
+/// The in-memory plugins of the testkit, whose pages a fault can change.
 struct Store {
-  changes: Mutex<BTreeMap<&'static str, ReadJournalChange>>,
-  last: AtomicUsize,
+  states: InMemoryDurableStateStore,
+  journal: InMemoryReadJournal,
   reads: AtomicUsize,
   fault: Fault,
 }
 
 impl Store {
   fn new(fault: Fault) -> Self {
-    Self { changes: Mutex::default(), last: AtomicUsize::new(0), reads: AtomicUsize::new(0), fault }
+    let states = InMemoryDurableStateStore::new();
+    let journal = InMemoryReadJournal::new(&InMemoryJournal::new()).with_durable_state(&states);
+    Self { states, journal, reads: AtomicUsize::new(0), fault }
   }
 
   fn write(&self, id: &'static str, payload: Option<Vec<u8>>) {
-    let offset = self.last.fetch_add(1, Ordering::SeqCst) as u64 + 1;
-    let mut changes = self.changes.lock().unwrap();
-    let revision = changes.get(id).map_or(1, |change| change.revision + 1);
-    changes.insert(
-      id,
-      ReadJournalChange {
-        offset: ReadJournalOffset::Sequence(offset),
-        persistence_id: id.into(),
-        revision,
-        payload,
-        serializer_id: 1,
-        manifest: "state".into(),
-        tag: if id == "other" { "blue" } else { "red" }.into(),
-        timestamp_millis: 100 + offset,
+    let revision = self.states.stored_revision(id) + 1;
+    let written = match payload {
+      | None => drive_port_future(self.states.delete_object(id, Some(revision)), timeout()),
+      | Some(payload) => {
+        let record = DurableStateRecord {
+          persistence_id: id.into(),
+          revision,
+          payload,
+          serializer_id: 1,
+          manifest: "state".into(),
+          tag: if id == "other" { "blue" } else { "red" }.into(),
+          timestamp_millis: 100 + revision,
+        };
+        drive_port_future(self.states.upsert_object(record), timeout())
       },
-    );
+    };
+    assert_eq!(written, Some(Ok(())));
+  }
+
+  /// A page of the read journal, or what a broken store makes of it.
+  async fn page(&self, tag: &str, offset: &ReadJournalOffset, to: Upper<'_>, limit: usize) -> Page<ReadJournalChange> {
+    let from = match self.fault {
+      | Fault::InclusiveOffset => ReadJournalOffset::from_position(sequence(offset).saturating_sub(1)),
+      | _ => offset.clone(),
+    };
+    let to = to.filter(|_| self.fault != Fault::IgnoresUpperOffset);
+    if self.fault == Fault::None {
+      return self.journal.durable_state_changes(tag, &from, to, limit).await;
+    }
+    let mut page = self.journal.durable_state_changes(tag, &from, to, usize::MAX).await?;
+    if self.fault == Fault::AnyTag {
+      page.rows.extend(self.journal.durable_state_changes("blue", &from, to, usize::MAX).await?.rows);
+      page.rows.sort_by_key(|row| sequence(&row.offset));
+      page.highest = page.rows.last().map_or(page.highest, |row| row.offset.clone());
+    }
+    page.rows.retain(|row| self.fault != Fault::NoTombstones || row.payload.is_some());
+    page.rows.truncate(limit);
+    Ok(page)
   }
 
   fn upsert(&self, id: &'static str) {
@@ -132,7 +159,7 @@ impl Store {
 }
 
 impl ReadJournalPort for Store {
-  type ChangesFuture<'a> = Ready<Page<ReadJournalChange>>;
+  type ChangesFuture<'a> = Pin<Box<dyn Future<Output = Page<ReadJournalChange>> + Send + 'a>>;
   type EventsByIdFuture<'a> = Ready<Page<ReadJournalEnvelope, u64>>;
   type EventsByTagFuture<'a> = Ready<Page<ReadJournalEnvelope>>;
   type IdsFuture<'a> = Ready<Page<String>>;
@@ -155,24 +182,15 @@ impl ReadJournalPort for Store {
     ready(Err(ReadJournalError::UnsupportedQuery("names".into())))
   }
 
-  fn durable_state_changes(
-    &self,
-    tag: &str,
-    offset: &ReadJournalOffset,
-    to: Option<&ReadJournalOffset>,
+  fn durable_state_changes<'a>(
+    &'a self,
+    tag: &'a str,
+    offset: &'a ReadJournalOffset,
+    to: Upper<'a>,
     limit: usize,
-  ) -> Self::ChangesFuture<'_> {
-    let from = sequence(offset) + u64::from(self.fault != Fault::InclusiveOffset || sequence(offset) == 0);
-    let to = to.filter(|_| self.fault != Fault::IgnoresUpperOffset).map_or(u64::MAX, sequence);
-    let mut rows: Vec<_> = self.changes.lock().unwrap().values().cloned().collect();
-    rows.retain(|row| self.fault == Fault::AnyTag || row.tag == tag);
-    rows.retain(|row| self.fault != Fault::NoTombstones || row.payload.is_some());
-    rows.sort_by_key(|row| sequence(&row.offset));
-    let highest = rows.last().map_or(ReadJournalOffset::NoOffset, |row| row.offset.clone());
-    rows.retain(|row| (from..=to).contains(&sequence(&row.offset)));
-    rows.truncate(limit);
+  ) -> Self::ChangesFuture<'a> {
     self.reads.fetch_add(1, Ordering::SeqCst);
-    ready(Ok(QueryPage { rows, highest }))
+    Box::pin(self.page(tag, offset, to, limit))
   }
 }
 
@@ -240,15 +258,11 @@ fn a_live_query_yields_updates_and_deletions_with_their_metadata() {
   store.upsert("a");
   probe.request(1).expect_next(updated(2));
   store.write("a", None);
-  let deleted = DurableStateChange::Deleted {
-    persistence_id: id.clone(),
-    revision: 3,
-    offset: Offset::Sequence(3),
-    timestamp_millis: 103,
-  };
-  assert_eq!((deleted.persistence_id(), deleted.offset()), (&id, &Offset::Sequence(3)));
   assert_eq!((updated(2).persistence_id(), updated(2).offset()), (&id, &Offset::Sequence(2)));
-  probe.request(1).expect_next(deleted);
+  let deleted = probe.request(1).expect_next_pf(|change| Some(change.clone()));
+  assert_eq!((deleted.persistence_id(), deleted.offset()), (&id, &Offset::Sequence(3)));
+  let DurableStateChange::Deleted { revision: 3, timestamp_millis, .. } = deleted else { panic!("{deleted:?}") };
+  assert!(timestamp_millis >= 102, "the time of the deletion: {timestamp_millis}");
   probe.cancel();
 }
 

@@ -25,6 +25,7 @@ fraktor-stream-kernel.workspace = true
 
 [dev-dependencies]
 fraktor-actor.workspace = true
+fraktor-persistence-testkit.workspace = true
 fraktor-stream.workspace = true
 fraktor-stream-testkit.workspace = true
 fraktor-testkit.workspace = true
