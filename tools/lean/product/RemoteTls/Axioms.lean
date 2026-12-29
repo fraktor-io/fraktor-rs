@@ -1,0 +1,27 @@
+import RemoteTls
+#print axioms RemoteTls.Proofs.nats_eq_iff
+#print axioms RemoteTls.Proofs.exact_bytes_loop_spec
+#print axioms RemoteTls.Proofs.exact_bytes_is_iff
+#print axioms RemoteTls.Proofs.exact_bytes_is_among_loop_spec
+#print axioms RemoteTls.Proofs.exact_bytes_is_among_iff
+#print axioms RemoteTls.Proofs.peer_subject_loop_spec
+#print axioms RemoteTls.Proofs.peer_subject_accepted_iff
+#print axioms RemoteTls.Proofs.peer_subject_no_certificate_iff
+#print axioms RemoteTls.Proofs.peer_subject_no_shared_name_iff
+#print axioms RemoteTls.NameProofs.attribute_place_refines
+#print axioms RemoteTls.NameProofs.answers_of_known
+#print axioms RemoteTls.NameProofs.common_name_loop_spec
+#print axioms RemoteTls.NameProofs.common_name_spec
+#print axioms RemoteTls.NameProofs.common_name_at_iff
+#print axioms RemoteTls.NameProofs.common_name_missing_iff
+#print axioms RemoteTls.ElementProofs.number_append
+#print axioms RemoteTls.ElementProofs.number_lt
+#print axioms RemoteTls.ElementProofs.element_cons_iff
+#print axioms RemoteTls.ElementProofs.element_two_octets
+#print axioms RemoteTls.ElementProofs.element_unique
+#print axioms RemoteTls.ElementProofs.long_length_loop_spec
+#print axioms RemoteTls.ElementProofs.tail_long
+#print axioms RemoteTls.ElementProofs.refused_long
+#print axioms RemoteTls.ElementProofs.der_element_read_spec
+#print axioms RemoteTls.ElementProofs.der_element_read_iff
+#print axioms RemoteTls.ElementProofs.der_element_read_none_iff
