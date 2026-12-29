@@ -54,12 +54,14 @@ impl SerializationBuilder {
     let log = LogPublisher::for_system(system, "org.apache.pekko.serialization.Serialization");
     let mut types = SerializableTypes::default();
     Self::register_reference_types(&mut types);
-    let mut cx = SerializerFactoryContext { system, types: &mut types, settings: &config };
+    let mut cx =
+      SerializerFactoryContext { system, types: &mut types, settings: &config, reference_bindings: Vec::new() };
 
     let details = setup.as_ref().map_or_else(Vec::new, |setup| (setup.create)(&mut cx));
     Self::check_creation(&cx)?;
     let serializers = Self::serializers(&config, setup.as_ref(), &mut cx, &details, &log)?;
-    let bindings = Self::bindings(&config, &types, &serializers, details)?;
+    let rows = config.bindings.iter().chain(&cx.reference_bindings);
+    let bindings = Self::bindings(rows, cx.types, &serializers, details)?;
     let lookup = SerializerLookup::new(bindings, &config, log);
     let mut registry = SerializerRegistry::new();
     for serializer in serializers.values() {
@@ -178,14 +180,14 @@ impl SerializationBuilder {
     })
   }
 
-  fn bindings(
-    config: &SerializationSettings,
+  fn bindings<'a>(
+    rows: impl Iterator<Item = &'a (String, String)>,
     types: &SerializableTypes,
     serializers: &SerializersByAlias,
     details: Vec<SerializerDetails>,
   ) -> Result<Vec<Binding>, ExtensionError> {
     let mut bindings = Vec::new();
-    for (name, alias) in &config.bindings {
+    for (name, alias) in rows {
       if alias == "none" {
         continue;
       }

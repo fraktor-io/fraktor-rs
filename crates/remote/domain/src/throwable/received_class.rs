@@ -21,8 +21,10 @@
 pub enum ReceivedClass {
   /// No failure has the name.
   Unknown,
-  /// The class is known, and no serializer of its own is bound to it.
+  /// The class is known, and no serializer is bound to it or to a supertype.
   Unbound,
+  /// The class is known, and only the disabled Java serializer takes it.
+  JavaDisabled,
   /// The class is known and has a serializer.
   Bound {
     /// The class has a constructor that takes the text alone.

@@ -35,12 +35,14 @@ pub enum ThrowableVerdict {
 impl ThrowableVerdict {
   /// Judges a failure of `class` that arrived with `cause`.
   ///
-  /// The class comes first: without a serializer of its own it is not rebuilt, whatever the cause is.
+  /// The class comes first: without a serializer that can write it, it is not rebuilt, whatever the cause is.
+  /// Pekko names only the disabled Java serializer `unknown`. A lookup that fails is an error like that of a
+  /// class that cannot be loaded, and the replacement keeps the name (`ThrowableSupport.scala:77-88,106-109`).
   #[must_use]
   pub const fn of(class: ReceivedClass, cause: ReceivedCause) -> Self {
     match class {
-      | ReceivedClass::Unknown => Self::ReplacedUnderItsName,
-      | ReceivedClass::Unbound => Self::ReplacedUnderNoName,
+      | ReceivedClass::Unknown | ReceivedClass::Unbound => Self::ReplacedUnderItsName,
+      | ReceivedClass::JavaDisabled => Self::ReplacedUnderNoName,
       | ReceivedClass::Bound { takes_text, takes_cause } => match cause {
         | ReceivedCause::Absent if takes_text => Self::Rebuilt,
         | ReceivedCause::Failure if takes_cause => Self::RebuiltWithCause,

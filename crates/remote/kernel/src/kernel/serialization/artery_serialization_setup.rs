@@ -71,6 +71,8 @@ const ARTERY_MESSAGE: &str = "org.apache.pekko.remote.artery.ArteryMessage";
 /// The parent of every type here whose values the JVM can serialize. The library binds it by default
 /// (`actor/src/main/resources/reference.conf:866`).
 const SERIALIZABLE: &str = "java.io.Serializable";
+/// The alias of the Java serializer in `serializers` (`actor/src/main/resources/reference.conf:848`).
+const JAVA: &str = "java";
 
 /// Builds a [`SerializationSetup`] that installs the serializers of remoting: the one of the Artery
 /// control messages, and those of system messages, selections, remote deployments, the small messages
@@ -148,6 +150,8 @@ impl ArterySerializationSetup {
       let protobuf_types = Self::serializable(cx, protobuf_types);
       let throwables = cx.system().setup().get::<ThrowableTypeRegistry>().cloned().unwrap_or_default();
       throwables.register_in(cx.types());
+      cx.types().declare_subclass(ThrowableTypeRegistry::THROWABLE, SERIALIZABLE);
+      cx.add_reference_binding(ThrowableTypeRegistry::THROWABLE, JAVA);
       let caches = cx
         .system()
         .register_extension(&ActorRefResolveCachesId::new(default_address.clone()))
@@ -265,10 +269,7 @@ impl ArterySerializationSetup {
     Self::without_settings(cx, types)
   }
 
-  /// Registers the failures of `reference.conf:65-71`. They are not declared as `java.io.Serializable`:
-  /// Pekko binds their parent `java.lang.Throwable` to the Java serializer (`reference.conf:112`), so the
-  /// binding of `java.io.Serializable` never takes one. That row is missing here, and a failure without a
-  /// row of its own has no serializer.
+  /// Registers the failures of `reference.conf:65-71`, whose parents the [`ThrowableTypeRegistry`] declares.
   fn register_failure_types(cx: &mut SerializerFactoryContext<'_>) -> [SerializableType; 6] {
     let types = cx.types();
     [

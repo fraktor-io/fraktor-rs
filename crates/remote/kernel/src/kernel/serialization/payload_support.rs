@@ -22,13 +22,13 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_system::WeakActorSystem,
   message::Message,
   serialization::{
-    DeserializeContext, Serialization, SerializationError, SerializationErrorKind, SerializationExtension,
+    DeserializeContext, Serialization, SerializationError, SerializationErrorKind, SerializationExtension, Serializer,
     SerializerId, Serializers,
   },
   sync::Arc,
 };
 
-use super::{wire_fields::WireFields, SerializedMessage};
+use super::{throwable::ThrowableSupport, wire_fields::WireFields, SerializedMessage};
 use crate::kernel::control::{ControlPayload, ProtoWriter};
 
 /// Writes and reads `ContainerFormats.Payload` (`WrappedPayloadSupport.scala:34-117`).
@@ -50,17 +50,41 @@ impl<'a> PayloadSupport<'a> {
     })
   }
 
-  /// Serializes `message` with the serializer that is bound to it.
+  /// Serializes `message` with the serializer that is bound to it. A failure is never replaced here
+  /// (`MessageSerializer.scala:55-79`, `MessageContainerSerializer.scala:43-53`,
+  /// `DaemonMsgCreateSerializer.scala:260-290`).
   pub(super) fn serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError> {
     let serialization = self.serialization()?;
     let serializer = serialization.find_serializer_for(message)?;
+    Self::write(&serialization, serializer.as_ref(), message)
+  }
+
+  fn write(
+    serialization: &Serialization,
+    serializer: &dyn Serializer,
+    message: &Message,
+  ) -> Result<SerializedMessage, SerializationError> {
     let bytes = serializer.to_binary(message)?;
-    let manifest = Serializers::manifest_for(serializer.as_ref(), message, serialization.types())?;
+    let manifest = Serializers::manifest_for(serializer, message, serialization.types())?;
     Ok(SerializedMessage::new(bytes, serializer.identifier(), manifest.into_owned()))
   }
 
+  /// Writes the payload of `message`, or that of its replacement when it is a failure that only the disabled
+  /// Java serializer takes (`WrappedPayloadSupport.scala:60-94`).
+  ///
+  /// # Errors
+  ///
+  /// The error of the lookup or of the serializer. A failure that no serializer is bound to is not replaced, and
+  /// neither is one whose replacement has no serializer.
   pub(super) fn encode(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
-    let serialized = self.serialize(message)?;
+    let serialization = self.serialization()?;
+    let serializer = serialization.find_serializer_for(message)?;
+    let is_refused = Serializers::is_disabled_java(serializer.as_ref());
+    let replacement = is_refused.then(|| ThrowableSupport::new(self.system).replacement_of(message)).flatten();
+    let serialized = match replacement {
+      | Some(replacement) => self.serialize(&replacement)?,
+      | None => Self::write(&serialization, serializer.as_ref(), message)?,
+    };
     let mut writer = ProtoWriter::new();
     writer.bytes::<1>(serialized.message());
     writer.varint::<2>(i64::from(serialized.serializer_id().value()) as u64);

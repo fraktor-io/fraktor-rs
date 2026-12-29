@@ -5056,12 +5056,14 @@ pub fn fraktor_actor_kernel::kernel::serialization::Serializer::to_binary(&self,
 pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::deserialize_binary_with_manifest(&self, bytes: &[u8], manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::manifest(&self, message: &Message) -> Cow<'static, str>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::try_manifest(&self, message: &Message) -> Result<Cow<'static, str>, SerializationError>	remote-actor-message-serializers
+pub fn fraktor_actor_kernel::kernel::serialization::Serializers::is_disabled_java(serializer: &dyn Serializer) -> bool	serialization-reference-bindings
 pub fn fraktor_actor_kernel::kernel::serialization::Serializers::manifest_for(serializer: &dyn Serializer, message: &Message, types: &SerializableTypes) -> Result<Cow<'static, str>, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup::new(create: impl Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync + 'static) -> Self	serialization-extension-creation
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup::prepend_to(self, setup: ActorSystemSetup) -> ActorSystemSetup	serialization-config
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup::then(self, later: Self) -> Self	serialization-config
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup::with_named_factory(mut self, name: &str, create: impl Fn(&mut SerializerFactoryContext<'_>) -> Arc<dyn Serializer> + Send + Sync + 'static) -> Self	serialization-config
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerDetails::new(alias: &str, serializer: Arc<dyn Serializer>, use_for: Vec<SerializableType>) -> Self	serialization-extension-creation
+pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::add_reference_binding(&mut self, type_name: &str, alias: &str)	serialization-reference-bindings
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::binding_from_config(&self, type_name: &str) -> Option<&str>	serialization-bindings
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::identifier_from_config(&self, key: &str) -> Option<SerializerId>	serialization-identifiers
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializerFactoryContext::system(&mut self) -> &mut ActorSystem	serialization-extension-creation
@@ -11229,6 +11231,7 @@ pub fraktor_remote_domain::throwable::ReceivedCause::Absent	remote-throwable-ver
 pub fraktor_remote_domain::throwable::ReceivedCause::Failure	remote-throwable-verdict
 pub fraktor_remote_domain::throwable::ReceivedCause::Unreadable	remote-throwable-verdict
 pub fraktor_remote_domain::throwable::ReceivedClass::Bound { takes_text: bool, takes_cause: bool }	remote-throwable-verdict
+pub fraktor_remote_domain::throwable::ReceivedClass::JavaDisabled	remote-throwable-verdict
 pub fraktor_remote_domain::throwable::ReceivedClass::Unbound	remote-throwable-verdict
 pub fraktor_remote_domain::throwable::ReceivedClass::Unknown	remote-throwable-verdict
 pub fraktor_remote_domain::throwable::ThrowableVerdict::Rebuilt	remote-throwable-verdict

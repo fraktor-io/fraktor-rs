@@ -5477,10 +5477,12 @@
     ],
     "quint": [
       "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyBoundClassesAreRebuilt",
-      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses"
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses",
+      "crates/remote/kernel/specs/interface/remote_serializer_fallback_contract.qnt#onlyJavaHidesTheName"
     ],
     "mbt": [
-      "remote-throwable"
+      "remote-throwable",
+      "remote-serializer-fallback"
     ],
     "scope": "For every received class and every received cause, which one of the four verdicts the failure gets."
   },
@@ -6008,6 +6010,13 @@
       "remote-message-serializer"
     ],
     "scope": "Payloads nested up to the bound are read, deeper ones are refused, and the depth does not carry over to the next message."
+  },
+  "serialization-reference-bindings": {
+    "pbt": [
+      "crates/actor/bundle/tests/serialization_identifiers_test.rs#a_reference_binding_of_a_module_gives_way_to_a_setting",
+      "crates/actor/bundle/tests/serialization_identifiers_test.rs#a_reference_binding_of_an_unknown_class_or_alias_fails_startup"
+    ],
+    "scope": "A row that a module adds for a class: alone, twice, and replaced by a setting or by the alias none. The start fails when the class or the alias is unknown. The serializer of the alias java is known as the one that refuses every message."
   },
   "serialization-type-names": {
     "pbt": [

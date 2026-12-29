@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
   serialization::{
-    setup::SerializationSetup, Serialization, SerializationExtension, SerializationSettings, SerializerId,
+    setup::SerializationSetup, Serialization, SerializationExtension, SerializationSettings, SerializerId, Serializers,
   },
 };
 
@@ -118,4 +118,53 @@ fn factories_read_bindings_from_the_configuration() {
     SerializationSettings::default().with_binding("example.Bound", "bytes").with_binding("java.lang.String", "none");
   let system = start("FactoryBindings", ActorSystemSetup::empty().with_setup(settings).with_setup(setup));
   assert!(extension(&system).find_serializer_for(&Message::new(String::new())).is_err());
+}
+
+/// A module of Pekko brings rows of `serialization-bindings` in its own `reference.conf`, and the configuration
+/// of the application replaces them (`Serialization.scala:462-466`).
+#[test]
+fn a_reference_binding_of_a_module_gives_way_to_a_setting() {
+  struct OfModule;
+  let class = "example.OfModule";
+  let found = |rows: &'static [&'static str], setting: Option<&str>| {
+    let setup = SerializationSetup::new(move |cx| {
+      cx.types().register::<OfModule>(class);
+      for alias in rows {
+        cx.add_reference_binding(class, alias);
+      }
+      Vec::new()
+    });
+    let settings = SerializationSettings::default();
+    let settings = setting.map_or(settings.clone(), |alias| settings.with_binding(class, alias));
+    let system = start("ReferenceBindings", ActorSystemSetup::empty().with_setup(settings).with_setup(setup));
+    let serializer = extension(&system).find_serializer_for(&Message::new(OfModule)).ok()?;
+    Some((serializer.identifier(), Serializers::is_disabled_java(serializer.as_ref())))
+  };
+
+  let java = Some((SerializerId::JAVA, true));
+  let bytes = Some((SerializerId::BYTES, false));
+  for (rows, setting, expected) in [
+    (&[][..], None, None),
+    (&["java"], None, java),
+    (&["java"], Some("bytes"), bytes),
+    (&["java"], Some("none"), None),
+    (&["java", "bytes"], None, bytes),
+  ] {
+    assert_eq!(found(rows, setting), expected, "{rows:?} with the setting {setting:?}");
+  }
+}
+
+#[test]
+fn a_reference_binding_of_an_unknown_class_or_alias_fails_startup() {
+  for (class, alias) in [("example.Missing", "java"), ("example.Known", "missing")] {
+    let text = startup_failure(|| {
+      let setup = SerializationSetup::new(move |cx| {
+        cx.types().register_abstract("example.Known");
+        cx.add_reference_binding(class, alias);
+        Vec::new()
+      });
+      start("UnknownReferenceBinding", ActorSystemSetup::empty().with_setup(setup))
+    });
+    assert!(text.contains(if alias == "java" { class } else { alias }), "{text}");
+  }
 }

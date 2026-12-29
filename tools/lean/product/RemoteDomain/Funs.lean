@@ -3772,7 +3772,7 @@ def system_message.seq_no.SeqNo.new
   ok { raw }
 
 /-- [fraktor_remote_domain::throwable::throwable_verdict::{fraktor_remote_domain::throwable::throwable_verdict::ThrowableVerdict}::of]:
-    Source: 'crates/remote/domain/src/throwable/throwable_verdict.rs', lines 40:2-50:3
+    Source: 'crates/remote/domain/src/throwable/throwable_verdict.rs', lines 42:2-52:3
     Visibility: public -/
 def throwable.throwable_verdict.ThrowableVerdict.of
   («class» : throwable.received_class.ReceivedClass)
@@ -3783,6 +3783,8 @@ def throwable.throwable_verdict.ThrowableVerdict.of
   | throwable.received_class.ReceivedClass.Unknown =>
     ok throwable.throwable_verdict.ThrowableVerdict.ReplacedUnderItsName
   | throwable.received_class.ReceivedClass.Unbound =>
+    ok throwable.throwable_verdict.ThrowableVerdict.ReplacedUnderItsName
+  | throwable.received_class.ReceivedClass.JavaDisabled =>
     ok throwable.throwable_verdict.ThrowableVerdict.ReplacedUnderNoName
   | throwable.received_class.ReceivedClass.Bound takes_text takes_cause =>
     match cause with

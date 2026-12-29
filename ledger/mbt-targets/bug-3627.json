@@ -1,0 +1,18 @@
+{
+  "issue": 3627,
+  "behavior": "A failure without a row of its own, such as `InvalidActorNameException`, has the serializer that is bound to `java.lang.Throwable`, whatever `java.io.Serializable` is bound to. The row is `java` by default, so a message that encloses such a failure carries a `ThrowableNotSerializableException` in its place",
+  "spec": "crates/remote/kernel/specs/interface/remote_serializer_fallback_contract.qnt",
+  "module": "remote_serializer_fallback_contract",
+  "run": "failuresHaveTheRowOfThrowableTest",
+  "replay": "remote-serializer-fallback",
+  "evidence": {
+    "operation": "Start an actor system with `ArterySerializationSetup` and with the settings that replace or remove the rows of `java.lang.Throwable`, `java.io.Serializable` and the failures of remoting. Then look up the serializer of a failure, write a `Status.Failure` that encloses it, and read one back",
+    "observation": "With `java.io.Serializable` bound to the serializer of the application, the failure still has `DisabledJavaSerializer`, and the reader of the `Status.Failure` gets a `ThrowableNotSerializableException` with the name of the class. With `java.lang.Throwable` bound to `none`, the row of `java.io.Serializable` decides",
+    "pending": {
+      "quint": "Locally, quint test passes the 20 runs, eleven of which break one rule each, and the invariant holds in 3,000 random walks; no CI run is recorded yet",
+      "reach": "Locally, the_bindings_of_remoting_follow_the_cached_walks passes on the 100 cached walks; no CI run is recorded yet",
+      "rust": "Locally, the_bindings_of_remoting_differ_from_each_mutant_in_the_cached_walks stops at each of the eleven mutants on `state.answer`; no CI run is recorded yet",
+      "before_fix": "Locally, the replay does not start with the product code before the fix, because the class `java.lang.Throwable` of the settings is unknown there; no CI run is recorded"
+    }
+  }
+}

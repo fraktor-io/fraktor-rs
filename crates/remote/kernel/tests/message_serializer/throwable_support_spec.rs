@@ -409,10 +409,11 @@ fn a_chain_of_causes_ends_at_the_nesting_bound() {
   assert!(error.is::<ThrowableNotSerializableError>());
 }
 
-/// `reference.conf:112`: without a binding a failure has no serializer, although its class is registered.
+/// `reference.conf:112`: without a binding of its own only the disabled Java serializer takes a failure,
+/// although its class is registered.
 #[test]
 fn registration_is_no_binding() {
   let error =
     fixture().serialization.serialize(&Message::new(UnboundError::new("err".to_owned()))).expect_err("unbound");
-  assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
+  assert_eq!(error.kind(), SerializationErrorKind::JavaSerializationDisabled);
 }
