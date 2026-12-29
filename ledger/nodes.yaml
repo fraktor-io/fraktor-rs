@@ -8812,10 +8812,10 @@ nodes:
     module: actor-typed-tests
     class: AggregatorTest
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'All 3 cases (AggregatorTest.java L48, L71, L182) pass in aggregator_test.rs.'
   needs:
     testkit: ['expect-no-message', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8824,14 +8824,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/aggregator_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/AskSpec.scala
   name: actor-typed-tests:AskSpec
   kind: test
