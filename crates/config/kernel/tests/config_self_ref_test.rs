@@ -216,6 +216,79 @@ fn a_reference_from_inside_a_list_or_an_object_never_looks_back() {
   ]);
 }
 
+/// A list that a reference leads to starts a new chain, so the field that led to it does not look back for its elements
+/// (`HOCON.md:684-691`, #3501).
+#[test]
+fn a_reference_from_inside_a_referenced_list_closes_a_cycle() {
+  assert_cycles(&[
+    ("a referenced list", "a = [1], a = ${b}, b = [${a}]", &["a", "b", "a"]),
+    ("a list behind two references", "a = [1], a = ${b}, b = ${c}, c = [${a}]", &["a", "b", "c", "a"]),
+    ("a list behind a path", "a = [1], a = ${b.l}, b = {l = [${a}]}", &["a", "b.l", "a"]),
+    ("a list of a field along a path", "a.l = [1], a.l = ${b}, b = [${a.l}]", &["a.l", "b", "a.l"]),
+    ("a list inside a list", "a = [1], a = ${b}, b = [[${a}]]", &["a", "b", "a"]),
+    ("an object inside a list", "a = [1], a = ${b}, b = [{x = ${a}}]", &["a", "b", "b.x", "a"]),
+    ("a list inside an object", "a = [1], a = ${b}, b = {x = [${a}]}", &["a", "b", "b.x", "a"]),
+    ("the top layer of another stack", "a = [1], a = ${b}, b = [0], b = [${a}]", &["a", "b", "a"]),
+    ("a concatenation of another stack", "a = [1], a = ${b}, b = [0], b = ${b} [${a}]", &["a", "b", "a"]),
+    ("a referenced list in a concatenation", "a = [1], a = ${a} ${b}, b = [${a}]", &["a", "b", "a"]),
+    ("a referenced list in a list", "a = [1], a = ${a} [${b}], b = [${a}]", &["a", "b", "a"]),
+  ]);
+}
+
+/// `a = ${?a} [b]` is self-referential as a whole (`HOCON.md:671-675,719-736`), so its own list looks back as well.
+/// The values were observed on the published jar.
+#[test]
+fn a_list_in_the_concatenation_of_its_own_field_looks_back() {
+  assert_resolves(&[
+    ("a list in a concatenation", "a = [1], a = ${a} [${a}]", r#"{"a":[1,[1]]}"#),
+    ("a list inside that list", "a = [1], a = ${a} [[${a}], 2]", r#"{"a":[1,[[1]],2]}"#),
+    ("a list in a concatenation read from above", "a = [1], a = ${a} [${a}], a = ${a}", r#"{"a":[1,[1]]}"#),
+    ("a reference to the object around it", "a.x = [1], a.x = ${a.x} [${a}]", r#"{"a":{"x":[1,{"x":[1]}]}}"#),
+    ("an append", "a = [1], a += ${a}", r#"{"a":[1,[1]]}"#),
+    ("an append of another field", "a = [1], a += ${b}, b = ${a}", r#"{"a":[1,[1]],"b":[1]}"#),
+  ]);
+}
+
+/// An optional reference that closes a cycle is missing (`HOCON.md:714-717`), so its element is left out.
+#[test]
+fn an_optional_reference_from_inside_a_referenced_list_is_missing() {
+  assert_resolves(&[
+    ("a list", "a = [1], a = [${?a}]", r#"{"a":[]}"#),
+    ("a referenced list", "a = [1], a = ${b}, b = [${?a}, 2]", r#"{"a":[2],"b":[2]}"#),
+    ("a list inside a list", "a = [1], a = ${b}, b = [[${?a}], 2]", r#"{"a":[[],2],"b":[[],2]}"#),
+    ("a referenced object", "a = {x = 1}, a = ${b}, b = {y = ${?a}}", r#"{"a":{"x":1},"b":{}}"#),
+  ]);
+}
+
+#[test]
+fn a_reference_from_inside_a_referenced_list_reads_the_final_value() {
+  assert_resolves(&[
+    ("a later definition", "a = {k = 1}, a = ${b}, b = [${a.k}], a = {k = 2}", r#"{"a":{"k":2},"b":[2]}"#),
+    (
+      "a list inside a referenced object",
+      "a = {k = 1}, a = ${b}, b = {l = [${a.k}]}, a = {k = 2}",
+      r#"{"a":{"k":2,"l":[2]},"b":{"l":[2]}}"#,
+    ),
+    ("a sibling", "a.l = [1], a.l = ${a.l} [${a.k}], a.k = 5", r#"{"a":{"k":5,"l":[1,5]}}"#),
+    ("another field", "a = [1], a = ${b}, b = [2, ${c}], c = 3", r#"{"a":[2,3],"b":[2,3],"c":3}"#),
+    ("a self-reference beside the list", "a = [1], a = ${b}, b = [2] ${a}", r#"{"a":[2,1],"b":[2,1]}"#),
+  ]);
+}
+
+/// The object around the field that is being evaluated is read whole, so the field stands in its own value.
+#[test]
+fn a_reference_from_inside_a_list_or_an_object_to_the_object_around_its_field_closes_a_cycle() {
+  assert_cycles(&[
+    ("a list", "a.x = 1, a.x = ${b}, b = [${a}]", &["a.x", "b", "a", "a.x"]),
+    ("an object", "a.x = 1, a.x = ${b}, b = {y = ${a}}", &["a.x", "b", "b.y", "a", "a.x"]),
+  ]);
+  assert_resolves(&[
+    ("an optional one in a list", "a.x = 1, a.x = ${b}, b = [${?a}]", r#"{"a":{"x":[]},"b":[]}"#),
+    ("an optional one in an object", "a.x = 1, a.x = ${b}, b = {y = ${?a}}", r#"{"a":{"x":{}},"b":{}}"#),
+    ("one outside of both", "a.x = 1, a.x = ${b}, b = ${a}", r#"{"a":{"x":{"x":1}},"b":{"x":1}}"#),
+  ]);
+}
+
 /// "If a substitution is hidden by a value that could not be merged with it [...] then it is never evaluated"
 /// (`HOCON.md:778-788`).
 #[test]

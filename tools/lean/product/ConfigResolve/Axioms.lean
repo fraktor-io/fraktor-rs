@@ -19,3 +19,6 @@ import ConfigResolve
 #print axioms fraktor_config_domain.window_strictly_below
 #print axioms fraktor_config_domain.lookup_visibility_spec
 #print axioms fraktor_config_domain.child_reads_final
+#print axioms fraktor_config_domain.reference_chain_spec
+#print axioms fraktor_config_domain.referenced_list_reads_final
+#print axioms fraktor_config_domain.own_list_looks_back

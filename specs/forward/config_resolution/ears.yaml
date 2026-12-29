@@ -53,13 +53,13 @@ requirements:
   - id: EARS-CRES-009
     parent: SRS-CRES-004
     pattern: event_driven
-    text: When a substitution refers to the field that is being evaluated, the resolver shall read only the layers of its merge stack strictly below the current one. A child of a referenced object shall read the final value of a sibling in the merged object.
+    text: When a substitution refers to the field that is being evaluated, the resolver shall read only the layers of its merge stack strictly below the current one. A child of a referenced object and an element of a referenced list shall read the final value of a field. An element of a list in the concatenation of its own field shall look back with that field.
     status: forward-draft
     sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceTopOfStack@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceAlongPathMoreComplex@v1.4.9]
   - id: EARS-CRES-010
     parent: SRS-CRES-004
     pattern: unwanted
-    text: If a required self-reference has no layer below it, or stands inside a list or an object, then the resolver shall fail with the cycle that it closes.
+    text: If a required self-reference has no layer below it, or stands inside an object or a list that is no part of a concatenation of its own field, then the resolver shall fail with the cycle that it closes.
     status: forward-draft
     sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceUndefined@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceInArray@v1.4.9]
   - id: EARS-CRES-011

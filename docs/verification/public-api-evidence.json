@@ -1048,11 +1048,15 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#window_excludes_current",
       "tools/lean/product/ConfigResolve/Proofs.lean#window_strictly_below",
       "tools/lean/product/ConfigResolve/Proofs.lean#lookup_visibility_spec",
-      "tools/lean/product/ConfigResolve/Proofs.lean#child_reads_final"
+      "tools/lean/product/ConfigResolve/Proofs.lean#child_reads_final",
+      "tools/lean/product/ConfigResolve/Proofs.lean#reference_chain_spec",
+      "tools/lean/product/ConfigResolve/Proofs.lean#referenced_list_reads_final",
+      "tools/lean/product/ConfigResolve/Proofs.lean#own_list_looks_back"
     ],
     "mbt": [
       "config-resolution",
-      "config-resolution-object"
+      "config-resolution-object",
+      "config-resolution-list"
     ],
     "quint": [
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#noPartialSuccess",
@@ -1061,7 +1065,9 @@
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#budgetBound",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#partialKeepsReference",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#selfRefReadsBelow",
-      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#childReadsFinal"
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#childReadsFinal",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#elementsReadFinal",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#ownListLooksBack"
     ],
     "scope": "Lazy HOCON substitution resolution with cycle detection, optional omission, and expansion budgets (#1013)."
   },
@@ -1143,9 +1149,12 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#window_excludes_current",
       "tools/lean/product/ConfigResolve/Proofs.lean#window_strictly_below",
       "tools/lean/product/ConfigResolve/Proofs.lean#lookup_visibility_spec",
-      "tools/lean/product/ConfigResolve/Proofs.lean#child_reads_final"
+      "tools/lean/product/ConfigResolve/Proofs.lean#child_reads_final",
+      "tools/lean/product/ConfigResolve/Proofs.lean#reference_chain_spec",
+      "tools/lean/product/ConfigResolve/Proofs.lean#referenced_list_reads_final",
+      "tools/lean/product/ConfigResolve/Proofs.lean#own_list_looks_back"
     ],
-    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128), and visibility of merge layers and cached entries (#1015)."
+    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, sticky expansion budgets (#1012), the verdict on a cycle below a link (#3186), which omissions are final and remembered (#3128), visibility of merge layers and cached entries (#1015), and where a chain of references starts (#3501)."
   },
   "config-units-domain": {
     "lean": [

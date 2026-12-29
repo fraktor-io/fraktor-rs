@@ -3,7 +3,7 @@
 //
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
 // cycle detection, merge stacks, self-references, and expansion budgets (#1013 CFG-10,
-// #1014 CFG-11, #1015 CFG-12, #1016 CFG-13).
+// #1014 CFG-11, #1015 CFG-12, #1016 CFG-13), and the lists around a reference (#3501).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
@@ -24,6 +24,10 @@
 // - `HOCON.md#the--field-separator` (`:719-736`): `x += n` is `x = ${?x} [n]`.
 // - `HOCON.md:684-694,790-825,845-853`: a self-reference can name a descendant, but a lookup
 //   inside an object reads the final child, including a child that the object itself supplies.
+// - `HOCON.md:684-691`: a list with a substitution inside it is not self-referential, so its elements
+//   read the final value of a field. `HOCON.md:671-675,719-736`: `a = ${?a} [b]` is self-referential as a
+//   whole, so the list in it looks back with its field. The published jar looks back from a referenced
+//   list as well, and this contract follows the text. It does so for a referenced object, too.
 // - `HOCON.md#self-referential-substitutions` (`:653-717`), `:738-761` and `:849-853`: a
 //   reference to the field that is being evaluated reads the layers below the current
 //   one, also when it is reached through another field. With nothing below, an optional
@@ -50,7 +54,8 @@ module config_resolution {
   var resolvedKeys: str -> str
   var stepsUsed: int
   // The field that a partial resolve adds to the document, `name = ${start.x}` or
-  // `name = ${?start.x}` (`kind`), and what the resolve leaves of it (`outcome`).
+  // `name = ${?start.x}` (`kind`), and what the resolve leaves of it (`outcome`). For `runList`, `name` is one
+  // of `CONTAINERS`, and `outcome` is what the reference `${start}` or `${?start}` inside reads.
   var reference: str -> str
   // The layers of `x`, the lowest first: "base" is `x = [n]`, "append" is `x += n`, and
   // "through" is `x = ${?y} [n]`, where `n` is the place of the layer from 1 on.
@@ -339,6 +344,12 @@ module config_resolution {
 
   // Mutant 11: a child of a referenced object inherits its caller's look-back window.
   action initChildLooksBack = initWith("childLooksBack", "edit")
+
+  // Mutant 12: the elements of a referenced list inherit their caller's look-back window.
+  action initListLooksBack = initWith("listLooksBack", "edit")
+
+  // Mutant 13: the list of `a = ${?a} [b]` does not look back with its field.
+  action initOwnListReadsFinal = initWith("ownListReadsFinal", "edit")
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -671,6 +682,73 @@ module config_resolution {
     idle,
   }
 
+  // Where a reference stands, with `<r>` for the reference. The lower layer of the field is there
+  // when `fbKind` of `a` is "lit", and an upper one when `kind` of `a` is "lit".
+  // - "list": `a = ${b}, b = [<r>]`
+  // - "nested": `a = ${b}, b = [[<r>]]`
+  // - "own": `a = ${?a} [<r>]`
+  // - "aroundList": `a.x = ${b}, b = [<r>]`
+  // - "aroundObject": `a.x = ${b}, b = {y = <r>}`
+  pure val CONTAINERS: Set[str] = Set("list", "nested", "own", "aroundList", "aroundObject")
+
+  // What `${start}` reads inside of `container`. The field `a` is being evaluated, so only a reference that looks
+  // back finds a value for it. Without one, it closes a cycle, which is a missing value for an optional reference.
+  pure def readInside(container: str, start: str, opt: bool, hasLower: bool, r: str): str = {
+    val looksBack = if (container == "own") r != "ownListReadsFinal" else r == "listLooksBack"
+    if (looksBack and hasLower) "lower"
+    else if (start == "a.k") "upper"
+    else if (opt) "missing"
+    else "cycle"
+  }
+
+  // An upper layer of `a.k` leaves the reference in `b` alone, but one of `a` would hide the reference.
+  action runList(container: str, start: str, k: str): bool = all {
+    phase == "edit",
+    layers == [],
+    if (start == "a.k") kind.get("a") == "lit" and container.in(Set("list", "nested")) else kind.get("a") == "absent",
+    phase' = "list",
+    reference' = Map(
+      "name" -> container, "start" -> start, "kind" -> k,
+      "outcome" -> readInside(container, start, k == "opt", fbKind.get("a") == "lit", rule)
+    ),
+    resolvedKeys' = resolvedKeys,
+    rule' = rule,
+    kind' = kind,
+    target' = target,
+    fbKind' = fbKind,
+    budgetLimit' = budgetLimit,
+    errKind' = errKind,
+    stepsUsed' = stepsUsed,
+    layers' = layers,
+    xs' = xs,
+    ys' = ys,
+  }
+
+  action runAnyList = {
+    nondet container = oneOf(CONTAINERS)
+    nondet start = oneOf(Set("a", "a.k"))
+    nondet refKind = oneOf(Set("req", "opt"))
+    runList(container, start, refKind)
+  }
+
+  action stepLists = any {
+    setFallbackLit("a"),
+    setLit("a"),
+    runAnyList,
+    idle,
+  }
+
+  // What stands in a referenced list or object reads the final value of a field, also when that closes a cycle.
+  val elementsReadFinal: bool = (phase == "list" and reference.get("name") != "own") implies and {
+    reference.get("outcome") != "lower",
+    reference.get("start") == "a.k" implies reference.get("outcome") == "upper",
+    (reference.get("start") == "a" and reference.get("kind") == "req") implies reference.get("outcome") == "cycle",
+  }
+
+  // An append is an optional reference to its field and a list, and both read the layers below it.
+  val ownListLooksBack: bool = (phase == "list" and reference.get("name") == "own") implies
+    (reference.get("outcome") == "lower") == (fbKind.get("a") == "lit")
+
   val childReadsFinal: bool = phase == "object" implies and {
     resolvedKeys.get("a.y") == resolvedKeys.get("a.x"),
     resolvedKeys.get("b.y") == resolvedKeys.get("a.x"),
@@ -779,7 +857,7 @@ module config_resolution {
 
   val invariant: bool =
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
-      and partialKeepsReference and childReadsFinal
+      and partialKeepsReference and childReadsFinal and elementsReadFinal and ownListLooksBack
       and selfRefReadsBelow and lookBackCrossesFields and appendKeepsBelow and readThroughLooksBack and depthBound
 
   run referencedObjectReadsLaterChildTest =
@@ -793,6 +871,39 @@ module config_resolution {
   run bugChildLooksBackTest =
     initChildLooksBack.then(setFallbackLit("a")).then(setLit("b")).then(runObject)
       .expect(not(childReadsFinal) and resolvedKeys.get("a.y") == "lower")
+
+  // `a = [1], a = ${b}, b = [${a}]`
+  run referencedListClosesCycleTest =
+    init.then(setFallbackLit("a")).then(runList("list", "a", "req"))
+      .expect(reference.get("outcome") == "cycle" and invariant)
+
+  // `a = [1], a = ${b}, b = [[${?a}]]`
+  run referencedListLeavesOutOptionalTest =
+    init.then(setFallbackLit("a")).then(runList("nested", "a", "opt"))
+      .expect(reference.get("outcome") == "missing" and invariant)
+
+  // `a = {k = 1}, a = ${b}, b = [${a.k}], a = {k = 2}`
+  run referencedListReadsLaterChildTest =
+    init.then(setFallbackLit("a")).then(setLit("a")).then(runList("list", "a.k", "req"))
+      .expect(reference.get("outcome") == "upper" and invariant)
+
+  // `a.x = 1, a.x = ${b}, b = {y = ${a}}`
+  run objectAroundTheFieldClosesCycleTest =
+    init.then(setFallbackLit("a")).then(runList("aroundObject", "a", "req"))
+      .expect(reference.get("outcome") == "cycle" and invariant)
+
+  // `a = [1], a = ${?a} [${a}]`
+  run ownListLooksBackTest =
+    init.then(setFallbackLit("a")).then(runList("own", "a", "req"))
+      .expect(reference.get("outcome") == "lower" and invariant)
+
+  run bugListLooksBackTest =
+    initListLooksBack.then(setFallbackLit("a")).then(runList("list", "a", "req"))
+      .expect(not(elementsReadFinal) and reference.get("outcome") == "lower")
+
+  run bugOwnListReadsFinalTest =
+    initOwnListReadsFinal.then(setFallbackLit("a")).then(runList("own", "a", "req"))
+      .expect(not(ownListLooksBack) and reference.get("outcome") == "cycle")
 
   run resolvedChainTest =
     init
@@ -1059,7 +1170,7 @@ module config_resolution_induction {
   }
 
   action init = any { model::init, anyDocument }
-  action step = any { model::step, model::runObject }
+  action step = any { model::step, model::runObject, model::runAnyList }
 
   // Every state that is still being edited is one that `anyDocument` can choose.
   val editsStayDocuments: bool = model::phase == "edit" implies and {

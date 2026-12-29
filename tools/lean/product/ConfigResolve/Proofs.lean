@@ -2,9 +2,11 @@
 import ConfigResolve.Spec
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`, `LookupVisibility`, #1015).
+`ExpansionBudget`, #1012; `CycleVerdict`, #3186; `CycleCut`, `FieldOutcome`, #3128; `StackWindow`,
+`LookupVisibility`, #1015; `ReferenceChain`, #3501).
 
-The visibility proofs formalize `runObject`, `childReadsFinal`, `lookBack` and `selfRefReadsBelow` in
+The visibility proofs formalize `runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`,
+`lookBack` and `selfRefReadsBelow` in
 `crates/config/kernel/specs/interface/config_resolution_contract.qnt`.
 
 Covers the theorems of `ConfigResolve` that `docs/design/config-forward-specs.md` lists, and those of `CycleCut` and
@@ -657,7 +659,7 @@ theorem window_excludes_current (current len : Std.Usize) :
   exact ⟨window, start, stop, hbelow, hstart, hstop, fun index own_or_later read =>
     Nat.not_lt.mpr own_or_later ((hread index).mp read).1⟩
 
-open resolve.lookup_visibility Visibility
+open resolve.lookup_visibility resolve.reference_chain Visibility
 
 /-- Apply the extracted accumulator from the outermost layer inward. -/
 def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
@@ -669,8 +671,8 @@ def lookupLayers (boundary : Std.Usize) : List Layer → Result LookupVisibility
 -- Induct on the innermost layer. Only a covering layer can replace the source, and only a
 -- strictly contained substitution can replace the nested candidate. Memo safety is universal.
 private theorem lookup_layers_spec (boundary : Std.Usize) (layers : List Layer) :
-    ∃ state, lookupLayers boundary layers = ok state ∧ state.object_start = boundary ∧
-      state.below = source boundary layers ∧ state.inside = nested layers ∧
+    ∃ state, lookupLayers boundary layers = ok state ∧ state.chain_start = boundary ∧
+      state.below = source boundary layers ∧ state.inside = nested boundary layers ∧
       (state.final_value = true ↔ reusable layers) := by
   induction layers with
   | nil =>
@@ -688,29 +690,105 @@ private theorem lookup_layers_spec (boundary : Std.Usize) (layers : List Layer) 
       split <;> simp [*] <;> scalar_tac
 
 /-- The three visibility decisions agree with the innermost relevant layers and the condition
-    on every covering field, for arbitrary stacks, prefix relations, indices and object boundaries. -/
+    on every covering field, for arbitrary stacks, prefix relations, indices and boundaries. -/
 theorem lookup_visibility_spec (boundary : Std.Usize) (layers : List Layer) :
     ∃ state final, lookupLayers boundary layers = ok state ∧
       state.looks_back_from = ok (source boundary layers) ∧
-      state.active_layer_inside = ok (nested layers) ∧
+      state.active_layer_inside = ok (nested boundary layers) ∧
       state.reads_final_value = ok final ∧ (final = true ↔ reusable layers) := by
   obtain ⟨s, hs, _, hb, hi, hm⟩ := lookup_layers_spec boundary layers
   exact ⟨s, s.final_value, hs, by rw [← hb]; rfl, by rw [← hi]; rfl, rfl, hm⟩
 
 /-- Upon entering an object its children can see all definitions, regardless of how many
-    layers the substitution chain traversed to reach it (`childReadsFinal`). -/
+    layers the substitution chain traversed to reach it (`childReadsFinal`). Neither the field nor an
+    object around it is read below such a layer. -/
 theorem child_reads_final (boundary : Std.Usize) (layers : List Layer)
     (outer : ∀ l ∈ layers, l.place < boundary) :
-    (do let s ← lookupLayers boundary layers; s.looks_back_from) = ok none := by
-  obtain ⟨s, _, hs, hb, _⟩ := lookup_visibility_spec boundary layers
-  rw [hs, bind_ok, hb]
-  unfold source
-  cases h : layers.find? Layer.covers with
-  | none => rfl
-  | some l =>
-    have hlt := outer l (List.mem_of_find?_eq_some h)
+    ∃ state, lookupLayers boundary layers = ok state ∧
+      state.looks_back_from = ok none ∧ state.active_layer_inside = ok none := by
+  obtain ⟨s, _, hs, hb, hi, _⟩ := lookup_visibility_spec boundary layers
+  have hsource : source boundary layers = none := by
+    unfold source
+    cases h : layers.find? Layer.covers with
+    | none => rfl
+    | some l =>
+      have hlt := outer l (List.mem_of_find?_eq_some h)
+      simp
+      intro _
+      scalar_tac
+  have hnested : nested boundary layers = none := by
+    unfold nested
+    rw [Option.map_eq_none_iff, List.find?_eq_none]
+    intro l hl
+    have hlt := outer l hl
     simp
-    intro _
+    intro _ _ _
     scalar_tac
+  exact ⟨s, hs, by rw [hb, hsource], by rw [hi, hnested]⟩
+
+/-- Apply the extracted transitions from the root of a document inward. -/
+def walk : List Step → Result ReferenceChain
+  | [] => ReferenceChain.new
+  | .reference depth :: way => do let c ← walk way; c.follow depth
+  | .object depth :: way => do let c ← walk way; c.enter_object depth
+  | .list :: way => do let c ← walk way; c.enter_list
+
+/-- On every way through references, objects and lists, the chain starts where the innermost object
+    or the value of the innermost list does. -/
+theorem reference_chain_spec (way : List Step) :
+    ∃ c, walk way = ok c ∧ ReferenceChain.impl.start c = ok (chainStart way) ∧
+      ReferenceChain.impl.reentry_start c = ok (reentryStart way) := by
+  suffices h : ∃ c, walk way = ok c ∧ c.start = chainStart way ∧ c.value_start = ownLayers way ∧
+      c.reentry_start = reentryStart way by
+    obtain ⟨c, hc, hs, _, hr⟩ := h
+    exact ⟨c, hc, by rw [← hs]; rfl, by rw [← hr]; rfl⟩
+  induction way with
+  | nil => exact ⟨⟨0#usize, 0#usize, 0#usize⟩, rfl, rfl, rfl, rfl⟩
+  | cons step way ih =>
+    obtain ⟨c, hc, hs, hv, hr⟩ := ih
+    cases step with
+    | reference depth =>
+      exact ⟨{ c with value_start := depth, reentry_start := c.start }, by simp [walk, hc, ReferenceChain.follow],
+        hs, rfl, hs⟩
+    | object depth =>
+      exact ⟨{ c with start := depth, value_start := depth }, by simp [walk, hc, ReferenceChain.enter_object],
+        rfl, rfl, hr⟩
+    | list =>
+      exact ⟨{ c with start := c.value_start }, by simp [walk, hc, ReferenceChain.enter_list], hv, hv, hr⟩
+
+/-- The elements of a list that a reference led to read no layer that was active at the reference
+    (`elementsReadFinal`), on every way to that reference and however deep the lists are nested. -/
+theorem referenced_list_reads_final (way : List Step) (depth : Std.Usize) (lists : Nat)
+    (layers : List Layer) (outer : ∀ l ∈ layers, l.place < depth) :
+    ∃ c start state,
+      walk (.list :: (List.replicate lists .list ++ .reference depth :: way)) = ok c ∧
+      ReferenceChain.impl.start c = ok start ∧ lookupLayers start layers = ok state ∧
+      state.looks_back_from = ok none ∧ state.active_layer_inside = ok none := by
+  obtain ⟨c, hc, hs, _⟩ :=
+    reference_chain_spec (.list :: (List.replicate lists .list ++ .reference depth :: way))
+  have hown : ∀ n : Nat, ownLayers (List.replicate n .list ++ .reference depth :: way) = depth := by
+    intro n
+    induction n with
+    | zero => rfl
+    | succ n ih => simpa [List.replicate_succ, ownLayers] using ih
+  have hstart : chainStart (.list :: (List.replicate lists .list ++ .reference depth :: way)) = depth :=
+    hown lists
+  rw [hstart] at hs
+  obtain ⟨state, hl, hb, hi⟩ := child_reads_final depth layers outer
+  exact ⟨c, depth, state, hc, hs, hl, hb, hi⟩
+
+/-- A list in the concatenation of a field looks back with the field (`ownListLooksBack`): the layer
+    of a value that a reference led to stays visible to the elements of a list in that value. -/
+theorem own_list_looks_back (way : List Step) (depth : Std.Usize) (l : Layer) (layers : List Layer)
+    (own : depth ≤ l.place) (covers : l.covers = true) (reference : l.reference = true) :
+    ∃ c start state, walk (.list :: .reference depth :: way) = ok c ∧
+      ReferenceChain.impl.start c = ok start ∧ lookupLayers start (l :: layers) = ok state ∧
+      state.looks_back_from = ok (some l.place) := by
+  obtain ⟨c, hc, hs, _⟩ := reference_chain_spec (.list :: .reference depth :: way)
+  obtain ⟨state, _, hl, hb, _⟩ := lookup_visibility_spec depth (l :: layers)
+  refine ⟨c, depth, state, hc, hs, hl, ?_⟩
+  rw [hb]
+  simp [source, covers, reference]
+  scalar_tac
 
 end fraktor_config_domain

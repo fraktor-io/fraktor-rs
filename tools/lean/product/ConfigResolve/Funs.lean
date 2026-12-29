@@ -173,10 +173,10 @@ def resolve.field_outcome.FieldOutcome.is_memoized
     Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 20:2-22:3
     Visibility: public -/
 def resolve.lookup_visibility.LookupVisibility.new
-  (object_start : Std.Usize) :
+  (chain_start : Std.Usize) :
   Result resolve.lookup_visibility.LookupVisibility
   := do
-  ok { object_start, below := none, inside := none, final_value := true }
+  ok { chain_start, below := none, inside := none, final_value := true }
 
 /-- [fraktor_config_domain::resolve::lookup_visibility::{fraktor_config_domain::resolve::lookup_visibility::LookupVisibility}::observe]:
     Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 26:2-35:3
@@ -193,7 +193,7 @@ def resolve.lookup_visibility.LookupVisibility.observe
       then
         do
         let o1 ←
-          if place >= self.object_start
+          if place >= self.chain_start
           then ok (some place)
           else ok none
         ok (self, o1)
@@ -205,7 +205,10 @@ def resolve.lookup_visibility.LookupVisibility.observe
     if path_prefix
     then
       if looks_back
-      then ok { self with inside := (some place) }
+      then
+        if place >= self.chain_start
+        then ok { self with inside := (some place) }
+        else ok self
       else ok self
     else ok self
 
@@ -233,6 +236,54 @@ def resolve.lookup_visibility.LookupVisibility.active_layer_inside
 def resolve.lookup_visibility.LookupVisibility.reads_final_value
   (self : resolve.lookup_visibility.LookupVisibility) : Result Bool := do
   ok self.final_value
+
+/-- [fraktor_config_domain::resolve::reference_chain::{fraktor_config_domain::resolve::reference_chain::ReferenceChain}::new]:
+    Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 23:2-25:3
+    Visibility: public -/
+def resolve.reference_chain.ReferenceChain.new
+  : Result resolve.reference_chain.ReferenceChain := do
+  ok { start := 0#usize, value_start := 0#usize, reentry_start := 0#usize }
+
+/-- [fraktor_config_domain::resolve::reference_chain::{fraktor_config_domain::resolve::reference_chain::ReferenceChain}::follow]:
+    Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 29:2-31:3
+    Visibility: public -/
+def resolve.reference_chain.ReferenceChain.follow
+  (self : resolve.reference_chain.ReferenceChain) (depth : Std.Usize) :
+  Result resolve.reference_chain.ReferenceChain
+  := do
+  ok { self with value_start := depth, reentry_start := self.start }
+
+/-- [fraktor_config_domain::resolve::reference_chain::{fraktor_config_domain::resolve::reference_chain::ReferenceChain}::enter_object]:
+    Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 35:2-37:3
+    Visibility: public -/
+def resolve.reference_chain.ReferenceChain.enter_object
+  (self : resolve.reference_chain.ReferenceChain) (depth : Std.Usize) :
+  Result resolve.reference_chain.ReferenceChain
+  := do
+  ok { self with start := depth, value_start := depth }
+
+/-- [fraktor_config_domain::resolve::reference_chain::{fraktor_config_domain::resolve::reference_chain::ReferenceChain}::enter_list]:
+    Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 42:2-44:3
+    Visibility: public -/
+def resolve.reference_chain.ReferenceChain.enter_list
+  (self : resolve.reference_chain.ReferenceChain) :
+  Result resolve.reference_chain.ReferenceChain
+  := do
+  ok { self with start := self.value_start }
+
+/-- [fraktor_config_domain::resolve::reference_chain::{fraktor_config_domain::resolve::reference_chain::ReferenceChain}::start]:
+    Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 48:2-50:3
+    Visibility: public -/
+def resolve.reference_chain.ReferenceChain.impl.start
+  (self : resolve.reference_chain.ReferenceChain) : Result Std.Usize := do
+  ok self.start
+
+/-- [fraktor_config_domain::resolve::reference_chain::{fraktor_config_domain::resolve::reference_chain::ReferenceChain}::reentry_start]:
+    Source: 'crates/config/domain/src/resolve/reference_chain.rs', lines 55:2-57:3
+    Visibility: public -/
+def resolve.reference_chain.ReferenceChain.impl.reentry_start
+  (self : resolve.reference_chain.ReferenceChain) : Result Std.Usize := do
+  ok self.reentry_start
 
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3

@@ -2,7 +2,8 @@
 import ConfigResolve.Funs
 
 /-! The lookup rules of `crates/config/kernel/specs/interface/config_resolution_contract.qnt`,
-`runObject`, `childReadsFinal`, `lookBack`, and `selfRefReadsBelow` (HOCON.md:669-694,790-825,845-853).
+`runObject`, `childReadsFinal`, `runList`, `elementsReadFinal`, `ownListLooksBack`, `lookBack`, and
+`selfRefReadsBelow` (HOCON.md:669-694,719-736,790-825,845-853).
 The innermost layer is first in these lists. A field covers the path if it is a prefix of the path.
 The path contains the field if it is a prefix of the field. Both hold exactly at equality. -/
 
@@ -17,17 +18,49 @@ structure Layer where
   contained : Bool
   reference : Bool
 
-/-- The first covering definition controls lookup. A substitution outside the current object
-    cannot restrict its children, even when it supplied the object itself. -/
+/-- The first covering definition controls lookup. A substitution outside the current list or object
+    cannot restrict what is inside, even when it supplied the list or the object itself. -/
 def source (boundary : Std.Usize) (layers : List Layer) : Option Std.Usize :=
   ((layers.find? Layer.covers).filter fun l => l.reference && decide (boundary ≤ l.place)).map Layer.place
 
-/-- The first substitution strictly below the requested object makes that object provisional. -/
-def nested (layers : List Layer) : Option Std.Usize :=
-  (layers.find? fun l => l.contained && !l.covers && l.reference).map Layer.place
+/-- The first substitution strictly below the requested object makes that object provisional, unless
+    it stands outside the current list or object. -/
+def nested (boundary : Std.Usize) (layers : List Layer) : Option Std.Usize :=
+  (layers.find? fun l => l.contained && !l.covers && l.reference && decide (boundary ≤ l.place)).map
+    Layer.place
 
 /-- A cached entry is valid at all layers only when no covering field is under substitution. -/
 def reusable (layers : List Layer) : Prop :=
   ∀ l ∈ layers, l.covers = true → l.reference = false
+
+/-- One step on the way from the root of a document to a value, with the number of layers active there. -/
+inductive Step where
+  | reference (depth : Std.Usize)
+  | object (depth : Std.Usize)
+  | list
+
+/-- The layers of a value begin where the last reference or object on the way to it stands. The
+    innermost step is first. -/
+def ownLayers : List Step → Std.Usize
+  | [] => 0#usize
+  | .reference depth :: _ => depth
+  | .object depth :: _ => depth
+  | .list :: way => ownLayers way
+
+/-- A chain of references goes on through a reference. An object ends it (`a = {b = ${a}}`). A list
+    keeps the layers of the value that it belongs to (`a = ${?a} [b]`), and no layer before them
+    (`a = ${b}, b = [${a}]`). -/
+def chainStart : List Step → Std.Usize
+  | [] => 0#usize
+  | .reference _ :: way => chainStart way
+  | .object depth :: _ => depth
+  | .list :: way => ownLayers way
+
+/-- A field that is entered once more looks back as far as the last reference on the way did. -/
+def reentryStart : List Step → Std.Usize
+  | [] => 0#usize
+  | .reference _ :: way => chainStart way
+  | .object _ :: way => reentryStart way
+  | .list :: way => reentryStart way
 
 end fraktor_config_domain.Visibility
