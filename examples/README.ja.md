@@ -427,6 +427,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `persistence_examples_mbt_test` は `crates/persistence-typed/kernel/specs/impl/` の Quint モデル `persistence_cart_example_impl.qnt` と `persistence_stock_example_impl.qnt` の実行列を、再起動と書き込みの失敗も含めて、永続化サンプル 2 件のカートと在庫エントリで再生し、規則を 1 つずつ破ったモデルとは、破った規則の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test persistence_examples_mbt_test -- --ignored`）。
 - `typed_consistent_hashing_router_test` は `ActorTestKit` 上で `cache_pool` を動かし、入れた 37 個の鍵がすべて読めること、`Evict` した鍵だけが消えること、同じ鍵が常に同じルーティーに届き、鍵全体は複数のルーティーに分かれることを確かめる（`cargo test -p fraktor-examples --test integration typed_consistent_hashing_router_test`）。
 - `typed_hotswap_become_test` は `ActorTestKit` 上で `hot_swap` と `swapper` を動かし、最初のコマンドには応答しないこと、今の気分と同じコマンドにだけ応答すること、`swapper` が `Ho` のたびに前の振る舞いへ戻ることを確かめる（`cargo test -p fraktor-examples --test integration typed_hotswap_become_test`）。
+- `typed_hotswap_become_mbt_test` は Quint モデル `crates/actor-typed/kernel/specs/boundary/typed_hotswap_example_boundary.qnt` の経路を `hot_swap` と `swapper` で再生し、壊したモデルとはそれぞれ壊した応答・気分・言葉の所で食い違うことを確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test typed_hotswap_become_mbt_test -- --ignored`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

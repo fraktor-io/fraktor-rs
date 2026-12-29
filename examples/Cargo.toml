@@ -40,6 +40,10 @@ name = "typed_event_stream_test"
 path = "tests/typed_event_stream_test.rs"
 
 [[test]]
+name = "typed_hotswap_become_mbt_test"
+path = "tests/typed_hotswap_become_mbt_test.rs"
+
+[[test]]
 name = "typed_manual_time_test"
 path = "tests/typed_manual_time_test.rs"
 
