@@ -16,6 +16,10 @@
 
 //! The subject names of a certificate (`X509Readers.scala:29-55`).
 
+#[cfg(test)]
+#[path = "x509_readers_test.rs"]
+mod tests;
+
 use std::collections::BTreeSet;
 
 use fraktor_remote_domain::tls::{AttributePlace, CommonNameChoice, ExactBytes};

@@ -16,6 +16,10 @@
 
 //! The session check of `rotating-keys-engine` (`SessionVerifier.scala:47-81`).
 
+#[cfg(test)]
+#[path = "peer_subject_verifier_test.rs"]
+mod tests;
+
 use fraktor_remote_domain::tls::PeerSubjectVerdict;
 use fraktor_remote_port::tls::{TlsError, TlsSession};
 use rustls::pki_types::CertificateDer;
