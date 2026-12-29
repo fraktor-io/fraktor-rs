@@ -24,6 +24,10 @@ name = "no_std_minimal_test"
 path = "tests/no_std_minimal_test.rs"
 
 [[test]]
+name = "stream_tcp_echo_mbt_test"
+path = "tests/stream_tcp_echo_mbt_test.rs"
+
+[[test]]
 name = "typed_aggregator_test"
 path = "tests/typed_aggregator_test.rs"
 
@@ -75,6 +79,7 @@ std = [
   "dep:fraktor-stream-kernel",
   "dep:fraktor-stream-port",
   "dep:fraktor-stream-typed-kernel",
+  "dep:socket2",
   "fraktor-actor-kernel/blocking-api",
 ]
 tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
@@ -91,6 +96,8 @@ fraktor-stream = { path = "../crates/stream/bundle", optional = true }
 fraktor-stream-kernel = { path = "../crates/stream/kernel", optional = true }
 fraktor-stream-port = { path = "../crates/stream/port", optional = true }
 fraktor-stream-typed-kernel = { path = "../crates/stream-typed/kernel", optional = true }
+# Resets a connection. `TcpStream::set_linger` of `std` is not stable yet.
+socket2 = { version = "0.6", default-features = false, optional = true }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
 tokio = { version = "1", default-features = false, features = ["rt", "time"], optional = true }
 

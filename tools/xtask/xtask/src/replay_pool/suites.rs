@@ -378,6 +378,8 @@ pub(super) const SUITES: &[Suite] = &[
       "coordination_lease_mbt_test",
       "--test",
       "edge_gateway_lifecycle_mbt_test",
+      "--test",
+      "stream_tcp_echo_mbt_test",
     ],
     filter: None,
   },

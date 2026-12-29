@@ -22,4 +22,4 @@ mod loopback_socket;
 
 pub use echo_connection::EchoConnection;
 pub use echo_flows::EchoFlows;
-use loopback_socket::LoopbackSocket;
+pub use loopback_socket::LoopbackSocket;

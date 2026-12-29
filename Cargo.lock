@@ -596,6 +596,7 @@ dependencies = [
  "quint-connect",
  "serde",
  "serde_json",
+ "socket2",
  "spin",
  "tokio",
 ]
