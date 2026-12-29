@@ -23,10 +23,16 @@
 //! interrupted and doesn't throw an exception" is excluded, as it is there
 //! (`docs/pekko-differences/1750-thread-interrupt-flag.yaml`).
 
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
+use std::thread;
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::actor_model_spec::{
@@ -134,4 +140,30 @@ fn a_failed_start_and_the_end_of_the_system_leave_no_calling_thread_dispatcher()
   assert_eq!(interceptor.stops(), 3, "nothing can be scheduled, so the dispatcher shuts down with the task");
   drop(context);
   assert_eq!(Arc::strong_count(&interceptor), 1, "the dispatcher is gone");
+}
+
+// ActorSystem.scala:1029 and CallingThreadDispatcher.scala:248
+#[test]
+fn the_default_execution_context_runs_on_the_caller_and_counts_the_task() {
+  let interceptor = Arc::new(Interceptor::default());
+  let config = DispatcherConfig { id: DEFAULT_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+  let dispatchers = Dispatchers::new(vec![config]).with_interceptor(DEFAULT_DISPATCHER_ID, interceptor.clone());
+  let setup = ActorSystemSetup::empty()
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("DefaultCallingThread", Arc::new(ChannelBoundary::new()), setup);
+  let context = system.execution_context();
+  let (sender, receiver) = mpsc::channel();
+  context
+    .execute(Box::new(move || sender.send(thread::current().id()).expect("the receiver is live")))
+    .expect("the task runs");
+  assert_eq!(receiver.try_recv(), Ok(thread::current().id()));
+  assert_dispatcher(&mut system, &interceptor, 1);
+
+  drop(system);
+  let stops = interceptor.stops();
+  context.execute(Box::new(|| {})).expect("the context outlives the system");
+  assert_eq!(interceptor.stops(), stops + 1);
+  drop(context);
+  assert_eq!(Arc::strong_count(&interceptor), 1);
 }

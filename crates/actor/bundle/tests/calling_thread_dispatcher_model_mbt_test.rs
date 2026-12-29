@@ -35,12 +35,14 @@ use std::time::Duration;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
-  DispatcherConfig, DispatcherKind, Dispatchers, MessageDispatcherInterceptor, DEFAULT_SHUTDOWN_TIMEOUT,
+  DispatcherConfig, DispatcherKind, Dispatchers, MessageDispatcherInterceptor, DEFAULT_DISPATCHER_ID,
+  DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
@@ -144,6 +146,7 @@ impl Actor for Counting {
 }
 
 struct Bench {
+  id: &'static str,
   system: ActorSystem,
   clock: Arc<HandMovedClock>,
   dispatcher: Arc<dyn TaskExecutor>,
@@ -154,23 +157,29 @@ struct Bench {
 }
 
 impl Bench {
-  fn new() -> Self {
+  fn new(id: &'static str) -> Self {
     let interceptor = Arc::new(Interceptor::default());
     let reports_to = Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>;
-    let config = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
+    let config = DispatcherConfig { id: id.to_string(), kind: DispatcherKind::CallingThread };
     let clock = Arc::new(HandMovedClock::default());
+    // An actor logger would itself inhabit the default dispatcher at init.
     let setup = ActorSystemSetup::empty()
+      .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
       .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
-      .with_setup(Dispatchers::new(vec![config]).with_interceptor(CALLING_THREAD, reports_to));
+      .with_setup(Dispatchers::new(vec![config]).with_interceptor(id, reports_to));
     let mut system = ActorSystem::with_setup("CallingThreadModel", Arc::new(ChannelBoundary::new()), setup);
     system.run_until_idle();
-    let dispatcher = system.dispatcher_execution_context(CALLING_THREAD).expect("the calling-thread dispatcher");
-    Self { system, clock, dispatcher, interceptor, actors: Vec::new(), processed: Arc::default(), tasks: 0 }
+    let dispatcher = if id == DEFAULT_DISPATCHER_ID {
+      system.execution_context()
+    } else {
+      system.dispatcher_execution_context(id).expect("the calling-thread dispatcher")
+    };
+    Self { id, system, clock, dispatcher, interceptor, actors: Vec::new(), processed: Arc::default(), tasks: 0 }
   }
 
   fn attach_actor(&mut self) {
     let processed = Arc::clone(&self.processed);
-    let props = Props::new(move || Counting(Arc::clone(&processed))).with_dispatcher(CALLING_THREAD);
+    let props = Props::new(move || Counting(Arc::clone(&processed))).with_dispatcher(self.id);
     self.actors.push(self.system.actor_of(props));
     self.system.run_until_idle();
   }
@@ -221,13 +230,14 @@ impl Bench {
 }
 
 struct ModelDriver {
+  id: &'static str,
   trail: Rc<RefCell<Trail>>,
   bench: Option<Bench>,
 }
 
 impl ModelDriver {
-  fn new(trail: Rc<RefCell<Trail>>) -> Self {
-    Self { trail, bench: None }
+  fn new(id: &'static str, trail: Rc<RefCell<Trail>>) -> Self {
+    Self { id, trail, bench: None }
   }
 }
 
@@ -246,7 +256,7 @@ impl ReplayDriver for ModelDriver {
       return Ok(());
     }
     if step.action_taken() == "init" {
-      self.bench = Some(Bench::new());
+      self.bench = Some(Bench::new(self.id));
       return Ok(());
     }
     let bench = self.bench.as_mut().ok_or_else(|| io::Error::other("the trace starts with `init`"))?;
@@ -284,9 +294,9 @@ impl Driver for ModelDriver {
 }
 
 /// Replays walks that take the steps of the action `step`.
-fn replay(step: &str, mode: ReplayMode) -> (usize, Differences) {
+fn replay(id: &'static str, step: &str, mode: ReplayMode) -> (usize, Differences) {
   let trail = Rc::default();
-  let driver = ModelDriver::new(Rc::clone(&trail));
+  let driver = ModelDriver::new(id, Rc::clone(&trail));
   let config = Config {
     test_name: step.to_string(),
     gen_config: RunConfig {
@@ -310,9 +320,11 @@ fn replay(step: &str, mode: ReplayMode) -> (usize, Differences) {
 }
 
 fn assert_follows_the_model(mode: ReplayMode) {
-  let (steps, differences) = replay("step", mode);
-  assert!(steps > WALKS.0, "the walks take steps");
-  assert_eq!(differences, Differences::new(), "the system follows the model");
+  for id in [CALLING_THREAD, DEFAULT_DISPATCHER_ID] {
+    let (steps, differences) = replay(id, "step", mode);
+    assert!(steps > WALKS.0, "the walks take steps on {id}");
+    assert_eq!(differences, Differences::new(), "{id} follows the model");
+  }
 }
 
 /// Each broken lifecycle parts from the system at its own action, in the number
@@ -326,8 +338,10 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
     ("mutantStepTaskAfterCloseStays", "mutantTaskAfterCloseStays", ("stops", "0", "1")),
   ];
   for (step, action, found) in mutants {
-    let (_, differences) = replay(step, mode);
-    assert_eq!(differences, differences_after(action, &[found]), "{step} differs after `{action}`");
+    for id in [CALLING_THREAD, DEFAULT_DISPATCHER_ID] {
+      let (_, differences) = replay(id, step, mode);
+      assert_eq!(differences, differences_after(action, &[found]), "{id} differs after `{action}` in {step}");
+    }
   }
 }
 
