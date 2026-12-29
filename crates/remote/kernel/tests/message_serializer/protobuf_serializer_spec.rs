@@ -370,20 +370,24 @@ fn rebound(alias: &str, allowed: &[&str]) -> Fixture {
   Fixture::of(start_system_with(ActorSystemSetup::empty().with_setup(registry).with_setup(settings)))
 }
 
-/// The setting `none` removes a binding of `reference.conf` (`Serialization.scala:462-466`), so only the
-/// allow list still admits the class (`ProtobufSerializer.scala:179-208`).
+/// The setting `none` removes a binding of `reference.conf` (`Serialization.scala:462-466`), so the class has
+/// the serializer of `java.io.Serializable`, and only the allow list still admits it
+/// (`ProtobufSerializer.scala:179-208`).
 #[test]
 fn the_setting_none_removes_the_default_binding() {
   let fixture = rebound("none", &[]);
   let message = Message::new(my_message());
-  let error = fixture.serialization.find_serializer_for(&message).map(|bound| bound.class_name().to_owned());
-  assert_eq!(error.expect_err("no serializer is bound").kind(), SerializationErrorKind::NotSerializable);
+  let has_fallback = |fixture: &Fixture| {
+    let bound = fixture.serialization.find_serializer_for(&message).expect("the binding of java.io.Serializable");
+    assert_eq!(bound.class_name(), "org.apache.pekko.serialization.DisabledJavaSerializer");
+  };
+  has_fallback(&fixture);
   let refusal = fixture.refusal(MY_MESSAGE_V3);
   assert_eq!(refusal.kind(), SerializationErrorKind::IllegalArgument);
   assert!(refusal.message().contains("allow list"), "{refusal}");
 
   let legacy_reader = rebound("none", &[MY_MESSAGE_V3]);
-  assert!(legacy_reader.serialization.find_serializer_for(&message).is_err());
+  has_fallback(&legacy_reader);
   assert!(legacy_reader.read_empty(MY_MESSAGE_V3).expect("a listed class").is::<MyMessageV3>());
 }
 

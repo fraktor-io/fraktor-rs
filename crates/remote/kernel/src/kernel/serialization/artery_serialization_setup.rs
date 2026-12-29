@@ -68,6 +68,9 @@ use crate::kernel::{
 
 /// The parent of the control messages (`Control.scala:36`).
 const ARTERY_MESSAGE: &str = "org.apache.pekko.remote.artery.ArteryMessage";
+/// The parent of every type here whose values the JVM can serialize. The library binds it by default
+/// (`actor/src/main/resources/reference.conf:866`).
+const SERIALIZABLE: &str = "java.io.Serializable";
 
 /// Builds a [`SerializationSetup`] that installs the serializers of remoting: the one of the Artery
 /// control messages, and those of system messages, selections, remote deployments, the small messages
@@ -141,6 +144,8 @@ impl ArterySerializationSetup {
       let protobuf_id = id(cx, ProtobufSerializer::NAME, ProtobufSerializer::DEFAULT_ID);
       let registry = cx.system().setup().get::<ProtobufTypeRegistry>().cloned().unwrap_or_default();
       let protobuf_types = registry.register_in(cx.types());
+      // `GeneratedMessage` extends `Serializable` (`reference.conf:39-42`).
+      let protobuf_types = Self::serializable(cx, protobuf_types);
       let throwables = cx.system().setup().get::<ThrowableTypeRegistry>().cloned().unwrap_or_default();
       throwables.register_in(cx.types());
       let caches = cx
@@ -194,6 +199,15 @@ impl ArterySerializationSetup {
     Arc::from(Box::new(serializer) as Box<dyn Serializer>)
   }
 
+  /// Declares the types as subtypes of `java.io.Serializable`, so that one whose row the alias `none`
+  /// removes has the serializer of that type (`Serialization.scala:317-324,463-466`).
+  fn serializable(cx: &mut SerializerFactoryContext<'_>, types: Vec<SerializableType>) -> Vec<SerializableType> {
+    for class in &types {
+      cx.types().declare_subclass(class.name(), SERIALIZABLE);
+    }
+    types
+  }
+
   /// Leaves out the types that have a setting, which replaces the row of `reference.conf:30-113`.
   fn without_settings(cx: &SerializerFactoryContext<'_>, mut types: Vec<SerializableType>) -> Vec<SerializableType> {
     types.retain(|class| cx.binding_from_config(class.name()).is_none());
@@ -202,16 +216,19 @@ impl ArterySerializationSetup {
 
   fn register_container_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
     let types = vec![cx.types().register::<ActorSelectionMessage>("org.apache.pekko.actor.ActorSelectionMessage")];
+    let types = Self::serializable(cx, types);
     Self::without_settings(cx, types)
   }
 
   fn register_deployment_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
     let types = vec![cx.types().register::<DaemonMsgCreate>("org.apache.pekko.remote.DaemonMsgCreate")];
+    let types = Self::serializable(cx, types);
     Self::without_settings(cx, types)
   }
 
   fn register_system_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
     let types = vec![cx.types().register::<SystemMessage>("org.apache.pekko.dispatch.sysmsg.SystemMessage")];
+    let types = Self::serializable(cx, types);
     Self::without_settings(cx, types)
   }
 
@@ -223,7 +240,6 @@ impl ArterySerializationSetup {
       types.register::<Identify>("org.apache.pekko.actor.Identify"),
       types.register::<ActorIdentity>("org.apache.pekko.actor.ActorIdentity"),
       types.register::<Option<Message>>("scala.Option"),
-      types.register::<JavaOptional>("java.util.Optional"),
       types.register::<Status>("org.apache.pekko.actor.Status$Status"),
       types.register::<ActorRef>("org.apache.pekko.actor.ActorRef"),
       types.register::<PoisonPill>("org.apache.pekko.actor.PoisonPill$"),
@@ -234,6 +250,28 @@ impl ArterySerializationSetup {
       types.register::<NotUsed>("org.apache.pekko.NotUsed"),
       types.register::<Address>("org.apache.pekko.actor.Address"),
       types.register::<UniqueAddress>("org.apache.pekko.remote.UniqueAddress"),
+      types.register_scope::<LocalScope>("org.apache.pekko.actor.LocalScope$"),
+      types.register_scope::<RemoteScope>("org.apache.pekko.remote.RemoteScope"),
+      types.register::<Config>("com.typesafe.config.Config"),
+      types.register::<FromConfig>("org.apache.pekko.routing.FromConfig"),
+      types.register::<DefaultResizer>("org.apache.pekko.routing.DefaultResizer"),
+      types.register::<RouterConfig>("org.apache.pekko.routing.Pool"),
+    ];
+    let mut types = Self::serializable(cx, types);
+    // The JVM cannot serialize these two (`StatusReply.scala:39`).
+    types.push(cx.types().register::<JavaOptional>("java.util.Optional"));
+    types.push(cx.types().register::<StatusReply>("org.apache.pekko.pattern.StatusReply"));
+    types.extend(Self::register_failure_types(cx));
+    Self::without_settings(cx, types)
+  }
+
+  /// Registers the failures of `reference.conf:65-71`. They are not declared as `java.io.Serializable`:
+  /// Pekko binds their parent `java.lang.Throwable` to the Java serializer (`reference.conf:112`), so the
+  /// binding of `java.io.Serializable` never takes one. That row is missing here, and a failure without a
+  /// row of its own has no serializer.
+  fn register_failure_types(cx: &mut SerializerFactoryContext<'_>) -> [SerializableType; 6] {
+    let types = cx.types();
+    [
       types.register::<ActorInitializationError>("org.apache.pekko.actor.ActorInitializationException"),
       types.register::<ActorKilledError>("org.apache.pekko.actor.ActorKilledException"),
       types.register::<InvalidActorNameError>("org.apache.pekko.actor.InvalidActorNameException"),
@@ -242,15 +280,7 @@ impl ArterySerializationSetup {
       types.register::<ThrowableNotSerializableError>(
         "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
       ),
-      types.register_scope::<LocalScope>("org.apache.pekko.actor.LocalScope$"),
-      types.register_scope::<RemoteScope>("org.apache.pekko.remote.RemoteScope"),
-      types.register::<Config>("com.typesafe.config.Config"),
-      types.register::<FromConfig>("org.apache.pekko.routing.FromConfig"),
-      types.register::<DefaultResizer>("org.apache.pekko.routing.DefaultResizer"),
-      types.register::<RouterConfig>("org.apache.pekko.routing.Pool"),
-      types.register::<StatusReply>("org.apache.pekko.pattern.StatusReply"),
-    ];
-    Self::without_settings(cx, types)
+    ]
   }
 
   /// Binds the parent of the control messages alone, so that a binding of one of them is more specific.
@@ -288,6 +318,7 @@ impl ArterySerializationSetup {
     for control_message in &control_messages {
       types.declare_subclass(control_message.name(), ARTERY_MESSAGE);
     }
-    Self::without_settings(cx, vec![artery_message])
+    let types = Self::serializable(cx, vec![artery_message]);
+    Self::without_settings(cx, types)
   }
 }
