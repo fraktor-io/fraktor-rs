@@ -9,8 +9,13 @@
 // it is any pool, because it decides nothing here. A new instance of a remote pool, which `copy` and the
 // wire make, begins its names and its nodes again.
 //
+// The keys are read as a text and as a list of texts from the section over `reference.conf`, which has the empty
+// text and the empty list. A key that is not written takes those. A key that holds another type is refused, and so
+// is `target.nodes` when `target` is no object, because that value hides the object of `reference.conf`. An object
+// whose keys are numbers is a list for the reader of lists.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:35-56, remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:47-95, remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:269-274, remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:638-643
+// impl: remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:35-56, actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:269-275, remote/src/main/resources/reference.conf:140-156, remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:47-95, remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:269-274, remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:638-643
 // spec: remote/src/test/scala/org/apache/pekko/remote/RemoteDeployerSpec.scala:50-62, remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala:145-147
 // Differences: none.
 //
@@ -22,11 +27,20 @@ module remote_deployer_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:42
   type Node = Wallace | Gromit
 
+  // `RemoteObject` is an object with a key, such as `remote { host = "wallace" }`.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:41-44
-  type RemoteKey = Blank | At(Node) | Unparseable
+  type RemoteKey = NoRemote | Blank | At(Node) | Unparseable | RemoteObject
 
+  // `IndexedNodes` is an object whose keys are numbers, `NodesObject` one with another key, and `TargetText` a text
+  // at `target`, above the key.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:45
-  type TargetNodes = Addresses(List[Node]) | Malformed
+  type TargetNodes =
+    | NoTarget
+    | Addresses(List[Node])
+    | Malformed
+    | IndexedNodes(List[Node])
+    | NodesObject
+    | TargetText
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:46-50
   type RouterKind = NoRouter | Pool | Group
@@ -45,6 +59,8 @@ module remote_deployer_contract {
     | NotRead
     | UnparseableNodeName
     | MalformedTargetNode
+    | RemoteWrongType
+    | TargetNodesWrongType
     | Deployed({ router: Router, scope: Scope })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:64-68
@@ -74,14 +90,23 @@ module remote_deployer_contract {
   pure def routerFor(section: Section, nodes: List[Node]): Router =
     if (nodes != [] and section.router == Pool) RemotePool(nodes) else Plain(section.router)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:45-51
+  pure def outcomeOfNodes(section: Section): Outcome = match section.nodes {
+    | NoTarget => Deployed({ router: routerFor(section, []), scope: NoScope })
+    | Addresses(nodes) => Deployed({ router: routerFor(section, nodes), scope: NoScope })
+    | IndexedNodes(nodes) => Deployed({ router: routerFor(section, nodes), scope: NoScope })
+    | Malformed => MalformedTargetNode
+    | NodesObject => TargetNodesWrongType
+    | TargetText => TargetNodesWrongType
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:39-54
   pure def outcomeOf(section: Section): Outcome = match section.remote {
     | At(node) => Deployed({ router: Plain(section.router), scope: RemoteScope(node) })
     | Unparseable => UnparseableNodeName
-    | Blank => match section.nodes {
-        | Malformed => MalformedTargetNode
-        | Addresses(nodes) => Deployed({ router: routerFor(section, nodes), scope: NoScope })
-      }
+    | RemoteObject => RemoteWrongType
+    | NoRemote => outcomeOfNodes(section)
+    | Blank => outcomeOfNodes(section)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:47-49
@@ -93,7 +118,13 @@ module remote_deployer_contract {
     | NotRead => []
     | UnparseableNodeName => []
     | MalformedTargetNode => []
+    | RemoteWrongType => []
+    | TargetNodesWrongType => []
   }
+
+  // fraktor-added: a section that is read as if its keys were not written, for the negative controls.
+  pure def readAsNotWritten(section: Section): State =
+    readAs(section, Deployed({ router: Plain(section.router), scope: NoScope }))
 
   // fraktor-added: the state after the section was read with this outcome.
   pure def readAs(section: Section, outcome: Outcome): State =
@@ -114,8 +145,17 @@ module remote_deployer_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:37-55
   action read: bool = {
-    nondet remote = Set(Blank, At(Wallace), Unparseable).oneOf()
-    nondet nodes = Set(Addresses([]), Addresses([Gromit, Wallace]), Malformed).oneOf()
+    nondet remote = Set(NoRemote, Blank, At(Wallace), Unparseable).oneOf()
+    nondet nodes = Set(NoTarget, Addresses([]), Addresses([Gromit, Wallace]), Malformed).oneOf()
+    nondet router = Set(NoRouter, Pool, Group).oneOf()
+    readSection({ remote: remote, nodes: nodes, router: router })
+  }
+
+  // The keys as objects, and a text above `target.nodes`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:41-45
+  action readOtherShape: bool = {
+    nondet remote = Set(NoRemote, At(Wallace), RemoteObject).oneOf()
+    nondet nodes = Set(NoTarget, IndexedNodes([Gromit, Wallace]), NodesObject, TargetText).oneOf()
     nondet router = Set(NoRouter, Pool, Group).oneOf()
     readSection({ remote: remote, nodes: nodes, router: router })
   }
@@ -157,7 +197,7 @@ module remote_deployer_contract {
   }
 
   // fraktor-added: next-state relation of the model.
-  action step: bool = any { read, readRemotePool, newRoutee, layer, crossTheWire }
+  action step: bool = any { read, readOtherShape, readRemotePool, newRoutee, layer, crossTheWire }
 
   // fraktor-added: negative control, a group with target nodes becomes a remote pool.
   action mutantWrapGroupInRemoteRouter: bool = {
@@ -181,6 +221,18 @@ module remote_deployer_contract {
     }
   }
 
+  // fraktor-added: negative control, an object at `remote` counts as a key that is not written.
+  action mutantRemoteObjectIsNotWritten: bool =
+    state' = readAsNotWritten({ remote: RemoteObject, nodes: NoTarget, router: Pool })
+
+  // fraktor-added: negative control, an object at `target.nodes` counts as a key that is not written.
+  action mutantNodesObjectIsNotWritten: bool =
+    state' = readAsNotWritten({ remote: NoRemote, nodes: NodesObject, router: Pool })
+
+  // fraktor-added: negative control, `target.nodes` below a text counts as a key that is not written.
+  action mutantTargetTextIsNotWritten: bool =
+    state' = readAsNotWritten({ remote: NoRemote, nodes: TargetText, router: Pool })
+
   // fraktor-added: next-state relation with the first negative control.
   action mutantWrapGroupInRemoteRouterStep: bool = any { step, mutantWrapGroupInRemoteRouter }
 
@@ -190,24 +242,41 @@ module remote_deployer_contract {
   // fraktor-added: next-state relation with the third negative control.
   action mutantWrongNodeCycleOrderStep: bool = any { step, mutantWrongNodeCycleOrder }
 
+  // fraktor-added: next-state relation with the fourth negative control.
+  action mutantRemoteObjectIsNotWrittenStep: bool = any { step, mutantRemoteObjectIsNotWritten }
+
+  // fraktor-added: next-state relation with the fifth negative control.
+  action mutantNodesObjectIsNotWrittenStep: bool = any { step, mutantNodesObjectIsNotWritten }
+
+  // fraktor-added: next-state relation with the sixth negative control.
+  action mutantTargetTextIsNotWrittenStep: bool = any { step, mutantTargetTextIsNotWritten }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:41-43
   val remoteKeyDecidesFirst: bool = state.outcome != NotRead implies match state.section.remote {
     | At(node) => state.outcome == Deployed({ router: Plain(state.section.router), scope: RemoteScope(node) })
     | Unparseable => state.outcome == UnparseableNodeName
-    | Blank => state.outcome != UnparseableNodeName
+    | RemoteObject => state.outcome == RemoteWrongType
+    | NoRemote => not(state.outcome.in(Set(UnparseableNodeName, RemoteWrongType)))
+    | Blank => not(state.outcome.in(Set(UnparseableNodeName, RemoteWrongType)))
   }
 
   // The addresses are read before the router is asked for.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:45-46
   val malformedNodesFailEveryRouter: bool =
     (state.outcome == MalformedTargetNode) iff
-      (state.section.remote == Blank and state.section.nodes == Malformed)
+      (state.section.remote.in(Set(NoRemote, Blank)) and state.section.nodes == Malformed)
+
+  // A value of another type is never taken for a key that is not written, whatever the router is.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:45
+  val wrongTypedNodesAreRefused: bool =
+    (state.outcome == TargetNodesWrongType) iff
+      (state.section.remote.in(Set(NoRemote, Blank)) and state.section.nodes.in(Set(NodesObject, TargetText)))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:46-50
   val onlyPoolsGetTargetNodes: bool = nodesOf(state.outcome) != [] implies and {
     state.section.router == Pool,
-    state.section.remote == Blank,
-    state.section.nodes == Addresses(nodesOf(state.outcome)),
+    state.section.remote.in(Set(NoRemote, Blank)),
+    state.section.nodes.in(Set(Addresses(nodesOf(state.outcome)), IndexedNodes(nodesOf(state.outcome)))),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:54-68
@@ -228,8 +297,8 @@ module remote_deployer_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:39-54
   val invariant: bool = and {
-    remoteKeyDecidesFirst, malformedNodesFailEveryRouter, onlyPoolsGetTargetNodes, routeesTakeTheNodesInTurn,
-    nestedPoolsAreRefused,
+    remoteKeyDecidesFirst, malformedNodesFailEveryRouter, wrongTypedNodesAreRefused, onlyPoolsGetTargetNodes,
+    routeesTakeTheNodesInTurn, nestedPoolsAreRefused,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/RemoteDeployerSpec.scala:50-62
@@ -250,6 +319,29 @@ module remote_deployer_contract {
     .expect(state.outcome == Deployed({ router: Plain(Group), scope: NoScope }) and invariant)
     .then(readSection({ remote: Blank, nodes: Malformed, router: NoRouter }))
     .expect(state.outcome == MalformedTargetNode and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:41
+  run remoteObjectIsRefusedTest = init
+    .then(readSection({ remote: RemoteObject, nodes: Addresses([Wallace]), router: Pool }))
+    .expect(state.outcome == RemoteWrongType and invariant)
+    .then(readSection({ remote: RemoteObject, nodes: NodesObject, router: NoRouter }))
+    .expect(state.outcome == RemoteWrongType and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:42-45
+  run wrongTypedTargetNodesTest = init
+    .then(readSection({ remote: NoRemote, nodes: NodesObject, router: Group }))
+    .expect(state.outcome == TargetNodesWrongType and invariant)
+    .then(readSection({ remote: Blank, nodes: TargetText, router: NoRouter }))
+    .expect(state.outcome == TargetNodesWrongType and invariant)
+    .then(readSection({ remote: At(Wallace), nodes: TargetText, router: Pool }))
+    .expect(state.outcome == Deployed({ router: Plain(Pool), scope: RemoteScope(Wallace) }) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDeployer.scala:45-49
+  run indexedTargetNodesTest = init
+    .then(readSection({ remote: NoRemote, nodes: IndexedNodes([Gromit, Wallace]), router: Pool }))
+    .expect(state.outcome == Deployed({ router: RemotePool([Gromit, Wallace]), scope: NoScope }) and invariant)
+    .then(readSection({ remote: NoRemote, nodes: NoTarget, router: Pool }))
+    .expect(state.outcome == Deployed({ router: Plain(Pool), scope: NoScope }) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/routing/RemoteRouterConfig.scala:54-68
   run threeRouteesOnTwoNodesTest = init
@@ -283,4 +375,16 @@ module remote_deployer_contract {
   run mutantWrongNodeCycleOrderTest = init
     .then(readSection({ remote: Blank, nodes: Addresses([Wallace, Gromit]), router: Pool }))
     .then(newRoutee).then(mutantWrongNodeCycleOrder).expect(not(routeesTakeTheNodesInTurn))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantRemoteObjectIsNotWrittenTest = init
+    .then(mutantRemoteObjectIsNotWritten).expect(not(remoteKeyDecidesFirst))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantNodesObjectIsNotWrittenTest = init
+    .then(mutantNodesObjectIsNotWritten).expect(not(wrongTypedNodesAreRefused))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantTargetTextIsNotWrittenTest = init
+    .then(mutantTargetTextIsNotWritten).expect(not(wrongTypedNodesAreRefused))
 }
