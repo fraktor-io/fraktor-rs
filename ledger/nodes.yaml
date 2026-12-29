@@ -8600,10 +8600,10 @@ nodes:
     module: actor-typed-tests
     class: ActorLoggingTest
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream drops the result of awaitDone (ActorLoggingTest.java:82, 114, 132; TestEventListener.scala:107-110), so the port asserts the events that Pekko v2.0.0 logs. loggingProvidesMDC sends the message that upstream only declares, and logMessagesBehavior expects the text of InterceptorImpl.scala:159 at debug level.'
   needs:
     testkit: ['log-capturing']
     premise_flags: []
@@ -8613,14 +8613,23 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 3
+    ported: 2
+    passing: 2
+    excluded:
+      - name: loggingProvidesClassWhereLogWasCalled
+        reason: 'ActorLoggingTest.java:63-83 (Pekko v2.0.0). The caller class that the JVM reads from the stack trace has no Rust equivalent, as for ActorLoggingSpec.scala:133 (#429, #899); alternative test: alternative_logger_name_identifies_where_the_log_was_called.'
+        approved_by: j5ik2o
+        approved_at: "2026-12-29"
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/actor_logging_test.rs
+    tests_not_counted:
+      - test: alternative_logger_name_identifies_where_the_log_was_called
+        kind: auxiliary
+        reason: 'Rust alternative for ActorLoggingTest.java:63-83 caller class name reflection (#429, #899).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorRefIgnoreSpec.scala
   name: actor-typed-tests:ActorRefIgnoreSpec
   kind: test
