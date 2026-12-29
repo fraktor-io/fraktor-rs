@@ -128,7 +128,8 @@ module serialization_bindings_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:510-523
-  pure def sorted(rows: List[Binding]): List[Binding] = rows.foldl(List(), inserted)
+  pure def sorted(rows: List[Binding]): List[Binding] =
+    rows.foldl(List(), (acc, b) => inserted(acc, b))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:484-495
   pure def notByPekko(b: Binding): bool = ofPekko(b.class) and b.serializer == Foreign
