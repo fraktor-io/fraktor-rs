@@ -394,3 +394,4 @@ mod watch_with_redefinition_test;
 mod when_terminated_test;
 mod wildcard_index_model_test;
 mod wildcard_index_spec;
+mod wire_manifest_class_loading_spec;
