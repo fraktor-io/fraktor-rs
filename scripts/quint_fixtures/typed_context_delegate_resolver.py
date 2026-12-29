@@ -7,7 +7,7 @@ from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_context_delegate_resolver_contract.qnt",
-    out="crates/actor-typed-testkit/bundle/tests/typed_context_delegate_resolver_traces.json",
+    out="crates/actor-testkit-typed/bundle/tests/typed_context_delegate_resolver_traces.json",
     runs=(
         "delegateSameImmediateTest",
         "delegateSameSwitchTest",

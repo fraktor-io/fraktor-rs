@@ -15,7 +15,7 @@ def project(_field: str, value: object) -> object:
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/stash_buffer_contract.qnt",
-    out="crates/actor-typed-testkit/bundle/tests/stash_buffer_traces.json",
+    out="crates/actor-testkit-typed/bundle/tests/stash_buffer_traces.json",
     runs=(
         "stashWhileUnstashingTest",
         "unstashAtMostTest",

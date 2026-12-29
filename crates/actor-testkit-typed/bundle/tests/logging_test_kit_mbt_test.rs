@@ -16,7 +16,7 @@
 
 //! Replays `logging_test_kit_contract.qnt` on the real `LoggingTestKit`.
 
-// Replays the runs of crates/actor-typed-testkit/bundle/specs/interface/logging_test_kit_contract.qnt
+// Replays the runs of crates/actor-testkit-typed/bundle/specs/interface/logging_test_kit_contract.qnt
 // on the real LoggingTestKit (#1395). An `arm` step runs `expect` and replays
 // the next steps inside its block, up to the `finish` that ends it; a
 // `publish` step publishes an info event whose source names the logger. An

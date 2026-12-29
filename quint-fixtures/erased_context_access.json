@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor-typed/kernel/specs/interface/erased_context_access_contract.qnt",
-  "out": "crates/actor-typed-testkit/bundle/tests/erased_context_access_traces.json",
+  "out": "crates/actor-testkit-typed/bundle/tests/erased_context_access_traces.json",
   "fields": ["child", "missing", "boundary", "lent", "callback"],
   "projection": {"bigint": "integer"},
   "runs": ["contextAccessTest"],

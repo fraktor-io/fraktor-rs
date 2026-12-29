@@ -6,7 +6,7 @@ from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
     spec="crates/actor-typed/kernel/specs/interface/typed_behavior_interceptor_contract.qnt",
-    out="crates/actor-typed-testkit/bundle/tests/typed_behavior_interceptor_traces.json",
+    out="crates/actor-testkit-typed/bundle/tests/typed_behavior_interceptor_traces.json",
     runs=(
         "monitorReturnTest",
         "monitorFailureTest",

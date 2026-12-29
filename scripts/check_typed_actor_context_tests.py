@@ -9,7 +9,7 @@ Extracts every public entry point from
   `dyn ActorContext` methods.
 
 Then scans the registered Rust integration tests under
-`crates/actor-typed-testkit/bundle/tests/` that run on `ActorTestKit` (excluding
+`crates/actor-testkit-typed/bundle/tests/` that run on `ActorTestKit` (excluding
 `#[ignore]` tests and `BehaviorTestKit`-only tests) and verifies each entry
 point is called on a context receiver (`ctx`, `context`, `*_ctx`, `*_context`,
 or `ActorContext::method`). Any missing method fails with its name and where to
@@ -37,9 +37,9 @@ from typed_actor_context_scan import (  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTOR_CONTEXT_REL = Path("crates/actor-typed/kernel/src/context/actor_context.rs")
-TESTKIT_CARGO_REL = Path("crates/actor-typed-testkit/bundle/Cargo.toml")
-TESTKIT_TESTS_REL = Path("crates/actor-typed-testkit/bundle/tests")
-SUGGESTED_TEST_FILE = "crates/actor-typed-testkit/bundle/tests/actor_context_real_system_test.rs"
+TESTKIT_CARGO_REL = Path("crates/actor-testkit-typed/bundle/Cargo.toml")
+TESTKIT_TESTS_REL = Path("crates/actor-testkit-typed/bundle/tests")
+SUGGESTED_TEST_FILE = "crates/actor-testkit-typed/bundle/tests/actor_context_real_system_test.rs"
 
 TRAIT_HEADER = re.compile(r"\bpub\s+trait\s+ActorContext\b")
 DYN_IMPL_HEADER = re.compile(r"\bimpl\b[^{};]*\bdyn\s+ActorContext\b[^{};]*\{")
@@ -112,7 +112,7 @@ def extract_surface(source: str) -> ActorContextSurface:
 
 
 def registered_test_files(root: Path) -> list[Path]:
-    """Return Rust integration test files Cargo discovers under crates/actor-typed-testkit/bundle/tests/."""
+    """Return Rust integration test files Cargo discovers under crates/actor-testkit-typed/bundle/tests/."""
     cargo_toml = root / TESTKIT_CARGO_REL
     tests_dir = root / TESTKIT_TESTS_REL
     if not cargo_toml.is_file():

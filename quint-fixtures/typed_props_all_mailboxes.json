@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor-typed/kernel/specs/interface/typed_props_all_mailboxes_contract.qnt",
-  "out": "crates/actor-typed-testkit/bundle/tests/typed_props_all_mailboxes_traces.json",
+  "out": "crates/actor-testkit-typed/bundle/tests/typed_props_all_mailboxes_traces.json",
   "fields": ["entries", "mailboxes"],
   "projection": {"bigint": "integer"},
   "runs": ["interleavedRepeatedMailboxesTest", "consecutiveDuplicateMailboxesTest"],

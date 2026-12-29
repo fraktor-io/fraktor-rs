@@ -16,7 +16,7 @@
 
 //! Replays `manual_time_contract.qnt` on the real `ManualTime`.
 
-// Replays the runs of crates/actor-typed-testkit/bundle/specs/interface/manual_time_contract.qnt on
+// Replays the runs of crates/actor-testkit-typed/bundle/specs/interface/manual_time_contract.qnt on
 // a real ActorTestKit configured with ManualTime (#574). The ticker starts
 // its timer in its setup and tells the probe on every tick; `delivered`
 // counts the ticks it handled, and `lastNoMessage` is whether the last

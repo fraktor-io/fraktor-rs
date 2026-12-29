@@ -110,7 +110,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
     def test_testkit_typed_only_skips_all_heavy_jobs(self) -> None:
-        files = ["crates/actor-typed-testkit/bundle/src/logging_test_kit/logging_event.rs"]
+        files = ["crates/actor-testkit-typed/bundle/src/logging_test_kit/logging_event.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
     def test_config_crates_skip_all_heavy_jobs_and_are_not_docs_only(self) -> None:

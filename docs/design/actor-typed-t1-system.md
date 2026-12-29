@@ -102,7 +102,7 @@ Kernel `sync::Arc` aliases `alloc::sync::Arc` on targets with pointer-width atom
 
 ## Tests and MBT
 
-- S1 and S2: place adapter and test kit tests in `crates/actor-typed-testkit/bundle/tests/actor_test_kit_test.rs` (auxiliary tests, not upstream specs). Verify test kit failure cases (wrong message, timeout, message arrived on `expect_no_message`, actor did not stop, different actor stopped) against upstream error messages. Verify that an `Arc` captured by a behavior yields `Weak::upgrade().is_none()` after system shutdown (per the `Arc` rule in `CLAUDE.md`).
+- S1 and S2: place adapter and test kit tests in `crates/actor-testkit-typed/bundle/tests/actor_test_kit_test.rs` (auxiliary tests, not upstream specs). Verify test kit failure cases (wrong message, timeout, message arrived on `expect_no_message`, actor did not stop, different actor stopped) against upstream error messages. Verify that an `Arc` captured by a behavior yields `Weak::upgrade().is_none()` after system shutdown (per the `Arc` rule in `CLAUDE.md`).
 - S3: `tests/stash_spec.rs`. Ledger `StashSpec` records 8 ported cases; the remaining 11 wait on #1397 (T4), #1395 (T5), and #1396 (T7) and stay red.
 - MBT: the adapter lifecycle flow (which behavior receives `PostStop` after returning `stopped`) is stateful. The `.qnt` spec and Rust replay will be added after spec porting (owner decision, 2026-12-06).
 

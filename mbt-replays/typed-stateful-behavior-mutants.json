@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor-typed/kernel/specs/interface/typed_stateful_behavior_contract.qnt",
-  "source": "crates/actor-typed-testkit/bundle/tests/quint_replays/typed_stateful_behavior_mbt_test.rs",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_stateful_behavior_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed-kernel",
   "mode": "quint-connect",

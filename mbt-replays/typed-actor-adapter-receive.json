@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor-typed/kernel/specs/interface/typed_actor_adapter_receive_contract.qnt",
-  "source": "crates/actor-typed-testkit/bundle/tests/quint_replays/typed_actor_adapter_receive_mbt_test.rs",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_actor_adapter_receive_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed-kernel",
   "role": "positive",

@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor-typed/kernel/specs/interface/typed_children_sweep_contract.qnt",
-  "source": "crates/actor-typed-testkit/bundle/tests/typed_children_sweep_mbt_test.rs",
+  "source": "crates/actor-testkit-typed/bundle/tests/typed_children_sweep_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed-kernel",
   "role": "positive",
@@ -17,6 +17,6 @@
   "test": "typed_children_sweep_replays_the_runs",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/actor-typed-testkit/bundle/tests/typed_children_sweep_traces.json",
+  "fixture": "crates/actor-testkit-typed/bundle/tests/typed_children_sweep_traces.json",
   "generator": "scripts/quint_run_fixtures.py"
 }

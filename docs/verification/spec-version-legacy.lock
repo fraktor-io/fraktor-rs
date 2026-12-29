@@ -3,6 +3,12 @@
 # `xtask qnt-spec-lint` prints one warning for each row on every run.
 # Do not add rows. Delete a row when its spec is rewritten to 0.2.x or goes. When a spec moves without
 # a change, replace its row by `<new path>  # moved from <old path>`. Delete this file at 0.
+crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_effects_contract.qnt  # moved from crates/actor-typed-testkit/bundle/specs/interface/behavior_test_kit_effects_contract.qnt
+crates/actor-testkit-typed/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt  # moved from crates/actor-typed-testkit/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt
+crates/actor-testkit-typed/bundle/specs/interface/failure_description_contract.qnt  # moved from crates/actor-typed-testkit/bundle/specs/interface/failure_description_contract.qnt
+crates/actor-testkit-typed/bundle/specs/interface/logging_test_kit_contract.qnt  # moved from crates/actor-typed-testkit/bundle/specs/interface/logging_test_kit_contract.qnt
+crates/actor-testkit-typed/bundle/specs/interface/manual_time_contract.qnt  # moved from crates/actor-typed-testkit/bundle/specs/interface/manual_time_contract.qnt
+crates/actor-testkit-typed/bundle/specs/interface/typed_test_probe_fishing_contract.qnt  # moved from crates/actor-typed-testkit/bundle/specs/interface/typed_test_probe_fishing_contract.qnt
 crates/actor-testkit/bundle/specs/boundary/descriptor_reads_boundary.qnt  # moved from crates/actor/testkit/specs/boundary/descriptor_reads_boundary.qnt
 crates/actor-testkit/bundle/specs/boundary/test_actor_watch_boundary.qnt  # moved from crates/actor/testkit/specs/boundary/test_actor_watch_boundary.qnt
 crates/actor-testkit/bundle/specs/interface/console_reporter_contract.qnt  # moved from crates/actor/testkit/specs/interface/console_reporter_contract.qnt
@@ -23,12 +29,6 @@ crates/actor-testkit/bundle/specs/interface/test_fsm_ref_decision_contract.qnt  
 crates/actor-testkit/bundle/specs/interface/test_latch_contract.qnt  # moved from crates/actor/testkit/specs/interface/test_latch_contract.qnt
 crates/actor-testkit/bundle/specs/interface/test_probe_poison_pill_contract.qnt  # moved from crates/actor/testkit/specs/interface/test_probe_poison_pill_contract.qnt
 crates/actor-testkit/bundle/specs/interface/watch_handle_contract.qnt  # moved from crates/actor/testkit/specs/interface/watch_handle_contract.qnt
-crates/actor-typed-testkit/bundle/specs/interface/behavior_test_kit_effects_contract.qnt  # moved from crates/actor-typed/testkit/specs/interface/behavior_test_kit_effects_contract.qnt
-crates/actor-typed-testkit/bundle/specs/interface/behavior_test_kit_tasks_contract.qnt  # moved from crates/actor-typed/testkit/specs/interface/behavior_test_kit_tasks_contract.qnt
-crates/actor-typed-testkit/bundle/specs/interface/failure_description_contract.qnt  # moved from crates/actor-typed/testkit/specs/interface/failure_description_contract.qnt
-crates/actor-typed-testkit/bundle/specs/interface/logging_test_kit_contract.qnt  # moved from crates/actor-typed/testkit/specs/interface/logging_test_kit_contract.qnt
-crates/actor-typed-testkit/bundle/specs/interface/manual_time_contract.qnt  # moved from crates/actor-typed/testkit/specs/interface/manual_time_contract.qnt
-crates/actor-typed-testkit/bundle/specs/interface/typed_test_probe_fishing_contract.qnt  # moved from crates/actor-typed/testkit/specs/interface/typed_test_probe_fishing_contract.qnt
 crates/actor-typed/kernel/specs/boundary/erased_context_effects_boundary.qnt  # moved from crates/actor/typed/specs/boundary/erased_context_effects_boundary.qnt
 crates/actor-typed/kernel/specs/boundary/erased_context_stack_boundary.qnt  # moved from crates/actor/typed/specs/boundary/erased_context_stack_boundary.qnt
 crates/actor-typed/kernel/specs/boundary/erased_failure_boundary.qnt  # moved from crates/actor/typed/specs/boundary/erased_failure_boundary.qnt

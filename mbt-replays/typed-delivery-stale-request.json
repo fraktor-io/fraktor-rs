@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor-typed/kernel/specs/impl/typed_delivery_impl.qnt",
-  "source": "crates/actor-typed-testkit/bundle/tests/reliable_delivery_spec.rs",
+  "source": "crates/actor-testkit-typed/bundle/tests/reliable_delivery_spec.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed-kernel",
   "mode": "quint-connect",

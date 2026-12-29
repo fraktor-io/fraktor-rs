@@ -45,7 +45,7 @@ ROLES: tuple[str, ...] = ("domain", "kernel", "port", "bundle", "adaptor-<name>"
 # No other name is accepted at these paths, and the check fails when a path is gone.
 PINNED_PACKAGE_NAMES: dict[str, str] = {
     "crates/actor-testkit/bundle": "fraktor-testkit",
-    "crates/actor-typed-testkit/bundle": "fraktor-testkit-typed",
+    "crates/actor-testkit-typed/bundle": "fraktor-testkit-typed",
 }
 # The rows of `PINNED_PACKAGE_NAMES` that are not permanent, each with the issue whose next change renames the
 # crate and deletes both rows. A crate moves under its old name first, because `xtask` finds a moved crate by

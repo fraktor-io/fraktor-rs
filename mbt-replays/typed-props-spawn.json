@@ -1,11 +1,11 @@
 {
   "spec": "crates/actor-typed/kernel/specs/interface/typed_props_spawn_contract.qnt",
-  "source": "crates/actor-typed-testkit/bundle/tests/typed_props_spawn_mbt_test.rs",
+  "source": "crates/actor-testkit-typed/bundle/tests/typed_props_spawn_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed-kernel",
   "role": "positive",
   "mode": "fixture",
-  "fixture": "crates/actor-typed-testkit/bundle/tests/typed_props_spawn_traces.json",
+  "fixture": "crates/actor-testkit-typed/bundle/tests/typed_props_spawn_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
     "typed-props-spawn-ignores-props"
