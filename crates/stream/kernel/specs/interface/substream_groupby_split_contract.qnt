@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
+// spec-version: 0.2.0
 //
 // Licensed to the Apache Software Foundation (ASF) under one or more
 // license agreements; and to You under the Apache License, version 2.0:
@@ -14,796 +16,969 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// spec-kind: interface
-// The substreams of `groupBy`, `splitWhen` and `splitAfter`: the budget of `maxSubstreams`, the first
-// element of a substream, the one element the stage holds for a busy substream, the demand on `in`,
-// and the subscription timers of `groupBy` and of the splits.
+// The substreams of `groupBy`, `splitWhen` and `splitAfter` as the sender, the receiver of the
+// substreams and their consumers see them: when the sender is asked, which consumer gets an element,
+// how many keys `maxSubstreams` allows, how long an unused substream may wait, and who sees which end.
 //
-// Pekko v2.0.0 (commit 9fbd2283b1cf701c90a1223bf621942c191db61f):
-// - `impl/fusing/StreamOfStreams.scala:385-575` (`GroupBy`): `scheduleOnce(key, timeout)` when the
-//   substream is pushed to `out` (`:449`, `:502`), `cancelTimer(key)` when the substream is pulled
-//   (`:545`), and `onTimer` (`:511-520`), which only takes the substream off `activeSubstreamsMap`.
-//   A source that downstream has goes on working after that.
-// - `impl/fusing/StreamOfStreams.scala:580-775` (`Split`): one timer, booked when the substream is
-//   pushed to `out` (`:679`) and cancelled when it is pulled (`:707`). `onTimer` (`:683`) only times out
-//   the source. The stage keeps the substream and its first element, so it neither pulls `in` for
-//   another substream nor completes with `in`.
-// - `stage/GraphStage.scala:1811-1816` (`SubSourceOutlet.timeout`) and
-//   `TooManySubstreamsOpenException.scala`.
+// `substream_groupby_split_rules` holds these promises. It has two places for substreams, as many as
+// the bound of `groupBy` allows here. `Contract` is what the past of the stream says about its future.
+// The time is the order in which the subscription timeouts of the substreams run out.
 //
-// Deliberate differences from Pekko: none.
+// A consumer runs its substream when it first asks or cancels. The limit of time differs:
+// - `groupBy` stops counting on the substream, but its source goes on working. Without recreation its
+//   key is used up. An element that waits for it goes on blocking the others.
+// - A split fails the source, and waits for the first element to be taken. So nobody asks the sender,
+//   and only a failure of the sender ends the stream.
 //
 // Left out:
-// - What a split does with an element that finds no substream, and with a substream that is cancelled
-//   while the strategy resumes or `out` is closed (`StreamOfStreams.scala:637-675`, `:719-755`):
-//   `split_handover_contract.qnt` models both, the empty substream behind a `Source.single` included.
-// - A substream that is recreated beside a forgotten one of the same key, and the demand of `out` while
-//   the stage holds an element for a forgotten substream. `substream_edges_test.rs` tests both.
-// - While a substream waits for demand on `out`, only the timers, the abort, that demand and, once `out`
-//   is cancelled, the cancellation of the other substream are modelled.
-module substream_groupby_split_contract {
-  pure val MAX_SUBSTREAMS = 2
+// - A substream that is opened again beside one of the same key that ran out of time.
+//   `substream_edges_test.rs` tests it.
+// - A split whose predicate decides about an element without a substream, whose substream is cancelled
+//   under `Resume`, or whose receiver is gone when the next substream opens:
+//   `split_handover_contract.qnt`.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:385-775, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:895-990, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:957-1000, stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1790-1870
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:103-729, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala:83-398, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala:90-313
+// Differences: none.
+module substream_groupby_split_rules {
+  // fraktor-added: `maxSubstreams` in the model, and the number of its places.
+  pure val BUDGET = 2
 
-  // A slot is closed, open with its first element not yet pulled, or open and pulled. The substream of a
-  // split may also have timed out: its source is dead, and the stage still waits for its first pull.
-  pure val SUB_CLOSED = 0
-  pure val SUB_FIRST_PENDING = 1
-  pure val SUB_ACTIVE = 2
-  pure val SUB_TIMED_OUT = 3
-  pure val RETIRED = 2
-  pure val NO_TIMER = -1
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:385-388
+  type Operator = GroupBy | GroupByRecreating | SplitWhen | SplitAfter
 
-  type Action = Init | ConfigureSplitEagerCancel | ConfigureSplitAfter | EnableRecreationMode | OpenSubstream
-    | OpenSubstreamWithoutDemand | DownstreamTakesWaiting | SplitRolloverToNextSubstream | ResumeSkipOnError
-    | HoldNextElementBackpressure | SubstreamPullDeliversPending | SubstreamCancel | SubscriptionTimeout
-    | ElementReachesItsSubstream | LongWait | OnUpstreamFinish | OnMasterDownstreamCancel | OnUpstreamFailureAbort
+  // A substream that waits for the demand of the receiver, that nobody has asked yet, whose consumer has
+  // its last element, whose consumer waits, or whose source failed because nobody used it in time.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:402-411
+  type Life = Vacant | Waiting | Unused | Fed | Asking | Expired
 
-  type Stage = {
-    // 0 = groupBy, 1 = splitWhen, 2 = splitAfter.
-    opMode: int,
-    allowRecreation: bool,
-    eagerCancel: bool,
-    sub0: int,
-    sub1: int,
-    // The slots whose consumer waits for an element. It does not pull again before that element.
-    demand0: bool,
-    demand1: bool,
-    closedSubstreams: int,
-    // The slot whose element the stage holds, or -1.
-    nextElemOwner: int,
-    // The slot whose handle waits for demand on `out`, or -1.
-    waiting: int,
-    // The booked subscription timers, the earliest deadline first: the slot of the timer's key, or
-    // `RETIRED` when the key cannot come back, or `NO_TIMER`. With recreation each slot has a key of its
-    // own. The budget allows two timers, and one more is for a stage that breaks it.
-    timer0: int,
-    timer1: int,
-    timer2: int,
-    booked: int,
-    // The open substreams of `groupBy` that the stage has forgotten after their timeout.
-    forgotten0: bool,
-    forgotten1: bool,
-    // `substreamsJustStared`: the slots that had to wait for `out` and were not pulled yet, and how many
-    // such substreams were cancelled, which Pekko never takes off the set.
-    justStarted0: bool,
-    justStarted1: bool,
-    cancelledStarts: int,
-    keepGoing: bool,
-    splitRolloverCount: int,
-    parentInPulled: bool,
-    parentPullOverlapCount: int,
-    outPulled: bool,
-    upstreamClosed: bool,
-    downstreamClosed: bool,
-    stageCompleted: bool,
-    stageFailed: bool,
-    // For the invariants only: a substream opened beyond the budget, first elements that the completion
-    // of the stage took from substreams that downstream could still pull in time, and the held elements
-    // that were neither delivered nor cancelled.
-    overBudget: bool,
-    lostFirstElements: int,
-    heldElements: int,
+  // `late`: `groupBy` does not count on it any more. `backlog`: an element behind the first one waits for
+  // its consumer. `delayed`: it had to wait for the receiver, and nobody has asked it yet.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:402-411
+  type Place = { life: Life, late: bool, backlog: bool, delayed: bool }
+
+  // The places whose limit of time runs, the earliest end first.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:447-449
+  type Limits = NoLimit | OnlyFirst | OnlySecond | FirstThenSecond | SecondThenFirst
+
+  // fraktor-added: whether the stream goes on, for all its neighbours together.
+  type Stream = Running | Completed | Failed
+
+  // What an element is for. A split has one place, and `NewKey` is the first element of a substream.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:468-495
+  type Element = NewKey | KeyOf(int) | UsedKey | BadKey | Splits
+
+  // `usedUp`: keys whose elements are dropped. `abandoned`: a consumer cancelled a delayed substream.
+  // fraktor-added: one record for what the neighbours can expect.
+  type Contract = {
+    operator: Operator,
+    first: Place,
+    second: Place,
+    limits: Limits,
+    usedUp: int,
+    abandoned: bool,
+    asked: bool,
+    outAsked: bool,
+    senderOver: bool,
+    receiverOver: bool,
+    stream: Stream,
   }
 
-  var lastAction: Action
-  var s: Stage
+  // fraktor-added: a place without a substream.
+  pure val VACANT: Place = { life: Vacant, late: false, backlog: false, delayed: false }
 
-  // Apalache copies an argument to every place that uses it. A definition that uses its state or its slot
-  // more than once therefore binds it to a name first, which keeps the check fast.
-
-  // `require(maxSubstreams > 0)` and the budget check (`StreamOfStreams.scala:391`, `:481-486`).
-  pure def isValidMaxSubstreams(maxSub: int): bool = maxSub >= 1
-  pure def canOpenSubstream(active: int, closed: int, maxSub: int): bool = (active + closed) < maxSub
-  pure def nextClosedAfterSubstreamClose(closed: int, allowRecreation: bool): int =
-    if (allowRecreation) closed else (closed + 1)
-
-  pure def one(flag: bool): int = if (flag) 1 else 0
-  pure def slotActiveCount(s0: int, s1: int): int =
-    (if (s0 != SUB_CLOSED) 1 else 0) + (if (s1 != SUB_CLOSED) 1 else 0)
-  pure def slotFirstPushCount(s0: int, s1: int): int =
-    one(s0 == SUB_FIRST_PENDING or s0 == SUB_TIMED_OUT) + one(s1 == SUB_FIRST_PENDING or s1 == SUB_TIMED_OUT)
-  // `activeSubstreamsMap` has no forgotten substream, but `firstPushCounter` still counts them.
-  pure def activeCount(raw: Stage): int =
-    val g = raw
-    slotActiveCount(g.sub0, g.sub1) - one(g.forgotten0) - one(g.forgotten1)
-  pure def firstPushCount(raw: Stage): int =
-    val g = raw
-    slotFirstPushCount(g.sub0, g.sub1)
-  pure def slot(raw: Stage, i: int): int =
-    val g = raw
-    if (i == 0) g.sub0 else g.sub1
-  pure def isForgotten(raw: Stage, i: int): bool =
-    val g = raw
-    if (i == 0) g.forgotten0 else g.forgotten1
-  pure def demands(raw: Stage, i: int): bool =
-    val g = raw
-    if (i == 0) g.demand0 else g.demand1
-  pure def hasJustStarted(raw: Stage, i: int): bool =
-    val g = raw
-    if (i == 0) g.justStarted0 else g.justStarted1
-  pure def isActive(raw: Stage, at: int): bool =
-    val g = raw
-    val i = at
-    slot(g, i) != SUB_CLOSED and not(isForgotten(g, i))
-  pure def withSlot(raw: Stage, i: int, state: int): Stage =
-    val g = raw
-    if (i == 0) { ...g, sub0: state, demand0: false } else { ...g, sub1: state, demand1: false }
-  pure def withDemand(raw: Stage, i: int, waits: bool): Stage =
-    val g = raw
-    if (i == 0) { ...g, demand0: waits } else { ...g, demand1: waits }
-  pure def withForgotten(raw: Stage, i: int, late: bool): Stage =
-    val g = raw
-    if (i == 0) { ...g, forgotten0: late } else { ...g, forgotten1: late }
-  pure def withJustStarted(raw: Stage, i: int, started: bool): Stage =
-    val g = raw
-    if (i == 0) { ...g, justStarted0: started } else { ...g, justStarted1: started }
-
-  pure def withTimers(g: Stage, a: int, b: int, c: int): Stage =
-    { ...g, timer0: a, timer1: b, timer2: c, booked: one(a != NO_TIMER) + one(b != NO_TIMER) + one(c != NO_TIMER) }
-  // `scheduleOnce(key, timeout)` replaces a timer that the key still has.
-  pure def timerCancelled(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    if (g.timer0 == i) withTimers(g, g.timer1, g.timer2, NO_TIMER)
-    else if (g.timer1 == i) withTimers(g, g.timer0, g.timer2, NO_TIMER)
-    else if (g.timer2 == i) withTimers(g, g.timer0, g.timer1, NO_TIMER)
-    else g
-  pure def timerAppended(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    if (g.timer0 == NO_TIMER) withTimers(g, i, NO_TIMER, NO_TIMER)
-    else if (g.timer1 == NO_TIMER) withTimers(g, g.timer0, i, NO_TIMER)
-    else withTimers(g, g.timer0, g.timer1, i)
-  pure def timerBooked(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    timerAppended(timerCancelled(g, i), i)
-  pure def retired(timer: int, i: int): int = if (timer == i) RETIRED else timer
-
-  // `in` is pulled. A second pull before the element arrived is counted: it fails the real stage.
-  pure def pulledParent(raw: Stage): Stage =
-    val g = raw
-    {
-      ...g,
-      parentInPulled: true,
-      parentPullOverlapCount: g.parentPullOverlapCount + (if (g.parentInPulled) 1 else 0),
-    }
-
-  // The stage stops, and every substream, timer and held element goes with it.
-  pure def stopped(g: Stage): Stage = {
-    ...withTimers(g, NO_TIMER, NO_TIMER, NO_TIMER),
-    sub0: SUB_CLOSED, sub1: SUB_CLOSED, nextElemOwner: -1, waiting: -1, forgotten0: false, forgotten1: false,
-    justStarted0: false, justStarted1: false, demand0: false, demand1: false,
-    cancelledStarts: 0, keepGoing: false, parentInPulled: false, outPulled: false, upstreamClosed: true,
-    downstreamClosed: true, heldElements: 0,
-  }
-  // Once `out` is cancelled, Pekko may complete the stage before every substream got its first element.
-  pure def completed(raw: Stage): Stage =
-    val g = raw
-    val late = one(g.forgotten0 and g.sub0 == SUB_FIRST_PENDING) + one(g.forgotten1 and g.sub1 == SUB_FIRST_PENDING)
-    val lost = if (g.downstreamClosed) 0 else firstPushCount(g) - late
-    { ...stopped(g), stageCompleted: true, lostFirstElements: g.lostFirstElements + lost }
-  pure def failed(g: Stage): Stage = { ...stopped(g), stageFailed: true }
-
-  pure def INITIAL: Stage = {
-    opMode: 0, allowRecreation: false, eagerCancel: false, sub0: SUB_CLOSED, sub1: SUB_CLOSED, demand0: false,
-    demand1: false, timer0: NO_TIMER, timer1: NO_TIMER, timer2: NO_TIMER, forgotten0: false, forgotten1: false,
-    justStarted0: false, justStarted1: false,
-    closedSubstreams: 0,
-    nextElemOwner: -1, waiting: -1, booked: 0,
-    cancelledStarts: 0, keepGoing: false, splitRolloverCount: 0,
-    parentInPulled: false, parentPullOverlapCount: 0, outPulled: false, upstreamClosed: false, downstreamClosed: false,
-    stageCompleted: false, stageFailed: false, overBudget: false, lostFirstElements: 0,
-    heldElements: 0,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:402-411
+  pure def fresh(operator: Operator): Contract = {
+    operator: operator, first: VACANT, second: VACANT, limits: NoLimit, usedUp: 0, abandoned: false,
+    asked: false, outAsked: false, senderOver: false, receiverOver: false, stream: Running,
   }
 
-  action init: bool = all { lastAction' = Init, s' = INITIAL }
+  // fraktor-added: tells `groupBy` from the splits.
+  pure def isGroupBy(operator: Operator): bool = operator == GroupBy or operator == GroupByRecreating
 
-  action goesTo(taken: Action, after: Stage): bool = all {
-    not(s.stageCompleted), not(s.stageFailed), lastAction' = taken, s' = after,
+  // fraktor-added: the substream at one place.
+  pure def at(c: Contract, place: int): Place = if (place == 0) c.first else c.second
+
+  // fraktor-added: replaces the substream at one place.
+  pure def placed(c: Contract, place: int, sub: Place): Contract =
+    if (place == 0) { ...c, first: sub } else { ...c, second: sub }
+
+  // fraktor-added: the limits without the one of `place`.
+  pure def without(limits: Limits, place: int): Limits = match limits {
+    | NoLimit => NoLimit
+    | OnlyFirst => if (place == 0) NoLimit else OnlyFirst
+    | OnlySecond => if (place == 1) NoLimit else OnlySecond
+    | FirstThenSecond => if (place == 0) OnlySecond else OnlyFirst
+    | SecondThenFirst => if (place == 0) OnlySecond else OnlyFirst
   }
 
-  action configure(taken: Action, after: Stage): bool = all { s == INITIAL, goesTo(taken, after) }
-  action configureSplitEagerCancel: bool =
-    configure(ConfigureSplitEagerCancel, { ...INITIAL, opMode: 1, eagerCancel: true })
-  action configureSplitAfter: bool = configure(ConfigureSplitAfter, { ...INITIAL, opMode: 2 })
-  action enableRecreationMode: bool = configure(EnableRecreationMode, { ...INITIAL, allowRecreation: true })
-
-  // The state with a new substream whose handle is not handed over yet.
-  pure def opened(raw: Stage, i: int): Stage =
-    val g = raw
-    {
-      ...withSlot(g, i, SUB_FIRST_PENDING),
-      keepGoing: g.opMode != 0 or g.keepGoing, parentInPulled: false,
-      overBudget: g.opMode == 0 and (activeCount(g) + g.closedSubstreams) >= MAX_SUBSTREAMS,
-    }
-
-  // `in` has demand, or gets it when `out` is pulled. A split with a substream does not pull `in` for `out`
-  // (`:629-634`).
-  pure def elementCanArrive(raw: Stage): bool =
-    val g = raw
-    g.parentInPulled or (not(g.outPulled or g.downstreamClosed) and (g.opMode == 0 or g.sub0 == SUB_CLOSED))
-
-  // An element with a new key, or the first element of a split, arrives while `out` has demand: the
-  // handle is pushed and its timer booked (`:447-449`). Beyond the budget the decider stops the stage.
-  action openSubstream: bool = all {
-    elementCanArrive(s),
-    not(s.upstreamClosed), not(s.downstreamClosed), s.waiting == -1, s.nextElemOwner == -1,
-    s.opMode == 0 or s.sub0 == SUB_CLOSED,
-    val free = if (s.sub0 == SUB_CLOSED) 0 else 1
-    val affordable = canOpenSubstream(activeCount(s), s.closedSubstreams, MAX_SUBSTREAMS)
-    all {
-      slot(s, free) == SUB_CLOSED or not(affordable),
-      goesTo(OpenSubstream,
-      if (s.opMode == 0 and not(affordable)) failed(s)
-      else { ...timerBooked(opened(s, free), free), outPulled: false }),
-    },
+  // The limit of `place` starts anew, and so ends last.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:447-449
+  pure def restarted(limits: Limits, place: int): Limits = {
+    val others = without(limits, place)
+    if (place == 0) (if (others == NoLimit) OnlyFirst else SecondThenFirst)
+    else if (others == NoLimit) OnlySecond
+    else FirstThenSecond
   }
 
-  // The same for `groupBy` without demand on `out`: the handle waits, and no timer is booked yet. A
-  // timer that the key had before still runs. Once `out` is cancelled, the substream waits for good.
-  action openSubstreamWithoutDemand: bool = all {
-    s.opMode == 0, not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1,
-    s.parentInPulled, not(s.outPulled),
-    canOpenSubstream(activeCount(s), s.closedSubstreams, MAX_SUBSTREAMS),
-    val free = if (s.sub0 == SUB_CLOSED) 0 else 1
-    all {
-      slot(s, free) == SUB_CLOSED,
-      goesTo(OpenSubstreamWithoutDemand,
-        { ...withJustStarted(opened(s, free), free, true), waiting: free, keepGoing: true }),
-    },
-  }
+  // fraktor-added: whether the limit of `place` runs.
+  pure def isLimited(limits: Limits, place: int): bool = without(limits, place) != limits
 
-  // `onPull` pushes the waiting handle and books its timer (`:500-502`).
-  action downstreamTakesWaiting: bool = all {
-    s.waiting != -1, not(s.downstreamClosed),
-    goesTo(DownstreamTakesWaiting, { ...timerBooked(s, s.waiting), waiting: -1 }),
-  }
+  // fraktor-added: the place whose limit ends first.
+  pure def earliest(limits: Limits): int = if (limits == OnlyFirst or limits == FirstThenSecond) 0 else 1
 
-  // `:642-675`, `:729-755`: the substream ends after its elements were delivered, and the next one
-  // opens. This uses no budget.
-  action splitRolloverToNextSubstream: bool = all {
-    s.opMode != 0, not(s.upstreamClosed), not(s.downstreamClosed), s.sub0 == SUB_ACTIVE, s.nextElemOwner == -1,
-    s.splitRolloverCount < 4,
-    goesTo(SplitRolloverToNextSubstream,
-      { ...timerBooked(opened(s, 0), 0), splitRolloverCount: s.splitRolloverCount + 1, outPulled: false }),
-  }
+  // The stream counts on this substream (`activeSubstreamsMap`).
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:402-403
+  pure def isCounted(sub: Place): bool = sub.life != Vacant and not(sub.late)
 
-  // `:484-493`, `:748-753`: the key function or the predicate fails and the decider resumes. A split asks
-  // the decider only while it has a substream.
-  action resumeSkipOnError: bool = all {
-    s.opMode == 0 or s.sub0 != SUB_CLOSED,
-    not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1, elementCanArrive(s),
-    goesTo(ResumeSkipOnError, { ...s, parentInPulled: true, outPulled: not(s.downstreamClosed) }),
-  }
+  // Its first element was not taken.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:410-411
+  pure def isUntouched(sub: Place): bool = sub.life == Waiting or sub.life == Unused or sub.life == Expired
 
-  pure def canHold(raw: Stage, at: int): bool =
-    val g = raw
-    val i = at
-    isActive(g, i) and not(demands(g, i)) and (g.opMode == 0 or slot(g, i) == SUB_ACTIVE)
-  // An element arrives for a substream without demand, and the stage holds it. A `groupBy` substream
-  // that nobody has pulled yet can own it too, but no forgotten one.
-  action holdNextElementBackpressure: bool = all {
-    not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1, elementCanArrive(s),
-    val owns0 = canHold(s, 0)
-    val owns1 = canHold(s, 1)
-    val owner = if (owns0 and (s.sub0 == SUB_ACTIVE or not(owns1 and s.sub1 == SUB_ACTIVE))) 0 else 1
-    all {
-      owns0 or owns1,
-      goesTo(HoldNextElementBackpressure, {
-        ...s, nextElemOwner: owner, heldElements: s.heldElements + 1, parentInPulled: false,
-        outPulled: not(s.downstreamClosed),
-      }),
-    },
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:481-482
+  pure def countedPlaces(c: Contract): int =
+    (if (isCounted(c.first)) 1 else 0) + (if (isCounted(c.second)) 1 else 0)
 
-  // An element arrives for a `groupBy` substream whose consumer waits for it (`:475-476`).
-  action elementReachesItsSubstream: bool = all {
-    s.opMode == 0, not(s.upstreamClosed), s.waiting == -1, s.nextElemOwner == -1,
-    elementCanArrive(s),
-    val waits0 = s.demand0 and isActive(s, 0)
-    all {
-      waits0 or (s.demand1 and isActive(s, 1)),
-      goesTo(ElementReachesItsSubstream, {
-        ...withDemand(s, if (waits0) 0 else 1, false), parentInPulled: false,
-        outPulled: not(s.downstreamClosed),
-      }),
-    },
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:404
+  pure def isOneWaiting(c: Contract): bool = c.first.life == Waiting or c.second.life == Waiting
 
-  pure def withoutHeldElement(raw: Stage): Stage =
-    val g = raw
-    { ...g, nextElemOwner: -1, heldElements: g.heldElements - 1 }
-  // `needToPull` and the pull that follows it.
-  pure def pulledIfNeeded(raw: Stage): Stage =
-    val g = raw
-    if (g.nextElemOwner == -1 and g.waiting == -1 and not(g.upstreamClosed) and not(g.parentInPulled)) pulledParent(g)
-    else g
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:405-406
+  pure def isOneHeld(c: Contract): bool = c.first.backlog or c.second.backlog
 
-  // `tryCompleteAll` (`:423-428`).
-  pure def triedToComplete(raw: Stage): Stage =
-    val g = raw
-    if (activeCount(g) == 0 or (g.nextElemOwner == -1 and firstPushCount(g) == 0)) completed(g) else g
-  // The interpreter completes a stage whose ports are all closed unless it asked to keep going.
-  pure def settled(raw: Stage): Stage =
-    val g = raw
-    if (not(g.stageCompleted) and g.upstreamClosed and g.downstreamClosed and not(g.keepGoing)) completed(g) else g
+  // The end reaches the sender, the receiver and every consumer at once.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-428
+  pure def ended(c: Contract, how: Stream): Contract =
+    { ...fresh(c.operator), senderOver: true, receiverOver: true, stream: how }
 
-  // The substream leaves `activeSubstreamsMap`, and its key is retired unless it may come back.
-  pure def forgot(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    if (isForgotten(g, i)) g
+  // The sender has completed. The stream follows when no element is left that somebody may still take.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-428
+  pure def triedToComplete(c: Contract): Contract =
+    if (countedPlaces(c) == 0 or not(isOneHeld(c) or isUntouched(c.first) or isUntouched(c.second))) ended(c, Completed)
+    else c
+
+  // The receiver is gone. The stream follows unless a consumer has a substream.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:430-436
+  pure def triedToCancel(c: Contract): Contract =
+    if (countedPlaces(c) == 0 or (countedPlaces(c) == 1 and isOneWaiting(c))) ended(c, Completed) else c
+
+  // A substream is over. Without recreation its key is used up. With it, the limit of the key runs on.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:529-535
+  pure def vacated(c: Contract, place: int): Contract = {
+    val rest = placed(c, place, VACANT)
+    if (c.operator == GroupByRecreating) rest
     else {
-      ...withForgotten(g, i, true),
-      closedSubstreams: nextClosedAfterSubstreamClose(g.closedSubstreams, g.allowRecreation),
+      ...rest,
+      limits: without(c.limits, place),
+      usedUp: c.usedUp + (if (c.operator == GroupBy and not(at(c, place).late)) 1 else 0),
     }
+  }
 
-  // `completeSubStream` (`:529-535`). It does not cancel the timer of the key.
-  pure def slotClosed(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    val rest = withSlot(forgot(g, i), i, SUB_CLOSED)
-    val timed = if (g.allowRecreation) rest
-      else withTimers(rest, retired(g.timer0, i), retired(g.timer1, i), retired(g.timer2, i))
-    {
-      ...withJustStarted(withForgotten(timed, i, false), i, false),
-      cancelledStarts: g.cancelledStarts + one(hasJustStarted(g, i)),
+  // `needToPull`: the sender is asked unless an element or a substream waits for somebody.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:443-444
+  pure def senderAsked(c: Contract): Contract =
+    if (c.senderOver or isOneHeld(c) or isOneWaiting(c)) c else { ...c, asked: true }
+
+  // The receiver asks for a substream. An element that waits for a late substream fails the stream here,
+  // because the stage looks for its substream.
+  // Also `StreamOfStreams.scala:629-635`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:445-460
+  pure def afterReceiverAsks(c: Contract): Contract = {
+    val asking = { ...c, outAsked: true }
+    if (isOneWaiting(c)) {
+      val place = if (c.first.life == Waiting) 0 else 1
+      { ...placed(c, place, { ...at(c, place), life: Unused }), limits: restarted(c.limits, place) }
     }
+    else if ((c.first.backlog and c.first.late) or (c.second.backlog and c.second.late)) ended(c, Failed)
+    else if (isGroupBy(c.operator) or c.first.life == Vacant) senderAsked(asking)
+    else asking
+  }
 
-  // `:544-558`: a pull of a substream cancels the timer of its key, then delivers its first element or the
-  // held one, or pulls `in`. After the end of `in`, a substream that got its last element is closed.
-  pure def groupByPulled(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    val takesFirst = slot(g, i) == SUB_FIRST_PENDING
-    val othersStart = hasJustStarted(g, 1 - i)
-    val open = timerCancelled(withSlot(g, i, SUB_ACTIVE), i)
+  // The receiver gets a new substream, or it waits for the receiver.
+  // Also `StreamOfStreams.scala:662-681`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:496-509
+  pure def opened(c: Contract): Contract = {
+    val place = if (c.first.life == Vacant) 0 else 1
+    if (not(isGroupBy(c.operator)) and c.receiverOver) ended(c, Completed)
+    else if (c.outAsked) {
+      ...placed(c, place, { ...VACANT, life: Unused }), outAsked: false, limits: restarted(c.limits, place),
+    }
+    else placed(c, place, { ...VACANT, life: Waiting, delayed: isGroupBy(c.operator) })
+  }
+
+  // The sender gives an element. `resumes` is the answer of the strategy to a key that fails, and to one
+  // key too many. A dropped element is followed by demand for the next one.
+  // Also `StreamOfStreams.scala:729-755`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:468-495
+  pure def afterSenderGives(c: Contract, element: Element, resumes: bool): Contract = {
+    val taken = { ...c, asked: false }
+    match element {
+      | NewKey =>
+          if (isGroupBy(c.operator) and countedPlaces(c) + c.usedUp >= BUDGET) (if (resumes) c else ended(c, Failed))
+          else opened(taken)
+      | KeyOf(place) => {
+          val sub = at(c, place)
+          if (sub.late) c
+          else if (sub.life == Asking) placed(taken, place, { ...sub, life: Fed })
+          else placed(taken, place, { ...sub, backlog: true })
+        }
+      | UsedKey => c
+      | BadKey => if (resumes) c else ended(c, Failed)
+      | Splits => if (c.operator == SplitWhen) opened(vacated(taken, 0)) else vacated(c, 0)
+    }
+  }
+
+  // A consumer asks: it gets the first element, or the one that waits for it, or the sender is asked.
+  // Once the sender has completed, the substream ends behind its last element. When the receiver is gone
+  // too, the first element ends the stream, unless some substream had to wait for the receiver.
+  // Also `StreamOfStreams.scala:706-717`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:537-558
+  pure def afterConsumerAsks(c: Contract, place: int): Contract = {
+    val sub = at(c, place)
+    val timely = { ...c, limits: without(c.limits, place) }
+    val isFirst = sub.life == Unused
     val served =
-      if (takesFirst) {
-        ...withJustStarted(open, i, false), keepGoing: g.keepGoing and (othersStart or g.cancelledStarts > 0),
+      if (isFirst) placed(timely, place, { ...sub, life: Fed, delayed: false })
+      else if (sub.backlog) placed(timely, place, { ...sub, backlog: false, life: Fed })
+      else senderAsked(placed(timely, place, { ...sub, life: Asking }))
+    val coming =
+      if (c.senderOver and not(at(served, place).backlog)) triedToComplete(vacated(served, place)) else served
+    val isAlone = isFirst and c.senderOver and c.receiverOver and isGroupBy(c.operator)
+    val isKept = coming.first.delayed or coming.second.delayed or coming.abandoned
+    if (isAlone and not(isKept)) ended(coming, Completed) else coming
+  }
+
+  // A consumer cancels. What waited for it is dropped.
+  // Also `StreamOfStreams.scala:719-727`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:560-566
+  pure def afterConsumerCancels(c: Contract, place: int): Contract = {
+    val left = { ...vacated(c, place), abandoned: c.abandoned or at(c, place).delayed }
+    if (not(isGroupBy(c.operator))) ended(c, Completed)
+    else {
+      val leftAlone = if (c.receiverOver) triedToCancel(left) else left
+      if (leftAlone.stream != Running) leftAlone
+      else if (c.senderOver) triedToComplete(left)
+      else senderAsked(left)
+    }
+  }
+
+  // The earliest limit runs out. The sender is not asked.
+  // Also `StreamOfStreams.scala:683`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520
+  pure def afterTheLimit(c: Contract): Contract = {
+    val place = earliest(c.limits)
+    val sub = at(c, place)
+    val rest = { ...c, limits: without(c.limits, place) }
+    if (not(isGroupBy(c.operator))) placed(rest, place, { ...sub, life: Expired })
+    else if (not(isCounted(sub))) rest
+    else {
+      val late = {
+        ...placed(rest, place, { ...sub, late: true }),
+        usedUp: c.usedUp + (if (c.operator == GroupBy) 1 else 0),
       }
-      else if (g.nextElemOwner == i) withoutHeldElement(open)
-      else withDemand(pulledIfNeeded(open), i, true)
-    settled(if (g.upstreamClosed and served.nextElemOwner != i) triedToComplete(slotClosed(served, i)) else served)
-
-  pure def splitPulled(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    val takesFirst = slot(g, i) == SUB_FIRST_PENDING
-    val open = timerCancelled(withSlot(g, i, SUB_ACTIVE), i)
-    val served =
-      if (takesFirst) { ...open, keepGoing: false }
-      else if (g.nextElemOwner == i) withoutHeldElement(open)
-      else withDemand(pulledIfNeeded(open), i, true)
-    if (g.upstreamClosed and served.nextElemOwner == -1) completed(withSlot(served, i, SUB_CLOSED)) else served
-
-  action substreamPullDeliversPending: bool = all {
-    s.waiting == -1,
-    val i =
-      if (s.sub0 == SUB_FIRST_PENDING) 0
-      else if (s.sub1 == SUB_FIRST_PENDING) 1
-      else if (s.nextElemOwner != -1) s.nextElemOwner
-      else if (s.sub0 == SUB_ACTIVE and not(s.demand0)) 0
-      else 1
-    all {
-      slot(s, i) != SUB_CLOSED, not(demands(s, i)),
-      goesTo(SubstreamPullDeliversPending, if (s.opMode == 0) groupByPulled(s, i) else splitPulled(s, i)),
-    },
-  }
-
-  // `:560-566`: the consumer cancels a `groupBy` substream, which drops the element held for it.
-  pure def groupByCancelled(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    val rest = slotClosed(if (g.nextElemOwner == i) withoutHeldElement(g) else g, i)
-    val onlyWaiting = activeCount(rest) == 1 and rest.waiting != -1
-    if (g.downstreamClosed and (activeCount(rest) == 0 or onlyWaiting)) completed(rest)
-    else if (g.upstreamClosed) triedToComplete(rest)
-    else pulledIfNeeded(rest)
-
-  // `:719-727`: the cancellation of a split's substream under `Stop`.
-  pure def splitCancelled(raw: Stage, at: int): Stage =
-    val g = raw
-    val i = at
-    completed(timerCancelled(withSlot(if (g.nextElemOwner == i) withoutHeldElement(g) else g, i, SUB_CLOSED), i))
-
-  // Slot 1 first, so that slot 0 can hold an element meanwhile.
-  action substreamCancel: bool = all {
-    s.waiting == -1 or s.downstreamClosed, s.opMode == 0 or s.eagerCancel,
-    val i = if (s.sub1 != SUB_CLOSED and s.waiting != 1) 1 else 0
-    all {
-      slot(s, i) != SUB_CLOSED, slot(s, i) != SUB_TIMED_OUT, s.waiting != i,
-      goesTo(SubstreamCancel, if (s.opMode == 0) groupByCancelled(s, i) else splitCancelled(s, i)),
-    },
-  }
-
-  // `onTimer` (`:511-520`, `:683`): the earliest timer fires. For GroupBy, the stage forgets the
-  // active substream of its key (keeping any held element and without pulling `in`). For Split,
-  // only the source of the substream times out. Nothing else changes.
-  pure def timedOut(raw: Stage): Stage =
-    val g = raw
-    val i = g.timer0
-    val rest = withTimers(g, g.timer1, g.timer2, NO_TIMER)
-    if (g.opMode != 0) withSlot(rest, i, SUB_TIMED_OUT)
-    else if (i == RETIRED or not(isActive(g, i))) rest
-    else if (g.upstreamClosed) triedToComplete(forgot(rest, i))
-    else forgot(rest, i)
-
-  // Only the stage books timers, so without one nothing happens.
-  action subscriptionTimeout: bool = all { s.booked > 0, goesTo(SubscriptionTimeout, timedOut(s)) }
-
-  // Much time passes while no timer is booked.
-  action longWait: bool = all { s.booked == 0, goesTo(LongWait, s) }
-
-  // `:464`: the completion waits for first elements and the held element.
-  action onUpstreamFinish: bool = all {
-    not(s.upstreamClosed), s.waiting == -1,
-    val after = triedToComplete({ ...s, keepGoing: true, parentInPulled: false, upstreamClosed: true })
-    goesTo(OnUpstreamFinish, after),
-  }
-
-  // `:466`, `:637-640`: the open substreams outlive `out`. A split keeps going only for a first element.
-  action onMasterDownstreamCancel: bool = all {
-    not(s.downstreamClosed), s.waiting == -1,
-    goesTo(OnMasterDownstreamCancel,
-      if (activeCount(s) == 0) completed(s)
-      else { ...s, keepGoing: s.opMode == 0 or s.keepGoing, outPulled: false, downstreamClosed: true }),
-  }
-
-  action onUpstreamFailureAbort: bool = all { not(s.upstreamClosed), goesTo(OnUpstreamFailureAbort, failed(s)) }
-
-  action step: bool = any {
-    configureSplitEagerCancel,
-    configureSplitAfter,
-    enableRecreationMode,
-    openSubstream,
-    openSubstreamWithoutDemand,
-    downstreamTakesWaiting,
-    splitRolloverToNextSubstream,
-    resumeSkipOnError,
-    holdNextElementBackpressure,
-    elementReachesItsSubstream,
-    substreamPullDeliversPending,
-    substreamCancel,
-    subscriptionTimeout,
-    longWait,
-    onUpstreamFinish,
-    onMasterDownstreamCancel,
-    onUpstreamFailureAbort,
-  }
-
-  val budgetNeverExceeded =
-    not(s.overBudget) and (s.opMode == 0 implies activeCount(s) + s.closedSubstreams <= MAX_SUBSTREAMS)
-  val firstPushKeptAliveBeforeComplete =
-    s.lostFirstElements == 0 and (s.stageCompleted implies (activeCount(s) == 0 and s.nextElemOwner == -1))
-  // An element that the stage holds stays until its substream takes it or is cancelled, even when the
-  // substream is forgotten.
-  val heldElementHasAnOwner = and {
-    s.nextElemOwner != -1 implies slot(s, s.nextElemOwner) != SUB_CLOSED,
-    s.heldElements == (if (s.nextElemOwner == -1) 0 else 1),
-  }
-  val abortDrainsAllSubstreams =
-    s.stageFailed implies (activeCount(s) == 0 and s.nextElemOwner == -1 and s.booked == 0)
-  val noReentrantDoublePull = s.parentPullOverlapCount == 0
-  // A `groupBy` substream that downstream got and nobody pulled has a timer until the stage forgets it.
-  // A substream that was pulled has none.
-  pure def timersAreRight(raw: Stage, at: int): bool =
-    val g = raw
-    val i = at
-    val booked = one(g.timer0 == i) + one(g.timer1 == i) + one(g.timer2 == i)
-    and {
-      slot(g, i) == SUB_FIRST_PENDING and isActive(g, i) and g.waiting != i implies booked == 1,
-      slot(g, i) == SUB_ACTIVE or slot(g, i) == SUB_TIMED_OUT implies booked == 0,
+      if (c.senderOver) triedToComplete(late) else late
     }
-  val onlyAnUnusedHandleHasATimer = timersAreRight(s, 0) and timersAreRight(s, 1)
-  // `:683`: the timeout of a split neither frees the stage for another substream nor ends it.
-  val splitTimeoutKeepsTheStage =
-    (lastAction == SubscriptionTimeout and s.opMode != 0) implies
-      (s.sub0 == SUB_TIMED_OUT and s.keepGoing and not(s.parentInPulled) and not(s.stageCompleted))
-
-  val invariant = and {
-    budgetNeverExceeded,
-    firstPushKeptAliveBeforeComplete,
-    heldElementHasAnOwner,
-    abortDrainsAllSubstreams,
-    noReentrantDoublePull,
-    onlyAnUnusedHandleHasATimer,
-    splitTimeoutKeepsTheStage,
   }
 
-  // What every running stage keeps to, strong enough that one step proves it for the next state.
-  pure def slotIsSound(raw: Stage, at: int): bool =
-    val g = raw
-    val i = at
-    val booked = g.timer0 == i or g.timer1 == i or g.timer2 == i
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464
+  pure def afterSenderCompletes(c: Contract): Contract = triedToComplete({ ...c, asked: false, senderOver: true })
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462
+  pure def afterSenderFails(c: Contract): Contract = ended(c, Failed)
+
+  // Also `StreamOfStreams.scala:637-640`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:466
+  pure def afterReceiverCancels(c: Contract): Contract =
+    triedToCancel({ ...c, outAsked: false, receiverOver: true })
+
+  // No more substreams than `maxSubstreams` allows, and keys that are used up count.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:481-486
+  pure def budgetHolds(c: Contract): bool =
+    c.usedUp >= 0 and (isGroupBy(c.operator) implies countedPlaces(c) + c.usedUp <= BUDGET)
+
+  // Nobody asks the sender while something waits, and what waits belongs to a substream.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:443-444
+  pure def waitingHolds(c: Contract): bool = and {
+    c.asked implies not(isOneHeld(c) or isOneWaiting(c) or c.senderOver),
+    not(isOneHeld(c) and isOneWaiting(c)),
+    not(c.first.backlog and c.second.backlog),
+    isOneWaiting(c) implies not(c.outAsked),
+    c.first.backlog implies (c.first.life == Unused or c.first.life == Fed),
+    c.second.backlog implies (c.second.life == Unused or c.second.life == Fed),
+  }
+
+  // The limit runs from the moment the receiver gets a substream until its consumer asks.
+  // Also `StreamOfStreams.scala:544-545`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:447-449
+  pure def limitHolds(c: Contract, place: int): bool = {
+    val sub = at(c, place)
+    val runs = isLimited(c.limits, place)
     and {
-      demands(g, i) implies (slot(g, i) == SUB_ACTIVE and g.nextElemOwner != i),
-      isForgotten(g, i) implies (g.opMode == 0 and slot(g, i) != SUB_CLOSED),
-      hasJustStarted(g, i) implies (g.opMode == 0 and slot(g, i) == SUB_FIRST_PENDING),
-      // Without recreation a timer goes with the first pull, the timeout or the end of its substream.
-      booked and not(g.allowRecreation) implies (slot(g, i) == SUB_FIRST_PENDING and isActive(g, i) and g.waiting != i),
-      timersAreRight(g, i),
+      sub.life == Unused and not(sub.late) implies runs,
+      sub.life == Fed or sub.life == Asking or sub.life == Expired implies not(runs),
+      runs and c.operator != GroupByRecreating implies (sub.life == Unused and not(sub.late)),
     }
-  pure def timersAreSound(g: Stage): bool = and {
-    g.timer0 == NO_TIMER implies g.timer1 == NO_TIMER,
-    g.timer1 == NO_TIMER implies g.timer2 == NO_TIMER,
-    g.timer0 == g.timer1 implies (g.timer0 == NO_TIMER or g.timer0 == RETIRED),
-    g.timer2 == NO_TIMER,
-    // Each key that is used up left one timer at most.
-    if (g.allowRecreation) g.timer0 != RETIRED and g.timer1 != RETIRED
-    else one(g.timer0 == RETIRED) + one(g.timer1 == RETIRED) + one(g.forgotten0) + one(g.forgotten1)
-      <= g.closedSubstreams,
   }
-  // The ranges that `anySoundStage` draws from, so that every step stays within them.
-  pure def isInRange(g: Stage): bool = and {
-    0.to(2).contains(g.opMode), 0.to(3).contains(g.sub0), 0.to(3).contains(g.sub1),
-    0.to(MAX_SUBSTREAMS).contains(g.closedSubstreams), 0.to(4).contains(g.splitRolloverCount),
-    (-1).to(1).contains(g.nextElemOwner), (-1).to(1).contains(g.waiting), g.cancelledStarts >= 0,
-    NO_TIMER.to(RETIRED).contains(g.timer0), NO_TIMER.to(RETIRED).contains(g.timer1),
-    g.booked == one(g.timer0 != NO_TIMER) + one(g.timer1 != NO_TIMER) + one(g.timer2 != NO_TIMER),
-  }
-  pure def isSound(raw: Stage): bool =
-    val g = raw
-    and {
-      isInRange(g),
-      slotIsSound(g, 0), slotIsSound(g, 1), timersAreSound(g),
-      g.waiting != -1 implies and {
-        g.opMode == 0, slot(g, g.waiting) == SUB_FIRST_PENDING, g.nextElemOwner == -1,
-        // Only the older timer of a key that came back can reach a substream that waits for `out`.
-        hasJustStarted(g, g.waiting), isForgotten(g, g.waiting) implies g.allowRecreation,
-      },
-      g.nextElemOwner != -1 implies (slot(g, g.nextElemOwner) == SUB_ACTIVE
-        or (g.opMode == 0 and slot(g, g.nextElemOwner) == SUB_FIRST_PENDING)),
-      g.allowRecreation implies (g.opMode == 0 and g.closedSubstreams == 0),
-      g.eagerCancel implies g.opMode == 1,
-      g.opMode != 0 implies and {
-        g.sub1 == SUB_CLOSED, g.closedSubstreams == 0, g.cancelledStarts == 0,
-        g.booked == one(g.sub0 == SUB_FIRST_PENDING and g.waiting != 0),
-        // The stage waits for the first pull (`:669`, `:706-717`), also after the timeout.
-        firstPushCount(g) == 1 implies g.keepGoing and not(g.parentInPulled),
-      },
-      g.opMode == 0 implies g.sub0 != SUB_TIMED_OUT and g.sub1 != SUB_TIMED_OUT,
-      g.opMode == 0 implies activeCount(g) + g.closedSubstreams <= MAX_SUBSTREAMS,
+
+  // A split has one substream at a time, and rests until its first element is taken, also when the
+  // substream has expired.
+  // Also `StreamOfStreams.scala:683`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:617-635
+  pure def splitHolds(c: Contract): bool =
+    if (isGroupBy(c.operator)) c.first.life != Expired and c.second.life != Expired
+    else and {
+      c.second == VACANT,
+      not(c.first.late or c.first.backlog or c.first.delayed),
+      c.usedUp == 0,
+      isUntouched(c.first) implies not(c.asked),
     }
-  val soundWhileRunning = not(s.stageCompleted) and not(s.stageFailed) implies isSound(s)
 
-  // Starts from the real initial state or from any sound running stage, for the module below.
-  action anySoundStage: bool = {
-    nondet opMode = 0.to(2).oneOf()
-    nondet sub0 = 0.to(3).oneOf()
-    nondet sub1 = 0.to(3).oneOf()
-    nondet closedSubstreams = 0.to(MAX_SUBSTREAMS).oneOf()
-    nondet nextElemOwner = (-1).to(1).oneOf()
-    nondet waiting = (-1).to(1).oneOf()
-    nondet timer0 = (-1).to(RETIRED).oneOf()
-    nondet timer1 = (-1).to(RETIRED).oneOf()
-    nondet timer2 = (-1).to(RETIRED).oneOf()
-    nondet cancelledStarts = Int.oneOf()
-    nondet splitRolloverCount = 0.to(4).oneOf()
-    nondet allowRecreation = Bool.oneOf()
-    nondet eagerCancel = Bool.oneOf()
-    nondet demand0 = Bool.oneOf()
-    nondet demand1 = Bool.oneOf()
-    nondet forgotten0 = Bool.oneOf()
-    nondet forgotten1 = Bool.oneOf()
-    nondet justStarted0 = Bool.oneOf()
-    nondet justStarted1 = Bool.oneOf()
-    nondet keepGoing = Bool.oneOf()
-    nondet parentInPulled = Bool.oneOf()
-    nondet outPulled = Bool.oneOf()
-    nondet upstreamClosed = Bool.oneOf()
-    nondet downstreamClosed = Bool.oneOf()
-    val candidate = withTimers({
-      ...INITIAL, opMode: opMode, sub0: sub0, sub1: sub1, closedSubstreams: closedSubstreams,
-      nextElemOwner: nextElemOwner, waiting: waiting, cancelledStarts: cancelledStarts,
-      splitRolloverCount: splitRolloverCount, allowRecreation: allowRecreation, eagerCancel: eagerCancel,
-      demand0: demand0, demand1: demand1, forgotten0: forgotten0, forgotten1: forgotten1,
-      justStarted0: justStarted0, justStarted1: justStarted1, keepGoing: keepGoing,
-      parentInPulled: parentInPulled, outPulled: outPulled, upstreamClosed: upstreamClosed,
-      downstreamClosed: downstreamClosed, heldElements: one(nextElemOwner != -1),
-    }, timer0, timer1, timer2)
-    all { isSound(candidate), lastAction' = Init, s' = candidate }
+  // The stream goes on behind the sender only for an element that somebody may still take, and nothing is
+  // left of it afterwards.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-428
+  pure def endHolds(c: Contract): bool =
+    if (c.stream == Running) (c.senderOver implies (isOneHeld(c) or isUntouched(c.first) or isUntouched(c.second)))
+    else and {
+      c.first == VACANT, c.second == VACANT, c.limits == NoLimit,
+      not(c.asked), not(c.outAsked), c.senderOver, c.receiverOver,
+    }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:385-575
+  pure def contractHolds(c: Contract): bool = and {
+    budgetHolds(c), waitingHolds(c), limitHolds(c, 0), limitHolds(c, 1), splitHolds(c), endHolds(c),
   }
-
-  // A is pulled, B opens, A holds an element, B is cancelled, and A still delivers its element.
-  run groupByBudgetAndBackpressureTest =
-    init.then(openSubstream).then(substreamPullDeliversPending).then(resumeSkipOnError).then(openSubstream)
-      .then(holdNextElementBackpressure).then(substreamCancel)
-      .expect(invariant and s.sub0 == SUB_ACTIVE and s.sub1 == SUB_CLOSED and s.nextElemOwner == 0)
-      .then(onUpstreamFinish).then(substreamPullDeliversPending)
-      .expect(and {
-        invariant, isValidMaxSubstreams(2), not(isValidMaxSubstreams(0)), not(canOpenSubstream(2, 0, 2)),
-        s.stageCompleted,
-      })
-
-  run groupByRecreationAndMasterCancelTest =
-    init.then(enableRecreationMode).then(openSubstream).then(substreamCancel).then(openSubstream)
-      .then(onMasterDownstreamCancel).then(substreamCancel)
-      .expect(and {
-        invariant, nextClosedAfterSubstreamClose(0, true) == 0, nextClosedAfterSubstreamClose(0, false) == 1,
-        s.closedSubstreams == 0, s.stageCompleted,
-      })
-
-  run splitAfterRolloverBeyondMaxTest =
-    init.then(configureSplitAfter).then(openSubstream).then(substreamPullDeliversPending)
-      .then(splitRolloverToNextSubstream).then(substreamPullDeliversPending)
-      .then(splitRolloverToNextSubstream).then(substreamPullDeliversPending)
-      .then(splitRolloverToNextSubstream).then(substreamPullDeliversPending)
-      .then(onUpstreamFinish)
-      .expect(invariant and s.splitRolloverCount == 3 and s.closedSubstreams == 0 and s.stageCompleted)
-
-  run splitEagerCancelAndAbortTest =
-    init.then(configureSplitEagerCancel).then(openSubstream).then(substreamCancel)
-      .expect(invariant and s.stageCompleted)
-
-  run groupByOverMaxFailsTest =
-    init.then(openSubstream).then(openSubstream).then(openSubstream).expect(invariant and s.stageFailed)
-
-  // Without recreation, the keys of closed substreams use up the budget too.
-  run closedKeysCountAgainstTheBudgetTest =
-    init.then(openSubstream).then(substreamCancel).then(openSubstream).then(substreamCancel)
-      .expect(invariant and s.closedSubstreams == 2)
-      .then(openSubstream).expect(invariant and s.stageFailed)
-
-  run upstreamFailureAbortsSubstreamsTest =
-    init.then(openSubstream).then(onUpstreamFailureAbort).expect(invariant and s.stageFailed)
-
-  run finishWaitsForTheFirstElementTest =
-    init.then(openSubstream).then(onUpstreamFinish)
-      .expect(invariant and not(s.stageCompleted) and s.keepGoing and s.booked == 1)
-
-  // The stage forgets the substream but still holds its element, so `in` waits. The consumer that comes
-  // late gets both elements, and then its key is closed.
-  run timeoutOfAnUnusedSubstreamTest =
-    init.then(openSubstream).then(holdNextElementBackpressure).expect(not(s.parentInPulled) and s.booked == 1)
-      .then(subscriptionTimeout)
-      .expect(invariant and s.forgotten0 and not(s.forgotten1) and s.nextElemOwner == 0 and not(s.parentInPulled) and s.booked == 0)
-      .then(substreamPullDeliversPending).then(substreamPullDeliversPending)
-      .expect(invariant and s.sub0 == SUB_ACTIVE and s.nextElemOwner == -1 and not(s.parentInPulled))
-      .then(substreamPullDeliversPending).expect(invariant and s.parentInPulled)
-
-  // The consumer of a forgotten substream cancels it, and the stage drops the held element.
-  run cancelAfterTheTimeoutFreesTheStageTest =
-    init.then(openSubstream).then(holdNextElementBackpressure).then(subscriptionTimeout).then(substreamCancel)
-      .expect(invariant and s.sub0 == SUB_CLOSED and s.closedSubstreams == 1 and s.parentInPulled)
-
-  // Each substream has a timer of its own, and a pull ends only its own timer.
-  run timersAreIndependentTest =
-    init.then(openSubstream).then(openSubstream).expect(s.booked == 2)
-      .then(substreamPullDeliversPending).expect(s.booked == 1)
-      .then(subscriptionTimeout).expect(invariant and s.sub0 == SUB_ACTIVE and s.forgotten1 and not(s.forgotten0))
-      .then(longWait).expect(invariant and s.sub0 == SUB_ACTIVE)
-
-  // The timer runs from the push of the handle, not from the opening of the substream.
-  run waitingSubstreamHasNoTimerTest =
-    init.then(openSubstream).then(substreamPullDeliversPending).then(substreamPullDeliversPending)
-      .then(openSubstreamWithoutDemand).then(longWait).expect(s.waiting == 1 and s.booked == 0)
-      .then(downstreamTakesWaiting).expect(s.booked == 1)
-      .then(subscriptionTimeout).expect(invariant and s.sub0 == SUB_ACTIVE and s.forgotten1 and not(s.forgotten0))
-
-  run timeoutCompletesAFinishedStreamTest =
-    init.then(openSubstream).then(onUpstreamFinish).expect(not(s.stageCompleted))
-      .then(subscriptionTimeout).expect(invariant and s.stageCompleted)
-
-  // A timeout does not cancel the stage, although nobody listens any more. The end of `in` completes it.
-  run timeoutLeavesAnAbandonedStageTest =
-    init.then(openSubstream).then(onMasterDownstreamCancel).then(subscriptionTimeout)
-      .expect(invariant and not(s.stageCompleted) and s.forgotten0 and not(s.forgotten1))
-      .then(onUpstreamFinish).expect(invariant and s.stageCompleted)
-
-  // A cancellation before the first pull leaves the timer, which then finds no substream.
-  run timerOutlivesACancelledSubstreamTest =
-    init.then(openSubstream).then(substreamCancel).expect(s.booked == 1)
-      .then(subscriptionTimeout).expect(invariant and s.booked == 0 and s.closedSubstreams == 1)
-
-  // That timer forgets a new substream of the same key that still waits for `out`. Its own timer then
-  // finds nothing, and its consumer still gets the first element.
-  run oldTimerHitsARecreatedSubstreamTest =
-    init.then(enableRecreationMode).then(openSubstream).then(substreamCancel).then(openSubstreamWithoutDemand)
-      .expect(s.booked == 1 and s.waiting == 0)
-      .then(subscriptionTimeout).expect(invariant and s.forgotten0 and not(s.forgotten1) and s.waiting == 0)
-      .then(downstreamTakesWaiting).then(subscriptionTimeout).then(substreamPullDeliversPending)
-      .expect(invariant and s.sub0 == SUB_ACTIVE and s.forgotten0 and not(s.forgotten1))
-
-  // The handover of a new substream books the timer of its key anew.
-  run recreatedSubstreamReplacesTheTimerTest =
-    init.then(enableRecreationMode).then(openSubstream).then(substreamCancel).then(openSubstream)
-      .expect(invariant and s.booked == 1)
-      .then(subscriptionTimeout).expect(invariant and s.forgotten0 and not(s.forgotten1) and s.booked == 0)
-
-  // `firstPushCounter` still counts a forgotten substream: a finished stream waits for its consumer.
-  run forgottenFirstElementDelaysTheCompletionTest =
-    init.then(openSubstream).then(substreamPullDeliversPending).then(openSubstream).then(subscriptionTimeout)
-      .then(onUpstreamFinish).expect(invariant and not(s.stageCompleted) and s.forgotten1 and not(s.forgotten0))
-      .then(substreamPullDeliversPending).expect(invariant and s.stageCompleted)
-
-  // A key that comes after `out` was cancelled waits for good, and the stage stops with the last other
-  // substream.
-  run waitingSubstreamDoesNotKeepAnAbandonedStageTest =
-    init.then(openSubstream).then(substreamPullDeliversPending).then(substreamPullDeliversPending)
-      .then(onMasterDownstreamCancel).then(openSubstreamWithoutDemand)
-      .expect(invariant and s.waiting == 1 and not(s.stageCompleted))
-      .then(substreamCancel).expect(invariant and s.stageCompleted)
-
-  // After the end of `in`, the pulled substream ends with its element, and the stage completes when it
-  // forgets the other one.
-  run finishedStreamClosesEachSubstreamTest =
-    init.then(openSubstream).then(openSubstream).then(onUpstreamFinish).then(substreamPullDeliversPending)
-      .expect(invariant and s.sub0 == SUB_CLOSED and s.sub1 == SUB_FIRST_PENDING and s.booked == 1)
-      .then(subscriptionTimeout).expect(invariant and s.stageCompleted)
-
-  run cancelDropsTheHeldElementTest =
-    init.then(openSubstream).then(substreamPullDeliversPending).then(holdNextElementBackpressure)
-      .expect(not(s.parentInPulled))
-      .then(substreamCancel).expect(invariant and s.sub0 == SUB_CLOSED and s.parentInPulled)
-
-  // The substream of a split times out. `in` gets no pull, and neither the end of `in` nor that of `out`
-  // ends the stage, which still waits for the first pull.
-  run splitWhenSubstreamTimeoutTest =
-    init.then(configureSplitEagerCancel).then(openSubstream)
-      .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING and s.keepGoing)
-      .then(subscriptionTimeout).then(longWait)
-      .expect(invariant and s.booked == 0 and s.sub0 == SUB_TIMED_OUT and s.keepGoing and not(s.parentInPulled))
-      .then(onUpstreamFinish).expect(invariant and not(s.stageCompleted) and s.keepGoing)
-      .then(onMasterDownstreamCancel).expect(invariant and not(s.stageCompleted) and s.keepGoing)
-
-  run splitAfterSubstreamTimeoutTest =
-    init.then(configureSplitAfter).then(openSubstream).then(onUpstreamFinish).then(subscriptionTimeout)
-      .expect(invariant and s.sub0 == SUB_TIMED_OUT and not(s.stageCompleted) and s.keepGoing)
-
-  // Only a failure of `in` ends the stage then.
-  run splitFailsAfterTheTimeoutTest =
-    init.then(configureSplitAfter).then(openSubstream).then(subscriptionTimeout).then(onUpstreamFailureAbort)
-      .expect(invariant and s.stageFailed and not(s.keepGoing))
-
-  // Witness for BugSplitTimeoutReleasesTheStage: no `expect`, so that the broken spec runs to its end.
-  run splitTimeoutWitnessTest =
-    init.then(configureSplitEagerCancel).then(openSubstream).then(subscriptionTimeout)
-
-  // Witness for BugSplitHasNoTimer: opens a split substream and pulls it without intermediate expect.
-  run splitOpenAndPullTest =
-    init.then(configureSplitEagerCancel).then(openSubstream).then(substreamPullDeliversPending)
-
-  // The demand of a second substream finds `in` already pulled.
-  run doublePullTest =
-    init.then(openSubstream).then(openSubstream)
-      .then(substreamPullDeliversPending).then(substreamPullDeliversPending)
-      .then(substreamPullDeliversPending).expect(s.parentInPulled and s.demand0 and not(s.demand1))
-      .then(substreamPullDeliversPending).expect(invariant and s.demand0 and s.demand1)
-
-  run elementReachesItsSubstreamTest =
-    init.then(openSubstream).then(substreamPullDeliversPending).then(substreamPullDeliversPending)
-      .then(elementReachesItsSubstream).expect(invariant and not(s.demand0 or s.demand1) and not(s.parentInPulled))
-      .then(substreamPullDeliversPending).expect(s.parentInPulled)
-      .then(elementReachesItsSubstream).expect(invariant and not(s.demand0 or s.demand1))
 }
 
-// `quint verify` runs this module. One step from any sound stage covers traces of every length.
-module substream_groupby_split_induction {
-  import substream_groupby_split_contract as stage
+module substream_groupby_split_contract {
+  import substream_groupby_split_rules.*
 
-  action init = any { stage::init, stage::anySoundStage }
-  action step = stage::step
-  val invariant = stage::invariant and stage::soundWhileRunning
+  // fraktor-added: bound of the elements that the sender gives in one run of the model.
+  pure val MAX_GIVEN = 6
+
+  // What the strategy answers when the key function or the predicate fails, or a key is one too many.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:487-494
+  type Strategy = Stop | Resume
+
+  // What the key function or the predicate says about an element: a key without a substream, or the first
+  // element of a split; the key of the substream with this number; an exception; or a split.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:281-323
+  type Given = Opens | For({ index: int }) | Fails | Separates
+
+  // fraktor-added: how the sender ended, by itself or not.
+  type Sender = Sending | Completing | Failing | Cancelled
+
+  // `GotLateFailure`: the receiver asked while an element waited for a late substream.
+  // Also `FlowGroupBySpec.scala:338-356`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:452-454
+  type Receiver = Receiving | Left | GotCompletion | GotKeyFailure | GotTooMany | GotSenderFailure | GotLateFailure
+
+  // `Unopened`: nobody has run the source yet. The others say what its consumer did or saw.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala:314-327
+  type Consumer =
+    | Unopened
+    | Consuming
+    | Gone
+    | SawCompletion
+    | SawKeyFailure
+    | SawTooMany
+    | SawSenderFailure
+    | SawLateFailure
+    | SawTimeout
+
+  // A substream that the receiver got. An element is the number that the sender gave it. `due`: elements
+  // that wait for the consumer. `fate`: what a consumer sees now, also before it runs the source.
+  // Also `StreamOfStreams.scala:895-990`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:524-528
+  type Substream = { place: int, due: List[int], got: List[int], fate: Consumer, consumer: Consumer }
+
+  // fraktor-added: one record for the promises of the stream and for what its neighbours did and saw.
+  type State = {
+    stage: Contract,
+    strategy: Strategy,
+    given: int,
+    sender: Sender,
+    receiver: Receiver,
+    substreams: List[Substream],
+  }
+
+  // fraktor-added: the step that a replay plays.
+  type Action =
+    | Start({ operator: Operator, strategy: Strategy })
+    | ReceiverAsks
+    | ReceiverCancels
+    | SenderGives({ element: Given })
+    | SenderCompletes
+    | SenderFails
+    | ConsumerAsks({ index: int })
+    | ConsumerCancels({ index: int })
+    | LimitRunsOut({ index: int })
+    | TimePasses
+    | Idle
+
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // fraktor-added: names the step for the replay.
+  var lastAction: Action
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:402-411
+  pure def initialOf(operator: Operator, strategy: Strategy): State =
+    { stage: fresh(operator), strategy: strategy, given: 0, sender: Sending, receiver: Receiving, substreams: [] }
+
+  // fraktor-added: the end of a substream, which a consumer sees once it has run the source.
+  pure def finished(sub: Substream, end: Consumer): Substream =
+    if (sub.fate != Consuming) sub
+    else { ...sub, due: [], fate: end, consumer: if (sub.consumer == Consuming) end else sub.consumer }
+
+  // What the neighbours see when the promises change to `coming`. If the stream ends there, the receiver
+  // sees `how` and every consumer `end`, also the one of a late substream.
+  // Also `GraphStage.scala:957-1000`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:438-441
+  pure def shows(s: State, coming: Contract, how: Receiver, end: Consumer): State = {
+    val stops = coming.stream != Running
+    {
+      ...s,
+      stage: coming,
+      sender: if (stops and s.sender == Sending) Cancelled else s.sender,
+      receiver: if (stops and s.receiver == Receiving) how else s.receiver,
+      substreams: s.substreams.foldl([], (seen, sub) => {
+        val now = at(coming, sub.place)
+        seen.append(
+          if (stops) finished(sub, end)
+          else if (now.life == Vacant) finished(sub, SawCompletion)
+          else if (now.life == Expired) finished(sub, SawTimeout)
+          else sub
+        )
+      }),
+    }
+  }
+
+  // The receiver gets the substream at `place`, whose first element is the last one that the sender gave.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:496-503
+  pure def handedOver(s: State, place: int): State = {
+    ...s,
+    substreams: s.substreams.append(
+      { place: place, due: [s.given], got: [], fate: Consuming, consumer: Unopened }
+    ),
+  }
+
+  // fraktor-added: changes the substream with one number.
+  pure def changed(s: State, index: int, change: Substream => Substream): State =
+    { ...s, substreams: s.substreams.replaceAt(index, change(s.substreams[index])) }
+
+  // An element opens a substream, which the receiver gets if it has asked. One key too many ends the
+  // stream unless the strategy resumes.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:481-503
+  pure def openedBy(s: State): State = {
+    val coming = afterSenderGives(s.stage, NewKey, s.strategy == Resume)
+    val shown = shows(s, coming, GotTooMany, SawTooMany)
+    val place = if (s.stage.first.life == Vacant) 0 else 1
+    if (s.stage.outAsked and not(coming.outAsked) and coming.stream == Running) handedOver(shown, place) else shown
+  }
+
+  // An element of a key that the receiver has got a substream for. It is dropped when the key is used up.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:472-480
+  pure def givenTo(s: State, index: int): State = {
+    val sub = s.substreams[index]
+    if (sub.fate != Consuming) { ...s, stage: afterSenderGives(s.stage, UsedKey, false) }
+    else {
+      val place = at(s.stage, sub.place)
+      val told = { ...s, stage: afterSenderGives(s.stage, KeyOf(sub.place), false) }
+      if (place.late) told
+      else if (place.life == Asking) changed(told, index, old => { ...old, got: old.got.append(s.given) })
+      else changed(told, index, old => { ...old, due: old.due.append(s.given) })
+    }
+  }
+
+  // `splitWhen` gives the element to the next substream, and `splitAfter` to the present one.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:729-755
+  pure def separated(s: State): State = {
+    val last = s.substreams.length() - 1
+    val coming = afterSenderGives(s.stage, Splits, false)
+    val present = changed(s, last, sub => finished(
+      if (s.stage.operator == SplitAfter) { ...sub, got: sub.got.append(s.given) } else sub, SawCompletion))
+    val shown = { ...present, stage: coming }
+    if (s.stage.operator == SplitWhen and coming.first.life == Unused) handedOver(shown, 0) else shown
+  }
+
+  // fraktor-added: starts the stream with one of the operators and one strategy.
+  action start(operator: Operator, strategy: Strategy): bool = all {
+    state' = initialOf(operator, strategy),
+    lastAction' = Start({ operator: operator, strategy: strategy }),
+  }
+
+  // fraktor-added: every operator with every strategy.
+  action init: bool = {
+    nondet operator = Set(GroupBy, GroupByRecreating, SplitWhen, SplitAfter).oneOf()
+    nondet strategy = Set(Stop, Resume).oneOf()
+    start(operator, strategy)
+  }
+
+  // Also `StreamOfStreams.scala:629-635`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:445-460
+  action receiverAsks: bool = all {
+    state.receiver == Receiving,
+    not(state.stage.outAsked),
+    state' = {
+      val place = if (state.stage.first.life == Waiting) 0 else 1
+      val shown = shows(state, afterReceiverAsks(state.stage), GotLateFailure, SawLateFailure)
+      if (isOneWaiting(state.stage)) handedOver(shown, place) else shown
+    },
+    lastAction' = ReceiverAsks,
+  }
+
+  // Also `StreamOfStreams.scala:637-640`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:466
+  action receiverCancels: bool = all {
+    state.receiver == Receiving,
+    state' = shows({ ...state, receiver: Left }, afterReceiverCancels(state.stage), Left, SawCompletion),
+    lastAction' = ReceiverCancels,
+  }
+
+  // The guards leave out a newer substream of a key whose older one is late, and what
+  // `split_handover_contract.qnt` has.
+  // Also `StreamOfStreams.scala:642-655`, `StreamOfStreams.scala:729-755`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:468-495
+  action senderGives(element: Given): bool = all {
+    state.stage.asked,
+    state.given < MAX_GIVEN,
+    match element {
+      | Opens =>
+          if (isGroupBy(state.stage.operator)) or {
+            state.stage.first.life == Vacant,
+            state.stage.second.life == Vacant,
+            countedPlaces(state.stage) + state.stage.usedUp >= BUDGET,
+          } else state.stage.first.life == Vacant
+      | For(sub) => and {
+          sub.index < state.substreams.length(),
+          state.substreams[sub.index].fate == Consuming or state.stage.operator == GroupBy,
+          state.stage.operator == GroupByRecreating implies
+            not(at(state.stage, state.substreams[sub.index].place).late),
+        }
+      | Fails => isGroupBy(state.stage.operator) or state.stage.first.life != Vacant
+      | Separates => and {
+          not(isGroupBy(state.stage.operator)), state.stage.first.life != Vacant, state.receiver == Receiving,
+        }
+    },
+    state' = {
+      val taken = { ...state, given: state.given + 1 }
+      match element {
+        | Opens => openedBy(taken)
+        | For(sub) => givenTo(taken, sub.index)
+        | Fails =>
+            shows(taken, afterSenderGives(state.stage, BadKey, state.strategy == Resume), GotKeyFailure, SawKeyFailure)
+        | Separates => separated(taken)
+      }
+    },
+    lastAction' = SenderGives({ element: element }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464
+  action senderCompletes: bool = all {
+    state.sender == Sending,
+    state' = shows({ ...state, sender: Completing }, afterSenderCompletes(state.stage), GotCompletion, SawCompletion),
+    lastAction' = SenderCompletes,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462
+  action senderFails: bool = all {
+    state.sender == Sending,
+    state' = shows({ ...state, sender: Failing }, afterSenderFails(state.stage), GotSenderFailure, SawSenderFailure),
+    lastAction' = SenderFails,
+  }
+
+  // The consumer runs the source if it has not done so yet, and asks for one element. When the
+  // substream has ended meanwhile, it sees that end.
+  // Also `StreamOfStreams.scala:706-717`, `StreamOfStreams.scala:955-975`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:537-558
+  action consumerAsks(index: int): bool = all {
+    index < state.substreams.length(),
+    state.substreams[index].consumer == Unopened or (state.substreams[index].consumer == Consuming
+      and at(state.stage, state.substreams[index].place).life != Asking),
+    state' = {
+      val sub = state.substreams[index]
+      if (sub.fate != Consuming) changed(state, index, old => { ...old, consumer: old.fate })
+      else {
+        val served = changed(state, index, old => {
+          ...old,
+          consumer: Consuming,
+          due: if (old.due == []) [] else old.due.tail(),
+          got: if (old.due == []) old.got else old.got.append(old.due.head()),
+        })
+        shows(served, afterConsumerAsks(state.stage, sub.place), GotCompletion, SawCompletion)
+      }
+    },
+    lastAction' = ConsumerAsks({ index: index }),
+  }
+
+  // The strategy of a split decides about a cancelled substream, and here it stops.
+  // Also `StreamOfStreams.scala:719-727`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:560-566
+  action consumerCancels(index: int): bool = all {
+    index < state.substreams.length(),
+    state.substreams[index].fate == Consuming,
+    isGroupBy(state.stage.operator) or state.strategy == Stop,
+    state' = {
+      val left = changed(state, index, old => { ...old, due: [], fate: Gone, consumer: Gone })
+      shows(left, afterConsumerCancels(state.stage, state.substreams[index].place), GotCompletion, SawCompletion)
+    },
+    lastAction' = ConsumerCancels({ index: index }),
+  }
+
+  // The subscription timeout is over, counted from the moment the receiver got the substream `index`. It
+  // is the last substream that the receiver got of its key.
+  // Also `StreamOfStreams.scala:683`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520
+  action limitRunsOut(index: int): bool = all {
+    state.stage.limits != NoLimit,
+    index < state.substreams.length(),
+    state.substreams[index].place == earliest(state.stage.limits),
+    state.substreams.indices().forall(i =>
+      i > index implies state.substreams[i].place != state.substreams[index].place),
+    state' = shows(state, afterTheLimit(state.stage), GotCompletion, SawCompletion),
+    lastAction' = LimitRunsOut({ index: index }),
+  }
+
+  // Much time passes while no limit runs, and nobody sees a difference.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:544-545
+  action timePasses: bool = all {
+    state.stage.limits == NoLimit,
+    state.stage.stream == Running,
+    state' = state,
+    lastAction' = TimePasses,
+  }
+
+  // fraktor-added: nothing has to happen once the stream has ended, so a run of the model never blocks.
+  action idle: bool = all { state.stage.stream != Running, state' = state, lastAction' = Idle }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = {
+    nondet index = 0.to(MAX_GIVEN).oneOf()
+    nondet element = Set(Opens, For({ index: index }), Fails, Separates).oneOf()
+    any {
+      receiverAsks,
+      receiverCancels,
+      senderGives(element),
+      senderCompletes,
+      senderFails,
+      consumerAsks(index),
+      consumerCancels(index),
+      limitRunsOut(index),
+      timePasses,
+      idle,
+    }
+  }
+
+  // fraktor-added: the promises that an internal model has to keep as well.
+  val contractKept: bool = contractHolds(state.stage)
+
+  // Every neighbour sees the end of the stream at once.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-441
+  val theStreamEndsAsOne: bool = if (state.stage.stream == Running) and {
+    state.receiver == Receiving or state.receiver == Left,
+    state.sender == Sending or state.sender == Completing,
+  } else and {
+    state.receiver != Receiving,
+    state.sender != Sending,
+    state.substreams.indices().forall(i => state.substreams[i].fate != Consuming),
+  }
+
+  // An element that waits stays until its consumer takes it or cancels, also when the substream is late.
+  // Also `StreamOfStreams.scala:544-556`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520
+  val waitingElementsStay: bool = state.substreams.indices().forall(i => {
+    val sub = state.substreams[i]
+    val place = at(state.stage, sub.place)
+    sub.fate == Consuming implies and {
+      place.life != Vacant,
+      sub.due.length() == (if (isUntouched(place)) 1 else 0) + (if (place.backlog) 1 else 0),
+    }
+  })
+
+  // No consumer gets an element twice, or before one that the sender gave earlier.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:472-480
+  val elementsKeepTheirOrder: bool = state.substreams.indices().forall(i => {
+    val sequence = state.substreams[i].got.concat(state.substreams[i].due)
+    sequence.indices().forall(j => and {
+      sequence[j] <= state.given,
+      j > 0 implies sequence[j - 1] < sequence[j],
+    })
+  })
+
+  // The source of `groupBy` goes on working behind its limit. Only the one of a split fails.
+  // Also `StreamOfStreams.scala:683`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520
+  val onlyASplitFailsALateSource: bool = state.substreams.indices().forall(i =>
+    state.substreams[i].fate == SawTimeout implies not(isGroupBy(state.stage.operator)))
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:385-775
+  val invariant: bool = and {
+    contractKept, theStreamEndsAsOne, waitingElementsStay, elementsKeepTheirOrder, onlyASplitFailsALateSource,
+  }
+
+  // Each key has its substream, and an element that waits for one consumer blocks the other.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:103-139
+  run eachKeyHasItsSubstreamTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).expect(not(state.stage.asked) and invariant)
+    .then(consumerAsks(0)).expect(state.substreams[0].got == [1] and not(state.stage.asked) and invariant)
+    .then(consumerAsks(0)).expect(state.stage.asked and invariant)
+    .then(senderGives(For({ index: 0 }))).expect(state.substreams[0].got == [1, 2] and invariant)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(1)).then(consumerAsks(1))
+    .then(senderGives(For({ index: 0 })))
+    .expect(state.substreams[0].due == [4] and not(state.stage.asked) and invariant)
+    .then(consumerAsks(0)).then(senderCompletes)
+    .expect(state.substreams[0].got == [1, 2, 4] and state.receiver == GotCompletion and invariant)
+    .then(idle).expect(invariant)
+
+  // The sender rests while an element waits for one consumer, although another one asks.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:443-444
+  run waitingElementBlocksTheOtherConsumerTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens))
+    .then(consumerAsks(0)).then(consumerAsks(1)).then(receiverAsks).then(senderGives(For({ index: 1 })))
+    .then(consumerAsks(0)).expect(not(state.stage.asked) and state.substreams[1].due == [3] and invariant)
+    .then(consumerAsks(1)).expect(not(state.stage.asked) and state.substreams[1].got == [2, 3] and invariant)
+    .then(consumerAsks(1)).expect(state.stage.asked and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:164-181
+  run cancelledConsumerLeavesTheOthersTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0))
+    .then(consumerCancels(0)).expect(state.stage.asked and state.receiver == Receiving and invariant)
+    .then(consumerAsks(1)).then(senderCompletes)
+    .expect(state.substreams[1].got == [2] and state.receiver == GotCompletion and invariant)
+
+  // The cancellation drops the element that waits, and the sender is asked again.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:560-566
+  run cancellationDropsTheWaitingElementTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(For({ index: 0 })))
+    .expect(not(state.stage.asked) and invariant)
+    .then(consumerCancels(0)).expect(state.stage.asked and invariant)
+    .then(senderGives(For({ index: 0 }))).expect(state.stage.asked and state.substreams[0].got == [] and invariant)
+
+  // Also `FlowGroupBySpec.scala:325-336`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:183-194
+  run earlyCancellationEndsTheStreamTest = start(GroupBy, Stop)
+    .then(receiverCancels).expect(state.sender == Cancelled and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:196-202
+  run emptyStreamCompletesTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderCompletes).expect(state.receiver == GotCompletion and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:222-248
+  run senderFailureReachesTheConsumersTest = start(GroupBy, Resume)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(senderFails)
+    .expect(state.receiver == GotSenderFailure and state.substreams[0].consumer == SawSenderFailure and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:250-279
+  run keyFailureEndsTheStreamTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(consumerAsks(0))
+    .then(senderGives(Fails))
+    .expect(state.receiver == GotKeyFailure and state.substreams[0].consumer == SawKeyFailure and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:281-323
+  run keyFailureDropsTheElementTest = start(GroupBy, Resume)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(consumerAsks(0))
+    .then(senderGives(Fails)).expect(state.stage.asked and invariant)
+    .then(senderGives(For({ index: 0 }))).expect(state.substreams[0].got == [1, 3] and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:338-356
+  run oneKeyTooManyEndsTheStreamTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens))
+    .then(receiverAsks).then(consumerAsks(0)).then(senderGives(Opens))
+    .expect(state.receiver == GotTooMany and state.substreams[0].consumer == SawTooMany and invariant)
+    .then(consumerAsks(1)).expect(state.substreams[1].consumer == SawTooMany and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:358-371
+  run oneKeyTooManyIsDroppedTest = start(GroupBy, Resume)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens))
+    .then(receiverAsks).then(senderGives(Opens))
+    .expect(state.stage.asked and state.receiver == Receiving and state.substreams.length() == 2 and invariant)
+
+  // The keys of closed substreams count, and their elements are dropped.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:710-729
+  run closedKeysCountAgainstTheBudgetTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerCancels(0))
+    .then(senderGives(For({ index: 0 }))).expect(state.stage.asked and state.receiver == Receiving and invariant)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerCancels(1))
+    .then(senderGives(Opens)).expect(state.receiver == GotTooMany and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:498-524
+  run closedKeyComesBackTest = start(GroupByRecreating, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(consumerCancels(0))
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(1))
+    .expect(state.substreams[1].got == [2] and state.stage.usedUp == 0 and invariant)
+
+  // Without demand of the receiver the substream waits, and nobody asks the sender.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:414-443
+  run newSubstreamWaitsForTheReceiverTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(consumerAsks(0))
+    .then(senderGives(Opens)).expect(state.substreams.length() == 1 and not(state.stage.asked) and invariant)
+    .then(timePasses).then(receiverAsks).expect(state.substreams.length() == 2 and invariant)
+    .then(limitRunsOut(1)).then(consumerAsks(1)).expect(state.substreams[1].got == [2] and invariant)
+
+  // Two consumers wait, and the sender is asked once.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:445-496
+  run twoConsumersAskTheSenderOnceTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens))
+    .then(consumerAsks(0)).then(consumerAsks(1)).then(consumerAsks(0)).then(consumerAsks(1))
+    .expect(state.stage.asked and invariant)
+    .then(senderGives(For({ index: 1 })))
+    .expect(state.substreams[1].got == [2, 3] and not(state.stage.asked) and invariant)
+    .then(consumerAsks(1)).expect(state.stage.asked and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:526-564
+  run lastConsumerEndsTheStreamBehindTheReceiverTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens))
+    .then(receiverCancels).expect(state.sender == Sending and invariant)
+    .then(consumerCancels(0)).expect(state.sender == Sending and invariant)
+    .then(consumerCancels(1)).expect(state.sender == Cancelled and invariant)
+
+  // A key that comes when the receiver is gone waits for good, and ends with the last other substream.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:430-436
+  run newKeyBehindTheReceiverWaitsForGoodTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(consumerAsks(0)).then(receiverCancels)
+    .then(senderGives(Opens)).expect(state.sender == Sending and not(state.stage.asked) and invariant)
+    .then(consumerCancels(0)).expect(state.sender == Cancelled and invariant)
+
+  // The first element stays when the sender completes, and the substream ends behind it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala:373-384
+  run firstElementOutlivesTheSenderTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens)).then(senderCompletes)
+    .expect(state.receiver == Receiving and invariant)
+    .then(consumerAsks(1))
+    .expect(state.substreams[1].consumer == SawCompletion and state.receiver == Receiving and invariant)
+    .then(consumerAsks(0)).expect(state.substreams[0].got == [1] and state.receiver == GotCompletion and invariant)
+
+  // Behind both ends of the stream the first element that is taken ends it, and another one is lost.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:544-552
+  run firstElementEndsAnAbandonedStreamTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens))
+    .then(receiverCancels).then(senderCompletes).expect(state.stage.stream == Running and invariant)
+    .then(consumerAsks(0))
+    .expect(state.stage.stream == Completed and state.substreams[1].fate == SawCompletion and invariant)
+    .then(consumerAsks(1))
+    .expect(state.substreams[1].got == [] and state.substreams[1].consumer == SawCompletion and invariant)
+
+  // A substream that had to wait for the receiver keeps that stream.
+  // Also `StreamOfStreams.scala:549-551`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:505-507
+  run delayedSubstreamKeepsAnAbandonedStreamTest = start(GroupByRecreating, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerCancels(0))
+    .then(senderGives(Opens)).then(receiverAsks).then(receiverAsks).then(senderGives(Opens))
+    .then(receiverCancels).then(senderCompletes)
+    .then(consumerAsks(2)).expect(state.stage.stream == Running and state.substreams[2].got == [3] and invariant)
+    .then(consumerAsks(1)).expect(state.stage.stream == Completed and state.substreams[1].got == [2] and invariant)
+
+  // The first ask ends the limit, and time does no harm afterwards.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:544-545
+  run usedSubstreamHasNoLimitTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(timePasses).then(consumerAsks(0))
+    .then(senderGives(For({ index: 0 }))).expect(state.substreams[0].got == [1, 2] and invariant)
+
+  // Each substream has a limit of its own.
+  // Also `StreamOfStreams.scala:511-520`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:447-449
+  run limitsAreIndependentTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens))
+    .then(consumerAsks(0)).then(limitRunsOut(1)).then(timePasses).then(consumerAsks(0))
+    .then(senderGives(For({ index: 1 }))).expect(state.stage.asked and state.substreams[1].due == [2] and invariant)
+    .then(senderGives(For({ index: 0 }))).expect(state.substreams[0].got == [1, 4] and invariant)
+
+  // The consumer that comes late gets both elements. Until then the sender rests.
+  // Also `StreamOfStreams.scala:544-556`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520
+  run lateConsumerGetsWhatWaitedTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(For({ index: 0 })))
+    .then(limitRunsOut(0)).expect(not(state.stage.asked) and invariant)
+    .then(consumerAsks(0)).then(consumerAsks(0)).expect(state.substreams[0].got == [1, 2] and invariant)
+    .then(consumerAsks(0)).expect(state.stage.asked and invariant)
+    .then(senderGives(For({ index: 0 }))).expect(state.substreams[0].got == [1, 2] and state.stage.asked and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:560-566
+  run lateConsumerCancelsTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(For({ index: 0 })))
+    .then(limitRunsOut(0)).then(consumerCancels(0)).expect(state.stage.asked and state.stage.usedUp == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:452-454
+  run demandForALateSubstreamFailsTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverAsks).then(senderGives(Opens))
+    .then(consumerAsks(0)).then(consumerAsks(0)).then(senderGives(For({ index: 1 }))).then(limitRunsOut(1))
+    .then(receiverAsks)
+    .expect(state.receiver == GotLateFailure and state.substreams[0].consumer == SawLateFailure and invariant)
+
+  // The stage counts on a late substream no more, but its failure still reaches the consumer.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:957-1000
+  run senderFailureReachesALateConsumerTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(limitRunsOut(0)).then(consumerAsks(0)).then(senderFails)
+    .expect(state.substreams[0].got == [1] and state.substreams[0].consumer == SawSenderFailure and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520
+  run unusedSubstreamDoesNotKeepAFinishedStreamTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(senderCompletes).expect(state.receiver == Receiving and invariant)
+    .then(limitRunsOut(0)).expect(state.receiver == GotCompletion and invariant)
+    .then(consumerAsks(0)).expect(state.substreams[0].consumer == SawCompletion and invariant)
+
+  // The limit does not end a stream that nobody listens to. The sender does.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:511-520
+  run limitLeavesAnAbandonedStreamTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(receiverCancels).then(limitRunsOut(0))
+    .expect(state.sender == Sending and invariant)
+    .then(senderCompletes).expect(state.stage.stream == Completed and invariant)
+
+  // A late substream whose first element was not taken delays the completion while another one is there.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:423-428
+  run lateFirstElementDelaysTheCompletionTest = start(GroupBy, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(receiverAsks).then(senderGives(Opens))
+    .then(limitRunsOut(1)).then(senderCompletes).expect(state.receiver == Receiving and invariant)
+    .then(consumerAsks(1)).expect(state.substreams[1].got == [2] and state.receiver == GotCompletion and invariant)
+
+  // With recreation the limit of a cancelled substream runs on, and strikes the next one of its key while
+  // that one waits for the receiver.
+  // Also `StreamOfStreams.scala:511-520`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:529-535
+  run oldLimitStrikesTheNextSubstreamTest = start(GroupByRecreating, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerCancels(0)).then(senderGives(Opens))
+    .then(limitRunsOut(0)).expect(state.stage.first.late and invariant)
+    .then(receiverAsks).then(senderCompletes).expect(state.receiver == GotCompletion and invariant)
+
+  // The handover starts the limit of the key anew.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:447-449
+  run newSubstreamRestartsTheLimitTest = start(GroupByRecreating, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerCancels(0)).then(receiverAsks).then(senderGives(Opens))
+    .then(senderCompletes).then(limitRunsOut(1)).expect(state.receiver == GotCompletion and invariant)
+
+  // The source fails, the sender rests, and the completion of the sender does not end the stream.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala:314-327
+  run unusedSplitTimesOutTest = start(SplitWhen, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(limitRunsOut(0)).then(timePasses)
+    .expect(not(state.stage.asked) and invariant)
+    .then(senderCompletes).expect(state.receiver == Receiving and invariant)
+    .then(consumerAsks(0)).expect(state.substreams[0].consumer == SawTimeout and invariant)
+    .then(receiverCancels).expect(state.stage.stream == Running and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala:299-313
+  run senderFailureEndsATimedOutSplitTest = start(SplitAfter, Resume)
+    .then(receiverAsks).then(senderGives(Opens)).then(limitRunsOut(0)).then(senderFails)
+    .expect(state.receiver == GotSenderFailure and invariant)
+    .then(consumerAsks(0)).expect(state.substreams[0].consumer == SawTimeout and invariant)
+
+  // `splitWhen` puts the element that splits into the next substream, which has a limit of its own.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala:83-108
+  run splitWhenOpensTheNextSubstreamTest = start(SplitWhen, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(consumerAsks(0)).then(timePasses)
+    .then(receiverAsks).then(senderGives(Separates))
+    .expect(state.substreams[0].consumer == SawCompletion and state.substreams.length() == 2 and invariant)
+    .then(limitRunsOut(1)).then(consumerAsks(1)).expect(state.substreams[1].consumer == SawTimeout and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala:90-113
+  run splitAfterKeepsTheElementTest = start(SplitAfter, Resume)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(0)).then(consumerAsks(0))
+    .then(senderGives(Fails)).then(senderGives(For({ index: 0 }))).then(consumerAsks(0)).then(senderGives(Separates))
+    .expect(state.substreams[0].got == [1, 3, 4] and state.stage.asked and invariant)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerAsks(1)).then(senderCompletes)
+    .expect(state.substreams[1].got == [5] and state.receiver == GotCompletion and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala:389-398
+  run cancelledSplitEndsTheStreamTest = start(SplitWhen, Stop)
+    .then(receiverAsks).then(senderGives(Opens)).then(consumerCancels(0))
+    .expect(state.sender == Cancelled and state.receiver == GotCompletion and invariant)
 }

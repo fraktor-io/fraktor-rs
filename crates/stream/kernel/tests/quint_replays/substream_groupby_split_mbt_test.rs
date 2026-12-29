@@ -14,17 +14,37 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/substream_groupby_split_contract.qnt` over `GroupByStage` and `SplitStage`.
+//! Replays `specs/impl/substream_groupby_split_impl.qnt` over `GroupByStage` and `SplitStage`, whose timers
+//! and `keep_going` only their interpreter shows.
 
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
+use serde::Deserialize;
 
 use crate::{
-  mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
   substream_probe::{Item, Observation, Stage, SubstreamProbe},
 };
 
-const SPEC: &str = "specs/interface/substream_groupby_split_contract.qnt";
+const SPEC: &str = "specs/impl/substream_groupby_split_impl.qnt";
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag")]
+enum Operator {
+  GroupBy,
+  GroupByRecreating,
+  SplitWhen,
+  SplitAfter,
+}
+
+fn stage_of(operator: Operator) -> Stage {
+  match operator {
+    | Operator::GroupBy => Stage::GroupBy { recreation: false },
+    | Operator::GroupByRecreating => Stage::GroupBy { recreation: true },
+    | Operator::SplitWhen => Stage::SplitWhen,
+    | Operator::SplitAfter => Stage::SplitAfter,
+  }
+}
 
 struct Substreams(SubstreamProbe);
 
@@ -38,15 +58,12 @@ impl ReplayDriver for Substreams {
   type State = Observation;
 
   fn config() -> ReplayConfig {
-    ReplayConfig { state: &["s"], nondet: &["lastAction"] }
+    ReplayConfig { state: &["state", "stage"], nondet: &["lastAction"] }
   }
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
-      | "Init" => *self = Self::default(),
-      | "ConfigureSplitEagerCancel" => self.0 = SubstreamProbe::new(Stage::SplitWhen),
-      | "ConfigureSplitAfter" => self.0 = SubstreamProbe::new(Stage::SplitAfter),
-      | "EnableRecreationMode" => self.0 = SubstreamProbe::new(Stage::GroupBy { recreation: true }),
+      | "Start" => self.0 = SubstreamProbe::new(stage_of(pick(step, "operator"))),
       | "OpenSubstream" => self.0.open(),
       | "OpenSubstreamWithoutDemand" => self.0.open_without_demand(),
       | "DownstreamTakesWaiting" => self.0.take_waiting(),
@@ -94,9 +111,9 @@ impl State<Substreams> for Observation {
 fn substream_groupby_split_replays_all_runs() {
   let runs = [
     ("groupByBudgetAndBackpressureTest", 9),
-    ("groupByRecreationAndMasterCancelTest", 7),
-    ("splitAfterRolloverBeyondMaxTest", 11),
-    ("splitEagerCancelAndAbortTest", 4),
+    ("groupByRecreationAndMasterCancelTest", 6),
+    ("splitAfterRolloverBeyondMaxTest", 12),
+    ("splitEagerCancelAndAbortTest", 3),
     ("groupByOverMaxFailsTest", 4),
     ("closedKeysCountAgainstTheBudgetTest", 6),
     ("upstreamFailureAbortsSubstreamsTest", 3),
@@ -108,17 +125,18 @@ fn substream_groupby_split_replays_all_runs() {
     ("timeoutCompletesAFinishedStreamTest", 4),
     ("timeoutLeavesAnAbandonedStageTest", 5),
     ("timerOutlivesACancelledSubstreamTest", 4),
-    ("oldTimerHitsARecreatedSubstreamTest", 9),
-    ("recreatedSubstreamReplacesTheTimerTest", 6),
+    ("oldTimerHitsARecreatedSubstreamTest", 8),
+    ("recreatedSubstreamReplacesTheTimerTest", 5),
     ("forgottenFirstElementDelaysTheCompletionTest", 7),
     ("waitingSubstreamDoesNotKeepAnAbandonedStageTest", 7),
     ("finishedStreamClosesEachSubstreamTest", 6),
     ("cancelDropsTheHeldElementTest", 5),
-    ("splitWhenSubstreamTimeoutTest", 7),
-    ("splitAfterSubstreamTimeoutTest", 5),
-    ("splitFailsAfterTheTimeoutTest", 5),
+    ("splitWhenSubstreamTimeoutTest", 6),
+    ("splitAfterSubstreamTimeoutTest", 4),
+    ("splitFailsAfterTheTimeoutTest", 4),
     ("doublePullTest", 7),
     ("elementReachesItsSubstreamTest", 7),
+    ("splitWhenRolloverBooksTheNextTimerTest", 6),
   ];
   replay_mbt(SPEC, &runs, Substreams::default);
 }
@@ -141,28 +159,28 @@ fn substream_groupby_split_rejects_broken_traces() {
       run: "splitOpenAndPullTest",
       edits: &[(
         "timerAppended(timerCancelled(g, i), i)",
-        "if (g.opMode == 0) timerAppended(timerCancelled(g, i), i) else g",
+        "if (hasKeys(g)) timerAppended(timerCancelled(g, i), i) else g",
       )],
       violates: ("onlyAnUnusedHandleHasATimer", "openSubstream"),
-      diverges: "splitOpenAndPullTest step 2 OpenSubstream.booked: expected 0, got 1",
+      diverges: "splitOpenAndPullTest step 1 OpenSubstream.booked: expected 0, got 1",
     },
     // The timeout frees the stage for the next substream. Pekko only times out the source.
     Mutant {
       name: "BugSplitTimeoutReleasesTheStage",
       run: "splitTimeoutWitnessTest",
       edits: &[(
-        "if (g.opMode != 0) withSlot(rest, i, SUB_TIMED_OUT)",
-        "if (g.opMode != 0) { ...withSlot(rest, i, SUB_CLOSED), keepGoing: false }",
+        "if (not(hasKeys(g))) withSlot(rest, 0, TimedOut)",
+        "if (not(hasKeys(g))) { ...withSlot(rest, 0, Closed), keepGoing: false }",
       )],
       violates: ("splitTimeoutKeepsTheStage", "subscriptionTimeout"),
-      diverges: "splitTimeoutWitnessTest step 3 SubscriptionTimeout.keepGoing: expected false, got true",
+      diverges: "splitTimeoutWitnessTest step 2 SubscriptionTimeout.keepGoing: expected false, got true",
     },
     Mutant {
       name: "BugTimerSurvivesThePull",
       run: "doublePullTest",
       edits: &[(
-        "val othersStart = hasJustStarted(g, 1 - i)\n    val open = timerCancelled(withSlot(g, i, SUB_ACTIVE), i)",
-        "val othersStart = hasJustStarted(g, 1 - i)\n    val open = withSlot(g, i, SUB_ACTIVE)",
+        "val othersStart = hasJustStarted(g, 1 - i)\n    val open = timerCancelled(withSlot(g, i, Active), i)",
+        "val othersStart = hasJustStarted(g, 1 - i)\n    val open = withSlot(g, i, Active)",
       )],
       violates: ("onlyAnUnusedHandleHasATimer", "substreamPullDeliversPending"),
       diverges: "doublePullTest step 3 SubstreamPullDeliversPending.booked: expected 2, got 1",
@@ -171,7 +189,10 @@ fn substream_groupby_split_rejects_broken_traces() {
     Mutant {
       name: "BugTimeoutDropsTheHeldElement",
       run: "cancelAfterTheTimeoutFreesTheStageTest",
-      edits: &[("else forgot(rest, i)", "else pulledIfNeeded({ ...forgot(rest, i), nextElemOwner: -1 })")],
+      edits: &[(
+        "else forgot(rest, i)",
+        "else if (rest.nextElemOwner == i) pulledIfNeeded({ ...forgot(rest, i), nextElemOwner: -1 }) else forgot(rest, i)",
+      )],
       violates: ("heldElementHasAnOwner", "subscriptionTimeout"),
       diverges:
         "cancelAfterTheTimeoutFreesTheStageTest step 3 SubscriptionTimeout.parentInPulled: expected true, got false",
@@ -180,7 +201,7 @@ fn substream_groupby_split_rejects_broken_traces() {
       name: "BugBudgetIsOneTooLarge",
       run: "closedKeysCountAgainstTheBudgetTest",
       edits: &[("(active + closed) < maxSub", "(active + closed) <= maxSub")],
-      violates: ("budgetNeverExceeded", "openSubstream"),
+      violates: ("budgetNeverExceeded", "openSubstreamWithoutDemand"),
       diverges: "closedKeysCountAgainstTheBudgetTest step 5 OpenSubstream.booked: expected 3, got 0",
     },
     Mutant {
@@ -197,11 +218,11 @@ fn substream_groupby_split_rejects_broken_traces() {
       name: "BugAbortLeaksASubstream",
       run: "upstreamFailureAbortsSubstreamsTest",
       edits: &[(
-        "goesTo(OnUpstreamFailureAbort, failed(s))",
-        "goesTo(OnUpstreamFailureAbort, { ...failed(s), sub0: s.sub0 })",
+        "goesTo(OnUpstreamFailureAbort, failed(state.stage),",
+        "goesTo(OnUpstreamFailureAbort, { ...failed(state.stage), sub0: state.stage.sub0 },",
       )],
       violates: ("abortDrainsAllSubstreams", "onUpstreamFailureAbort"),
-      diverges: "upstreamFailureAbortsSubstreamsTest step 2 OnUpstreamFailureAbort.sub0: expected 1, got 0",
+      diverges: "upstreamFailureAbortsSubstreamsTest step 2 OnUpstreamFailureAbort.sub0: expected {\"tag\":\"FirstPending\"}, got {\"tag\":\"Closed\"}",
     },
     Mutant {
       name: "BugReentrantDoublePull",

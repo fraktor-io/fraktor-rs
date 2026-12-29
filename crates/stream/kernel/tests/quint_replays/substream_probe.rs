@@ -53,7 +53,7 @@ pub(crate) enum Item {
   Fail,
 }
 
-/// The stage under test: `opMode` of the spec.
+/// The stage under test: `operator` of the spec.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Stage {
   GroupBy { recreation: bool },
@@ -61,12 +61,22 @@ pub(crate) enum Stage {
   SplitAfter,
 }
 
-/// What the spec's state says that a user of the stage can see.
+/// `Slot` of the spec.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(tag = "tag")]
+enum SlotState {
+  Closed,
+  FirstPending,
+  Active,
+  TimedOut,
+}
+
+/// What `stage` in the state of the spec says that can be read from the running stage.
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Observation {
-  sub0: usize,
-  sub1: usize,
+  sub0: SlotState,
+  sub1: SlotState,
   booked: usize,
   keep_going: bool,
   pub(crate) parent_in_pulled: bool,
@@ -128,19 +138,19 @@ enum Slot {
 }
 
 impl Slot {
-  fn state(&self) -> usize {
+  fn state(&self) -> SlotState {
     match self {
-      | Self::Closed => 0,
-      | Self::Open(open) if open.handle.has_timed_out() => 3,
-      | Self::Open(open) if open.handle.is_closed() => 0,
-      | Self::Open(open) if open.delivered => 2,
-      | Self::Waiting(_) | Self::Open(_) => 1,
+      | Self::Closed => SlotState::Closed,
+      | Self::Open(open) if open.handle.has_timed_out() => SlotState::TimedOut,
+      | Self::Open(open) if open.handle.is_closed() => SlotState::Closed,
+      | Self::Open(open) if open.delivered => SlotState::Active,
+      | Self::Waiting(_) | Self::Open(_) => SlotState::FirstPending,
     }
   }
 
   /// Whether the substream delivered its first element and its consumer asks for nothing.
   fn idle(&self) -> bool {
-    self.state() == 2 && matches!(self, Self::Open(open) if !open.waits)
+    self.state() == SlotState::Active && matches!(self, Self::Open(open) if !open.waits)
   }
 
   fn open(&mut self) -> &mut Open {
@@ -314,7 +324,7 @@ impl SubstreamProbe {
   /// The lowest closed slot, and a key that may open a substream in it. With recreation the key of a
   /// closed substream comes back.
   fn free_slot(&mut self) -> (usize, u8) {
-    let slot = usize::from(self.slots[0].state() != 0);
+    let slot = usize::from(self.slots[0].state() != SlotState::Closed);
     if self.stage == (Stage::GroupBy { recreation: true }) {
       return (slot, u8::try_from(slot).expect("a slot"));
     }
@@ -355,19 +365,21 @@ impl SubstreamProbe {
     }
   }
 
-  /// Ends the substream in slot 0 with an element that splits, and opens the next one there.
+  /// Ends the substream in slot 0 with an element that splits. `splitWhen` opens the next one there.
   pub(crate) fn roll_over(&mut self) {
-    self.slots[0].open().handle.pull();
-    self.settle();
     self.push(Item::Split);
     assert!(self.slots[0].open().handle.is_closed(), "the split ends the substream");
-    self.open();
+    let next = self.take_handle();
+    assert_eq!(next.is_some(), self.stage == Stage::SplitWhen, "the handle of the next substream");
+    self.slots[0] =
+      next.map_or(Slot::Closed, |handle| Slot::Open(Open { handle, key: 0, delivered: false, waits: false }));
   }
 
   /// Emits an element for a substream without demand.
   pub(crate) fn hold(&mut self) {
-    let slot =
-      (0..2).max_by_key(|&slot| (self.slots[slot].idle(), self.slots[slot].state() == 1, 1 - slot)).expect("two slots");
+    let slot = (0..2)
+      .max_by_key(|&slot| (self.slots[slot].idle(), self.slots[slot].state() == SlotState::FirstPending, 1 - slot))
+      .expect("two slots");
     let key = self.slots[slot].open().key;
     self.push(Item::Key(key));
     assert!(self.slots[slot].open().handle.poll_event().is_none(), "the substream has no demand");
@@ -388,7 +400,7 @@ impl SubstreamProbe {
   /// Pulls the substream that has an element to get, if any.
   pub(crate) fn pull_pending(&mut self) {
     let state = [self.slots[0].state(), self.slots[1].state()];
-    let first = state.iter().position(|state| *state == 1);
+    let first = state.iter().position(|state| *state == SlotState::FirstPending);
     let slot = first.or(self.held_by).unwrap_or(usize::from(!self.slots[0].idle()));
     self.slots[slot].open().handle.pull();
     self.settle();
@@ -403,11 +415,11 @@ impl SubstreamProbe {
   }
 
   pub(crate) fn cancel_substream(&mut self) {
-    let taken = !matches!(self.slots[1], Slot::Waiting(_)) && self.slots[1].state() != 0;
+    let taken = !matches!(self.slots[1], Slot::Waiting(_)) && self.slots[1].state() != SlotState::Closed;
     let slot = usize::from(taken);
     self.slots[slot].open().handle.cancel();
     self.settle();
-    assert_eq!(self.slots[slot].state(), 0, "the substream is closed");
+    assert_eq!(self.slots[slot].state(), SlotState::Closed, "the substream is closed");
     self.held_by = self.held_by.filter(|owner| *owner != slot);
   }
 
@@ -445,8 +457,8 @@ impl SubstreamProbe {
     let stage_failed = log.failure.is_some();
     // A substream that waits for demand has no consumer that could see its end.
     let state = |slot: &Slot| match slot {
-      | Slot::Waiting(_) if stage.is_finalized() => 0,
-      | Slot::Open(open) if stage.is_finalized() && open.handle.has_timed_out() => 0,
+      | Slot::Waiting(_) if stage.is_finalized() => SlotState::Closed,
+      | Slot::Open(open) if stage.is_finalized() && open.handle.has_timed_out() => SlotState::Closed,
       | slot => slot.state(),
     };
     Observation {

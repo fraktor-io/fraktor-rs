@@ -64,7 +64,7 @@ impl<T> Clone for Taker<T> {
 }
 
 impl<T: Send + 'static> Taker<T> {
-  fn new() -> Self {
+  pub(crate) fn new() -> Self {
     Self(Arc::new(Mutex::new(Taken { elements: Vec::new(), end: None, asks: None })))
   }
 
@@ -73,12 +73,12 @@ impl<T: Send + 'static> Taker<T> {
   }
 
   /// Asks for an element, or cancels.
-  fn tell(&self, asks: bool) {
+  pub(crate) fn tell(&self, asks: bool) {
     let callback = self.taken().asks.clone();
     callback.expect("the taker was materialized").invoke(asks);
   }
 
-  fn sink(&self) -> Sink<T, NotUsed> {
+  pub(crate) fn sink(&self) -> Sink<T, NotUsed> {
     Sink::from_graph(GraphFragment::from_stage(self.clone()))
   }
 }
@@ -170,6 +170,14 @@ impl GraphStage for Substream {
   }
 }
 
+/// Runs one substream, whose consumer does not ask yet.
+pub(crate) fn consume(substream: &SubSource<u32>, system: &RestingSystem) -> Taker<u32> {
+  let consumer = Taker::new();
+  let source = Source::from_graph(GraphFragment::from_stage(Substream(substream.clone())));
+  source.to(consumer.sink()).run(&system.materializer).expect("a running substream");
+  consumer
+}
+
 pub(crate) struct SplitBench {
   system: RestingSystem,
   sender: PortUser,
@@ -195,23 +203,16 @@ impl SplitBench {
     self.system.rest();
     let next = self.receiver.taken().elements.get(self.consumers.len()).cloned();
     if let Some(substream) = next {
-      let consumer = self.run(&substream);
+      let consumer = consume(&substream, &self.system);
       self.consumers.push(consumer);
       self.rest();
     }
   }
 
-  fn run(&self, substream: &SubSource<u32>) -> Taker<u32> {
-    let consumer = Taker::new();
-    let source = Source::from_graph(GraphFragment::from_stage(Substream(substream.clone())));
-    source.to(consumer.sink()).run(&self.system.materializer).expect("a running substream");
-    consumer
-  }
-
   /// Runs the substream `index` another time and asks it for an element.
   pub(crate) fn run_again(&mut self, index: usize) -> Taker<u32> {
     let substream = self.receiver.taken().elements[index].clone();
-    let consumer = self.run(&substream);
+    let consumer = consume(&substream, &self.system);
     self.rest();
     consumer.tell(true);
     self.rest();
