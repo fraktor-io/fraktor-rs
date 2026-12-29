@@ -120,6 +120,7 @@ pub const fn fraktor_actor_domain::bytes::ProxyIdentity::from_byte(identity: u8)
 pub const fn fraktor_actor_domain::bytes::ProxyIdentity::of_fragments(fragments: usize, is_whole_array: bool) -> Self	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::bytes::ProxyIdentity::to_byte(self) -> u8	byte-string-serialization-proxy
 pub const fn fraktor_actor_domain::bytes::WrittenLengthVerdict::decide(length: usize) -> Self	byte-string-serialization-proxy
+pub const fn fraktor_actor_domain::collections::MappingRemoval::decide(entry: Option<(usize, bool)>) -> Self	typed-multi-map
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
 pub const fn fraktor_actor_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
@@ -2649,6 +2650,7 @@ pub enum fraktor_actor_domain::bytes::FragmentVerdict	byte-string-serialization-
 pub enum fraktor_actor_domain::bytes::NumericReadVerdict	numeric-read-bounds
 pub enum fraktor_actor_domain::bytes::ProxyIdentity	byte-string-serialization-proxy
 pub enum fraktor_actor_domain::bytes::WrittenLengthVerdict	byte-string-serialization-proxy
+pub enum fraktor_actor_domain::collections::MappingRemoval	typed-multi-map
 pub enum fraktor_actor_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
 pub enum fraktor_actor_domain::dispatch::ApplicationClaim	setup-default-dispatchers
 pub enum fraktor_actor_domain::dispatch::CreationJoin	dispatcher-creation-join
@@ -9042,6 +9044,9 @@ pub fraktor_actor_domain::bytes::ProxyIdentity::ByteString2	byte-string-serializ
 pub fraktor_actor_domain::bytes::ProxyIdentity::ByteStrings	byte-string-serialization-proxy
 pub fraktor_actor_domain::bytes::WrittenLengthVerdict::Fits(i32)	byte-string-serialization-proxy
 pub fraktor_actor_domain::bytes::WrittenLengthVerdict::Overflow	byte-string-serialization-proxy
+pub fraktor_actor_domain::collections::MappingRemoval::RemoveKey	typed-multi-map
+pub fraktor_actor_domain::collections::MappingRemoval::RemoveValue	typed-multi-map
+pub fraktor_actor_domain::collections::MappingRemoval::Unchanged	typed-multi-map
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
@@ -12002,6 +12007,7 @@ pub mod fraktor_actor_adaptor_tokio::dispatcher	namespace
 pub mod fraktor_actor_domain::actor	namespace
 pub mod fraktor_actor_domain::actor::actor_ref_provider	namespace
 pub mod fraktor_actor_domain::bytes	numeric-read-bounds
+pub mod fraktor_actor_domain::collections	typed-multi-map
 pub mod fraktor_actor_domain::dispatch	namespace
 pub mod fraktor_actor_domain::dispatch::mailbox	mailbox-routing
 pub mod fraktor_actor_domain::event	namespace

@@ -171,8 +171,10 @@ impl<T: Clone + Ord, F> TypedMultiMap<T, F> {
   /// Corresponds to Pekko's `valueRemoved(value)`, which takes any value.
   #[must_use]
   pub fn value_removed<V: Any>(&self, value: &V) -> Self {
-    let kept = self.map.iter().filter(|(_, values)| !values.is_only(value));
-    Self::over(kept.map(|(key, values)| (key.clone(), values.removed(value))).collect())
+    let entries = self.map.iter().filter_map(|(key, values)| {
+      ValueSet::without_value(Some(values), value).map(|remaining| (key.clone(), remaining))
+    });
+    Self::over(entries.collect())
   }
 
   /// Returns a map that has `key` and all its values removed.
@@ -222,10 +224,10 @@ impl<T: Clone + Ord, F> TypedMultiMap<T, F> {
     Q: Borrow<T>,
     F: TypeFunction<Q>,
   {
-    match self.map.get(key.borrow()) {
-      | Some(values) if values.is_only(value) => self.key_removed(key),
-      | Some(values) if values.contains(value) => self.updated(key.borrow(), values.removed(value)),
-      | _ => self.clone(),
+    let key = key.borrow();
+    match ValueSet::without_value(self.map.get(key), value) {
+      | Some(values) => self.updated(key, values),
+      | None => self.key_removed(key),
     }
   }
 

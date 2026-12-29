@@ -294,6 +294,15 @@ inductive bytes.written_length_verdict.WrittenLengthVerdict where
 | Fits : Std.I32 → bytes.written_length_verdict.WrittenLengthVerdict
 | Overflow : bytes.written_length_verdict.WrittenLengthVerdict
 
+/-- [fraktor_actor_domain::collections::mapping_removal::MappingRemoval]
+    Source: 'crates/actor/domain/src/collections/mapping_removal.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive collections.mapping_removal.MappingRemoval where
+| Unchanged : collections.mapping_removal.MappingRemoval
+| RemoveKey : collections.mapping_removal.MappingRemoval
+| RemoveValue : collections.mapping_removal.MappingRemoval
+
 /-- [fraktor_actor_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
     Source: 'crates/actor/domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
     Visibility: public -/

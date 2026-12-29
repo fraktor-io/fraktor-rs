@@ -1,0 +1,15 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/actor/domain/src/collections/mapping_removal.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/MappingRemoval.lean",
+    "tools/lean/product/MappingRemoval/*"
+  ],
+  "axioms_file": "product/MappingRemoval/Axioms.lean",
+  "extract": null
+}
