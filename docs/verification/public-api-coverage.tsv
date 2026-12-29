@@ -2037,6 +2037,7 @@ pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::new() -> Sel
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::on_terminal(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::on_timer(self) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::DelayedCancellation::schedule(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::follow_ups_kept(self, added: usize) -> usize	stream-emit-queue-follow-ups
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_complete_stage(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_domain::lifecycle::EmittingLifecycleState::on_fail_stage(self) -> Self	gap-stream-domain

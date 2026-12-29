@@ -1568,6 +1568,20 @@ def lifecycle.emitting_lifecycle_state.EmittingLifecycleState.on_fail_stage
         out_failed := true
       }
 
+/-- [fraktor_stream_domain::lifecycle::emitting_lifecycle_state::{fraktor_stream_domain::lifecycle::emitting_lifecycle_state::EmittingLifecycleState}::follow_ups_kept]:
+    Source: 'crates/stream/domain/src/lifecycle/emitting_lifecycle_state.rs', lines 84:2-90:3
+    Visibility: public -/
+def lifecycle.emitting_lifecycle_state.EmittingLifecycleState.follow_ups_kept
+  (self : lifecycle.emitting_lifecycle_state.EmittingLifecycleState)
+  (added : Std.Usize) :
+  Result Std.Usize
+  := do
+  if self.deferred_complete
+  then if added > 1#usize
+       then ok 1#usize
+       else ok added
+  else ok added
+
 /-- [fraktor_stream_domain::lifecycle::first_element_gate::{fraktor_stream_domain::lifecycle::first_element_gate::FirstElementGate}::new]:
     Source: 'crates/stream/domain/src/lifecycle/first_element_gate.rs', lines 29:2-31:3
     Visibility: public -/

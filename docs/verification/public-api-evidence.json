@@ -7157,6 +7157,12 @@
     ],
     "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
   },
+  "stream-emit-queue-follow-ups": {
+    "lean": [
+      "tools/lean/product/StreamDomain/EmitQueue.lean#follow_ups_kept_is_what_the_queue_emits"
+    ],
+    "scope": "EmittingLifecycleState::follow_ups_kept gives the number of elements that the emit queue of an outlet keeps when the callback of an emitted element adds some: every one, or only the first when the completion of the stage waits in the queue."
+  },
   "stream-graph-mat-value": {
     "mbt": [
       "stream-graph-mat-value",
