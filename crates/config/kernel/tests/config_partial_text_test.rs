@@ -58,11 +58,18 @@ fn an_operand_that_leads_back_to_its_field_stays_a_reference_in_the_text() {
   }
 }
 
-/// The first document of #3631. The jar has no value for it, so only the modes are compared with each other.
+/// The first document of #3631. `${b.x}` leads through the concatenation `b`, which needs `c` with that reference in it.
+/// So the cycle fails in every mode (#3668).
 #[test]
-fn the_text_of_an_operand_beside_a_list_has_the_value_of_one_pass() {
-  let document = "c.x = ${late}, c = {x = ${b.x}}, b = {x = [2]} ${c}";
-  has_in_every_mode(document, "late = {z = 3}", r#"{"b":{"x":{"z":3}},"c":{"x":{"z":3}}}"#);
+fn an_operand_that_reads_the_concatenation_around_it_fails_in_every_mode() {
+  let document = parsed("c.x = ${late}, c = {x = ${b.x}}, b = {x = [2]} ${c}");
+  let late = parsed("late = {z = 3}");
+  let options = ResolveOptions::default().with_allow_unresolved(true);
+  for (mode, config) in
+    [("one pass", document.with_fallback(&late).resolve()), ("first pass", document.resolve_with(options))]
+  {
+    assert!(matches!(config, Err(ConfigError::UnresolvedSubstitution { .. })), "{mode}: {config:?}");
+  }
 }
 
 /// An object that has replaced `[1]` merges with nothing below that value, and neither does its copy

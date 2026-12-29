@@ -3,6 +3,7 @@
 //! Lazy memoized substitution resolver backed by `fraktor-config-domain::resolve`.
 
 mod lookup;
+mod whole_value;
 
 use alloc::{borrow::Cow, collections::BTreeMap, string::String, vec::Vec};
 
@@ -13,14 +14,14 @@ use fraktor_config_domain::{
   env::{EnvLookup, FieldOrder},
   merge::{OperandJoin, ValueKind},
   resolve::{
-    cycle::{CopiedEntry, CopiedReading, CycleEnd, ReferenceVisits},
+    cycle::{BackReference, CopiedEntry, CopiedReading, CycleEnd, ReferenceVisits},
     CycleCut, ExpansionBudget, ExpansionError, LookupPlace, LookupVisibility, ObjectCarriers, PathWalk, ReferenceChain,
     ResolveVerdict, StackScope, VisitError, VisitStack,
   },
 };
 use fraktor_config_port::EnvProvider;
 
-use self::lookup::Lookup;
+use self::{lookup::Lookup, whole_value::WholeValue};
 use crate::{
   config_error::ConfigError,
   resolve::{active_layer::ActiveLayer, remembered::Remembered, resolved_slot::ResolvedSlot, ResolveOptions},
@@ -94,6 +95,7 @@ pub(crate) fn resolve_object(
     visit_ids: BTreeMap::new(),
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
+    whole_values: BTreeMap::new(),
     removed_before_lookup: BTreeMap::new(),
     active_layers: Vec::new(),
     walks: Vec::new(),
@@ -105,6 +107,7 @@ pub(crate) fn resolve_object(
     reference_visits: ReferenceVisits::new(),
     cycle_cut: CycleCut::new(),
     cut_links: 0,
+    has_failed: false,
   };
   let mut prefix = Vec::new();
   resolver.resolve_entries(root, &mut prefix, true)
@@ -119,6 +122,8 @@ struct Resolver<'a> {
   visit_ids: BTreeMap<Visit, u32>,
   id_paths: Vec<ConfigPath>,
   memo: BTreeMap<ConfigPath, Remembered>,
+  /// The concatenations that a path has led through, by their visit.
+  whole_values: BTreeMap<u32, (ConfigValue, WholeValue)>,
   /// A path first read while its parent still held the definition stays bound even after an omission.
   /// A later read can use the environment without changing what the parent itself contains.
   removed_before_lookup: BTreeMap<ConfigPath, bool>,
@@ -142,6 +147,8 @@ struct Resolver<'a> {
   cycle_cut: CycleCut,
   /// How many links were read as missing because they were being followed already.
   cut_links: u64,
+  /// Whether a required reference to an object that is being resolved has failed ([`BackReference::Fails`]).
+  has_failed: bool,
 }
 
 impl Resolver<'_> {
@@ -430,7 +437,7 @@ impl Resolver<'_> {
       return Err(ConfigError::Cycle { chain: self.build_cycle_chain(node_id) });
     }
     let slot = match result {
-      | Err(ConfigError::Cycle { chain }) if reading.ends_cycle(is_entered, self.caller_in_chain(&chain)) => {
+      | Err(ConfigError::Cycle { chain }) if reading.ends_cycle(is_entered, self.is_omitted_in(&chain)) => {
         return Ok(ResolvedSlot::Omitted);
       },
       | result => result?,
@@ -473,10 +480,23 @@ impl Resolver<'_> {
         return self.finish_substitution(cached.slot, reference);
       }
     }
+    let around = self.visit_around(target_path.segments());
+    if let Some(slot) = self.end_back_reference(
+      BackReference::to_whole_value(optional, around.is_some(), !is_final),
+      reference,
+      around,
+    )? {
+      return Ok(slot);
+    }
     let raw_target = match self.lookup(reference, &mut Vec::new())? {
       | Lookup::Tree(value) => Some(value),
       | Lookup::Environment(value) => return self.finish_substitution(ResolvedSlot::Value(value), reference),
       | Lookup::Missing => None,
+      | end @ (Lookup::ClosesCycle | Lookup::LeadsBack(_)) => {
+        let around = if let Lookup::LeadsBack(place) = end { Some(place) } else { None };
+        let end = BackReference::behind(optional, false);
+        return self.end_back_reference(end, reference, around).map(|slot| slot.unwrap_or(ResolvedSlot::Omitted));
+      },
       | Lookup::NotAtInclude => {
         let path = reference.path_from_root()?;
         return self.eval_substitution(Reference { from_root: Some(&path), ..reference });
@@ -530,7 +550,7 @@ impl Resolver<'_> {
         }
         self.finish_substitution(slot, reference)
       },
-      | Err(ConfigError::Cycle { chain }) if optional && self.caller_in_chain(&chain) => Ok(ResolvedSlot::Omitted),
+      | Err(ConfigError::Cycle { chain }) if optional && self.is_omitted_in(&chain) => Ok(ResolvedSlot::Omitted),
       | Err(err) => Err(err),
     }
   }
@@ -539,6 +559,50 @@ impl Resolver<'_> {
   fn is_evaluated_inside(&self, path: &ConfigPath) -> bool {
     let visits = self.visit_stack.as_slice().iter();
     visits.filter_map(|&id| self.id_paths.get(id as usize)).any(|visit| visit.segments().starts_with(path.segments()))
+  }
+
+  /// The place on the visit stack of the first field that is inside the object at `path`, when a reference to that
+  /// object reads its final value.
+  fn visit_around(&self, path: &[String]) -> Option<usize> {
+    let visibility = self.visibility(path, self.chain.start());
+    if visibility.looks_back_from().or(visibility.active_layer_inside()).is_some() {
+      return None;
+    }
+    self.visit_stack.as_slice().iter().position(|&id| {
+      let visit = self.id_paths[id as usize].segments();
+      visit.len() > path.len() && visit.starts_with(path)
+    })
+  }
+
+  /// Ends `reference` as `end` says. `around` is the place of the visit inside its target that it leads back to, if
+  /// there is one. Returns nothing when the reference reads its target.
+  fn end_back_reference(
+    &mut self,
+    end: BackReference,
+    reference: Reference<'_>,
+    around: Option<usize>,
+  ) -> Result<Option<ResolvedSlot>, ConfigError> {
+    match end {
+      | BackReference::Reads => return Ok(None),
+      | BackReference::Missing => {
+        if let Some(place) = around {
+          self.cycle_cut.cut(place);
+        }
+        return Ok(Some(ResolvedSlot::Omitted));
+      },
+      | BackReference::HandsOn | BackReference::Fails => {},
+    }
+    let target = self.intern(reference.target(), None);
+    let Some(place) = around.or_else(|| self.place_of(target)) else {
+      return Err(unresolved_error(reference));
+    };
+    self.has_failed = BackReference::stays_failed(self.options.allow_unresolved(), self.visit_stack.contains(target));
+    let start = self.visit_stack.as_slice()[place];
+    let mut chain = self.build_cycle_chain(start);
+    if start != target {
+      chain.insert(chain.len() - 1, reference.target().render());
+    }
+    Err(ConfigError::Cycle { chain })
   }
 
   fn visibility(&self, path: &[String], chain_start: usize) -> LookupVisibility {
@@ -770,12 +834,16 @@ impl Resolver<'_> {
         },
         | _ => Cow::Borrowed(layer),
       };
-      let slot = self.in_layer(current_path.segments(), layers, index, |resolver| {
-        resolver.eval_value(current_path, &visible, false)
-      });
-      let ResolvedSlot::Value(value) = slot? else {
+      let slot = match self.known_layer(current_path, layers, index) {
+        | Some(known) => ResolvedSlot::Value(known),
+        | None => self.in_layer(current_path.segments(), layers, index, |resolver| {
+          resolver.eval_value(current_path, &visible, false)
+        })?,
+      };
+      let ResolvedSlot::Value(value) = slot else {
         continue;
       };
+      self.know_layer(current_path, layers, index, &value);
       if matches!(value, ConfigValue::Unresolved(_)) {
         let mut kept: Vec<ConfigValue> = winner.into_iter().collect();
         kept.push(value);
@@ -838,6 +906,11 @@ impl Resolver<'_> {
       chain.push(end_path.render());
     }
     chain
+  }
+
+  /// Whether the cycle `chain` leaves out the optional reference that the caller stands for.
+  fn is_omitted_in(&self, chain: &[String]) -> bool {
+    !self.has_failed && self.caller_in_chain(chain)
   }
 
   fn caller_in_chain(&self, chain: &[String]) -> bool {

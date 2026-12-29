@@ -215,11 +215,11 @@ fn avoid_delayed_merge_object_resolve_problems_1_through_6() {
   assert_eq!(p5.get_int("a.n.y").unwrap(), 10);
   assert_eq!(p5.get_int("b.n.y").unwrap(), 10);
 
-  // Problem 6: object concatenation with substitution referencing key in right-hand object
-  let p6 = resolve("a = ${b} { x = 7 }\nb = { y = ${a.x} }");
-  assert_eq!(p6.get_int("a.x").unwrap(), 7);
-  assert_eq!(p6.get_int("a.y").unwrap(), 7);
-  assert_eq!(p6.get_int("b.y").unwrap(), 7);
+  // Problem 6: a concatenation has a value only as a whole, so an operand cannot read an entry of it (#3668)
+  let p6 = Config::parse_str("a = ${b} { x = 7 }\nb = { y = ${a.x} }").expect("parse").resolve();
+  assert!(matches!(p6, Err(ConfigError::UnresolvedSubstitution { .. })), "{p6:?}");
+  let p6 = resolve("a = ${b} { x = 7 }\nb = { y = ${?a.x} }");
+  assert_eq!(p6.to_string(), r#"{"a":{"x":7},"b":{}}"#);
 }
 
 // ConfigSubstitutionTest (4): fetchKnownValueFromDelayedMergeObject,

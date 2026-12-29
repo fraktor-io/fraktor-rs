@@ -798,9 +798,13 @@ pub const fn fraktor_config_domain::resolve::StackScope::around(self, place: usi
 pub const fn fraktor_config_domain::resolve::StackScope::copied(depth: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackScope::document() -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackScope::walk(self, depth: usize) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::StackScope::whole(self) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::below(current: usize, len: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::BackReference::behind(is_optional: bool, is_resolved_itself: bool) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::BackReference::stays_failed(keeps_unresolved: bool, is_target_active: bool) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::BackReference::to_whole_value(is_optional: bool, is_around: bool, looks_back: bool) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::CopiedEntry::decide(closes_cycle: bool, is_own_layer: bool, has_below: bool) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::CopiedEntry::keeps_its_field(is_reference: bool, is_inside: bool, looks_back: bool, is_visited: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::CopiedReading::ends_cycle(self, is_entered: bool, is_in_cycle: bool) -> bool	config-resolve-domain
@@ -812,6 +816,13 @@ pub const fn fraktor_config_domain::resolve::cycle::CycleEnd::decide(is_optional
 pub const fn fraktor_config_domain::resolve::cycle::ReferenceVisits::closes_cycle(self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::ReferenceVisits::follow(visits: usize) -> Self	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::cycle::ReferenceVisits::new() -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::WholeReading::closes_cycle(self) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::WholeReading::find(self, is_complete: bool) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::WholeReading::has_value(self) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::WholeReading::is_complete(self) -> bool	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::WholeReading::meet_start(self, is_whole: bool) -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::WholeReading::new() -> Self	config-resolve-domain
+pub const fn fraktor_config_domain::resolve::cycle::WholeReading::reads(self, is_whole: bool) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::omission::ValueShape::may_be_omitted(self) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::units::DecimalQuantity::is_negative(self) -> bool	config-units-domain
 pub const fn fraktor_config_domain::units::DecimalQuantity::new(negative: bool, mantissa: u128, scale: u8) -> Self	config-units-domain
@@ -3021,6 +3032,7 @@ pub enum fraktor_config_domain::resolve::LookupStep	config-resolve-domain
 pub enum fraktor_config_domain::resolve::NamedField	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
+pub enum fraktor_config_domain::resolve::cycle::BackReference	config-resolve-domain
 pub enum fraktor_config_domain::resolve::cycle::CopiedEntry	config-resolve-domain
 pub enum fraktor_config_domain::resolve::cycle::CopiedReading	config-resolve-domain
 pub enum fraktor_config_domain::resolve::cycle::CycleEnd	config-resolve-domain
@@ -10520,6 +10532,10 @@ pub fraktor_config_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolv
 pub fraktor_config_domain::resolve::ResolveVerdict::UseTreeValue	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
+pub fraktor_config_domain::resolve::cycle::BackReference::Fails	config-resolve-domain
+pub fraktor_config_domain::resolve::cycle::BackReference::HandsOn	config-resolve-domain
+pub fraktor_config_domain::resolve::cycle::BackReference::Missing	config-resolve-domain
+pub fraktor_config_domain::resolve::cycle::BackReference::Reads	config-resolve-domain
 pub fraktor_config_domain::resolve::cycle::CopiedEntry::ClosesCycle	config-resolve-domain
 pub fraktor_config_domain::resolve::cycle::CopiedEntry::Missing	config-resolve-domain
 pub fraktor_config_domain::resolve::cycle::CopiedReading::Entry	config-resolve-domain
@@ -13539,6 +13555,7 @@ pub struct fraktor_config_domain::resolve::StackScope	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::resolve::cycle::ReferenceVisits	config-resolve-domain
+pub struct fraktor_config_domain::resolve::cycle::WholeReading	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain
 pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain

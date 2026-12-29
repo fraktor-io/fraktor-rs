@@ -9,12 +9,12 @@ use fraktor_config_domain::{
   env::EnvLookup,
   merge::ValueKind,
   resolve::{
-    cycle::{CopiedEntry, CopiedReading},
+    cycle::{BackReference, CopiedEntry, CopiedReading, WholeReading},
     AroundLayer, CopyForm, CycleCut, CycleVerdict, LookupStep, PathWalk, ResolveVerdict, StackExhaustion,
   },
 };
 
-use super::{unresolved_error, Reference, Resolver, Visit};
+use super::{unresolved_error, whole_value::WholeValue, Reference, Resolver, Visit};
 use crate::{
   config_error::ConfigError,
   resolve::env_fallback::{env_list, env_value},
@@ -39,6 +39,10 @@ pub(super) enum Lookup {
   NotAtInclude,
   /// See [`ExtractOutcome::Unresolvable`].
   Unresolvable,
+  /// See [`ExtractOutcome::ClosesCycle`].
+  ClosesCycle,
+  /// See [`ExtractOutcome::LeadsBack`].
+  LeadsBack(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +53,11 @@ enum ExtractOutcome {
   HiddenByNonObject,
   /// A required substitution on the way has no value, and unresolved substitutions are allowed.
   Unresolvable,
+  /// The path leads through a concatenation that is being resolved, and nothing below it has a value.
+  ClosesCycle,
+  /// The path leads through a reference to an object around the field at this place of the visit stack, which is being
+  /// resolved. The reference with that path closes the cycle, not the one on the way.
+  LeadsBack(usize),
 }
 
 impl Resolver<'_> {
@@ -57,7 +66,10 @@ impl Resolver<'_> {
   pub(super) fn entry_below(&mut self, place: usize, field: &[String]) -> Vec<ConfigValue> {
     let layer = &self.active_layers[place];
     let (depth, below) = (layer.field.len(), layer.below.clone());
-    match self.in_walk(|resolver| resolver.extract_from_layers(&below, field, depth, &mut Vec::new())) {
+    let has_failed = self.has_failed;
+    let outcome = self.in_walk(|resolver| resolver.extract_from_layers(&below, field, depth, &mut Vec::new()));
+    self.has_failed = has_failed;
+    match outcome {
       | Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)), _)) => layers,
       | Ok(ExtractOutcome::Found(only, _)) => vec![only],
       | _ => Vec::new(),
@@ -112,6 +124,8 @@ impl Resolver<'_> {
       | ExtractOutcome::Found(value, _) => Some(value),
       | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => None,
       | ExtractOutcome::Unresolvable => return Ok(Lookup::Unresolvable),
+      | ExtractOutcome::ClosesCycle => return Ok(Lookup::ClosesCycle),
+      | ExtractOutcome::LeadsBack(place) => return Ok(Lookup::LeadsBack(place)),
     };
     let evaluated = back.and_then(|place| self.visit_of_layer(place));
     self.cycle_cut.look_back(evaluated, tree_value.is_some());
@@ -296,6 +310,12 @@ impl Resolver<'_> {
         if parts.iter().any(|p| !matches!(p.value(), ConfigValue::Object(_) | ConfigValue::Unresolved(_))) {
           return Ok(ExtractOutcome::HiddenByNonObject);
         }
+        match self.whole_value(&path[..depth], value)? {
+          | WholeValue::Has(whole) => return self.extract_path(&whole, path, depth, seen_links),
+          | WholeValue::HasNone => return Ok(ExtractOutcome::MissingInObject),
+          | WholeValue::IsActive => return Ok(ExtractOutcome::ClosesCycle),
+          | WholeValue::StaysOpen => {},
+        }
         self.merge_extracted(None, parts.iter().rev().map(ConcatPart::value), |resolver, _, part| {
           resolver.extract_path(part, path, depth, seen_links)
         })
@@ -315,7 +335,17 @@ impl Resolver<'_> {
           list_suffix: *list_suffix,
           origin,
         };
-        self.follow_substitution(reference, &path[depth..], seen_links)
+        match self.follow_substitution(reference, &path[depth..], seen_links)? {
+          | ExtractOutcome::ClosesCycle => {
+            let field = ConfigPath::from_segments(path[..depth].to_vec())?;
+            let end = BackReference::behind(*optional, self.is_active_value(&field));
+            if end == BackReference::HandsOn {
+              return Ok(ExtractOutcome::ClosesCycle);
+            }
+            self.end_back_reference(end, reference, None).map(|_| ExtractOutcome::MissingInObject)
+          },
+          | outcome => Ok(outcome),
+        }
       },
       | ConfigValue::Unresolved(Unresolved::Copied { field, value, .. }) => {
         let path = [field.segments(), &path[depth..]].concat();
@@ -366,18 +396,30 @@ impl Resolver<'_> {
   ) -> Result<ExtractOutcome, ConfigError> {
     let mut found: Option<ConfigValue> = None;
     let mut read_to_end = Vec::new();
+    let mut reading = WholeReading::new();
     for (index, layer) in layers.enumerate() {
+      let is_whole = stack.is_some() && matches!(layer, ConfigValue::Unresolved(Unresolved::Concatenation(..)));
+      if !reading.reads(is_whole) {
+        continue;
+      }
       match extract(self, index, layer)? {
+        | ExtractOutcome::ClosesCycle => {
+          reading = reading.meet_start(is_whole);
+          if !reading.has_value() {
+            found = None;
+            read_to_end.clear();
+          }
+        },
+        | ExtractOutcome::Found(..) | ExtractOutcome::MissingInObject | ExtractOutcome::Unresolvable
+          if reading.is_complete() => {},
         | ExtractOutcome::Found(val, exhausted) => {
           let (own, outer): (Vec<_>, Vec<_>) = exhausted.into_iter().partition(|mark| mark.ends(stack));
           read_to_end.extend(outer);
           let merged = found.as_ref().map_or_else(|| val.clone(), |top| top.with_fallback(&val));
-          if !own.is_empty()
-            || !matches!(merged.value_kind(), ValueKind::Object | ValueKind::Unresolved)
-            || matches!(layer, ConfigValue::Object(o) if o.value_kind() == ValueKind::ClosedObject)
-          {
+          if !own.is_empty() || matches!(layer, ConfigValue::Object(o) if o.value_kind() == ValueKind::ClosedObject) {
             return Ok(ExtractOutcome::Found(merged, read_to_end));
           }
+          reading = reading.find(!matches!(merged.value_kind(), ValueKind::Object | ValueKind::Unresolved));
           found = Some(merged);
         },
         | ExtractOutcome::MissingInObject => {},
@@ -391,7 +433,11 @@ impl Resolver<'_> {
           });
         },
         | ExtractOutcome::Unresolvable => return Ok(ExtractOutcome::Unresolvable),
+        | ExtractOutcome::LeadsBack(place) => return Ok(ExtractOutcome::LeadsBack(place)),
       }
+    }
+    if reading.closes_cycle() {
+      return Ok(ExtractOutcome::ClosesCycle);
     }
     Ok(found.map_or(ExtractOutcome::MissingInObject, |value| ExtractOutcome::Found(value, read_to_end)))
   }
@@ -411,7 +457,7 @@ impl Resolver<'_> {
         self.follow_substitution(Reference { from_root: Some(&path), ..reference }, rest, seen_links)
       },
       | Err(ConfigError::Cycle { chain })
-        if decide_cycle(reference.optional, target, &chain) == CycleVerdict::OmitLink =>
+        if !self.has_failed && decide_cycle(reference.optional, target, &chain) == CycleVerdict::OmitLink =>
       {
         Ok(ExtractOutcome::MissingInObject)
       },
@@ -462,6 +508,9 @@ impl Resolver<'_> {
         let copy = match CopyForm::decide(value.is_free_of(&path), named, holds_everywhere) {
           | CopyForm::AsFound => value,
           | CopyForm::Reference => {
+            if let Some(place) = self.visit_around(&path) {
+              return Ok(Some(ExtractOutcome::LeadsBack(place)));
+            }
             let is_whole = self.is_whole_value(&path, &exhausted);
             let reference = self.reference_to(path, sub_opt, &value)?;
             if is_whole {
@@ -535,6 +584,8 @@ impl Resolver<'_> {
     match self.lookup(reference, seen_links)? {
       | Lookup::NotAtInclude => Ok(None),
       | Lookup::Unresolvable => Ok(Some(ExtractOutcome::Unresolvable)),
+      | Lookup::ClosesCycle => Ok(Some(ExtractOutcome::ClosesCycle)),
+      | Lookup::LeadsBack(place) => Ok(Some(ExtractOutcome::LeadsBack(place))),
       | Lookup::Missing if reference.optional => Ok(Some(ExtractOutcome::MissingInObject)),
       | Lookup::Missing if self.options.allow_unresolved() => Ok(Some(ExtractOutcome::Unresolvable)),
       | Lookup::Missing => Err(unresolved_error(reference)),

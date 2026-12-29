@@ -301,7 +301,6 @@ fn a_path_through_a_child_of_a_referenced_object_reads_the_final_value() {
     ("an object behind two references", format!("0 = ${{a.k.z}}, {below}, a = ${{b}}, b = ${{c}}, c = {object}")),
     ("an object behind a path", format!("0 = ${{a.k.z}}, {below}, a = ${{b.o}}, b = {{o = {object}}}")),
     ("the top layer of another stack", format!("0 = ${{a.k.z}}, {below}, a = ${{b}}, b = {{q = 0}}, b = {object}")),
-    ("an object in a concatenation", format!("0 = ${{a.k.z}}, {below}, a = ${{b}} {{q = 0}}, b = {object}")),
     ("a path behind another reference", format!("0 = ${{c.z}}, c = ${{a.k}}, {below}, a = ${{b}}, b = {object}")),
     (
       "a child of a child",
@@ -311,6 +310,13 @@ fn a_path_through_a_child_of_a_referenced_object_reads_the_final_value() {
     let resolved = resolve(&hocon).unwrap_or_else(|error| panic!("{case}: {hocon}: {error}"));
     assert_eq!(resolved.get_int("0").unwrap(), 2, "{case}: {hocon}: {resolved}");
   }
+  // A concatenation is resolved as a whole, so an operand of it reads the layers below (#3668).
+  let concatenation = format!("0 = ${{a.k.z}}, {below}, a = ${{b}} {{q = 0}}, b = {object}");
+  assert_resolves(&[(
+    "an object in a concatenation",
+    &concatenation,
+    r#"{"0":1,"a":{"j":{"z":2},"k":{"z":1},"q":0},"b":{"j":{"z":2},"k":{"z":1}}}"#,
+  )]);
   assert_resolves(&[
     (
       "the document of the issue",

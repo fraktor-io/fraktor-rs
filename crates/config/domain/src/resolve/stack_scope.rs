@@ -37,6 +37,13 @@ impl StackScope {
     Self { copy_start: self.copy_start, walk_start: depth }
   }
 
+  /// The evaluation of a whole value that the current lookup has met. The lookup has walked through all of the merge
+  /// stack that the value stands in, so no layer from before the walk adds to it.
+  #[must_use]
+  pub const fn whole(self) -> Self {
+    Self { copy_start: self.walk_start, walk_start: self.walk_start }
+  }
+
   /// What the layer at `place` adds below a stack of this scope. `is_around` tells whether the layer belongs to the
   /// field of the stack or to an object around it, and `has_below` whether something stands below the reference
   /// already.

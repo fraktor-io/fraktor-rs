@@ -321,3 +321,22 @@ fn a_path_that_gets_too_deep_at_its_place_is_an_error() {
     }
   }
 }
+
+/// The object being resolved, the concatenation that leads back to it, or both stand in the included document (#3668).
+#[test]
+fn an_included_reference_to_an_object_being_resolved_is_missing() {
+  let (reader, joined) = ("a = {include \"f\"}, b = {y = 1} ${?a}", "b = {y = 1} ${?a}");
+  assert_rows(&[
+    (reader, "x = 1, z = ${?b.x}", r#"{"a":{"x":1},"b":{"y":1}}"#),
+    (reader, "x = 1, z = ${?b.y}", r#"{"a":{"x":1,"z":1},"b":{"y":1}}"#),
+    ("a = {x = 1, z = ${?b.x}}, include \"f\"", joined, r#"{"a":{"x":1},"b":{"y":1}}"#),
+    ("a = {include \"f\"}", "p = {x = 1, z = ${?q.x}}, q = {y = 1} ${?p}", r#"{"a":{"p":{"x":1},"q":{"y":1}}}"#),
+  ]);
+  for (root, included) in [
+    ("a = {include \"f\"}", "p = {x = 1, z = ${?q.y}}, q = {y = 1} ${p}"),
+    ("a = {x = 1, z = ${?b.y}}, include \"f\"", "b = {y = 1} ${a}"),
+  ] {
+    let refused = resolve(root, included);
+    assert!(matches!(refused, Err(ConfigError::Cycle { .. })), "{root} with {included}: {refused:?}");
+  }
+}

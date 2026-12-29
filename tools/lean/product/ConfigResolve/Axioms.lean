@@ -55,3 +55,12 @@ import ConfigResolve
 #print axioms fraktor_config_domain.copied_entry_keeps_its_field_iff
 #print axioms fraktor_config_domain.copied_entry_closes_cycle_iff
 #print axioms fraktor_config_domain.copied_reading_answers_as_last_reference
+#print axioms fraktor_config_domain.reference_to_whole_value_spec
+#print axioms fraktor_config_domain.reference_behind_spec
+#print axioms fraktor_config_domain.failure_is_taken_back_iff
+#print axioms fraktor_config_domain.start_is_active
+#print axioms fraktor_config_domain.below_start_without_start
+#print axioms fraktor_config_domain.read_way_from
+#print axioms fraktor_config_domain.path_through_whole_values_closes_cycle_iff
+#print axioms fraktor_config_domain.path_through_whole_values_has_value_iff
+#print axioms fraktor_config_domain.whole_value_reads_no_layer_from_before

@@ -47,6 +47,16 @@ inductive resolve.named_field.NamedField where
 | Another : resolve.named_field.NamedField
 | Itself : resolve.named_field.NamedField
 
+/-- [fraktor_config_domain::resolve::cycle::back_reference::BackReference]
+    Source: 'crates/config/domain/src/resolve/cycle/back_reference.rs', lines 11:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.cycle.back_reference.BackReference where
+| Reads : resolve.cycle.back_reference.BackReference
+| Missing : resolve.cycle.back_reference.BackReference
+| Fails : resolve.cycle.back_reference.BackReference
+| HandsOn : resolve.cycle.back_reference.BackReference
+
 /-- [fraktor_config_domain::resolve::cycle::copied_entry::CopiedEntry]
     Source: 'crates/config/domain/src/resolve/cycle/copied_entry.rs', lines 10:0-15:1
     Visibility: public -/
@@ -78,6 +88,14 @@ inductive resolve.cycle.cycle_end.CycleEnd where
     Visibility: public -/
 structure resolve.cycle.reference_visits.ReferenceVisits where
   start : Std.Usize
+
+/-- [fraktor_config_domain::resolve::cycle::whole_reading::WholeReading]
+    Source: 'crates/config/domain/src/resolve/cycle/whole_reading.rs', lines 12:0-16:1
+    Visibility: public -/
+structure resolve.cycle.whole_reading.WholeReading where
+  met_start : Bool
+  has_value : Bool
+  is_complete : Bool
 
 /-- [fraktor_config_domain::resolve::cycle_cut::CycleCut]
     Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 10:0-12:1
