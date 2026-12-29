@@ -77,9 +77,10 @@ fn fewest(mut create: impl FnMut(&str)) -> usize {
   names.iter().map(|name| allocations(|| create(name))).min().expect("some actors")
 }
 
-/// The counts are those of the kernel before it had a provider, measured with
-/// this test at 7269d45637. A child took 21 then. Its mailbox has had a queue of its own
-/// without a lock since #2416, which is three allocations less.
+/// Before the provider, the kernel at 7269d45637 took 26 allocations for a
+/// top-level actor and 21 for a child. Giving each child its own queue saves
+/// three allocations (#2416). A top-level actor saves two because its
+/// `UnstartedQueue` owns the boxed queue builder directly (#3553).
 #[test]
 fn the_provider_adds_no_allocation_to_the_creation_of_an_actor() {
   let mut system = ActorSystem::new("CreationAllocations", Arc::new(ChannelBoundary::new()));
@@ -94,5 +95,5 @@ fn the_provider_adds_no_allocation_to_the_creation_of_an_actor() {
     weak.spawn_child(&parent, Props::new(|| Idle), Some(name), SupervisorStrategy::default_strategy());
   });
 
-  assert_eq!((top_level, child), (26, 18));
+  assert_eq!((top_level, child), (24, 18));
 }
