@@ -1,7 +1,7 @@
 import RestartHistory.Types
 
 /-! The mailbox read in `created` of
-`crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt:89-102`.
+`crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt:101-115`.
 Pekko v2.0.0 `Balancing.scala:129-136` selects the section. `Dispatchers.scala:341-354`
 checks for a path and reads its string before looking up the queue. A name may still
 fail lookup or refer to an incompatible queue. -/

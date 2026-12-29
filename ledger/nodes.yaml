@@ -3576,6 +3576,18 @@ nodes:
     - test: a_balancing_pool_rejects_a_list_or_object_as_its_mailbox_before_registering_its_dispatcher
       kind: auxiliary
       reason: "#3552 checks that a list or object fails before dispatcher registration (Dispatchers.scala:342-343). This is a negative control for the deployment mailbox case."
+    - test: a_balancing_pool_reads_its_mailbox_under_each_spelling_of_the_path
+      kind: auxiliary
+      reason: "#3558 checks that quotes around the keys of pool-dispatcher.mailbox change nothing, and that one quoted key with a dot names another setting (Balancing.scala:129-136, Dispatchers.scala:342-343). The original has no case for it."
+    - test: the_id_of_a_pool_dispatcher_is_read_as_a_path
+      kind: auxiliary
+      reason: "#3558 checks that the id of a pool-dispatcher is read by the keys of its path, with and without quotes (Dispatchers.scala:157, 218-220). The original has no case for it."
+    - test: a_balancing_pool_with_a_dot_in_its_name_finds_no_pool_dispatcher
+      kind: auxiliary
+      reason: "#3558 checks that a pool looks its section up without quotes around its path, so a pool with a dot in its name takes the default queue (Balancing.scala:119-136). The original has no case for it."
+    - test: a_pool_with_a_dot_in_its_name_asks_for_a_dispatcher_that_is_not_configured
+      kind: auxiliary
+      reason: "#3558 checks that any other pool with a dot in its name is refused, since its routees ask for a dispatcher that no section names (RouterConfig.scala:217-221). The original has no case for it."
     - test: balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_empty_config
       kind: auxiliary
       reason: "#88 の互換検証。BalancingPool が実パスの pool-dispatcher 設定または空設定から専用 BalancingPool-<deployPath> dispatcher を動的登録することを示す（Balancing.scala:126-143）。"

@@ -1,0 +1,18 @@
+{
+  "issue": 3558,
+  "behavior": "A balancing pool finds the mailbox of its deployment by the keys of the path. Quotes around a key change nothing, and one quoted key that holds the dot names another setting. A pool with a dot in its name finds no section (Pekko v2.0.0 Balancing.scala:129-136, Dispatchers.scala:342-343)",
+  "spec": "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt",
+  "module": "balancing_pool_mailbox_contract",
+  "run": "theKeysOfThePathNameTheMailboxTest",
+  "replay": "balancing-pool-mailbox",
+  "evidence": {
+    "operation": "Two parents create one balancing pool each. The deployments name the mailbox under `pool-dispatcher.mailbox`, `\"pool-dispatcher\".mailbox`, or the one key `\"pool-dispatcher.mailbox\"`, the name of a pool may hold a dot, and the pools take messages and more routees",
+    "observation": "The first two spellings give the pool one queue of the named mailbox, and the third leaves it the default queue. A pool with a dot in its name has the default queue too. The three broken models of these paths differ at their own action in the number of queues",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass all 16 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, the_routees_share_the_mailbox_that_the_deployment_names_in_the_cached_walks passes. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, a_pool_differs_from_each_broken_one_in_the_cached_walks names the action and the field of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the lookups from before the fix, the replay of the same walks differs from the spec at `create` in `pool` and `queues`. The URL of a CI job is not available for that state."
+    }
+  }
+}

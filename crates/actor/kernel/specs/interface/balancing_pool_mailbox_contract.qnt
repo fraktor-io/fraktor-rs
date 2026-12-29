@@ -9,8 +9,13 @@
 // - An absent or null mailbox selects the default shared queue. A list or object refuses the pool.
 // - A mailbox that is not configured, and one whose queue has a single consumer, refuse the pool.
 //   The name of a refused pool is free again, and no queue is made for it.
+// - The keys of a path name the mailbox, so `"pool-dispatcher".mailbox` is `pool-dispatcher.mailbox`.
+//   The one quoted key `"pool-dispatcher.mailbox"` holds the dot itself and names another setting.
+//   Observed on `pekko-actor` 2.0.0 with `config` 1.4.9.
 // - The section is read at the exact path of the pool. A deployment that reaches the pool through
 //   a wildcard gives it its size, but no `pool-dispatcher`.
+// - The pool writes its own path without quotes, so a dot in its name separates two keys. The
+//   deployment of such a pool gives it its size, but no `pool-dispatcher` either.
 //
 // Two parents create one pool each. The queue of the mailbox `Doubling` takes every message twice,
 // as in the spec, so the number of answers tells which queue the routees read.
@@ -28,13 +33,14 @@ module balancing_pool_mailbox_contract {
 
   // The section of the spec, with one routee.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/DispatchersSpec.scala:70-78
-  pure val DOUBLED: Section = { mailbox: Doubling, place: Exact, instances: 1 }
+  pure val DOUBLED: Section = { mailbox: Doubling, spelling: Unquoted, place: Exact, instances: 1 }
 
   // fraktor-added: every deployment that a pool may have.
   pure val SECTIONS: Set[Section] =
     tuples(Set(NotGiven, ExplicitNull, Doubling, SingleConsumer, Unknown, ListValue, ObjectValue),
-           Set(Exact, Wildcard), Set(1, 2))
-      .map(((mailbox, place, instances)) => { mailbox: mailbox, place: place, instances: instances })
+           Set(Unquoted, QuotedSection, OneQuotedKey), Set(Exact, Dotted, Wildcard), Set(1, 2))
+      .map(((mailbox, spelling, place, instances)) =>
+        { mailbox: mailbox, spelling: spelling, place: place, instances: instances })
 
   // fraktor-added: two pools show that each has a queue of its own.
   type Key = First | Second
@@ -43,12 +49,18 @@ module balancing_pool_mailbox_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:341-354
   type Mailbox = NotGiven | ExplicitNull | Doubling | SingleConsumer | Unknown | ListValue | ObjectValue
 
-  // Whether the deployment names the path of the pool or reaches it through a wildcard.
+  // How the deployment writes the path of the mailbox: `pool-dispatcher.mailbox`,
+  // `"pool-dispatcher".mailbox`, or the one key `"pool-dispatcher.mailbox"`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:342-343
+  type Spelling = Unquoted | QuotedSection | OneQuotedKey
+
+  // Whether the deployment names the path of the pool or reaches it through a wildcard. `Dotted` names the
+  // path too, of a pool that has a dot in its name.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:129-136
-  type Place = Exact | Wildcard
+  type Place = Exact | Dotted | Wildcard
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/DispatchersSpec.scala:70-78
-  type Section = { mailbox: Mailbox, place: Place, instances: int }
+  type Section = { mailbox: Mailbox, spelling: Spelling, place: Place, instances: int }
 
   // Why a pool is refused.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:342-347
@@ -88,7 +100,8 @@ module balancing_pool_mailbox_contract {
 
   // The mailbox that the dispatcher of the pool reads.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:129-136
-  pure def readMailbox(section: Section): Mailbox = if (section.place == Exact) section.mailbox else NotGiven
+  pure def readMailbox(section: Section): Mailbox =
+    if (section.place == Exact and section.spelling != OneQuotedKey) section.mailbox else NotGiven
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:333-356
   pure def created(section: Section): Pool = match readMailbox(section) {
@@ -240,6 +253,37 @@ module balancing_pool_mailbox_contract {
     }
   }
 
+  // fraktor-added: negative control, a quoted path counts as absent, as when it is compared as a text.
+  action mutantQuotedPathIsAbsent: bool = {
+    nondet key = Set(First, Second).oneOf()
+    all {
+      sectionOf(state, key).spelling == QuotedSection,
+      mutantCreate(key, Doubling, Running({ doubles: false, routees: sectionOf(state, key).instances }), 0),
+    }
+  }
+
+  // fraktor-added: negative control, the one key that holds the dot counts as the path.
+  action mutantQuotedDotSeparates: bool = {
+    nondet key = Set(First, Second).oneOf()
+    all {
+      sectionOf(state, key).spelling == OneQuotedKey,
+      sectionOf(state, key).place == Exact,
+      sectionOf(state, key).mailbox == Doubling,
+      mutantCreate(key, NotGiven, Running({ doubles: true, routees: sectionOf(state, key).instances }), 1),
+    }
+  }
+
+  // fraktor-added: negative control, a pool with a dot in its name finds its section, as when its path is one key.
+  action mutantDottedNameFindsItsSection: bool = {
+    nondet key = Set(First, Second).oneOf()
+    all {
+      sectionOf(state, key).place == Dotted,
+      sectionOf(state, key).spelling != OneQuotedKey,
+      sectionOf(state, key).mailbox == Doubling,
+      mutantCreate(key, NotGiven, Running({ doubles: true, routees: sectionOf(state, key).instances }), 1),
+    }
+  }
+
   // fraktor-added: the walks that `mutantMailboxIsIgnored` is in.
   action mutantStepMailboxIsIgnored: bool = any { step, mutantMailboxIsIgnored }
 
@@ -257,6 +301,15 @@ module balancing_pool_mailbox_contract {
 
   // fraktor-added: the walks that `mutantWrongTypeCountsAsNone` is in.
   action mutantStepWrongTypeCountsAsNone: bool = any { step, mutantWrongTypeCountsAsNone }
+
+  // fraktor-added: the walks that `mutantQuotedPathIsAbsent` is in.
+  action mutantStepQuotedPathIsAbsent: bool = any { step, mutantQuotedPathIsAbsent }
+
+  // fraktor-added: the walks that `mutantQuotedDotSeparates` is in.
+  action mutantStepQuotedDotSeparates: bool = any { step, mutantQuotedDotSeparates }
+
+  // fraktor-added: the walks that `mutantDottedNameFindsItsSection` is in.
+  action mutantStepDottedNameFindsItsSection: bool = any { step, mutantDottedNameFindsItsSection }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:341-347
   val theNamedMailboxIsShared: bool = Set(First, Second).forall(key => {
@@ -340,6 +393,18 @@ module balancing_pool_mailbox_contract {
     .then(take(afterAsk(state, First)))
     .expect(state.answers == 1 and state.queues == 0 and routeesOf(state.second) == 1 and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:119-136
+  run aDottedNameFindsNoSectionTest = init
+    .then(bootWith({ ...DOUBLED, place: Dotted, instances: 2 }, DOUBLED))
+    .then(take(afterCreate(state, First))).then(take(afterCreate(state, Second)))
+    .expect(state.first == Running({ doubles: false, routees: 2 }) and state.queues == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:342-343
+  run theKeysOfThePathNameTheMailboxTest = init
+    .then(bootWith({ ...DOUBLED, spelling: QuotedSection }, { ...DOUBLED, spelling: OneQuotedKey }))
+    .then(take(afterCreate(state, First))).then(take(afterCreate(state, Second)))
+    .expect(isDoubling(state.first) and not(isDoubling(state.second)) and state.queues == 1 and invariant)
+
   // fraktor-added: `mutantMailboxIsIgnored` breaks the contract.
   run mutantMailboxIsIgnoredTest = init.then(bootWith(DOUBLED, DOUBLED))
     .then(mutantMailboxIsIgnored).expect(not(theNamedMailboxIsShared) and not(invariant))
@@ -368,4 +433,19 @@ module balancing_pool_mailbox_contract {
   run mutantWrongTypeCountsAsNoneTest = init
     .then(bootWith({ ...DOUBLED, mailbox: ListValue }, { ...DOUBLED, mailbox: ObjectValue }))
     .then(mutantWrongTypeCountsAsNone).expect(not(theNamedMailboxIsShared) and not(invariant))
+
+  // fraktor-added: `mutantQuotedPathIsAbsent` breaks the contract.
+  run mutantQuotedPathIsAbsentTest = init
+    .then(bootWith({ ...DOUBLED, spelling: QuotedSection }, { ...DOUBLED, spelling: QuotedSection }))
+    .then(mutantQuotedPathIsAbsent).expect(not(theNamedMailboxIsShared) and not(invariant))
+
+  // fraktor-added: `mutantQuotedDotSeparates` breaks the contract.
+  run mutantQuotedDotSeparatesTest = init
+    .then(bootWith({ ...DOUBLED, spelling: OneQuotedKey }, { ...DOUBLED, spelling: OneQuotedKey }))
+    .then(mutantQuotedDotSeparates).expect(not(theNamedMailboxIsShared) and not(invariant))
+
+  // fraktor-added: `mutantDottedNameFindsItsSection` breaks the contract.
+  run mutantDottedNameFindsItsSectionTest = init
+    .then(bootWith({ ...DOUBLED, place: Dotted }, { ...DOUBLED, place: Dotted }))
+    .then(mutantDottedNameFindsItsSection).expect(not(theNamedMailboxIsShared) and not(invariant))
 }

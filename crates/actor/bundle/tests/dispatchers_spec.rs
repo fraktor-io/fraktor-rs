@@ -31,7 +31,7 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -530,6 +530,132 @@ fn use_balancing_pool_router_with_special_routees_mailbox_of_deployment_config()
       .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
       .unwrap_or_else(|_| panic!("the {answer} answer to one question comes from the doubling mailbox"));
     assert_dispatcher_thread(&name, "BalancingPool-/balanced");
+  }
+}
+
+/// A mailbox that counts the queues that it makes.
+struct CountedMailbox(Arc<AtomicUsize>);
+
+impl MessageQueueFactory for CountedMailbox {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    Arc::new(UnboundedQueue::new(locks))
+  }
+}
+
+/// Starts a balancing pool at `name` whose deployment names a mailbox under `mailbox_path`, and returns how
+/// many queues that mailbox had made when the pool answered.
+fn queues_of_a_balancing_pool(name: &str, mailbox_path: &str) -> usize {
+  let queues = Arc::<AtomicUsize>::default();
+  let mut settings = DispatchSettings::new();
+  let counted = Arc::new(CountedMailbox(Arc::clone(&queues)));
+  settings.set_mailbox_kind(MY_MAILBOX, MailboxKind::Custom(counted, MailboxSemantics::Unbounded));
+  let section = DeploymentSection {
+    router: RouterSelection::BalancingPool.into(),
+    pool_dispatcher_given: true,
+    settings: [(mailbox_path.to_string(), MY_MAILBOX.into())].into(),
+    ..DeploymentSection::empty()
+  };
+  let deployer = Deployer::from_sections([(format!("/{name}"), section)]).expect("the deployment is valid");
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(5));
+  let mut system = custom_pooled_system(dispatchers, Some(settings), Some(deployer));
+  let props = Props::empty().with_from_config(FromConfig::default());
+  let pool = system.try_actor_of(props, Some(name)).expect("the pool is created");
+  let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(10));
+  pool.ask(Identify::new(None::<()>)).try_await_result(limit).expect("the pool answers");
+  queues.load(Ordering::SeqCst)
+}
+
+// #3558: `hasPath("mailbox")` reads the keys of a path, so quotes around a key change nothing
+// (`Balancing.scala:129-136`, `Dispatchers.scala:342-343`). One quoted key that holds the dot names
+// another setting, and the pool keeps the default queue.
+#[test]
+fn a_balancing_pool_reads_its_mailbox_under_each_spelling_of_the_path() {
+  for (path, queues) in [
+    ("pool-dispatcher.mailbox", 1),
+    (r#""pool-dispatcher".mailbox"#, 1),
+    (r#""pool-dispatcher"."mailbox""#, 1),
+    (r#"pool-dispatcher."mailbox""#, 1),
+    (r#""pool-dispatcher.mailbox""#, 0),
+  ] {
+    assert_eq!(queues_of_a_balancing_pool("pool", path), queues, "{path}");
+  }
+}
+
+// #3558: `Dispatchers.hasDispatcher` reads its id as a path too (`Dispatchers.scala:157, 218-220`), and a name
+// with a dot is two keys there unless it is in quotes.
+#[test]
+fn the_id_of_a_pool_dispatcher_is_read_as_a_path() {
+  let sections = ["/plain", "/dot.ted"]
+    .map(|path| (path.to_string(), DeploymentSection { pool_dispatcher_given: true, ..DeploymentSection::empty() }));
+  let deployer = Deployer::from_sections(sections).expect("the deployments are valid");
+  let system = custom_pooled_system(Dispatchers::with_defaults(), None, Some(deployer));
+
+  for (id, found) in [
+    ("pekko.actor.deployment./plain.pool-dispatcher", true),
+    (r#"pekko.actor.deployment."/plain".pool-dispatcher"#, true),
+    (r#""pekko".actor.deployment."/plain"."pool-dispatcher""#, true),
+    (r#"pekko.actor.deployment."/dot.ted".pool-dispatcher"#, true),
+    ("pekko.actor.deployment./dot.ted.pool-dispatcher", false),
+    (r#"pekko.actor.deployment."/plain.pool-dispatcher""#, false),
+    ("pekko.actor.deployment./plain..pool-dispatcher", false),
+  ] {
+    assert_eq!(system.lookup_dispatcher(id).is_ok(), found, "{id}");
+  }
+}
+
+// #3558: a pool looks its section up without quotes around its path, so one with a dot in its name finds none
+// and takes the default queue (`Balancing.scala:119-136`).
+#[test]
+fn a_balancing_pool_with_a_dot_in_its_name_finds_no_pool_dispatcher() {
+  assert_eq!(queues_of_a_balancing_pool("dotted", "pool-dispatcher.mailbox"), 1);
+  assert_eq!(queues_of_a_balancing_pool("dot.ted", "pool-dispatcher.mailbox"), 0);
+}
+
+// #3558: any other pool with a dot in its name asks for a dispatcher that no section names
+// (`RouterConfig.scala:217-221`). Its parent gets the refusal and may use the name again. At the top level the
+// guardian fails and the system ends. Observed on Pekko 2.0.0 with the same message.
+#[test]
+fn a_pool_with_a_dot_in_its_name_asks_for_a_dispatcher_that_is_not_configured() {
+  let section = || DeploymentSection {
+    router: RouterSelection::RoundRobinPool.into(),
+    nr_of_instances: NumberOfInstances::Value(1).into(),
+    pool_dispatcher_given: true,
+    ..DeploymentSection::empty()
+  };
+  let paths = ["/parent/plain", "/parent/dot.ted", "/dot.ted"];
+  let deployer = Deployer::from_sections(paths.map(|path| (path.to_string(), section()))).expect("valid deployments");
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(5));
+  let mut system = custom_pooled_system(dispatchers, None, Some(deployer));
+  let pool = || Props::empty().with_from_config(FromConfig::default());
+  let wait = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+
+  let (events, seen) = mpsc::channel();
+  let receive = |context: &mut ActorContext<'_>, events: &mpsc::Sender<String>| {
+    let pool = || Props::empty().with_from_config(FromConfig::default());
+    context.actor_of(pool(), "plain")?;
+    let Err(refusal) = context.actor_of(pool(), "dot.ted") else {
+      return Err(ActorError::message("the pool is not refused"));
+    };
+    context.actor_of(Props::empty(), "dot.ted")?;
+    events.send(causes(&refusal))?;
+    Ok(())
+  };
+  let parent = Props::new(move || Reports { events: events.clone(), receive });
+  let parent = system.try_actor_of(parent, Some("parent")).expect("the parent starts");
+  parent.tell("spawn", system.dead_letters());
+  let refusal = seen.recv_timeout(wait).expect("the refused name is free again");
+  let missing = "Dispatcher [pekko.actor.deployment./parent/dot.ted.pool-dispatcher] not configured";
+  assert!(refusal.contains(missing), "{refusal}");
+  assert!(!system.when_terminated().is_completed());
+
+  system.try_actor_of(pool(), Some("dot.ted")).expect("the top level refuses the pool only when it starts");
+  let limit = Instant::now() + wait;
+  while !system.when_terminated().is_completed() {
+    assert!(Instant::now() < limit, "the guardian does not fail with the pool");
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
   }
 }
 

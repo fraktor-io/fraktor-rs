@@ -211,6 +211,16 @@ impl SettingTree {
     }
   }
 
+  /// Takes the value out that stands at the keys of `path`, whichever spelling it was written under.
+  pub(super) fn take(&mut self, path: &[&str]) -> Option<DeploymentValue> {
+    let (key, rest) = path.split_first()?;
+    match self.nodes.remove(*key)? {
+      | node if rest.is_empty() => Some(node.into_value()),
+      | Node::Object(mut object) => object.take(rest),
+      | Node::Value(..) => None,
+    }
+  }
+
   /// Whether a fallback's value at `path` is hidden. An object there is merged with an object here.
   pub(super) fn hides(&self, path: &[&str], is_object: bool) -> bool {
     let Some((key, rest)) = path.split_first() else {
@@ -259,7 +269,7 @@ impl SettingTree {
   }
 
   /// The keys of `path`, which dots separate. A key in quotes is a JSON string and may hold dots.
-  fn parts(path: &str) -> Option<Vec<String>> {
+  pub(super) fn parts(path: &str) -> Option<Vec<String>> {
     let mut parts = Vec::new();
     let mut rest = path;
     loop {
