@@ -49,6 +49,8 @@ scenarios:
     rust_tests:
     - crates/stream/kernel/tests/fanin_merge_variants_mbt_test.rs::fanin_merge_variants_runs_replay
     - crates/stream-testkit/bundle/tests/graph_merge_spec.rs::work_with_one_immediately_completed_and_one_nonempty_publisher
+    - crates/stream-testkit/bundle/tests/graph_merge_preferred_spec.rs::prefer_selected_input_more_than_others
+    - crates/stream-testkit/bundle/tests/graph_merge_preferred_spec.rs::eventually_pass_through_all_elements_without_corrupting_the_ordering
     - crates/stream-testkit/bundle/tests/graph_merge_prioritized_spec.rs::stream_data_with_priority
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:100-435
