@@ -140,7 +140,8 @@ fn describe(end: &SinkCompletion) -> String {
 
 /// `#actor-source-ref`
 fn actor_source(stage: &mut Stage, out: &mut dyn Write) -> io::Result<()> {
-  let graph = message_source(8, OverflowStrategy::Fail).to_mat(report_to(stage.output.clone()), Keep::both);
+  let messages = message_source(8, OverflowStrategy::Fail).map_err(stream_error)?;
+  let graph = messages.to_mat(report_to(stage.output.clone()), Keep::both);
 
   let (source, end) = graph.run(stage.streams()).map_err(stream_error)?;
   source.tell(Protocol::Message("msg1".to_owned()));
@@ -202,7 +203,7 @@ fn actor_flow(stage: &mut Stage, out: &mut dyn Write) -> io::Result<()> {
 /// `PubSub.source` and `PubSub.sink`
 fn pub_sub(stage: &mut Stage, out: &mut dyn Write) -> io::Result<()> {
   let topic = stage.spawn(Topic::create::<String>("my-topic"), "my-topic")?;
-  let subscribed = topic_source(topic.clone(), 100, OverflowStrategy::Fail);
+  let subscribed = topic_source(topic.clone(), 100, OverflowStrategy::Fail).map_err(stream_error)?;
   subscribed.run_with(&report_to(stage.output.clone()), stage.streams()).map_err(stream_error)?;
   // The topic processes the subscription before the first element is published.
   stage.print(out, "pub-sub")?;

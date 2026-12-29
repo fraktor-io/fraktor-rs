@@ -40,6 +40,7 @@ use fraktor_stream_kernel::kernel::{
   boundary::{Subscriber, Subscription},
   dsl::{Flow, Sink, Source},
   error::{BufferOverflowError, StreamError, WatchedActorTerminatedError},
+  io::IllegalArgumentError,
   materializer::StreamMaterializer,
   operators::{sink::SinkCompletion, OverflowStrategy},
   traversal::Keep,
@@ -162,7 +163,9 @@ fn await_subscribers(kit: &ActorTestKit, topic: &ActorRef<TopicCommand<String>>,
 fn actor_source_emits_messages_until_the_completion_message() {
   with_streams("InteropSource", |kit, streams| {
     let output = kit.create_test_probe::<String>();
-    let graph = message_source(8, OverflowStrategy::Fail).to_mat(report_to(output.actor_ref().clone()), Keep::both);
+    let graph = message_source(8, OverflowStrategy::Fail)
+      .expect("a supported strategy")
+      .to_mat(report_to(output.actor_ref().clone()), Keep::both);
     let (source, end) = graph.run(streams).expect("the stream runs");
 
     source.tell(Protocol::Message("one".to_owned()));
@@ -178,7 +181,9 @@ fn actor_source_emits_messages_until_the_completion_message() {
 fn actor_source_fails_the_stream_with_the_error_of_the_failure_message() {
   with_streams("InteropSourceFail", |kit, streams| {
     let output = kit.create_test_probe::<String>();
-    let graph = message_source(8, OverflowStrategy::Fail).to_mat(report_to(output.actor_ref().clone()), Keep::both);
+    let graph = message_source(8, OverflowStrategy::Fail)
+      .expect("a supported strategy")
+      .to_mat(report_to(output.actor_ref().clone()), Keep::both);
     let (source, end) = graph.run(streams).expect("the stream runs");
 
     source.tell(Protocol::Fail(StreamError::from_message("boom!")));
@@ -190,7 +195,9 @@ fn actor_source_fails_the_stream_with_the_error_of_the_failure_message() {
 #[test]
 fn actor_source_fails_the_stream_when_its_buffer_overflows() {
   with_streams("InteropSourceOverflow", |_, streams| {
-    let graph = message_source(2, OverflowStrategy::Fail).to_mat(DemandSubscriber::sink(), Keep::both);
+    let graph = message_source(2, OverflowStrategy::Fail)
+      .expect("a supported strategy")
+      .to_mat(DemandSubscriber::sink(), Keep::both);
     let (source, downstream) = graph.run(streams).expect("the stream runs");
     settle(streams);
 
@@ -207,7 +214,9 @@ fn actor_source_fails_the_stream_when_its_buffer_overflows() {
 #[test]
 fn actor_source_drops_the_oldest_message_when_told_to() {
   with_streams("InteropSourceDropHead", |_, streams| {
-    let graph = message_source(2, OverflowStrategy::DropHead).to_mat(DemandSubscriber::sink(), Keep::both);
+    let graph = message_source(2, OverflowStrategy::DropHead)
+      .expect("a supported strategy")
+      .to_mat(DemandSubscriber::sink(), Keep::both);
     let (source, downstream) = graph.run(streams).expect("the stream runs");
     settle(streams);
 
@@ -350,6 +359,7 @@ fn ask_flow_fails_when_the_actor_stops() {
     let target = kit.spawn(replier());
     let asked = ask_flow(&target, dilated(kit, LIMIT)).expect("the flow is built");
     let graph = message_source(8, OverflowStrategy::Fail)
+      .expect("a supported strategy")
       .via(asked)
       .via(Flow::from_function(|Reply(text)| text))
       .to_mat(DemandSubscriber::sink(), Keep::both);
@@ -383,7 +393,7 @@ fn ask_with_status_flow_unwraps_successes_and_fails_with_the_first_error() {
 fn topic_connects_a_publishing_stream_with_a_subscribed_stream() {
   with_streams("InteropPubSub", |kit, streams| {
     let topic = kit.spawn(Topic::create::<String>("my-topic"));
-    let subscribed = topic_source(topic.clone(), 100, OverflowStrategy::Fail);
+    let subscribed = topic_source(topic.clone(), 100, OverflowStrategy::Fail).expect("a supported strategy");
     let downstream = subscribed.run_with(&DemandSubscriber::sink(), streams).expect("the stream runs");
     settle(streams);
     await_subscribers(kit, &topic, 1);
@@ -394,6 +404,27 @@ fn topic_connects_a_publishing_stream_with_a_subscribed_stream() {
     assert_eq!(downstream.elements(), texts(&["published"]));
 
     downstream.cancel();
+    await_subscribers(kit, &topic, 0);
+  });
+}
+
+fn assert_backpressure_is_refused(error: &StreamError) {
+  let expected = IllegalArgumentError::requirement_failed("Backpressure overflowStrategy not supported");
+  assert_eq!(error.downcast_ref::<IllegalArgumentError>(), Some(&expected), "got: {error}");
+}
+
+#[test]
+fn message_source_refuses_the_backpressure_strategy() {
+  let error = message_source(8, OverflowStrategy::Backpressure).err().expect("an unsupported strategy");
+  assert_backpressure_is_refused(&error);
+}
+
+#[test]
+fn topic_source_refuses_the_backpressure_strategy_without_a_subscription() {
+  with_streams("TopicBackpressure", |kit, _| {
+    let topic = kit.spawn(Topic::create::<String>("refused-topic"));
+    let error = topic_source(topic.clone(), 8, OverflowStrategy::Backpressure).err().expect("an unsupported strategy");
+    assert_backpressure_is_refused(&error);
     await_subscribers(kit, &topic, 0);
   });
 }
