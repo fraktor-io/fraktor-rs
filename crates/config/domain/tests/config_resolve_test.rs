@@ -3,8 +3,8 @@
 //! Unit and property tests for the judgments of `resolve` (#1012, #1015, #3128, #3186).
 
 use fraktor_config_domain::resolve::{
-  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, StackWindow, VisitError,
-  VisitStack,
+  CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ResolveVerdict, StackWindow,
+  VisitError, VisitStack,
 };
 
 #[test]
@@ -193,4 +193,30 @@ fn stack_window_is_empty_below_the_last_layer_and_past_it() {
     let window = StackWindow::below(current, len);
     assert_eq!((window.start(), window.end()), (len, len), "layer {current} of {len}");
   }
+}
+
+#[test]
+fn an_object_starts_a_new_chain_without_reusing_lower_entries() {
+  let mut view = LookupVisibility::new(1);
+  view.observe(0, true, false, true);
+  assert_eq!(view.looks_back_from(), None);
+  assert!(!view.reads_final_value());
+  view.observe(1, true, true, true);
+  assert_eq!(view.looks_back_from(), Some(1));
+  assert_eq!(view.active_layer_inside(), None);
+  view.observe(2, true, false, false);
+  assert_eq!(view.looks_back_from(), None);
+  assert!(!view.reads_final_value());
+}
+
+#[test]
+fn a_parent_lookup_distinguishes_its_innermost_active_child() {
+  let mut view = LookupVisibility::new(0);
+  view.observe(0, false, true, true);
+  view.observe(1, false, true, true);
+  view.observe(2, false, true, false);
+  view.observe(3, false, false, true);
+  assert_eq!(view.active_layer_inside(), Some(1));
+  assert_eq!(view.looks_back_from(), None);
+  assert!(view.reads_final_value());
 }

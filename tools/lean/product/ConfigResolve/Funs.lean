@@ -169,6 +169,71 @@ def resolve.field_outcome.FieldOutcome.is_memoized
   | resolve.field_outcome.FieldOutcome.Unresolved => ok false
   | resolve.field_outcome.FieldOutcome.Omitted => ok omission_is_final
 
+/-- [fraktor_config_domain::resolve::lookup_visibility::{fraktor_config_domain::resolve::lookup_visibility::LookupVisibility}::new]:
+    Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 20:2-22:3
+    Visibility: public -/
+def resolve.lookup_visibility.LookupVisibility.new
+  (object_start : Std.Usize) :
+  Result resolve.lookup_visibility.LookupVisibility
+  := do
+  ok { object_start, below := none, inside := none, final_value := true }
+
+/-- [fraktor_config_domain::resolve::lookup_visibility::{fraktor_config_domain::resolve::lookup_visibility::LookupVisibility}::observe]:
+    Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 26:2-35:3
+    Visibility: public -/
+def resolve.lookup_visibility.LookupVisibility.observe
+  (self : resolve.lookup_visibility.LookupVisibility) (place : Std.Usize)
+  (field_prefix : Bool) (path_prefix : Bool) (looks_back : Bool) :
+  Result resolve.lookup_visibility.LookupVisibility
+  := do
+  if field_prefix
+  then
+    let (self1, o) ←
+      if looks_back
+      then
+        do
+        let o1 ←
+          if place >= self.object_start
+          then ok (some place)
+          else ok none
+        ok (self, o1)
+      else ok (self, none)
+    if looks_back
+    then ok { self1 with below := o, final_value := false }
+    else ok { self1 with below := o }
+  else
+    if path_prefix
+    then
+      if looks_back
+      then ok { self with inside := (some place) }
+      else ok self
+    else ok self
+
+/-- [fraktor_config_domain::resolve::lookup_visibility::{fraktor_config_domain::resolve::lookup_visibility::LookupVisibility}::looks_back_from]:
+    Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 39:2-41:3
+    Visibility: public -/
+def resolve.lookup_visibility.LookupVisibility.looks_back_from
+  (self : resolve.lookup_visibility.LookupVisibility) :
+  Result (Option Std.Usize)
+  := do
+  ok self.below
+
+/-- [fraktor_config_domain::resolve::lookup_visibility::{fraktor_config_domain::resolve::lookup_visibility::LookupVisibility}::active_layer_inside]:
+    Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 45:2-47:3
+    Visibility: public -/
+def resolve.lookup_visibility.LookupVisibility.active_layer_inside
+  (self : resolve.lookup_visibility.LookupVisibility) :
+  Result (Option Std.Usize)
+  := do
+  ok self.inside
+
+/-- [fraktor_config_domain::resolve::lookup_visibility::{fraktor_config_domain::resolve::lookup_visibility::LookupVisibility}::reads_final_value]:
+    Source: 'crates/config/domain/src/resolve/lookup_visibility.rs', lines 52:2-54:3
+    Visibility: public -/
+def resolve.lookup_visibility.LookupVisibility.reads_final_value
+  (self : resolve.lookup_visibility.LookupVisibility) : Result Bool := do
+  ok self.final_value
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3
     Visibility: public -/
