@@ -18,6 +18,8 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use fraktor_persistence_domain::OffsetSequence;
+
 use crate::storage::tag_index::{TagIndex, Window};
 
 struct Place {
@@ -29,7 +31,7 @@ struct Place {
 /// the index in the order of their offsets.
 #[derive(Default)]
 pub(crate) struct ChangeIndex {
-  last: u64,
+  offsets: OffsetSequence,
   places: BTreeMap<Arc<str>, Place>,
   tags: TagIndex,
 }
@@ -37,13 +39,14 @@ pub(crate) struct ChangeIndex {
 impl ChangeIndex {
   /// Gives out the next offset, or nothing when there is none left.
   pub(crate) fn reserve(&mut self) -> Option<u64> {
-    self.last = self.last.checked_add(1)?;
-    Some(self.last)
+    let (offset, offsets) = self.offsets.reserve(1)?;
+    self.offsets = offsets;
+    Some(offset)
   }
 
   /// Keeps an offset that a file holds from being given out again.
   pub(crate) fn recover(&mut self, offset: u64) {
-    self.last = self.last.max(offset);
+    self.offsets = self.offsets.recover(offset);
   }
 
   /// Replaces the change of `pid`.

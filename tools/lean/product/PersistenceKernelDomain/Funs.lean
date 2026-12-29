@@ -759,6 +759,72 @@ def journal.response_order.ResponseOrder.deliver
     then ok (some { delivered := number })
     else ok none
 
+/-- [fraktor_persistence_domain::offset_sequence::{fraktor_persistence_domain::offset_sequence::OffsetSequence}::START]
+    Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 34:2-34:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def offset_sequence.OffsetSequence.START : offset_sequence.OffsetSequence :=
+  { last := 0#u64 }
+
+/-- [fraktor_persistence_domain::offset_sequence::{fraktor_persistence_domain::offset_sequence::OffsetSequence}::new]:
+    Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 38:2-40:3
+    Visibility: public -/
+def offset_sequence.OffsetSequence.new
+  (last : Std.U64) : Result offset_sequence.OffsetSequence := do
+  ok { last }
+
+/-- [fraktor_persistence_domain::offset_sequence::{fraktor_persistence_domain::offset_sequence::OffsetSequence}::last]:
+    Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 44:2-46:3
+    Visibility: public -/
+def offset_sequence.OffsetSequence.impl.last
+  (self : offset_sequence.OffsetSequence) : Result Std.U64 := do
+  ok self.last
+
+/-- [fraktor_persistence_domain::offset_sequence::{fraktor_persistence_domain::offset_sequence::OffsetSequence}::reserve]:
+    Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 51:2-59:3
+    Visibility: public -/
+def offset_sequence.OffsetSequence.reserve
+  (self : offset_sequence.OffsetSequence) (count : Std.U64) :
+  Result (Option (Std.U64 × offset_sequence.OffsetSequence))
+  := do
+  if count = 0#u64
+  then ok none
+  else
+    let o ← lift (U64.checked_add self.last count)
+    match o with
+    | none => ok none
+    | some last =>
+      let i ← count - 1#u64
+      let i1 ← last - i
+      ok (some (i1, { last }))
+
+/-- [fraktor_persistence_domain::offset_sequence::{fraktor_persistence_domain::offset_sequence::OffsetSequence}::recover]:
+    Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 63:2-69:3
+    Visibility: public -/
+def offset_sequence.OffsetSequence.recover
+  (self : offset_sequence.OffsetSequence) (stored : Std.U64) :
+  Result offset_sequence.OffsetSequence
+  := do
+  if stored > self.last
+  then ok { last := stored }
+  else ok self
+
+/-- [fraktor_persistence_domain::offset_sequence::{fraktor_persistence_domain::offset_sequence::OffsetSequence}::visible]:
+    Source: 'crates/persistence/domain/src/offset_sequence.rs', lines 77:2-90:3
+    Visibility: public -/
+def offset_sequence.OffsetSequence.visible
+  (self : offset_sequence.OffsetSequence) (lowest_open : Option Std.U64) :
+  Result Std.U64
+  := do
+  match lowest_open with
+  | none => ok self.last
+  | some first =>
+    if first = 0#u64
+    then ok 0#u64
+    else if first <= self.last
+         then first - 1#u64
+         else ok self.last
+
 /-- [fraktor_persistence_domain::persistence_id_name::is_persistence_id]: loop 0:
     Source: 'crates/persistence/domain/src/persistence_id_name.rs', lines 24:2-31:1
     Visibility: public -/

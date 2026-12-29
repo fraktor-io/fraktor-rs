@@ -13,6 +13,7 @@ open effector.eventsourced_mode effector.stash_overflow_strategy
 open journal.replay_filter_bounds journal.replay_filter_config_error
 open journal.replay_session journal.response_order
 open slice.persistence_id_hash slice.slice_ranges
+open offset_sequence
 
 private theorem u64_saturating_sub_val (x y : U64) :
     (core.num.U64.saturating_sub x y).val = x.val - y.val := by
@@ -1474,5 +1475,173 @@ theorem time_uuid_order_transitive (a b c : TimeUuid) :
   have h1 := hr.1.mp h1
   have h2 := hs.1.mp h2
   exact ht.1.mpr (by scalar_tac)
+
+/- Every row takes the next offset (`PersistenceTestKitDurableStateStore.scala:72-79`). A write gets the
+`count` offsets after the last one, and none exactly when it has no row or too few offsets are left. -/
+theorem offset_reserve_spec (s : OffsetSequence) (count : U64) :
+    OffsetSequence.reserve s count ⦃ r =>
+      (r = none ↔ count.val = 0 ∨ U64.max < s.last.val + count.val) ∧
+      ∀ first s', r = some (first, s') →
+        first.val = s.last.val + 1 ∧ s'.last.val = s.last.val + count.val ⦄ := by
+  unfold OffsetSequence.reserve
+  by_cases h0 : count = 0#u64
+  · simp [h0]
+  · have hpos : 0 < count.val := by scalar_tac
+    simp only [h0, ite_false, lift, bind_ok]
+    have hspec := U64.checked_add_bv_spec s.last count
+    cases h : U64.checked_add s.last count with
+    | none =>
+      rw [h] at hspec
+      simp only [WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+      scalar_tac
+    | some last =>
+      rw [h] at hspec
+      step as ⟨i, hi⟩
+      step as ⟨i1, hi1⟩
+      refine ⟨by simp only [reduceCtorEq, false_iff]; scalar_tac, ?_⟩
+      intro first s' he
+      simp only [Option.some.injEq, Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact ⟨by scalar_tac, by scalar_tac⟩
+
+/- A restarted store continues after the highest offset of its files. -/
+theorem offset_recover_spec (s : OffsetSequence) (stored : U64) :
+    OffsetSequence.recover s stored ⦃ r => r.last.val = max s.last.val stored.val ⦄ := by
+  unfold OffsetSequence.recover
+  split_ifs <;> simp only [WP.spec_ok] <;> scalar_tac
+
+/- No write after a restart gets an offset that a file holds. -/
+theorem offset_never_given_out_again (s : OffsetSequence) (stored count : U64) :
+    (do let r ← OffsetSequence.recover s stored; OffsetSequence.reserve r count) ⦃ r =>
+      ∀ first s', r = some (first, s') → stored.val < first.val ∧ s.last.val < first.val ⦄ := by
+  step with offset_recover_spec as ⟨r, hr⟩
+  apply WP.spec_mono (offset_reserve_spec r count)
+  intro x hx first s' he
+  have := (hx.2 first s' he).1
+  exact ⟨by scalar_tac, by scalar_tac⟩
+
+/- The lowest first offset of the open writes, which the file journal keeps in an ordered set. -/
+def lowestOpen : List U64 → Option U64
+  | [] => none
+  | f :: fs => match lowestOpen fs with
+    | none => some f
+    | some m => if f.val ≤ m.val then some f else some m
+
+private theorem lowestOpen_spec (writes : List U64) :
+    (lowestOpen writes = none → writes = []) ∧
+    ∀ m, lowestOpen writes = some m → m ∈ writes ∧ ∀ f ∈ writes, m.val ≤ f.val := by
+  induction writes with
+  | nil => simp [lowestOpen]
+  | cons f fs ih =>
+    cases h : lowestOpen fs with
+    | none =>
+      have := ih.1 h
+      subst this
+      simp [lowestOpen]
+    | some m =>
+      obtain ⟨hm, hle⟩ := ih.2 m h
+      simp only [lowestOpen, h]
+      split_ifs with hf
+      · refine ⟨by simp, ?_⟩
+        intro x hx
+        cases hx
+        refine ⟨by simp, ?_⟩
+        intro g hg
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact Nat.le_refl _
+        · exact Nat.le_trans hf (hle g hg)
+      · refine ⟨by simp, ?_⟩
+        intro x hx
+        cases hx
+        refine ⟨List.mem_cons_of_mem _ hm, ?_⟩
+        intro g hg
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact Nat.le_of_lt (Nat.lt_of_not_le hf)
+        · exact hle g hg
+
+/- file_event_order_impl.qnt, readable. A query may read an offset exactly when it is given out and
+every open write starts above it. This holds for any number of open writes, in any order. Offset
+zero stands for no row, so it is always readable. -/
+theorem offset_visible_iff (s : OffsetSequence) (writes : List U64) :
+    OffsetSequence.visible s (lowestOpen writes) ⦃ r =>
+      ∀ o : Nat, o ≤ r.val ↔ o ≤ s.last.val ∧ ∀ f ∈ writes, o < f.val ∨ o = 0 ⦄ := by
+  obtain ⟨hnone, hsome⟩ := lowestOpen_spec writes
+  unfold OffsetSequence.visible
+  cases h : lowestOpen writes with
+  | none =>
+    have := hnone h
+    subst this
+    simp
+  | some m =>
+    obtain ⟨hm, hle⟩ := hsome m h
+    dsimp only
+    split_ifs with h0 hlast
+    · simp only [WP.spec_ok]
+      intro o
+      constructor
+      · intro ho
+        have ho : o = 0 := by scalar_tac
+        subst ho
+        exact ⟨Nat.zero_le _, fun _ _ => Or.inr rfl⟩
+      · rintro ⟨_, ho⟩
+        rcases ho m hm with ho | ho <;> scalar_tac
+    · have hpos : 0 < m.val := by scalar_tac
+      step as ⟨r, o, hr⟩
+      constructor
+      · intro ho
+        refine ⟨by scalar_tac, fun f hf => Or.inl ?_⟩
+        have := hle f hf
+        scalar_tac
+      · rintro ⟨_, ho⟩
+        rcases ho m hm with ho | ho <;> scalar_tac
+    · simp only [WP.spec_ok]
+      intro o
+      constructor
+      · intro ho
+        refine ⟨ho, fun f hf => Or.inl ?_⟩
+        have := hle f hf
+        scalar_tac
+      · exact fun ho => ho.1
+
+/- file_event_order_impl.qnt, endWrite and failWrite. Writes end in any order, and no end hides an
+offset that a query could read. -/
+theorem offset_visible_grows_when_writes_end (s : OffsetSequence) (before after : List U64)
+    (ended : ∀ f ∈ after, f ∈ before) :
+    OffsetSequence.visible s (lowestOpen before) ⦃ r =>
+      OffsetSequence.visible s (lowestOpen after) ⦃ r' => r.val ≤ r'.val ⦄ ⦄ := by
+  apply WP.spec_mono (offset_visible_iff s before)
+  intro r hr
+  apply WP.spec_mono (offset_visible_iff s after)
+  intro r' hr'
+  obtain ⟨hlast, hopen⟩ := (hr r.val).mp (Nat.le_refl _)
+  exact (hr' r.val).mpr ⟨hlast, fun f hf => hopen f (ended f hf)⟩
+
+/- file_event_order_impl.qnt, beginWrite. A new write hides its own rows, and none that a query could
+read before. -/
+theorem offset_visible_keeps_when_a_write_begins (s : OffsetSequence) (count : U64)
+    (writes : List U64) :
+    OffsetSequence.visible s (lowestOpen writes) ⦃ r =>
+      OffsetSequence.reserve s count ⦃ reserved => ∀ first s', reserved = some (first, s') →
+        OffsetSequence.visible s' (lowestOpen (first :: writes)) ⦃ r' =>
+          r.val ≤ r'.val ∧ r'.val < first.val ⦄ ⦄ ⦄ := by
+  apply WP.spec_mono (offset_visible_iff s writes)
+  intro r hr
+  apply WP.spec_mono (offset_reserve_spec s count)
+  intro reserved hreserved first s' he
+  obtain ⟨hfirst, hs'⟩ := hreserved.2 first s' he
+  apply WP.spec_mono (offset_visible_iff s' (first :: writes))
+  intro r' hr'
+  obtain ⟨hlast, hopen⟩ := (hr r.val).mp (Nat.le_refl _)
+  refine ⟨(hr' r.val).mpr ⟨by scalar_tac, fun f hf => ?_⟩, ?_⟩
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · exact Or.inl (by scalar_tac)
+    · exact hopen f hf
+  · rcases ((hr' r'.val).mp (Nat.le_refl _)).2 first (List.mem_cons_self) with h | h <;> scalar_tac
+
+/- Without an open write a query may read every offset, and none before the first write. -/
+theorem offset_visible_without_open_writes (s : OffsetSequence) :
+    OffsetSequence.visible s none = ok s.last ∧
+    OffsetSequence.visible OffsetSequence.START none = ok 0#u64 := by
+  constructor <;> simp [OffsetSequence.visible, OffsetSequence.START]
 
 end PersistenceKernelDomain.Proofs

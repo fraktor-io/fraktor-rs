@@ -22,6 +22,8 @@ use std::{
   sync::Arc,
 };
 
+use fraktor_persistence_domain::OffsetSequence;
+
 use crate::storage::{
   atomic_io::invalid,
   tag_index::{TagIndex, Window},
@@ -34,7 +36,7 @@ use crate::storage::{
 /// past the event of that write and never return it.
 #[derive(Default)]
 pub(crate) struct EventIndex {
-  last: u64,
+  offsets: OffsetSequence,
   /// First offset of each write that has not ended.
   in_flight: BTreeSet<u64>,
   tags: TagIndex,
@@ -45,17 +47,16 @@ pub(crate) struct EventIndex {
 impl EventIndex {
   /// Highest offset given out so far.
   pub(crate) const fn last(&self) -> u64 {
-    self.last
+    self.offsets.last()
   }
 
   /// Gives out `count` offsets and returns the first one. [`Self::release`] ends the write.
   pub(crate) fn reserve(&mut self, count: usize) -> io::Result<u64> {
-    let first = self.last.checked_add(1);
-    let last = u64::try_from(count).ok().and_then(|count| self.last.checked_add(count));
-    let (Some(first), Some(last)) = (first, last) else {
+    let reserved = u64::try_from(count).ok().and_then(|count| self.offsets.reserve(count));
+    let Some((first, offsets)) = reserved else {
       return Err(invalid("journal offsets exhausted"));
     };
-    self.last = last;
+    self.offsets = offsets;
     self.in_flight.insert(first);
     Ok(first)
   }
@@ -65,12 +66,12 @@ impl EventIndex {
   }
 
   fn visible(&self) -> u64 {
-    self.in_flight.first().map_or(self.last, |first| first - 1)
+    self.offsets.visible(self.in_flight.first().copied())
   }
 
   /// Records that the journal has stored `pid` at `offset`.
   pub(crate) fn record_name(&mut self, pid: &Arc<str>, offset: u64) {
-    self.last = self.last.max(offset);
+    self.offsets = self.offsets.recover(offset);
     if let Some(created) = self.created.get_mut(pid) {
       *created = offset.min(*created);
     } else {
