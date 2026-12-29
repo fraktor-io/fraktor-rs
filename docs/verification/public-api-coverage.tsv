@@ -452,6 +452,7 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::ttl(&self) -
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::new(message: &'a [u8]) -> Self	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::position(&self) -> usize	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::starting_at(message: &'a [u8], position: usize) -> Self	gap-host-sync
+pub const fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve::request_type(&self) -> RequestType	stored-value
 pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_type(&self) -> Option<&'static str>	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::success_message(message: Message) -> Self	remote-actor-message-serializers
@@ -2819,6 +2820,8 @@ pub enum fraktor_actor_kernel::kernel::dispatch::DispatcherKind	gap-actor-mailbo
 pub enum fraktor_actor_kernel::kernel::dispatch::SystemMessage	data-value
 pub enum fraktor_actor_kernel::kernel::event::EventLogLevel	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::WireFormatError	gap-host-sync
+pub enum fraktor_actor_kernel::kernel::io::dns::dns_protocol::RequestType	data-value
+pub enum fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::NameserversSetting	data-value
@@ -4703,6 +4706,18 @@ pub fn fraktor_actor_kernel::kernel::io::dns::Message::questions(&self) -> &[Que
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordType::from_code(code: u16) -> Option<Self>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::record_type(self) -> Option<RecordType>	dns-record-type-code
 pub fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::data(&self) -> &[u8]	dns-resource-record
+pub fn fraktor_actor_kernel::kernel::io::dns::SimpleDnsCache::cached(&self, request: &Resolve) -> Option<Arc<Resolved>>	simple-dns-cache
+pub fn fraktor_actor_kernel::kernel::io::dns::SimpleDnsCache::cleanup(&self)	simple-dns-cache
+pub fn fraktor_actor_kernel::kernel::io::dns::SimpleDnsCache::new(clock: Arc<dyn Clock>, locks: &dyn LockFactory) -> Self	simple-dns-cache
+pub fn fraktor_actor_kernel::kernel::io::dns::SimpleDnsCache::put(&self, request: Resolve, answer: Arc<Resolved>, ttl: CachePolicy)	simple-dns-cache
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve::name(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve::new(name: impl Into<String>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve::with_request_type(name: impl Into<String>, request_type: RequestType) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::additional_records(&self) -> &[ResourceRecord]	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::name(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::new(name: impl Into<String>, records: Vec<ResourceRecord>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::records(&self) -> &[ResourceRecord]	stored-value
+pub fn fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved::with_additional_records(mut self, additional_records: Vec<ResourceRecord>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-nameserver-address
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::id_generator_policy(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::nameservers(&self) -> &NameserversSetting	stored-value
@@ -9787,6 +9802,13 @@ pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::TooManyCompressionPo
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::Truncated	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownRecordClass(u16)	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::UnknownRecordType(u16)	gap-host-sync
+pub fraktor_actor_kernel::kernel::io::dns::dns_protocol::RequestType::Ip { ipv4: bool, ipv6: bool }	data-value
+pub fraktor_actor_kernel::kernel::io::dns::dns_protocol::RequestType::Srv	data-value
+pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::A { name: String, ttl: Ttl, ip: IpAddr }	data-value
+pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::Aaaa { name: String, ttl: Ttl, ip: Ipv6Addr }	data-value
+pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::CName { name: String, ttl: Ttl, canonical_name: String }	data-value
+pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::Srv { name: String, ttl: Ttl, priority: u16, weight: u16, port: u16, target: String }	data-value
+pub fraktor_actor_kernel::kernel::io::dns::dns_resource_records::ResourceRecord::Unknown { name: String, ttl: Ttl, record_type_code: RecordTypeCode, record_class_code: RecordClassCode, data: ByteString }	data-value
 pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Forever	data-value
 pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Never	data-value
 pub fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy::Ttl(Ttl)	data-value
@@ -12232,6 +12254,8 @@ pub mod fraktor_actor_kernel::kernel::execution_context	namespace
 pub mod fraktor_actor_kernel::kernel::executor	namespace
 pub mod fraktor_actor_kernel::kernel::io	namespace
 pub mod fraktor_actor_kernel::kernel::io::dns	namespace
+pub mod fraktor_actor_kernel::kernel::io::dns::dns_protocol	namespace
+pub mod fraktor_actor_kernel::kernel::io::dns::dns_resource_records	namespace
 pub mod fraktor_actor_kernel::kernel::io::dns::settings	namespace
 pub mod fraktor_actor_kernel::kernel::message	namespace
 pub mod fraktor_actor_kernel::kernel::pattern	namespace
@@ -12894,7 +12918,10 @@ pub struct fraktor_actor_kernel::kernel::io::dns::RecordClassCode	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordType	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordTypeCode	dns-record-type-code
 pub struct fraktor_actor_kernel::kernel::io::dns::ResourceRecord	dns-resource-record
+pub struct fraktor_actor_kernel::kernel::io::dns::SimpleDnsCache	simple-dns-cache
 pub struct fraktor_actor_kernel::kernel::io::dns::WireReader<'a>	gap-host-sync
+pub struct fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolve	data-value
+pub struct fraktor_actor_kernel::kernel::io::dns::dns_protocol::Resolved	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues	data-value
