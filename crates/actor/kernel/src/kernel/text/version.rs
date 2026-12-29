@@ -17,12 +17,14 @@
 //! Version comparison and compatibility checking.
 
 mod fraktor_version;
+mod manifest_info;
 mod pre_release_kind;
 mod release_version;
 mod unsupported_fraktor_version;
 mod version_parse_error;
 
 pub use fraktor_version::FraktorVersion;
+pub use manifest_info::ManifestInfo;
 pub use unsupported_fraktor_version::UnsupportedFraktorVersion;
 pub use version_parse_error::VersionParseError;
 

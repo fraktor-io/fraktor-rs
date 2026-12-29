@@ -5687,7 +5687,7 @@ nodes:
     module: actor-tests
     class: ManifestInfoSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -5698,14 +5698,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/manifest_info_spec.rs
+    tests_not_counted:
+    - test: the_message_names_the_newest_version_and_every_older_artifact
+      kind: auxiliary
+      reason: "Checks every choice of artifacts and versions against an independent calculation, as evidence for the public API (docs/verification/public-api-coverage.md)."
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/event/MarkerLoggingSpec.scala
   name: actor-tests:MarkerLoggingSpec
   kind: test
