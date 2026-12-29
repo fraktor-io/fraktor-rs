@@ -15,232 +15,322 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../impl/fusing/LifecycleInterpreterSpec.scala` (#1886).
+//!
+//! The interpreter runs on the thread of the test, so everything that a step does is in the log when the step returns.
+//! `expectMsg` and `expectNoMessage` are therefore one comparison with the whole log, without a wait.
 
 extern crate fraktor_actor;
 
-use std::sync::{Arc, Mutex};
+use std::{
+  mem,
+  sync::{Arc, Mutex},
+};
 
 use fraktor_stream_kernel::kernel::{
+  dsl::Flow,
   error::StreamError,
   interpreter::GraphInterpreter,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{InOutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
-struct LifecycleIdentityIn {
-  log: Arc<Mutex<Vec<String>>>,
-  on_complete_msg: Option<String>,
-  record_error: bool,
+use super::interpreter_spec::{
+  cancel, fold, linear, on_complete, on_error, on_next, push_finish, request_one, OneBounded,
+};
+
+const IN: InletId = InletId::new(0);
+const OUT: OutletId = OutletId::new(0);
+
+/// `testActor`: what the stages sent, in order.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<String>>>);
+
+impl Log {
+  fn tell(&self, message: impl Into<String>) {
+    self.0.lock().unwrap().push(message.into());
+  }
+
+  /// `expectMsg` for each of `expected`, then `expectNoMessage`.
+  #[track_caller]
+  fn expect(&self, expected: &[&str]) {
+    assert_eq!(mem::take(&mut *self.0.lock().unwrap()), expected);
+  }
 }
 
-impl InHandler for LifecycleIdentityIn {
+/// `PreStartAndPostStopIdentity`: sends the messages that are set.
+#[derive(Clone, Default)]
+struct Reporting {
+  log: Log,
+  on_start: Option<&'static str>,
+  on_stop: Option<&'static str>,
+  on_upstream_completed: Option<&'static str>,
+  /// Whether the message of a failure of upstream is sent.
+  on_upstream_failed: bool,
+}
+
+impl Reporting {
+  fn tell(&self, message: Option<&str>) {
+    if let Some(message) = message {
+      self.log.tell(message);
+    }
+  }
+
+  fn flow(self) -> Flow<String, String, NotUsed> {
+    linear(move || self.clone())
+  }
+}
+
+fn pass(cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+  let element: String = cx.grab(IN)?;
+  cx.push(OUT, element).map_err(StreamError::from_protocol)
+}
+
+fn pull(cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+  cx.pull(IN).map_err(StreamError::from_protocol)
+}
+
+impl InOutHandler for Reporting {
+  fn pre_start(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.tell(self.on_start);
+    Ok(())
+  }
+
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let elem = cx.grab::<String>(InletId::new(0))?;
-    cx.push(OutletId::new(0), elem).map_err(|_| StreamError::from_message("push failed"))
+    pass(cx)
+  }
+
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    pull(cx)
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if let Some(ref msg) = self.on_complete_msg {
-      self.log.lock().unwrap().push(msg.clone());
-    }
+    self.tell(self.on_upstream_completed);
     cx.complete_stage();
     Ok(())
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    if self.record_error {
-      self.log.lock().unwrap().push(error.to_string());
+    if self.on_upstream_failed {
+      self.log.tell(error.to_string());
     }
     cx.fail_stage(error);
     Ok(())
   }
-}
 
-struct LifecycleIdentityOut;
-impl OutHandler for LifecycleIdentityOut {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.pull(InletId::new(0)).map_err(|_| StreamError::from_message("pull failed"))
-  }
-
-  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    cx.cancel(InletId::new(0), cause);
+  fn post_stop(&mut self) -> Result<(), StreamError> {
+    self.tell(self.on_stop);
     Ok(())
   }
 }
 
-struct PushFinishIn;
-impl InHandler for PushFinishIn {
+type Hook = fn() -> Result<(), StreamError>;
+
+/// `PreStartFailer` and `PostStopFailer`: an identity stage with these hooks.
+struct Failing {
+  pre_start: Hook,
+  post_stop: Hook,
+}
+
+fn boom() -> Result<(), StreamError> {
+  Err(StreamError::from_message("Boom!"))
+}
+
+fn pre_start_failer() -> Flow<String, String, NotUsed> {
+  linear(|| Failing { pre_start: boom, post_stop: || Ok(()) })
+}
+
+fn post_stop_failer(post_stop: Hook) -> Flow<String, String, NotUsed> {
+  linear(move || Failing { pre_start: || Ok(()), post_stop })
+}
+
+impl InOutHandler for Failing {
+  fn pre_start(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    (self.pre_start)()
+  }
+
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let elem = cx.grab::<String>(InletId::new(0))?;
-    cx.push(OutletId::new(0), elem).map_err(|_| StreamError::from_message("push failed"))?;
-    cx.complete_stage();
-    Ok(())
+    pass(cx)
   }
 
-  fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    Err(StreamError::from_message("Cannot happen"))
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    pull(cx)
   }
 
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    cx.fail_stage(error);
-    Ok(())
+  fn post_stop(&mut self) -> Result<(), StreamError> {
+    (self.post_stop)()
   }
 }
 
-fn identity_stage(
-  in_conn: usize,
-  out_conn: usize,
-  log: Arc<Mutex<Vec<String>>>,
-  start_msg: Option<&str>,
-  complete_msg: Option<&str>,
-  stop_msg: Option<&str>,
-  record_error: bool,
-) -> StageLogic {
-  let mut s = StageLogic::new(vec![in_conn], vec![out_conn]);
-  if let Some(m) = start_msg {
-    let m = String::from(m);
-    let l = log.clone();
-    s.set_pre_start(move |_| {
-      l.lock().unwrap().push(m);
-      Ok(())
-    });
-  }
-  if let Some(m) = stop_msg {
-    let m = String::from(m);
-    let l = log.clone();
-    s.set_post_stop(move || l.lock().unwrap().push(m));
-  }
-  s.set_in_handler(
-    0,
-    Box::new(LifecycleIdentityIn { log, on_complete_msg: complete_msg.map(String::from), record_error }),
-  );
-  s.set_out_handler(0, Box::new(LifecycleIdentityOut));
-  s
+fn identity() -> Flow<String, String, NotUsed> {
+  Flow::from_function(|x| x)
 }
 
+/// `new PushFinishStage(onPostStop = () => testActor ! "stop")`.
+fn push_finish_reporting(log: &Log) -> Flow<String, String, NotUsed> {
+  let log = log.clone();
+  push_finish(move || log.tell("stop"))
+}
+
+/// Requests one element, answers with `"foo"` and the completion, and expects both downstream and the stop.
+#[track_caller]
+fn expect_stop_after_push_and_finish(operators: Flow<String, String, NotUsed>, log: &Log) {
+  let mut s = OneBounded::new(operators);
+  s.expect_events(&[]);
+  s.request_one();
+  s.expect_events(&[request_one()]);
+  log.expect(&[]);
+  s.on_next_and_complete(String::from("foo"));
+  s.expect_events(&[on_next("foo"), on_complete()]);
+  log.expect(&["stop"]);
+}
+
+/// Interpreter must: call preStart in order on stages (`LifecycleInterpreterSpec.scala:31`).
 #[test]
 fn call_pre_start_in_order_on_stages() {
-  let log = Arc::new(Mutex::new(Vec::new()));
-  let s0 = identity_stage(0, 1, log.clone(), Some("start-a"), None, None, false);
-  let s1 = identity_stage(1, 2, log.clone(), Some("start-b"), None, None, false);
-  let s2 = identity_stage(2, 3, log.clone(), Some("start-c"), None, None, false);
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<String>(vec![s0, s1, s2]);
-  assert_eq!(*log.lock().unwrap(), vec!["start-a", "start-b", "start-c"]);
-  kit.complete_upstream(0, 16);
+  let log = Log::default();
+  let a = Reporting { log: log.clone(), on_start: Some("start-a"), ..Reporting::default() };
+  let b = Reporting { log: log.clone(), on_start: Some("start-b"), ..Reporting::default() };
+  let c = Reporting { log: log.clone(), on_start: Some("start-c"), ..Reporting::default() };
+  let mut s = OneBounded::new(a.flow().via(b.flow()).via(c.flow()));
+  log.expect(&["start-a", "start-b", "start-c"]);
+  s.on_complete();
 }
 
+/// Interpreter must: call postStop in order on stages - when upstream completes (`LifecycleInterpreterSpec.scala:42`).
 #[test]
-fn call_post_stop_in_order_when_upstream_completes() {
-  let log = Arc::new(Mutex::new(Vec::new()));
-  let s0 = identity_stage(0, 1, log.clone(), None, Some("complete-a"), Some("stop-a"), false);
-  let s1 = identity_stage(1, 2, log.clone(), None, Some("complete-b"), Some("stop-b"), false);
-  let s2 = identity_stage(2, 3, log.clone(), None, Some("complete-c"), Some("stop-c"), false);
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<String>(vec![s0, s1, s2]);
-  kit.complete_upstream(0, 16);
-  assert_eq!(*log.lock().unwrap(), vec!["complete-a", "stop-a", "complete-b", "stop-b", "complete-c", "stop-c"]);
+fn call_post_stop_in_order_on_stages_when_upstream_completes() {
+  let log = Log::default();
+  let a = Reporting {
+    log: log.clone(),
+    on_upstream_completed: Some("complete-a"),
+    on_stop: Some("stop-a"),
+    ..Reporting::default()
+  };
+  let b = Reporting {
+    log: log.clone(),
+    on_upstream_completed: Some("complete-b"),
+    on_stop: Some("stop-b"),
+    ..Reporting::default()
+  };
+  let c = Reporting {
+    log: log.clone(),
+    on_upstream_completed: Some("complete-c"),
+    on_stop: Some("stop-c"),
+    ..Reporting::default()
+  };
+  let mut s = OneBounded::new(a.flow().via(b.flow()).via(c.flow()));
+  s.on_complete();
+  log.expect(&["complete-a", "stop-a", "complete-b", "stop-b", "complete-c", "stop-c"]);
 }
 
+/// Interpreter must: call postStop in order on stages - when upstream onErrors (`LifecycleInterpreterSpec.scala:62`).
 #[test]
-fn call_post_stop_in_order_when_upstream_on_errors() {
-  let log = Arc::new(Mutex::new(Vec::new()));
-  let s0 = identity_stage(0, 1, log.clone(), None, None, Some("stop-c"), true);
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<String>(vec![s0]);
-  kit.fail_upstream(0, StreamError::from_message("Boom! Boom! Boom!"), 16);
-  assert_eq!(*log.lock().unwrap(), vec!["Boom! Boom! Boom!", "stop-c"]);
+fn call_post_stop_in_order_on_stages_when_upstream_on_errors() {
+  let log = Log::default();
+  let stage = Reporting { log: log.clone(), on_upstream_failed: true, on_stop: Some("stop-c"), ..Reporting::default() };
+  let mut s = OneBounded::new(stage.flow());
+  s.on_error(StreamError::from_message("Boom! Boom! Boom!"));
+  log.expect(&["Boom! Boom! Boom!", "stop-c"]);
 }
 
+/// Interpreter must: call postStop in order on stages - when downstream cancels (`LifecycleInterpreterSpec.scala:73`).
 #[test]
-fn call_post_stop_in_order_when_downstream_cancels() {
-  let log = Arc::new(Mutex::new(Vec::new()));
-  let s0 = identity_stage(0, 1, log.clone(), None, None, Some("stop-a"), false);
-  let s1 = identity_stage(1, 2, log.clone(), None, None, Some("stop-b"), false);
-  let s2 = identity_stage(2, 3, log.clone(), None, None, Some("stop-c"), false);
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<String>(vec![s0, s1, s2]);
-  kit.cancel_downstream(4, None, 16);
-  assert_eq!(*log.lock().unwrap(), vec!["stop-c", "stop-b", "stop-a"]);
+fn call_post_stop_in_order_on_stages_when_downstream_cancels() {
+  let log = Log::default();
+  let a = Reporting { log: log.clone(), on_stop: Some("stop-a"), ..Reporting::default() };
+  let b = Reporting { log: log.clone(), on_stop: Some("stop-b"), ..Reporting::default() };
+  let c = Reporting { log: log.clone(), on_stop: Some("stop-c"), ..Reporting::default() };
+  let mut s = OneBounded::new(a.flow().via(b.flow()).via(c.flow()));
+  s.cancel();
+  log.expect(&["stop-c", "stop-b", "stop-a"]);
 }
 
+/// Interpreter must: call preStart before postStop (`LifecycleInterpreterSpec.scala:84`).
+#[test]
+fn call_pre_start_before_post_stop() {
+  let log = Log::default();
+  let stage =
+    Reporting { log: log.clone(), on_start: Some("start-a"), on_stop: Some("stop-a"), ..Reporting::default() };
+  let mut s = OneBounded::new(stage.flow());
+  log.expect(&["start-a"]);
+  s.on_complete();
+  log.expect(&["stop-a"]);
+}
+
+/// Interpreter must: call preStart before postStop for zero-port stages (`LifecycleInterpreterSpec.scala:93`).
 #[test]
 fn call_pre_start_before_post_stop_for_zero_port_stages() {
-  let log = Arc::new(Mutex::new(Vec::new()));
-  let mut z0 = StageLogic::new(vec![], vec![]);
-  let l1 = log.clone();
-  z0.set_pre_start(move |_| {
-    l1.lock().unwrap().push("start-a");
-    Ok(())
-  });
-  let l2 = log.clone();
-  z0.set_post_stop(move || l2.lock().unwrap().push("stop-a"));
-
-  let mut z1 = StageLogic::new(vec![], vec![]);
-  let l3 = log.clone();
-  z1.set_pre_start(move |_| {
-    l3.lock().unwrap().push("start-b");
-    Ok(())
-  });
-  let l4 = log.clone();
-  z1.set_post_stop(move || l4.lock().unwrap().push("stop-b"));
-
-  let mut interp = GraphInterpreter::new(vec![z0, z1], vec![]);
-  interp.init();
-  assert_eq!(*log.lock().unwrap(), vec!["start-a", "stop-a", "start-b", "stop-b"]);
-  assert!(interp.is_completed());
+  let log = Log::default();
+  let zero_port_stage = |on_start: &'static str, on_stop: &'static str| {
+    let mut stage = StageLogic::new(vec![], vec![]);
+    let (started, stopped) = (log.clone(), log.clone());
+    stage.set_pre_start(move |_cx| {
+      started.tell(on_start);
+      Ok(())
+    });
+    stage.set_post_stop(move || stopped.tell(on_stop));
+    stage
+  };
+  let stages = vec![zero_port_stage("start-a", "stop-a"), zero_port_stage("start-b", "stop-b")];
+  let mut interpreter = GraphInterpreter::new(stages, vec![]);
+  interpreter.init();
+  log.expect(&["start-a", "stop-a", "start-b", "stop-b"]);
+  assert!(interpreter.is_completed());
 }
 
+/// Interpreter must: onError when preStart fails (`LifecycleInterpreterSpec.scala:106`).
 #[test]
-fn on_error_when_pre_start_fails_and_with_stages_after() {
-  let log = Arc::new(Mutex::new(Vec::new()));
-  let s0 = identity_stage(0, 1, log.clone(), None, None, None, false);
-  let mut failer = StageLogic::new(vec![1], vec![2]);
-  failer.set_pre_start(|_| Err(StreamError::from_message("Boom!")));
-  failer
-    .set_in_handler(0, Box::new(LifecycleIdentityIn { log: log.clone(), on_complete_msg: None, record_error: false }));
-  failer.set_out_handler(0, Box::new(LifecycleIdentityOut));
-  let s2 = identity_stage(2, 3, log, None, None, None, false);
-
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<String>(vec![s0, failer, s2]);
-  kit.step_all();
-  let evs = kit.last_events();
-  assert!(evs.contains(&InterpreterTestEvent::Cancel(String::from("upstream"), Some(String::from("Boom!")))));
-  assert!(evs.contains(&InterpreterTestEvent::OnError(String::from("downstream"), String::from("Boom!"))));
+fn on_error_when_pre_start_fails() {
+  let mut s = OneBounded::new(pre_start_failer());
+  s.expect_events(&[cancel("Boom!"), on_error("Boom!")]);
 }
 
+/// Interpreter must: not blow up when postStop fails (`LifecycleInterpreterSpec.scala:110`).
 #[test]
 fn not_blow_up_when_post_stop_fails() {
-  let log = Arc::new(Mutex::new(Vec::new()));
-  let mut s = identity_stage(0, 1, log, None, None, None, false);
-  s.set_post_stop(|| panic!("Boom!"));
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<String>(vec![s]);
-  kit.complete_upstream(0, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::OnComplete(String::from("downstream"))]);
-  assert!(kit.interpreter().stage(1).post_stop_error_seen());
+  let mut s = OneBounded::new(post_stop_failer(boom));
+  s.on_complete();
+  s.expect_events(&[on_complete()]);
+  assert_eq!(s.post_stop_failures(), 1);
 }
 
+/// Interpreter must: onError when preStart fails with stages after (`LifecycleInterpreterSpec.scala:115`).
 #[test]
-fn post_stop_when_push_and_finish_called() {
-  let log = Arc::new(Mutex::new(Vec::new()));
-  let mut pf = StageLogic::new(vec![0], vec![1]);
-  pf.set_in_handler(0, Box::new(PushFinishIn));
-  pf.set_out_handler(0, Box::new(LifecycleIdentityOut));
-  let l = log.clone();
-  pf.set_post_stop(move || l.lock().unwrap().push(String::from("stop")));
+fn on_error_when_pre_start_fails_with_stages_after() {
+  let mut s = OneBounded::new(identity().via(pre_start_failer()).via(identity()));
+  s.expect_events(&[cancel("Boom!"), on_error("Boom!")]);
+}
 
-  let mut kit = GraphInterpreterSpecKit::one_bounded::<String>(vec![pf]);
-  kit.request_downstream(2, 16);
-  assert_eq!(kit.last_events(), vec![InterpreterTestEvent::RequestOne(String::from("upstream"))]);
+/// Interpreter must: continue with stream shutdown when postStop fails (`LifecycleInterpreterSpec.scala:122`).
+#[test]
+fn continue_with_stream_shutdown_when_post_stop_fails() {
+  // The hook panics here and returns an error in the case above: both stand for the exception.
+  let mut s = OneBounded::new(post_stop_failer(|| panic!("Boom!")));
+  s.expect_events(&[]);
+  s.on_complete();
+  s.expect_events(&[on_complete()]);
+  assert_eq!(s.post_stop_failures(), 1);
+}
 
-  kit.interpreter_mut().with_stage_context(0, |cx| {
-    cx.push(OutletId::new(0), String::from("foo")).unwrap();
-    cx.complete(OutletId::new(0));
-  });
-  kit.step_all();
-  assert_eq!(
-    kit.last_events(),
-    vec![
-      InterpreterTestEvent::OnNext(String::from("downstream"), String::from("\"foo\"")),
-      InterpreterTestEvent::OnComplete(String::from("downstream")),
-    ]
-  );
-  assert_eq!(*log.lock().unwrap(), vec!["stop"]);
+/// Interpreter must: postStop when pushAndFinish called if upstream completes with pushAndFinish (`LifecycleInterpreterSpec.scala:130`).
+#[test]
+fn post_stop_when_push_and_finish_called_if_upstream_completes_with_push_and_finish() {
+  let log = Log::default();
+  expect_stop_after_push_and_finish(push_finish_reporting(&log), &log);
+}
+
+/// Interpreter must: postStop when pushAndFinish called with pushAndFinish if indirect upstream completes with pushAndFinish (`LifecycleInterpreterSpec.scala:143`).
+#[test]
+fn post_stop_when_push_and_finish_called_if_indirect_upstream_completes_with_push_and_finish() {
+  let log = Log::default();
+  expect_stop_after_push_and_finish(identity().via(push_finish_reporting(&log)).via(identity()), &log);
+}
+
+/// Interpreter must: postStop when pushAndFinish called with pushAndFinish if upstream completes with pushAndFinish and downstream immediately pulls (`LifecycleInterpreterSpec.scala:157`).
+#[test]
+fn post_stop_when_push_and_finish_called_and_downstream_immediately_pulls() {
+  let log = Log::default();
+  let concat = fold(String::new(), |all: &mut String, x: String| all.push_str(&x));
+  expect_stop_after_push_and_finish(push_finish_reporting(&log).via(concat), &log);
 }
