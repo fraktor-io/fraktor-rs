@@ -130,3 +130,114 @@ fn create_with_setup_keeps_the_prerequisites_of_the_caller() {
   assert_eq!(drive_until(&mut system, || received.try_recv().ok()), "Hello, setup!");
   system.close().expect("the system ends within its limit");
 }
+
+mod serialize_messages {
+  use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc, Arc,
+  };
+
+  use fraktor_actor::adaptor::ChannelBoundary;
+  use fraktor_actor_kernel::kernel::{
+    actor::{logging::Error, setup::ActorSystemSetup},
+    event::EventClass,
+    message::Message,
+    serialization::{
+      setup::{SerializationSetup, SerializerDetails},
+      verification::SerializationCheckFailed,
+      DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, SerializationSettings,
+      Serializer, SerializerId,
+    },
+  };
+  use fraktor_actor_typed_kernel::{actor_system::ActorSystem, behavior::Behaviors};
+
+  #[derive(Debug, PartialEq)]
+  struct Request(u8);
+
+  struct Codec(Arc<AtomicUsize>);
+
+  impl Serializer for Codec {
+    fn identifier(&self) -> SerializerId {
+      SerializerId::new(9001)
+    }
+
+    fn class_name(&self) -> &str {
+      "app.Codec"
+    }
+
+    fn include_manifest(&self) -> bool {
+      true
+    }
+
+    fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
+      let request = message.downcast_ref::<Request>().expect("the application payload");
+      self.0.fetch_add(1, Ordering::SeqCst);
+      Ok(vec![request.0])
+    }
+
+    fn deserialize_binary(
+      &self,
+      bytes: &[u8],
+      manifest: Option<&SerializableType>,
+      _cx: &mut DeserializeContext<'_>,
+    ) -> Result<Message, SerializationError> {
+      assert_eq!(manifest.map(SerializableType::name), Some("app.Request"));
+      Ok(Message::new(Request(bytes[0] + 1)))
+    }
+  }
+
+  fn settings() -> [SerializationSettings; 2] {
+    let defaults = SerializationSettings::default().with_serialize_messages(true);
+    [defaults.clone(), defaults.with_no_verification_prefixes(&[])]
+  }
+
+  fn receiver(setup: ActorSystemSetup) -> (ActorSystem<Request>, mpsc::Receiver<Request>) {
+    let (sender, received) = mpsc::channel();
+    let behavior = Behaviors::receive_message(move |message| {
+      sender.send(message).unwrap();
+      Behaviors::same()
+    });
+    let mut system = ActorSystem::with_setup(behavior, "TypedVerification", Arc::new(ChannelBoundary::new()), setup);
+    system.run_until_idle();
+    (system, received)
+  }
+
+  #[test]
+  fn unbound_typed_message_is_logged_and_never_delivered() {
+    for settings in settings() {
+      let (mut system, received) = receiver(ActorSystemSetup::empty().with_setup(settings));
+      let (log, errors) = mpsc::channel();
+      let listener = system.classic().downgrade().function_ref("errors", move |_, message| log.send(message).unwrap());
+      system.classic().event_stream().subscribe(Some(listener), EventClass::of::<Error>());
+      system.tell(Request(1));
+      system.run_until_idle();
+
+      assert_eq!(received.try_iter().collect::<Vec<_>>(), Vec::<Request>::new());
+      let logged: Vec<_> = errors.try_iter().collect();
+      assert_eq!(logged.len(), 1);
+      let cause = logged[0].downcast_ref::<Error>().unwrap().cause().unwrap();
+      let failure = cause.downcast_ref::<SerializationCheckFailed>().unwrap();
+      assert_eq!(failure.cause().kind(), SerializationErrorKind::NotSerializable);
+      assert!(failure.to_string().contains(std::any::type_name::<Request>()));
+    }
+  }
+
+  #[test]
+  fn typed_and_erased_sends_deliver_the_decoded_copy() {
+    for settings in settings() {
+      let writes = Arc::<AtomicUsize>::default();
+      let counted = Arc::clone(&writes);
+      let serialization = SerializationSetup::new(move |cx| {
+        let request = cx.types().register::<Request>("app.Request");
+        vec![SerializerDetails::new("app", Arc::new(Codec(Arc::clone(&counted))), vec![request])]
+      });
+      let (mut system, received) = receiver(ActorSystemSetup::empty().with_setup(settings).with_setup(serialization));
+      system.tell(Request(1));
+      system.guardian().unsafe_upcast::<Request>().tell(Request(3));
+      system.run_until_idle();
+
+      assert_eq!(received.try_iter().collect::<Vec<_>>(), [Request(2), Request(4)]);
+      assert_eq!(writes.load(Ordering::SeqCst), 2);
+    }
+  }
+}
