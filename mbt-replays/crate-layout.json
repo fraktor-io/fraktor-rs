@@ -12,9 +12,7 @@
   "negative_controls": [
     "crate-layout-accept-one-level-negative",
     "crate-layout-accept-open-role-negative",
-    "crate-layout-accept-frozen-role-negative",
     "crate-layout-accept-pinned-name-negative",
-    "crate-layout-accept-frozen-name-negative",
     "crate-layout-accept-stale-row-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",

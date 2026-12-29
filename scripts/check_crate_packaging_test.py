@@ -28,9 +28,6 @@ license = "Apache-2.0"
 publish = false
 exclude = ["**/*.qnt"]
 """
-# The rows of a freeze of one crate, and that crate with its name.
-FROZEN = {"crates/cluster/kernel-domain": "crates/cluster/domain"}
-FROZEN_CRATE = {"crates/cluster/kernel-domain": "fraktor-cluster-kernel-domain"}
 
 
 def _write_repo(root: Path, crate_rel: str = "crates/sample/bundle", cargo_toml: str = VALID_CARGO_TOML) -> Path:
@@ -50,18 +47,17 @@ def _write_repo(root: Path, crate_rel: str = "crates/sample/bundle", cargo_toml:
 
 class CheckCratePackagingTests(unittest.TestCase):
     def setUp(self) -> None:
-        # The sample repositories do not hold the crates that the two tables list.
-        self.set_tables(pinned={}, legacy={})
+        # The sample repositories do not hold the crates of the pinned names.
+        self.pin({})
         # Without this, a sample run in CI would write annotations into the real job.
         patcher = mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""})
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def set_tables(self, pinned: dict[str, str], legacy: dict[str, str]) -> None:
-        for name, value in (("PINNED_PACKAGE_NAMES", pinned), ("LEGACY_ROLE_CRATES", legacy)):
-            patcher = mock.patch.object(check_crate_packaging, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+    def pin(self, names: dict[str, str]) -> None:
+        patcher = mock.patch.object(check_crate_packaging, "PINNED_PACKAGE_NAMES", names)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_valid_crate_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -344,15 +340,16 @@ publish = false
             self.assertEqual([v.code for v in violations], ["invalid-manifest"])
 
     def test_pinned_path_accepts_its_pinned_name_only(self) -> None:
-        self.set_tables(pinned={"crates/actor-testkit/bundle": "fraktor-testkit"}, legacy={})
+        self.pin({"crates/actor-testkit/bundle": "fraktor-testkit"})
         self.assert_layout({"crates/actor-testkit/bundle": "fraktor-testkit"}, [])
         messages = self.assert_layout(
-            {"crates/actor-testkit/bundle": "fraktor-actor-testkit"}, [("crates/actor-testkit/bundle", "package-name-mismatch")]
+            {"crates/actor-testkit/bundle": "fraktor-actor-testkit"},
+            [("crates/actor-testkit/bundle", "package-name-mismatch")],
         )
         self.assertIn("'fraktor-testkit'", messages[0])
 
     def test_pinned_path_without_a_crate_rejected(self) -> None:
-        self.set_tables(pinned={"crates/actor-testkit/bundle": "fraktor-testkit"}, legacy={})
+        self.pin({"crates/actor-testkit/bundle": "fraktor-testkit"})
         messages = self.assert_layout(
             {"crates/foo/bundle": "fraktor-foo"}, [("crates/actor-testkit/bundle", "stale-layout-row")]
         )
@@ -363,8 +360,6 @@ publish = false
         self.assert_layout({f"crates/foo-typed/{role}": f"fraktor-foo-typed-{role}" for role in roles}, [])
 
     def test_other_roles_rejected(self) -> None:
-        # A frozen crate of one group frees no other group.
-        self.set_tables(pinned={}, legacy=FROZEN)
         for crate_rel, name in (
             ("crates/foo/kernel-domain", "fraktor-foo-kernel-domain"),
             ("crates/foo/typed-domain", "fraktor-foo-typed-domain"),
@@ -375,69 +370,15 @@ publish = false
             ("crates/foo-kernel/bundle", "fraktor-foo-kernel"),
         ):
             with self.subTest(crate=crate_rel):
-                messages = self.assert_layout({**FROZEN_CRATE, crate_rel: name}, [(crate_rel, "crate-role")])
+                messages = self.assert_layout({crate_rel: name}, [(crate_rel, "crate-role")])
                 self.assertIn(
                     f"{crate_rel}/Cargo.toml (package {name!r}): the role must be one of domain,", messages[0]
                 )
                 self.assertIn("adaptor-<name>, and neither the group nor <name> may end in a role", messages[0])
 
-    def test_frozen_crate_keeps_the_name_of_its_path(self) -> None:
-        self.set_tables(pinned={}, legacy=FROZEN)
-        self.assert_layout(FROZEN_CRATE, [])
-        self.assert_layout(
-            {"crates/cluster/kernel-domain": "fraktor-cluster-domain"},
-            [("crates/cluster/kernel-domain", "package-name-mismatch")],
-        )
-
-    def test_frozen_crate_that_is_gone_rejected(self) -> None:
-        self.set_tables(pinned={}, legacy=FROZEN)
-        messages = self.assert_layout(
-            {"crates/cluster/domain": "fraktor-cluster-domain"}, [("crates/cluster/kernel-domain", "stale-layout-row")]
-        )
-        self.assertIn("LEGACY_ROLE_CRATES", messages[0])
-
-    def run_main(self, legacy: dict[str, str], github_actions: str) -> tuple[list[str], list[str]]:
-        """Return the lines of stdout and stderr of a passing run."""
-        self.set_tables(pinned={}, legacy=legacy)
-        out, err = io.StringIO(), io.StringIO()
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_repo(root)
-            for crate_rel in legacy:
-                _write_repo(root, crate_rel)
-            with (
-                mock.patch.dict(os.environ, {"GITHUB_ACTIONS": github_actions}),
-                contextlib.redirect_stdout(out),
-                contextlib.redirect_stderr(err),
-            ):
-                self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/sample/bundle"]), 0)
-        return out.getvalue().splitlines(), err.getvalue().splitlines()
-
-    def test_every_frozen_crate_is_warned_about(self) -> None:
-        legacy = {**FROZEN, "crates/actor/typed": "crates/actor-typed/kernel"}
-        out, err = self.run_main(legacy, "true")
-        annotations = [line for line in out if line.startswith("::warning ")]
-        self.assertEqual(len(err), 2)
-        self.assertEqual(len(annotations), 2)
-        for (crate_rel, target), diagnostic, annotation in zip(legacy.items(), err, annotations, strict=True):
-            self.assertTrue(diagnostic.startswith(f"warning[legacy-crate-role]: {crate_rel}: "), diagnostic)
-            self.assertIn(f"the crate moves to {target}, ", diagnostic)
-            self.assertIn(f"title=legacy-crate-role::{crate_rel}: ", annotation)
-
-    def test_annotations_are_for_github_actions_only(self) -> None:
-        out, err = self.run_main(FROZEN, "")
-        self.assertEqual(len(err), 1)
-        self.assertEqual([line for line in out if line.startswith("::")], [])
-
-    def test_empty_freeze_asks_for_its_removal(self) -> None:
-        out, err = self.run_main({}, "true")
-        self.assertEqual(len(err), 1)
-        self.assertTrue(err[0].startswith("warning[empty-legacy-role-crates]: "), err[0])
-        self.assertTrue(any("title=empty-legacy-role-crates::" in line for line in out))
-
     def test_a_temporary_package_name_is_warned_about(self) -> None:
         path, name = "crates/foo-typed/kernel", "fraktor-foo-typed"
-        self.set_tables(pinned={path: name, "crates/actor-testkit/bundle": "fraktor-testkit"}, legacy={})
+        self.pin({path: name, "crates/actor-testkit/bundle": "fraktor-testkit"})
         out, err = io.StringIO(), io.StringIO()
         with (
             mock.patch.object(check_crate_packaging, "TEMPORARY_PACKAGE_NAMES", {path: "#1"}),
@@ -465,16 +406,15 @@ publish = false
 
     def test_no_verdict_is_no_pass(self) -> None:
         accepted = {"code": None, "expected": None}
-        report = {"verdicts": [accepted], "stale_pinned": [], "stale_frozen": [], "freeze_notice": "empty-table"}
+        report = {"verdicts": [accepted], "stale_pinned": []}
         for case, returncode, stdout, reason in (
             ("the command fails", 1, "", "no verdict today"),
             ("no JSON", 0, "", "no layout report"),
             ("a verdict is missing", 0, json.dumps({**report, "verdicts": []}), "1 known verdicts"),
             ("a verdict too many", 0, json.dumps({**report, "verdicts": [accepted] * 2}), "1 known verdicts"),
             ("an unknown code", 0, json.dumps({**report, "verdicts": [{"code": "ok"}]}), "1 known verdicts"),
-            ("no stale rows", 0, json.dumps({**report, "stale_frozen": None}), "1 known verdicts"),
-            ("an unknown notice", 0, json.dumps({**report, "freeze_notice": "none"}), "1 known verdicts"),
-            ("no notice", 0, json.dumps({k: v for k, v in report.items() if k != "freeze_notice"}), "freeze_notice"),
+            ("no stale rows", 0, json.dumps({**report, "stale_pinned": None}), "1 known verdicts"),
+            ("no key for the stale rows", 0, json.dumps({"verdicts": [accepted]}), "stale_pinned"),
         ):
             completed = subprocess.CompletedProcess([], returncode, stdout, "no verdict today")
             err = io.StringIO()
@@ -490,12 +430,7 @@ publish = false
 
     def test_the_verdict_of_the_command_decides(self) -> None:
         # The tree is a good one, so only the answer of the command can reject it.
-        report = {
-            "verdicts": [{"code": "crate-role", "expected": None}],
-            "stale_pinned": [],
-            "stale_frozen": [],
-            "freeze_notice": "empty-table",
-        }
+        report = {"verdicts": [{"code": "crate-role", "expected": None}], "stale_pinned": []}
         completed = subprocess.CompletedProcess([], 0, json.dumps(report), "")
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -523,10 +458,7 @@ publish = false
 
 class RepositoryLayoutTests(unittest.TestCase):
     def test_repository_crates_follow_the_layout(self) -> None:
-        self.assertEqual(check_crate_packaging.layout_report(check_crate_packaging.ROOT).violations, [])
-
-    def test_freeze_of_roles_never_grows(self) -> None:
-        self.assertLessEqual(set(check_crate_packaging.LEGACY_ROLE_CRATES), set())
+        self.assertEqual(check_crate_packaging.layout_violations(check_crate_packaging.ROOT), [])
 
     def test_every_temporary_package_name_is_pinned(self) -> None:
         pinned = set(check_crate_packaging.PINNED_PACKAGE_NAMES)

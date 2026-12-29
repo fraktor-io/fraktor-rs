@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The place and the package name of a crate below `crates/`, and the two tables of exceptions of
+//! The place and the package name of a crate below `crates/`, and the table of pinned names of
 //! `scripts/check_crate_packaging.py`. Paths and names are bytes, so that the matching itself is
 //! translated to Lean.
 mod expected_name;
 pub use expected_name::ExpectedName;
-mod freeze_notice;
-pub use freeze_notice::FreezeNotice;
 mod layout_verdict;
 pub use layout_verdict::LayoutVerdict;
 mod pinned_name;
@@ -24,17 +22,12 @@ const NAME_PREFIX: [u8; 8] = *b"fraktor-";
 const HYPHEN: [u8; 1] = *b"-";
 
 /// Decides one crate from its directory, its package name (`None` when the manifest has no text
-/// there), and the two tables. A frozen crate may keep its role, but not another name.
-pub fn judge_crate<'a>(
-  path: &'a [u8],
-  name: Option<&[u8]>,
-  pinned: &'a [PinnedName],
-  frozen: &[Vec<u8>],
-) -> LayoutVerdict<'a> {
+/// there), and the pinned names.
+pub fn judge_crate<'a>(path: &'a [u8], name: Option<&[u8]>, pinned: &'a [PinnedName]) -> LayoutVerdict<'a> {
   let Some((group, role)) = placement(path) else {
     return LayoutVerdict::WrongDepth;
   };
-  if !follows_roles(group, role) && !lists(frozen, path) {
+  if !follows_roles(group, role) {
     return LayoutVerdict::WrongRole;
   }
   let expected = expected_name(group, role, pinned_name(pinned, path));
@@ -44,7 +37,7 @@ pub fn judge_crate<'a>(
   }
 }
 
-/// Whether `path` is one of `rows`. A row of a table that is not among the crates is stale.
+/// Whether `path` is one of `rows`. A pinned path that is not among the crates is stale.
 pub fn lists(rows: &[Vec<u8>], path: &[u8]) -> bool {
   let mut index = 0;
   while index < rows.len() {
@@ -54,15 +47,6 @@ pub fn lists(rows: &[Vec<u8>], path: &[u8]) -> bool {
     index += 1;
   }
   false
-}
-
-/// What a run says about the frozen crates. The table is never silent.
-pub fn notice_for(frozen: &[Vec<u8>]) -> FreezeNotice {
-  if frozen.is_empty() {
-    FreezeNotice::EmptyTable
-  } else {
-    FreezeNotice::EachCrate
-  }
 }
 
 /// The group and the role of `crates/<group>/<role>`. Aeneas has no model of `?` on an `Option`.
