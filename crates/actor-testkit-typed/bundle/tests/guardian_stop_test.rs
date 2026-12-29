@@ -99,7 +99,15 @@ fn assert_shut_down<T: Send + 'static>(system: &ActorSystem<T>) {
 }
 
 fn assert_not_shut_down<T: Send + 'static>(system: &ActorSystem<T>) {
-  assert!(!system.classic().has_extension(&CoordinatedShutdownId), "no coordinated shutdown has run");
+  // The first dead letter can create the extension without starting a run
+  // (DeadLetterListener.scala:47-50, CoordinatedShutdown.scala:678-682).
+  match system.classic().extension(&CoordinatedShutdownId) {
+    | Ok(shutdown) => {
+      let reason = shutdown.shutdown_reason();
+      assert!(reason.is_none(), "unexpected coordinated shutdown with reason {reason:?}");
+    },
+    | Err(error) => assert_eq!(error.cause_name(), "ExtensionNotRegistered"),
+  }
 }
 
 const FAILURE: &str = "the guardian fails";
