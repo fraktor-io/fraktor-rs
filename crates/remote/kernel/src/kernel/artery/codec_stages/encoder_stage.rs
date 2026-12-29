@@ -24,7 +24,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 
-use super::encode_failure_log::EncodeFailureLog;
+use super::{encode_failure_log::EncodeFailureLog, send_log::SendLog};
 use alloc::{boxed::Box, string::ToString};
 use core::{any::Any, fmt::Debug};
 use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, message::Message, sync::Arc};
@@ -41,7 +41,8 @@ use crate::kernel::{
 /// Serializes outbound envelopes into pooled, length-prefixed Artery frames.
 ///
 /// It logs to the event stream why a message got no frame, and also publishes an oversized one as
-/// `Dropped`. A system message without a frame fails the stage.
+/// `Dropped`. A system message without a frame fails the stage. It logs the text of a sent message only
+/// [on request](Self::with_debug_log_send).
 pub struct EncoderStage<M, S> {
   system: WeakActorSystem,
   origin_uid: u64,
@@ -49,6 +50,7 @@ pub struct EncoderStage<M, S> {
   serializer: S,
   instruments: Box<dyn Fn() -> RemoteInstruments<M> + Send + Sync>,
   association: Arc<dyn Fn() -> Option<CodecAssociation> + Send + Sync>,
+  debug_log_send: bool,
 }
 
 impl<M, S> EncoderStage<M, S> {
@@ -64,6 +66,7 @@ impl<M, S> EncoderStage<M, S> {
       serializer,
       instruments: Box::new(|| RemoteInstruments::none()),
       association: Arc::new(|| None),
+      debug_log_send: false,
     }
   }
 
@@ -81,6 +84,17 @@ impl<M, S> EncoderStage<M, S> {
   #[must_use]
   pub fn with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self {
     self.instruments = Box::new(factory);
+    self
+  }
+
+  /// Logs each sent message at debug level when `debug_log_send` is true, which is `log-sent-messages`
+  /// (Codecs.scala:69).
+  ///
+  /// Whether debug logging is on is read once, when the stage starts. Without it, nothing asks a message for
+  /// its text (Codecs.scala:120-124,166-171).
+  #[must_use]
+  pub const fn with_debug_log_send(mut self, debug_log_send: bool) -> Self {
+    self.debug_log_send = debug_log_send;
     self
   }
 }
@@ -106,7 +120,9 @@ where
     let serializer = self.serializer.clone();
     let mut instruments = (self.instruments)();
     let failures = EncodeFailureLog(self.system.clone());
-    Ok(stage("Artery.Encoder", input, output, cx, move |lease: ReusableOutboundEnvelope<M>, cx| {
+    let sent = SendLog::new(&self.system);
+    let (starting, debug_log_send) = (sent.clone(), self.debug_log_send);
+    let (mut logic, mat) = stage("Artery.Encoder", input, output, cx, move |lease: ReusableOutboundEnvelope<M>, cx| {
       let env = lease.envelope();
       let mut frame = PooledFrame::new(Arc::clone(&pool), pool.acquire());
       let msg = env.message();
@@ -132,6 +148,7 @@ where
       let Err(failure) = encoded.map_err(EncodeFailure::into_text) else {
         let size = frame.bytes().len() - FrameLength::WIDTH;
         instruments.message_sent(&instrumented, size, instruments.time_since(start));
+        sent.sent(env);
         return forward(cx, Some(frame));
       };
       drop(frame);
@@ -142,7 +159,12 @@ where
       }
       failures.user(lease, failure, encoder.limit);
       forward::<PooledFrame>(cx, None)
-    }))
+    });
+    logic.set_pre_start(move |_| {
+      starting.start(debug_log_send);
+      Ok(())
+    });
+    Ok((logic, mat))
   }
 }
 

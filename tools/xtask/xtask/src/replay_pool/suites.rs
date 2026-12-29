@@ -229,6 +229,8 @@ pub(super) const SUITES: &[Suite] = &[
       "remoting_terminator_spec",
       "--test",
       "restart_counter_spec",
+      "--test",
+      "untrusted_message_dispatch_mbt_test",
     ],
     filter: None,
   },

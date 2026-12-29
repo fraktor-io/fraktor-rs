@@ -1,0 +1,9 @@
+import UntrustedMessageDispatch.Proofs
+
+#print axioms UntrustedMessageDispatch.Proofs.decide_refines
+#print axioms UntrustedMessageDispatch.Proofs.untrusted_never_delivers_daemon
+#print axioms UntrustedMessageDispatch.Proofs.untrusted_never_delivers_harmful_or_sysmsg
+#print axioms UntrustedMessageDispatch.Proofs.untrusted_selection_requires_root_trusted_and_benign
+#print axioms UntrustedMessageDispatch.Proofs.untrusted_remote_falls_through_to_unknown_error
+#print axioms UntrustedMessageDispatch.Proofs.log_receive_requires_debug_enabled
+#print axioms UntrustedMessageDispatch.Proofs.trusted_messages_are_delivered

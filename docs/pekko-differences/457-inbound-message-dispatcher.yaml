@@ -1,0 +1,19 @@
+category: Temporary
+topic: Untrusted mode and the logs of messages for running inbound and outbound streams
+pekko_source: >-
+  remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:409,897,907-909,
+  remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:69
+current_behavior: >-
+  Pekko's transport makes one `MessageDispatcher` at its start and gives it every
+  message that an inbound lane has deserialized. It also makes the encoders with
+  the value of `log-sent-messages`. In fraktor, `MessageDispatcher` applies
+  `untrusted-mode`, `trusted-selection-paths` and `log-received-messages`, and
+  `EncoderStage::with_debug_log_send` applies `log-sent-messages`, but no inbound
+  or outbound stream of the kernel uses them yet. The settings have no effect on a
+  running system, so `UntrustedSpec` is not counted as ported.
+issue: '#457'
+resolution_plan: >-
+  Give the messages of the inbound lanes to `MessageDispatcher`, pass
+  `log-sent-messages` to the encoders of the outbound streams, and run
+  `UntrustedSpec` between two systems.
+status: open

@@ -1,0 +1,38 @@
+{
+  "rust_paths": [
+    "crates/remote/domain/src/message_dispatch.rs",
+    "crates/remote/domain/src/message_dispatch/dispatch_action.rs",
+    "crates/remote/domain/src/message_dispatch/dispatch_config.rs",
+    "crates/remote/domain/src/message_dispatch/dispatch_verdict.rs",
+    "crates/remote/domain/src/message_dispatch/message_class.rs",
+    "crates/remote/domain/src/message_dispatch/recipient_class.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/UntrustedMessageDispatch.lean",
+    "tools/lean/product/UntrustedMessageDispatch/*"
+  ],
+  "axioms_file": "product/UntrustedMessageDispatch/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/remote/domain",
+    "start_from": "crate::message_dispatch::dispatch_verdict::DispatchVerdict::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "UntrustedMessageDispatch.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/UntrustedMessageDispatch/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/UntrustedMessageDispatch/Funs.lean"
+      }
+    ]
+  }
+}

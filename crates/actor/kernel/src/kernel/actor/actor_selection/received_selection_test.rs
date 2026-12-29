@@ -26,7 +26,9 @@ use super::{spawn_family, Generations, SelfRecorder};
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_selection::{ActorSelectionMessage, InvalidSelectionElementError, SelectChildPattern, SelectionPathElement},
+    actor_selection::{
+      ActorSelection, ActorSelectionMessage, InvalidSelectionElementError, SelectChildPattern, SelectionPathElement,
+    },
     supervision::{ActorError, Directive, SupervisorStrategy},
     Actor, ActorContext, Identify, Props,
   },
@@ -120,6 +122,50 @@ fn an_identify_in_a_received_selection_is_answered_by_the_selected_child() {
 
   assert_eq!(*family.generations.received.lock(), [child]);
   assert!(family.seen.lock().is_empty());
+}
+
+// `MessageDispatcher.scala:92-93`, `ActorSelection.scala:208-271`.
+#[test]
+fn a_selection_that_remoting_delivers_does_not_wait_for_its_anchor() {
+  let mut family = Family::new();
+  let (parent, child) = (family.parent.clone(), family.child.clone());
+  let deliver = |anchor: &ActorRef, elements, wildcard_fan_out| {
+    let selection = ActorSelectionMessage::new(Message::new("ping"), elements, wildcard_fan_out);
+    ActorSelection::deliver_selection(anchor, parent.clone(), &selection)
+  };
+
+  parent.tell("busy", parent.clone());
+  assert_eq!(deliver(&parent, vec![name("c")], false), Ok(()));
+  assert_eq!((parent.has_mailbox_messages(), child.has_mailbox_messages()), (true, true));
+  assert_eq!(deliver(&child, Vec::new(), false), Ok(()));
+  assert_eq!(deliver(&parent, vec![name("missing")], true), Ok(()));
+  family.generations.system.run_until_idle();
+  assert_eq!(*family.seen.lock(), [parent.clone(), child.clone(), child]);
+  assert!(family.generations.dead.lock().is_empty());
+
+  assert_eq!(deliver(&parent, vec![name("missing")], false), Ok(()));
+  let refused = deliver(&parent, vec![name("c#x")], false);
+  assert!(matches!(refused, Err(InvalidSelectionElementError::InvalidUid(_))), "{refused:?}");
+  family.generations.system.run_until_idle();
+  assert_eq!(*family.generations.dead.lock(), ["/user/p/missing"]);
+}
+
+// The `case _` of `ActorSelection.scala:264-267`.
+#[test]
+fn a_reference_without_a_cell_gets_the_selection_that_remoting_delivers() {
+  let mut generations = Generations::new();
+  let got = Arc::new(spin::Mutex::new(Vec::new()));
+  let noted = Arc::clone(&got);
+  let function = generations.system.function_ref("f", move |_, message| noted.lock().push(message.display_text()));
+  let selection = ActorSelectionMessage::new(Message::with_display("ping"), vec![name("c")], true);
+  let sender = function.no_sender();
+
+  assert_eq!(ActorSelection::deliver_selection(&function, sender.clone(), &selection), Ok(()));
+  let direct = ActorSelectionMessage::new(Message::with_display("ping"), Vec::new(), false);
+  assert_eq!(ActorSelection::deliver_selection(&function, sender, &direct), Ok(()));
+  assert_eq!(got.lock().len(), 2);
+  assert!(got.lock()[0].contains("ActorSelectionMessage"), "{:?}", got.lock());
+  assert_eq!(got.lock()[1], "ping");
 }
 
 /// Starts `p`, whose child is `c`, and records each failure of `p` before it is resumed.

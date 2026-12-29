@@ -22,7 +22,11 @@ use super::{
   serializing_system,
 };
 use fraktor_actor_domain::actor::Address;
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::{
+  actor::logging::{Debug, LogEvent, LogLevel},
+  event::EventClass,
+  message::Message,
+};
 use fraktor_remote_kernel::kernel::{
   artery::codec_stages::EncoderStage,
   control::UniqueAddress,
@@ -35,7 +39,7 @@ use std::{
   mem,
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
   },
 };
 
@@ -95,6 +99,30 @@ impl RemoteSerializerPort<Message> for OwnBinding {
   fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Message> {
     None
   }
+}
+
+/// Returns the entries of an encoder that sends `message`, for the values of `log-sent-messages` and of the
+/// log level when it starts. The log level is `later` when the message comes.
+pub fn log_of_sent(message: Message, asked: bool, level: LogLevel, later: LogLevel) -> Vec<String> {
+  let mut system = serializing_system::start_system();
+  let entries = Arc::new(Mutex::new(Vec::new()));
+  let noted = entries.clone();
+  let subscriber = system.function_ref("entries", move |_, message| {
+    let entry = message.downcast_ref::<Debug>().expect("a debug entry");
+    let text = entry.message().map(ToString::to_string).unwrap_or_default();
+    noted.lock().unwrap().push(format!("{}: {text}", entry.log_source()));
+  });
+  system.event_stream().set_log_level(level);
+  assert!(system.event_stream().subscribe(Some(subscriber), EventClass::of::<Debug>()));
+  let frames = Arc::new(EnvelopeBufferPool::new(512, 1));
+  let encoder = EncoderStage::new(system.downgrade(), 4, frames, OwnBinding).with_debug_log_send(asked);
+  let mut encoder = pipe(encoder);
+  system.event_stream().set_log_level(later);
+  let envelope = OutboundEnvelope::new(message).with_recipient(Arc::from("pekko://peer@remote:2500/user/a"));
+  encoder.push(Arc::new(OutboundEnvelopePool::new(1)).acquire(envelope));
+  assert!(!encoder.is_stopped());
+  let entries = mem::take(&mut *entries.lock().unwrap());
+  entries.into_iter().filter(|entry| entry.contains("Encoder")).collect()
 }
 
 /// Returns whether the encoder asks for the compression tables of the peer to write `message`.

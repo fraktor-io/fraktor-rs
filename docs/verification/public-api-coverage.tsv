@@ -1262,6 +1262,7 @@ pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::length(s
 pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Self	remote-instrument-entry
 pub const fn fraktor_remote_domain::instrument_metadata::MetadataEntry::word(self) -> u32	remote-instrument-entry
 pub const fn fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport::of(threshold: i32, known: Option<i32>, size: i32) -> Self	remote-payload-size-report
+pub const fn fraktor_remote_domain::message_dispatch::DispatchVerdict::decide(recipient: RecipientClass, message: MessageClass, config: DispatchConfig) -> Self	remote-message-dispatch-verdict
 pub const fn fraktor_remote_domain::outbound_stream::IdleAssociation::at(now_nanos: u64, last_used_nanos: u64, uid_state: RemoteUidState) -> Self	remote-idle-association
 pub const fn fraktor_remote_domain::outbound_stream::IdleAssociation::is_removable(self, remove_after_nanos: u64) -> bool	remote-idle-association
 pub const fn fraktor_remote_domain::outbound_stream::IdleAssociation::on_tick(self, stop_after_nanos: u64, quarantine_after_nanos: u64) -> IdleAction	remote-idle-association
@@ -1373,6 +1374,7 @@ pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySetti
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::config_name(self) -> &'static str	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues::enabled(&self) -> bool	remote-artery-settings
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::config_name(self) -> &'static str	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::with_debug_log_send(mut self, debug_log_send: bool) -> Self	remote-sent-message-log
 pub const fn fraktor_remote_kernel::kernel::artery::control_stages::InboundControlJunctionStage::new() -> Self	remote-artery-control-stages
 pub const fn fraktor_remote_kernel::kernel::artery::control_stages::OutboundControlJunctionStage::new(capacity: usize) -> Self	remote-artery-control-stages
 pub const fn fraktor_remote_kernel::kernel::artery::control_stages::SystemMessageDeliveryStage::new(capacity: u64, interval: Duration, give_up: Duration, subject: ControlMessageSubject<SystemMessageReply>, context: Arc<dyn DeliveryContext<M>>) -> Self	remote-artery-control-stages
@@ -2982,6 +2984,9 @@ pub enum fraktor_remote_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_domain::handshake::InputDisposition	remote-handshake-phase
 pub enum fraktor_remote_domain::instrument_metadata::EntryMatch	data-value
 pub enum fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport	remote-payload-size-report
+pub enum fraktor_remote_domain::message_dispatch::DispatchAction	remote-message-dispatch-verdict
+pub enum fraktor_remote_domain::message_dispatch::MessageClass	remote-message-dispatch-verdict
+pub enum fraktor_remote_domain::message_dispatch::RecipientClass	remote-message-dispatch-verdict
 pub enum fraktor_remote_domain::outbound_stream::IdleAction	remote-idle-association
 pub enum fraktor_remote_domain::outbound_stream::OutboundRestart	remote-outbound-stream-end
 pub enum fraktor_remote_domain::outbound_stream::OutboundStreamEnd	remote-outbound-stream-end
@@ -3595,6 +3600,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::no_sender(&self
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::path(&self) -> ActorPath	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::provider_dead_letters(&self) -> Option<ActorRef>	provider-dead-letters
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::send_death_watch_notification(&self, actor: &Self, existence_confirmed: bool, address_terminated: bool)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::send_system_message(&self, message: SystemMessage) -> Result<bool, SystemMessage>	remote-untrusted-message-dispatch
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::RemoteRefEndpoint::send(&self, recipient: &ActorRef, message: Message, sender: ActorRef)	remote-actor-ref-provider
@@ -3627,6 +3633,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_reply_to_and_sender<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout, sender: &ActorRef) -> AskFuture	explicit-ask-sender-selection
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_sender<M: Any + Send + Sync>(&self, message: M, timeout: Timeout, sender: &ActorRef) -> AskFuture	ask-with-sender-selection
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_timeout<M: Any + Send + Sync>(&self, message: M, timeout: Timeout) -> AskFuture	classic-actor-selection-ask
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::deliver_selection(anchor: &ActorRef, sender: ActorRef, selection: &ActorSelectionMessage) -> Result<(), InvalidSelectionElementError>	remote-untrusted-message-dispatch
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::forward(&self, message: Message, context: &mut ActorContext<'_>)	classic-actor-selection-forward-and-elements
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::from_elements<I, S>(anchor: ActorRef, elements: I) -> Self where I: IntoIterator<Item = S>, S: AsRef<str>	classic-actor-selection-forward-and-elements
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::from_path(anchor: ActorRef, path: &str) -> Self	classic-actor-selection-delivery
@@ -4520,6 +4527,7 @@ pub fn fraktor_actor_kernel::kernel::dispatch::RestartCause::new(cause: ActorErr
 pub fn fraktor_actor_kernel::kernel::dispatch::RestartCause::with_ref<T: Any, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy>	remote-actor-message-serializers
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::new(throughput: Throughput) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::with_deadline(mut self, deadline: ThroughputDeadline, clock: Arc<dyn Clock>) -> Self	gap-actor-mailbox
+pub fn fraktor_actor_kernel::kernel::dispatch::SystemMessage::class_name(&self) -> &'static str	remote-untrusted-message-dispatch
 pub fn fraktor_actor_kernel::kernel::dispatch::SystemMessage::failed(failure: Box<Failure>) -> Self	remote-actor-message-serializers
 pub fn fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline::new(duration: Duration) -> Option<Self>	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BlockingBoundedQueue::new(capacity: usize, push_time_out: Duration, locks: &dyn LockFactory) -> Self	blocking-bounded-queue
@@ -4659,6 +4667,7 @@ pub fn fraktor_actor_kernel::kernel::message::Message::from_envelope<M: MessageE
 pub fn fraktor_actor_kernel::kernel::message::Message::from_hashable<M: Any + ConsistentHashable>(payload: M) -> Self	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::inspect_payload<R>(&self, inspect: impl FnOnce(&dyn Any) -> R) -> R	message-shared-payload
 pub fn fraktor_actor_kernel::kernel::message::Message::is<T: Any>(&self) -> bool	gap-data-types
+pub fn fraktor_actor_kernel::kernel::message::Message::is_possibly_harmful(&self) -> bool	remote-untrusted-message-dispatch
 pub fn fraktor_actor_kernel::kernel::message::Message::is_same_object(&self, other: &Self) -> bool	typed-watch-failure-text
 pub fn fraktor_actor_kernel::kernel::message::Message::new<M: Any + Send + Sync>(payload: M) -> Self	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::payload_type_name(&self) -> &'static str	gap-data-types
@@ -6617,6 +6626,8 @@ pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy:
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy::hash(&self, key: &K) -> i32	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy::is_key_cacheable(&self, key: &K) -> bool	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy::is_value_cacheable(&self, value: &V) -> bool	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::message_dispatcher::MessageDispatcher::dispatch(&self, envelope: InboundEnvelope) -> Result<(), InvalidSelectionElementError>	remote-untrusted-message-dispatch
+pub fn fraktor_remote_kernel::kernel::artery::message_dispatcher::MessageDispatcher::new(system: WeakActorSystem, provider: &dyn ActorRefProvider, settings: &ArterySettings) -> Self	remote-untrusted-message-dispatch
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundListener::dropped(&self, stream: StreamId, pending: Vec<T>)	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundListener::quarantine(&self, reason: String)	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundListener::restarts(&self, stream: StreamId, cause: Option<&StreamError>)	remote-outbound-streams
@@ -10738,6 +10749,29 @@ pub fraktor_remote_domain::instrument_metadata::EntryMatch::SkipLocal	remote-ins
 pub fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport::First { maximum: i32 }	remote-payload-size-report
 pub fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport::NewMaximum { maximum: i32 }	remote-payload-size-report
 pub fraktor_remote_domain::logging_remote_instrument::PayloadSizeReport::Silent	remote-payload-size-report
+pub fraktor_remote_domain::message_dispatch::DispatchAction::DeliverSelection	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchAction::DropDaemonMessage	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchAction::DropHarmful	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchAction::DropSelection	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchAction::DropUnknownRecipient	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchAction::SendSystemMessage	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchAction::Tell	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchAction::TellDaemon	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchConfig::debug_log_enabled: bool	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchConfig::log_receive: bool	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchConfig::untrusted_mode: bool	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchVerdict::action: DispatchAction	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchVerdict::logs_drop: bool	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::DispatchVerdict::logs_receive: bool	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::MessageClass::ActorSelection { path_trusted: bool, inner_harmful: bool }	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::MessageClass::Ordinary	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::MessageClass::PossiblyHarmful	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::MessageClass::SystemMessage	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::RecipientClass::LocalOther	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::RecipientClass::LocalRootGuardian	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::RecipientClass::Remote	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::RecipientClass::RemoteDaemon	remote-message-dispatch-verdict
+pub fraktor_remote_domain::message_dispatch::RecipientClass::Unknown	remote-message-dispatch-verdict
 pub fraktor_remote_domain::outbound_stream::IdleAction::Nothing	remote-idle-association
 pub fraktor_remote_domain::outbound_stream::IdleAction::Quarantine	remote-idle-association
 pub fraktor_remote_domain::outbound_stream::IdleAction::StopStreams	remote-idle-association
@@ -10998,6 +11032,10 @@ pub fraktor_remote_kernel::kernel::artery::inbound::StreamFrame::stream: StreamI
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::InvalidAgeThreshold	data-value
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::ZeroCapacity	data-value
+pub fraktor_remote_kernel::kernel::artery::message_dispatcher::InboundEnvelope::message: Message	remote-untrusted-message-dispatch
+pub fraktor_remote_kernel::kernel::artery::message_dispatcher::InboundEnvelope::origin: Option<Address>	remote-untrusted-message-dispatch
+pub fraktor_remote_kernel::kernel::artery::message_dispatcher::InboundEnvelope::recipient: ActorRef	remote-untrusted-message-dispatch
+pub fraktor_remote_kernel::kernel::artery::message_dispatcher::InboundEnvelope::sender: Option<ActorRef>	remote-untrusted-message-dispatch
 pub fraktor_remote_kernel::kernel::artery::outbound::OutboundOfferError::Disabled	remote-outbound-streams
 pub fraktor_remote_kernel::kernel::artery::outbound::OutboundOfferError::Full	remote-outbound-streams
 pub fraktor_remote_kernel::kernel::artery::outbound::OutboundOfferError::Removed	remote-outbound-streams
@@ -12180,6 +12218,7 @@ pub mod fraktor_remote_domain::framing	namespace
 pub mod fraktor_remote_domain::handshake	namespace
 pub mod fraktor_remote_domain::instrument_metadata	data-value
 pub mod fraktor_remote_domain::logging_remote_instrument	namespace
+pub mod fraktor_remote_domain::message_dispatch	namespace
 pub mod fraktor_remote_domain::outbound_stream	namespace
 pub mod fraktor_remote_domain::quarantine	namespace
 pub mod fraktor_remote_domain::remote_daemon	namespace
@@ -12202,6 +12241,7 @@ pub mod fraktor_remote_kernel::kernel::artery::control_stages::handles	remote-ar
 pub mod fraktor_remote_kernel::kernel::artery::handshake_stages	remote-artery-handshake-stages
 pub mod fraktor_remote_kernel::kernel::artery::inbound	remote-inbound-transport
 pub mod fraktor_remote_kernel::kernel::artery::lru_bounded_cache	namespace
+pub mod fraktor_remote_kernel::kernel::artery::message_dispatcher	namespace
 pub mod fraktor_remote_kernel::kernel::artery::outbound	namespace
 pub mod fraktor_remote_kernel::kernel::artery::send_queue	namespace
 pub mod fraktor_remote_kernel::kernel::artery::tcp	remote-stream-connection
@@ -13153,6 +13193,8 @@ pub struct fraktor_remote_domain::handshake::HandshakeAcceptance	data-value
 pub struct fraktor_remote_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
 pub struct fraktor_remote_domain::instrument_metadata::InstrumentId	data-value
 pub struct fraktor_remote_domain::instrument_metadata::MetadataEntry	data-value
+pub struct fraktor_remote_domain::message_dispatch::DispatchConfig	remote-message-dispatch-verdict
+pub struct fraktor_remote_domain::message_dispatch::DispatchVerdict	remote-message-dispatch-verdict
 pub struct fraktor_remote_domain::outbound_stream::IdleAssociation	remote-idle-association
 pub struct fraktor_remote_domain::remote_daemon::CreateRequest	remote-system-daemon
 pub struct fraktor_remote_domain::remote_provider::StartupPolicy	remote-actor-ref-provider
@@ -13197,6 +13239,8 @@ pub struct fraktor_remote_kernel::kernel::artery::inbound::InboundStreams<M>	rem
 pub struct fraktor_remote_kernel::kernel::artery::inbound::StreamFrame	remote-inbound-transport
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics	data-value
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache<K, V, P>	remote-artery-lru-bounded-cache
+pub struct fraktor_remote_kernel::kernel::artery::message_dispatcher::InboundEnvelope	remote-untrusted-message-dispatch
+pub struct fraktor_remote_kernel::kernel::artery::message_dispatcher::MessageDispatcher	remote-untrusted-message-dispatch
 pub struct fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams<T>	remote-outbound-streams
 pub struct fraktor_remote_kernel::kernel::artery::outbound::OutboundTransport	remote-outbound-streams
 pub struct fraktor_remote_kernel::kernel::artery::outbound::TransportKillSwitch	remote-outbound-streams

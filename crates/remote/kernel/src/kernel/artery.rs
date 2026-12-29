@@ -23,6 +23,7 @@ pub mod handshake_stages;
 mod immutable_long_map;
 pub mod inbound;
 pub mod lru_bounded_cache;
+pub mod message_dispatcher;
 pub mod outbound;
 mod restart_counter;
 pub mod send_queue;

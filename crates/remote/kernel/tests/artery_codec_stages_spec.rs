@@ -25,9 +25,9 @@ mod support {
   mod serializing_system;
   mod stage_pipe;
   mod system_envelopes;
-  pub(super) use system_envelopes::{compresses, encode_system_envelope, FailedStep};
+  pub(super) use system_envelopes::{compresses, encode_system_envelope, log_of_sent, FailedStep};
 }
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::{actor::logging::LogLevel, message::Message};
 use fraktor_remote_domain::artery_codec_stage::partition_inbound_lane;
 use fraktor_remote_kernel::kernel::{
   envelope::{EnvelopeHeader, HeaderRef},
@@ -35,10 +35,11 @@ use fraktor_remote_kernel::kernel::{
 };
 use std::{
   any::type_name,
+  fmt::{Display, Formatter, Result as FmtResult},
   panic::{catch_unwind, AssertUnwindSafe},
   time::Duration,
 };
-use support::{compresses, encode_system_envelope, Binding, FailedStep, Packet, Pipeline};
+use support::{compresses, encode_system_envelope, log_of_sent, Binding, FailedStep, Packet, Pipeline};
 
 #[test]
 fn initial_handshake_and_flush_repeat_in_lane_order() {
@@ -295,4 +296,36 @@ fn a_rejected_payload_is_reported_before_the_next_frame() {
     assert!(stream.take_reports().is_empty());
     stream.associate();
   }
+}
+
+/// `BadMsg` of `MessageLoggingSpec.scala:33-36`: it must not be asked for its text.
+struct BadMsg;
+
+impl Display for BadMsg {
+  fn fmt(&self, _: &mut Formatter<'_>) -> FmtResult {
+    panic!("nobody may ask for this text")
+  }
+}
+
+/// `MessageLoggingSpec.scala:78-85`.
+#[test]
+fn encoder_stage_asks_no_text_of_a_sent_message_without_debug_logging() {
+  for (asked, level, later) in [
+    (true, LogLevel::Info, LogLevel::Info),
+    (true, LogLevel::Info, LogLevel::Debug),
+    (true, LogLevel::Debug, LogLevel::Info),
+    (false, LogLevel::Debug, LogLevel::Debug),
+  ] {
+    let entries = log_of_sent(Message::with_display(BadMsg), asked, level, later);
+    assert_eq!(entries, [""; 0], "log-sent-messages: {asked}, {level:?}, then {later:?}");
+  }
+}
+
+/// `Codecs.scala:166-171`.
+#[test]
+fn encoder_stage_logs_a_sent_message_at_debug_level() {
+  let entries = log_of_sent(Message::new("hello"), true, LogLevel::Debug, LogLevel::Debug);
+  let [entry] = entries.as_slice() else { panic!("one entry: {entries:?}") };
+  let (_, text) = entry.split_once(": ").expect("a source");
+  assert_eq!(text, "sending remote message [hello] to [Actor[pekko://peer@remote:2500/user/a]] from []");
 }
