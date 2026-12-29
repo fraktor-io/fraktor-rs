@@ -166,7 +166,7 @@ pub struct ConfigSource { /* origin description, syntax (Conf | Json), text: Str
 
 - `Found` holds several documents, because `include "x"` without an extension stands for `x.json` and then `x.conf` (§7). An empty list counts as `Missing`.
 - `IncludeRequest::target` is the path that the policy judged. For the heuristic form, the kernel puts the directory of the includer before the name. A target in `file(...)` is always relative to the base root, because `HOCON.md` says that such items are not relative to the including file.
-- A `Json` source must be plain JSON. The published 1.4.9 jar also refuses HOCON syntax in a `.json` file.
+- A `Json` source has the rules that `ConfigSyntax.JSON` of the published 1.4.9 jar has at run time. It refuses comments, unquoted text, substitutions, `include` statements, `=`, missing or extra commas, and a repeated key. It is not a strict RFC 8259 parser: triple-quoted text, the numbers `007`, `-01`, `1.`, and `-.5`, and the whitespace of HOCON are accepted, as the jar accepts them (#3637, #3640).
 
 ## 5. `fraktor-config-kernel`
 

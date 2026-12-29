@@ -65,7 +65,8 @@ impl<'a> Tokenizer<'a> {
     self
   }
 
-  /// Whether the document has to be JSON, without the other forms that HOCON has.
+  /// Whether the document has the rules of [`SourceSyntax::Json`]. Triple quotes, the number forms `007`, `1.` and
+  /// `-.5`, and the whitespace of HOCON are part of them, as in `config` 1.4.9 (#3637, #3640).
   pub(crate) fn is_json(&self) -> bool {
     self.syntax == SourceSyntax::Json
   }

@@ -381,7 +381,8 @@ fn errors_name_the_document_and_line_that_they_come_from() {
   assert_parse_error(documents.load("a = 1\ninclude \"list\""), 1, "must be an object");
 }
 
-/// `HOCON.md:122-320` adds these forms to JSON. The published jar refuses them in a `.json` document.
+/// `HOCON.md:122-320` adds these forms to JSON. The published jar refuses them in a `.json` document. Those that it
+/// accepts there are in the tests below.
 #[test]
 fn a_json_document_has_no_hocon_forms() {
   for (text, expected) in [
@@ -420,4 +421,71 @@ fn a_json_document_has_no_hocon_forms() {
   }
   let documents = Documents::new(&[("a.json", r#"{"c.d": 1}"#)]);
   assert_eq!(documents.json("include \"a\""), r#"{"c.d":1}"#);
+}
+
+/// What the document `text` gives in JSON syntax, or nothing when it is refused. As a root document and as an included
+/// one it has to give the same.
+fn read_json(text: &str) -> Option<String> {
+  let documents = Documents::new(&[("a.json", text)]);
+  let root = ConfigSource::new("root.json", SourceSyntax::Json, text);
+  let results = [Config::parse_source(&root, &documents, IncludeOptions::default()), documents.load("include \"a\"")];
+  let [alone, included] = results.map(|result| match result {
+    | Ok(config) => Some(config.to_string()),
+    | Err(ConfigError::Parse { .. }) => None,
+    | Err(other) => panic!("{text}: {other:?}"),
+  });
+  assert_eq!(alone, included, "{text}");
+  alone
+}
+
+fn assert_json_rows(rows: &[(&str, Option<&str>)]) {
+  for (text, expected) in rows {
+    assert_eq!(read_json(text).as_deref(), *expected, "{text}");
+  }
+}
+
+/// The published `com.typesafe:config:1.4.9` reads triple quotes with `ConfigSyntax.JSON` as well, though JSON has none
+/// (#3637). Every row was observed on it with `ConfigRenderOptions.concise`.
+#[test]
+fn a_json_document_can_have_triple_quotes_as_in_config_1_4_9() {
+  assert_json_rows(&[
+    (r#"{"a": """hello"""}"#, Some(r#"{"a":"hello"}"#)),
+    (r#"{"""a""": 1}"#, Some(r#"{"a":1}"#)),
+    (r#"{"""a.b""": 1}"#, Some(r#"{"a.b":1}"#)),
+    (r#"{"a": """x""""}"#, Some(r#"{"a":"x\""}"#)),
+    ("{\"a\": \"\"\"one\ntwo\"\"\"}", Some(r#"{"a":"one\ntwo"}"#)),
+    (r#"{"a": """x}"#, None),
+    (r#"{"a": """b""" "c"}"#, None),
+  ]);
+}
+
+/// The published `com.typesafe:config:1.4.9` reads the same numbers with `ConfigSyntax.JSON` as in HOCON, and more than
+/// RFC 8259 has (#3640). Every row was observed on it with `ConfigRenderOptions.concise`.
+#[test]
+fn a_json_document_has_the_numbers_of_config_1_4_9() {
+  assert_json_rows(&[
+    (r#"{"a": 007}"#, Some(r#"{"a":7}"#)),
+    (r#"{"a": -01}"#, Some(r#"{"a":-1}"#)),
+    (r#"{"a": 00}"#, Some(r#"{"a":0}"#)),
+    (r#"{"a": 1.}"#, Some(r#"{"a":1}"#)),
+    (r#"{"a": -1.}"#, Some(r#"{"a":-1}"#)),
+    (r#"{"a": -.5}"#, Some(r#"{"a":-0.5}"#)),
+    (r#"{"a": 01.5}"#, Some(r#"{"a":1.5}"#)),
+    (r#"{"a": 1.e5}"#, Some(r#"{"a":100000}"#)),
+    (r#"{"a": .5}"#, None),
+    (r#"{"a": +1}"#, None),
+    (r#"{"a": 1e}"#, None),
+    (r#"{"a": -}"#, None),
+    (r#"{"a": 0x1}"#, None),
+  ]);
+}
+
+/// `JsonTest.validJsonWorks` puts U+2003 between the tokens of its JSON documents. The other rows were observed on
+/// `com.typesafe:config:1.4.9`.
+#[test]
+fn a_json_document_can_have_the_whitespace_of_hocon() {
+  for space in ['\u{2003}', '\u{a0}', '\u{feff}', '\u{b}'] {
+    let text = format!("{{\"a\":{space}1{space},{space}\"b\"{space}:{space}2}}");
+    assert_eq!(read_json(&text).as_deref(), Some(r#"{"a":1,"b":2}"#), "{space:?}");
+  }
 }
