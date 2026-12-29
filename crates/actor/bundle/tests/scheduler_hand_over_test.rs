@@ -33,7 +33,7 @@ use std::time::Duration;
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
@@ -148,7 +148,12 @@ impl MessageQueue for WatchedQueue {
 struct WatchedQueues(Mutex<Sender<ThreadId>>);
 
 impl MessageQueueFactory for WatchedQueues {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     let senders = self.0.lock().expect("lock the channel").clone();
     Arc::new(WatchedQueue { queue: UnboundedQueue::new(locks), senders })
   }

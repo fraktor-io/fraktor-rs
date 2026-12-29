@@ -26,6 +26,7 @@
 //! `buffer`, `late` and `hand` are not compared, as nothing outside the queue can
 //! tell them apart. `look` has the count of the first two.
 
+use crate::kernel::actor::actor_ref::ActorRef;
 use alloc::{
   boxed::Box,
   format,
@@ -319,7 +320,12 @@ impl World {
     self.follow(Stopping::start(&[At::HasPut], move || {
       let mut refused = Vec::new();
       let no_team = |_| panic!("an actor without a team has no run to refuse");
-      drop(mailbox.build_unstarted_queue(|envelope| refused.push(number(&envelope)), no_team, drop));
+      drop(mailbox.build_unstarted_queue(
+        &ActorRef::ignore(),
+        |envelope| refused.push(number(&envelope)),
+        no_team,
+        drop,
+      ));
       mailbox.point();
       refused
     }))

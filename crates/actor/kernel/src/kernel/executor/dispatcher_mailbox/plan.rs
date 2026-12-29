@@ -321,7 +321,12 @@ impl SharedTables {
   /// Builds the mailbox `plan` chose, on the executor of its dispatcher when
   /// that has one (#256). The queue of an `attached` actor is built later, in
   /// its guardian's turn, as `newCell` does inside `point`
-  /// (`RepointableActorRef.scala:112-121`).
+  /// (`RepointableActorRef.scala:112-121`). A queue of the user's is made once the actor
+  /// has its reference ([`Mailbox::make_queue`](crate::kernel::dispatch::mailbox::Mailbox::make_queue)).
+  ///
+  /// # Errors
+  ///
+  /// Returns what a queue factory threw for a new balancing team.
   pub(in super::super) fn build_mailbox(
     &self,
     plan: MailboxPlan,
@@ -339,13 +344,13 @@ impl SharedTables {
       | None => None,
     };
     let manual = Throughput::new(MANUAL_THROUGHPUT);
-    let mut own_slot = None;
+    let mut has_own_slot = false;
     let mut caller = None;
     let (place, by_hand) = match (site, self.manual.pool()) {
       | (MailboxSite::Shared(slot, throughput), _) => (Some((slot, throughput, false)), manual),
       | (MailboxSite::Pinned(pinned), Some(pool)) => {
         let slot = pool.add_dispatcher(self.make_pinned(*pinned));
-        own_slot = Some((pool, slot));
+        has_own_slot = true;
         (Some((slot, Throughput::new(u32::MAX), true)), manual)
       },
       | (MailboxSite::Inherited(executor), pool) => {
@@ -360,7 +365,7 @@ impl SharedTables {
       | (MailboxSite::ByHand(throughput), _) => (None, throughput),
       | (MailboxSite::Pinned(_), None) => (None, manual),
     };
-    let mut built = self.build_mailbox_with_timeout(
+    let (mut setup, mailbox) = self.build_mailbox_with_timeout(
       ((limits.capacity, limits.stash_capacity), limits.push_timeout),
       kind,
       deferred,
@@ -370,16 +375,11 @@ impl SharedTables {
         | None => MailboxPlace::Pooled(place),
       },
       self.run_limits(place.map_or(by_hand, |(_, throughput, _)| throughput), deadline),
-      calling_thread && own_slot.is_none(),
+      calling_thread && !has_own_slot,
       team,
     );
-    if let (Err(_), Some((pool, slot))) = (&built, own_slot) {
-      pool.remove(slot);
-    }
-    if let Ok((setup, mailbox)) = &mut built {
-      setup.wrong_queue = wrong_queue;
-      mailbox.enter_table();
-    }
-    built
+    setup.wrong_queue = wrong_queue;
+    mailbox.enter_table();
+    Ok((setup, mailbox))
   }
 }

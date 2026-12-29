@@ -26,7 +26,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
@@ -79,7 +81,12 @@ struct FailsOnceFactory {
 }
 
 impl MessageQueueFactory for FailsOnceFactory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(FailsOnce { queue: UnboundedQueue::new(locks), failures: Arc::clone(&self.failures) })
   }
 }

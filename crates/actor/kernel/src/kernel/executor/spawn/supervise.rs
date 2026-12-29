@@ -145,6 +145,7 @@ impl SharedTables {
     };
     let build = || {
       mailbox.build_unstarted_queue(
+        child,
         refused,
         |refusal| child.report_refusal(Some(refusal), mailbox),
         |payload| self.report_failed_send_payload(child, payload),

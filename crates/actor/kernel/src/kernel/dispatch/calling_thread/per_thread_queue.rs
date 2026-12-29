@@ -40,7 +40,7 @@ type QueueFactory = Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>;
 
 /// Resolves the calling context key (OS thread ID on `std`, or execution
 /// context key in `no_std`).
-type ContextKeyFn = Arc<dyn Fn() -> usize + Send + Sync>;
+pub(crate) type ContextKeyFn = Arc<dyn Fn() -> usize + Send + Sync>;
 
 /// Tells whether the context of a key is live, `None` when nobody knows
 /// (`ExecutionHost::is_context_live`).

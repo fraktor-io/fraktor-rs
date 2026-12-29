@@ -38,6 +38,7 @@ use super::pooled_ticket_test::{pooled_executor_with_clock, Counter, Handling, H
 use super::{ControlledClock, Executor, FunctionRef, Props, RestOnUnwind, SharedTables};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use crate::kernel::actor::scheduler::WeakScheduler;
@@ -147,7 +148,12 @@ impl MessageQueue for PanickingDrain {
 pub(super) struct PanickingDrains;
 
 impl MessageQueueFactory for PanickingDrains {
-  fn create_queue(&self, _locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    _locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(PanickingDrain)
   }
 }
@@ -421,7 +427,12 @@ impl MessageQueue for CallingQueue {
 struct CallingQueues(Call);
 
 impl MessageQueueFactory for CallingQueues {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(CallingQueue { queue: UnboundedQueue::new(locks), call: Arc::clone(&self.0) })
   }
 }

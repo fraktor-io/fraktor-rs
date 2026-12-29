@@ -56,6 +56,8 @@ use serde::{Deserialize, Deserializer};
 
 use super::pooled_ticket_test::{executor_set_up, HeldPool};
 use super::*;
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::dispatch::message_queue::{MessageQueue, MessageQueueFactory, UnboundedQueue};
@@ -241,7 +243,12 @@ fn stop_the_creator(at: Report) {
 struct StopsTheCreator;
 
 impl MessageQueueFactory for StopsTheCreator {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     stop_the_creator(Report::Builds);
     Arc::new(UnboundedQueue::new(locks))
   }

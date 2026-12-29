@@ -30,7 +30,7 @@ use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::ActorSystem,
+    actor_system::{ActorSystem, WeakActorSystem},
     dead_letter::DeadLetter,
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     setup::ActorSystemSetup,
@@ -58,7 +58,12 @@ const MAILBOX: &str = "observed-snapshot-queue";
 struct QueueFactory(Sender<()>);
 
 impl MessageQueueFactory for QueueFactory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(ObservedQueue { inner: UnboundedQueue::new(locks), queued: self.0.clone() })
   }
 }

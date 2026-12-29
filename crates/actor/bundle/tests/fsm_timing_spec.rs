@@ -75,6 +75,7 @@ use std::time::Instant;
 use fraktor_actor::adaptor::std_dispatcher_prerequisites;
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::DeadLetter,
   dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
@@ -333,7 +334,12 @@ impl OpenMailbox {
 }
 
 impl MessageQueueFactory for OpenMailbox {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::clone(self.0.get_or_init(|| Arc::new(UnboundedQueue::new(locks))))
   }
 }

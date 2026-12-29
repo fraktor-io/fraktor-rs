@@ -28,6 +28,7 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::{Actor, ActorContext, ActorRef, ActorSystem, ChannelBoundary, Executor, Message, Props};
+use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::deploy::Deployer;
 use crate::kernel::actor::deploy::DeploymentSection;
 use crate::kernel::actor::deploy::GroupKind;
@@ -68,7 +69,12 @@ const THROWING: &str = "throwing-mailbox";
 pub(super) struct ThrowingQueues;
 
 impl MessageQueueFactory for ThrowingQueues {
-  fn create_queue(&self, _locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    _locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     panic!("the routee's queue factory throws")
   }
 }

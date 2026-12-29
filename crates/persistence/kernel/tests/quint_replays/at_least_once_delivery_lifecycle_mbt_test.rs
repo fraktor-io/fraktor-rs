@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
-    actor_system::ActorSystem,
+    actor_system::{ActorSystem, WeakActorSystem},
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     error::IllegalStateError,
     setup::{ActorSystemSetup, ClockSetup},
@@ -225,7 +225,12 @@ impl HoldingMailbox {
 }
 
 impl MessageQueueFactory for HoldingMailbox {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     let queue = self.0.get_or_init(|| {
       Arc::new(HoldingQueue {
         arrived: UnboundedQueue::new(locks),

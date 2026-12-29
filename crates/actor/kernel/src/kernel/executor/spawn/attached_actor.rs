@@ -98,10 +98,8 @@ impl SharedTables {
     parent: Option<ActorRef>,
     #[cfg(feature = "test-support")] strategy: &SupervisorStrategy,
   ) -> AttachedActor {
-    // A top-level actor is created without a parent handle; the user
-    // guardian is the parent that creates it.
     let creator = parent.as_ref().unwrap_or_else(|| self.user_guardian());
-    let self_ref = actor.self_ref.with_kind(actor.kind).with_parent(creator);
+    let self_ref = actor.self_ref;
     let (mailbox, node) = self.attach_cell_and_node(
       &self_ref,
       parent.clone(),

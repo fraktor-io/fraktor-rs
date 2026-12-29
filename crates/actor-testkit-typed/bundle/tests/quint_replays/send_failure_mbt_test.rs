@@ -31,7 +31,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::ActorSystem,
+    actor_system::{ActorSystem, WeakActorSystem},
     dead_letter::DeadLetter,
     dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics},
     logging::{EventSink, LogEvent, LogLevel},
@@ -120,7 +120,12 @@ impl MessageQueue for Failing {
 struct Factory;
 
 impl MessageQueueFactory for Factory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     let rank = |message: &Message| {
       assert!(!message.is::<NoType>(), "no message type");
       if message.is::<NoPlace>() {

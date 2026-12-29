@@ -44,7 +44,7 @@ use super::CallingThreadQueue;
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::ActorSystem,
+    actor_system::{ActorSystem, WeakActorSystem},
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
     setup::ActorSystemSetup,
     supervision::ActorError,
@@ -230,7 +230,8 @@ fn a_message_sent_before_the_start_arrives_when_another_thread_handles_create() 
 
   let (early, sender) = (actor.clone(), system.dead_letters());
   thread::spawn(move || early.tell("early", sender)).join().expect("the message waits for the start");
-  let failed = mailbox.build_unstarted_queue(|_| panic!("the queue takes the message"), |_| {}, |_| {});
+  let failed =
+    mailbox.build_unstarted_queue(&ActorRef::ignore(), |_| panic!("the queue takes the message"), |_| {}, |_| {});
   assert!(failed.is_none(), "the queue is built");
   assert!(mailbox.point(), "this thread starts the actor");
 
@@ -413,7 +414,12 @@ fn resume_with_reentrant_priority_classify_callback_does_not_deadlock() {
   }
 
   impl MessageQueueFactory for ReentrantPriorityFactory {
-    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    fn create_queue(
+      &self,
+      _owner: Option<&ActorRef>,
+      _system: Option<&WeakActorSystem>,
+      locks: &dyn LockFactory,
+    ) -> Arc<dyn MessageQueue> {
       let target = AllocArc::clone(&self.target);
       let trigger = AllocArc::clone(&self.trigger_on_resume);
       Arc::from(Box::new(PriorityQueue::new(
@@ -1174,7 +1180,12 @@ fn reentrant_queue_factory_drops_superseded_queue_outside_registry_lock() {
   }
 
   impl MessageQueueFactory for ReentrantFactory {
-    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    fn create_queue(
+      &self,
+      _owner: Option<&ActorRef>,
+      _system: Option<&WeakActorSystem>,
+      locks: &dyn LockFactory,
+    ) -> Arc<dyn MessageQueue> {
       let inner: Arc<dyn MessageQueue> = Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>);
       if self.trigger.swap(false, Ordering::SeqCst) {
         let pair = self.target.lock().unwrap().clone();
@@ -1254,7 +1265,12 @@ fn live_send_during_resume_gather_executes_on_sending_thread_not_resuming_thread
   }
 
   impl MessageQueueFactory for GatherHookFactory {
-    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    fn create_queue(
+      &self,
+      _owner: Option<&ActorRef>,
+      _system: Option<&WeakActorSystem>,
+      locks: &dyn LockFactory,
+    ) -> Arc<dyn MessageQueue> {
       let trigger = AllocArc::clone(&self.trigger);
       let gather_started = AllocArc::clone(&self.gather_started);
       Arc::from(Box::new(PriorityQueue::new(
@@ -1395,7 +1411,12 @@ fn reentrant_enqueue_classified_during_concurrent_resume_does_not_deadlock() {
   }
 
   impl MessageQueueFactory for ReentrantEnqueueFactory {
-    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    fn create_queue(
+      &self,
+      _owner: Option<&ActorRef>,
+      _system: Option<&WeakActorSystem>,
+      locks: &dyn LockFactory,
+    ) -> Arc<dyn MessageQueue> {
       Arc::from(Box::new(ReentrantEnqueueQueue {
         inner: Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>),
         target: AllocArc::clone(&self.target),
@@ -1522,7 +1543,12 @@ fn reentrant_system_send_from_enqueue_classified_during_resume_does_not_deadlock
   }
 
   impl MessageQueueFactory for SystemSendEnqueueFactory {
-    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    fn create_queue(
+      &self,
+      _owner: Option<&ActorRef>,
+      _system: Option<&WeakActorSystem>,
+      locks: &dyn LockFactory,
+    ) -> Arc<dyn MessageQueue> {
       Arc::from(Box::new(SystemSendEnqueueQueue {
         inner: Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>),
         target: AllocArc::clone(&self.target),
@@ -1671,7 +1697,12 @@ fn deferred_admitted_system_send_does_not_deadlock_with_queued_resume() {
   }
 
   impl MessageQueueFactory for QueuedResumeEnqueueFactory {
-    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    fn create_queue(
+      &self,
+      _owner: Option<&ActorRef>,
+      _system: Option<&WeakActorSystem>,
+      locks: &dyn LockFactory,
+    ) -> Arc<dyn MessageQueue> {
       Arc::from(Box::new(QueuedResumeEnqueueQueue {
         inner: Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>),
         target: AllocArc::clone(&self.target),

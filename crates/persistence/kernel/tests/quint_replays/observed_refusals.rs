@@ -18,6 +18,8 @@
 
 use std::sync::{mpsc::Sender, Arc};
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::{
   actor::dispatch_settings::{MailboxKind, MailboxSemantics},
   dispatch::message_queue::{
@@ -55,7 +57,12 @@ struct ObservedRefusals {
 }
 
 impl MessageQueueFactory for ObservedRefusals {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(ObservedQueue {
       ranks: PriorityQueue::new(rank, true, locks),
       inner: BoundedQueue::new(self.places, locks),

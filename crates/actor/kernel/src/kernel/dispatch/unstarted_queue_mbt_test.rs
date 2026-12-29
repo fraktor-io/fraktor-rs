@@ -47,6 +47,7 @@ use serde::{Deserialize, Deserializer};
 
 use super::queue_stops_test::{mismatch, stop, Answer, At, CallingQueue, Stopping, WayBack};
 use super::{envelope, number, Keeper, Mailbox};
+use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue, UnstartedQueue};
 use crate::kernel::dispatch::{RunLimits, Throughput};
@@ -430,6 +431,7 @@ impl MoveDriver {
     let turn = Stopping::start(&[At::Put], move || {
       let mut refused = Vec::new();
       let thrown = mailbox.build_unstarted_queue(
+        &ActorRef::ignore(),
         |envelope| refused.push(i64::from(number(&envelope))),
         |_| panic!("no executor refuses a run"),
         |_| {},

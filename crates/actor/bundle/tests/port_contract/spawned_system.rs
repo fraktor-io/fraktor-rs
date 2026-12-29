@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use fraktor_actor::adaptor::{spawn_system, std_dispatcher_prerequisites};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -478,7 +479,12 @@ impl MessageQueue for FailingDequeueQueue {
 struct FailingDequeueFactory;
 
 impl MessageQueueFactory for FailingDequeueFactory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(FailingDequeueQueue { inner: UnboundedQueue::new(locks) })
   }
 }

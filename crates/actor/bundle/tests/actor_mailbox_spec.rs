@@ -29,7 +29,7 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
@@ -413,7 +413,12 @@ fn stash_uses_a_deque_and_keeps_the_stash_capacity_from_props() {
 
 struct SmallQueue;
 impl MessageQueueFactory for SmallQueue {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(BoundedQueue::new(1, locks))
   }
 }
@@ -913,7 +918,12 @@ const UNBOUNDED_CONTROL_AWARE_MAILBOX_TYPES: &[QueueType] = &[QueueType::Unbound
 
 struct McBoundedMailbox;
 impl MessageQueueFactory for McBoundedMailbox {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(BoundedQueue::new(SPEC_CAPACITY, locks))
   }
 }

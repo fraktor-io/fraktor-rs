@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
@@ -92,7 +92,12 @@ impl Observation {
 struct ThrowingQueue(Arc<AtomicUsize>);
 
 impl MessageQueueFactory for ThrowingQueue {
-  fn create_queue(&self, _: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    _: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     self.0.fetch_add(1, Ordering::SeqCst);
     panic::panic_any("deliberate test failure")
   }
@@ -102,7 +107,12 @@ impl MessageQueueFactory for ThrowingQueue {
 struct CountedQueue(Arc<AtomicUsize>);
 
 impl MessageQueueFactory for CountedQueue {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     self.0.fetch_add(1, Ordering::SeqCst);
     Arc::new(UnboundedQueue::new(locks))
   }
@@ -113,7 +123,12 @@ impl MessageQueueFactory for CountedQueue {
 struct ThrowsAfterTheHead(AtomicUsize);
 
 impl MessageQueueFactory for ThrowsAfterTheHead {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     if self.0.fetch_add(1, Ordering::SeqCst) > 0 {
       panic::panic_any("deliberate test failure")
     }

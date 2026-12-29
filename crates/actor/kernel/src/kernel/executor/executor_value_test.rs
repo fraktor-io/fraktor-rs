@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::*;
+use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::tests::dilated;
@@ -23,7 +24,7 @@ use core::time::Duration;
 
 use std::sync::Mutex;
 
-use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dispatch_settings::{
   MailboxKind, MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
@@ -1367,7 +1368,12 @@ struct UnwatchingFactory {
 }
 
 impl MessageQueueFactory for UnwatchingFactory {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(UnwatchingQueue { inner: BoundedQueue::new(self.capacity, locks), unwatch: Arc::clone(&self.unwatch) })
   }
 }
@@ -1473,7 +1479,12 @@ fn unstash_counts_terminated_accepted_by_a_custom_deque_that_refuses_the_newest(
   struct NewestRefusingFactory;
 
   impl MessageQueueFactory for NewestRefusingFactory {
-    fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    fn create_queue(
+      &self,
+      _owner: Option<&ActorRef>,
+      _system: Option<&WeakActorSystem>,
+      locks: &dyn LockFactory,
+    ) -> Arc<dyn MessageQueue> {
       Arc::new(NewestRefusingQueue(BoundedQueue::new(1, locks)))
     }
   }

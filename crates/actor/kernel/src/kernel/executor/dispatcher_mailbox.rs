@@ -33,10 +33,7 @@ use alloc::{
 use fraktor_actor_domain::dispatch::{
   DefaultDispatcherPolicy, DispatcherRef, DispatcherSelection, ExecutionContextTarget,
 };
-use fraktor_actor_port::{
-  execution_context_id, execution_host, executor::ExecutorSettings, sync::LockFactory, DispatcherExecutorFactory,
-  PanicPayload,
-};
+use fraktor_actor_port::{executor::ExecutorSettings, sync::LockFactory, DispatcherExecutorFactory};
 
 use super::{
   actor_cell::ActorCell,
@@ -44,7 +41,7 @@ use super::{
   dispatcher_execution_context::DispatcherExecutionContext,
   executor_value::{Executor, ExecutorState, SharedTables, DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT},
 };
-use crate::kernel::dispatch::calling_thread::{CallingThreadQueue, ManualExecutor};
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::message::Message;
 use crate::kernel::{
   actor::{
@@ -81,7 +78,6 @@ use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::setup::BootstrapSetup;
 use crate::kernel::dispatch::message_queue::SingleConsumerQueue;
 use crate::kernel::execution_context::Detour;
-use crate::kernel::execution_host::catch_unwind;
 use alloc::format;
 use core::any::TypeId;
 use core::mem;
@@ -90,6 +86,7 @@ use core::mem;
 #[path = "dispatcher_mailbox_test.rs"]
 mod tests;
 
+mod actor_queue;
 mod default_executor_fallback;
 mod dispatcher_instance;
 mod fallback_settings;
@@ -770,7 +767,8 @@ impl SharedTables {
   }
 
   /// Builds a mailbox of `kind`. The queue of an `attached` actor is built
-  /// later, in its guardian's turn ([`UnstartedQueue`]). The mailbox runs on
+  /// later, in its guardian's turn ([`UnstartedQueue`]), and a queue of the user's once
+  /// the actor has its reference ([`Mailbox::make_queue`]). The mailbox runs on
   /// the executor `pool` names, with its throughput and the deadline of its
   /// runs, or by hand when it names none.
   pub(super) fn build_mailbox_for(
@@ -781,7 +779,7 @@ impl SharedTables {
     attached: bool,
     (pool, deadline): (Option<PoolPlace>, Option<ThroughputDeadline>),
     calling_thread: bool,
-  ) -> Result<BuiltMailbox, PanicPayload> {
+  ) -> BuiltMailbox {
     let throughput = pool.map_or(Throughput::new(MANUAL_THROUGHPUT), |(_, throughput, _)| throughput);
     self.build_mailbox_with_timeout(
       (capacities, PushTimeout::DEFAULT),
@@ -816,7 +814,7 @@ impl SharedTables {
     limits: RunLimits,
     calling_thread: bool,
     team: Option<Arc<BalancingTeam<ActorCell>>>,
-  ) -> Result<BuiltMailbox, PanicPayload> {
+  ) -> BuiltMailbox {
     let bounded_capacity = capacities.0.bound().unwrap_or(DEFAULT_BOUNDED_MAILBOX_CAPACITY);
     if kind.is_bounded_builtin() {
       capacities.0 = CapacityLimit::from_count(bounded_capacity);
@@ -836,65 +834,35 @@ impl SharedTables {
       let mailbox = Mailbox::for_actor_with_own_queue(queue, limits, Arc::downgrade(&self.manual), route);
       let mailbox = self.finish_mailbox(Self::with_place(mailbox, place), deferred, is_logger_queue, has_bounded_deque);
       mailbox.enter_table();
-      return Ok((CellSetup { capacities, wrong_queue: None }, mailbox));
+      return (CellSetup { capacities, wrong_queue: None }, mailbox);
     }
-    let control = Arc::clone(&self.control_messages);
-    let locks = Arc::clone(&self.locks);
-    let build: Arc<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync> =
-      Arc::from(Box::new(move || Self::new_queue(&kind, bounded_capacity, push_timeout, &control, &*locks))
-        as Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>);
-    let queue_locks = Arc::clone(&self.locks);
-    let boundary = Arc::clone(&self.boundary);
-    let wrap_calling_thread = move |initial: Arc<dyn MessageQueue>,
-                                    factory: Arc<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>|
-          -> Arc<dyn MessageQueue> {
-      let boundary = Arc::clone(&boundary);
-      let context_key: Arc<dyn Fn() -> usize + Send + Sync> = Arc::from(Box::new(move || {
-        execution_context_id()
-          .or_else(|| boundary.reentry_context_id())
-          .filter(|context| *context != usize::MAX)
-          .unwrap_or(0)
-      })
-        as Box<dyn Fn() -> usize + Send + Sync>);
-      Arc::from(Box::new(CallingThreadQueue::with_initial(
-        initial,
-        Box::new(move || factory()),
-        context_key,
-        Box::new(|context| execution_host().is_context_live(context)),
-        &*queue_locks,
-      )) as Box<dyn MessageQueue>)
+    let custom = match &kind {
+      | MailboxKind::Custom(factory, _) if team.is_none() => {
+        Some(Arc::new(self.custom_queue(Arc::clone(factory), calling_thread)))
+      },
+      | _ => None,
     };
     let (queue, unstarted) = if attached {
-      let unstarted = Arc::new(match &team {
-        | Some(team) => UnstartedQueue::shared(Arc::clone(team.queue()), &*self.locks),
-        | None if calling_thread => {
-          let build_inner = Arc::clone(&build);
-          UnstartedQueue::new(
-            Box::new(move || {
-              let initial = build_inner();
-              wrap_calling_thread(initial, Arc::clone(&build_inner))
-            }),
-            &*self.locks,
-          )
-        },
-        | None => {
-          let build_inner = Arc::clone(&build);
-          UnstartedQueue::new(Box::new(move || build_inner()), &*self.locks)
+      let unstarted = Arc::new(match (&team, &custom) {
+        | (Some(team), _) => UnstartedQueue::shared(Arc::clone(team.queue()), &*self.locks),
+        | (None, Some(custom)) => UnstartedQueue::custom(Arc::clone(custom), &*self.locks),
+        | (None, None) => {
+          UnstartedQueue::new(self.kernel_queue(kind, bounded_capacity, push_timeout, calling_thread), &*self.locks)
         },
       });
-      (Arc::from(Box::new(Arc::clone(&unstarted)) as Box<dyn MessageQueue>), Some(unstarted))
-    } else if let Some(team) = &team {
-      (Arc::clone(team.queue()), None)
-    } else if calling_thread {
-      let build_first = Arc::clone(&build);
-      let initial = catch_unwind(move || build_first())?;
-      (wrap_calling_thread(initial, build), None)
+      (boxed_queue(Arc::clone(&unstarted)), Some(unstarted))
     } else {
-      (catch_unwind(move || build())?, None)
+      let queue = match (&team, &custom) {
+        | (Some(team), _) => Arc::clone(team.queue()),
+        | (None, Some(custom)) => boxed_queue(Arc::clone(custom)),
+        | (None, None) => self.kernel_queue(kind, bounded_capacity, push_timeout, calling_thread)(),
+      };
+      (queue, None)
     };
     let limits = if calling_thread { RunLimits::calling_thread() } else { limits };
     let mailbox = Mailbox::for_actor(queue, limits, Arc::downgrade(&self.manual), Arc::clone(&self.refused_route))
       .with_team(team)
+      .with_custom_queue(custom)
       .with_plain_queue(has_plain_queue);
     let mailbox = match unstarted {
       | Some(unstarted) => mailbox.with_unstarted_queue(unstarted),
@@ -902,7 +870,7 @@ impl SharedTables {
     };
     let mailbox = self.finish_mailbox(Self::with_place(mailbox, place), deferred, is_logger_queue, has_bounded_deque);
     mailbox.enter_table();
-    Ok((CellSetup { capacities, wrong_queue: None }, mailbox))
+    (CellSetup { capacities, wrong_queue: None }, mailbox)
   }
 
   /// Puts a new mailbox on its dispatcher.
@@ -914,8 +882,9 @@ impl SharedTables {
     }
   }
 
-  /// Builds the queue a mailbox of `kind` names. A queue factory of the
-  /// user's may throw.
+  /// Builds the queue a mailbox of `kind` names, which knows no actor. A queue factory
+  /// of the user's comes here only for a balancing team, which has no owner
+  /// (`BalancingDispatcher.scala:73`), and it may throw.
   fn new_queue(
     kind: &MailboxKind,
     bounded_capacity: usize,
@@ -950,7 +919,7 @@ impl SharedTables {
         boxed_queue(BoundedControlAwareQueue::with_push_timeout(bounded_capacity, push_timeout, control_pred(), locks))
       },
       | MailboxKind::Logger => boxed_queue(LoggerQueue::new(locks)),
-      | MailboxKind::Custom(factory, _) => factory.create_queue(locks),
+      | MailboxKind::Custom(factory, _) => factory.create_queue(None, None, locks),
     }
   }
 

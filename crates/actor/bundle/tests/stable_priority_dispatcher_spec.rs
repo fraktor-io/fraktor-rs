@@ -23,7 +23,8 @@ use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics,
 };
@@ -56,7 +57,12 @@ fn priority(message: &Message) -> MessagePriority {
 struct Unbounded;
 
 impl MessageQueueFactory for Unbounded {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     Arc::new(PriorityQueue::new(priority, true, locks))
   }
 }
@@ -65,7 +71,12 @@ impl MessageQueueFactory for Unbounded {
 struct Bounded;
 
 impl MessageQueueFactory for Bounded {
-  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+  fn create_queue(
+    &self,
+    _owner: Option<&ActorRef>,
+    _system: Option<&WeakActorSystem>,
+    locks: &dyn LockFactory,
+  ) -> Arc<dyn MessageQueue> {
     let capacity = NonZeroUsize::new(1000).expect("a positive capacity");
     Arc::new(BoundedPriorityQueue::new_stable(
       priority,

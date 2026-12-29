@@ -1548,6 +1548,7 @@ impl SharedTables {
     let root_ref = ActorRef::for_mailbox(next_actor_id(), self.root.clone(), Arc::clone(&mailbox.1))
       .with_uid(0)
       .with_kind(ActorRefKind::RootGuardian);
+    Self::make_guardian_queue(&mailbox, &root_ref);
     let node = self.attach_guardian(&root_ref, &self.root_guardian_parent, props, mailbox, strategy);
     let hub = Arc::clone(node.children());
     hub.replace_strategy(strategy.clone());
@@ -1575,6 +1576,7 @@ impl SharedTables {
     let user_ref = ActorRef::for_mailbox(next_actor_id(), path, Arc::clone(&mailbox.1))
       .with_kind(ActorRefKind::Child)
       .with_parent(root);
+    Self::make_guardian_queue(&mailbox, &user_ref);
     let node = self.attach_guardian(&user_ref, root, props, mailbox, root_strategy);
     (user_ref, node)
   }
@@ -1605,6 +1607,7 @@ impl SharedTables {
     let guardian = ActorRef::for_mailbox(next_actor_id(), self.root.with_child(name), Arc::clone(&mailbox.1))
       .with_uid(0)
       .with_kind(ActorRefKind::Child);
+    Self::make_guardian_queue(&mailbox, &guardian);
     let node = self.attach_guardian(&guardian, root, props, mailbox, root_strategy);
     (guardian, node)
   }
@@ -1613,6 +1616,14 @@ impl SharedTables {
     match self.build_mailbox(plan, true, false) {
       | Ok(built) => built,
       | Err(payload) => execution_host::resume_panic(payload),
+    }
+  }
+
+  /// Makes the queue that a mailbox type of the user's names for `guardian`. A queue
+  /// that throws ends the start of the system.
+  fn make_guardian_queue(mailbox: &BuiltMailbox, guardian: &ActorRef) {
+    if let Err(payload) = mailbox.1.make_queue(guardian) {
+      execution_host::resume_panic(payload);
     }
   }
 
@@ -4086,6 +4097,8 @@ impl SharedTables {
     } else {
       self.publish_envelopes_to_dead_letters(drain.messages, &target);
     }
+    // A queue of the user's may keep the actor. It goes last, and outside every lock.
+    drop(drain.queue);
   }
 
   /// Returns `stash` to the front of `owner`'s mailbox queue.

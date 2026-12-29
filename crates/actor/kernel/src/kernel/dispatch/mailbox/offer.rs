@@ -57,6 +57,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// mailbox lock (Pekko's `StashSupport.enqueueFirst`). Only the run of the
   /// actor calls it.
   pub(super) fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    let _in_use = self.hold_queue();
     if let Some(team) = &self.team {
       if team.has_ended() {
         return Err(envelopes);
@@ -265,6 +266,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The queue of a balancing team takes messages whether this member is open
   /// or not, for the rest of the team, until the system ends.
   fn offer_settled(&self, envelope: ClassifiedEnvelope) -> Offer {
+    let _in_use = self.hold_queue();
     if let Some(team) = &self.team {
       return match self.with_late_cleanup(true, || team.put(envelope)) {
         | Ok(()) => Self::accepted_unless(self.take_late()),
