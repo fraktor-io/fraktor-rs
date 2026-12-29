@@ -28,6 +28,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 
+use fraktor_actor_domain::collections::MessageMismatch;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
@@ -295,7 +296,10 @@ impl TestKitBase {
       panic!("timeout ({max:?}) during expectMsgAnyOf waiting for {expected:?}");
     };
     let found = received.message();
-    assert!(expected.iter().any(|expected| *found == **expected), "found unexpected {found:?}");
+    assert!(
+      MessageMismatch::any_of(found, expected, &|message, value| *message == **value),
+      "found unexpected {found:?}"
+    );
     found.clone()
   }
 
@@ -311,14 +315,14 @@ impl TestKitBase {
   {
     let received: Vec<Message> =
       self.receive_n(expected.len(), max).iter().map(|received| received.message().clone()).collect();
-    let missing: Vec<&&E> =
-      expected.iter().filter(|expected| !received.iter().any(|message| *message == ***expected)).collect();
-    let unexpected: Vec<&Message> =
-      received.iter().filter(|message| !expected.iter().any(|expected| **message == **expected)).collect();
-    let missing_part = if missing.is_empty() { String::new() } else { format!("not found {missing:?} ") };
-    let unexpected_part =
-      if unexpected.is_empty() { String::new() } else { format!("found unexpected {unexpected:?}") };
-    assert!(missing.is_empty() && unexpected.is_empty(), "{missing_part}{unexpected_part}");
+    if let Some(diff) = MessageMismatch::all_of(expected, &received, &|message, value| *message == **value) {
+      let missing: Vec<_> = diff.missing.iter().map(|&i| expected[i]).collect();
+      let unexpected: Vec<_> = diff.unexpected.iter().map(|&i| &received[i]).collect();
+      let missing_part = if missing.is_empty() { String::new() } else { format!("not found {missing:?} ") };
+      let unexpected_part =
+        if unexpected.is_empty() { String::new() } else { format!("found unexpected {unexpected:?}") };
+      panic!("{missing_part}{unexpected_part}");
+    }
     received
   }
 

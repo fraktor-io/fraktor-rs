@@ -8551,6 +8551,19 @@
     "exclude": "test-harness",
     "reason": "These TestProbe and TestKit methods are helpers of tests. TestKitApiTest of Pekko calls them, and its port, test_kit_api_test.rs, calls each on a real system."
   },
+  "testkit-message-match": {
+    "lean": [
+      "tools/lean/product/MessageMatch/Proofs.lean#any_of_refines",
+      "tools/lean/product/MessageMatch/Proofs.lean#all_of_refines"
+    ],
+    "mbt": [
+      "message-match"
+    ],
+    "quint": [
+      "crates/actor-testkit/bundle/specs/interface/message_match_contract.qnt#invariant"
+    ],
+    "scope": "Lean proves membership for any-of and mutual coverage with ordered unmatched indices for all-of. The replay sends messages to a TestProbe and checks the verdicts and arrival order. TestKitApiTest also exercises the explicit timeout overloads."
+  },
   "testkit-probe-receive-n-test-harness": {
     "exclude": "test-harness",
     "reason": "TestProbe::receive_n is a classic testkit helper delegating to TestKitBase::receive_n with dilated timeout, exercised by TestProbe unit tests."

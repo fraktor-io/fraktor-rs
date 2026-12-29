@@ -636,6 +636,29 @@ fn failure_of(messages: &[&'static str], call: impl FnOnce(&mut TestProbe)) -> S
   failure_text(catch_unwind(AssertUnwindSafe(|| call(&mut probe))).expect_err("the call must fail"))
 }
 
+#[test]
+fn all_of_compares_membership_in_both_directions_without_consuming_duplicates() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let mut probe = TestProbe::new(&mut system);
+  for message in ["two", "two", "one"] {
+    probe.ref_handle().tell(message, system.dead_letters());
+  }
+  assert!(probe.expect_msg_all_of::<str>(&[]).is_empty());
+  let received = probe.expect_msg_all_of(&["one", "one", "two"]);
+  assert_eq!(received[0], *"two");
+  assert_eq!(received[1], *"two");
+  assert_eq!(received[2], *"one");
+
+  let extra = failure_of(&["one", "two"], |probe| {
+    probe.expect_msg_all_of(&["one", "one"]);
+  });
+  assert_eq!(extra, r#"found unexpected ["two"]"#);
+  let both = failure_of(&["three", "four", "three"], |probe| {
+    probe.expect_msg_all_of(&["one", "one", "two"]);
+  });
+  assert_eq!(both, r#"not found ["one", "one", "two"] found unexpected ["three", "four", "three"]"#);
+}
+
 /// The texts are those of `TestKit.scala:297-317, 485-549, 599-605, 648-665`.
 #[test]
 fn a_failed_wait_says_what_it_waited_for() {

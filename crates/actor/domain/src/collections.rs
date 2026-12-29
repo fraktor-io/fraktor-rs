@@ -17,5 +17,7 @@
 //! Decisions about the actor kernel's collections.
 
 mod mapping_removal;
+mod message_mismatch;
 
 pub use mapping_removal::MappingRemoval;
+pub use message_mismatch::MessageMismatch;

@@ -48,6 +48,10 @@ name = "histogram_snapshot_memory_test"
 path = "tests/histogram_snapshot_memory_test.rs"
 
 [[test]]
+name = "message_match_mbt_test"
+path = "tests/message_match_mbt_test.rs"
+
+[[test]]
 name = "metrics_kit_file_descriptor_regression_test"
 path = "tests/metrics_kit_file_descriptor_regression_test.rs"
 

@@ -4182,6 +4182,223 @@ def collections.mapping_removal.MappingRemoval.decide
         | _ => ok collections.mapping_removal.MappingRemoval.RemoveValue
       else ok collections.mapping_removal.MappingRemoval.Unchanged
 
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::any_of]: loop body 0:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 38:4-45:3
+    Visibility: public -/
+@[rust_loop_body]
+def collections.message_mismatch.MessageMismatch.any_of_loop.body
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairSharedMSharedEBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (message : M) (expected : Slice E) (equal : T2) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len expected
+  if i < i1
+  then
+    let t ← Slice.index_usize expected i
+    let b ←
+      coreopsfunctionFnT2PairSharedMSharedEBoolInst.call equal (message, t)
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::any_of]: loop 0:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 38:4-45:3
+    Visibility: public -/
+@[rust_loop]
+def collections.message_mismatch.MessageMismatch.any_of_loop
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairSharedMSharedEBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (message : M) (expected : Slice E) (equal : T2) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => collections.message_mismatch.MessageMismatch.any_of_loop.body
+      coreopsfunctionFnT2PairSharedMSharedEBoolInst message expected equal i1)
+    i
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::any_of]:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 36:2-45:3
+    Visibility: public -/
+@[reducible]
+def collections.message_mismatch.MessageMismatch.any_of
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairShared0MShared1EBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (message : M) (expected : Slice E) (equal : T2) :
+  Result Bool
+  := do
+  collections.message_mismatch.MessageMismatch.any_of_loop
+    coreopsfunctionFnT2PairShared0MShared1EBoolInst message expected equal
+    0#usize
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::was_received]: loop body 0:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 76:4-83:3 -/
+@[rust_loop_body]
+def collections.message_mismatch.MessageMismatch.was_received_loop.body
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairSharedMSharedEBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (expected : E) (received : Slice M) (equal : T2) (i : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len received
+  if i < i1
+  then
+    let t ← Slice.index_usize received i
+    let b ←
+      coreopsfunctionFnT2PairSharedMSharedEBoolInst.call equal (t, expected)
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::was_received]: loop 0:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 76:4-83:3 -/
+@[rust_loop]
+def collections.message_mismatch.MessageMismatch.was_received_loop
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairSharedMSharedEBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (expected : E) (received : Slice M) (equal : T2) (i : Std.Usize)
+  :
+  Result Bool
+  := do
+  loop
+    (fun i1 =>
+      collections.message_mismatch.MessageMismatch.was_received_loop.body
+      coreopsfunctionFnT2PairSharedMSharedEBoolInst expected received equal i1)
+    i
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::was_received]:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 74:2-83:3 -/
+@[reducible]
+def collections.message_mismatch.MessageMismatch.was_received
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairShared0MShared1EBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (expected : E) (received : Slice M) (equal : T2) :
+  Result Bool
+  := do
+  collections.message_mismatch.MessageMismatch.was_received_loop
+    coreopsfunctionFnT2PairShared0MShared1EBoolInst expected received equal
+    0#usize
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::all_of]: loop body 0:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 53:4-58:5
+    Visibility: public -/
+@[rust_loop_body]
+def collections.message_mismatch.MessageMismatch.all_of_loop0.body
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairSharedMSharedEBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (expected : Slice E) (received : Slice M) (equal : T2)
+  (missing : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  let i1 := Slice.len expected
+  if i < i1
+  then
+    let t ← Slice.index_usize expected i
+    let b ←
+      collections.message_mismatch.MessageMismatch.was_received
+        coreopsfunctionFnT2PairSharedMSharedEBoolInst t received equal
+    let missing1 ← if b
+                     then ok missing
+                     else alloc.vec.Vec.push missing i
+    let i2 ← i + 1#usize
+    ok (cont (missing1, i2))
+  else ok (done missing)
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::all_of]: loop 0:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 53:4-58:5
+    Visibility: public -/
+@[rust_loop]
+def collections.message_mismatch.MessageMismatch.all_of_loop0
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairSharedMSharedEBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (expected : Slice E) (received : Slice M) (equal : T2)
+  (missing : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (missing1, i1) =>
+      collections.message_mismatch.MessageMismatch.all_of_loop0.body
+      coreopsfunctionFnT2PairSharedMSharedEBoolInst expected received equal
+      missing1 i1)
+    (missing, i)
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::all_of]: loop body 1:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 61:4-66:5
+    Visibility: public -/
+@[rust_loop_body]
+def collections.message_mismatch.MessageMismatch.all_of_loop1.body
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairSharedMSharedEBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (expected : Slice E) (received : Slice M) (equal : T2)
+  (unexpected : alloc.vec.Vec Std.Usize) (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  let i := Slice.len received
+  if j < i
+  then
+    let t ← Slice.index_usize received j
+    let b ←
+      collections.message_mismatch.MessageMismatch.any_of
+        coreopsfunctionFnT2PairSharedMSharedEBoolInst t expected equal
+    let unexpected1 ←
+      if b
+      then ok unexpected
+      else alloc.vec.Vec.push unexpected j
+    let j1 ← j + 1#usize
+    ok (cont (unexpected1, j1))
+  else ok (done unexpected)
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::all_of]: loop 1:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 61:4-66:5
+    Visibility: public -/
+@[rust_loop]
+def collections.message_mismatch.MessageMismatch.all_of_loop1
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairSharedMSharedEBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (expected : Slice E) (received : Slice M) (equal : T2)
+  (unexpected : alloc.vec.Vec Std.Usize) (j : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (unexpected1, j1) =>
+      collections.message_mismatch.MessageMismatch.all_of_loop1.body
+      coreopsfunctionFnT2PairSharedMSharedEBoolInst expected received equal
+      unexpected1 j1)
+    (unexpected, j)
+
+/-- [fraktor_actor_domain::collections::message_mismatch::{fraktor_actor_domain::collections::message_mismatch::MessageMismatch}::all_of]:
+    Source: 'crates/actor/domain/src/collections/message_mismatch.rs', lines 50:2-72:3
+    Visibility: public -/
+def collections.message_mismatch.MessageMismatch.all_of
+  {M : Type _} {E : Type _} {T2 : Type _}
+  (coreopsfunctionFnT2PairShared0MShared1EBoolInst : core.ops.function.Fn T2 (M
+  × E) Bool) (expected : Slice E) (received : Slice M) (equal : T2) :
+  Result (Option collections.message_mismatch.MessageMismatch)
+  := do
+  let missing ←
+    collections.message_mismatch.MessageMismatch.all_of_loop0
+      coreopsfunctionFnT2PairShared0MShared1EBoolInst expected received equal
+      (alloc.vec.Vec.new Std.Usize) 0#usize
+  let unexpected ←
+    collections.message_mismatch.MessageMismatch.all_of_loop1
+      coreopsfunctionFnT2PairShared0MShared1EBoolInst expected received equal
+      (alloc.vec.Vec.new Std.Usize) 0#usize
+  let b ← alloc.vec.Vec.is_empty missing
+  if b
+  then
+    let b1 ← alloc.vec.Vec.is_empty unexpected
+    if b1
+    then ok none
+    else ok (some { missing, unexpected })
+  else ok (some { missing, unexpected })
+
 /-- [fraktor_actor_domain::dispatch::actor_executor_placement::{impl core::clone::Clone for fraktor_actor_domain::dispatch::actor_executor_placement::ActorExecutorPlacement}::clone]:
     Source: 'crates/actor/domain/src/dispatch/actor_executor_placement.rs', lines 21:9-21:14
     Visibility: public -/
@@ -8538,6 +8755,8 @@ impl_def dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
   lt := core.cmp.PartialOrd.lt.trait_default
     dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
   le := core.cmp.PartialOrd.le.trait_default
+    dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
+  gt := core.cmp.PartialOrd.gt.trait_default
     dns.cache_deadline.CacheDeadline.Insts.CoreCmpPartialOrdCacheDeadline
 }
 

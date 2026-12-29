@@ -59,6 +59,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "executor_timer_deadline_mbt_test",
       "--test",
+      "message_match_mbt_test",
+      "--test",
       "test_actor_ref_non_actor_supervisor_mbt_test",
       "--test",
       "actor_ref_provider_lifecycle_mbt_test",
