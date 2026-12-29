@@ -5264,6 +5264,18 @@
     ],
     "scope": "TLS sessions of the tls-tcp transport: the engine port, the rustls engine provider, and the handshakes of the std and the Tokio adaptor. A walk presents trusted, untrusted, misnamed, and missing certificates and refusing verifiers over loopback sockets, with a negative control for each rule. On the same listener, a handshake waits for a silent peer, is interrupted or cancelled, and leaves the other session usable, with negative controls for a blocked listener and a leaked handshake. The loopback tests of remote_tls_spec add TLSv1.2, an expired certificate, large frames, and a peer that does not speak TLS."
   },
+  "remote-tls-setting-names": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/TlsSettingsProofs.lean#setting_name_is_iff",
+      "tools/lean/product/RemoteDomain/TlsSettingsProofs.lean#tls_protocol_of_iff",
+      "tools/lean/product/RemoteDomain/TlsSettingsProofs.lean#tls_protocol_rejects_iff",
+      "tools/lean/product/RemoteDomain/TlsSettingsProofs.lean#random_source_default_iff",
+      "tools/lean/product/RemoteDomain/TlsSettingsProofs.lean#random_source_named_iff",
+      "tools/lean/product/RemoteDomain/TlsSettingsProofs.lean#cipher_suite_choice_available_iff",
+      "tools/lean/product/RemoteDomain/TlsSettingsProofs.lean#cipher_suite_choice_missing_iff"
+    ],
+    "scope": "The names in the settings of the TLS engines. For every name, the theorems say which protocol it is, whether it stands for the default random number generator, and which available cipher suite it chooses or that there is none."
+  },
   "remote-tls-settings": {
     "pbt": [
       "crates/remote/adaptor-std/tests/ssl_settings_spec.rs#every_combination_of_checks_and_certificates_ends_as_in_pekko"

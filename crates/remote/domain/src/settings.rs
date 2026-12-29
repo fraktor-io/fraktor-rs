@@ -14,12 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Limits that Artery sets for its settings (`ArterySettings.scala:49-296`).
+//! Limits that Artery sets for its settings (`ArterySettings.scala:49-296`), and the names in those of its TLS
+//! engines (`ConfigSSLEngineProvider.scala:65-77`).
 
+mod cipher_suite_choice;
+mod random_source;
 mod setting_bound;
+mod setting_name;
+mod tls_protocol;
 
 #[cfg(test)]
 #[path = "settings_test.rs"]
 mod tests;
 
+pub use cipher_suite_choice::CipherSuiteChoice;
+pub use random_source::RandomSource;
 pub use setting_bound::SettingBound;
+pub use setting_name::SettingName;
+pub use tls_protocol::TlsProtocol;

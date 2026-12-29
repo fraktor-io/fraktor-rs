@@ -1286,7 +1286,12 @@ pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::register_w
 pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::should_send_heartbeat(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::unregister_watch(&self) -> (Self, bool)	remote-watcher-domain
 pub const fn fraktor_remote_domain::remote_watcher::WatchedNodeState::watched_count(&self) -> u32	remote-watcher-domain
+pub const fn fraktor_remote_domain::settings::CipherSuiteChoice::of(has_name: &[bool]) -> Self	remote-tls-setting-names
+pub const fn fraktor_remote_domain::settings::RandomSource::of(name: SettingName<'_>) -> Self	remote-tls-setting-names
 pub const fn fraktor_remote_domain::settings::SettingBound::admits(self, value: u128) -> bool	remote-setting-bound
+pub const fn fraktor_remote_domain::settings::SettingName::is(self, other: &[u8]) -> bool	remote-tls-setting-names
+pub const fn fraktor_remote_domain::settings::SettingName::new(bytes: &'a [u8]) -> Self	remote-tls-setting-names
+pub const fn fraktor_remote_domain::settings::TlsProtocol::of(name: SettingName<'_>) -> Option<Self>	remote-tls-setting-names
 pub const fn fraktor_remote_domain::shutdown::RemotingTerminatorPhase::transition(self, event: RemotingTerminatorEvent) -> (Self, RemotingTerminatorAction)	remote-remoting-terminator
 pub const fn fraktor_remote_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
@@ -2984,7 +2989,10 @@ pub enum fraktor_remote_domain::remote_provider::WatchRoute	remote-actor-ref-pro
 pub enum fraktor_remote_domain::remote_watcher::NodeReachability	remote-watcher-domain
 pub enum fraktor_remote_domain::remote_watcher::RemoteWatchEligibility	remote-watch-eligibility
 pub enum fraktor_remote_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
+pub enum fraktor_remote_domain::settings::CipherSuiteChoice	remote-tls-setting-names
+pub enum fraktor_remote_domain::settings::RandomSource	remote-tls-setting-names
 pub enum fraktor_remote_domain::settings::SettingBound	remote-setting-bound
+pub enum fraktor_remote_domain::settings::TlsProtocol	remote-tls-setting-names
 pub enum fraktor_remote_domain::shutdown::RemotingTerminatorAction	remote-remoting-terminator
 pub enum fraktor_remote_domain::shutdown::RemotingTerminatorEvent	remote-remoting-terminator
 pub enum fraktor_remote_domain::shutdown::RemotingTerminatorPhase	remote-remoting-terminator
@@ -10776,10 +10784,16 @@ pub fraktor_remote_domain::remote_watcher::RemoteWatchEligibility::DeniedOutside
 pub fraktor_remote_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
 pub fraktor_remote_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
 pub fraktor_remote_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain
+pub fraktor_remote_domain::settings::CipherSuiteChoice::Available(usize)	remote-tls-setting-names
+pub fraktor_remote_domain::settings::CipherSuiteChoice::Missing	remote-tls-setting-names
+pub fraktor_remote_domain::settings::RandomSource::Named	remote-tls-setting-names
+pub fraktor_remote_domain::settings::RandomSource::PlatformDefault	remote-tls-setting-names
 pub fraktor_remote_domain::settings::SettingBound::AtLeast(u128)	data-value
 pub fraktor_remote_domain::settings::SettingBound::LessThan(u128)	data-value
 pub fraktor_remote_domain::settings::SettingBound::MoreThan(u128)	data-value
 pub fraktor_remote_domain::settings::SettingBound::Within(u128, u128)	data-value
+pub fraktor_remote_domain::settings::TlsProtocol::Tls12	remote-tls-setting-names
+pub fraktor_remote_domain::settings::TlsProtocol::Tls13	remote-tls-setting-names
 pub fraktor_remote_domain::shutdown::RemotingTerminatorAction::CompleteHook { failed: bool }	data-value
 pub fraktor_remote_domain::shutdown::RemotingTerminatorAction::NotifyDaemon	data-value
 pub fraktor_remote_domain::shutdown::RemotingTerminatorAction::RegisterHook	data-value
@@ -13075,6 +13089,7 @@ pub struct fraktor_remote_domain::outbound_stream::IdleAssociation	remote-idle-a
 pub struct fraktor_remote_domain::remote_daemon::CreateRequest	remote-system-daemon
 pub struct fraktor_remote_domain::remote_provider::StartupPolicy	remote-actor-ref-provider
 pub struct fraktor_remote_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
+pub struct fraktor_remote_domain::settings::SettingName<'a>	remote-tls-setting-names
 pub struct fraktor_remote_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_domain::system_message::ReceiptDecision	remote-system-message-domain
 pub struct fraktor_remote_domain::system_message::SeqNo	data-value

@@ -18,6 +18,7 @@ exclude = ["**/*.qnt"]
 workspace = true
 
 [dependencies]
+fraktor-remote-domain = { workspace = true }
 fraktor-remote-port = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 socket2 = { version = "0.6", default-features = false }
