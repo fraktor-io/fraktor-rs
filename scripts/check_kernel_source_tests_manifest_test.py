@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import unittest
@@ -71,11 +72,29 @@ class ManifestCheckTest(unittest.TestCase):
         self.assertEqual(check.main(["--repo", str(self.root)]), 1)
 
     def test_a_workspace_dependency_path_mismatch_fails(self) -> None:
-        self.edit(
-            Path("Cargo.toml"),
-            'fraktor-actor-port = { version = "0.0.0", path = "crates/actor/port" }',
-            'fraktor-actor-port = { version = "0.0.0", path = "crates/actor/domain" }',
+        path = self.root / "Cargo.toml"
+        text = path.read_text(encoding="utf-8")
+        updated, count = re.subn(
+            r'(fraktor-actor-port\s*=\s*\{[^}]*path\s*=\s*)"crates/actor/port"',
+            r'\1"crates/actor/domain"',
+            text,
+            count=1,
         )
+        self.assertEqual(count, 1)
+        path.write_text(updated, encoding="utf-8")
+        self.assertEqual(check.main(["--repo", str(self.root)]), 1)
+
+    def test_a_workspace_dependency_path_mismatch_fails_after_version_bump(self) -> None:
+        path = self.root / "Cargo.toml"
+        text = path.read_text(encoding="utf-8").replace('version = "0.0.0"', 'version = "0.1.0"')
+        updated, count = re.subn(
+            r'(fraktor-actor-port\s*=\s*\{[^}]*path\s*=\s*)"crates/actor/port"',
+            r'\1"crates/actor/domain"',
+            text,
+            count=1,
+        )
+        self.assertEqual(count, 1)
+        path.write_text(updated, encoding="utf-8")
         self.assertEqual(check.main(["--repo", str(self.root)]), 1)
 
 
