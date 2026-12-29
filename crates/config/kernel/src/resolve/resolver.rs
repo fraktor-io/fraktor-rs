@@ -14,8 +14,8 @@ use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   merge::ValueKind,
   resolve::{
-    CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, StackWindow, VisitError,
-    VisitStack,
+    CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, LookupVisibility, ResolveVerdict,
+    StackWindow, VisitError, VisitStack,
   },
 };
 
@@ -71,6 +71,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
     active_layers: Vec::new(),
+    object_start: 0,
     cycle_cut: CycleCut::new(),
   };
   let mut prefix = Vec::new();
@@ -86,6 +87,8 @@ struct Resolver<'a> {
   id_paths: Vec<ConfigPath>,
   memo: BTreeMap<ConfigPath, ResolvedSlot>,
   active_layers: Vec<ActiveLayer>,
+  /// Stack depth on entry to the object whose children are being evaluated.
+  object_start: usize,
   /// The fields that an optional reference read as omitted while they were being evaluated. A field above one of
   /// them which is omitted for this reason is evaluated again later.
   cycle_cut: CycleCut,
@@ -103,7 +106,7 @@ impl Resolver<'_> {
       prefix.push(key.clone());
       let path = ConfigPath::from_segments(prefix.clone())?;
       let slot = match self.memo.get(&path).cloned() {
-        | Some(cached) if use_memo || self.reads_final_value(&path) => cached,
+        | Some(cached) if use_memo || self.visibility(path.segments(), self.object_start).reads_final_value() => cached,
         | _ => self.resolve_entry_value(&path, value, prefix, use_memo)?,
       };
       prefix.pop();
@@ -141,7 +144,8 @@ impl Resolver<'_> {
     }
     let node_id = self.intern(path, None);
     if self.visit_stack.contains(node_id) {
-      if let Some(place) = self.looks_back_from(path.segments()) {
+      // Re-entering the field while resolving its parent reads the field's own lower layers.
+      if let Some(place) = self.visibility(path.segments(), 0).looks_back_from() {
         let below = self.layers_below(place, &mut Vec::new())?;
         return match self.eval_delayed_merge(path, &below, value.origin())? {
           | ResolvedSlot::Omitted => Err(ConfigError::Cycle { chain: self.build_cycle_chain(node_id) }),
@@ -176,8 +180,11 @@ impl Resolver<'_> {
       | ConfigValue::List(items, origin) => self.eval_list(current_path, items, origin),
       | ConfigValue::Object(obj) => {
         let mut prefix = current_path.segments().to_vec();
-        let resolved = self.resolve_entries(obj, &mut prefix, use_memo)?;
-        Ok(ResolvedSlot::Value(ConfigValue::Object(resolved)))
+        let outer = self.object_start;
+        self.object_start = self.active_layers.len();
+        let resolved = self.resolve_entries(obj, &mut prefix, use_memo);
+        self.object_start = outer;
+        Ok(ResolvedSlot::Value(ConfigValue::Object(resolved?)))
       },
       | ConfigValue::Unresolved(unresolved) => self.eval_unresolved(current_path, unresolved),
     }
@@ -216,9 +223,10 @@ impl Resolver<'_> {
     optional: bool,
     origin: &Origin,
   ) -> Result<ResolvedSlot, ConfigError> {
-    let place = self.looks_back_from(target_path.segments());
+    let visibility = self.visibility(target_path.segments(), self.object_start);
+    let place = visibility.looks_back_from();
     // An object around a field that is being evaluated holds what stands below the current layer of that field.
-    let narrowed = place.or_else(|| self.active_layer_inside(target_path.segments()));
+    let narrowed = place.or(visibility.active_layer_inside());
     let is_final = narrowed.is_none();
     if is_final {
       if let Some(cached) = self.memo.get(target_path).cloned() {
@@ -273,26 +281,16 @@ impl Resolver<'_> {
     }
   }
 
-  /// The place in `active_layers` of the layer whose lower ones a reference to `path` reads. `None` when the
-  /// reference looks at the final value.
-  fn looks_back_from(&self, path: &[String]) -> Option<usize> {
-    let innermost = self.active_layers.iter().rposition(|layer| path.starts_with(&layer.field))?;
-    self.active_layers[innermost].looks_back.then_some(innermost)
+  fn visibility(&self, path: &[String], object_start: usize) -> LookupVisibility {
+    let mut visibility = LookupVisibility::new(object_start);
+    for (place, layer) in self.active_layers.iter().enumerate() {
+      visibility.observe(place, path.starts_with(&layer.field), layer.field.starts_with(path), layer.looks_back);
+    }
+    visibility
   }
 
   fn layers_left(&self, place: Option<usize>) -> Option<LayersLeft> {
     place.map(|place| &self.active_layers[place]).map(|layer| (layer.field.len(), layer.below.len()))
-  }
-
-  /// Whether no layer around `path` or of it is being evaluated below which a reference looks.
-  fn reads_final_value(&self, path: &ConfigPath) -> bool {
-    !self.active_layers.iter().any(|layer| layer.looks_back && path.segments().starts_with(&layer.field))
-  }
-
-  /// The place in `active_layers` of the innermost layer that looks back and stands below `path`.
-  fn active_layer_inside(&self, path: &[String]) -> Option<usize> {
-    let is_inside = |field: &[String]| field.len() > path.len() && field.starts_with(path);
-    self.active_layers.iter().rposition(|layer| layer.looks_back && is_inside(&layer.field))
   }
 
   /// What a reference reads that looks back from the layer at `place`: the lower layers of the field, and below
@@ -375,10 +373,9 @@ impl Resolver<'_> {
     }
   }
 
-  /// The value of `path` before its own substitutions are resolved. The part of `path` that a field under evaluation
-  /// covers is read below the current layer of that field.
+  /// Looks up the raw value. Only a self-reference in this substitution chain reads below an active layer.
   fn lookup_raw(&mut self, path: &[String], seen_subs: &mut Vec<Visit>) -> Result<ExtractOutcome, ConfigError> {
-    if let Some(place) = self.looks_back_from(path) {
+    if let Some(place) = self.visibility(path, self.object_start).looks_back_from() {
       let depth = self.active_layers[place].field.len();
       let below = self.layers_below(place, seen_subs)?;
       if !below.is_empty() {
@@ -537,7 +534,7 @@ impl Resolver<'_> {
     rest: &[String],
     seen_subs: &mut Vec<Visit>,
   ) -> Result<ExtractOutcome, ConfigError> {
-    let layers_left = self.layers_left(self.looks_back_from(sub_path.segments()));
+    let layers_left = self.layers_left(self.visibility(sub_path.segments(), self.object_start).looks_back_from());
     let visit = Visit { path: sub_path.clone(), layers_left };
     if seen_subs.contains(&visit) {
       if sub_opt {

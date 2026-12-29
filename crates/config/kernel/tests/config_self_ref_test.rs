@@ -157,6 +157,11 @@ fn a_self_reference_along_a_path_reads_below_and_one_inside_an_object_reads_the_
       r#"{"env":{"base":0,"port":80,"tls":true}}"#,
     ),
     (
+      "self-reference through an alias along a path",
+      "env = {base = {port = 80}}, env = ${via}, via = ${env.base}, env = {base = 0}",
+      r#"{"env":{"base":0,"port":80},"via":{"port":80}}"#,
+    ),
+    (
       "substSelfReferenceAlongAPathInsideObject",
       "env = {base = {port = 80}}, env = {copy = ${env.base}}, env = {base = 0}",
       r#"{"env":{"base":0,"copy":0}}"#,
@@ -207,6 +212,7 @@ fn a_reference_from_inside_a_list_or_an_object_never_looks_back() {
   assert_cycles(&[
     ("substSelfReferenceInArray", "tags = x, tags = [${tags}, y]", &["tags", "tags"]),
     ("substSelfReferenceInObject", "tags = x, tags = {old = ${tags}}", &["tags.old", "tags", "tags.old"]),
+    ("cycle through a referenced object", "a = {x = 1}, a = ${b}, b = {old = ${a}}", &["a", "b", "b.old", "a"]),
   ]);
 }
 
@@ -278,4 +284,9 @@ fn a_partial_resolve_looks_back_and_reports_cycles() {
   assert_eq!(partial.to_string(), r#"{"n":1,"o":${nowhere}}"#);
   let cycle = resolve("n = ${n}, o = 1");
   assert!(matches!(&cycle, Err(ConfigError::Cycle { chain }) if *chain == ["n", "n"]), "{cycle:?}");
+}
+
+#[test]
+fn an_object_lookup_sees_the_layers_below_its_active_child() {
+  assert_resolves(&[("reference to parent", "a.x = 1, a.x = ${a}", r#"{"a":{"x":{"x":1}}}"#)]);
 }

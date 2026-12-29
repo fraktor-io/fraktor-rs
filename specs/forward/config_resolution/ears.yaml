@@ -53,7 +53,7 @@ requirements:
   - id: EARS-CRES-009
     parent: SRS-CRES-004
     pattern: event_driven
-    text: When a substitution refers to the field that is being evaluated, the resolver shall read only the layers of its merge stack strictly below the current one.
+    text: When a substitution refers to the field that is being evaluated, the resolver shall read only the layers of its merge stack strictly below the current one. A child of a referenced object shall read the final value of a sibling in the merged object.
     status: forward-draft
     sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceTopOfStack@v1.4.9, ConfigSubstitutionTest.scala::substSelfReferenceAlongPathMoreComplex@v1.4.9]
   - id: EARS-CRES-010
