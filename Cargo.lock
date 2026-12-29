@@ -713,7 +713,10 @@ dependencies = [
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
+ "fraktor-persistence-query",
  "fraktor-persistence-typed-kernel",
+ "fraktor-stream-kernel",
+ "fraktor-stream-testkit",
  "fraktor-testkit",
  "fraktor-testkit-typed",
 ]

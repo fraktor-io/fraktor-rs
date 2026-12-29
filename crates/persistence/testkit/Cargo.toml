@@ -29,4 +29,7 @@ fraktor-persistence-typed-kernel.workspace = true
 fraktor-testkit-typed.workspace = true
 
 [dev-dependencies]
+fraktor-persistence-query.workspace = true
+fraktor-stream-kernel.workspace = true
+fraktor-stream-testkit.workspace = true
 fraktor-testkit.workspace = true
