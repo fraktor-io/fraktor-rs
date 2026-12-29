@@ -36,8 +36,8 @@ module work_pulling_producer_controller_contract {
   // fraktor-added: the last message of a walk.
   pure val LAST_JOB: int = 12
 
-  // fraktor-added: every registration of a walk.
-  pure val WORKER_IDS: List[int] = [1, 2, 3, 4, 5]
+  // fraktor-added: the last registration of a walk.
+  pure val LAST_WORKER: int = 5
 
   // fraktor-added: nothing happened yet in this step.
   pure val NOTHING_SEEN: Seen = { commands: [], sent: [], requests: 0, replies: [], stats: [] }
@@ -244,11 +244,12 @@ module work_pulling_producer_controller_contract {
     if (s.stash.length() >= BUFFER) failed(s) else { ...s, stash: s.stash.append(message) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:398-399
-  pure def workersWithDemand(c: Controller): int = c.out.indices().filter(i => c.out[i].hasDemand).size()
+  pure def workersWithDemand(c: Controller): int =
+    c.out.foldl(0, (count, o) => if (o.hasDemand) count + 1 else count)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:402
   pure def isPreselected(c: Controller, worker: int): bool =
-    c.storing.indices().exists(i => c.storing[i].worker == worker)
+    c.storing.foldl(false, (found, entry) => found or entry.worker == worker)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:401-405
   pure def eligible(c: Controller): List[int] =
@@ -293,12 +294,8 @@ module work_pulling_producer_controller_contract {
 
   // fraktor-added: what `change` makes of the state of a worker, and `s` when the worker has left.
   pure def withWorker(s: State, c: Controller, worker: int, change: (Out) => State): State = {
-    val found = c.out.select(o => o.worker == worker)
-    if (found.length() == 0) s
-    else {
-      val o = found[found.length() - 1]
-      change(o)
-    }
+    val found = c.out.foldl([], (last, o) => if (o.worker == worker) [o] else last)
+    if (found.length() == 0) s else change(found[0])
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:304-340
@@ -335,22 +332,28 @@ module work_pulling_producer_controller_contract {
     }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:568-614
-  // Each new worker gets a producer controller, which asks for its first message at once. What a worker that left
-  // has not confirmed goes to the mailbox of the controller.
+  // The first listing has at most one worker. Each later listing records one registration or departure,
+  // even when the stash holds several listings. One append per registration keeps the symbolic worker
+  // and mailbox lists independent of LAST_WORKER.
   pure def receiveCurrentWorkers(s: State, c: Controller, current: Set[int]): State = {
-    val added = WORKER_IDS.select(worker => current.contains(worker) and not(c.workers.contains(worker)))
-    val retained = c.out.select(o => current.contains(o.worker))
-    val out = added.foldl(retained, (outs, worker) => outs.append({
-      worker: worker, seqNr: 1, through: 1, confirmed: 0, hasDemand: false, unconfirmed: [],
-    }))
-    val requests = added.foldl(s.mail, (mail, worker) =>
-      mail.append(WorkerRequestNext({ worker: worker, confirmed: 0 })))
-    val mail = c.out.foldl(requests, (acc, o) =>
-      if (current.contains(o.worker)) acc
-      else o.unconfirmed.foldl(acc, (done, u) => done.append(Arrives(
-        if (s.isDurable) Resent({ job: u.job, qualifier: OfWorker(o.worker), seqNr: u.totalSeqNr })
-        else Returned({ job: u.job, ack: u.reply })))))
-    active({ ...s, mail: mail }, { ...c, workers: current, out: out })
+    val added = current.exclude(c.workers).fold(Nobody, (_, worker) => Chosen(worker))
+    match added {
+      | Chosen(worker) => {
+        val out = c.out.append({
+          worker: worker, seqNr: 1, through: 1, confirmed: 0, hasDemand: false, unconfirmed: [],
+        })
+        posted(active(s, { ...c, workers: current, out: out }), WorkerRequestNext({ worker: worker, confirmed: 0 }))
+      }
+      | Nobody => {
+        val retained = c.out.select(o => current.contains(o.worker))
+        val mail = c.out.foldl(s.mail, (acc, o) =>
+          if (current.contains(o.worker)) acc
+          else o.unconfirmed.foldl(acc, (done, u) => done.append(Arrives(
+            if (s.isDurable) Resent({ job: u.job, qualifier: OfWorker(o.worker), seqNr: u.totalSeqNr })
+            else Returned({ job: u.job, ack: u.reply })))))
+        active({ ...s, mail: mail }, { ...c, workers: current, out: retained })
+      }
+    }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:624-657
@@ -423,12 +426,8 @@ module work_pulling_producer_controller_contract {
   pure def withStoring(s: State, seqNr: int, change: (Controller, Storing) => State): State =
     match s.phase {
       | Active(c) => {
-        val found = c.storing.select(entry => entry.seqNr == seqNr)
-        if (found.length() == 0) s
-        else {
-          val entry = found[found.length() - 1]
-          change(c, entry)
-        }
+        val found = c.storing.foldl([], (last, entry) => if (entry.seqNr == seqNr) [entry] else last)
+        if (found.length() == 0) s else change(c, found[0])
       }
       | _ => s
     }
@@ -498,7 +497,7 @@ module work_pulling_producer_controller_contract {
 
   // fraktor-added: whether `test` holds for a worker that the controller knows.
   pure def knows(s: State, worker: int, test: (Out) => bool): bool =
-    whenActive(s, c => c.out.indices().exists(i => c.out[i].worker == worker and test(c.out[i])))
+    whenActive(s, c => c.out.foldl(false, (found, o) => found or (o.worker == worker and test(o))))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:535-560
   // The producer controller of a worker takes a confirmation. The ask of each message is answered unless it has
@@ -577,8 +576,8 @@ module work_pulling_producer_controller_contract {
   pure def isAsking(s: State): bool =
     match s.phase {
       | Loading(_) => true
-      | Active(c) => c.storing.length() > 0 or c.out.indices().exists(i =>
-          c.out[i].unconfirmed.indices().exists(j => not(c.out[i].unconfirmed[j].isExpired)))
+      | Active(c) => c.storing.length() > 0 or c.out.foldl(false, (asking, o) =>
+          o.unconfirmed.foldl(asking, (pending, u) => pending or not(u.isExpired)))
       | _ => false
     }
 
@@ -618,6 +617,15 @@ module work_pulling_producer_controller_contract {
     | Resent(m) => Set(m.job)
     | _ => Set()
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/WorkPullingProducerController.scala:85-92
+  // Compare records directly so Apalache need not index three symbolic lists for each comparison.
+  pure def storedFor(queue: Queue, worker: int, u: Unconfirmed): bool =
+    queue.unconfirmed.foldl(false, (found, sent) => found or and {
+      sent.seqNr == u.totalSeqNr,
+      sent.job == u.job,
+      sent.qualifier == OfWorker(worker),
+    })
 
   // fraktor-added: every job that the controller keeps.
   pure def keptJobs(s: State, c: Controller): Set[int] = {
@@ -675,7 +683,7 @@ module work_pulling_producer_controller_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/WorkPullingProducerControllerImpl.scala:135-137
   action workerRegisters: bool = all {
-    isAtRest, not(hasFailed(state)), state.registered.size() < 2, state.lastWorker < WORKER_IDS.length(),
+    isAtRest, not(hasFailed(state)), state.registered.size() < 2, state.lastWorker < LAST_WORKER,
     val worker = state.lastWorker + 1
     val registered = state.registered.union(Set(worker))
     state' = receivedNotice({ ...quiet(state), registered: registered, lastWorker: worker }, CurrentWorkers(registered)),
@@ -748,7 +756,7 @@ module work_pulling_producer_controller_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableWorkPullingSpec.scala:78-117
   action controllerIsReplaced: bool = all {
-    isAtRest, state.registered.size() < 2, state.lastWorker < WORKER_IDS.length(),
+    isAtRest, state.registered.size() < 2, state.lastWorker < LAST_WORKER,
     state' = replaced(state),
   }
 
@@ -1001,20 +1009,16 @@ module work_pulling_producer_controller_contract {
       1 <= c.storing[i].attempt and c.storing[i].attempt <= ATTEMPTS,
       c.storing[i].seqNr < c.currentSeqNr,
       c.storing.indices().forall(j => i == j or c.storing[i].worker != c.storing[j].worker),
-      c.out.indices().forall(j => c.out[j].worker == c.storing[i].worker implies c.out[j].hasDemand),
+      c.out.foldl(true, (ok, o) => ok and (o.worker == c.storing[i].worker implies o.hasDemand)),
     }))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/WorkPullingProducerController.scala:85-92
   // A worker gets only what is stored for it.
-  val storageComesFirst: bool = (state.isDurable and whenActive(state, c => true)) implies whenActive(state, c =>
-    c.out.indices().forall(i => c.out[i].unconfirmed.indices().forall(j => or {
-      c.out[i].unconfirmed[j].isExpired,
-      state.queue.unconfirmed.indices().exists(k => and {
-        state.queue.unconfirmed[k].seqNr == c.out[i].unconfirmed[j].totalSeqNr,
-        state.queue.unconfirmed[k].job == c.out[i].unconfirmed[j].job,
-        state.queue.unconfirmed[k].qualifier == OfWorker(c.out[i].worker),
-      }),
-    })))
+  val storageComesFirst: bool = match state.phase {
+    | Active(c) => state.isDurable implies c.out.foldl(true, (ok, o) =>
+        o.unconfirmed.foldl(ok, (stored, u) => stored and (u.isExpired or storedFor(state.queue, o.worker, u))))
+    | _ => true
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/WorkPullingProducerController.scala:61-65
   // A message waits only while no worker can take it.
@@ -1202,6 +1206,15 @@ module work_pulling_producer_controller_contract {
     .then(controllerIsReplaced).expect(state.seen.commands == [LoadState] and state.open == Set(5) and invariant)
     .then(producerStarts).then(queueAnswers(0)).then(settles)
     .expect(state.seen.commands == [StoreMessageSent(kept(2, 5, false, 2))] and state.seen.requests == 0 and invariant)
+
+  // fraktor-added: the stash preserves each listing and the departed worker's pending request is obsolete.
+  run stashedListingsTest = initWith(NoQueue, true).then(workerRegisters).then(workerLeaves(1))
+    .then(producerStarts).expect(state.mail == [
+      WorkerRequestNext({ worker: 1, confirmed: 0 }), WorkerRequestNext({ worker: 2, confirmed: 0 }),
+    ])
+    .then(proceeds).expect(state.seen.requests == 0 and invariant)
+    .then(proceeds).expect(state.seen.requests == 1 and invariant)
+    .then(delivers(false)).expect(state.seen.sent == [piece(2, 1, 5)] and invariant)
 
   // fraktor-added: a walk reaches `TWO_WORKERS`.
   run twoWorkersCheckpointTest = initWith(NoQueue, true).then(producerStarts).then(settles)
