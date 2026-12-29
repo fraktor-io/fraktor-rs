@@ -18,12 +18,17 @@
 
 use std::sync::Arc;
 
+use fraktor_remote_adaptor_std::{
+  tls::{RustlsEngineProvider, SslCredentials, SslSettings},
+  RecordingFlightRecorder,
+};
 use rcgen::{date_time_ymd, BasicConstraints, Certificate, CertificateParams, DnType, IsCa, KeyPair};
 use rustls::{
-  crypto::{ring, CryptoProvider},
+  crypto::{ring, CryptoProvider, KeyProvider},
   pki_types::{CertificateDer, PrivateKeyDer},
   server::WebPkiClientVerifier,
-  ClientConfig, RootCertStore, ServerConfig, SupportedProtocolVersion,
+  sign::{Signer, SigningKey},
+  ClientConfig, Error, RootCertStore, ServerConfig, SignatureAlgorithm, SignatureScheme, SupportedProtocolVersion,
 };
 
 struct Authority {
@@ -68,6 +73,26 @@ fn crypto() -> Arc<CryptoProvider> {
   Arc::new(ring::default_provider())
 }
 
+/// Keys that fit no signature scheme. A client with such a key has no certificate to show to a server that asks.
+#[derive(Debug)]
+struct UnfitKeys;
+
+impl KeyProvider for UnfitKeys {
+  fn load_private_key(&self, _: PrivateKeyDer<'static>) -> Result<Arc<dyn SigningKey>, Error> {
+    Ok(Arc::new(Self))
+  }
+}
+
+impl SigningKey for UnfitKeys {
+  fn choose_scheme(&self, _: &[SignatureScheme]) -> Option<Box<dyn Signer>> {
+    None
+  }
+
+  fn algorithm(&self) -> SignatureAlgorithm {
+    SignatureAlgorithm::ECDSA
+  }
+}
+
 fn named(name: &str) -> CertificateParams {
   CertificateParams::new(vec![name.to_owned()]).expect("a valid name")
 }
@@ -104,6 +129,29 @@ impl Certificates {
       stranger: Authority::new("stranger").issue(local()),
       roots: Arc::new(roots),
     }
+  }
+
+  /// The engines of a node with the certificate `own` and these settings.
+  pub(crate) fn engines(&self, settings: &SslSettings, own: &Identity) -> RustlsEngineProvider {
+    self.engines_with(settings, own, &crypto())
+  }
+
+  /// The engines of a client that shows no certificate, with these settings.
+  pub(crate) fn anonymous_engines(&self, settings: &SslSettings) -> RustlsEngineProvider {
+    let cryptography = CryptoProvider { key_provider: &UnfitKeys, ..(*crypto()).clone() };
+    self.engines_with(settings, &self.client, &cryptography)
+  }
+
+  fn engines_with(
+    &self,
+    settings: &SslSettings,
+    own: &Identity,
+    cryptography: &CryptoProvider,
+  ) -> RustlsEngineProvider {
+    let trusted = Arc::clone(&self.roots);
+    let credentials = SslCredentials { certificate_chain: own.chain(), private_key: own.private_key(), trusted };
+    RustlsEngineProvider::from_settings(settings, &credentials, cryptography, &RecordingFlightRecorder::new())
+      .expect("valid settings")
   }
 
   /// A server that asks every client for a certificate (`require-mutual-authentication = on`).

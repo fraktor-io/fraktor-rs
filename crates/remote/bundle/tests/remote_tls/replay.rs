@@ -19,10 +19,9 @@
 use std::sync::{Arc, Mutex};
 
 use fraktor_remote::{StdRemoteBundle, TokioRemoteBundle};
-use fraktor_remote_adaptor_std::tls::RustlsEngineProvider;
+use fraktor_remote_adaptor_std::tls::SslSettings;
 use fraktor_remote_port::tls::{TlsError, TlsSession};
 use quint_connect::runner::{run_test, Config, RunConfig};
-use rustls::version::TLS13;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -110,7 +109,11 @@ impl Harness {
     }
   }
 
-  fn connect(&mut self, server: &str, client: &str, client_verdict: &str, server_verdict: &str) {
+  /// Connects two nodes with the same settings, whose engines come from [`RustlsEngineProvider::from_settings`].
+  ///
+  /// [`RustlsEngineProvider::from_settings`]: fraktor_remote_adaptor_std::tls::RustlsEngineProvider::from_settings
+  fn connect(&mut self, settings: &SslSettings, certificates: [&str; 2], verdicts: [&str; 2]) {
+    let ([server, client], [client_verdict, server_verdict]) = (certificates, verdicts);
     let certificates = &self.certificates;
     let server = match server {
       | "TrustedServer" => &certificates.server,
@@ -119,18 +122,18 @@ impl Harness {
       | other => panic!("unknown server certificate `{other}`"),
     };
     let client = match client {
-      | "TrustedClient" => Some(&certificates.client),
-      | "UntrustedClient" => Some(&certificates.stranger),
-      | "NoCertificate" => None,
+      | "TrustedClient" => certificates.engines(settings, &certificates.client),
+      | "UntrustedClient" => certificates.engines(settings, &certificates.stranger),
+      | "NoCertificate" => certificates.anonymous_engines(settings),
       | other => panic!("unknown client certificate `{other}`"),
     };
     *self.asked.lock().expect("asked") = Asked::default();
-    let engines: Engines = Arc::new(
-      RustlsEngineProvider::new(certificates.server_config(server, &TLS13), certificates.client_config(client, &TLS13))
-        .with_client_verifier(self.verifier(client_verdict, |asked| asked.client = true))
-        .with_server_verifier(self.verifier(server_verdict, |asked| asked.server = true)),
-    );
-    let Attempt { client, server, session } = self.connector.connect(Arc::clone(&engines), &engines);
+    let server = certificates
+      .engines(settings, server)
+      .with_server_verifier(self.verifier(server_verdict, |asked| asked.server = true));
+    let client: Engines =
+      Arc::new(client.with_client_verifier(self.verifier(client_verdict, |asked| asked.client = true)));
+    let Attempt { client, server, session } = self.connector.connect(Arc::new(server), &client);
     self.outcome = match (&client, &server) {
       | (Ok(()), Ok(())) => "Open",
       | (Err(Refusal::Tls(TlsError::Failed(_))), Err(_)) => "ClientRefusedCertificate",
@@ -147,10 +150,8 @@ impl Harness {
   /// A peer that stops in the middle of its first message, on the listener of `connect`.
   fn accept(&mut self) {
     let certificates = &self.certificates;
-    self.waiting = Some(self.connector.accept(Arc::new(RustlsEngineProvider::new(
-      certificates.server_config(&certificates.server, &TLS13),
-      certificates.client_config(Some(&certificates.client), &TLS13),
-    ))));
+    let engines = certificates.engines(&SslSettings::default(), &certificates.server);
+    self.waiting = Some(self.connector.accept(Arc::new(engines)));
   }
 
   fn abandon(&mut self, end: impl FnOnce(PendingHandshake) -> Abandoned) {
@@ -213,7 +214,7 @@ impl Replayed for Harness {
       | "interrupt" => self.abandon(PendingHandshake::interrupt),
       | "cancel" | "mutantLeakHandshake" => self.abandon(PendingHandshake::cancel),
       | "reconnect" | "mutantBlockListener" | "mutantSkipVerification" => {
-        self.connect("TrustedServer", "TrustedClient", "Accepts", "Accepts")
+        self.connect(&SslSettings::default(), ["TrustedServer", "TrustedClient"], ["Accepts", "Accepts"]);
       },
       | "deliver" => self.deliver(),
       | "end" | "mutantLoseFrames" => {
@@ -226,12 +227,21 @@ impl Replayed for Harness {
       // The mutants change the state after a handshake that is the one of `connect`.
       | "connect"
       | "mutantTrustAnyServer"
+      | "mutantTrustWithoutHostname"
+      | "mutantIgnoreHostname"
+      | "mutantAlwaysCheckHostname"
+      | "mutantAlwaysAskClient"
       | "mutantTakeAnonymousClient"
       | "mutantIgnoreVerdict"
       | "mutantAskTooEarly"
       | "mutantDeliverRefused" => {
         let pick = |name| Variant::pick(picks, name);
-        self.connect(&pick("server"), &pick("client"), &pick("clientVerdict"), &pick("serverVerdict"));
+        let settings = SslSettings {
+          hostname_verification: picks.get("hostnameVerification"),
+          require_mutual_authentication: picks.get("mutualAuthentication"),
+          ..SslSettings::default()
+        };
+        self.connect(&settings, [&pick("server"), &pick("client")], [&pick("clientVerdict"), &pick("serverVerdict")]);
       },
       | other => panic!("the driver does not know the action `{other}`"),
     }
@@ -295,6 +305,10 @@ fn remote_tls_session_rejects_each_mutant() {
   let session = &["state.outcome", "state.clientAsked", "state.serverAsked"];
   for (step, action, governed) in [
     ("mutantStepTrustAnyServer", "mutantTrustAnyServer", session.as_slice()),
+    ("mutantStepTrustWithoutHostname", "mutantTrustWithoutHostname", session),
+    ("mutantStepIgnoreHostname", "mutantIgnoreHostname", session),
+    ("mutantStepAlwaysCheckHostname", "mutantAlwaysCheckHostname", session),
+    ("mutantStepAlwaysAskClient", "mutantAlwaysAskClient", &["state.outcome", "state.serverAsked"]),
     ("mutantStepTakeAnonymousClient", "mutantTakeAnonymousClient", &["state.outcome", "state.serverAsked"]),
     ("mutantStepIgnoreVerdict", "mutantIgnoreVerdict", &["state.outcome", "state.serverAsked"]),
     ("mutantStepAskTooEarly", "mutantAskTooEarly", &["state.clientAsked", "state.serverAsked"]),
