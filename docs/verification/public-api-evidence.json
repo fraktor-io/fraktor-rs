@@ -3006,7 +3006,7 @@
     "quint": [
       "crates/persistence/query/specs/interface/durable_state_store_query_contract.qnt#invariant"
     ],
-    "scope": "Both read journal dispatch routes replay live and finite change queries over a test store: exclusive offsets, the most recent change of each state, deletions with their tag, other tags, a finite end in spite of later writes, and resumption after a cancelled or completed stream."
+    "scope": "Both read journal dispatch routes replay live and finite change queries over the in-memory store of the testkit: exclusive offsets, the most recent change of each state, deletions with their tag, other tags, a finite end in spite of later writes, and resumption after a cancelled or completed stream."
   },
   "persistence-effector-lifecycle": {
     "lean": [
@@ -3147,6 +3147,20 @@
       "crates/persistence/bundle/tests/persistence_config_spec.rs#runtime_hocon_config_overrides_system_plugin_section"
     ],
     "scope": "Verify fraktor.persistence.* HOCON REFERENCE_CONF defaults, plugin fallback resolution, RuntimePluginConfig mapping, and explicitSetupWins precedence. The full table of defaults, the plugin settings, and the wiring into a real system are single examples in plugin_config_resolver_test.rs and crates/persistence/bundle/tests/persistence_config_spec.rs."
+  },
+  "persistence-in-memory-read-journal": {
+    "mbt": [
+      "persistence-durable-state-store-query",
+      "persistence-event-storage-tag-query"
+    ],
+    "pbt": [
+      "crates/persistence/testkit/tests/in_memory_read_journal_spec.rs#a_tag_page_holds_the_rows_between_its_offsets"
+    ],
+    "quint": [
+      "crates/persistence/query/specs/interface/durable_state_store_query_contract.qnt#invariant",
+      "crates/persistence/testkit/specs/interface/event_storage_tag_query_contract.qnt#invariant"
+    ],
+    "scope": "Projections read what real effectors store in memory, with checkpoints, tag filters, deletions, later writes and limited demand. Quint replays cover the order of the writes, refused and failed writes, deletions, a reader that resumes after its last offset, and the state change queries. The bounds and errors of a page have example tests."
   },
   "persistence-journal-actor": {
     "mbt": [

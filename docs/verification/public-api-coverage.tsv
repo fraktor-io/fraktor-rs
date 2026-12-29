@@ -999,6 +999,7 @@ pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_c
 pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_only_one_snapshot(mut self, only_one: bool) -> Self	persistence-snapshot-store
 pub const fn fraktor_persistence_kernel::snapshot::SnapshotStoreSettings::with_snapshot_is_optional(mut self, optional: bool) -> Self	persistence-snapshot-store
 pub const fn fraktor_persistence_port::durable_state::DurableStateError::is_revision_conflict(&self) -> bool	persistence-durable-state-error
+pub const fn fraktor_persistence_port::read_journal::ReadJournalOffset::from_position(position: u64) -> Self	persistence-in-memory-read-journal
 pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-port-batch-selection
@@ -6158,6 +6159,7 @@ pub fn fraktor_persistence_port::journal::JournalWriteBatch::persistence_id(&sel
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
 pub fn fraktor_persistence_port::journal::WriterUuid::as_str(&self) -> &str	data-value
 pub fn fraktor_persistence_port::journal::WriterUuid::new(value: impl Into<String>) -> Option<Self>	data-value
+pub fn fraktor_persistence_port::read_journal::ReadJournalOffset::position(&self) -> Result<u64, ReadJournalError>	persistence-in-memory-read-journal
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, to_offset: Option<&'a ReadJournalOffset>, limit: usize) -> Self::ChangesFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> Self::EventsByIdFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, to_offset: Option<&'a ReadJournalOffset>, limit: usize) -> Self::EventsByTagFuture<'a>	persistence-read-journal-port
@@ -6285,6 +6287,8 @@ pub fn fraktor_persistence_testkit::memory::InMemoryJournal::new() -> Self	persi
 pub fn fraktor_persistence_testkit::memory::InMemoryJournal::raw_record_count(&self, persistence_id: &str) -> usize	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryJournal::set_pending_polls(&self, polls: usize)	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryJournal::with_pending_polls(self, polls: usize) -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::memory::InMemoryReadJournal::new(journal: &InMemoryJournal) -> Self	persistence-in-memory-read-journal
+pub fn fraktor_persistence_testkit::memory::InMemoryReadJournal::with_durable_state(self, store: &InMemoryDurableStateStore) -> Self	persistence-in-memory-read-journal
 pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::arm_gate(&self, gate: WakeGate)	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::inject_fault(&self, fault: SnapshotFault)	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::new() -> Self	persistence-testkit
@@ -12964,6 +12968,7 @@ pub struct fraktor_persistence_testkit::kit::SnapshotTestKit	persistence-actor-t
 pub struct fraktor_persistence_testkit::kit::SnapshotTestKitPlugin	persistence-actor-testkit
 pub struct fraktor_persistence_testkit::memory::InMemoryDurableStateStore	persistence-testkit
 pub struct fraktor_persistence_testkit::memory::InMemoryJournal	persistence-testkit
+pub struct fraktor_persistence_testkit::memory::InMemoryReadJournal	persistence-in-memory-read-journal
 pub struct fraktor_persistence_testkit::memory::InMemorySnapshotStore	persistence-testkit
 pub struct fraktor_persistence_testkit::memory::PendingPortFuture<'a, T>	persistence-testkit
 pub struct fraktor_persistence_testkit::state_kit::CommandResult<M, S>	persistence-durable-state-behavior-test-kit
