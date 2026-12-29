@@ -10944,10 +10944,14 @@ nodes:
     module: actor-typed-tests
     class: RouterTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      The 1 original case is ported and passes with the original ids. The case needs the ring to place 123 and
+      abcdef on different routees, and the ring hashes the full paths of the routees, URL scheme included, so the
+      test kit selects pekko:// through BootstrapSetup (the override of #2109). showPoolRouting and showGroupRouting
+      have no @Test and only the main method starts them.
   needs:
     testkit: ['test-probe', 'expect-message', 'receive-message']
     premise_flags: []
@@ -10956,14 +10960,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/router_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/RoutersSpec.scala
   name: actor-typed-tests:RoutersSpec
   kind: test
@@ -10998,10 +11003,13 @@ nodes:
     module: actor-typed-tests
     class: RoutersTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      The 1 original case is ported and passes. compileOnlyApiTest has no @Test; the port compiles the same calls
+      and does not count them. The messages are Arc<str> compared by pointer, because Java counts the broadcast
+      messages by reference.
   needs:
     testkit: ['pekko-spec', 'test-probe', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -11010,14 +11018,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/routers_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/routing/RoutingLogicSpec.scala
   name: actor-typed-tests:RoutingLogicSpec
   kind: test
