@@ -286,7 +286,7 @@ fn with_fallback_keeps_a_field_and_the_substitution_at_its_path() {
     (pool(), waits("pool-dispatcher"), vec![("pool-dispatcher", merge(vec![b(), object(&[])]))]),
   ];
   for (preferred, fallback, layered) in cases {
-    let result = preferred.clone().with_fallback(fallback.clone());
+    let result = preferred.with_fallback(fallback);
     assert_held_alike(&result, &section(&layered));
   }
 
