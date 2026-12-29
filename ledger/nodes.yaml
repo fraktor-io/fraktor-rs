@@ -33993,9 +33993,9 @@ nodes:
     module: stream-tests
     class: FlowIntersperseSpec
     test_cases_approx: 8
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
@@ -34004,14 +34004,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 8
+    ported: 8
+    passing: 8
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_intersperse_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
   name: stream-tests:FlowIteratorSpec
   kind: test
@@ -34512,9 +34513,9 @@ nodes:
     module: stream-tests
     class: FlowMonitorSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'await-assert', 'stream-testkit']
@@ -34523,14 +34524,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/flow_monitor_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala
   name: stream-tests:FlowOnCompleteSpec
   kind: test
@@ -36971,10 +36973,10 @@ nodes:
     module: stream-tests
     class: HeadSinkSpec
     test_cases_approx: 9
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "6 of 9 cases ported. HeadSinkSpec.scala:52-64 needs Source.asSubscriber (Source.scala:712), which fraktor-stream-kernel does not have. HeadSinkSpec.scala:73-77 expects a NoSuchElementException (Sink.scala:195-200), but HeadSink fails with a plain message error, so only the message is checked. HeadSinkSpec.scala:103-112 is not ported because it fails on a production bug (#3612). The case runs shutdown() right after run(). An island that starts after that point fails with MaterializerError::ShutDown (RetainedPublisher), but Pekko still starts it and aborts it with AbruptTerminationException (ActorGraphInterpreter.scala:1063-1081)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -36982,13 +36984,17 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/head_sink_spec.rs
+    tests_not_counted:
+    - test: head_yields_an_error_for_empty_stream
+      kind: auxiliary
+      reason: "HeadSinkSpec.scala:73-77 without the check of the exception type. It checks the message."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
   name: stream-tests:HubSpec
@@ -37776,9 +37782,9 @@ nodes:
     module: stream-tests
     class: MaybeSourceSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
     testkit: ['extends-stream-spec', 'default-timeout', 'expect-no-message', 'stream-testkit']
@@ -37787,14 +37793,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/maybe_source_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/NeverSourceSpec.scala
   name: stream-tests:NeverSourceSpec
   kind: test
@@ -39399,10 +39406,10 @@ nodes:
     module: stream-tests
     class: TakeLastSinkSpec
     test_cases_approx: 6
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "5 of 6 cases ported. TakeLastSinkSpec.scala:86-93 is not ported because it fails on a production bug (#3612). The case runs shutdown() right after run(). An island that starts after that point fails with MaterializerError::ShutDown (RetainedPublisher), but Pekko still starts it and aborts it with AbruptTerminationException (ActorGraphInterpreter.scala:1063-1081)."
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -39410,13 +39417,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream-testkit/bundle/tests/take_last_sink_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
   name: stream-tests:TcpSpec
