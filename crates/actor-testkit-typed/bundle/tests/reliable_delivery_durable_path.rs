@@ -64,6 +64,7 @@ pub(super) struct DurablePath {
   stopped: Arc<AtomicBool>,
   pub(super) requests: Inbox<RequestNext<String>>,
   wire: Inbox<Consumer>,
+  replacement: bool,
 }
 
 impl DurablePath {
@@ -73,7 +74,7 @@ impl DurablePath {
     let (controller, stopped) = spawn(&kit, queue, settings);
     let (requests, wire) = (Inbox::new(&kit), Inbox::new(&kit));
     settle(&kit);
-    Self { kit, clock, settings, controller, stopped, requests, wire }
+    Self { kit, clock, settings, controller, stopped, requests, wire, replacement: false }
   }
 
   /// Starts a controller, a producer and a consumer controller.
@@ -88,6 +89,7 @@ impl DurablePath {
   pub(super) fn replace(&mut self, queue: Behavior<Command<String>>) {
     self.kit.stop(&self.controller);
     (self.requests, self.wire) = (Inbox::new(&self.kit), Inbox::new(&self.kit));
+    self.replacement = false;
     (self.controller, self.stopped) = spawn(&self.kit, queue, self.settings);
     settle(&self.kit);
   }
@@ -98,6 +100,16 @@ impl DurablePath {
 
   pub(super) fn register_consumer(&self) {
     self.tell(ProducerController::register_consumer(self.wire.actor_ref.clone()));
+  }
+
+  pub(super) fn replace_consumer(&mut self) {
+    self.wire = Inbox::new(&self.kit);
+    self.replacement = true;
+    self.register_consumer();
+  }
+
+  pub(super) fn hears_previous(&self, command: &Heard) {
+    self.tell(consumer_command(command, false));
   }
 
   pub(super) fn tell(&self, command: Producer) {
@@ -112,7 +124,7 @@ impl DurablePath {
 
   /// Hands `commands` over before the controller handles the first one.
   pub(super) fn hears_all(&self, commands: &[&Heard]) {
-    let commands: Vec<_> = commands.iter().map(|command| consumer_command(command)).collect();
+    let commands: Vec<_> = commands.iter().map(|command| consumer_command(command, self.replacement)).collect();
     for command in commands {
       self.controller.tell(command);
     }
@@ -189,7 +201,7 @@ impl BehaviorInterceptor<Producer> for Kept {
 /// Its first request after the message `first` is up to `first - 1 + window`
 /// (`ConsumerControllerImpl.scala:379, 567`). A retry repeats that, or goes up to `first + window / 2`
 /// without resending (`:726`). It has confirmed nothing while `first` lacks a chunk.
-fn consumer_command(wanted: &Heard) -> Producer {
+fn consumer_command(wanted: &Heard, replacement: bool) -> Producer {
   let (first, window, only_flow_control, is_complete) = match *wanted {
     | Heard::Ack(seq_nr) => (seq_nr, 1, false, true),
     | Heard::Request { confirmed: 0, through, support_resend, .. } => (through, 1, !support_resend, false),
@@ -202,7 +214,7 @@ fn consumer_command(wanted: &Heard) -> Producer {
     | Heard::Register(_) | Heard::Resend(_) => panic!("{wanted:?} is not made here"),
   };
   let settings = settings(u32::try_from(window).expect("a small window"), only_flow_control);
-  let commands = commands_of_a_consumer(first, is_complete, settings);
+  let commands = commands_of_a_consumer(first, is_complete, settings, replacement);
   let command = commands.iter().find(|(heard, _)| heard == wanted);
   command.unwrap_or_else(|| panic!("no {wanted:?} among {commands:?}")).1.clone()
 }
@@ -213,6 +225,7 @@ fn commands_of_a_consumer(
   first: u64,
   is_complete: bool,
   settings: ConsumerControllerSettings,
+  replacement: bool,
 ) -> Vec<(Heard, Producer)> {
   let (mut kit, clock) = ManualClock::kit("ReliableDeliveryDurableCommands");
   let loaded = State { current_seq_nr: first, highest_confirmed_seq_nr: first - 1, ..State::empty() };
@@ -229,6 +242,10 @@ fn commands_of_a_consumer(
   ));
   let (requests, deliveries) = (Inbox::<RequestNext<String>>::new(&kit), Inbox::<Delivery<String>>::new(&kit));
   producer.tell(ProducerController::start(requests.actor_ref.clone()));
+  if replacement {
+    producer.tell(ProducerController::register_consumer(Inbox::new(&kit).actor_ref));
+    settle(&kit);
+  }
   let consumer = kit.spawn(ConsumerController::with_settings(settings));
   consumer.tell(ConsumerController::start(deliveries.actor_ref.clone()));
   consumer.tell(ConsumerController::register_to_producer_controller(producer));
@@ -256,11 +273,11 @@ fn consumer_controllers_send_every_command_of_the_contract() {
   for confirmed in 0..=9 {
     for through in confirmed.max(1)..=10 {
       for (support_resend, via_timeout) in [(false, false), (false, true), (true, false), (true, true)] {
-        consumer_command(&Heard::Request { confirmed, through, support_resend, via_timeout });
+        consumer_command(&Heard::Request { confirmed, through, support_resend, via_timeout }, false);
       }
     }
   }
   for seq_nr in 1..=9 {
-    consumer_command(&Heard::Ack(seq_nr));
+    consumer_command(&Heard::Ack(seq_nr), false);
   }
 }

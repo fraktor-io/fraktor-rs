@@ -58,21 +58,20 @@ module durable_producer_queue_rules {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/DurableProducerQueue.scala:111-113
-  // `partial`: the chunks of a message whose last chunk has not come yet.
-  type Kept = { partial: List[MessageSent], unconfirmed: List[MessageSent], currentSeqNr: int }
+  // Only the prefix of length `complete` has a last chunk. Keeping the unfinished suffix in the
+  // same list bounds its symbolic capacity to one append per input, even on repeated cleanup.
+  type Kept = { complete: int, unconfirmed: List[MessageSent], currentSeqNr: int }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/DurableProducerQueue.scala:114-130
-  pure def keepComplete(kept: Kept, sent: MessageSent): Kept =
-    if (sent.isLastChunk) {
-      partial: [],
-      unconfirmed:
-        if (sent.isFirstChunk) kept.unconfirmed.append(sent)
-        else kept.unconfirmed.concat(kept.partial).append(sent),
-      currentSeqNr: sent.seqNr + 1,
-    } else {
-      ...kept,
-      partial: if (sent.isFirstChunk) [sent] else kept.partial.append(sent),
+  pure def keepComplete(kept: Kept, sent: MessageSent): Kept = {
+    val prefix = if (sent.isFirstChunk) kept.unconfirmed.slice(0, kept.complete) else kept.unconfirmed
+    val messages = prefix.append(sent)
+    {
+      complete: if (sent.isLastChunk) messages.length() else kept.complete,
+      unconfirmed: messages,
+      currentSeqNr: if (sent.isLastChunk) sent.seqNr + 1 else kept.currentSeqNr,
     }
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/DurableProducerQueue.scala:104-133
   pure def cleanupPartialChunkedMessages(queue: Queue): Queue = {
@@ -82,9 +81,9 @@ module durable_producer_queue_rules {
     })
     if (isWhole) queue
     else {
-      val start = { partial: [], unconfirmed: [], currentSeqNr: queue.highestConfirmedSeqNr + 1 }
+      val start = { complete: 0, unconfirmed: [], currentSeqNr: queue.highestConfirmedSeqNr + 1 }
       val kept = queue.unconfirmed.foldl(start, (done, sent) => keepComplete(done, sent))
-      { ...queue, currentSeqNr: kept.currentSeqNr, unconfirmed: kept.unconfirmed }
+      { ...queue, currentSeqNr: kept.currentSeqNr, unconfirmed: kept.unconfirmed.slice(0, kept.complete) }
     }
   }
 

@@ -15,7 +15,10 @@
     "typed-delivery-durable-queue-incomplete-message",
     "typed-delivery-durable-queue-confirmation-not-stored",
     "typed-delivery-durable-queue-early-reply",
-    "typed-delivery-durable-queue-retried-chunk"
+    "typed-delivery-durable-queue-retried-chunk",
+    "typed-delivery-durable-queue-no-demand",
+    "typed-delivery-durable-queue-stale-first",
+    "typed-delivery-durable-queue-stale-confirmation"
   ],
   "test": "reliable_delivery_durable_mbt_test::a_durable_queue_matches_quint",
   "target_files": [

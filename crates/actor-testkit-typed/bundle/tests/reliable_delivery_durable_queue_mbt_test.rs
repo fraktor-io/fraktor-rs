@@ -272,12 +272,9 @@ fn the_queue_state_matches_quint() {
 
 // DurableProducerQueue.scala:104-133
 fn cleanup_goes_back(mode: ReplayMode) {
-  for divergence in mutant(
-    mode,
-    "sequence_kept_after_cleanup",
-    "{ ...queue, currentSeqNr: kept.currentSeqNr, unconfirmed: kept.unconfirmed }",
-    "{ ...queue, unconfirmed: kept.unconfirmed }",
-  ) {
+  for divergence in
+    mutant(mode, "sequence_kept_after_cleanup", "currentSeqNr: kept.currentSeqNr, unconfirmed:", "unconfirmed:")
+  {
     let (model, actual) = (divergence.model.state.queue, divergence.actual.state.queue);
     assert_eq!((divergence.action.as_str(), &model.unconfirmed), ("dropPartial", &actual.unconfirmed));
     assert_ne!(model.current_seq_nr, actual.current_seq_nr, "the runtime goes back to the last complete message");

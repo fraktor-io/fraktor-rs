@@ -306,6 +306,23 @@ impl DurableWalk {
     self.path.elapse(Duration::ZERO);
   }
 
+  fn send_without_demand(&self) {
+    let request = self.demand.as_ref().expect("a previous request supplies the send reference");
+    let seq_nr = self.script.lock().expect("script").state.current_seq_nr;
+    request.send_next_to.tell(char::from(u8::try_from(seq_nr).expect("a short walk")).to_string());
+    self.path.elapse(Duration::ZERO);
+  }
+
+  fn late_confirmation(&self, by_request: bool) {
+    let seq_nr = self.script.lock().expect("script").state.unconfirmed.last().expect("held message").seq_nr;
+    let command = if by_request {
+      Heard::Request { confirmed: seq_nr, through: 10, support_resend: true, via_timeout: false }
+    } else {
+      Heard::Ack(seq_nr)
+    };
+    self.path.hears_previous(&command);
+  }
+
   fn answer(&self) {
     let mut script = self.script.lock().expect("script");
     let command = script.finish();
@@ -353,6 +370,8 @@ impl Walk for DurableWalk {
     match action {
       | "producerStarts" | "producerStartsAgain" => self.path.start_producer(),
       | "consumerRegisters" => self.path.register_consumer(),
+      | "replaceConsumer" => self.path.replace_consumer(),
+      | "sendWithoutDemand" => self.send_without_demand(),
       | "queueAnswers" => self.answer(),
       | "answerIsLost" => drop(self.script.lock().expect("script").finish()),
       | "queueRestarts" => self.end(End::Fail),
@@ -368,6 +387,7 @@ impl Walk for DurableWalk {
   fn perform_step(&mut self, step: &dyn StepView) -> bool {
     match step.action_taken() {
       | "anySent" => self.send(pick(step, "count"), pick(step, "ack")),
+      | "lateConfirmation" => self.late_confirmation(pick(step, "byRequest")),
       | "anyRequest" => self.path.hears(&Heard::Request {
         confirmed: pick(step, "seqNr"),
         through: pick(step, "upTo"),
@@ -569,6 +589,56 @@ fn a_retry_begins_with_the_first_chunk(mode: ReplayMode) {
   }
 }
 
+// ProducerControllerImpl.scala:411, 449-455, 570-577
+fn no_demand_fails_after_storage(mode: ReplayMode) {
+  let divergences = rejected(
+    mode,
+    "no_demand_accepted",
+    "if (not(c.requested) or c.currentSeqNr > c.requestedSeqNr) { ...s, phase: Failed }",
+    "if (false) { ...s, phase: Failed }",
+  );
+  for (action, model, actual) in divergences {
+    assert_eq!(action, "queueAnswers");
+    assert_eq!(model.queue, actual.queue, "the queue has stored the message in both cases");
+    let [sent] = &model.seen.sent[..] else { panic!("the mutant sends without demand: {model:?}") };
+    assert_eq!(Some(sent.seq_nr), actual.queue.unconfirmed.last().map(|m| m.seq_nr));
+    assert!(actual.failed && !model.failed && actual.seen.sent.is_empty(), "{actual:?}");
+  }
+}
+
+// ProducerControllerImpl.scala:696-712, 562-577
+fn replacement_gets_the_first_mark(mode: ReplayMode) {
+  let divergences = rejected(
+    mode,
+    "stale_first_mark",
+    "isFirst: storedPiece.begins and storedPiece.seqNr == c.firstSeqNr",
+    "isFirst: storedPiece.isFirst",
+  );
+  for (action, model, actual) in divergences {
+    assert_eq!(action, "queueAnswers");
+    let [first] = &actual.seen.sent[..] else { panic!("one piece follows storage: {actual:?}") };
+    assert!(first.begins && first.is_first, "{first:?}");
+    assert_eq!(model.seen.sent, [Piece { is_first: false, ..first.clone() }]);
+  }
+}
+
+// A replaced consumer cannot confirm messages held for its successor (#2394).
+fn stale_confirmations_leave_the_queue_intact(mode: ReplayMode) {
+  let divergences = rejected(
+    mode,
+    "stale_confirmation",
+    "val confirmation = c.confirmedSeqNr",
+    "val confirmation = c.unconfirmed[c.unconfirmed.length() - 1].seqNr",
+  );
+  for (action, model, actual) in divergences {
+    assert_eq!(action, "lateConfirmation");
+    let held = actual.queue.unconfirmed.last().expect("a message held for the replacement");
+    assert_eq!(model.seen.commands, [Asked::StoreMessageConfirmed(held.seq_nr)]);
+    assert!(actual.seen.commands.is_empty() && actual.queue.highest_confirmed_seq_nr < held.seq_nr, "{actual:?}");
+    assert!(model.queue.unconfirmed.is_empty(), "the mutant deletes the held messages");
+  }
+}
+
 /// The queue never answers. The controller tries the same message again, and gives up in the end.
 ///
 /// `ProducerControllerImpl.scala:588-600`
@@ -595,6 +665,56 @@ fn connected() -> DurableWalk {
   walk
 }
 
+#[test]
+fn a_late_confirmation_cannot_erase_messages_held_for_a_replacement() {
+  for (late, restart) in [
+    (Heard::Ack(4), true),
+    (Heard::Ack(4), false),
+    (Heard::Request { confirmed: 4, through: 6, support_resend: true, via_timeout: false }, true),
+    (Heard::Request { confirmed: 4, through: 6, support_resend: true, via_timeout: false }, false),
+  ] {
+    let mut walk = DurableWalk::with(Content::TwoUnconfirmed);
+    for action in ["producerStarts", "consumerRegisters", "queueAnswers"] {
+      assert!(walk.perform(action));
+    }
+    let before = walk.observe().state.queue;
+    walk.path.replace_consumer();
+    walk.look();
+    assert_eq!(walk.seen.sent[0].seq_nr, 3);
+    walk.path.hears_previous(&late);
+    walk.look();
+    assert_eq!(walk.observe().state.queue, before, "{late:?}");
+    assert!(walk.seen.commands.is_empty(), "{late:?}");
+    if restart {
+      for action in ["controllerIsReplaced", "producerStarts", "consumerRegisters", "queueAnswers"] {
+        assert!(walk.perform(action));
+      }
+      assert_eq!(walk.seen.sent[0].seq_nr, 3);
+    }
+    walk.path.hears(&Heard::Ack(3));
+    walk.look();
+    assert_eq!(walk.seen.sent[0].seq_nr, 4);
+    assert_eq!(walk.seen.commands, [Asked::StoreMessageConfirmed(3)]);
+  }
+}
+
+#[test]
+fn a_replacement_during_storage_receives_the_first_mark() {
+  let mut walk = connected();
+  walk.send(1, false);
+  assert!(walk.perform("queueAnswers"));
+  walk.path.hears(&Heard::Request { confirmed: 1, through: 4, support_resend: true, via_timeout: false });
+  walk.look();
+  walk.send(2, true);
+  walk.path.replace_consumer();
+  walk.look();
+  assert!(walk.seen.sent.is_empty());
+  assert!(walk.perform("queueAnswers"));
+  assert_eq!(walk.seen.sent, [Piece { seq_nr: 2, is_first: true, begins: true, ends: false, ack: false }]);
+  assert!(walk.perform("queueAnswers"));
+  assert_eq!(walk.seen.sent, [Piece { seq_nr: 3, is_first: false, begins: false, ends: true, ack: true }]);
+}
+
 const fn request(through: u64, via_timeout: bool) -> Heard {
   Heard::Request { confirmed: 0, through, support_resend: true, via_timeout }
 }
@@ -615,8 +735,7 @@ fn two_requests_at_once_store_one_chunk() {
 }
 
 /// A producer that sends without a request breaks the protocol. A consumer request during the storage
-/// does not repair that (`ProducerControllerImpl.scala:449-455, 501-502`). The contract has only
-/// producers that keep to the protocol.
+/// does not repair that (`ProducerControllerImpl.scala:449-455, 501-502`).
 #[test]
 fn a_message_without_demand_fails_the_controller_after_the_storage() {
   let mut walk = connected();
@@ -665,6 +784,9 @@ fn a_durable_queue_rejects_the_cached_mutants() {
     confirmations_are_stored,
     replies_follow_the_storage,
     a_retry_begins_with_the_first_chunk,
+    no_demand_fails_after_storage,
+    replacement_gets_the_first_mark,
+    stale_confirmations_leave_the_queue_intact,
   ] {
     rejects(ReplayMode::Cache);
   }
@@ -710,4 +832,22 @@ fn rejects_a_reply_before_the_storage() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_retry_of_the_failed_chunk_alone() {
   a_retry_begins_with_the_first_chunk(from_env());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_a_send_without_demand_after_storage() {
+  no_demand_fails_after_storage(from_env());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_a_stale_first_mark_after_storage() {
+  replacement_gets_the_first_mark(from_env());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_a_stored_confirmation_from_a_replaced_consumer() {
+  stale_confirmations_leave_the_queue_intact(from_env());
 }
