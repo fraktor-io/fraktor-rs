@@ -18061,6 +18061,1060 @@ def serialization.binding_choice.BindingChoice.decide
     | serialization.binding_candidates.BindingCandidates.Ambiguous =>
       ok serialization.binding_choice.BindingChoice.FirstNotJavaOfSeveral
 
+/-- [fraktor_actor_domain::serialization::decompression::crc32::POLYNOMIAL]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 23:0-23:36 -/
+@[global_simps, irreducible]
+def serialization.decompression.crc32.POLYNOMIAL : Std.U32 := 3988292384#u32
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::INITIAL_REGISTER]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 24:0-24:42 -/
+@[global_simps, irreducible]
+def serialization.decompression.crc32.INITIAL_REGISTER : Std.U32 :=
+  4294967295#u32
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::crc32::Crc32}::clone]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:9-27:14
+    Visibility: public -/
+def serialization.decompression.crc32.Crc32.Insts.CoreCloneClone.clone
+  (self : serialization.decompression.crc32.Crc32) :
+  Result serialization.decompression.crc32.Crc32
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::crc32::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::crc32::Crc32}]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:9-27:14 -/
+@[reducible]
+def serialization.decompression.crc32.Crc32.Insts.CoreCloneClone :
+  core.clone.Clone serialization.decompression.crc32.Crc32 := {
+  clone := serialization.decompression.crc32.Crc32.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::crc32::{impl core::marker::Copy for fraktor_actor_domain::serialization::decompression::crc32::Crc32}]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:16-27:20 -/
+@[reducible]
+def serialization.decompression.crc32.Crc32.Insts.CoreMarkerCopy :
+  core.marker.Copy serialization.decompression.crc32.Crc32 := {
+  cloneInst := serialization.decompression.crc32.Crc32.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::crc32::Crc32}::fmt]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:22-27:27
+    Visibility: public -/
+def serialization.decompression.crc32.Crc32.Insts.CoreFmtDebug.fmt
+  (self : serialization.decompression.crc32.Crc32) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.register
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "Crc32 register") dyn
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::crc32::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::crc32::Crc32}]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:22-27:27 -/
+@[reducible]
+def serialization.decompression.crc32.Crc32.Insts.CoreFmtDebug : core.fmt.Debug
+  serialization.decompression.crc32.Crc32 := {
+  fmt := serialization.decompression.crc32.Crc32.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::crc32::Crc32> for fraktor_actor_domain::serialization::decompression::crc32::Crc32}::eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:33-27:42
+    Visibility: public -/
+def serialization.decompression.crc32.Crc32.Insts.CoreCmpPartialEqCrc32.eq
+  (self : serialization.decompression.crc32.Crc32)
+  (other : serialization.decompression.crc32.Crc32) :
+  Result Bool
+  := do
+  ok (self.register = other.register)
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::crc32::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::crc32::Crc32> for fraktor_actor_domain::serialization::decompression::crc32::Crc32}]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:33-27:42 -/
+@[reducible]
+impl_def serialization.decompression.crc32.Crc32.Insts.CoreCmpPartialEqCrc32 :
+  core.cmp.PartialEq serialization.decompression.crc32.Crc32
+  serialization.decompression.crc32.Crc32 := {
+  eq := serialization.decompression.crc32.Crc32.Insts.CoreCmpPartialEqCrc32.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.decompression.crc32.Crc32.Insts.CoreCmpPartialEqCrc32
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::crc32::Crc32}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:29-27:31
+    Visibility: public -/
+def
+  serialization.decompression.crc32.Crc32.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : serialization.decompression.crc32.Crc32) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::crc32::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::crc32::Crc32}]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:29-27:31 -/
+@[reducible]
+def serialization.decompression.crc32.Crc32.Insts.CoreCmpEq : core.cmp.Eq
+  serialization.decompression.crc32.Crc32 := {
+  partialEqInst :=
+    serialization.decompression.crc32.Crc32.Insts.CoreCmpPartialEqCrc32
+  assert_fields_are_eq :=
+    serialization.decompression.crc32.Crc32.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::crc32::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::decompression::crc32::Crc32}]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 27:33-27:42 -/
+@[reducible]
+def serialization.decompression.crc32.Crc32.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq serialization.decompression.crc32.Crc32
+  := {
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::EMPTY]
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 34:2-34:62
+    Visibility: public -/
+@[global_simps, irreducible]
+def serialization.decompression.crc32.Crc32.EMPTY
+  : serialization.decompression.crc32.Crc32 :=
+  { register := serialization.decompression.crc32.INITIAL_REGISTER }
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::bit_step]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 69:2-75:3 -/
+def serialization.decompression.crc32.Crc32.bit_step
+  (register : Std.U32) : Result Std.U32 := do
+  let i ← lift (register &&& 1#u32)
+  if i = 1#u32
+  then
+    let i1 ← register >>> 1#i32
+    ok (i1 ^^^ serialization.decompression.crc32.POLYNOMIAL)
+  else register >>> 1#i32
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::byte_step]: loop body 0:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 62:4-65:5 -/
+@[rust_loop_body]
+def serialization.decompression.crc32.Crc32.byte_step_loop.body
+  (value : Std.U32) (bit : Std.I32) :
+  Result (ControlFlow (Std.U32 × Std.I32) Std.U32)
+  := do
+  if bit < 8#i32
+  then
+    let value1 ← serialization.decompression.crc32.Crc32.bit_step value
+    let bit1 ← bit + 1#i32
+    ok (cont (value1, bit1))
+  else ok (done value)
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::byte_step]: loop 0:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 62:4-65:5 -/
+@[rust_loop]
+def serialization.decompression.crc32.Crc32.byte_step_loop
+  (value : Std.U32) (bit : Std.I32) : Result Std.U32 := do
+  loop
+    (fun (value1, bit1) =>
+      serialization.decompression.crc32.Crc32.byte_step_loop.body value1 bit1)
+    (value, bit)
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::byte_step]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 59:2-67:3 -/
+def serialization.decompression.crc32.Crc32.byte_step
+  (register : Std.U32) (byte : Std.U8) : Result Std.U32 := do
+  let i ← lift (UScalar.cast .U32 byte)
+  let value ← lift (register ^^^ i)
+  serialization.decompression.crc32.Crc32.byte_step_loop value 0#i32
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::update_prefix]: loop body 0:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 46:4-49:5 -/
+@[rust_loop_body]
+def serialization.decompression.crc32.Crc32.update_prefix_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (register : Std.U32)
+  (index : Std.Usize) :
+  Result (ControlFlow (Std.U32 × Std.Usize) Std.U32)
+  := do
+  let i := Slice.len bytes
+  if index < i
+  then
+    if index < «end»
+    then
+      let i1 ← Slice.index_usize bytes index
+      let register1 ←
+        serialization.decompression.crc32.Crc32.byte_step register i1
+      let index1 ← index + 1#usize
+      ok (cont (register1, index1))
+    else ok (done register)
+  else ok (done register)
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::update_prefix]: loop 0:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 46:4-49:5 -/
+@[rust_loop]
+def serialization.decompression.crc32.Crc32.update_prefix_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (register : Std.U32)
+  (index : Std.Usize) :
+  Result Std.U32
+  := do
+  loop
+    (fun (register1, index1) =>
+      serialization.decompression.crc32.Crc32.update_prefix_loop.body bytes
+      «end» register1 index1)
+    (register, index)
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::update_prefix]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 43:2-51:3 -/
+def serialization.decompression.crc32.Crc32.update_prefix
+  (self : serialization.decompression.crc32.Crc32) (bytes : Slice Std.U8)
+  («end» : Std.Usize) :
+  Result serialization.decompression.crc32.Crc32
+  := do
+  let register ←
+    serialization.decompression.crc32.Crc32.update_prefix_loop bytes «end»
+      self.register 0#usize
+  ok { register }
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::update]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 38:2-40:3
+    Visibility: public -/
+def serialization.decompression.crc32.Crc32.update
+  (self : serialization.decompression.crc32.Crc32) (bytes : Slice Std.U8) :
+  Result serialization.decompression.crc32.Crc32
+  := do
+  let i := Slice.len bytes
+  serialization.decompression.crc32.Crc32.update_prefix self bytes i
+
+/-- [fraktor_actor_domain::serialization::decompression::crc32::{fraktor_actor_domain::serialization::decompression::crc32::Crc32}::value]:
+    Source: 'crates/actor/domain/src/serialization/decompression/crc32.rs', lines 55:2-57:3
+    Visibility: public -/
+def serialization.decompression.crc32.Crc32.value
+  (self : serialization.decompression.crc32.Crc32) : Result Std.U32 := do
+  ok (~~~ self.register)
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}::clone]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:9-26:14
+    Visibility: public -/
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCloneClone.clone
+  (self : serialization.decompression.decompression_budget.DecompressionBudget)
+  :
+  Result serialization.decompression.decompression_budget.DecompressionBudget
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:9-26:14 -/
+@[reducible]
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCloneClone
+  : core.clone.Clone
+  serialization.decompression.decompression_budget.DecompressionBudget := {
+  clone :=
+    serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::marker::Copy for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:16-26:20 -/
+@[reducible]
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  serialization.decompression.decompression_budget.DecompressionBudget := {
+  cloneInst :=
+    serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}::fmt]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:22-26:27
+    Visibility: public -/
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreFmtDebug.fmt
+  (self : serialization.decompression.decompression_budget.DecompressionBudget)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugI64 self.max
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.total
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "DecompressionBudget max total") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:22-26:27 -/
+@[reducible]
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreFmtDebug
+  : core.fmt.Debug
+  serialization.decompression.decompression_budget.DecompressionBudget := {
+  fmt :=
+    serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget> for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}::eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:33-26:42
+    Visibility: public -/
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpPartialEqDecompressionBudget.eq
+  (self : serialization.decompression.decompression_budget.DecompressionBudget)
+  (other :
+  serialization.decompression.decompression_budget.DecompressionBudget) :
+  Result Bool
+  := do
+  if self.max = other.max
+  then ok (self.total = other.total)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget> for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:33-26:42 -/
+@[reducible]
+impl_def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpPartialEqDecompressionBudget
+  : core.cmp.PartialEq
+  serialization.decompression.decompression_budget.DecompressionBudget
+  serialization.decompression.decompression_budget.DecompressionBudget := {
+  eq :=
+    serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpPartialEqDecompressionBudget.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpPartialEqDecompressionBudget
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:29-26:31
+    Visibility: public -/
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : serialization.decompression.decompression_budget.DecompressionBudget)
+  :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:29-26:31 -/
+@[reducible]
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpEq
+  : core.cmp.Eq
+  serialization.decompression.decompression_budget.DecompressionBudget := {
+  partialEqInst :=
+    serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpPartialEqDecompressionBudget
+  assert_fields_are_eq :=
+    serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_budget::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 26:33-26:42 -/
+@[reducible]
+def
+  serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  serialization.decompression.decompression_budget.DecompressionBudget := {
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_budget::{fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}::new]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 35:2-37:3
+    Visibility: public -/
+def serialization.decompression.decompression_budget.DecompressionBudget.new
+  (max : Std.I64) :
+  Result serialization.decompression.decompression_budget.DecompressionBudget
+  := do
+  ok { max, total := 0#u64 }
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_budget::{fraktor_actor_domain::serialization::decompression::decompression_budget::DecompressionBudget}::step]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_budget.rs', lines 41:2-48:3
+    Visibility: public -/
+def serialization.decompression.decompression_budget.DecompressionBudget.step
+  (self : serialization.decompression.decompression_budget.DecompressionBudget)
+  (produced : Std.U64) :
+  Result serialization.decompression.decompression_step.DecompressionStep
+  := do
+  let total ← lift (core.num.U64.saturating_add self.total produced)
+  if self.max >= 0#i64
+  then
+    let i ← lift (IScalar.hcast .U64 self.max)
+    if total > i
+    then
+      ok
+        serialization.decompression.decompression_step.DecompressionStep.Exceeded
+    else
+      ok
+        (serialization.decompression.decompression_step.DecompressionStep.Continue
+        { self with total })
+  else
+    ok
+      (serialization.decompression.decompression_step.DecompressionStep.Continue
+      { self with total })
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}::clone]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:9-22:14
+    Visibility: public -/
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCloneClone.clone
+  (self : serialization.decompression.decompression_step.DecompressionStep) :
+  Result serialization.decompression.decompression_step.DecompressionStep
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:9-22:14 -/
+@[reducible]
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCloneClone
+  : core.clone.Clone
+  serialization.decompression.decompression_step.DecompressionStep := {
+  clone :=
+    serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::marker::Copy for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:16-22:20 -/
+@[reducible]
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  serialization.decompression.decompression_step.DecompressionStep := {
+  cloneInst :=
+    serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}::fmt]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:22-22:27
+    Visibility: public -/
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreFmtDebug.fmt
+  (self : serialization.decompression.decompression_step.DecompressionStep)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | serialization.decompression.decompression_step.DecompressionStep.Continue
+    __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared
+        serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Continue")
+      __self_01
+  | serialization.decompression.decompression_step.DecompressionStep.Exceeded
+    =>
+    core.fmt.Formatter.write_str f (toStr "Exceeded")
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:22-22:27 -/
+@[reducible]
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreFmtDebug
+  : core.fmt.Debug
+  serialization.decompression.decompression_step.DecompressionStep := {
+  fmt :=
+    serialization.decompression.decompression_step.DecompressionStep.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep> for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}::eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:33-22:42
+    Visibility: public -/
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCmpPartialEqDecompressionStep.eq
+  (self : serialization.decompression.decompression_step.DecompressionStep)
+  (other : serialization.decompression.decompression_step.DecompressionStep) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | serialization.decompression.decompression_step.DecompressionStep.Continue
+      __self_0 =>
+      match other with
+      |
+        serialization.decompression.decompression_step.DecompressionStep.Continue
+        __arg1_0 =>
+        serialization.decompression.decompression_budget.DecompressionBudget.Insts.CoreCmpPartialEqDecompressionBudget.eq
+          __self_0 __arg1_0
+      |
+        serialization.decompression.decompression_step.DecompressionStep.Exceeded
+        =>
+        ok true
+    | serialization.decompression.decompression_step.DecompressionStep.Exceeded
+      =>
+      ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep> for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:33-22:42 -/
+@[reducible]
+impl_def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCmpPartialEqDecompressionStep
+  : core.cmp.PartialEq
+  serialization.decompression.decompression_step.DecompressionStep
+  serialization.decompression.decompression_step.DecompressionStep := {
+  eq :=
+    serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCmpPartialEqDecompressionStep.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCmpPartialEqDecompressionStep
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:29-22:31
+    Visibility: public -/
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : serialization.decompression.decompression_step.DecompressionStep) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:29-22:31 -/
+@[reducible]
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCmpEq
+  : core.cmp.Eq
+  serialization.decompression.decompression_step.DecompressionStep := {
+  partialEqInst :=
+    serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCmpPartialEqDecompressionStep
+  assert_fields_are_eq :=
+    serialization.decompression.decompression_step.DecompressionStep.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::decompression_step::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::decompression::decompression_step::DecompressionStep}]
+    Source: 'crates/actor/domain/src/serialization/decompression/decompression_step.rs', lines 22:33-22:42 -/
+@[reducible]
+def
+  serialization.decompression.decompression_step.DecompressionStep.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  serialization.decompression.decompression_step.DecompressionStep := {
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::ID1]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 25:0-25:21 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.ID1 : Std.U8 := 31#u8
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::ID2]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 26:0-26:21 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.ID2 : Std.U8 := 139#u8
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::DEFLATE]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 27:0-27:22 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.DEFLATE : Std.U8 := 8#u8
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::FHCRC]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 28:0-28:20 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.FHCRC : Std.U8 := 2#u8
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::FEXTRA]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 29:0-29:21 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.FEXTRA : Std.U8 := 4#u8
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::FNAME]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 30:0-30:20 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.FNAME : Std.U8 := 8#u8
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::FCOMMENT]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 31:0-31:24 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.FCOMMENT : Std.U8 := 16#u8
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::FIXED_LENGTH]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 33:0-33:31 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.FIXED_LENGTH : Std.Usize :=
+  10#usize
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::FRAME_LENGTH]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 35:0-35:31 -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_header.FRAME_LENGTH : Std.Usize :=
+  18#usize
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::clone]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:9-38:14
+    Visibility: public -/
+def
+  serialization.decompression.gzip_header.GzipHeader.Insts.CoreCloneClone.clone
+  (self : serialization.decompression.gzip_header.GzipHeader) :
+  Result serialization.decompression.gzip_header.GzipHeader
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:9-38:14 -/
+@[reducible]
+def serialization.decompression.gzip_header.GzipHeader.Insts.CoreCloneClone :
+  core.clone.Clone serialization.decompression.gzip_header.GzipHeader := {
+  clone :=
+    serialization.decompression.gzip_header.GzipHeader.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::marker::Copy for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:16-38:20 -/
+@[reducible]
+def serialization.decompression.gzip_header.GzipHeader.Insts.CoreMarkerCopy :
+  core.marker.Copy serialization.decompression.gzip_header.GzipHeader := {
+  cloneInst :=
+    serialization.decompression.gzip_header.GzipHeader.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::fmt]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:22-38:27
+    Visibility: public -/
+def serialization.decompression.gzip_header.GzipHeader.Insts.CoreFmtDebug.fmt
+  (self : serialization.decompression.gzip_header.GzipHeader)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | serialization.decompression.gzip_header.GzipHeader.Complete __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Complete")
+      __self_01
+  | serialization.decompression.gzip_header.GzipHeader.Truncated =>
+    core.fmt.Formatter.write_str f (toStr "Truncated")
+  | serialization.decompression.gzip_header.GzipHeader.NotGzip =>
+    core.fmt.Formatter.write_str f (toStr "NotGzip")
+  | serialization.decompression.gzip_header.GzipHeader.UnsupportedMethod =>
+    core.fmt.Formatter.write_str f (toStr "UnsupportedMethod")
+  | serialization.decompression.gzip_header.GzipHeader.ChecksumMismatch =>
+    core.fmt.Formatter.write_str f (toStr "ChecksumMismatch")
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:22-38:27 -/
+@[reducible]
+def serialization.decompression.gzip_header.GzipHeader.Insts.CoreFmtDebug :
+  core.fmt.Debug serialization.decompression.gzip_header.GzipHeader := {
+  fmt :=
+    serialization.decompression.gzip_header.GzipHeader.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader> for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:33-38:42
+    Visibility: public -/
+def
+  serialization.decompression.gzip_header.GzipHeader.Insts.CoreCmpPartialEqGzipHeader.eq
+  (self : serialization.decompression.gzip_header.GzipHeader)
+  (other : serialization.decompression.gzip_header.GzipHeader) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | serialization.decompression.gzip_header.GzipHeader.Complete __self_0 =>
+      match other with
+      | serialization.decompression.gzip_header.GzipHeader.Complete __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+      | serialization.decompression.gzip_header.GzipHeader.Truncated => ok true
+      | serialization.decompression.gzip_header.GzipHeader.NotGzip => ok true
+      | serialization.decompression.gzip_header.GzipHeader.UnsupportedMethod =>
+        ok true
+      | serialization.decompression.gzip_header.GzipHeader.ChecksumMismatch =>
+        ok true
+    | serialization.decompression.gzip_header.GzipHeader.Truncated => ok true
+    | serialization.decompression.gzip_header.GzipHeader.NotGzip => ok true
+    | serialization.decompression.gzip_header.GzipHeader.UnsupportedMethod =>
+      ok true
+    | serialization.decompression.gzip_header.GzipHeader.ChecksumMismatch =>
+      ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader> for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:33-38:42 -/
+@[reducible]
+impl_def
+  serialization.decompression.gzip_header.GzipHeader.Insts.CoreCmpPartialEqGzipHeader
+  : core.cmp.PartialEq serialization.decompression.gzip_header.GzipHeader
+  serialization.decompression.gzip_header.GzipHeader := {
+  eq :=
+    serialization.decompression.gzip_header.GzipHeader.Insts.CoreCmpPartialEqGzipHeader.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.decompression.gzip_header.GzipHeader.Insts.CoreCmpPartialEqGzipHeader
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:29-38:31
+    Visibility: public -/
+def
+  serialization.decompression.gzip_header.GzipHeader.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : serialization.decompression.gzip_header.GzipHeader) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:29-38:31 -/
+@[reducible]
+def serialization.decompression.gzip_header.GzipHeader.Insts.CoreCmpEq :
+  core.cmp.Eq serialization.decompression.gzip_header.GzipHeader := {
+  partialEqInst :=
+    serialization.decompression.gzip_header.GzipHeader.Insts.CoreCmpPartialEqGzipHeader
+  assert_fields_are_eq :=
+    serialization.decompression.gzip_header.GzipHeader.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_header::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 38:33-38:42 -/
+@[reducible]
+def
+  serialization.decompression.gzip_header.GzipHeader.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  serialization.decompression.gzip_header.GzipHeader := {
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::two_bytes]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 147:2-149:3 -/
+def serialization.decompression.gzip_header.GzipHeader.two_bytes
+  (bytes : Slice Std.U8) («at» : Std.Usize) : Result Std.U16 := do
+  let i ← Slice.index_usize bytes «at»
+  let i1 ← lift (UScalar.cast .U16 i)
+  let i2 ← «at» + 1#usize
+  let i3 ← Slice.index_usize bytes i2
+  let i4 ← lift (UScalar.cast .U16 i3)
+  let i5 ← i4 * 256#u16
+  i1 + i5
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::read_checksum]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 135:2-145:3 -/
+def serialization.decompression.gzip_header.GzipHeader.read_checksum
+  (bytes : Slice Std.U8) («end» : Std.Usize) (present : Bool) :
+  Result serialization.decompression.gzip_header.GzipHeader
+  := do
+  if present
+  then
+    let i := Slice.len bytes
+    let i1 ← i - «end»
+    if i1 < 2#usize
+    then ok serialization.decompression.gzip_header.GzipHeader.Truncated
+    else
+      let i2 ←
+        serialization.decompression.gzip_header.GzipHeader.two_bytes bytes
+          «end»
+      let c ←
+        serialization.decompression.crc32.Crc32.update_prefix
+          serialization.decompression.crc32.Crc32.EMPTY bytes «end»
+      let i3 ← serialization.decompression.crc32.Crc32.value c
+      let i4 ← lift (UScalar.cast .U16 i3)
+      if i2 = i4
+      then
+        let i5 ← «end» + 2#usize
+        ok (serialization.decompression.gzip_header.GzipHeader.Complete i5)
+      else
+        ok serialization.decompression.gzip_header.GzipHeader.ChecksumMismatch
+  else ok (serialization.decompression.gzip_header.GzipHeader.Complete «end»)
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::after_text]: loop body 0:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 125:4-127:5 -/
+@[rust_loop_body]
+def serialization.decompression.gzip_header.GzipHeader.after_text_loop.body
+  (bytes : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if index < i
+  then
+    let i1 ← Slice.index_usize bytes index
+    if i1 != 0#u8
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done index)
+  else ok (done index)
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::after_text]: loop 0:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 125:4-127:5 -/
+@[rust_loop]
+def serialization.decompression.gzip_header.GzipHeader.after_text_loop
+  (bytes : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun index1 =>
+      serialization.decompression.gzip_header.GzipHeader.after_text_loop.body
+      bytes index1)
+    index
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::after_text]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 120:2-133:3 -/
+def serialization.decompression.gzip_header.GzipHeader.after_text
+  (bytes : Slice Std.U8) (start : Std.Usize) (present : Bool) :
+  Result (Option Std.Usize)
+  := do
+  if present
+  then
+    let index ←
+      serialization.decompression.gzip_header.GzipHeader.after_text_loop bytes
+        start
+    let i := Slice.len bytes
+    if index < i
+    then let i1 ← index + 1#usize
+         ok (some i1)
+    else ok none
+  else ok (some start)
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::after_extra]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 103:2-117:3 -/
+def serialization.decompression.gzip_header.GzipHeader.after_extra
+  (bytes : Slice Std.U8) (present : Bool) : Result (Option Std.Usize) := do
+  if present
+  then
+    let i := Slice.len bytes
+    let i1 ← i - serialization.decompression.gzip_header.FIXED_LENGTH
+    if i1 < 2#usize
+    then ok none
+    else
+      let start ←
+        serialization.decompression.gzip_header.FIXED_LENGTH + 2#usize
+      let i2 ←
+        serialization.decompression.gzip_header.GzipHeader.two_bytes bytes
+          serialization.decompression.gzip_header.FIXED_LENGTH
+      let length ← lift (UScalar.cast .Usize i2)
+      let i3 := Slice.len bytes
+      let i4 ← i3 - start
+      if i4 < length
+      then ok none
+      else let i5 ← start + length
+           ok (some i5)
+  else ok (some serialization.decompression.gzip_header.FIXED_LENGTH)
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::read_optional_fields]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 90:2-101:3 -/
+def serialization.decompression.gzip_header.GzipHeader.read_optional_fields
+  (bytes : Slice Std.U8) (flags : Std.U8) :
+  Result serialization.decompression.gzip_header.GzipHeader
+  := do
+  let i ← lift (flags &&& serialization.decompression.gzip_header.FEXTRA)
+  let o ←
+    serialization.decompression.gzip_header.GzipHeader.after_extra bytes (i !=
+      0#u8)
+  match o with
+  | none => ok serialization.decompression.gzip_header.GzipHeader.Truncated
+  | some extra_end =>
+    let i1 ← lift (flags &&& serialization.decompression.gzip_header.FNAME)
+    let o1 ←
+      serialization.decompression.gzip_header.GzipHeader.after_text bytes
+        extra_end (i1 != 0#u8)
+    match o1 with
+    | none => ok serialization.decompression.gzip_header.GzipHeader.Truncated
+    | some name_end =>
+      let i2 ←
+        lift (flags &&& serialization.decompression.gzip_header.FCOMMENT)
+      let o2 ←
+        serialization.decompression.gzip_header.GzipHeader.after_text bytes
+          name_end (i2 != 0#u8)
+      match o2 with
+      | none => ok serialization.decompression.gzip_header.GzipHeader.Truncated
+      | some «end» =>
+        let i3 ←
+          lift (flags &&& serialization.decompression.gzip_header.FHCRC)
+        serialization.decompression.gzip_header.GzipHeader.read_checksum bytes
+          «end» (i3 != 0#u8)
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::read]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 58:2-73:3
+    Visibility: public -/
+def serialization.decompression.gzip_header.GzipHeader.read
+  (bytes : Slice Std.U8) :
+  Result serialization.decompression.gzip_header.GzipHeader
+  := do
+  let length := Slice.len bytes
+  if length < 2#usize
+  then ok serialization.decompression.gzip_header.GzipHeader.Truncated
+  else
+    let i ← Slice.index_usize bytes 0#usize
+    if i != serialization.decompression.gzip_header.ID1
+    then ok serialization.decompression.gzip_header.GzipHeader.NotGzip
+    else
+      let i1 ← Slice.index_usize bytes 1#usize
+      if i1 != serialization.decompression.gzip_header.ID2
+      then ok serialization.decompression.gzip_header.GzipHeader.NotGzip
+      else
+        if length < 3#usize
+        then ok serialization.decompression.gzip_header.GzipHeader.Truncated
+        else
+          let i2 ← Slice.index_usize bytes 2#usize
+          if i2 != serialization.decompression.gzip_header.DEFLATE
+          then
+            ok
+              serialization.decompression.gzip_header.GzipHeader.UnsupportedMethod
+          else
+            if length < serialization.decompression.gzip_header.FIXED_LENGTH
+            then
+              ok serialization.decompression.gzip_header.GzipHeader.Truncated
+            else
+              let i3 ← Slice.index_usize bytes 3#usize
+              serialization.decompression.gzip_header.GzipHeader.read_optional_fields
+                bytes i3
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_header::{fraktor_actor_domain::serialization::decompression::gzip_header::GzipHeader}::read_following]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_header.rs', lines 80:2-88:3
+    Visibility: public -/
+def serialization.decompression.gzip_header.GzipHeader.read_following
+  (bytes : Slice Std.U8) : Result (Option Std.Usize) := do
+  let i := Slice.len bytes
+  if i <= serialization.decompression.gzip_header.FRAME_LENGTH
+  then ok none
+  else
+    let gh ← serialization.decompression.gzip_header.GzipHeader.read bytes
+    match gh with
+    | serialization.decompression.gzip_header.GzipHeader.Complete length =>
+      ok (some length)
+    | serialization.decompression.gzip_header.GzipHeader.Truncated => ok none
+    | serialization.decompression.gzip_header.GzipHeader.NotGzip => ok none
+    | serialization.decompression.gzip_header.GzipHeader.UnsupportedMethod =>
+      ok none
+    | serialization.decompression.gzip_header.GzipHeader.ChecksumMismatch =>
+      ok none
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}::clone]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:9-26:14
+    Visibility: public -/
+def
+  serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCloneClone.clone
+  (self : serialization.decompression.gzip_trailer.GzipTrailer) :
+  Result serialization.decompression.gzip_trailer.GzipTrailer
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::clone::Clone for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:9-26:14 -/
+@[reducible]
+def serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCloneClone :
+  core.clone.Clone serialization.decompression.gzip_trailer.GzipTrailer := {
+  clone :=
+    serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::marker::Copy for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:16-26:20 -/
+@[reducible]
+def serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreMarkerCopy :
+  core.marker.Copy serialization.decompression.gzip_trailer.GzipTrailer := {
+  cloneInst :=
+    serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}::fmt]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:22-26:27
+    Visibility: public -/
+def serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreFmtDebug.fmt
+  (self : serialization.decompression.gzip_trailer.GzipTrailer)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | serialization.decompression.gzip_trailer.GzipTrailer.Valid =>
+    core.fmt.Formatter.write_str f (toStr "Valid")
+  | serialization.decompression.gzip_trailer.GzipTrailer.Truncated =>
+    core.fmt.Formatter.write_str f (toStr "Truncated")
+  | serialization.decompression.gzip_trailer.GzipTrailer.Mismatch =>
+    core.fmt.Formatter.write_str f (toStr "Mismatch")
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::fmt::Debug for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:22-26:27 -/
+@[reducible]
+def serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreFmtDebug :
+  core.fmt.Debug serialization.decompression.gzip_trailer.GzipTrailer := {
+  fmt :=
+    serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer> for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}::eq]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:33-26:42
+    Visibility: public -/
+def
+  serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCmpPartialEqGzipTrailer.eq
+  (self : serialization.decompression.gzip_trailer.GzipTrailer)
+  (other : serialization.decompression.gzip_trailer.GzipTrailer) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer> for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:33-26:42 -/
+@[reducible]
+impl_def
+  serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCmpPartialEqGzipTrailer
+  : core.cmp.PartialEq serialization.decompression.gzip_trailer.GzipTrailer
+  serialization.decompression.gzip_trailer.GzipTrailer := {
+  eq :=
+    serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCmpPartialEqGzipTrailer.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCmpPartialEqGzipTrailer
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::cmp::Eq for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:29-26:31 -/
+@[reducible]
+impl_def serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCmpEq :
+  core.cmp.Eq serialization.decompression.gzip_trailer.GzipTrailer := {
+  partialEqInst :=
+    serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCmpPartialEqGzipTrailer
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreCmpEq
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::decompression::gzip_trailer::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 26:33-26:42 -/
+@[reducible]
+def
+  serialization.decompression.gzip_trailer.GzipTrailer.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  serialization.decompression.gzip_trailer.GzipTrailer := {
+}
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_trailer::{fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}::LENGTH]
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 38:2-38:30
+    Visibility: public -/
+@[global_simps, irreducible]
+def serialization.decompression.gzip_trailer.GzipTrailer.LENGTH : Std.Usize :=
+  8#usize
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_trailer::{fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}::four_bytes]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 58:2-61:3 -/
+def serialization.decompression.gzip_trailer.GzipTrailer.four_bytes
+  (bytes : Slice Std.U8) («at» : Std.Usize) : Result Std.U32 := do
+  let i ← Slice.index_usize bytes «at»
+  let i1 ← lift (UScalar.cast .U32 i)
+  let i2 ← «at» + 1#usize
+  let i3 ← Slice.index_usize bytes i2
+  let i4 ← lift (UScalar.cast .U32 i3)
+  let i5 ← i4 * 256#u32
+  let low ← i1 + i5
+  let i6 ← «at» + 2#usize
+  let i7 ← Slice.index_usize bytes i6
+  let i8 ← lift (UScalar.cast .U32 i7)
+  let i9 ← i8 * 65536#u32
+  let i10 ← low + i9
+  let i11 ← «at» + 3#usize
+  let i12 ← Slice.index_usize bytes i11
+  let i13 ← lift (UScalar.cast .U32 i12)
+  let i14 ← i13 * 16777216#u32
+  i10 + i14
+
+/-- [fraktor_actor_domain::serialization::decompression::gzip_trailer::{fraktor_actor_domain::serialization::decompression::gzip_trailer::GzipTrailer}::read]:
+    Source: 'crates/actor/domain/src/serialization/decompression/gzip_trailer.rs', lines 44:2-56:3
+    Visibility: public -/
+def serialization.decompression.gzip_trailer.GzipTrailer.read
+  (bytes : Slice Std.U8) (checksum : serialization.decompression.crc32.Crc32)
+  (length : Std.U64) :
+  Result serialization.decompression.gzip_trailer.GzipTrailer
+  := do
+  let i := Slice.len bytes
+  if i < 4#usize
+  then ok serialization.decompression.gzip_trailer.GzipTrailer.Truncated
+  else
+    let i1 ←
+      serialization.decompression.gzip_trailer.GzipTrailer.four_bytes bytes
+        0#usize
+    let i2 ← serialization.decompression.crc32.Crc32.value checksum
+    if i1 != i2
+    then ok serialization.decompression.gzip_trailer.GzipTrailer.Mismatch
+    else
+      let i3 := Slice.len bytes
+      if i3 < serialization.decompression.gzip_trailer.GzipTrailer.LENGTH
+      then ok serialization.decompression.gzip_trailer.GzipTrailer.Truncated
+      else
+        let i4 ←
+          serialization.decompression.gzip_trailer.GzipTrailer.four_bytes bytes
+            4#usize
+        let i5 ← lift (UScalar.cast .U32 length)
+        if i4 != i5
+        then ok serialization.decompression.gzip_trailer.GzipTrailer.Mismatch
+        else ok serialization.decompression.gzip_trailer.GzipTrailer.Valid
+
 /-- [fraktor_actor_domain::serialization::serializer_id_verdict::{impl core::clone::Clone for fraktor_actor_domain::serialization::serializer_id_verdict::SerializerIdVerdict}::clone]:
     Source: 'crates/actor/domain/src/serialization/serializer_id_verdict.rs', lines 20:9-20:14
     Visibility: public -/

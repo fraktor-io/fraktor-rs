@@ -1,3 +1,4 @@
+import SerializationVerdicts.DecompressionProofs
 import SerializationVerdicts.Proofs
 
 #print axioms SerializationVerdicts.Proofs.id_verdict_refines
@@ -8,3 +9,18 @@ import SerializationVerdicts.Proofs
 #print axioms SerializationVerdicts.Proofs.java_steps_back
 #print axioms SerializationVerdicts.Proofs.java_warning_refines
 #print axioms SerializationVerdicts.Proofs.foreign_warning_refines
+#print axioms SerializationVerdicts.DecompressionProofs.new_budget_counts_nothing
+#print axioms SerializationVerdicts.DecompressionProofs.step_refines
+#print axioms SerializationVerdicts.DecompressionProofs.payload_accepted_iff_within_maximum
+#print axioms SerializationVerdicts.DecompressionProofs.maximum_is_the_last_that_fits
+#print axioms SerializationVerdicts.DecompressionProofs.bit_step_refines
+#print axioms SerializationVerdicts.DecompressionProofs.byte_step_refines
+#print axioms SerializationVerdicts.DecompressionProofs.empty_has_seen_nothing
+#print axioms SerializationVerdicts.DecompressionProofs.update_refines
+#print axioms SerializationVerdicts.DecompressionProofs.value_refines
+#print axioms SerializationVerdicts.DecompressionProofs.crc32_check_value
+#print axioms SerializationVerdicts.DecompressionProofs.trailer_refines
+#print axioms SerializationVerdicts.DecompressionProofs.header_refines
+#print axioms SerializationVerdicts.DecompressionProofs.following_refines
+#print axioms SerializationVerdicts.DecompressionProofs.trailer_valid_iff
+#print axioms SerializationVerdicts.DecompressionProofs.complete_header_fits
