@@ -5881,6 +5881,18 @@
     ],
     "scope": "When a worker of the Tokio executor yields. Lean proves for every setting above zero and any number of runs that the worker yields after each multiple of the setting and after no other run, and that no pair of counters overflows."
   },
+  "runtime-choice": {
+    "lean": [
+      "tools/lean/product/RuntimeChoice/Proofs.lean#uses_boundary_iff",
+      "tools/lean/product/RuntimeChoice/Proofs.lean#uses_setup_iff",
+      "tools/lean/product/RuntimeChoice/Proofs.lean#uses_default_iff",
+      "tools/lean/product/RuntimeChoice/Proofs.lean#refuses_no_default_iff",
+      "tools/lean/product/RuntimeChoice/Proofs.lean#refuses_both_iff",
+      "tools/lean/product/RuntimeChoice/Proofs.lean#refuses_ambiguous_default_iff",
+      "tools/lean/product/RuntimeChoice/Proofs.lean#starts_iff_exactly_one_runtime"
+    ],
+    "scope": "What a new actor system starts on: the boundary that its caller passed, the runtime that its setup brings, or the one default runtime of the binary. Lean proves for every usize of defaults and every choice of the caller that a system starts exactly when one runtime is offered, and which refusal answers each other case."
+  },
   "scatter-gather-routing-logic": {
     "mbt": [
       "selection-cellless-anchor",
@@ -6216,6 +6228,19 @@
       "crates/actor-typed/kernel/specs/interface/stash_buffer_contract.qnt#processInOrderTest"
     ],
     "scope": "1\u30012\u30013 \u306e\u9806\u306b\u683c\u7d0d\u3059\u308b\u3068 for_each \u306e\u30b3\u30fc\u30eb\u30d0\u30c3\u30af\u306f [1, 2, 3] \u306e\u9806\u306b\u547c\u3070\u308c\u308b\u3002unstash \u3067 1 \u4ef6\u3092\u8981\u6c42\u3059\u308b\u3068 Behavior \u304c 1 \u3092\u53d7\u3051\u53d6\u308a\u3001for_each \u3067\u89b3\u6e2c\u3059\u308b\u6b8b\u308a\u306f [2, 3] \u306b\u306a\u308b\u3002unstash_all \u3067 Behavior \u304c 2\u30013 \u306e\u9806\u306b\u53d7\u3051\u53d6\u308a\u3001\u30d0\u30c3\u30d5\u30a1\u306f\u7a7a\u306b\u306a\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_fifo \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e pop_front() \u3092 remove(0) \u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
+  },
+  "system-drop-decision": {
+    "lean": [
+      "tools/lean/product/SystemDropDecision/Proofs.lean#classify_host",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#classify_pool",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#classify_caller",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#waits_iff",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#never_waits_in_runtime",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#hand_over_iff",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#hand_over_has_runner",
+      "tools/lean/product/SystemDropDecision/Proofs.lean#caller_drives_here"
+    ],
+    "scope": "Who runs an actor system, and what the drop of its last handle does with its end. Lean proves for all three runners and every value of the flags that the drop waits exactly where the end can still come, hands the system over only to a runner that exists, and drives it here only when its caller runs it."
   },
   "system-stash-level": {
     "lean": [

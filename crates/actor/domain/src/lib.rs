@@ -27,6 +27,7 @@
 extern crate alloc;
 
 pub mod actor;
+pub mod actor_system;
 pub mod bytes;
 pub mod collections;
 pub mod dispatch;

@@ -282,6 +282,44 @@ structure actor.wheel_turn.WheelTurn where
   holder : Option Std.Usize
   turned_away : Bool
 
+/-- [fraktor_actor_domain::actor_system::runtime_choice::RuntimeChoice]
+    Source: 'crates/actor/domain/src/actor_system/runtime_choice.rs', lines 26:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_system.runtime_choice.RuntimeChoice where
+| UseBoundary : actor_system.runtime_choice.RuntimeChoice
+| UseSetup : actor_system.runtime_choice.RuntimeChoice
+| UseDefault : actor_system.runtime_choice.RuntimeChoice
+| RefuseNoDefault : actor_system.runtime_choice.RuntimeChoice
+| RefuseBoth : actor_system.runtime_choice.RuntimeChoice
+| RefuseAmbiguousDefault : actor_system.runtime_choice.RuntimeChoice
+
+/-- [fraktor_actor_domain::actor_system::system_drop_decision::SystemDropDecision]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_decision.rs', lines 23:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_system.system_drop_decision.SystemDropDecision where
+| WaitForPool : actor_system.system_drop_decision.SystemDropDecision
+| HandOver : actor_system.system_drop_decision.SystemDropDecision
+| DriveHere : actor_system.system_drop_decision.SystemDropDecision
+
+/-- [fraktor_actor_domain::actor_system::system_runner::SystemRunner]
+    Source: 'crates/actor/domain/src/actor_system/system_runner.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_system.system_runner.SystemRunner where
+| Pool : actor_system.system_runner.SystemRunner
+| Host : actor_system.system_runner.SystemRunner
+| Caller : actor_system.system_runner.SystemRunner
+
+/-- [fraktor_actor_domain::actor_system::system_drop_input::SystemDropInput]
+    Source: 'crates/actor/domain/src/actor_system/system_drop_input.rs', lines 23:0-32:1
+    Visibility: public -/
+structure actor_system.system_drop_input.SystemDropInput where
+  runner : actor_system.system_runner.SystemRunner
+  caller_may_block : Bool
+  inside_own_work : Bool
+
 /-- [fraktor_actor_domain::bytes::fragment_length_verdict::FragmentLengthVerdict]
     Source: 'crates/actor/domain/src/bytes/fragment_length_verdict.rs', lines 29:0-37:1
     Visibility: public -/

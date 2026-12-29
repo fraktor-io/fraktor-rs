@@ -1,0 +1,35 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/actor_system/system_drop_decision.rs",
+    "crates/actor/domain/src/actor_system/system_drop_input.rs",
+    "crates/actor/domain/src/actor_system/system_runner.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/SystemDropDecision.lean",
+    "tools/lean/product/SystemDropDecision/*"
+  ],
+  "axioms_file": "product/SystemDropDecision/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/domain",
+    "start_from": "crate::actor_system::system_drop_decision::SystemDropDecision::decide,crate::actor_system::system_runner::SystemRunner::classify",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "SystemDropDecision.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/SystemDropDecision/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/SystemDropDecision/Funs.lean"
+      }
+    ]
+  }
+}
