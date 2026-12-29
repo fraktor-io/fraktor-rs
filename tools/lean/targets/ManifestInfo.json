@@ -1,0 +1,14 @@
+{
+  "rust_paths": [
+    "crates/actor/domain/src/version.rs",
+    "crates/actor/domain/src/version/manifest_mismatch.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ManifestInfo.lean",
+    "tools/lean/product/ManifestInfo/*"
+  ],
+  "axioms_file": "product/ManifestInfo/Axioms.lean",
+  "extract": null,
+  "depends_on": ["RestartHistory"]
+}

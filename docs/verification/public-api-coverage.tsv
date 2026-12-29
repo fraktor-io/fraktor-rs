@@ -3486,6 +3486,7 @@ pub fn fraktor_actor_domain::supervision::RetryLimit::maximum(self) -> Option<u3
 pub fn fraktor_actor_domain::supervision::RetryLimit::new(maximum: u32) -> Self	gap-actor-domain
 pub fn fraktor_actor_domain::supervision::RetryLimit::permits(self, requests: u32) -> bool	gap-actor-domain
 pub fn fraktor_actor_domain::supervision::RetryLimit::unlimited() -> Self	gap-actor-domain
+pub fn fraktor_actor_domain::version::ManifestMismatch::check(dependencies: &[K], versions: &[(K, V)]) -> Option<Self>	manifest-info
 pub fn fraktor_actor_kernel::kernel::actor::Actor::enter_delivery(&mut self, _context: &mut ActorContext<'_>, _message: &Message, _token: DeliveryToken) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::initialize_before_install(&mut self, _context: &mut ActorContext<'_>, _token: BeforeInstallToken) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::leave_delivery(&mut self, _token: DeliveryToken)	gap-actor-executor
@@ -9489,6 +9490,9 @@ pub fraktor_actor_domain::supervision::SupervisionPolicy::AllForOne	supervision-
 pub fraktor_actor_domain::supervision::SupervisionPolicy::Default	supervision-decision
 pub fraktor_actor_domain::supervision::SupervisionPolicy::OneForOne { restart_initialization_failures: bool }	supervision-decision
 pub fraktor_actor_domain::supervision::SupervisionPolicy::StopAlways	supervision-decision
+pub fraktor_actor_domain::version::ManifestMismatch::highest: V	manifest-info
+pub fraktor_actor_domain::version::ManifestMismatch::related: Vec<(K, V)>	manifest-info
+pub fraktor_actor_domain::version::ManifestMismatch::updates: Vec<K>	manifest-info
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Cluster	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Custom(String)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Local	gap-actor-executor
@@ -12175,6 +12179,7 @@ pub mod fraktor_actor_domain::routing	namespace
 pub mod fraktor_actor_domain::serialization	namespace
 pub mod fraktor_actor_domain::supervision	namespace
 pub mod fraktor_actor_domain::timing	scheduled-clock-rules
+pub mod fraktor_actor_domain::version	manifest-info
 pub mod fraktor_actor_kernel::kernel	namespace
 pub mod fraktor_actor_kernel::kernel::actor	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_path	namespace
@@ -12682,6 +12687,7 @@ pub struct fraktor_actor_domain::supervision::RestartHistory	gap-actor-domain
 pub struct fraktor_actor_domain::supervision::RetryLimit	gap-actor-domain
 pub struct fraktor_actor_domain::supervision::StrategySelectionInput	supervision-decision
 pub struct fraktor_actor_domain::timing::MaxIncrement	scheduled-clock-rules
+pub struct fraktor_actor_domain::version::ManifestMismatch<K, V>	manifest-info
 pub struct fraktor_actor_kernel::kernel::Done	remote-throwable
 pub struct fraktor_actor_kernel::kernel::actor::ActorContext<'a>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorIdentity	gap-actor-executor
