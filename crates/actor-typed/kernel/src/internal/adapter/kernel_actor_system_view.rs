@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
 
 use crate::{
   actor_ref::ActorRef,
-  actor_system::{ActorSystem, ActorSystemView},
+  actor_system::{ActorSystem, ActorSystemView, Settings},
   eventstream::{EventStream, EventStreamCommand},
   receptionist::{Receptionist, ReceptionistCommand},
 };
@@ -72,6 +72,11 @@ impl KernelActorSystemView {
 impl ActorSystemView for KernelActorSystemView {
   fn name(&self) -> &str {
     self.root_path.address().system()
+  }
+
+  /// Panics when the system is gone, as [`ActorSystemView::settings`] says.
+  fn settings(&self) -> Settings {
+    ActorSystem::<Infallible>::adapter_of(&self.system).unwrap_or_else(|error| panic!("{error}")).settings()
   }
 
   fn address(&self) -> &Address {

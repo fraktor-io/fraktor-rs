@@ -26,7 +26,10 @@ use fraktor_actor_kernel::kernel::{
 };
 
 use crate::{
-  actor_ref::ActorRef, actor_system::ActorSystem, eventstream::EventStreamCommand, receptionist::ReceptionistCommand,
+  actor_ref::ActorRef,
+  actor_system::{ActorSystem, Settings},
+  eventstream::EventStreamCommand,
+  receptionist::ReceptionistCommand,
 };
 
 /// Read-only view of a typed actor system exposed through
@@ -42,6 +45,17 @@ pub trait ActorSystemView {
   ///
   /// Mirrors `ActorSystem.name`.
   fn name(&self) -> &str;
+
+  /// Returns the settings this actor system was created with.
+  ///
+  /// Mirrors `ActorSystem.settings` (`ActorSystem.scala:57`). The port has no
+  /// HOCON configuration: an actor reads what Pekko's `settings.config` holds
+  /// from the typed setups of [`Settings::setup`].
+  ///
+  /// # Panics
+  ///
+  /// Panics when the view is of a real system that has already been dropped.
+  fn settings(&self) -> Settings;
 
   /// Returns the root address of this actor system.
   ///

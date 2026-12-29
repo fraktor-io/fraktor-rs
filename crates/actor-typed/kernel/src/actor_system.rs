@@ -555,6 +555,10 @@ impl<T: Send + 'static> ActorSystemView for ActorSystem<T> {
     self.name()
   }
 
+  fn settings(&self) -> Settings {
+    self.settings()
+  }
+
   fn address(&self) -> &Address {
     self.address()
   }

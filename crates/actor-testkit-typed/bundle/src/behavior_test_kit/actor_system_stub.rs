@@ -21,14 +21,21 @@ use std::sync::{
   Arc,
 };
 
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_domain::actor::Address;
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::{ActorPath, RootActorPath},
-  scheduler::TaskExecutor,
-  setup::ActorProtocol,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_system::configuration::Settings as ClassicSettings,
+    scheduler::TaskExecutor,
+    setup::{ActorProtocol, ActorSystemSetup},
+  },
+  executor::ShardBoundary,
 };
 use fraktor_actor_typed_kernel::{
-  actor_ref::ActorRef, actor_system::ActorSystemView, eventstream::EventStreamCommand,
+  actor_ref::ActorRef,
+  actor_system::{ActorSystemView, Settings},
+  eventstream::EventStreamCommand,
   receptionist::ReceptionistCommand,
 };
 
@@ -50,6 +57,7 @@ pub(crate) const DEFAULT_STUB_SYSTEM_NAME: &str = "StubbedActorContext";
 /// invalidating its address or identity.
 pub struct ActorSystemStub {
   name: String,
+  setup: ActorSystemSetup,
   root_path: RootActorPath,
   path: ActorPath,
   terminated: AtomicBool,
@@ -67,11 +75,27 @@ impl ActorSystemStub {
   /// Creates a stubbed actor system named `name` with root address
   /// `Address::new(protocol.as_str(), name)`.
   pub fn with_protocol(name: &str, protocol: ActorProtocol) -> Self {
+    Self::create(name, protocol, ActorSystemSetup::empty())
+  }
+
+  /// Creates a stubbed actor system as [`new`](Self::new) does, whose
+  /// [`settings`](Self::settings) hold `setup`.
+  ///
+  /// Mirrors `new ActorSystemStub(name, config)` (`ActorSystemStub.scala:50-52`).
+  /// The port has no HOCON configuration: the typed setups of `setup` stand for
+  /// the configuration. As in Pekko, the configuration does not change the
+  /// address of the stub; [`with_protocol`](Self::with_protocol) does.
+  pub fn with_setup(name: &str, setup: ActorSystemSetup) -> Self {
+    Self::create(name, ActorProtocol::Fraktor, setup)
+  }
+
+  fn create(name: &str, protocol: ActorProtocol, setup: ActorSystemSetup) -> Self {
     let root_path = RootActorPath::new(Address::new(protocol.as_str(), name));
     let path = root_path.with_child("user");
     let receptionist_inbox = TestInbox::at(root_path.with_child("receptionist"), next_uid());
     Self {
       name: name.to_owned(),
+      setup,
       root_path,
       path,
       terminated: AtomicBool::new(false),
@@ -85,6 +109,16 @@ impl ActorSystemStub {
   /// Mirrors `ActorSystemStub.name`.
   pub fn name(&self) -> &str {
     &self.name
+  }
+
+  /// Returns the settings of this stubbed actor system: its name and the setup
+  /// it was created with. Their text shows `<username>` in place of the name of
+  /// the user who runs the process.
+  ///
+  /// Mirrors `ActorSystemStub.settings` (`ActorSystemStub.scala:62-69`).
+  pub fn settings(&self) -> Settings {
+    let user_name = ChannelBoundary::default().user_name();
+    Settings::new(ClassicSettings::new(self.name.clone(), self.setup.clone(), user_name))
   }
 
   /// Returns the root path of this stubbed actor system.
@@ -187,6 +221,10 @@ impl Drop for ActorSystemStub {
 impl ActorSystemView for ActorSystemStub {
   fn name(&self) -> &str {
     self.name()
+  }
+
+  fn settings(&self) -> Settings {
+    self.settings()
   }
 
   fn address(&self) -> &Address {

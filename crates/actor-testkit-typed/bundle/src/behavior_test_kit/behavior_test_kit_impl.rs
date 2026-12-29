@@ -21,9 +21,10 @@ use std::{
   any::Any,
   fmt::Debug,
   panic::{self, AssertUnwindSafe},
+  sync::Arc,
 };
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{setup::ActorSystemSetup, supervision::ActorError};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{Behavior, Signal},
@@ -31,6 +32,7 @@ use fraktor_actor_typed_kernel::{
 };
 
 use crate::behavior_test_kit::{
+  actor_system_stub::{ActorSystemStub, DEFAULT_STUB_SYSTEM_NAME},
   adapt_piped::AdaptPiped,
   adapt_registered::AdaptRegistered,
   captured_log_event::CapturedLogEvent,
@@ -57,8 +59,26 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   ///
   /// Panics when the started behavior is `same` or `unhandled`.
   pub fn named(initial_behavior: Behavior<T>, name: &str) -> Self {
-    let path = StubbedActorContext::<T>::user_guardian().with_child(name);
-    Self::started(initial_behavior, StubbedActorContext::at(path, next_uid()))
+    Self::with_setup(initial_behavior, name, ActorSystemSetup::empty())
+  }
+
+  /// Starts `initial_behavior` as [`named`](Self::named) does, in a stubbed
+  /// system whose settings hold `setup`. The actor and its children read it
+  /// from [`ActorSystemView::settings`](fraktor_actor_typed_kernel::actor_system::ActorSystemView::settings)
+  /// of `context.system()`.
+  ///
+  /// Mirrors `BehaviorTestKit(initialBehavior, name, config)`
+  /// (`scaladsl/BehaviorTestKit.scala:35-39`). The port has no HOCON
+  /// configuration: the typed setups of `setup` stand for the configuration, and
+  /// [`ActorSystemSetup::empty`] for `BehaviorTestKit.ApplicationTestConfig`.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`named`](Self::named) does.
+  pub fn with_setup(initial_behavior: Behavior<T>, name: &str, setup: ActorSystemSetup) -> Self {
+    let system = ActorSystemStub::with_setup(DEFAULT_STUB_SYSTEM_NAME, setup);
+    let self_inbox = TestInbox::at(system.path().with_child(name), next_uid());
+    Self::started(initial_behavior, StubbedActorContext::with_inbox_and_system(self_inbox, Arc::new(system)))
   }
 
   /// Continues the test kit of a child that already started with `current`

@@ -18,10 +18,6 @@ mbt-replays/actor-context-log-real-system-ignores-stream-level.json
 mbt-replays/actor-context-log-real-system-mdc-mutants.json
 mbt-replays/actor-context-log-real-system-noop-logger.json
 mbt-replays/actor-context-log-real-system.json
-mbt-replays/actor-context-system-stub-clears-address-on-terminate.json
-mbt-replays/actor-context-system-stub-reverts-terminated-on-close.json
-mbt-replays/actor-context-system-stub-wrong-protocol.json
-mbt-replays/actor-context-system-stub.json
 mbt-replays/actor-context-timers-cancel-inactive-emits-effect.json
 mbt-replays/actor-context-timers-single-timer-stays-active.json
 mbt-replays/actor-context-timers-start-scheduler-loses-records-after-take-over.json

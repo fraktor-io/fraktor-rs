@@ -29,16 +29,18 @@ use std::{
 };
 
 use crate::support::{dispatchers, setup, thread_name};
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
-    setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup},
+    setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, Setup},
     supervision::ActorError,
     UnhandledMessage,
   },
   dispatch::DEFAULT_DISPATCHER_ID,
   event::EventClass,
+  executor::ShardBoundary,
   message::Message,
 };
 use fraktor_actor_typed_kernel::{
@@ -237,6 +239,53 @@ fn system_exposes_name_address_and_guardian_path_in_real_system() {
   assert_eq!(guardian_path, "/user");
   assert!(!terminated);
   kit.shutdown_test_kit();
+}
+
+/// A configuration of the test that names the user of the process.
+#[derive(Debug)]
+struct Owner(String);
+
+impl Setup for Owner {}
+
+/// Answers with the name of the system and the owner that its settings hold, and hands a child on.
+fn settings_reader() -> Behavior<(ActorRef<(String, String)>, u8)> {
+  Behaviors::receive(|ctx, (reply_to, generations): (ActorRef<(String, String)>, u8)| {
+    if generations > 0 {
+      ctx.spawn_anonymous(settings_reader()).tell((reply_to, generations - 1));
+      return Behaviors::same();
+    }
+    let settings = ctx.system().settings();
+    let owner = settings.setup().get::<Owner>().expect("the setup holds the owner");
+    reply_to.tell((settings.name().to_owned(), owner.0.clone()));
+    Behaviors::same()
+  })
+}
+
+#[test]
+fn system_exposes_its_settings_to_an_actor_and_its_child_in_real_system() {
+  let setup = ActorSystemSetup::empty().with_setup(Owner("somebody".to_owned()));
+  let mut kit = ActorTestKit::with_setup("ActorContextSettingsRealSystem", setup);
+  let probe = kit.create_test_probe::<(String, String)>();
+  let actor = kit.spawn(settings_reader());
+
+  for generations in [0, 1] {
+    actor.tell((probe.actor_ref().clone(), generations));
+    probe.expect_message(("ActorContextSettingsRealSystem".to_owned(), "somebody".to_owned()));
+  }
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn settings_of_a_stub_hide_the_user_of_the_process_in_their_text() {
+  let user_name = ChannelBoundary::new().user_name().expect("the platform of the test names its user");
+  let stub =
+    ActorSystemStub::with_setup("StubSettings", ActorSystemSetup::empty().with_setup(Owner(user_name.clone())));
+
+  let settings = stub.settings();
+  assert_eq!(settings.name(), "StubSettings");
+  assert_eq!(settings.setup().get::<Owner>().map(|owner| &owner.0), Some(&user_name));
+  let text = settings.to_string();
+  assert!(text.contains("Owner(\"<username>\")"), "{text}");
 }
 
 #[test]

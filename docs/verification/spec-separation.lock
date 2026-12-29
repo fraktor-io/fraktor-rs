@@ -32,7 +32,6 @@ crates/actor-typed/kernel/specs/impl/typed_delivery_producer_change_impl.qnt  # 
 crates/actor-typed/kernel/specs/interface/actor_context_adapter_ask_contract.qnt  # moved from crates/actor/typed/specs/actor_context_adapter_ask.qnt
 crates/actor-typed/kernel/specs/interface/actor_context_adapter_real_system_contract.qnt  # moved from crates/actor/typed/specs/actor_context_adapter_real_system.qnt
 crates/actor-typed/kernel/specs/interface/actor_context_log_real_system_contract.qnt  # moved from crates/actor/typed/specs/actor_context_log_real_system.qnt
-crates/actor-typed/kernel/specs/interface/actor_context_system_stub_contract.qnt  # moved from crates/actor/typed/specs/actor_context_system_stub.qnt
 crates/actor-typed/kernel/specs/interface/actor_context_timers_contract.qnt  # moved from crates/actor/typed/specs/actor_context_timers.qnt
 crates/actor-typed/kernel/specs/interface/actor_timers_real_system_contract.qnt  # moved from crates/actor/typed/specs/actor_timers_real_system.qnt
 crates/actor-typed/kernel/specs/interface/behavior_or_else_contract.qnt  # moved from crates/actor/typed/specs/behavior_or_else.qnt
