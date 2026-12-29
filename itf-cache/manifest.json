@@ -10873,8 +10873,8 @@
       "max_samples": 30,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "c99656bb7b1f18866fe8d7a8e2d8bb5e3eac7c3efb283142f6ccccfe123a8c7d",
-      "itf_json_hash": "d3f3eeaad858c902c13209254c6a392ef760d7f24de12807143f539c500398b3"
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "e22bd655ad8f69ce05ee4d0c22e2cc1993a667626a64eae1d979e5dc80b3ee73"
     },
     "simple_dns_cache_contract/mutantHitAtDeadline": {
       "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
@@ -10886,8 +10886,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "c99656bb7b1f18866fe8d7a8e2d8bb5e3eac7c3efb283142f6ccccfe123a8c7d",
-      "itf_json_hash": "58ae6ea7dc522dd31a83d8b0b3b3acc3db098ef0a2ae737583bf19fe44c6a6d8"
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "94199b74924181315ffa4f44dc36c568d0b120c33f51a10935e7a465d892d5a9"
     },
     "simple_dns_cache_contract/mutantIndexKeepsLastKey": {
       "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
@@ -10899,8 +10899,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "c99656bb7b1f18866fe8d7a8e2d8bb5e3eac7c3efb283142f6ccccfe123a8c7d",
-      "itf_json_hash": "b69e4bf278ecb4aac267679f2af28f9cdee39a1f3593718782b457c7abb26f0f"
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "6e5d5bcbfc3221508e03321d6976c74eea9d729ec20ea7a39f0c916bad34fa25"
     },
     "simple_dns_cache_contract/mutantNeverKeepsEntry": {
       "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
@@ -10912,8 +10912,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "c99656bb7b1f18866fe8d7a8e2d8bb5e3eac7c3efb283142f6ccccfe123a8c7d",
-      "itf_json_hash": "7743a943e4d163b7cc0b7b8f7e8cbdd32565975bfb07f62a604e6cbe73d17efc"
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "df8d1992ea23741d5aa4e591beb45cd4718945dc556c7fbfa799e496c5c19eba"
     },
     "simple_dns_cache_contract/mutantRequestTypeIgnored": {
       "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
@@ -10925,8 +10925,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "c99656bb7b1f18866fe8d7a8e2d8bb5e3eac7c3efb283142f6ccccfe123a8c7d",
-      "itf_json_hash": "52e3ad805ae6ac34210576a86b027a8f3d115f8d046433fe220599fc62d55824"
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "5e73ffece2a394ba691e4c24e1706764562383a0fe71fb426f2505a92785ebb0"
     },
     "simple_dns_cache_contract/mutantSweepEveryKeyOfDeadline": {
       "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
@@ -10938,8 +10938,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "c99656bb7b1f18866fe8d7a8e2d8bb5e3eac7c3efb283142f6ccccfe123a8c7d",
-      "itf_json_hash": "dcc5f43504e1ee35548fa9d6d9cbed8f25dfa695de724d7f98fa436064ca67ba"
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "2242d5d61361ae7c0f2e72d59b03ee4d1cce49a9c3006faa00a7e5e049ac2010"
     },
     "simple_dns_cache_contract/mutantSweepLiveEntry": {
       "spec": "crates/actor/kernel/specs/interface/simple_dns_cache_contract.qnt",
@@ -10951,8 +10951,8 @@
       "max_samples": 1,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "c99656bb7b1f18866fe8d7a8e2d8bb5e3eac7c3efb283142f6ccccfe123a8c7d",
-      "itf_json_hash": "2906bb4152ab5a85dfc9b8a6e5c2309641c2be734ed89351fd11056dbdb997c9"
+      "qnt_closure_hash": "cbe4ead8d665d65cbc578b0c8057cc2770bccaf7ae9d3bf1af04cc4f18c29874",
+      "itf_json_hash": "da34c7479a5f083b4d1efda535e0c4b428dd167835c7f232ea83131452dcb736"
     },
     "simple_dns_cache_snapshot_impl/init": {
       "spec": "crates/actor/kernel/specs/impl/simple_dns_cache_snapshot_impl.qnt",
