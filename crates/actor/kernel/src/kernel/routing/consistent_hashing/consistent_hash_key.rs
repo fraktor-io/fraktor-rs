@@ -26,6 +26,10 @@ use crate::kernel::routing::MurmurHash;
 /// `ConsistentHashingRoutingLogic.select` (`ConsistentHashing.scala:234-236`);
 /// arbitrary values can be encoded to `Bytes` or `String` by the caller or
 /// hash mapping.
+///
+/// An integer becomes the bytes that Pekko's `IntSerializer` and `LongSerializer`
+/// write, low byte first (`PrimitiveSerializers.scala:42-52, 80-90`), so that it
+/// goes to the same routee as there.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ConsistentHashKey {
   /// Raw byte array hashed via `MurmurHash::array_hash`.
@@ -71,24 +75,24 @@ impl From<&[u8]> for ConsistentHashKey {
 
 impl From<i32> for ConsistentHashKey {
   fn from(value: i32) -> Self {
-    Self::Bytes(value.to_be_bytes().to_vec())
+    Self::Bytes(value.to_le_bytes().to_vec())
   }
 }
 
 impl From<i64> for ConsistentHashKey {
   fn from(value: i64) -> Self {
-    Self::Bytes(value.to_be_bytes().to_vec())
+    Self::Bytes(value.to_le_bytes().to_vec())
   }
 }
 
 impl From<u32> for ConsistentHashKey {
   fn from(value: u32) -> Self {
-    Self::Bytes(value.to_be_bytes().to_vec())
+    Self::Bytes(value.to_le_bytes().to_vec())
   }
 }
 
 impl From<u64> for ConsistentHashKey {
   fn from(value: u64) -> Self {
-    Self::Bytes(value.to_be_bytes().to_vec())
+    Self::Bytes(value.to_le_bytes().to_vec())
   }
 }

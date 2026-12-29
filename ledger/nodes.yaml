@@ -2981,6 +2981,9 @@ nodes:
     - test: consistent_hashing_unwraps_only_outer_envelope_preserving_inner_broadcast
       kind: auxiliary
       reason: 'Not an upstream case. Checks that a Broadcast inside a ConsistentHashableEnvelope reaches its one routee unopened. The router kinds are described in docs/design/issue-195-deployer.md.'
+    - test: an_integer_key_is_hashed_over_the_bytes_of_pekkos_primitive_serializers
+      kind: auxiliary
+      reason: 'Not an upstream case. Checks that an integer key becomes the little-endian bytes of IntSerializer and LongSerializer (PrimitiveSerializers.scala:80-90). The router kinds are described in docs/design/issue-195-deployer.md.'
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/util/ConstantFunJavaTest.java
