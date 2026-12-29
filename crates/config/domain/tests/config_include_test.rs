@@ -6,8 +6,28 @@
 //! Pekko v2.0.0 with `config` 1.4.9, observed from outside on JDK 21, 25, and 26.
 
 use fraktor_config_domain::include::{
-  IncludeBudget, IncludeError, IncludeFinding, IncludePathPolicy, PathVerdict, TargetBase, UrlRule, UrlVerdict,
+  IncludeBudget, IncludeError, IncludeFinding, IncludeFormat, IncludePathPolicy, PathVerdict, TargetBase, UrlRule,
+  UrlVerdict,
 };
+
+#[test]
+fn only_a_known_lowercase_suffix_selects_one_format() {
+  for (target, format) in [
+    (".json", IncludeFormat::Json),
+    (".conf", IncludeFormat::Conf),
+    ("設定.conf.json", IncludeFormat::Json),
+    ("dir.json/app.conf", IncludeFormat::Conf),
+  ] {
+    assert_eq!(IncludeFormat::probes(target.as_bytes()), (format, None), "{target}");
+  }
+}
+
+#[test]
+fn every_other_target_probes_json_then_hocon() {
+  for target in ["", "json", "xconf", "app.prod", "app.CONF", "app.Json", "app.json/", "app.conf.old"] {
+    assert_eq!(IncludeFormat::probes(target.as_bytes()), (IncludeFormat::Json, Some(IncludeFormat::Conf)), "{target}");
+  }
+}
 
 #[test]
 fn file_origin_paths_start_at_a_byte_boundary() {

@@ -63,7 +63,7 @@ One domain is one `.qnt` where a state machine exists. Pure-syntax and pure-arit
 | `config_merge` | `CMRG` | none (pure decision) | `ConfigMerge` | none | CFG-08, CFG-11, CFG-21 |
 | `config_resolution` | `CRES` | `config_resolution.qnt` | `ConfigResolve`, `ConfigEnv` (`ListIndexProbe`) | `config_resolve` | CFG-09 to CFG-15 |
 | `config_include` | `CINC` | `config_include.qnt` | `ConfigInclude` | `config_include` | CFG-16, CFG-17, CFG-18 |
-| `config_include_sandbox` | `CSBX` | `config_include_sandbox.qnt` | none (canonical paths are I/O) | none | CFG-19 |
+| `config_include_sandbox` | `CSBX` | `config_include_sandbox.qnt` | `ConfigInclude` (format selection) | none | CFG-19 |
 | `config_load_layering` | `CLOD` | `config_load_layering.qnt` | `ConfigEnv` (`ForceKeyMangling`) | none | CFG-14, CFG-20, Phase 2 facade slices |
 
 Slice IDs (`CFG-NN`) are the sub-issues of #974. The [Lightbend test inventory](config-lightbend-inventory.md#2-totals) defines each one, and each ID is replaced by its issue number once the sub-issues exist. Parsing and querying share one domain, `config_document`, so each parser slice edits one set of spec files instead of two.
@@ -237,7 +237,7 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 | `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges`, `origin_decide_total`, `origin_sources` |
 | `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky`, `cycle_omits_iff_optional_inside`, `cycle_separates_inner_from_leading_links`, `cycle_required_link_reports`, `included_lookup_order`, `lookup_ends_for_every_number_of_keys`, `omission_final_iff_no_failed_look_back_below` |
 | `ConfigEnv` | `mangle_meets_spec`, `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_long_run_rejected`, `mangle_len_le_input`, `mangle_deterministic`, `first_gap_exists`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
-| `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `include_target_meets_spec`, `include_target_depends_on_includer_iff`, `include_finding_meets_spec`, `url_judge_meets_spec`, `port_taken_iff` |
+| `ConfigInclude` | `path_judge_meets_spec`, `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_enter_iff`, `include_leave_iff`, `include_consume_iff`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `include_target_meets_spec`, `include_target_depends_on_includer_iff`, `include_finding_meets_spec`, `include_suffix_spec`, `include_formats_spec`, `url_judge_meets_spec`, `port_taken_iff` |
 
 `tools/xtask` targets in the tooling sub-issues follow the same rule.
 
@@ -268,7 +268,7 @@ Each regression file links to its scenario in `links.yaml` under `fuzz_regressio
 | Scenarios (minimum, excluding SRS-CLOD-005) | 129 |
 | Quint specs | 4, with 21 invariants and 14 fault-mode negative-control runs |
 | MBT registrations | 4 positive, 12 negative (resolution 5, include 3, sandbox 2, load layering 2). The other 2 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`) stay Quint-only in `negative_control_runs`. |
-| Lean targets (product) | 8, with 95 theorems |
+| Lean targets (product) | 8, with 106 theorems listed in section 5 |
 | Benchmarks | 1 CodSpeed case, `config/parse_resolve` |
 | Lean targets (tooling) | 2, with 13 theorems |
 | Quint specs (tooling) | 2 (`crate_boundary`, `forward_trace`), each with MBT against the real command |

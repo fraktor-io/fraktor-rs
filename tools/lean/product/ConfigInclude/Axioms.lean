@@ -92,3 +92,5 @@ import ConfigInclude
 #print axioms fraktor_config_domain.include_target_meets_spec
 #print axioms fraktor_config_domain.include_target_depends_on_includer_iff
 #print axioms fraktor_config_domain.include_finding_meets_spec
+#print axioms fraktor_config_domain.include_suffix_spec
+#print axioms fraktor_config_domain.include_formats_spec

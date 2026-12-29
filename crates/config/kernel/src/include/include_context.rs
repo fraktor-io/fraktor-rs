@@ -13,11 +13,11 @@ use fraktor_config_domain::{
   include::{IncludeBudget, IncludeFinding, IncludePathPolicy, PathVerdict, TargetBase, UrlRule, UrlVerdict},
   resolve::{VisitError, VisitStack},
 };
-use fraktor_config_port::{ConfigSource, IncludeKind, IncludeOutcome, IncludeRequest, IncludeResolver};
+use fraktor_config_port::{ConfigSource, IncludeKind, IncludeOutcome, IncludeResolver};
 
 use crate::{
   config_error::ConfigError,
-  include::IncludeOptions,
+  include::{request_for, IncludeOptions},
   parse::{IncludeResource, IncludeStatement},
   value::Origin,
 };
@@ -66,7 +66,7 @@ impl<'a> IncludeContext<'a> {
     let target = self
       .target_path(&statement.name, kind, origin.description())
       .map_err(|verdict| ConfigError::IncludeDenied { origin: origin.clone(), verdict })?;
-    let request = IncludeRequest::new(origin.description(), target.as_str(), kind, statement.required);
+    let request = request_for(origin.description(), &target, kind, statement.required);
     let sources = match self.resolver.resolve(&request) {
       | Ok(IncludeOutcome::Found(sources)) => sources,
       | Ok(IncludeOutcome::Missing) => Vec::new(),

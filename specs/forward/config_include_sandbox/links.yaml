@@ -29,14 +29,14 @@ scenarios:
     quint_invariants: [onlyAbsentIsPassedOver]
     mbt_replays: [mbt-replays/config-include-sandbox.json]
     rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::the_extension_conf_names_a_hocon_document, crates/config/adaptor-std/tests/std_ports/main.rs::the_extension_json_names_a_json_document, crates/config/adaptor-std/tests/std_ports/main.rs::another_extension_names_no_format_and_belongs_to_the_basename, crates/config/adaptor-std/tests/std_ports/main.rs::a_name_without_an_extension_names_no_format]
-    lean_theorems: []
+    lean_theorems: [fraktor_config_domain.include_suffix_spec, fraktor_config_domain.include_formats_spec]
     upstream_sources: [HOCON.md#include-semantics-file-formats-and-extensions@v1.4.9, UtilTest.scala::syntaxFromExtensionConf@v1.4.9, UtilTest.scala::syntaxFromExtensionJson@v1.4.9, UtilTest.scala::syntaxFromExtensionUnknown@v1.4.9, UtilTest.scala::syntaxFromExtensionNull@v1.4.9]
   SCN-CSBX-004:
     quint_runs: [everyFormatOfABasenameTest]
     quint_invariants: [hoconComesLast]
     mbt_replays: [mbt-replays/config-include-sandbox.json]
     rust_tests: [crates/config/adaptor-std/tests/std_ports/main.rs::a_basename_stands_for_the_json_document_and_then_the_hocon_document]
-    lean_theorems: []
+    lean_theorems: [fraktor_config_domain.include_formats_spec]
     upstream_sources: [HOCON.md#include-semantics-file-formats-and-extensions@v1.4.9]
   SCN-CSBX-005:
     quint_runs: [optInTest]

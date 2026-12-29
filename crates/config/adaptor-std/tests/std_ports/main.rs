@@ -23,11 +23,15 @@ use std::{
 };
 
 use fraktor_config_adaptor_std::{FsIncludeResolver, StdEnvProvider};
-use fraktor_config_kernel::{include::IncludeOptions, resolve::ResolveOptions, Config, ConfigError};
+use fraktor_config_kernel::{
+  include::{request_for, IncludeOptions},
+  resolve::ResolveOptions,
+  Config, ConfigError,
+};
 #[cfg(unix)]
 use fraktor_config_port::EnvError;
 use fraktor_config_port::{
-  ConfigSource, EnvProvider, IncludeError, IncludeKind, IncludeOutcome, IncludeRequest, IncludeResolver, SourceSyntax,
+  ConfigSource, EnvProvider, IncludeError, IncludeKind, IncludeOutcome, IncludeResolver, SourceSyntax,
 };
 
 /// A directory with files that is gone after the test. Includes start in its directory `root`.
@@ -67,7 +71,7 @@ impl Drop for Tree {
 }
 
 fn include(resolver: &FsIncludeResolver, target: &str) -> Result<IncludeOutcome, IncludeError> {
-  resolver.resolve(&IncludeRequest::new("main.conf", target, IncludeKind::File, false))
+  resolver.resolve(&request_for("main.conf", target, IncludeKind::File, false))
 }
 
 fn found(sources: &[(&str, SourceSyntax, &str)]) -> IncludeOutcome {
@@ -118,9 +122,16 @@ fn a_name_without_an_extension_names_no_format() {
 
 #[test]
 fn a_basename_stands_for_the_json_document_and_then_the_hocon_document() {
-  let tree = Tree::new("both", &[("root/db.conf", "a = 1"), ("root/db.json", "{}")]);
-  let both = found(&[("db.json", SourceSyntax::Json, "{}"), ("db.conf", SourceSyntax::Conf, "a = 1")]);
-  assert_eq!(include(&tree.resolver(), "db"), Ok(both));
+  let tree = Tree::new(
+    "both",
+    &[("root/db.conf", "a = 1"), ("root/db.json", "{}"), ("root/db.CONF.json", "{}"), ("root/db.CONF.conf", "a = 1")],
+  );
+  for name in ["db", "db.CONF"] {
+    let json = format!("{name}.json");
+    let conf = format!("{name}.conf");
+    let both = found(&[(&json, SourceSyntax::Json, "{}"), (&conf, SourceSyntax::Conf, "a = 1")]);
+    assert_eq!(include(&tree.resolver(), name), Ok(both), "{name}");
+  }
 }
 
 #[test]

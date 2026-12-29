@@ -95,11 +95,11 @@ crates/config/domain/src/
     omission/  value_shape.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
-               include_finding.rs, target_base.rs, url_rule.rs, url_verdict.rs, authority_rule.rs,
-               byte_scan.rs, char_scan.rs, ipv6_rule.rs
+               include_finding.rs, include_format.rs, target_base.rs, url_rule.rs, url_verdict.rs,
+               authority_rule.rs, byte_scan.rs, char_scan.rs, ipv6_rule.rs
 ```
 
-The largest directory holds 20 leaves (`resolve/`), and no prefix repeats more than 4 times (`include_`).
+The largest directory holds 20 leaves (`resolve/`), and no prefix repeats more than 5 times (`include_`).
 
 ### 3.3 Value objects and proof targets
 
@@ -136,6 +136,7 @@ The largest directory holds 20 leaves (`resolve/`), and no prefix repeats more t
 | `ListIndexProbe` | Drives the `${NAME[]}` probe of `NAME_0`, `NAME_1`, ... and stops at the first missing index (`HOCON.md` "List values from environment variables") | `ConfigEnv` | The probe stops at the first gap. The collected count equals the gap index. |
 | `IncludePathPolicy`, `PathVerdict` | Lexical policy for `include file(...)` targets: rejects absolute paths and paths whose `..` segments climb above the base root, unless the caller opts in. The verdict is the same on every platform: a leading slash, backslash, or drive (`C:`) makes a path absolute, and `..` may not climb above the root whether a backslash separates names or not. An empty path and a path with a NUL byte are invalid under every policy | `ConfigInclude` | An accepted path never normalizes above the root. Absolute paths are rejected by default. With the opt-in, every syntactically valid path is accepted. |
 | `TargetBase` | Where the name in an `include` statement starts: at the includer for a relative name, at the base root in `file(...)`, and nowhere for an invalid name. An absolute name is left as it is (`HOCON.md:1148-1182`) | `ConfigInclude` | Only a valid relative name outside `file(...)` has another target for another includer. |
+| `IncludeFormat` | Chooses formats for a file include (`HOCON.md:1080-1101`) | `ConfigInclude` | A lowercase `.json` or `.conf` suffix selects that format alone. Every other name selects JSON followed by HOCON. |
 | `IncludeFinding` | What a statement stands for once its target was looked for: the documents, an empty object, or an error (`HOCON.md:1051-1072`) | `ConfigInclude` | The load fails exactly when a required target has no document, and nothing that was found is left out. |
 | `IncludeBudget` | Bounds include depth and total included bytes | `ConfigInclude` | Depth and bytes never exceed their maxima. Entering then leaving restores depth. |
 | `UrlRule`, `UrlVerdict` | Decides whether the text of `include url(...)` is a URL to `java.net.URL`: known protocol, single archive of `jar:`, fragment left out, well-formed user information, host characters, IPv6 address with its zone between brackets, and port, and more than white space after `mailto:` | `ConfigInclude` | Total for every byte string. The verdict equals a specification on lists. |
@@ -157,7 +158,7 @@ pub trait IncludeResolver {
   fn resolve(&self, request: &IncludeRequest) -> Result<IncludeOutcome, IncludeError>;
 }
 
-pub struct IncludeRequest { /* includer origin, target path below the base root, kind (heuristic | file), required flag */ }
+pub struct IncludeRequest { /* includer origin, target path below the base root, kind, required flag, ordered formats */ }
 pub enum IncludeOutcome { Found(Vec<ConfigSource>), Missing }
 pub struct ConfigSource { /* origin description, syntax (Conf | Json), text: String */ }
 ```
@@ -165,6 +166,7 @@ pub struct ConfigSource { /* origin description, syntax (Conf | Json), text: Str
 `EnvError` and `IncludeError` keep I/O failures apart from absence. `HOCON.md` "Include semantics: missing files and required files" leaves which I/O errors are ignorable to the implementation. The rule here: only `Missing` is ignorable. Every other failure is an error, even for a non-required include.
 
 - `Found` holds several documents, because `include "x"` without an extension stands for `x.json` and then `x.conf` (§7). An empty list counts as `Missing`.
+- The kernel passes the result of `IncludeFormat::probes` through `IncludeRequest::formats`. The adaptor reads an exact name as given. For a basename it appends each extension in the requested order.
 - `IncludeRequest::target` is the path that the policy judged. For the heuristic form, the kernel puts the directory of the includer before the name. A target in `file(...)` is always relative to the base root, because `HOCON.md` says that such items are not relative to the including file.
 - A `Json` source has the rules that `ConfigSyntax.JSON` of the published 1.4.9 jar has at run time. It refuses comments, unquoted text, substitutions, `include` statements, `=`, missing or extra commas, and a repeated key. It is not a strict RFC 8259 parser: triple-quoted text, the numbers `007`, `-01`, `1.`, and `-.5`, and the whitespace of HOCON are accepted, as the jar accepts them (#3637, #3640).
 
@@ -368,14 +370,14 @@ crates/config/kernel/src/
              concatenation.rs, unresolved.rs
   resolve/   resolver.rs, resolve_options.rs, substitution.rs, delayed_merge.rs, self_reference.rs,
              env_fallback.rs, force_overrides.rs
-  include/   include_context.rs, include_options.rs
+  include/   include_context.rs, include_options.rs, request_for.rs
   query/     conversion.rs, duration_query.rs, size_query.rs, list_query.rs
   render/    render_options.rs, renderer.rs
 crates/config/port/src/
   lib.rs, env_provider.rs, env_error.rs, include_resolver.rs, include_request.rs,
   include_kind.rs, include_outcome.rs, include_error.rs, config_source.rs, source_syntax.rs
 crates/config/adaptor-std/src/
-  lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs, source_syntax_probe.rs
+  lib.rs, fs_include_resolver.rs, sandbox_root.rs, std_env_provider.rs
 crates/config/bundle/src/
   lib.rs, config_factory.rs, load_options.rs, reference_registry.rs, std_loader.rs
 ```

@@ -5,7 +5,6 @@
 
 mod fs_include_resolver;
 mod sandbox_root;
-mod source_syntax_probe;
 mod std_env_provider;
 
 pub use fs_include_resolver::FsIncludeResolver;

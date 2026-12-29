@@ -195,16 +195,17 @@ fn the_resolver_is_asked_for_nested_includes_as_well() {
     ("site/db/main.conf", "include \"../web.conf\""),
   ]);
   documents.json("include \"site/all\"\ninclude file(\"absent\")");
-  let request = |includer, target, kind, required| IncludeRequest::new(includer, target, kind, required);
+  let basename = (SourceSyntax::Json, Some(SourceSyntax::Conf));
+  let exact = (SourceSyntax::Conf, None);
   assert_eq!(
     documents.requests.take(),
     [
-      request("root.conf", "site/all", IncludeKind::Heuristic, false),
-      request("site/all.conf", "site/web", IncludeKind::Heuristic, false),
-      request("site/all.conf", "site/db/main", IncludeKind::Heuristic, true),
-      request("site/db/main.conf", "site/db/../web.conf", IncludeKind::Heuristic, false),
-      request("site/all.conf", "plain", IncludeKind::File, false),
-      request("root.conf", "absent", IncludeKind::File, false),
+      IncludeRequest::new("root.conf", "site/all", IncludeKind::Heuristic, false, basename),
+      IncludeRequest::new("site/all.conf", "site/web", IncludeKind::Heuristic, false, basename),
+      IncludeRequest::new("site/all.conf", "site/db/main", IncludeKind::Heuristic, true, basename),
+      IncludeRequest::new("site/db/main.conf", "site/db/../web.conf", IncludeKind::Heuristic, false, exact),
+      IncludeRequest::new("site/all.conf", "plain", IncludeKind::File, false, basename),
+      IncludeRequest::new("root.conf", "absent", IncludeKind::File, false, basename),
     ]
   );
 }

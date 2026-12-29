@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use fraktor_config_port::{IncludeError, IncludeOutcome, IncludeRequest, IncludeResolver};
+use fraktor_config_port::{IncludeError, IncludeOutcome, IncludeRequest, IncludeResolver, SourceSyntax};
 
-use crate::{sandbox_root::SandboxRoot, source_syntax_probe::candidates};
+use crate::sandbox_root::SandboxRoot;
 
 /// Reads included documents from files below a root directory.
 ///
@@ -47,8 +47,18 @@ impl FsIncludeResolver {
 impl IncludeResolver for FsIncludeResolver {
   fn resolve(&self, request: &IncludeRequest) -> Result<IncludeOutcome, IncludeError> {
     let mut sources = Vec::new();
-    for (path, syntax) in candidates(request.target()) {
-      sources.extend(self.root.read(&path, syntax)?);
+    let target = request.target();
+    match request.formats() {
+      | (syntax, None) => sources.extend(self.root.read(target, syntax)?),
+      | (first, Some(second)) => {
+        for syntax in [first, second] {
+          let extension = match syntax {
+            | SourceSyntax::Json => ".json",
+            | SourceSyntax::Conf => ".conf",
+          };
+          sources.extend(self.root.read(&[target, extension].concat(), syntax)?);
+        }
+      },
     }
     Ok(if sources.is_empty() { IncludeOutcome::Missing } else { IncludeOutcome::Found(sources) })
   }
