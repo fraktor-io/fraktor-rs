@@ -34716,7 +34716,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 3 件を from_materialization_spec.rs へ移植。#2789 で actor の上で動く 8 件に増やした（残余ケースは追跡中）。"
+    reason: "21 of 27 cases run on a real materializer. Two gaps in production code block the other 6. (1) FromMaterializationSpec.scala:115-124, 215-224 and 311-318: SetupStage.scala:71-84 and 115-126 catch a failure while the created graph materializes and fail the materialized value with it; run_created_graph (crates/stream/kernel/src/kernel/dsl/setup_stage.rs) does not catch a panic there, so the value fails with AbruptStageTerminationError. (2) FromMaterializationSpec.scala:264-274, 276-286 and 288-300: Sink.scala:167-174 builds Sink.fromMaterializer from Flow.fromMaterializer, whose open outlet keeps the island running; Sink::from_materializer (crates/stream/kernel/src/kernel/dsl/sink.rs) uses a stage with no outlet, so an empty source stops the island before a nested sink starts, and the innermost value never completes."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -34725,8 +34725,8 @@ nodes:
     coverage: approx
   cases:
     total: 27
-    ported: 8
-    passing: 8
+    ported: 21
+    passing: 21
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -34735,6 +34735,12 @@ nodes:
     - test: source_from_materializer_propagates_a_failure_of_the_created_source
       kind: auxiliary
       reason: "#2789: SetupStage.scala:108 passes the failure of the created source on; the original cases fail the factory or the materialization, not the running source."
+    - test: flow_from_materializer_runs_the_created_flow_and_propagates_its_value
+      kind: auxiliary
+      reason: "#2789: SetupStage.scala:63-67: elements pass through the created flow; the original cases use an empty source."
+    - test: sink_from_materializer_attaches_the_created_sink_and_propagates_its_value
+      kind: auxiliary
+      reason: "#2789: Sink.scala:167-174: elements reach the created sink; the original cases use an empty source."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
   name: stream-tests:FusingSpec
@@ -34743,10 +34749,10 @@ nodes:
     module: stream-tests
     class: FusingSpec
     test_cases_approx: 24
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) ported 4 representative cases; #114 added GraphDsl async boundary island splitting and ported 4 upstream cases to fusing_spec.rs (remaining cases tracked)."
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'receive-n']
     premise_flags: []
@@ -34755,17 +34761,42 @@ nodes:
     coverage: approx
   cases:
     total: 24
-    ported: 8
-    passing: 8
+    ported: 24
+    passing: 24
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/fusing_spec.rs
     tests_not_counted:
+    - test: same_island_stages_fuse_while_async_boundaries_create_cross_island_wires
+      kind: auxiliary
+      reason: "#1888: Slot and wire locality of IslandTracking; not an upstream case."
+    - test: two_tier_shell_event_limit_scales_with_input_buffer_max
+      kind: auxiliary
+      reason: "#1888: Two-tier shell event limit (ActorGraphInterpreter.scala:725); not an upstream case."
+    - test: register_shell_enqueues_short_circuit_resume_and_completes_cleanly
+      kind: auxiliary
+      reason: "#1888: A sub-fused shell registration queues a short-circuit Resume; not an upstream case."
+    - test: non_sync_element_crosses_async_boundary_via_send_box
+      kind: auxiliary
+      reason: "#1888: An element that is not Sync crosses an async boundary; a Rust type matter without an upstream case."
+    - test: preserve_elements_across_repeated_and_chained_asynchronous_boundary_batches
+      kind: auxiliary
+      reason: "#114: Steps an IslandGraph by hand; FusingSpec.scala:55-78 are ported on running actors."
+    - test: propagate_upstream_failure_across_asynchronous_boundary_immediately
+      kind: auxiliary
+      reason: "#114: Steps an IslandGraph by hand; FusingSpec.scala:111-134 is ported on running actors."
+    - test: island_graph_propagates_cancellation_with_boundary_elements_in_flight
+      kind: auxiliary
+      reason: "#114: Steps an IslandGraph by hand; FusingSpec.scala:175-191 is ported on running actors."
+    - test: propagate_downstream_errors_through_async_boundary
+      kind: auxiliary
+      reason: "#114: Steps an IslandGraph by hand; FusingSpec.scala:483-512 is ported on running actors."
     - test: graph_dsl_diamond_splits_async_branch_and_nested_fragments_keep_distinct_islands
       kind: auxiliary
-      reason: "Auxiliary GraphDsl diamond and nested async-fragment island-splitting test added in #114; not an upstream FusingSpec.scala case."
+      reason: "GraphDsl diamond and nested async-fragment island splitting, added in #114; not an upstream case."
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
   name: stream-tests:GraphBackedFlowSpec
   kind: test
