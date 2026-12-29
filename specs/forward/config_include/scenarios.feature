@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # language: en
 Feature: Include path policy and include budgets
-  Pure domain types IncludePathPolicy and IncludeBudget, applied before any include is read (#1019).
+  IncludePathPolicy checks each target. IncludeBudget tracks depth and bytes across a load (#1019).
 
   @SCN-CINC-001 @EARS-CINC-001 @status:forward-draft
   Scenario: Reject an absolute target
