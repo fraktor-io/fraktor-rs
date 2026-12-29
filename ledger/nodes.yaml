@@ -7304,6 +7304,13 @@ nodes:
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/simple_dns_cache_spec.rs
+    tests_not_counted:
+    - test: cleanup_keeps_its_snapshot_while_readers_and_writers_proceed
+      kind: auxiliary
+      reason: 'This test checks that cleanup retains its snapshot during a concurrent put, beyond the two expiry cases in docs/design/io-dns-port-plan.md.'
+    - test: put_retries_after_cleanup_with_a_fresh_deadline
+      kind: auxiliary
+      reason: 'This test checks that a put recomputes its deadline after concurrent cleanup, beyond the two expiry cases in docs/design/io-dns-port-plan.md.'
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/routing/SmallestMailboxSpec.scala
