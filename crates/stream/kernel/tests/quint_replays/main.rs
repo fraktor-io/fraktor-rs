@@ -35,6 +35,7 @@ mod fanout_rejection_mbt_test;
 mod flatten_stage_mbt_test;
 mod flow_bench;
 mod flow_with_context_supervision_mbt_test;
+mod from_materializer_mbt_test;
 mod gated_executor;
 mod gated_executor_test;
 mod graph_interpreter_abort_mbt_test;

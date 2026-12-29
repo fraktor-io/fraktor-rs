@@ -219,6 +219,8 @@ where
   }
 }
 
+/// Runs what the factory creates. A panic of the factory or of the materialization is an error, as
+/// one `try` covers both (`SetupStage.scala:72-83,116-125`).
 fn run_created_graph<In: Send + 'static, Out: Send + 'static, M: Send + 'static>(
   cx: &mut StageContext<'_>,
   connect: &ConnectFn<In, Out, M>,
@@ -236,5 +238,5 @@ fn run_created_graph<In: Send + 'static, Out: Send + 'static, M: Send + 'static>
   inner_out.open(inlet.clone());
   let created = StreamError::catching(|| connect(host.delegate(), attributes, outlet.source(), inlet.sink()));
   let graph = created.and_then(|graph| graph)?.under(attributes).closed()?;
-  host.materialize_graph(&graph)
+  StreamError::catching(|| host.materialize_graph(&graph)).and_then(|value| value)
 }
