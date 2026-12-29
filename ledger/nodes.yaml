@@ -31177,7 +31177,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 4B (#1889) で 11 件中 8 件（CompleteStage・FailStage・PropagateFailure 各 2 件と AfterDelay 2 件、AfterDelay は仮想時間でタイマーを発火）を cancellation_strategy_spec.rs へ移植・緑化。cancellation races with BidiStacks の 3 件は SharedKillSwitch（GAP-SCL-001、#1896）に依存し段 8 で解決"
+    reason: "All 11 cases are ported (#1889). The node stays red and its total stays open, because the requirements trace reads 0 cases from this original: it does not know a fixture with arguments (in new TestSetup(...)), and it rejects the total 11. The three races with BidiStacks (CancellationStrategySpec.scala:113-165) run in real time on an actor system, with waits scaled by FRAKTOR_TEST_TIME_FACTOR. A fraktor subscription cancels without a cause, so a stage of the test records the cause that the original reads from its subscriber probe."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -31186,8 +31186,8 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 8
-    passing: 8
+    ported: 11
+    passing: 11
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -32446,10 +32446,10 @@ nodes:
     module: stream-tests
     class: FlowFlatMapPrefixSpec
     test_cases_approx: 35
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "#1132: flow_flat_map_prefix_spec.rs has 19 of the 35 cases, each with both cancellation policies. The others need operators or probes that the DSL does not have yet (take, mapConcat, filter, concat, watchTermination, fromSinkAndSource)."
+    reason: "#1132: all 35 cases are ported, each with both cancellation policies. A fraktor subscription cancels without a cause, so the cases that check a cause read it from watchTermination or give it with a kill switch. Operators that Flow does not have yet (take, mapConcat, concat, alsoTo) are wired from their stages in the test."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -32458,8 +32458,8 @@ nodes:
     coverage: approx
   cases:
     total: 35
-    ported: 19
-    passing: 19
+    ported: 35
+    passing: 35
     excluded: []
   rust:
     crate: fraktor-stream
@@ -32472,6 +32472,7 @@ nodes:
       kind: auxiliary
       reason: 'Verifies nested port storage before sub-fusing materialization when the nested flow cancels in pre_start (#1132).'
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   name: stream-tests:FlowFlattenMergeSpec
   kind: test
@@ -35892,10 +35893,10 @@ nodes:
     module: stream-tests
     class: HubSpec
     test_cases_approx: 55
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "原典 55 件のうち BroadcastHub の 22 件（HubSpec.scala:421-795）を hub_spec.rs へ移植・緑化済み（#2512、#2556、#2558、#2559）。MergeHub の 18 件（HubSpec.scala:46-420）を merge_hub_spec.rs へ移植済み（#2545、#2559）。PartitionHub の 15 件（HubSpec.scala:796-1090）を partition_hub_spec.rs へ移植済み（#2474、#2556、#2557、#2559）。この 33 件の試験は tests/ の下の別のファイルにあり、cases_outside_test_file は src の下の *_test.rs だけを受け付けるので、移植済みの数には入れていない。"
+    reason: "All 55 cases are ported to hub_spec.rs: 22 of BroadcastHub (HubSpec.scala:421-795; #2512, #2556, #2558, #2559), 18 of MergeHub in the module merge_hub (HubSpec.scala:46-420; #2545, #2559), and 15 of PartitionHub in the module partition_hub (HubSpec.scala:796-1090; #2474, #2556, #2557, #2559)."
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'event-filter', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -35904,8 +35905,8 @@ nodes:
     coverage: approx
   cases:
     total: 55
-    ported: 22
-    passing: 22
+    ported: 55
+    passing: 55
     excluded: []
   rust:
     crate: fraktor-stream-testkit
@@ -35918,6 +35919,7 @@ nodes:
       kind: auxiliary
       reason: "#2556: 後から来た消費者がハブへ最後に知らされた位置から読む原典の実装（Hub.scala:655-657, 940-960）を確かめる自前の試験。原典の HubSpec に対応するケースは無いので件数に含めない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   name: stream-tests:InputStreamSinkSpec
   kind: test
