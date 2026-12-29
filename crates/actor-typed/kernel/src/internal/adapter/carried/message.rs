@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 use core::{
-  any::{Any, TypeId},
+  any::{type_name, Any, TypeId},
   hint, mem, ptr,
 };
 
@@ -56,6 +56,7 @@ mod tests;
 pub(crate) struct CarriedMessage<T> {
   slot: Mutex<CarriedSlot<T>>,
   message_type: TypeId,
+  message_name: &'static str,
 }
 
 impl<T: Send + 'static> CarriedMessage<T> {
@@ -69,7 +70,7 @@ impl<T: 'static> CarriedMessage<T> {
   /// Puts `message` in an envelope.
   pub(crate) fn new(message: T) -> Self {
     let message_type = Self::type_of(&message);
-    Self { slot: Mutex::new(CarriedSlot::Inside(message)), message_type }
+    Self { slot: Mutex::new(CarriedSlot::Inside(message)), message_type, message_name: type_name::<T>() }
   }
 
   /// Returns an envelope whose message has already been taken.
@@ -78,7 +79,7 @@ impl<T: 'static> CarriedMessage<T> {
   /// `unhandled` the actor no longer holds the message: the
   /// `UnhandledMessage` it publishes carries this envelope.
   pub(crate) fn empty() -> Self {
-    Self { slot: Mutex::new(CarriedSlot::Empty), message_type: TypeId::of::<T>() }
+    Self { slot: Mutex::new(CarriedSlot::Empty), message_type: TypeId::of::<T>(), message_name: type_name::<T>() }
   }
 
   /// Whether the message is a `U`: the boxed value's type for a boxed
@@ -95,11 +96,22 @@ impl<T: 'static> CarriedMessage<T> {
   }
 }
 
+impl CarriedMessage<Box<dyn Any + Send>> {
+  /// Keeps the name captured before boxing alongside the type id supplied by `Any`.
+  pub(crate) fn erased(message: Box<dyn Any + Send>, message_name: &'static str) -> Self {
+    Self { message_name, ..Self::new(message) }
+  }
+}
+
 impl<T: Send + 'static> MessageEnvelope for CarriedMessage<T> {
   type Message = T;
 
   fn message_type_id(&self) -> TypeId {
     self.message_type
+  }
+
+  fn message_type_name(&self) -> &'static str {
+    self.message_name
   }
 
   fn transport(&self) -> Option<&dyn MessageTransport> {
@@ -114,8 +126,9 @@ impl<T: Send + 'static> MessageTransport for CarriedMessage<T> {
 
   fn rewrap(&self, decoded: Message) -> Option<Message> {
     if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
+      let name = decoded.payload_type_name();
       let value = decoded.try_into_erased_payload().ok()?;
-      return Some(CarriedMessage::new(value).into_message());
+      return Some(CarriedMessage::erased(value, name).into_message());
     }
     decoded.try_into_inner::<T>().ok().map(|value| Self::new(value).into_message())
   }

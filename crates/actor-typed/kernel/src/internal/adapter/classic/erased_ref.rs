@@ -22,7 +22,7 @@ use core::any::Any;
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
 use spin::Once;
 
-use crate::internal::{actor_ref::ActorRefImpl, adapter::carried::CarriedMessage};
+use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
 /// The reference a context gives back for a child it spawned, before the
 /// caller restores the child's message type.
@@ -38,31 +38,35 @@ use crate::internal::{actor_ref::ActorRefImpl, adapter::carried::CarriedMessage}
 pub(crate) struct ErasedClassicRef {
   target: ClassicActorRef,
   path: Once<ActorPath>,
-  tell: fn(&ClassicActorRef, Box<dyn Any + Send>),
+  tell: fn(ErasedMessage, &ClassicActorRef),
   spawned: bool,
 }
 
 impl ErasedClassicRef {
   /// Wraps `target`, sending a message of the erased type through `tell`.
-  pub(crate) fn new(target: ClassicActorRef, tell: fn(&ClassicActorRef, Box<dyn Any + Send>)) -> Self {
+  pub(crate) fn new(target: ClassicActorRef, tell: fn(ErasedMessage, &ClassicActorRef)) -> Self {
     Self { target, path: Once::new(), tell, spawned: false }
   }
 
   /// Wraps `target`, a child the context spawned for a behavior, sending a
   /// message of the erased type through `tell`, which the child's
   /// [`ChildBehavior`](crate::context::ChildBehavior) made.
-  pub(crate) fn spawned(target: ClassicActorRef, tell: fn(&ClassicActorRef, Box<dyn Any + Send>)) -> Self {
+  pub(crate) fn spawned(target: ClassicActorRef, tell: fn(ErasedMessage, &ClassicActorRef)) -> Self {
     Self { spawned: true, ..Self::new(target, tell) }
   }
 }
 
 impl ActorRefImpl<Box<dyn Any + Send>> for ErasedClassicRef {
   fn tell(&self, message: Box<dyn Any + Send>) {
-    (self.tell)(&self.target, message);
+    self.tell_boxed(ErasedMessage::new(message));
   }
 
-  fn tell_any(&self, message: Box<dyn Any + Send>) {
-    self.target.tell(CarriedMessage::new(message).into_message(), self.target.no_sender());
+  fn tell_boxed(&self, message: ErasedMessage) {
+    (self.tell)(message, &self.target);
+  }
+
+  fn tell_any(&self, message: ErasedMessage) {
+    message.deliver(&self.target);
   }
 
   fn path(&self) -> &ActorPath {

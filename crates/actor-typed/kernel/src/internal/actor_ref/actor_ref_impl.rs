@@ -21,6 +21,8 @@ use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
 
+use super::ErasedMessage;
+
 /// The side of a typed actor reference that delivers its messages.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.internal.ActorRefImpl`. An
@@ -33,6 +35,14 @@ pub trait ActorRefImpl<T>: Send + Sync {
   /// Delivers `message` to the actor.
   fn tell(&self, message: T);
 
+  /// Delivers through a typed view of a reference whose protocol is a boxed message.
+  fn tell_boxed(&self, message: ErasedMessage)
+  where
+    T: From<Box<dyn Any + Send>>,
+  {
+    self.tell(T::from(message.into_box()));
+  }
+
   /// Delivers a type-erased `message` to the actor.
   ///
   /// Used by [`ActorRef::unsafe_upcast`](crate::actor_ref::ActorRef::unsafe_upcast)
@@ -42,7 +52,7 @@ pub trait ActorRefImpl<T>: Send + Sync {
   /// # Panics
   ///
   /// Panics on reference implementations that do not accept erased messages.
-  fn tell_any(&self, _message: Box<dyn Any + Send>) {
+  fn tell_any(&self, _message: ErasedMessage) {
     panic!("actor ref {} does not accept erased messages", self.path());
   }
 

@@ -16,12 +16,12 @@
 
 //! A reference that accepts no message.
 
-use alloc::{boxed::Box, sync::Arc};
-use core::{any::Any, convert::Infallible};
+use alloc::sync::Arc;
+use core::convert::Infallible;
 
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
 
-use crate::internal::actor_ref::ActorRefImpl;
+use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
 /// Names the actor of another reference without accepting its messages.
 pub(crate) struct NothingRef<T> {
@@ -39,7 +39,7 @@ impl<T> ActorRefImpl<Infallible> for NothingRef<T> {
     match message {}
   }
 
-  fn tell_any(&self, message: Box<dyn Any + Send>) {
+  fn tell_any(&self, message: ErasedMessage) {
     self.target.tell_any(message);
   }
 

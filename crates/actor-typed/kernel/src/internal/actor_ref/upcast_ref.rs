@@ -16,12 +16,12 @@
 
 //! An upcast actor reference that delivers messages type-erased.
 
-use alloc::{boxed::Box, sync::Arc};
-use core::{any::Any, marker::PhantomData};
+use alloc::sync::Arc;
+use core::marker::PhantomData;
 
 use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
 
-use crate::internal::{actor_ref::ActorRefImpl, context::erased::ErasedContextView};
+use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
 /// Wraps an [`ActorRefImpl<T>`] to accept messages of type `U` and deliver
 /// them through [`ActorRefImpl::tell_any`].
@@ -38,10 +38,10 @@ impl<T: 'static, U: Send + 'static> UpcastRef<T, U> {
 
 impl<T: 'static, U: Send + 'static> ActorRefImpl<U> for UpcastRef<T, U> {
   fn tell(&self, message: U) {
-    self.inner.tell_any(ErasedContextView::<U>::erase_message(message));
+    self.inner.tell_any(ErasedMessage::new(message));
   }
 
-  fn tell_any(&self, message: Box<dyn Any + Send>) {
+  fn tell_any(&self, message: ErasedMessage) {
     self.inner.tell_any(message);
   }
 

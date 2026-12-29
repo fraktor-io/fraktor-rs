@@ -19,7 +19,7 @@
 use std::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
-use fraktor_actor_typed_kernel::internal::actor_ref::ActorRefImpl;
+use fraktor_actor_typed_kernel::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
 use crate::behavior_test_kit::message_queue::MessageQueue;
 
@@ -44,7 +44,8 @@ impl ActorRefImpl<Box<dyn Any + Send>> for AnyInboxRef {
     self.queue.push(message);
   }
 
-  fn tell_any(&self, message: Box<dyn Any + Send>) {
+  fn tell_any(&self, message: ErasedMessage) {
+    let message = message.into_box();
     self.queue.push(message);
   }
 

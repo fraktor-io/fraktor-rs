@@ -19,7 +19,10 @@
 use core::any::{Any, TypeId};
 
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, internal::actor_ref::ActorRefImpl};
+use fraktor_actor_typed_kernel::{
+  actor_ref::ActorRef,
+  internal::actor_ref::{ActorRefImpl, ErasedMessage},
+};
 
 use crate::test_probe::probe_command::ProbeCommand;
 
@@ -41,7 +44,8 @@ impl<M: Send + 'static> ActorRefImpl<M> for ProbeRef<M> {
     self.actor.tell(ProbeCommand::Message(message));
   }
 
-  fn tell_any(&self, message: Box<dyn Any + Send>) {
+  fn tell_any(&self, message: ErasedMessage) {
+    let message = message.into_box();
     let typed = if TypeId::of::<M>() == TypeId::of::<Box<dyn Any + Send>>() {
       let wrapped: Box<dyn Any + Send> = Box::new(message);
       *wrapped.downcast::<M>().expect("M is Box<dyn Any + Send>")

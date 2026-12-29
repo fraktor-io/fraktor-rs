@@ -21,7 +21,7 @@ use core::{any::Any, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
 
-use crate::internal::{actor_ref::ActorRefImpl, context::erased::ErasedContextView};
+use crate::internal::actor_ref::{ActorRefImpl, ErasedMessage};
 
 /// Delivers each `U` boxed to a reference that takes any message.
 ///
@@ -40,10 +40,10 @@ impl<U> AnyActorRef<U> {
 
 impl<U: Send + 'static> ActorRefImpl<U> for AnyActorRef<U> {
   fn tell(&self, message: U) {
-    self.target.tell(ErasedContextView::<U>::erase_message(message));
+    self.target.tell_boxed(ErasedMessage::new(message));
   }
 
-  fn tell_any(&self, message: Box<dyn Any + Send>) {
+  fn tell_any(&self, message: ErasedMessage) {
     self.target.tell_any(message);
   }
 
