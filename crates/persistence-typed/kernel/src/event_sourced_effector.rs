@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+// Copyright 2024-2026 IDEO PLUS LLC
+// Copyright 2026 The Fraktor Project Authors
 //
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
 
 //! The handle through which an event-sourced aggregate reads its state and persists events.
+//!
+//! `EventSourcedEffector` is an original design of this project, modeled after
+//! `pekko-persistence-effector`. Apache Pekko has no effector. The cited Pekko lines name the behavior
+//! that an aggregate observes and that the effector is compatible with.
 
 use alloc::{
   boxed::Box,

@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle]
-    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 22:0-40:1
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 16:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.effector_lifecycle.EffectorLifecycle where
@@ -73,7 +73,7 @@ inductive event_sourcing.retention_criteria.RetentionCriteria where
   event_sourcing.retention_criteria.RetentionCriteria
 
 /-- [fraktor_persistence_typed_domain::persistence_mode::PersistenceMode]
-    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 26:0-33:1
+    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 18:0-25:1
     Visibility: public -/
 @[discriminant isize]
 inductive persistence_mode.PersistenceMode where

@@ -3,6 +3,7 @@
 uv run --with pyyaml python3 tools/license-headers/check_changed_origins_test.py
 """
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -16,6 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_changed_origins as o  # noqa: E402
 from header_core import apply_header  # noqa: E402
+from notice_render import PEKKO_COMMIT  # noqa: E402
+from origin_decisions import DECISION_HEADER  # noqa: E402
+from original_apache import FIELDS, PROJECT_HEADER  # noqa: E402
 
 LIGHTBEND = "// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>"
 
@@ -81,6 +85,71 @@ class LostNotice(unittest.TestCase):
         git(self.repo, "add", "-N", "crates/a/src/new.rs")
         self.assertIn(("A", None, "crates/a/src/new.rs"), o.changed_rust_files(self.repo, self.base))
         self.assertEqual(self.errors(), [])
+
+
+class ReviewedOriginal(unittest.TestCase):
+    """A file whose Pekko notice was wrong gets the project header only with matching evidence (#3532)."""
+
+    REL = "crates/a/src/effector.rs"
+    BODY = "//! Effector\npub fn x() {}\n"
+    PROJECT = "\n".join(PROJECT_HEADER) + "\n\n" + BODY
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        git(self.repo, "init", "-q")
+        self.path = self.repo / self.REL
+        self.path.parent.mkdir(parents=True)
+        design = self.repo / "docs/design"
+        design.mkdir(parents=True)
+        self.ledger = design / "original-apache.tsv"
+        self.ledger.write_text("\t".join(FIELDS) + "\n", encoding="utf-8")
+        (design / "issue-206-file-origin.tsv").write_text("path\n", encoding="utf-8")
+        (design / "issue-206-origin-decisions.tsv").write_text("\t".join(DECISION_HEADER) + "\n", encoding="utf-8")
+
+    def commit(self, text):
+        self.path.write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "base")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+
+    def register(self, text, rel=REL):
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        row = (rel, digest, "a" * 40, PEKKO_COMMIT, "Local effector.", "No upstream effector.", "none")
+        self.ledger.write_text("\t".join(FIELDS) + "\n" + "\t".join(row) + "\n", encoding="utf-8")
+
+    def errors(self):
+        return o.lost_notice_errors(self.repo, self.base, o.changed_rust_files(self.repo, self.base))
+
+    def test_the_default_notice_gives_way_to_reviewed_evidence(self):
+        self.commit(apply_header(self.BODY, "pekko"))
+        self.path.write_text(self.PROJECT, encoding="utf-8")
+        self.assertIn(f"notice-lost {self.REL}", self.errors()[0])
+        self.register(self.PROJECT)
+        self.assertEqual(self.errors(), [])
+
+    def test_evidence_of_other_bytes_or_another_path_does_not_help(self):
+        self.commit(apply_header(self.BODY, "pekko"))
+        self.path.write_text(self.PROJECT + "pub fn y() {}\n", encoding="utf-8")
+        self.register(self.PROJECT)
+        self.assertIn(f"notice-lost {self.REL}", self.errors()[0])
+        self.path.write_text(self.PROJECT, encoding="utf-8")
+        self.register(self.PROJECT, "crates/a/src/other.rs")
+        self.assertIn(f"notice-lost {self.REL}", self.errors()[0])
+
+    def test_a_notice_of_a_named_source_stays_in_spite_of_evidence(self):
+        self.commit(apply_header(self.BODY, "pekko").replace("2009-2022", "2016-2022"))
+        self.path.write_text(self.PROJECT, encoding="utf-8")
+        self.register(self.PROJECT)
+        self.assertIn(f"notice-lost {self.REL}", self.errors()[0])
+
+    def test_a_pekko_header_never_replaces_the_project_header(self):
+        self.commit(self.PROJECT)
+        self.assertEqual(self.errors(), [])
+        for text in [apply_header(self.BODY, "pekko"), self.BODY]:
+            self.path.write_text(text, encoding="utf-8")
+            self.assertIn(f"original-header-lost {self.REL}", self.errors()[0])
 
 
 class OriginalApacheNotice(unittest.TestCase):

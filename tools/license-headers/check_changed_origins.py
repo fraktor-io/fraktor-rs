@@ -6,6 +6,10 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
 
 - 既存のファイル（変えた・移した）：base のヘッダーにあった原典の表示を、消したり替えたり
   しない。表示を足すのはよい（base の表示の行が、そのままの順で残っていればよい）。
+  ただし、base の表示が既定の Pekko の表示だけで、docs/design/original-apache.tsv に今の内容の証跡が
+  ある自作のファイルは、自作のヘッダーへ直してよい（オーナー決定、#3532）。
+- 自作のファイル：base にあったプロジェクトのヘッダー（IDEO PLUS LLC / The Fraktor Project Authors）を
+  消したり、原典の表示へ替えたりしない（original-header-lost、#3532）。
 - 新しいファイル：分類スクリプトが Pekko 由来と判定し、第三者の表示を求めるなら、ヘッダーに
   その表示があること（C6 の notice-missing と同じ確かめ）。ヘッダーそのものと SPDX は
   `license_headers.py --check --manifest` が見る。
@@ -16,7 +20,7 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
   ディレクトリを移したファイル（`Cargo.toml` の `[package].name` とクレート内相対パスが同じもの、
   #2184）の行は、path だけを新しい path に書き換えてよい（他の列はそのまま）。
 
-帰属の判定の規則は分類スクリプト（案 B の引き継ぎ）と同じものを使う。例外の仕組みは無い。
+帰属の判定の規則は分類スクリプト（案 B の引き継ぎ）と同じものを使う。上の証跡のほかに例外の仕組みは無い。
 落ちたら直すか、表示を替える正当な理由があるならレビュー担当経由でオーナーに上げて決めてもらう。
 
 使い方（リポジトリのルートで）:
@@ -39,7 +43,16 @@ sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from baseline_renames import crate_move_map, moved_crate_source, pure_renames  # noqa: E402
 from header_check import _check_c6  # noqa: E402
-from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header  # noqa: E402
+from header_core import (  # noqa: E402
+    DEFAULT_PEKKO_NOTICE_LINES,
+    EXTERNAL_EXPRESSIONS,
+    SPDX_APACHE,
+    HeaderError,
+    header_notice_lines,
+    parse_header,
+)
+from origin_decisions import DECISIONS_DEFAULT, load_decisions  # noqa: E402
+from original_apache import has_project_header, original_apache, read_evidence  # noqa: E402
 
 ZERO_SHA = "0" * 40
 MANIFEST = "docs/design/issue-206-file-origin.tsv"
@@ -129,8 +142,17 @@ def keeps_lines(before, after):
     return all(any(line == other for other in remaining) for line in before)
 
 
+def is_reviewed_original(text, digest):
+    """original-apache.tsv に今の内容の証跡がある自作のファイルか。"""
+    try:
+        return original_apache(text, digest) == text
+    except HeaderError:
+        return False
+
+
 def lost_notice_errors(repo, base, changes):
     new_to_old_dir = crate_move_map(repo, base)
+    evidence = read_evidence(repo, load_decisions(repo / DECISIONS_DEFAULT))
     errors = []
     for status, old, new in changes:
         predecessors = []
@@ -147,17 +169,21 @@ def lost_notice_errors(repo, base, changes):
                 predecessors.append(candidate)
         if not predecessors:
             continue
-        after = notice_lines((repo / new).read_text(encoding="utf-8", errors="replace"))
+        current = (repo / new).read_text(encoding="utf-8", errors="replace")
+        after = notice_lines(current)
         for pred in predecessors:
             shown = git(repo, "show", f"{base}:{pred}", check=False)
             if shown.returncode != 0:
                 continue
+            moved = "" if pred == new else f"（base では {pred}）"
+            if has_project_header(shown.stdout) and not has_project_header(current):
+                errors.append(f"original-header-lost {new}{moved}: base にあった自作のヘッダーを消したか替えた")
             before = notice_lines(shown.stdout)
-            if not before:
+            if not before or keeps_lines(before, after):
                 continue
-            if not keeps_lines(before, after):
-                moved = "" if pred == new else f"（base では {pred}）"
-                errors.append(f"notice-lost {new}{moved}: base のヘッダーにあった原典の表示を消したか替えた")
+            if before == DEFAULT_PEKKO_NOTICE_LINES and is_reviewed_original(current, evidence.get(new)):
+                continue
+            errors.append(f"notice-lost {new}{moved}: base のヘッダーにあった原典の表示を消したか替えた")
     return errors
 
 

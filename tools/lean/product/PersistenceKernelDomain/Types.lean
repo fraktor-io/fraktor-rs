@@ -49,7 +49,7 @@ structure durable_state_revision.DurableStateRevision where
   raw : Std.U64
 
 /-- [fraktor_persistence_domain::effector::command_decision::CommandDecision]
-    Source: 'crates/persistence/domain/src/effector/command_decision.rs', lines 21:0-30:1
+    Source: 'crates/persistence/domain/src/effector/command_decision.rs', lines 13:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.command_decision.CommandDecision where
@@ -59,7 +59,7 @@ inductive effector.command_decision.CommandDecision where
 | Discard : effector.command_decision.CommandDecision
 
 /-- [fraktor_persistence_domain::effector::effector_event::EffectorEvent]
-    Source: 'crates/persistence/domain/src/effector/effector_event.rs', lines 21:0-32:1
+    Source: 'crates/persistence/domain/src/effector/effector_event.rs', lines 13:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.effector_event.EffectorEvent where
@@ -70,7 +70,7 @@ inductive effector.effector_event.EffectorEvent where
 | Terminated : effector.effector_event.EffectorEvent
 
 /-- [fraktor_persistence_domain::effector::effector_phase::EffectorPhase]
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 24:0-41:1
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 16:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.effector_phase.EffectorPhase where

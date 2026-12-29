@@ -234,7 +234,7 @@ def durable_state_revision.DurableStateRevision.accepts
   | some expected => ok (proposed.raw = expected)
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::INITIAL]
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 45:2-45:71
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 37:2-37:71
     Visibility: public -/
 @[global_simps, irreducible]
 def effector.effector_phase.EffectorPhase.INITIAL
@@ -242,7 +242,7 @@ def effector.effector_phase.EffectorPhase.INITIAL
   effector.effector_phase.EffectorPhase.Recovering false
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_event]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 49:2-62:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 41:2-54:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_event
   (self : effector.effector_phase.EffectorPhase)
@@ -299,7 +299,7 @@ def effector.effector_phase.EffectorPhase.on_event
     | effector.effector_event.EffectorEvent.Terminated => ok none
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_command]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 67:2-79:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 59:2-71:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_command
   (self : effector.effector_phase.EffectorPhase) (stashed : Std.U64)
@@ -329,7 +329,7 @@ def effector.effector_phase.EffectorPhase.on_command
     ok effector.command_decision.CommandDecision.Discard
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_command_with_backlog]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 87:2-118:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 79:2-110:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_command_with_backlog
   (self : effector.effector_phase.EffectorPhase) (stashed : Std.U64)
@@ -385,7 +385,7 @@ def effector.stash_overflow_strategy.StashOverflowStrategy.stops_actor
   | effector.stash_overflow_strategy.StashOverflowStrategy.Reply => ok false
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_stash_overflow]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 123:2-129:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 115:2-121:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_stash_overflow
   (self : effector.effector_phase.EffectorPhase)
@@ -399,7 +399,7 @@ def effector.effector_phase.EffectorPhase.on_stash_overflow
   else ok self
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::classic_stash_capacity]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 134:2-140:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 126:2-132:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.classic_stash_capacity
   (limit : Std.I64) : Result (Option Std.U64) := do

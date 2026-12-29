@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_persistence_typed_domain
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::is_recovering]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 45:2-47:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 39:2-41:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.is_recovering
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -37,7 +37,7 @@ def effector.effector_lifecycle.EffectorLifecycle.is_recovering
   | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::is_running]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 51:2-53:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 45:2-47:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.is_running
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -52,7 +52,7 @@ def effector.effector_lifecycle.EffectorLifecycle.is_running
   | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::is_busy]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 57:2-59:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 51:2-53:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.is_busy
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -73,7 +73,7 @@ def effector.effector_lifecycle.EffectorLifecycle.is_busy
     | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::has_reached_running]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 63:2-68:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 57:2-62:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.has_reached_running
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -100,7 +100,7 @@ def effector.effector_lifecycle.EffectorLifecycle.has_reached_running
     ok reached_running
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::ended]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 72:2-74:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 66:2-68:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.ended
   (self : effector.effector_lifecycle.EffectorLifecycle) :
@@ -111,7 +111,7 @@ def effector.effector_lifecycle.EffectorLifecycle.ended
   ok (effector.effector_lifecycle.EffectorLifecycle.Stopped b)
 
 /-- [fraktor_persistence_typed_domain::effector::effector_lifecycle::{fraktor_persistence_typed_domain::effector::effector_lifecycle::EffectorLifecycle}::catches_teardown_failure]:
-    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 83:2-85:3
+    Source: 'crates/persistence-typed/domain/src/effector/effector_lifecycle.rs', lines 77:2-79:3
     Visibility: public -/
 def effector.effector_lifecycle.EffectorLifecycle.catches_teardown_failure
   (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
@@ -329,7 +329,7 @@ def
            ok (some i)
 
 /-- [fraktor_persistence_typed_domain::persistence_mode::{fraktor_persistence_typed_domain::persistence_mode::PersistenceMode}::writes_journal]:
-    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 38:2-40:3
+    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 30:2-32:3
     Visibility: public -/
 def persistence_mode.PersistenceMode.writes_journal
   (self : persistence_mode.PersistenceMode) : Result Bool := do
@@ -339,7 +339,7 @@ def persistence_mode.PersistenceMode.writes_journal
   | persistence_mode.PersistenceMode.Deferred => ok false
 
 /-- [fraktor_persistence_typed_domain::persistence_mode::{fraktor_persistence_typed_domain::persistence_mode::PersistenceMode}::retains_writes]:
-    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 45:2-47:3
+    Source: 'crates/persistence-typed/domain/src/persistence_mode.rs', lines 37:2-39:3
     Visibility: public -/
 def persistence_mode.PersistenceMode.retains_writes
   (self : persistence_mode.PersistenceMode) : Result Bool := do
