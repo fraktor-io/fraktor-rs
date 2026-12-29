@@ -19,12 +19,12 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use crate::kernel::actor::fsm::FsmLogEntry;
+use crate::kernel::actor::fsm::logging::FsmLogEntry;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
-#[path = "log_reader_test.rs"]
+#[path = "fsm_log_reader_test.rs"]
 mod tests;
 
 /// The entries of a rolling log, oldest first, shared by its handles.

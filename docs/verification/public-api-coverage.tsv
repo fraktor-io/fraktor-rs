@@ -359,10 +359,10 @@ pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTi
 pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout::new(timeout: Duration) -> Self	extension-registration
 pub const fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::registered_by_library(register: RegisterFn) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::new() -> Self	extension-linked-startup
-pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::event(&self) -> &Message	stored-value
-pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::new(state_name: S, state_data: D, event: Message) -> Self	data-value
-pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::state_data(&self) -> &D	stored-value
-pub const fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry::state_name(&self) -> &S	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::logging::FsmLogEntry::event(&self) -> &Message	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::logging::FsmLogEntry::new(state_name: S, state_data: D, event: Message) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::logging::FsmLogEntry::state_data(&self) -> &D	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::fsm::logging::FsmLogEntry::state_name(&self) -> &S	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Debug::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Error::marker(&self) -> Option<&LogMarker>	gap-actor-event
 pub const fn fraktor_actor_kernel::kernel::actor::logging::Info::marker(&self) -> Option<&LogMarker>	gap-actor-event
@@ -3927,8 +3927,6 @@ pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_with_state_timeout<F>
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_data_display(&mut self) where D: fmt::Display	classic-fsm-logging
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_log_depth(&mut self, depth: usize) -> FsmLogReader<S, D> where D: Clone + Sync	classic-fsm-logging
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_state_display(&mut self) where S: fmt::Display	classic-fsm-logging
-pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::get_log(&self) -> Vec<FsmLogEntry<S, D>>	classic-fsm-logging
-pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader::log_depth(&self) -> usize	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::clear_unhandled(mut self) -> Self	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::for_max(mut self, timeout: FsmTimeout) -> Self	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::goto(state: S) -> Self	classic-fsm-transition
@@ -3948,6 +3946,8 @@ pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_single_timer(&se
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration) -> Result<(), ScheduleError>	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration) -> Result<(), ScheduleError>	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::state_name(&self) -> &S	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::fsm::logging::FsmLogReader::get_log(&self) -> Vec<FsmLogEntry<S, D>>	classic-fsm-logging
+pub fn fraktor_actor_kernel::kernel::actor::fsm::logging::FsmLogReader::log_depth(&self) -> usize	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::of<A: 'static>() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_id(self) -> TypeId	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_name(self) -> &'static str	gap-actor-event
@@ -11850,6 +11850,7 @@ pub mod fraktor_actor_kernel::kernel::actor::dispatch_settings	namespace
 pub mod fraktor_actor_kernel::kernel::actor::error	namespace
 pub mod fraktor_actor_kernel::kernel::actor::extension	namespace
 pub mod fraktor_actor_kernel::kernel::actor::fsm	namespace
+pub mod fraktor_actor_kernel::kernel::actor::fsm::logging	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::filter	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::marker	namespace
@@ -12409,8 +12410,6 @@ pub struct fraktor_actor_kernel::kernel::actor::extension::LibraryExtension	gap-
 pub struct fraktor_actor_kernel::kernel::actor::extension::WasmManifest	extension-linked-startup
 pub struct fraktor_actor_kernel::kernel::actor::fsm::CurrentState<S>	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::Fsm<S, D>	classic-fsm-transition
-pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogEntry<S, D>	classic-fsm-logging
-pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmLogReader<S, D>	classic-fsm-logging
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmState<S, D>	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper<F, S, D>	classic-fsm-transform
 pub struct fraktor_actor_kernel::kernel::actor::fsm::FsmView<'a, S>	classic-fsm-transition
@@ -12418,6 +12417,8 @@ pub struct fraktor_actor_kernel::kernel::actor::fsm::StateTimeout	classic-fsm-ti
 pub struct fraktor_actor_kernel::kernel::actor::fsm::SubscribeTransitionCallBack	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::Transition<S>	classic-fsm-transition
 pub struct fraktor_actor_kernel::kernel::actor::fsm::UnsubscribeTransitionCallBack	classic-fsm-transition
+pub struct fraktor_actor_kernel::kernel::actor::fsm::logging::FsmLogEntry<S, D>	classic-fsm-logging
+pub struct fraktor_actor_kernel::kernel::actor::fsm::logging::FsmLogReader<S, D>	classic-fsm-logging
 pub struct fraktor_actor_kernel::kernel::actor::logging::ActorLogClass	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::Debug	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::Error	gap-actor-event
