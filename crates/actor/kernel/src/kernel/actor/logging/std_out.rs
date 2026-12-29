@@ -21,9 +21,9 @@
 //! `org.apache.pekko.event.Logging.DefaultLogger`.
 
 mod default_logger;
-mod logger;
 mod standard_out_logger;
+mod std_out_logger;
 
 pub use default_logger::DefaultLogger;
-pub use logger::StdOutLogger;
 pub use standard_out_logger::StandardOutLogger;
+pub use std_out_logger::StdOutLogger;

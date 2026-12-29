@@ -28,7 +28,7 @@ use crate::kernel::actor::Terminated;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
-#[path = "async_drive_test.rs"]
+#[path = "drive_control_test.rs"]
 mod tests;
 
 /// Requests shutdown of a system driven by [`ActorSystem::drive_async`].

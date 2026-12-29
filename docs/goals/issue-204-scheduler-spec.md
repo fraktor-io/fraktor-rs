@@ -16,7 +16,7 @@ Pekko v2.0.0 の `SchedulerSpec.scala` にある39個のテスト宣言を、固
 
 ## Scheduler の公開契約
 
-`ActorSystem::scheduler()` から単発、固定遅延、固定レートの予約を行う。試験では `Clock` を差し替え、時刻を進めてから配送とコールバックを観測する。固定遅延と固定レートの両方に展開する箇所には、対応する Rust の試験名をその順に示す。 [Scheduler の公開 API](../../crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs)
+`ActorSystem::scheduler()` から単発、固定遅延、固定レートの予約を行う。試験では `Clock` を差し替え、時刻を進めてから配送とコールバックを観測する。固定遅延と固定レートの両方に展開する箇所には、対応する Rust の試験名をその順に示す。 [Scheduler の公開 API](../../crates/actor/kernel/src/kernel/actor/scheduler.rs)
 
 | 原典行 | 観測する契約 | `scheduler_spec.rs` の試験 |
 | --- | --- | --- |

@@ -7,9 +7,9 @@
     "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs",
     "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox/plan.rs",
     "crates/actor/kernel/src/kernel/dispatch/dispatchers.rs",
-    "crates/actor/kernel/src/kernel/actor/dispatch_settings/dispatch_settings_value.rs",
+    "crates/actor/kernel/src/kernel/actor/dispatch_settings.rs",
     "crates/actor/kernel/src/kernel/actor/deploy/deployment_section.rs",
-    "crates/actor/kernel/src/kernel/actor/deploy/deployer_value.rs"
+    "crates/actor/kernel/src/kernel/actor/deploy/deployer.rs"
   ],
   "role": "positive",
   "mode": "fixture",

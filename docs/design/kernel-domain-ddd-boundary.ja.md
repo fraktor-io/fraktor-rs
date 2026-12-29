@@ -294,7 +294,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/actor_ref.rs:57` | `ActorRef` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_selection.rs:55` | `ActorSelection` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_selection/actor_selection_impl.rs:55,133,164` | `SelectionPathElement`、`ActorSelectionMessage`、`ActorSelectionInner` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/actor_system.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/actor/actor_system.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `ActorSystem`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor.rs:159` | `BeforeInstallToken`、`DeliveryToken`、`Actor` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/address.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/all_dead_letters.rs:28` | `AllDeadLetters` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
@@ -303,17 +303,17 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/error/configuration_error.rs:37` | `ConfigurationError` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`error_cause` |
 | `crates/actor/kernel/src/kernel/actor/fsm/current_state.rs:25` | `CurrentState` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
 | `crates/actor/kernel/src/kernel/routing/router_config/custom_router_config.rs:31` | `CustomRouterConfig` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
-| `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_value.rs:31` | `DeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
+| `crates/actor/kernel/src/kernel/actor/dead_letter.rs:47` | `DeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_log_limit.rs:29` | `DeadLetterLogLimit` | VO（判定なし） | kernel 残置 | — | — | — | 設定の列挙で判定を持たない（数え方の判定はランタイムの listener にある）。判定を切り出す Wave で一緒に移す |
-| `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_settings.rs:48` | `DeadLetterSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup_trait` |
+| `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_settings.rs:48` | `DeadLetterSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup` |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_suppression.rs:31` | `DeadLetterSuppression` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letters_shared.rs:67` | `DeadLettersShared` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/death_pact_error.rs:32` | `DeathPactError` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
-| `crates/actor/kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs:29` | `DebugSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup_trait` |
-| `crates/actor/kernel/src/kernel/actor/deploy.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs:29` | `DebugSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup` |
+| `crates/actor/kernel/src/kernel/actor/deploy.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `Deploy`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor/diagnostic_actor_adapter.rs:38` | `DiagnosticActorAdapter` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/diagnostic_actor_logging.rs:40` | `DiagnosticActorLogging` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/actor/kernel/src/kernel/actor/dispatch_settings.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/actor/dispatch_settings.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `DispatchSettings`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor/dropped.rs:33` | `Dropped` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
 | `crates/actor/kernel/src/kernel/actor/extension.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と、マーカートレイト `Extension`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/routing/router_config/from_config.rs:34` | `FromConfig` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
@@ -341,7 +341,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/error/invalid_message_error.rs:31` | `InvalidMessageError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/kill.rs:26` | `Kill` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/actor/kernel/src/kernel/actor/logging.rs:24` | `Mdc` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
-| `crates/actor/kernel/src/kernel/actor/actor_system/configuration/logging_settings.rs:33` | `LoggingSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`log_level`、`setup_trait` |
+| `crates/actor/kernel/src/kernel/actor/actor_system/configuration/logging_settings.rs:33` | `LoggingSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`log_level`、`setup` |
 | `crates/actor/kernel/src/kernel/actor/receive_timeout/not_influence_receive_timeout.rs:27` | `NotInfluenceReceiveTimeout` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/timer/not_influence_receive_timeout_timer_msg.rs:27` | `NotInfluenceReceiveTimeoutTimerMsg` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`not_influence_receive_timeout` |
 | `crates/actor/kernel/src/kernel/actor/poison_pill.rs:30` | `PoisonPill` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`dead_letter_suppression` |
@@ -356,9 +356,9 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/actor_selection/resolve_one_error.rs:38` | `ResolveOneError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/actor_selection/resolve_one_future.rs:40` | `ResolveOneFuture` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_identity`、`actor_ref`、`actor_selection`、`ask_error`ほか |
 | `crates/actor/kernel/src/kernel/routing/router_config.rs:49` | `RouterConfig` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/scheduler.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/actor/scheduler.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `Scheduler`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor/actor_system/configuration/scheduler_settings.rs:40` | `SchedulerSettings` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。`check_max_delay` の判定を持つ。判断 B が通れば候補（定理案：`max_delay_rejects_over_wheel_span`） |
-| `crates/actor/kernel/src/kernel/actor/setup.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/actor/kernel/src/kernel/actor/setup.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線と `Setup`。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor/shared_trampoline.rs:36` | `SharedTrampoline`、`SharedState`、`SharedGuard` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/actor/kernel/src/kernel/actor/error/stash_overflow_error.rs:35` | `StashOverflowError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/fsm/state_timeout.rs:24` | `StateTimeout` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
@@ -414,8 +414,8 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs:1` | — | 配線 | kernel 残置 | — | — | — | 項目を持たない |
 | `crates/actor/kernel/src/kernel/actor/actor_system/guardians.rs:1` | — | 配線 | kernel 残置 | — | — | — | 項目を持たない |
 | `crates/actor/kernel/src/kernel/actor/actor_system/selection.rs:1` | — | 配線 | kernel 残置 | — | — | — | 項目を持たない |
-| `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:92` | `ActorSystem` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/actor/actor_system/async_drive.rs:32` | `DriveControl`、`DriveTurn`、`DrivenSystem` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、Future/Waker、閉包を保持 |
+| `crates/actor/kernel/src/kernel/actor/actor_system.rs:126` | `ActorSystem` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/actor/actor_system/drive_control.rs:32` | `DriveControl`、`DriveTurn`、`DrivenSystem` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、Future/Waker、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/actor_system/configuration/log_configuration.rs:1` | — | 配線 | kernel 残置 | — | — | — | 項目を持たない |
 | `crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/actor_system_terminate_reason.rs:26` | `ActorSystemTerminateReason` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`reason` |
@@ -436,15 +436,15 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/task/registry.rs:36` | `TaskRegistry`、`Registered` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/task/termination_watcher.rs:39` | `Waiting`、`Waiter`、`Watched`、`TerminationWatcher` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、Future/Waker、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/unknown_reason.rs:26` | `UnknownReason` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`reason` |
-| `crates/actor/kernel/src/kernel/actor/actor_system/configuration/fatal_error_settings.rs:32` | `FatalErrorSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup_trait` |
+| `crates/actor/kernel/src/kernel/actor/actor_system/configuration/fatal_error_settings.rs:32` | `FatalErrorSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup` |
 | `crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs:32` | `InvalidActorSystemNameError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/actor/kernel/src/kernel/actor/actor_system/logger_start_tests.rs:43` | `StartingLogger` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_test/logger_start_tests.rs:43` | `StartingLogger` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_system/platform.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/actor/kernel/src/kernel/actor/actor_system/pre_restart_exception_tests.rs:56` | `RecordedError`、`RecordedErrors`、`RecordingSink`、`Guardian`、`Escalating`、`Failing`、`AllForOneGuardian`、`Leaf`、`RefusingHookParent`、`FailingPreRestartSibling` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_test/pre_restart_exception_tests.rs:52` | `RecordedError`、`RecordedErrors`、`RecordingSink`、`Guardian`、`Escalating`、`Failing`、`AllForOneGuardian`、`Leaf`、`RefusingHookParent`、`FailingPreRestartSibling` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_system/rejected_execution_error.rs:32` | `RejectedExecutionError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値 |
 | `crates/actor/kernel/src/kernel/actor/actor_system/configuration/settings.rs:50` | `Settings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_system_setup` |
 | `crates/actor/kernel/src/kernel/actor/actor_system/blocking/signal_waker.rs:31` | `SignalWaker` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/actor_system/stage4b_tests.rs:60` | `Log`、`RecordedEvent`、`RecordedEvents`、`Worker`、`Parent`、`LateStarter`、`WaitsForItsChild`、`Leaf`、`KeepsItsChild`、`CreatesFromPreRestart`、`FailsPostRestart`、`RecordingSink` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/actor/kernel/src/kernel/actor/actor_system/actor_system_test/stage4b_tests.rs:56` | `Log`、`RecordedEvent`、`RecordedEvents`、`Worker`、`Parent`、`LateStarter`、`WaitsForItsChild`、`Leaf`、`KeepsItsChild`、`CreatesFromPreRestart`、`FailsPostRestart`、`RecordingSink` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_system/system_platform.rs:32` | `SystemPlatform` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/actor_system/system_uid.rs:32` | `SystemUid` | ランタイム機構 | kernel 残置 | — | — | — | `draw` が乱数源を読む（外部環境）。値そのものは `i64` の包みで判定を持たない |
 | `crates/actor/kernel/src/kernel/actor/actor_system/termination/terminate_and_run.rs:1` | — | 配線 | kernel 残置 | — | — | — | 項目を持たない |
@@ -471,9 +471,9 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/deploy/custom_router_registry.rs:28` | `RouterFactory`、`CustomRouterRegistry` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/deploy/default_resizer.rs:40` | `DefaultResizer` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`mailbox_status`、`resizer`、`routee` |
 | `crates/actor/kernel/src/kernel/actor/deploy/deploy_error.rs:31` | `DeployError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/actor/kernel/src/kernel/actor/deploy/deploy_value.rs:40` | `Deploy` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/actor/kernel/src/kernel/actor/deploy.rs:83` | `Deploy` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/actor/deploy/deployed_router.rs:35` | `DeployedRouter` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/deploy/deployer_value.rs:60` | `Deployer` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`custom_router_registry`、`default_resizer`、`deploy_value`、`deployed_router`ほか |
+| `crates/actor/kernel/src/kernel/actor/deploy/deployer.rs:60` | `Deployer` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`custom_router_registry`、`default_resizer`、`deploy`、`deployed_router`ほか |
 | `crates/actor/kernel/src/kernel/actor/deploy/deployment_section.rs:37` | `DeploymentSection` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/actor/kernel/src/kernel/actor/deploy/group_kind.rs:26` | `GroupKind` | VO（判定なし） | kernel 残置 | — | — | — | 設定の種類を並べた列挙で判定を持たない。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/actor/deploy/number_of_instances.rs:30` | `NumberOfInstances` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
@@ -487,7 +487,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/capacity_limit.rs:28` | `CapacityLimit` | VO | 移設対象 W5 | `fraktor_actor_domain::dispatch::capacity_limit` | fraktor-actor-kernel、fraktor-actor | 新規 DispatchSettings：`from_count_zero_is_unlimited`・`bound_of_from_count_positive`・`allows_iff_below_bound`・`unlimited_allows_all` | 核の切り出し（公開型） |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/dispatch_resolution_error.rs:29` | `DispatchResolutionError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/actor/kernel/src/kernel/actor/dispatch_settings/dispatch_settings_value.rs:77` | `DispatchSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`mailbox_kind`、`setup_trait` |
+| `crates/actor/kernel/src/kernel/actor/dispatch_settings.rs:98` | `DispatchSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`mailbox_kind`、`setup` |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_definition.rs:30` | `MailboxDefinition` | VO（判定なし） | kernel 残置 | — | — | — | コンストラクタだけで判定を持たない。容量の判定は `CapacityLimit` にある。判定を切り出す Wave で一緒に移す |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_kind.rs:31` | `MailboxKind` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/dispatch_settings/mailbox_requirement.rs:26` | `MailboxRequirement` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。要求と提供の照合の判定を持つ。判断 B が通れば `MailboxSemantics` と一緒に候補 |
@@ -503,7 +503,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/extension/extension_id.rs:34` | `ExtensionId` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/extension/extension_startup.rs:27` | `RegisterStep`、`ExtensionStartup` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/extension.rs:65` | `Extension` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:59` | `RegisterFn`、`LibraryExtension` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_system_value` |
+| `crates/actor/kernel/src/kernel/actor/extension/library_extension.rs:59` | `RegisterFn`、`LibraryExtension` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_system` |
 
 ### 8.10 `kernel/actor/logging`（26 ファイル）
 
@@ -527,13 +527,13 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/logging/logger_initialization_error.rs:31` | `LoggerInitializationError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_initialized.rs:25` | `LoggerInitialized` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor`、`default_logger`、`props` |
-| `crates/actor/kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`logger_spec`、`setup_trait` |
+| `crates/actor/kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`logger_spec`、`setup` |
 | `crates/actor/kernel/src/kernel/actor/logging/filter/logging_filter.rs:34` | `LoggingFilter` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/logging/filter/logging_filter_setup.rs:27` | `Factory`、`LoggingFilterSetup` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/actor/logging/logging_receive.rs:48` | `LoggingReceive` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/logging/mdc_value.rs:26` | `Value`、`Comparison`、`MdcValue` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/logging/std_out/standard_out_logger.rs:43` | `StandardOutLogger` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/logging/std_out/logger.rs:45` | `StdOutLogger` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
+| `crates/actor/kernel/src/kernel/actor/logging/std_out/std_out_logger.rs:45` | `StdOutLogger` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/logging/warning.rs:40` | `Warning` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`failure_cause`、`log_event`、`log_level` |
 
 ### 8.11 `kernel/actor/scheduler`（16 ファイル）
@@ -552,7 +552,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/scheduler/round_up.rs:1` | 関数のみ | ドメインサービス候補 | 要オーナー判断 E | `fraktor_actor_domain::scheduler::tick_duration（VO 化した場合）` | fraktor-actor-kernel | RoundUp（抽出元を kernel-domain へ）：`round_up_spec`・`ceil_bounds` | どの型にも属さない自由関数（6.1 節） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/schedule_error.rs:28` | `ScheduleError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_task.rs:27` | `SchedulerTask` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
-| `crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs:35` | `Scheduler` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
+| `crates/actor/kernel/src/kernel/actor/scheduler.rs:74` | `Scheduler` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/task_executor.rs:25` | `TaskExecutor` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/scheduler/task_holder.rs:41` | `TaskHolder` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/scheduler/wheel_state.rs:33` | `WheelState` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
@@ -563,7 +563,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/actor/setup/actor_system_setup.rs:37` | `ActorSystemSetup` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/actor/setup/bootstrap_setup.rs:41` | `BootstrapSetup` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/setup/setup_trait.rs:33` | `Setup` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
+| `crates/actor/kernel/src/kernel/actor/setup.rs:46` | `Setup` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 
 ### 8.13 `kernel/actor/supervision`（13 ファイル）
 
@@ -666,9 +666,9 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/dispatch/acquire_cell.rs:23` | `AcquireCell` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/actor/kernel/src/kernel/dispatch/blocking_bounded_queue.rs:42` | `RoomSignal`、`Held`、`BlockingBoundedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/dispatch/message_queue/bounded_control_aware.rs:44` | `BoundedControlAwareQueue`、`Queues` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/dispatch/message_queue/bounded_priority.rs:51` | `BoundedPriorityQueue`、`PrioritizedEnvelope` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
-| `crates/actor/kernel/src/kernel/dispatch/message_queue/bounded.rs:35` | `BoundedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
+| `crates/actor/kernel/src/kernel/dispatch/message_queue/bounded_control_aware_queue.rs:44` | `BoundedControlAwareQueue`、`Queues` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/dispatch/message_queue/bounded_priority_queue.rs:51` | `BoundedPriorityQueue`、`PrioritizedEnvelope` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/dispatch/message_queue/bounded_queue.rs:35` | `BoundedQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/dispatch/calling_thread_lock.rs:28` | `CallingThreadLock` | ランタイム機構 | kernel 残置 | — | — | — | アトミック |
 | `crates/actor/kernel/src/kernel/dispatch/calling_thread_runner.rs:26` | `CallingThreadRunner` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/dispatch/cause_origin.rs:26` | `CauseOrigin` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |

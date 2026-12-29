@@ -19,7 +19,7 @@
 //! default dead-letter listener and its `watching` record are not left for
 //! the next driver.
 //!
-//! The file is a submodule of `actor_system_value_test` so it can read the
+//! The file is a submodule of `actor_system_test` so it can read the
 //! executor through the private `executor` field.
 
 use alloc::vec;

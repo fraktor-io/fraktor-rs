@@ -3685,7 +3685,7 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with same-thread dispatcher as executor with blocking"
-      reason: "原典 L235-256。CallingThreadDispatcher を直接実行し、BlockContext でバッチを掃き出す機構を除外する。TestActorRef が同期配送用の dispatcher を選ぶことは crates/actor/testkit/tests/test_actor_ref_spec.rs:734 sets_calling_thread_dispatcher で確認する。#1508 のインライン実行器は既定 dispatcher にタスクを順に引き渡す。#2145 の crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs:710-719 も既定 dispatcher に一般のタスクを渡す。これらの経路は Scala の BlockContext を持たない。"
+      reason: "原典 L235-256。CallingThreadDispatcher を直接実行し、BlockContext でバッチを掃き出す機構を除外する。TestActorRef が同期配送用の dispatcher を選ぶことは crates/actor/testkit/tests/test_actor_ref_spec.rs:734 sets_calling_thread_dispatcher で確認する。#1508 のインライン実行器は既定 dispatcher にタスクを順に引き渡す。#2145 の crates/actor/kernel/src/kernel/actor/actor_system.rs:744-753 も既定 dispatcher に一般のタスクを渡す。これらの経路は Scala の BlockContext を持たない。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
   rust:

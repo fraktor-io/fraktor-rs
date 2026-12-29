@@ -285,7 +285,7 @@ scenarios:
     quint_actions: [deploy_fallback_contract::parseSection]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:
-      - crates/actor/kernel/src/kernel/actor/deploy/deployer_value_test.rs::a_users_router_is_given_the_resizer_enabled_when_the_section_holds_it
+      - crates/actor/kernel/src/kernel/actor/deploy/deployer_test.rs::a_users_router_is_given_the_resizer_enabled_when_the_section_holds_it
       - crates/actor/kernel/src/kernel/actor/props_test.rs::the_exploring_resizer_is_enabled_only_by_enabled_on
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:270-305

@@ -172,7 +172,7 @@ B2 の前例は fraktor の中にすでにある。`EventStream` は、Pekko の
 
 ### 2.4 設定（`reference.conf` に当たるもの）
 
-`SerializationSettings` は `Setup` として `ActorSystemSetup` に載せる（`crates/actor/kernel/src/kernel/actor/setup/setup_trait.rs:33`、`actor_system_setup.rs:65`）。`Default` は `reference.conf` の値である。
+`SerializationSettings` は `Setup` として `ActorSystemSetup` に載せる（`crates/actor/kernel/src/kernel/actor/setup.rs:46`、`actor_system_setup.rs:65`）。`Default` は `reference.conf` の値である。
 
 | 原典の設定 | Rust の欄と既定値 |
 |:---|:---|

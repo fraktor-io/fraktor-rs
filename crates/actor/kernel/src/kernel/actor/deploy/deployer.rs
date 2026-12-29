@@ -24,9 +24,9 @@ use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
   custom_router_registry::CustomRouterRegistry, default_resizer::DefaultResizer, deploy_error::DeployError,
-  deploy_value::Deploy, deployed_resizer::DeployedResizer, deployed_router::DeployedRouter,
-  deployment_section::DeploymentSection, group_kind::GroupKind, number_of_instances::NumberOfInstances,
-  resizer_section::ResizerSection, router_selection::RouterSelection,
+  deployed_resizer::DeployedResizer, deployed_router::DeployedRouter, deployment_section::DeploymentSection,
+  group_kind::GroupKind, number_of_instances::NumberOfInstances, resizer_section::ResizerSection,
+  router_selection::RouterSelection, Deploy,
 };
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::error::InvalidActorNameError;
@@ -38,7 +38,7 @@ use crate::kernel::routing::DefaultOptimalSizeExploringResizer;
 use alloc::format;
 
 #[cfg(test)]
-#[path = "deployer_value_test.rs"]
+#[path = "deployer_test.rs"]
 mod tests;
 
 /// The deployer: the deployments of a system, read from typed

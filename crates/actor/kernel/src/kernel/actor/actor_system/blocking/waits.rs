@@ -17,9 +17,9 @@
 //! The blocking waits of an actor system: a context that drives the system
 //! while it waits, and `close`.
 
-use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
 use crate::kernel::actor::actor_system::blocking::{TerminationWaitError, WaitDeadline};
 use crate::kernel::actor::actor_system::coordinated_shutdown::settings::CoordinatedShutdownSettings;
+use crate::kernel::actor::actor_system::ActorSystem;
 
 impl ActorSystem {
   /// Lets the blocking waits of the calling context drive this system.

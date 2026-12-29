@@ -29,7 +29,7 @@ use crate::kernel::{
 };
 
 #[cfg(test)]
-#[path = "bounded_priority_test.rs"]
+#[path = "bounded_priority_queue_test.rs"]
 mod tests;
 
 /// The message queue of Pekko's `BoundedPriorityMailbox` and
