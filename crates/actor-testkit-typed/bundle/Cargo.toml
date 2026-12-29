@@ -231,6 +231,34 @@ path = "tests/reliable_delivery_spec.rs"
 name = "reliable_delivery_random_spec"
 path = "tests/reliable_delivery_random_spec.rs"
 
+[[test]]
+name = "dispatcher_selector_test"
+path = "tests/dispatcher_selector_test.rs"
+
+[[test]]
+name = "dispatchers_doc_test"
+path = "tests/dispatchers_doc_test.rs"
+
+[[test]]
+name = "extension_doc_test"
+path = "tests/extension_doc_test.rs"
+
+[[test]]
+name = "mailbox_selector_test"
+path = "tests/mailbox_selector_test.rs"
+
+[[test]]
+name = "receptionist_api_test"
+path = "tests/receptionist_api_test.rs"
+
+[[test]]
+name = "scheduler_test"
+path = "tests/scheduler_test.rs"
+
+[[test]]
+name = "supervision_compile_only_test"
+path = "tests/supervision_compile_only_test.rs"
+
 # Defines #[global_allocator], so it needs a binary of its own.
 [[test]]
 name = "hot_path_counts"

@@ -8679,10 +8679,10 @@ nodes:
     module: actor-typed-tests
     class: DispatcherSelectorTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles three selector factory calls (DispatcherSelectorTest.java:20-22). The port is one test that spawns an actor with each selector and reads the dispatcher from the name of its thread.'
   needs:
     testkit: []
     premise_flags: []
@@ -8690,14 +8690,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/dispatcher_selector_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/DispatchersDocSpec.scala
   name: actor-typed-tests:DispatchersDocSpec
   kind: test
@@ -8733,10 +8734,10 @@ nodes:
     module: actor-typed-tests
     class: DispatchersDocTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles its two methods (DispatchersDocTest.java:22-54). The port runs each in an actor and reads the dispatcher of every child from the name of its thread, and the special mailbox from the message that it drops.'
   needs:
     testkit: []
     premise_flags: []
@@ -8745,14 +8746,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/dispatchers_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala
   name: actor-typed-tests:DurableProducerControllerSpec
   kind: test
@@ -9003,10 +9005,10 @@ nodes:
     module: actor-typed-tests
     class: ExtensionDocTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles usage and checkScalaExtension (ExtensionDocTest.java:79-94). The port runs both on a real system; the sample connection records its query where upstream throws.'
   needs:
     testkit: []
     premise_flags: []
@@ -9015,14 +9017,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/extension_doc_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ExtensionsSpec.scala
   name: actor-typed-tests:ExtensionsSpec
   kind: test
@@ -9775,10 +9778,10 @@ nodes:
     module: actor-typed-tests
     class: MailboxSelectorTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles three selector factory calls (MailboxSelectorTest.java:20-22). The port is one test that spawns an actor with each selector and observes how many messages its mailbox holds.'
   needs:
     testkit: []
     premise_flags: []
@@ -9786,14 +9789,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/mailbox_selector_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/MessageAdapterSpec.scala
   name: actor-typed-tests:MessageAdapterSpec
   kind: test
@@ -10248,10 +10252,10 @@ nodes:
     module: actor-typed-tests
     class: ReceptionistApiTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles compileOnlyApiTest (ReceptionistApiTest.java:26-121). The port makes the same calls on a real system. Upstream registers a reference that is a subscriber already, which the receptionist of Pekko refuses at run time (LocalReceptionist.scala:187-188, 225-226), so the service is an adapter of its own, as in receptionist_api_spec.rs.'
   needs:
     testkit: []
     premise_flags: []
@@ -10260,14 +10264,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/receptionist_api_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/ReliableDeliveryRandomSpec.scala
   name: actor-typed-tests:ReliableDeliveryRandomSpec
   kind: test
@@ -10548,10 +10553,10 @@ nodes:
     module: actor-typed-tests
     class: SchedulerTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles compileOnly (SchedulerTest.java:20-34). The port runs the same calls under ManualTime and counts the log lines of the scheduled closures.'
   needs:
     testkit: []
     premise_flags: []
@@ -10559,14 +10564,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/scheduler_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/receptionist/ServiceKeySerializationSpec.scala
   name: actor-typed-tests:ServiceKeySerializationSpec
   kind: test
@@ -10879,10 +10885,10 @@ nodes:
     module: actor-typed-tests
     class: SupervisionCompileOnlyTest
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Upstream only compiles Counter, supervision, parent, parent2 and prerestartBehavior (SupervisionCompileOnlyTest.java:22-188). The port is one test for each, which makes the behavior fail and observes what its strategy does.'
   needs:
     testkit: ['receive-message']
     premise_flags: []
@@ -10891,14 +10897,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/supervision_compile_only_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala
   name: actor-typed-tests:SupervisionSpec
   kind: test
