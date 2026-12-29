@@ -93,9 +93,11 @@ fn elements<M: Send + 'static>(element: impl Fn(M) -> Option<String> + Send + Sy
   })
 }
 
-/// Checks the strategy before the constructors of the sources, which panic (`Source.scala:759`).
+/// Refuses a strategy that the constructors of the sources would answer with a panic (`Source.scala:759`).
+///
+/// The verdict is [`fits_actor_ref_source`](fraktor_stream_domain::buffering::OverflowStrategyKind::fits_actor_ref_source).
 fn require_no_backpressure(overflow_strategy: OverflowStrategy) -> Result<(), StreamError> {
-  if overflow_strategy == OverflowStrategy::Backpressure {
+  if !overflow_strategy.kind().fits_actor_ref_source() {
     let error = IllegalArgumentError::requirement_failed("Backpressure overflowStrategy not supported");
     return Err(StreamError::from_error(error));
   }

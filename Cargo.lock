@@ -604,6 +604,7 @@ dependencies = [
  "fraktor-remote-port",
  "fraktor-remote-testkit",
  "fraktor-stream",
+ "fraktor-stream-domain",
  "fraktor-stream-kernel",
  "fraktor-stream-port",
  "fraktor-stream-typed",

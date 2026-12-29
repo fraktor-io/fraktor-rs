@@ -90,6 +90,7 @@ std = [
   "dep:fraktor-persistence-port",
   "dep:fraktor-persistence-typed-kernel",
   "dep:fraktor-stream",
+  "dep:fraktor-stream-domain",
   "dep:fraktor-stream-kernel",
   "dep:fraktor-stream-port",
   "dep:fraktor-stream-typed-kernel",
@@ -111,6 +112,7 @@ fraktor-edge-port = { path = "../crates/edge/port", optional = true }
 fraktor-persistence-port = { path = "../crates/persistence/port", optional = true }
 fraktor-persistence-typed-kernel = { path = "../crates/persistence-typed/kernel", optional = true }
 fraktor-stream = { path = "../crates/stream/bundle", optional = true }
+fraktor-stream-domain = { path = "../crates/stream/domain", optional = true }
 fraktor-stream-kernel = { path = "../crates/stream/kernel", optional = true }
 fraktor-stream-port = { path = "../crates/stream/port", optional = true }
 fraktor-stream-typed-kernel = { path = "../crates/stream-typed/kernel", optional = true }

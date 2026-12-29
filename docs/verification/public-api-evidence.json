@@ -6666,7 +6666,8 @@
       "tools/lean/product/StreamStage9/Proofs.lean#completing_never_accepts_elements",
       "tools/lean/product/StreamStage9/Proofs.lean#enqueue_only_below_max_buffer",
       "tools/lean/product/StreamStage9/Proofs.lean#zero_buffer_never_enqueues",
-      "tools/lean/product/StreamStage9/Proofs.lean#fail_strategies_never_drop"
+      "tools/lean/product/StreamStage9/Proofs.lean#fail_strategies_never_drop",
+      "tools/lean/product/StreamDomain/OverflowStrategy.lean#actor_ref_source_refuses_only_backpressure"
     ],
     "mbt": [
       "stream-actor-ref-source"
