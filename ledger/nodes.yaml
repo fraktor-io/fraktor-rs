@@ -8536,10 +8536,13 @@ nodes:
     module: actor-typed-tests
     class: ClassicWatchingTypedTest
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      The 2 original cases are ported and pass. The classic actor spawns its typed child while it is constructed
+      (Props::with_context), as the Java field initializer does. The conversion case has no assertion in Java; the
+      port also checks the name of the typed view.
   needs:
     testkit: ['test-kit', 'test-probe', 'expect-terminated']
     premise_flags: []
@@ -8549,14 +8552,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/classic_watching_typed_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/ConsumerControllerSpec.scala
   name: actor-typed-tests:ConsumerControllerSpec
   kind: test
@@ -11094,10 +11098,12 @@ nodes:
     module: actor-typed-tests
     class: TypedWatchingClassicTest
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: >-
+      The 1 original case is ported and passes. ActorRef::narrow with From<Pong> stands for the subtyping of Pong
+      and Command.
   needs:
     testkit: ['test-kit', 'expect-terminated']
     premise_flags: []
@@ -11107,14 +11113,15 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor-testkit-typed/bundle/tests/typed_watching_classic_test.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala
   name: actor-typed-tests:WatchSpec
   kind: test
