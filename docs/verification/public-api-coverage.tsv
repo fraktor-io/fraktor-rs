@@ -1202,6 +1202,7 @@ pub const fn fraktor_remote_domain::envelope_header::ProtoKey::new(field: u32, w
 pub const fn fraktor_remote_domain::envelope_header::ProtoKey::wire_type(self) -> WireType	stored-value
 pub const fn fraktor_remote_domain::envelope_header::WireType::bits(self) -> u64	remote-protobuf-wire-type
 pub const fn fraktor_remote_domain::envelope_header::WireType::from_bits(bits: u64) -> Option<Self>	remote-protobuf-wire-type
+pub const fn fraktor_remote_domain::failure_detector::HeartbeatIntervalVerdict::of(available: bool, has_event_stream: bool, interval_ms: u64, acceptable_pause_ms: u128) -> Self	remote-heartbeat-interval-verdict
 pub const fn fraktor_remote_domain::flush::OwedAcks::after_ack(self) -> Option<Self>	remote-owed-acks
 pub const fn fraktor_remote_domain::flush::OwedAcks::count(self) -> u32	remote-owed-acks
 pub const fn fraktor_remote_domain::flush::OwedAcks::new(count: u32) -> Self	remote-owed-acks
@@ -2948,6 +2949,7 @@ pub enum fraktor_remote_domain::compression_table::TableSlot	data-value
 pub enum fraktor_remote_domain::envelope_header::ControlManifest	data-value
 pub enum fraktor_remote_domain::envelope_header::EnvelopeHeaderError	data-value
 pub enum fraktor_remote_domain::envelope_header::WireType	data-value
+pub enum fraktor_remote_domain::failure_detector::HeartbeatIntervalVerdict	remote-heartbeat-interval-verdict
 pub enum fraktor_remote_domain::framing::FrameLengthError	data-value
 pub enum fraktor_remote_domain::framing::StreamId	data-value
 pub enum fraktor_remote_domain::handshake::CallbackAction	remote-handshake-phase
@@ -10628,6 +10630,9 @@ pub fraktor_remote_domain::envelope_header::WireType::Fixed64	data-value
 pub fraktor_remote_domain::envelope_header::WireType::LengthDelimited	data-value
 pub fraktor_remote_domain::envelope_header::WireType::StartGroup	remote-handshake-admission
 pub fraktor_remote_domain::envelope_header::WireType::Varint	data-value
+pub fraktor_remote_domain::failure_detector::HeartbeatIntervalVerdict::Excluded	data-value
+pub fraktor_remote_domain::failure_detector::HeartbeatIntervalVerdict::Recorded	data-value
+pub fraktor_remote_domain::failure_detector::HeartbeatIntervalVerdict::RecordedWithWarning	data-value
 pub fraktor_remote_domain::framing::FrameLengthError::Negative	data-value
 pub fraktor_remote_domain::framing::FrameLengthError::TooLarge	data-value
 pub fraktor_remote_domain::framing::StreamId::Control	data-value
@@ -12056,6 +12061,7 @@ pub mod fraktor_remote_domain::artery_handshake_stage	remote-artery-handshake-st
 pub mod fraktor_remote_domain::association_state	remote-association-state
 pub mod fraktor_remote_domain::compression_table	namespace
 pub mod fraktor_remote_domain::envelope_header	namespace
+pub mod fraktor_remote_domain::failure_detector	namespace
 pub mod fraktor_remote_domain::flush	namespace
 pub mod fraktor_remote_domain::framing	namespace
 pub mod fraktor_remote_domain::handshake	namespace

@@ -63,6 +63,7 @@ specifications under `crates/remote/kernel/specs/`:
 | `entry_match_decide_spec` | `remote_instruments.qnt` | `receive`, `metadataReachesItsReader` |
 | `owed_acks_after_ack_none_iff`, `owed_acks_after_ack_some` | `remote_flush_on_shutdown_contract.qnt` | `ack`, `flushedMeansAcknowledged` |
 | `firing_verdict_stale_iff`, `firing_verdict_last_iff`, `firing_verdict_repeats_iff` | `remote_timer_contract.qnt` | `handle`, `noScheduleRunsAfterItWasGivenUp`, `singleShotTimerFreesItsKey` |
+| `heartbeat_interval_verdict_spec`, `heartbeat_interval_excluded_iff`, `heartbeat_interval_warns_iff`, `heartbeat_interval_recorded_iff`, `warning_limit_bounds`, `heartbeat_interval_short_pause_always_warns` | `remote_failure_detector_registry_contract.qnt` (`PhiAccrualFailureDetector.scala:152-180`) | `recordedBy`, `warningsOf`, `warnsOfEveryLongRecordedInterval` |
 | `class_standing_is_allowed_iff` | `remote_protobuf_serializer_contract.qnt` | `isAllowed` |
 | `parse_verdict_parses_iff`, `parse_verdict_not_allowed_iff`, `parse_verdict_no_parser_iff`, `parse_verdict_no_manifest_iff`, `parse_verdict_unknown_class_iff` | `remote_protobuf_serializer_contract.qnt` | `readWith`, `readNamed`, `parsersReadOnlyAllowedClasses`, `onlyStrangersAreRefused` |
 | `throwable_verdict_rebuilt_iff`, `throwable_verdict_rebuilt_with_cause_iff`, `throwable_verdict_replaced_under_no_name_iff`, `throwable_verdict_replaced_under_its_name_iff` | `remote_throwable_contract.qnt` (`ThrowableSupport.scala:72-110`) | `rebuiltFrom`, `replacedBy`, `onlyBoundClassesAreRebuilt`, `replacementsHideUnboundClasses` |
@@ -2464,6 +2465,65 @@ theorem firing_verdict_repeats_iff (active : Option U64) (fired : U64) (repeatin
   cases active with
   | none => simp
   | some id => by_cases h : id = fired <;> cases repeating <;> simp [h]
+
+/-- The least interval that `recordInterval` warns of: `acceptableHeartbeatPauseMillis / 3 * 2` on whole
+milliseconds (`PhiAccrualFailureDetector.scala:171`). -/
+def warningLimit (pause : Nat) : Nat := pause / 3 * 2
+
+/- Informal: every interval gets the verdict of `heartbeat` and `recordInterval`, whatever the four inputs
+are, and the calculation of the limit cannot overflow (`PhiAccrualFailureDetector.scala:152-180`). -/
+theorem heartbeat_interval_verdict_spec (available stream : Bool) (interval : U64) (pause : U128) :
+    failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.of available stream interval pause =
+      ok (if available = false then .Excluded
+        else if stream = true ∧ warningLimit pause.val ≤ interval.val then .RecordedWithWarning
+        else .Recorded) := by
+  unfold failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.of warningLimit
+  obtain ⟨third, hthird, hthird_val⟩ := ok_of_spec (U128.div_spec pause (y := 3#u128) (by scalar_tac))
+  obtain ⟨limit, hlimit, hlimit_val⟩ := ok_of_spec (U128.mul_spec (x := third) (y := 2#u128) (by scalar_tac))
+  have hlimit_nat : limit.val = pause.val / 3 * 2 := by scalar_tac
+  cases available <;> cases stream <;> simp [lift, hthird, hlimit, hlimit_nat]
+  split <;> rfl
+
+/- Informal: only the interval that ends an outage stays out of the history
+(`PhiAccrualFailureDetector.scala:155-159`). -/
+theorem heartbeat_interval_excluded_iff (available stream : Bool) (interval : U64) (pause : U128) :
+    failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.of available stream interval pause =
+      ok .Excluded ↔ available = false := by
+  rw [heartbeat_interval_verdict_spec]
+  cases available <;> simp
+  split <;> simp
+
+/- Informal: a warning needs an available resource, an event stream, and an interval of at least the limit
+(`PhiAccrualFailureDetector.scala:156,171`). -/
+theorem heartbeat_interval_warns_iff (available stream : Bool) (interval : U64) (pause : U128) :
+    failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.of available stream interval pause =
+      ok .RecordedWithWarning ↔
+        available = true ∧ stream = true ∧ pause.val / 3 * 2 ≤ interval.val := by
+  rw [heartbeat_interval_verdict_spec]
+  cases available <;> cases stream <;> simp [warningLimit]
+
+/- Informal: an available resource without a warning still has its interval recorded
+(`PhiAccrualFailureDetector.scala:156-157,179`). -/
+theorem heartbeat_interval_recorded_iff (available stream : Bool) (interval : U64) (pause : U128) :
+    failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.of available stream interval pause =
+      ok .Recorded ↔ available = true ∧ (stream = false ∨ interval.val < pause.val / 3 * 2) := by
+  rw [heartbeat_interval_verdict_spec]
+  cases available <;> cases stream <;> simp [warningLimit]
+
+/- Informal: the division comes first, so the limit is even, is never above two thirds of the pause, and misses
+them by less than two milliseconds (`PhiAccrualFailureDetector.scala:171`). -/
+theorem warning_limit_bounds (pause : Nat) :
+    warningLimit pause % 2 = 0 ∧ 3 * warningLimit pause ≤ 2 * pause ∧ 2 * pause < 3 * warningLimit pause + 6 := by
+  unfold warningLimit
+  refine ⟨by simp, ?_, ?_⟩ <;> scalar_tac
+
+/- Informal: with a pause below three milliseconds every recorded interval warns, even one of zero
+(`PhiAccrualFailureDetector.scala:171`). -/
+theorem heartbeat_interval_short_pause_always_warns (interval : U64) (pause : U128) (short : pause.val < 3) :
+    failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.of true true interval pause =
+      ok .RecordedWithWarning := by
+  rw [heartbeat_interval_warns_iff]
+  exact ⟨rfl, rfl, by rw [Nat.div_eq_of_lt short]; exact Nat.zero_le _⟩
 
 /-- The predicates of the `requiring` and `require` checks (`ArterySettings.scala:49-296`): `_ > limit`,
 `_ >= least`, `_ < limit`, and `least <= _ && _ <= most`. -/

@@ -4289,6 +4289,22 @@
     ],
     "scope": "A firing counts only while its schedule has the key, and only a single-shot timer frees the key."
   },
+  "remote-heartbeat-interval-verdict": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#heartbeat_interval_excluded_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#heartbeat_interval_recorded_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#heartbeat_interval_warns_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#warning_limit_bounds",
+      "tools/lean/product/RemoteDomain/Proofs.lean#heartbeat_interval_short_pause_always_warns"
+    ],
+    "mbt": [
+      "remote-failure-detector-registry"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_failure_detector_registry_contract.qnt#warnsOfEveryLongRecordedInterval"
+    ],
+    "scope": "What a heartbeat does with the interval that it ends: keep it out of the history, record it, or record it and warn that it is growing too large."
+  },
   "remote-flush-on-shutdown": {
     "mbt": [
       "remote-flush-on-shutdown"

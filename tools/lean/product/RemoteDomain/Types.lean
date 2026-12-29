@@ -275,6 +275,19 @@ structure envelope_header.varint_read.VarintRead where
   value : Std.U64
   next : Std.Usize
 
+/-- [fraktor_remote_domain::failure_detector::heartbeat_interval_verdict::HeartbeatIntervalVerdict]
+    Source: 'crates/remote/domain/src/failure_detector/heartbeat_interval_verdict.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict
+  where
+| Excluded :
+  failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict
+| Recorded :
+  failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict
+| RecordedWithWarning :
+  failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict
+
 /-- [fraktor_remote_domain::flush::owed_acks::OwedAcks]
     Source: 'crates/remote/domain/src/flush/owed_acks.rs', lines 21:0-21:25
     Visibility: public -/

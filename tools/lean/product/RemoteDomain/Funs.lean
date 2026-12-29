@@ -2055,6 +2055,35 @@ def envelope_header.varint.Varint.encode
   let i1 ← width + 1#usize
   ok (i1, out2)
 
+/-- [fraktor_remote_domain::failure_detector::heartbeat_interval_verdict::{fraktor_remote_domain::failure_detector::heartbeat_interval_verdict::HeartbeatIntervalVerdict}::of]:
+    Source: 'crates/remote/domain/src/failure_detector/heartbeat_interval_verdict.rs', lines 37:2-45:3
+    Visibility: public -/
+def failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.of
+  (available : Bool) (has_event_stream : Bool) (interval_ms : Std.U64)
+  (acceptable_pause_ms : Std.U128) :
+  Result failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict
+  := do
+  if available
+  then
+    if has_event_stream
+    then
+      let i ← lift (UScalar.cast .U128 interval_ms)
+      let i1 ← acceptable_pause_ms / 3#u128
+      let i2 ← i1 * 2#u128
+      if i >= i2
+      then
+        ok
+          failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.RecordedWithWarning
+      else
+        ok
+          failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.Recorded
+    else
+      ok
+        failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.Recorded
+  else
+    ok
+      failure_detector.heartbeat_interval_verdict.HeartbeatIntervalVerdict.Excluded
+
 /-- [fraktor_remote_domain::flush::owed_acks::{fraktor_remote_domain::flush::owed_acks::OwedAcks}::new]:
     Source: 'crates/remote/domain/src/flush/owed_acks.rs', lines 27:2-29:3
     Visibility: public -/
