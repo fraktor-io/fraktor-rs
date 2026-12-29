@@ -74,41 +74,54 @@ module event_sourced_behavior_sequence_number_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:85-91
   pure def isBeforeTheReplay(s: State): bool = s.phase == AwaitingPermit or s.phase == Loading
 
-  // fraktor-added: the event handler runs once for each event from `first` to `last`.
-  pure def onEvents(first: int, last: int): List[Reading] = range(1, MAX_SEQ_NR + 1).foldl([], (readings, n) =>
-    if (first <= n and n <= last) readings.append(saw(OnEvent, n)) else readings)
+  // The command handler reads the number, and then the event handler runs once for each of the `count` events,
+  // which are one or a batch. The lists are written out, because a fold is expensive in Apalache.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:616-617
+  pure def handled(s: State, count: int): List[Reading] = {
+    val first = s.stateSeqNr + 1
+    if (count == BATCH) [saw(OnCommand, s.current), saw(OnEvent, first), saw(OnEvent, first + 1)]
+    else [saw(OnCommand, s.current), saw(OnEvent, first)]
+  }
 
   // Each event that the adapter makes of a stored event reads the number of the stored one.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:188-192
-  pure def eventsOf(adapted: Adapted, n: int): List[Reading] = match adapted {
-    | Kept => [saw(OnEvent, n)]
-    | Dropped => []
-    | Split => [saw(OnEvent, n), saw(OnEvent, n)]
+  pure def withEventsOf(readings: List[Reading], adapted: Adapted, n: int): List[Reading] = match adapted {
+    | Kept => readings.append(saw(OnEvent, n))
+    | Dropped => readings
+    | Split => readings.append(saw(OnEvent, n)).append(saw(OnEvent, n))
+  }
+
+  // fraktor-added: how many events the adapter makes of a stored event.
+  pure def countOf(adapted: Adapted): int = match adapted {
+    | Kept => 1
+    | Dropped => 0
+    | Split => 2
   }
 
   // fraktor-added: what the event handler reads while the stored events from `first` to `last` are replayed.
   pure def replayedEvents(adapted: List[Adapted], first: int, last: int): List[Reading] =
     range(1, MAX_SEQ_NR + 1).foldl([], (readings, n) =>
-      if (first <= n and n <= last) readings.concat(eventsOf(adapted[n - 1], n)) else readings)
+      if (first <= n and n <= last) withEventsOf(readings, adapted[n - 1], n) else readings)
 
+  // fraktor-added: how many events the adapter makes of the stored events from `first` to `last`.
+  pure def countReplayed(adapted: List[Adapted], first: int, last: int): int =
+    range(1, MAX_SEQ_NR + 1).foldl(0, (sum, n) =>
+      if (first <= n and n <= last) sum + countOf(adapted[n - 1]) else sum)
+
+  // `adapted` is the list of the state with the events of this write. The event handler gets the event itself,
+  // and the adapter changes it in a later replay.
   // The number moves with each event, and the state keeps its own until the journal confirms the write.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:544-548
-  pure def writing(s: State, count: int, followUp: FollowUp): State = {
+  pure def writing(s: State, count: int, followUp: FollowUp, adapted: List[Adapted]): State = {
     ...s, phase: Writing, followUp: followUp, current: s.stateSeqNr + count, written: s.stateSeqNr + count,
-    adapted: range(1, BATCH + 1).foldl(s.adapted, (adapted, i) => if (i <= count) adapted.append(Kept) else adapted),
-    readings: [saw(OnCommand, s.current)].concat(onEvents(s.stateSeqNr + 1, s.stateSeqNr + count)),
+    adapted: adapted, readings: handled(s, count),
   }
-
-  // The event handler gets the event itself. The adapter changes it in a later replay.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedEventAdapterSpec.scala:138-164
-  pure def writingAs(s: State, adapted: Adapted): State =
-    { ...writing(s, 1, Done), adapted: s.adapted.append(adapted) }
 
   // Nothing resets the number, so that the next command reads the one of the event that was refused.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:541-589
   pure def thrown(s: State, count: int): State = {
     ...s, current: s.stateSeqNr + count,
-    readings: [saw(OnCommand, s.current)].concat(onEvents(s.stateSeqNr + 1, s.stateSeqNr + count)),
+    readings: handled(s, count),
   }
 
   // Side effects start with a new `HandlingCommands`, which takes the number of the state.
@@ -123,9 +136,9 @@ module event_sourced_behavior_sequence_number_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:138-194
   pure def replayedOne(s: State): State = {
     val n = s.snapshot + s.delivered + 1
-    val events = eventsOf(s.adapted[n - 1], n)
-    val seqNr = if (events == []) s.stateSeqNr else n
-    { ...s, delivered: s.delivered + 1, stateSeqNr: seqNr, current: seqNr, readings: events }
+    val adapted = s.adapted[n - 1]
+    val seqNr = if (adapted == Dropped) s.stateSeqNr else n
+    { ...s, delivered: s.delivered + 1, stateSeqNr: seqNr, current: seqNr, readings: withEventsOf([], adapted, n) }
   }
 
   // The number moves to the stored event whose adapter throws, before the signal handler runs. The actor stops.
@@ -143,7 +156,7 @@ module event_sourced_behavior_sequence_number_contract {
   // any `HandlingCommands` exists, and `_currentSequenceNumber` still has its first value then.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:308-330
   pure def recovered(s: State): State = {
-    val applied = replayedEvents(s.adapted, s.snapshot + 1, s.stored).length()
+    val applied = countReplayed(s.adapted, s.snapshot + 1, s.stored)
     val saves = s.retention == EveryBatch and applied >= BATCH
     val rest = replayedEvents(s.adapted, s.snapshot + s.delivered + 1, s.stored)
     {
@@ -159,8 +172,9 @@ module event_sourced_behavior_sequence_number_contract {
       | Done => handling(done)
       | Snapshot => { ...done, phase: Saving, readings: [] }
       | Release => {
-          val released = writing(handling(done), 1, Done)
-          { ...released, held: false, readings: done.readings.concat(released.readings) }
+          val settled = handling(done)
+          val released = writing(settled, 1, Done, settled.adapted.append(Kept))
+          { ...released, held: false, readings: [saw(ThenRun, s.written)].concat(released.readings) }
         }
     }
   }
@@ -226,19 +240,20 @@ module event_sourced_behavior_sequence_number_contract {
   })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:533-589
-  action writeOne: bool = command(1, WriteOne, writing(state, 1, Done))
+  action writeOne: bool = command(1, WriteOne, writing(state, 1, Done, state.adapted.append(Kept)))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:594-657
-  action writeBatch: bool = command(BATCH, WriteBatch, writing(state, BATCH, Done))
+  action writeBatch: bool = command(BATCH, WriteBatch,
+    writing(state, BATCH, Done, state.adapted.append(Kept).append(Kept)))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedEventAdapterSpec.scala:51-60
-  action writeDropped: bool = command(1, WriteDropped, writingAs(state, Dropped))
+  action writeDropped: bool = command(1, WriteDropped, writing(state, 1, Done, state.adapted.append(Dropped)))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedEventAdapterSpec.scala:62-70
-  action writeSplit: bool = command(1, WriteSplit, writingAs(state, Split))
+  action writeSplit: bool = command(1, WriteSplit, writing(state, 1, Done, state.adapted.append(Split)))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedSequenceNumberSpec.scala:156-162
-  action writeSnapshot: bool = command(1, WriteSnapshot, writing(state, 1, Snapshot))
+  action writeSnapshot: bool = command(1, WriteSnapshot, writing(state, 1, Snapshot, state.adapted.append(Kept)))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:691-693
   action hold: bool = all {
@@ -249,7 +264,7 @@ module event_sourced_behavior_sequence_number_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedSequenceNumberSpec.scala:56-58
   action writeRelease: bool = all {
     state.held,
-    command(2, WriteRelease, writing(state, 1, Release)),
+    command(2, WriteRelease, writing(state, 1, Release, state.adapted.append(Kept))),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:541-548
@@ -322,9 +337,12 @@ module event_sourced_behavior_sequence_number_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:141-191
   val droppedEventKeepsTheNumber: bool = state.phase == Replaying implies and {
     state.current == state.stateSeqNr,
-    state.current == state.snapshot or state.adapted[state.current - 1] != Dropped,
-    1.to(MAX_SEQ_NR).forall(n =>
-      state.current < n and n <= state.snapshot + state.delivered implies state.adapted[n - 1] == Dropped),
+    state.snapshot <= state.current,
+    state.current <= state.snapshot + state.delivered,
+    1.to(MAX_SEQ_NR).forall(n => and {
+      n == state.current and n != state.snapshot implies state.adapted[n - 1] != Dropped,
+      state.current < n and n <= state.snapshot + state.delivered implies state.adapted[n - 1] == Dropped,
+    }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:195-198
