@@ -6472,10 +6472,10 @@ nodes:
     module: actor-tests
     class: SerializationSetupSpec
     test_cases_approx: 6
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'W1 (#1759) で 113・118・123 行の 3 件、W2 (#65) で 199 行の 1 件を移植。設計のオーナー裁定 とオーナー承認 を参照。残る 172・184 行の 2 件は Java の直列化を有効にした系を確かめるため、オーナーの判断を待つ。'
+    reason: 'W1 (#1759) で 113・118・123 行の 3 件、W2 (#65) で 199 行の 1 件を移植。設計のオーナー裁定 とオーナー承認 を参照。残る 172・184 行の 2 件は Java の直列化を有効にした系を確かめるため、オーナーの承認（2026-12-29）で除外記録したため green。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-kit']
     premise_flags: ['java-serialization']
@@ -6486,11 +6486,22 @@ nodes:
     total: 6
     ported: 4
     passing: 4
-    excluded: []
+    excluded:
+    - name: 'Disabling java serialization: throw if passed system to JavaSerializer has allow-java-serialization = off'
+      reason: 'v2.0.0 SerializationSetupSpec.scala:172-182. The case creates a JavaSerializer by hand and expects its constructor to throw, and then expects DisabledJavaSerializer to refuse a message. fraktor has no JavaSerializer type whose constructor could refuse.'
+      alternative: 'crates/actor/bundle/tests/serialization_setup_spec.rs::java_serialization_is_disabled_for_incoming_messages_as_well (the refusal in both directions)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'Disabling java serialization: have replaced java serializer'
+      reason: 'v2.0.0 SerializationSetupSpec.scala:184-197. The case compares the JavaSerializer of a system with allow-java-serialization = on with the DisabledJavaSerializer of a system without it. fraktor has no Java serialization, so identifier 1 always belongs to DisabledJavaSerializer.'
+      alternative: 'crates/actor/bundle/tests/serialization_setup_spec.rs::java_serialization_is_disabled_for_incoming_messages_as_well (DisabledJavaSerializer has identifier 1), crates/actor/bundle/tests/serialization_setup_spec.rs::looks_up_the_programmatic_binding'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/serialization_setup_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
   name: actor-tests:SerializeSpec
   kind: test
@@ -6501,7 +6512,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: 'W1 (#1759) で 193・254・260・273・298・401・416・448・462・507・598 行の 11 件、W3 (#1759) で 405・452・481 行の 3 件を移植。オーナー裁定 とオーナー承認 を参照。W2 (#65) で 186・206・210・214・218・222・226・230・234・241・248・292・397・420・475・554・560・580・586 行の 19 件を移植。336・364・376 行の 3 件は W5（serialize-messages）を待つ。残る 341・354・444・466・487・494・498・502・520 行の 9 件は JVM の Java 直列化に依存するため、オーナーの判断を待つ。'
+    reason: 'W1 (#1759) で 193・254・260・273・298・401・416・448・462・507・598 行の 11 件、W3 (#1759) で 405・452・481 行の 3 件を移植。オーナー裁定 とオーナー承認 を参照。W2 (#65) で 186・206・210・214・218・222・226・230・234・241・248・292・397・420・475・554・560・580・586 行の 19 件を移植。336・364・376 行の 3 件は W5（serialize-messages）を待つ。341・354・444・466・487・494・498・502・520 行の 9 件は、オーナーの承認（2026-12-29）で除外記録した。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'event-filter']
     premise_flags: ['java-serialization']
@@ -6512,7 +6523,49 @@ nodes:
     total: 46
     ported: 33
     passing: 33
-    excluded: []
+    excluded:
+    - name: 'verify creators'
+      reason: 'v2.0.0 SerializeSpec.scala:341-352. Props(classOf[...], args) keeps the arguments, and Children.scala:284-306 serializes each of them before it creates the actor. Props in fraktor holds a Rust closure and no list of arguments, so there is no value to serialize.'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'not verify pekko creators'
+      reason: 'v2.0.0 SerializeSpec.scala:354-362. Props(classOf[...], args) keeps the arguments, and Children.scala:284-306 serializes each of them before it creates the actor. Props in fraktor holds a Rust closure and no list of arguments, so there is no value to serialize. The case checks that this step skips the arguments of Pekko types.'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'Serialization settings with allow-java-serialization = on: declare Serializable classes to be use JavaSerializer'
+      reason: 'v2.0.0 SerializeSpec.scala:444-446. The case expects JavaSerializer for java.io.Serializable. fraktor has no Java serialization, so identifier 1 always belongs to DisabledJavaSerializer.'
+      alternative: 'crates/actor/bundle/tests/serialize_spec.rs::reference_configuration_binds_serializable_classes_to_the_disabled_java_serializer'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'Serialization settings with allow-java-serialization = on: serialize function with JavaSerializer'
+      reason: 'v2.0.0 SerializeSpec.scala:466-473. The case writes a Scala function with Java serialization, reads it back, and calls it. Rust cannot turn a closure into bytes and back. fraktor has no Java serialization, so identifier 1 always belongs to DisabledJavaSerializer.'
+      alternative: 'crates/actor/bundle/tests/serialize_spec.rs::reference_configuration_does_not_serialize_a_function'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'Serialization settings with allow-java-serialization = on: have correct bindings'
+      reason: 'v2.0.0 SerializeSpec.scala:487-492. The case expects JavaSerializer in the bindings for the class Address. fraktor has no Java serialization, so identifier 1 always belongs to DisabledJavaSerializer.'
+      alternative: 'crates/actor/bundle/tests/serialize_spec.rs::bindings_name_the_configured_serializers (the same two classes, with DisabledJavaSerializer for Address)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'Serialization settings with allow-java-serialization = on: serialize Address'
+      reason: 'v2.0.0 SerializeSpec.scala:494-496. The case writes and reads an Address with Java serialization. fraktor has no Java serialization, so identifier 1 always belongs to DisabledJavaSerializer.'
+      alternative: 'crates/actor/bundle/tests/serialization_setup_spec.rs::java_serialization_is_disabled_for_incoming_messages_as_well (the refusal in both directions)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'Serialization settings with allow-java-serialization = on: serialize Person'
+      reason: 'v2.0.0 SerializeSpec.scala:498-500. The case writes and reads a Person with Java serialization. fraktor has no Java serialization, so identifier 1 always belongs to DisabledJavaSerializer.'
+      alternative: 'crates/actor/bundle/tests/serialization_setup_spec.rs::java_serialization_is_disabled_for_incoming_messages_as_well (the refusal in both directions)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'Serialization settings with allow-java-serialization = on: serialize record with Java serializer'
+      reason: 'v2.0.0 SerializeSpec.scala:502-505. The case writes and reads a Record with Java serialization. fraktor has no Java serialization, so identifier 1 always belongs to DisabledJavaSerializer.'
+      alternative: 'crates/actor/bundle/tests/serialization_setup_spec.rs::java_serialization_is_disabled_for_incoming_messages_as_well (the refusal in both directions)'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
+    - name: 'Serialization settings with allow-java-serialization = on: serialize DeadLetterActorRef'
+      reason: 'v2.0.0 SerializeSpec.scala:520-537. The case writes the dead letters of a system to a java.io.ObjectOutputStream and reads them back with JavaSerializer.currentSystem. Rust has neither the streams nor that thread-local system.'
+      approved_by: j5ik2o
+      approved_at: '2026-12-29'
     not_built:
       - name: 'Serialization: look for various constructors'
         reason: 'Scala の反射による構築子の選択を、名前で登録したファクトリに置き換える（J1 E1、オーナー承認。'
