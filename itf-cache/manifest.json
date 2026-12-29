@@ -3059,8 +3059,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "9458ba0f90c6ba9656106b99e1a84405beabb1cef2279f0355e52353063393a6",
-      "itf_json_hash": "1e684749e63d2d3ec89f731c107e8b76ced5a6539efc0e933450ad2ff3f4d03e"
+      "qnt_closure_hash": "3d5c78251df798517770abfea8ed9d9a8ca3f98ebb7af20308f6fbee3724e3bf",
+      "itf_json_hash": "d4ee3ff5faed39b1b8abcef3147961ebc80487ceac91fe6f9dfd13f50853737e"
     },
     "balancing_pool_mailbox_contract/mutantStepMailboxIsIgnored": {
       "spec": "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt",
@@ -3073,8 +3073,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "9458ba0f90c6ba9656106b99e1a84405beabb1cef2279f0355e52353063393a6",
-      "itf_json_hash": "fcd0571795bcabd05e12ab0cbd1af65fa675cfb77dd5ddd2b708fce6fd619ef3"
+      "qnt_closure_hash": "3d5c78251df798517770abfea8ed9d9a8ca3f98ebb7af20308f6fbee3724e3bf",
+      "itf_json_hash": "9222418528f3b9527e1d111a9016cd22f0af99b79470da5e4b22603aefe87a22"
     },
     "balancing_pool_mailbox_contract/mutantStepQueuePerRoutee": {
       "spec": "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt",
@@ -3087,8 +3087,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "9458ba0f90c6ba9656106b99e1a84405beabb1cef2279f0355e52353063393a6",
-      "itf_json_hash": "dcdcc46e34571d9f886b8b2e0a23346c69518ab113cd2aedc6d1660ebf03aa07"
+      "qnt_closure_hash": "3d5c78251df798517770abfea8ed9d9a8ca3f98ebb7af20308f6fbee3724e3bf",
+      "itf_json_hash": "342b0343e966ce20fda97d64bb21323a21a4276807eb0231f9c584eb9c8c3dbb"
     },
     "balancing_pool_mailbox_contract/mutantStepSingleConsumerIsShared": {
       "spec": "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt",
@@ -3101,8 +3101,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "9458ba0f90c6ba9656106b99e1a84405beabb1cef2279f0355e52353063393a6",
-      "itf_json_hash": "92a75bdbe0582a0eeccd4cd7c4ae23af62f5cbd3034ceccb62cc7f770d33eb1c"
+      "qnt_closure_hash": "3d5c78251df798517770abfea8ed9d9a8ca3f98ebb7af20308f6fbee3724e3bf",
+      "itf_json_hash": "4b98407f31a40db0396ccd4eec6e1aa689d46858a7ae4d8ffdbe12eef0065c70"
     },
     "balancing_pool_mailbox_contract/mutantStepUnknownCountsAsNone": {
       "spec": "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt",
@@ -3115,8 +3115,8 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "9458ba0f90c6ba9656106b99e1a84405beabb1cef2279f0355e52353063393a6",
-      "itf_json_hash": "68b09293e6ca815df6c7dc3840188afcb97895903a7e9b30ba30689d6c028c79"
+      "qnt_closure_hash": "3d5c78251df798517770abfea8ed9d9a8ca3f98ebb7af20308f6fbee3724e3bf",
+      "itf_json_hash": "6f6b9b0915f36f71c9eff0f2d5b44accdf7a2d7d5d7a4241a6193f16d9fe09dd"
     },
     "balancing_pool_mailbox_contract/mutantStepWildcardNamesTheMailbox": {
       "spec": "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt",
@@ -3129,8 +3129,22 @@
       "max_samples": 60,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "9458ba0f90c6ba9656106b99e1a84405beabb1cef2279f0355e52353063393a6",
-      "itf_json_hash": "486eac31f7a2057f99dc4f90e1650456fd2954478450f36c4ca433807e1ab5af"
+      "qnt_closure_hash": "3d5c78251df798517770abfea8ed9d9a8ca3f98ebb7af20308f6fbee3724e3bf",
+      "itf_json_hash": "730983a4fbce51d96e231a8986465350052a7e174f5bff33053287cae9b74c88"
+    },
+    "balancing_pool_mailbox_contract/mutantStepWrongTypeCountsAsNone": {
+      "spec": "crates/actor/kernel/specs/interface/balancing_pool_mailbox_contract.qnt",
+      "trace": "itf-cache/traces/balancing_pool_mailbox_contract/mutantStepWrongTypeCountsAsNone.itf.json",
+      "kind": "run",
+      "main": "balancing_pool_mailbox_contract",
+      "init": "init",
+      "step": "mutantStepWrongTypeCountsAsNone",
+      "seed": "0x2403",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "3d5c78251df798517770abfea8ed9d9a8ca3f98ebb7af20308f6fbee3724e3bf",
+      "itf_json_hash": "b7ddaedeb51f86b3ad2a025a561b59e418ddce67c75366aeb493f6e709afab0e"
     },
     "balancing_team_impl/emptyInit__replayStep": {
       "spec": "crates/actor/kernel/specs/impl/balancing_team_impl.qnt",

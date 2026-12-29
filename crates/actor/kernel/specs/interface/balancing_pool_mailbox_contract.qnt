@@ -6,7 +6,7 @@
 //
 // - The `mailbox` of the section `pool-dispatcher` comes before every other choice. The pool makes
 //   one queue of it, whatever its size, and a routee that joins later takes from the same queue.
-// - A pool without that key shares a queue that several consumers may read.
+// - An absent or null mailbox selects the default shared queue. A list or object refuses the pool.
 // - A mailbox that is not configured, and one whose queue has a single consumer, refuse the pool.
 //   The name of a refused pool is free again, and no queue is made for it.
 // - The section is read at the exact path of the pool. A deployment that reaches the pool through
@@ -32,7 +32,8 @@ module balancing_pool_mailbox_contract {
 
   // fraktor-added: every deployment that a pool may have.
   pure val SECTIONS: Set[Section] =
-    tuples(Set(NotGiven, Doubling, SingleConsumer, Unknown), Set(Exact, Wildcard), Set(1, 2))
+    tuples(Set(NotGiven, ExplicitNull, Doubling, SingleConsumer, Unknown, ListValue, ObjectValue),
+           Set(Exact, Wildcard), Set(1, 2))
       .map(((mailbox, place, instances)) => { mailbox: mailbox, place: place, instances: instances })
 
   // fraktor-added: two pools show that each has a queue of its own.
@@ -40,7 +41,7 @@ module balancing_pool_mailbox_contract {
 
   // The `mailbox` of the section `pool-dispatcher`. `Unknown` is configured nowhere.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:341-354
-  type Mailbox = NotGiven | Doubling | SingleConsumer | Unknown
+  type Mailbox = NotGiven | ExplicitNull | Doubling | SingleConsumer | Unknown | ListValue | ObjectValue
 
   // Whether the deployment names the path of the pool or reaches it through a wildcard.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:129-136
@@ -51,7 +52,7 @@ module balancing_pool_mailbox_contract {
 
   // Why a pool is refused.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:342-347
-  type Reason = NotConfigured | Incompatible
+  type Reason = NotConfigured | Incompatible | WrongType
 
   // `doubles` says that the routees share the queue of `Doubling`.
   // fraktor-added: what became of a pool.
@@ -92,9 +93,12 @@ module balancing_pool_mailbox_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:333-356
   pure def created(section: Section): Pool = match readMailbox(section) {
     | NotGiven => Running({ doubles: false, routees: section.instances })
+    | ExplicitNull => Running({ doubles: false, routees: section.instances })
     | Doubling => Running({ doubles: true, routees: section.instances })
     | SingleConsumer => Refused(Incompatible)
     | Unknown => Refused(NotConfigured)
+    | ListValue => Refused(WrongType)
+    | ObjectValue => Refused(WrongType)
   }
 
   // fraktor-added: whether the routees of a pool share the queue of `Doubling`.
@@ -226,6 +230,16 @@ module balancing_pool_mailbox_contract {
     mutantCreate(key, Unknown, Running({ doubles: false, routees: sectionOf(state, key).instances }), 0)
   }
 
+  // fraktor-added: negative control, a list or object silently selects the default queue.
+  action mutantWrongTypeCountsAsNone: bool = {
+    nondet key = Set(First, Second).oneOf()
+    val section = sectionOf(state, key)
+    all {
+      Set(ListValue, ObjectValue).contains(section.mailbox),
+      mutantCreate(key, section.mailbox, Running({ doubles: false, routees: section.instances }), 0),
+    }
+  }
+
   // fraktor-added: the walks that `mutantMailboxIsIgnored` is in.
   action mutantStepMailboxIsIgnored: bool = any { step, mutantMailboxIsIgnored }
 
@@ -241,17 +255,29 @@ module balancing_pool_mailbox_contract {
   // fraktor-added: the walks that `mutantUnknownCountsAsNone` is in.
   action mutantStepUnknownCountsAsNone: bool = any { step, mutantUnknownCountsAsNone }
 
+  // fraktor-added: the walks that `mutantWrongTypeCountsAsNone` is in.
+  action mutantStepWrongTypeCountsAsNone: bool = any { step, mutantWrongTypeCountsAsNone }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:341-347
   val theNamedMailboxIsShared: bool = Set(First, Second).forall(key => {
     val mailbox = readMailbox(sectionOf(state, key))
     val pool = poolOf(state, key)
-    routeesOf(pool) > 0 implies (Set(NotGiven, Doubling).contains(mailbox) and isDoubling(pool) == (mailbox == Doubling))
+    routeesOf(pool) > 0 implies and {
+      Set(NotGiven, ExplicitNull, Doubling).contains(mailbox),
+      isDoubling(pool) == (mailbox == Doubling),
+    }
   })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:342-347
   val aRefusalNamesItsReason: bool = Set(First, Second).forall(key => match poolOf(state, key) {
-    | Refused(reason) =>
-      readMailbox(sectionOf(state, key)) == (if (reason == NotConfigured) Unknown else SingleConsumer)
+    | Refused(reason) => {
+      val mailbox = readMailbox(sectionOf(state, key))
+      match reason {
+        | NotConfigured => mailbox == Unknown
+        | Incompatible => mailbox == SingleConsumer
+        | WrongType => Set(ListValue, ObjectValue).contains(mailbox)
+      }
+    }
     | Running(_) => true
     | Absent => true
   })
@@ -301,6 +327,12 @@ module balancing_pool_mailbox_contract {
       invariant,
     })
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:342-354
+  run aNullMailboxAndAnObjectDifferTest = init
+    .then(bootWith({ ...DOUBLED, mailbox: ExplicitNull }, { ...DOUBLED, mailbox: ObjectValue }))
+    .then(take(afterCreate(state, First))).then(take(afterCreate(state, Second)))
+    .expect(state.first == Running({ doubles: false, routees: 1 }) and state.second == Refused(WrongType) and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:129-136
   run aWildcardNamesNoMailboxTest = init
     .then(bootWith({ ...DOUBLED, place: Wildcard }, { ...DOUBLED, mailbox: Unknown, place: Wildcard }))
@@ -331,4 +363,9 @@ module balancing_pool_mailbox_contract {
   run mutantUnknownCountsAsNoneTest = init
     .then(bootWith({ ...DOUBLED, mailbox: Unknown }, { ...DOUBLED, mailbox: Unknown }))
     .then(mutantUnknownCountsAsNone).expect(not(theNamedMailboxIsShared) and not(invariant))
+
+  // fraktor-added: `mutantWrongTypeCountsAsNone` breaks the contract.
+  run mutantWrongTypeCountsAsNoneTest = init
+    .then(bootWith({ ...DOUBLED, mailbox: ListValue }, { ...DOUBLED, mailbox: ObjectValue }))
+    .then(mutantWrongTypeCountsAsNone).expect(not(theNamedMailboxIsShared) and not(invariant))
 }

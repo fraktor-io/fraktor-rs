@@ -679,6 +679,32 @@ fn pool_dispatcher_preserves_explicit_routee_dispatcher() {
   assert!(name.starts_with(&format!("DispatchersSpec-{MY_DISPATCHER}-")), "got {name:?}");
 }
 
+#[test]
+fn a_balancing_pool_rejects_a_list_or_object_as_its_mailbox_before_registering_its_dispatcher() {
+  let sections = [
+    ("/list", DeploymentValue::List(vec![])),
+    ("/object", DeploymentValue::Object([("key".into(), DeploymentValue::Null)].into())),
+  ]
+  .map(|(path, mailbox)| {
+    let section = DeploymentSection {
+      router: RouterSelection::BalancingPool.into(),
+      pool_dispatcher_given: true,
+      settings: [("pool-dispatcher.mailbox".into(), mailbox)].into(),
+      ..DeploymentSection::empty()
+    };
+    (path.to_string(), section)
+  });
+  let deployer = Deployer::from_sections(sections).expect("the dispatcher reads the mailbox when the pool starts");
+  let mut system = custom_pooled_system(Dispatchers::with_defaults(), None, Some(deployer));
+  for name in ["list", "object"] {
+    let props = Props::empty().with_from_config(FromConfig::default());
+    let error = system.try_actor_of(props, Some(name)).expect_err("a pool mailbox needs a name");
+    assert!(error.is::<ConfigurationError>(), "{error:?}");
+    assert!(causes(&error).contains("pool-dispatcher.mailbox"), "{error:?}");
+    assert!(system.lookup_dispatcher(&format!("BalancingPool-/{name}")).is_err());
+  }
+}
+
 // #88: `BalancingPool` registers `BalancingPool-<deployPath>` from exact `pool-dispatcher` or empty config (`Balancing.scala:126-143`).
 #[test]
 fn balancing_pool_registers_dedicated_dispatcher_from_exact_pool_dispatcher_or_empty_config() {
