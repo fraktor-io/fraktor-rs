@@ -32215,10 +32215,10 @@ nodes:
     module: stream-tests
     class: CoderSpec
     test_cases_approx: 18
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 10B-2（#1900、オーナー承認（の案 3A：圧縮は独立 crate に隔離、deflate・gzip は miniz_oxide と自前の gzip ヘッダ・CRC32、zstd は zstd crate））で抽象 CoderSpec の 18 件を coder_spec_cases! にし、具象 7 Spec（gzip_spec.rs・deflate_spec.rs・zstd_spec.rs）で流す。17 件は通る。残り 1 件（not throw an error if a subsequent block is corrupt）は原典 v2.0.0 自身が pending（CoderSpec.scala:93-96、FIXME）で写さない。代わりに原典の実装が示す振る舞い（後続ブロックが壊れていると、それまでに復号した要素を出してからストリームを失敗させる。DeflateDecompressor.scala:35・GzipDecompressor.scala:33,41-60・ZstdDecompressor.scala:122-133・ByteStringParser.scala:92-93,108-114）を自前の試験 emits_decoded_prefix_then_fails_on_corrupt_subsequent_block として 7 Spec で流す（#1228。#[ignore] なし。specs/requirements/stream_stage10_compression/links.yaml の GAP-SCO-003）"
+    reason: '17 of 18 cases pass for each concrete coder in gzip_spec.rs, deflate_spec.rs and zstd_spec.rs through coder_spec_cases! (#1900). The case at CoderSpec.scala:93-96 is pending upstream and is recorded under cases.excluded with owner approval (2026-12-29). A test of our own checks what the upstream decoders do with that input (DeflateDecompressor.scala:35, GzipDecompressor.scala:33,41-60, ZstdDecompressor.scala:122-133, ByteStringParser.scala:92-93,108-114; #1228, GAP-SCO-003).'
   needs:
     testkit: []
     premise_flags: []
@@ -32229,7 +32229,11 @@ nodes:
     total: 18
     ported: 17
     passing: 17
-    excluded: []
+    excluded:
+    - name: not throw an error if a subsequent block is corrupt
+      reason: 'CoderSpec.scala:93-96. The upstream v2.0.0 body starts with pending (FIXME), so it asserts nothing; substitute test: emits_decoded_prefix_then_fails_on_corrupt_subsequent_block.'
+      approved_by: 'owner (2026-12-29)'
+      approved_at: 2026-12-29
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/support/coder_spec_cases.rs
@@ -32238,6 +32242,7 @@ nodes:
       kind: auxiliary
       reason: "#1228 で足した、原典 v2.0.0 が pending の CoderSpec.scala:93-96 の代わり。原典の復号器の振る舞い（復号済みの要素を出してから失敗する）を確かめる自前の試験で、件数に含めない（GAP-SCO-003）。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala
   name: stream-tests:CollectionSinkSpec
   kind: test
@@ -33994,10 +33999,10 @@ nodes:
     module: stream-tests
     class: FlowKillSwitchSpec
     test_cases_approx: 18
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 8B（#1896）で原典 18 件のうち 17 件を flow_kill_switch_spec.rs へ移植・緑化済み。原典 pending の use its name on the flows it hands out（FlowKillSwitchSpec.scala:309-316）は写さず、原典の実装の toString（KillSwitch.scala:292 の KillSwitch(name)、:297 の SharedKillSwitchFlow(switch: name)）を自前の試験 shared_kill_switch_names_itself_and_the_flows_it_hands_out で確かめる（#77、#1234、#[ignore] なし、GAP-SKS-001）。"
+    reason: '17 of 18 cases pass in flow_kill_switch_spec.rs (#1896). The case at FlowKillSwitchSpec.scala:309-316 is pending upstream and is recorded under cases.excluded with owner approval (2026-12-29). A test of our own checks the names that KillSwitch.scala:292,297 give (#77, #1234, GAP-SKS-001).'
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -34008,7 +34013,11 @@ nodes:
     total: 18
     ported: 17
     passing: 17
-    excluded: []
+    excluded:
+    - name: use its name on the flows it hands out
+      reason: 'FlowKillSwitchSpec.scala:309-316. The upstream v2.0.0 body starts with pending, so it asserts nothing; substitute test: shared_kill_switch_names_itself_and_the_flows_it_hands_out.'
+      approved_by: 'owner (2026-12-29)'
+      approved_at: 2026-12-29
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/flow_kill_switch_spec.rs
@@ -34026,6 +34035,7 @@ nodes:
       kind: auxiliary
       reason: "fraktor が足した SharedKillSwitch::flow_bidi が、flow と一緒に両方向を失敗させることを確かめる自前の試験（#2790）。原典 v2.0.0 の SharedKillSwitch には flow だけがあり（KillSwitch.scala の SharedKillSwitch）、FlowKillSwitchSpec.scala にも Bidi のケースは無いため、件数に含めない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
   name: stream-tests:FlowLimitSpec
   kind: test
@@ -38752,10 +38762,10 @@ nodes:
     module: stream-tests
     class: SourceWithContextSpec
     test_cases_approx: 18
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "18 件中 17 件を source_with_context_spec.rs に移植し通過（#1893）。残りは Java DSL のモジュール数を比べる 1 件（L69）だけで、Rust には Java DSL が無いため移植できない。扱いはオーナーの判断を待つ。"
+    reason: '17 of 18 cases pass in source_with_context_spec.rs (#1893). The case at SourceWithContextSpec.scala:69 covers the Java DSL only and is recorded under cases.excluded with owner approval (2026-12-29).'
   needs:
     testkit: ['extends-stream-spec', 'within', 'stream-testkit']
     premise_flags: []
@@ -38766,11 +38776,16 @@ nodes:
     total: 18
     ported: 17
     passing: 17
-    excluded: []
+    excluded:
+    - name: add only the requested operators to the Java DSL graph
+      reason: 'SourceWithContextSpec.scala:69-89. The case counts the modules that the wrapper of the Java DSL adds to a graph. Rust has a single DSL and no such wrapper, so there is nothing to count and no substitute test.'
+      approved_by: 'owner (2026-12-29)'
+      approved_at: 2026-12-29
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream-testkit/bundle/tests/source_with_context_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/SourceWithContextThrottleTest.java
   name: stream-tests:SourceWithContextThrottleTest
   kind: test
